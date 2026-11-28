@@ -86,7 +86,7 @@ mkplan() { # mkplan NAME SPEC_NAME|- HOST REVIEW_LINE TOKEN... — a plan in doc
   shift 4
   {
     printf '# %s Implementation Plan\n\n' "$name"
-    [ "$host" != codex ] || printf 'Host: codex\nRouting policy: codex-v4\n\n'
+    [ "$host" != codex ] || printf 'Host: codex\nRouting policy: codex-v5\n\n'
     printf '**Goal:** Demo.\n\n'
     [ "$spec" = - ] || printf '**Spec:** `docs/dforge/specs/%s.md`\n\n' "$spec"
     printf '**Execution:** inline — `claude --model sonnet --effort high` — demo\n\n'
@@ -108,12 +108,12 @@ mkplan() { # mkplan NAME SPEC_NAME|- HOST REVIEW_LINE TOKEN... — a plan in doc
 mkcodex() { # mkcodex NAME SPEC_NAME TOTAL — a one-task Host: codex plan whose raw total is TOTAL
   local name=$1 spec=$2 total=$3
   {
-    printf '# %s Codex Plan\n\nHost: codex\nRouting policy: codex-v4\n\n**Goal:** Demo.\n\n' "$name"
+    printf '# %s Codex Plan\n\nHost: codex\nRouting policy: codex-v5\n\n**Goal:** Demo.\n\n' "$name"
     printf '**Spec:** `docs/dforge/specs/%s.md`\n\n' "$spec"
-    printf '**Execution:** inline — codex gpt-6.1-sol / high — native pair\n\n'
-    printf '**Plan review:** 2026-10-27 — codex gpt-6-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)\n\n'
+    printf '**Execution:** inline — codex gpt-6.2-sol / high — native pair\n\n'
+    printf '**Plan review:** 2026-10-27 — codex gpt-6.2-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)\n\n'
     printf '## Global Constraints\n\n- None.\n\n## Contracts\n\nNone\n\n## Assumptions (evidence)\n\n- None.\n\n## Task index\n\n1. One\n\n'
-    printf '### Task 1: One\n\n**Files:**\n- Create: `b.txt`\n\n**Implementer:** codex gpt-6.1-sol / low\n'
+    printf '### Task 1: One\n\n**Files:**\n- Create: `b.txt`\n\n**Implementer:** codex gpt-6.2-sol / low\n'
     printf '**Evaluation:** files=%s, spec=0, coupling=0, risk=0; weighted routing score=%s\n**Assignment source:** rubric\n' "$total" "$total"
   } > "$REPO/docs/dforge/plans/$name.md"
   printf '%s\n' "$REPO/docs/dforge/plans/$name.md"

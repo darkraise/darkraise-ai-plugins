@@ -7,7 +7,7 @@ the plan is committed. Retrofitting an existing plan is the same process: read
 it, score each task, and add the lines.
 
 **Codex host:** follow [native-codex.md](../../../reference/native-codex.md) — its
-`codex-v4` selector, plan headers and conversion rules replace the Claude
+`codex-v5` selector, plan headers and conversion rules replace the Claude
 floor table below.
 
 1. **Score** each task on the four axes in

@@ -214,7 +214,7 @@ if selected A12; then
 # Codex Demo Plan
 
 Host: codex
-Routing policy: codex-v4
+Routing policy: codex-v5
 
 **Goal:** Demo.
 
@@ -228,7 +228,7 @@ Routing policy: codex-v4
 
 **CI:** none
 
-**Plan review:** 2026-09-12 — codex gpt-6-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
+**Plan review:** 2026-09-12 — codex gpt-6.2-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
 
 ## Global Constraints
 
@@ -252,7 +252,7 @@ None
 **Files:**
 - Create: \`b.txt\`
 
-**Implementer:** codex gpt-6.1-sol / low
+**Implementer:** codex gpt-6.2-sol / low
 **Evaluation:** files=1, spec=1, coupling=1, risk=0; weighted routing score=3
 **Assignment source:** rubric
 
@@ -261,16 +261,16 @@ None
 **Files:**
 - Create: \`c.txt\`
 
-**Implementer:** codex gpt-6-astra / medium
+**Implementer:** codex gpt-6.2-astra / medium
 **Evaluation:** files=1, spec=1, coupling=1, risk=2; weighted routing score=7
 **Assignment source:** rubric
 EOF
   }
-  codex_plan 'gpt-6-astra / medium' > "$REPO/docs/plans/a12a.md"
+  codex_plan 'gpt-6.2-astra / medium' > "$REPO/docs/plans/a12a.md"
   lint "$REPO/docs/plans/a12a.md"
   check "A12: inline Codex plan, pair at the highest score: exit 0" "$lrc" "0"
   unmatched "A12: no ERROR (pair at the highest score)" "$lout" '^ERROR'
-  codex_plan 'gpt-6-astra / high' > "$REPO/docs/plans/a12b.md"
+  codex_plan 'gpt-6.2-astra / high' > "$REPO/docs/plans/a12b.md"
   lint "$REPO/docs/plans/a12b.md"
   check "A12: inline Codex plan, pair above the highest score: exit 0" "$lrc" "0"
   unmatched "A12: no ERROR (pair above the highest score)" "$lout" '^ERROR'

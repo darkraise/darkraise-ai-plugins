@@ -19,7 +19,7 @@ at most 6. All scores 0–9 are reachable without weakening Rule S. Claude uses
 the unweighted total in ladder.md; its assignment and external CLI tables do
 not apply to native Codex.
 
-New plans contain `Host: codex` and `Routing policy: codex-v4`. Every task contains
+New plans contain `Host: codex` and `Routing policy: codex-v5`. Every task contains
 an `Evaluation` line, which preserves all four raw axes and explicitly labels
 the weighted routing score, for example:
 
@@ -37,22 +37,25 @@ The machine policy is [codex-routing.json](codex-routing.json):
 | 0 | gpt-6-luna | low |
 | 1 | gpt-6-luna | medium |
 | 2 | gpt-6-luna | high |
-| 3 | gpt-6.1-sol | low |
-| 4 | gpt-6.1-sol | medium |
-| 5 | gpt-6.1-sol | high |
-| 6 | gpt-6.1-sol | xhigh |
-| 7 | gpt-6-astra | medium |
-| 8 | gpt-6-astra | high |
-| 9 | gpt-6-astra | xhigh |
+| 3 | gpt-6.2-sol | low |
+| 4 | gpt-6.2-sol | medium |
+| 5 | gpt-6.2-sol | high |
+| 6 | gpt-6.2-sol | xhigh |
+| 7 | gpt-6.2-astra | medium |
+| 8 | gpt-6.2-astra | high |
+| 9 | gpt-6.2-astra | xhigh |
 
 These tiers are policy choices, not benchmark results: no calibration replay
-backs ranks 3 to 6 on `gpt-6.1-sol` (codex-v3 ran them on `gpt-6-sol`). Only
+backs ranks 3 to 6 on `gpt-6.2-sol` or ranks 7 to 9 on `gpt-6.2-astra`
+(codex-v4 ran them on `gpt-6.1-sol` and `gpt-6-astra`, codex-v3 ranks 3 to 6
+on `gpt-6-sol`). On a ChatGPT sign-in, Codex CLI 0.163.0 is refused both
+GPT-6.2 models and 0.172.0 serves them; update the client first. Only
 currently advertised and user-allowed model/effort pairs can run; API model
 availability does not establish access through a native client or the
 external CLI.
 
-`scripts/plan-lint` accepts only `codex-v4`. Converting an older plan is
-described in the plugin's README.md §Migrating Codex plans to codex-v4.
+`scripts/plan-lint` accepts only `codex-v5`. Converting an older plan is
+described in the plugin's README.md §Migrating Codex plans to codex-v5.
 
 ## Execution modes and session ends
 
@@ -70,7 +73,7 @@ The Execution pair runs the main session, so it is sized to what that session
 does, not to the judge floor. The session implements every task, so the
 pair is the execution tier at the plan's highest weighted routing score. `scripts/plan-lint`
 warns on any other pair and errors on an inline pair below that score. Design
-handoffs from `scripts/next-step` launch `gpt-6.1-sol / high`.
+handoffs from `scripts/next-step` launch `gpt-6.2-sol / high`.
 
 `scripts/review-route` exits 2 for a task, a ruling or the final review on
 every `Host: codex` plan by design: seats come from this file, not from the
@@ -147,7 +150,7 @@ invoke a Codex CLI round. Independence here does not guarantee cross-provider
 review. Record the restriction mode and this limitation in the ledger.
 
 The process roles take native seats too. The architecture critic and every review lens are native judges at rank 8 (Astra high) or above, with no
-file writes beyond their report files. Acceptance QA is a native implementer at `gpt-6.1-sol / high`
+file writes beyond their report files. Acceptance QA is a native implementer at `gpt-6.2-sol / high`
 (the `impl-sonnet-high` row), dispatched with
 [acceptance-qa.md](acceptance-qa.md). `scripts/lens-route` exits 2 on a
 `Host: codex` plan, as `review-route` does, so pick the lenses by hand. For
@@ -182,5 +185,5 @@ profile (`<docs>/ui-ux/profile.md`) or the plan's spec has a
 Claude plans carry no Host or Routing policy line: `scripts/plan-lint` reads a
 plan without `Host: codex` as a Claude plan. Native-to-Claude conversion uses the
 preview and approval process of the plugin's README.md §Migrating Codex plans
-to codex-v4: preserve raw axes and previous assignments, and explicitly
+to codex-v5: preserve raw axes and previous assignments, and explicitly
 recalculate Claude's unweighted total for its own policy.

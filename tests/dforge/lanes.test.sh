@@ -28,7 +28,7 @@ in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 check "ladder.md exists" "$([ -f "$LADDER" ] && echo yes || echo no)" "yes"
 
 # --- codex-judge -------------------------------------------------------------
-JUDGE_MODELS="gpt-6-astra gpt-6.1-sol"
+JUDGE_MODELS="gpt-6.2-astra gpt-6.2-sol"
 
 judge=$(block codex-judge)
 check "codex-judge block is present" "$([ -n "$judge" ] && echo yes || echo no)" "yes"
@@ -39,8 +39,8 @@ check "codex-judge has exactly two rows" "$rows" "2"
 # Exact pairs, not merely "two distinct rows". A test that only asserts
 # distinctness admits a fallback the owner never approved, and admits a row
 # that does not run at high.
-check "codex-judge preferred row" "$(printf '%s\n' "$judge" | sed -n 1p)" "gpt-6-astra xhigh 5400"
-check "codex-judge fallback row" "$(printf '%s\n' "$judge" | sed -n 2p)" "gpt-6.1-sol xhigh 2400"
+check "codex-judge preferred row" "$(printf '%s\n' "$judge" | sed -n 1p)" "gpt-6.2-astra xhigh 5400"
+check "codex-judge fallback row" "$(printf '%s\n' "$judge" | sed -n 2p)" "gpt-6.2-sol xhigh 2400"
 
 bad_judge=NONE
 while read -r model effort secs extra; do
@@ -90,8 +90,8 @@ check "every agy-judge bound plus 120 s fits a background call's cap" "$too_long
 # --- api-judge -----------------------------------------------------------------
 api=$(block api-judge)
 check "api-judge rows, in the order tried" "$api" "anthropic claude-opus-5-5 medium 1800
-openai gpt-6-astra xhigh 1800
-agentrouter gpt-6-astra xhigh 1800"
+openai gpt-6.2-astra xhigh 1800
+agentrouter gpt-6.2-astra xhigh 1800"
 check "api-judge rows are budget model effort seconds" \
   "$(printf '%s\n' "$api" | awk 'NF != 4 || $1 !~ /^(anthropic|openai|agentrouter)$/ || $4 !~ /^[0-9]+$/' | wc -l | tr -d ' ')" "0"
 

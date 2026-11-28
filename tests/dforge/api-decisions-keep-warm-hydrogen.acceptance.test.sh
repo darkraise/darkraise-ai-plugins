@@ -138,14 +138,14 @@ SH
 done
 export PATH="$BIN:$PATH" API_JUDGE_CLAUDE="$BIN/claude" API_JUDGE_CODEX="$BIN/codex" QA_ENV_LOG="$ENVLOG"
 
-printf '%s\n' '{"checked":"2026-11-14","models":{"gpt-6-luna":{"source":"https://example.invalid/pricing","input":0.1},"gpt-6-astra":{"source":"https://example.invalid/pricing","input":2,"cached_input":0.5,"output":8}}}' > "$TMP/prices.json"
+printf '%s\n' '{"checked":"2026-11-14","models":{"gpt-6-luna":{"source":"https://example.invalid/pricing","input":0.1},"gpt-6.2-astra":{"source":"https://example.invalid/pricing","input":2,"cached_input":0.5,"output":8}}}' > "$TMP/prices.json"
 export DFORGE_API_PRICES="$TMP/prices.json"
 ladder() { # ladder <seconds> [<budget>...] — the api-judge block, rows in the order given
   local secs=$1; shift
   [ $# -gt 0 ] || set -- anthropic openai agentrouter
   { printf '%s\n' '# fixture' '' '```api-judge'
     for b in "$@"; do
-      case $b in anthropic) printf 'anthropic claude-opus-5-5 medium %s\n' "$secs" ;; *) printf '%s gpt-6-astra xhigh %s\n' "$b" "$secs" ;; esac
+      case $b in anthropic) printf 'anthropic claude-opus-5-5 medium %s\n' "$secs" ;; *) printf '%s gpt-6.2-astra xhigh %s\n' "$b" "$secs" ;; esac
     done
     printf '%s\n' '```'; } > "$TMP/ladder.md"
 }
@@ -474,7 +474,7 @@ a11() {
   has "A11: the report holds the judge's ruling" "$(cat "$REPORT")" "ruling: a noclobber lock file"
   check "A11: one status line per budget tried is printed" "$(status_lines | wc -l | tr -d ' ')" "2"
   check "A11: the status lines printed are the status lines logged" "$(status_lines)" "$(grep ' status=' "$STATE/api-judge.log" | tr -d '\r')"
-  has "A11: the status line names the budget, model, effort, report path and spend" "$out" "api-judge openai:gpt-6-astra/xhigh status=OK exit=0 out=$REPORT "
+  has "A11: the status line names the budget, model, effort, report path and spend" "$out" "api-judge openai:gpt-6.2-astra/xhigh status=OK exit=0 out=$REPORT "
   rm -f "$STATE/api-judge.log" "$REPORT"; unspend
   ladder 30 agentrouter anthropic openai
   jrun STUB_JUDGE_AGENTROUTER=fail

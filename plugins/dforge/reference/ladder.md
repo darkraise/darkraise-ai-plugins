@@ -3,7 +3,7 @@
 The raw axis definitions are shared across hosts; Rule S's threshold is set by
 host below. The unweighted totals, the execution floor table and the external
 judge rungs here apply to Claude. Native Codex uses
-[native-codex.md](native-codex.md) and its weighted `codex-v4` score.
+[native-codex.md](native-codex.md) and its weighted `codex-v5` score.
 The fenced blocks below are parsed by `tests/dforge/ladder.test.sh` in the repository; keep them machine-readable.
 
 ## Scoring rubric
@@ -103,20 +103,20 @@ preferred; the last row is the fallback. Every seat (risk 3, plan review,
 the final round) uses the first row with its fallback.
 
 ```codex-judge
-gpt-6-astra xhigh 5400
-gpt-6.1-sol xhigh 2400
+gpt-6.2-astra xhigh 5400
+gpt-6.2-sol xhigh 2400
 ```
 
 The effort and the bound move together: more thinking takes more wall clock
 on the largest plans, so raising a row's effort without raising its bound only
 buys `TIMEOUT` rows.
 
-The two rows carry different bounds. `gpt-6-astra/xhigh` runs the heavy seats,
-so its 5400 is set for whole plans and branches. `gpt-6.1-sol/xhigh`, the
+The two rows carry different bounds. `gpt-6.2-astra/xhigh` runs the heavy seats,
+so its 5400 is set for whole plans and branches. `gpt-6.2-sol/xhigh`, the
 fallback, keeps the 2400 it carried when the same pair also bounded task
 execution.
 
-`gpt-6-astra` is also the floor `reference/codex-routing.json` sets for native
+`gpt-6.2-astra` is also the floor `reference/codex-routing.json` sets for native
 judges, so both hosts judge at the same tier. This plugin reads no model
 catalog: `scripts/run-codex-review.sh` attempts the first row and falls back
 once to the last row on a refusal, the only reliable evidence of entitlement.
@@ -153,6 +153,6 @@ less.
 
 ```api-judge
 anthropic claude-opus-5-5 medium 1800
-openai gpt-6-astra xhigh 1800
-agentrouter gpt-6-astra xhigh 1800
+openai gpt-6.2-astra xhigh 1800
+agentrouter gpt-6.2-astra xhigh 1800
 ```
