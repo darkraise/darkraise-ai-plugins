@@ -65,9 +65,13 @@ fl_caller() {
 }
 
 # _fl_is_caller JSON CALLER — the lock in JSON is held by CALLER (fl_caller).
+# A lock `with` took belongs to that process alone: another process of the
+# same session or run is another holder.
 _fl_is_caller() {
   [ -n "$2" ] || return 1
-  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" '.holder.kind == $k and .holder.id == $i' <<<"$1" >/dev/null 2>&1
+  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(uname -n)" \
+    '.holder.kind == $k and .holder.id == $i and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
+    <<<"$1" >/dev/null 2>&1
 }
 
 _fl_branch() { git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null | tr -d '\r'; } # _fl_branch PRIMARY

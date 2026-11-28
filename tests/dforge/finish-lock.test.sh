@@ -171,6 +171,21 @@ check "A31: with releases the lock it took and returns the command's status" \
   "0|[null,null,\"number\"]|1|7|1|no|no|0|\"s-lock-0002\""
 fl_in "$REPO" --session s-lock-0002 release
 
+free_lock
+out=$(printf 'piped\n' | fl_in "$REPO" --session s-lock-0002 with -- cat); st=$?
+check "A31: with passes its stdin to the command when it takes the lock" "$st|$out" "0|piped"
+
+free_lock
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0002"},"session":"s-lock-0002","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"%s","start":null}}\n' \
+  "$$" "$(uname -n)" > "$LOCK"
+before=$(sum)
+fl_in "$REPO" --session s-lock-0002 take --wait 0 2>/dev/null; t1=$?
+fl_in "$REPO" --session s-lock-0002 with -- touch "$TMP/ran-same" 2>/dev/null; w1=$?
+[ -f "$TMP/ran-same" ]; e1=$?
+fl_in "$REPO" --session s-lock-0002 release
+check "A31: a live with lock of the caller's own session is another holder's" "$t1|$w1|$e1|$(sum)" "4|4|1|$before"
+free_lock
+
 # --- A33: status ---
 free_lock
 s0=$(fl_in "$REPO" --session s-lock-0002 status)

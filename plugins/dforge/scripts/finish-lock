@@ -148,6 +148,8 @@ case $cmd in
     esac
     # COMMAND runs as a background child that the shell waits for: bash runs a
     # trap only after a foreground child exits, so a TERM would wait for it.
+    # Without job control a background command reads /dev/null unless its
+    # stdin is redirected, so the caller's stdin is passed on explicitly.
     child=""
     give_back() {
       if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; child=""; fi
@@ -156,7 +158,7 @@ case $cmd in
     trap give_back EXIT
     trap 'give_back; trap - EXIT; exit 130' INT
     trap 'give_back; trap - EXIT; exit 143' TERM
-    "$@" &
+    "$@" <&0 &
     child=$!
     wait "$child"
     rc=$?
