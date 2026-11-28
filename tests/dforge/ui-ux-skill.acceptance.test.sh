@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 PLUGIN="$(cd "$HERE/../../plugins/dforge" && pwd)"
 S="$PLUGIN/scripts"
 UIP="$S/ui-proof"
@@ -724,7 +725,7 @@ t_A15() {
   o=$(stop_hook "$HX" "$SID" "$REPO" 'The dialog is done.' false "$NOUI_TRANSCRIPT")
   check "A15: an auto run bound to the session: the stop is not held" "$o" ""
   (cd "$REPO" && HOME="$HX" timeout 30 bash "$AUTORUN" --session "$SID" stop --reason "acceptance control" >/dev/null 2>&1)
-  rm -f "$REPO/.dforge/sdd/auto-run.json"
+  rm -f "$(run_state_file "$REPO")"
   o=$(stop_hook "$HX" "$SID" "$REPO" 'The dialog is done.' false "$NOUI_TRANSCRIPT")
   check "A15: control: with the auto run gone the same stop is held" "$(decision "$o")" "block"
 

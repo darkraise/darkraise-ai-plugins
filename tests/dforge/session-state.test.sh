@@ -3,6 +3,7 @@
 # validity rules, each rejection logged once per turn.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 pass=0 fail=0
 check() { # check <name> <got> <want>
   if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
@@ -70,8 +71,8 @@ check "prune: a file older than 30 days goes, a newer one stays" \
 
 RD="$HOME/.claude/dforge/sessions/run"
 mkdir -p "$RD" "$TMP/idle/.dforge/sdd" "$TMP/busy/.dforge/sdd"
-printf '{"active":false,"session":"old"}\n' > "$TMP/idle/.dforge/sdd/auto-run.json"
-printf '{"active":true,"session":"live"}\n' > "$TMP/busy/.dforge/sdd/auto-run.json"
+printf '{"active":false,"session":"old"}\n' > "$TMP/idle/.dforge/sdd/auto-run.json"  # legacy file
+printf '{"active":true,"session":"live"}\n' > "$TMP/busy/.dforge/sdd/auto-run.json"  # legacy file
 for s in old:idle live:busy young:idle; do
   jq -nc --arg p "$TMP/${s#*:}" '{primary: $p, nonce: "n", at: 1}' > "$RD/${s%%:*}.json"
   cp "$RD/${s%%:*}.json" "$RD/${s%%:*}.seen"

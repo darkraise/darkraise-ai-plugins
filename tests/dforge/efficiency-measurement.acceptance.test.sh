@@ -4,6 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dforge" && pwd)"
 
 pass=0 fail=0
@@ -514,7 +515,7 @@ arrun() { # arrun REPO SESSION ARGS… — one auto-run call with a live cockpit
   beat "$s"
   (cd "$d" && bash "$AR" --session "$s" "$@")
 }
-state() { cat "$1/.dforge/sdd/auto-run.json"; }
+state() { cat "$(run_state_file "$1")"; }
 RR="$TMP/rr"; newrepo "$RR"
 git -C "$RR" commit -q --allow-empty -m base
 arrun "$RR" r1 start --spec docs/s.md --register docs/r.md --isolation in-place >/dev/null 2>&1
@@ -523,7 +524,7 @@ arrun "$RR" r1 total holds >/dev/null 2>&1; arrun "$RR" r1 total holds >/dev/nul
 arrun "$RR" r1 compacted --seconds 40 >/dev/null 2>&1
 arrun "$RR" r1 stalled >/dev/null 2>&1
 arrun "$RR" r1 api-error >/dev/null 2>&1
-jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$RR/.dforge/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dforge/sdd/auto-run.json"
+jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 BEFORE=$(state "$RR")
 check "A11: setup — the run's caps are non-zero before the stop" \
   "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask] | map(. > 0) | all' <<<"$BEFORE")" "true"
@@ -543,21 +544,21 @@ check "A11: the stopped marker is cleared" "$(jq -c '.stopped' <<<"$AFTER")" "nu
 arrun "$RR" r3 resume >/dev/null 2>&1; st=$?
 check "A11: resume of an active run exits 4" "$st" "4"
 arrun "$RR" r2 stop --reason again >/dev/null 2>&1
-jq '.stoppedKind = "guard"' "$RR/.dforge/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dforge/sdd/auto-run.json"
+jq '.stoppedKind = "guard"' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 arrun "$RR" r4 resume >"$TMP/g.out" 2>"$TMP/g.err"; st=$?
 check "A11: a guard stop is refused with exit 4, naming the reason" "$st:$([ -s "$TMP/g.err" ] && echo says || echo silent)" "4:says"
-jq '.stoppedKind = "carried"' "$RR/.dforge/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dforge/sdd/auto-run.json"
+jq '.stoppedKind = "carried"' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 arrun "$RR" r4 resume >/dev/null 2>&1; st=$?
 check "A11: a carried-path stop is refused with exit 4" "$st" "4"
-jq '.stoppedKind = null' "$RR/.dforge/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dforge/sdd/auto-run.json"
+jq '.stoppedKind = null' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 (cd "$RR" && bash "$AR" --session r5 resume >/dev/null 2>&1); st=$?
-check "A11: resume from a session with no live cockpit exits 2 and leaves the run stopped" "$st:$(jq -c '.active' "$RR/.dforge/sdd/auto-run.json")" "2:false"
+check "A11: resume from a session with no live cockpit exits 2 and leaves the run stopped" "$st:$(jq -c '.active' "$(run_state_file "$RR")")" "2:false"
 arrun "$RR" r4 resume >/dev/null 2>&1; st=$?
 check "A11: with the stop kind cleared the same run resumes" "$st" "0"
 arrun "$RR" r4 phase plan >/dev/null 2>&1
 arrun "$RR" r4 stop --reason planstop >/dev/null 2>&1
 arrun "$RR" r6 resume >/dev/null 2>&1; st=$?
-check "A11: a run stopped in the plan phase resumes" "$st:$(jq -c '[.phase, .active, .session]' "$RR/.dforge/sdd/auto-run.json")" '0:["plan",true,"r6"]'
+check "A11: a run stopped in the plan phase resumes" "$st:$(jq -c '[.phase, .active, .session]' "$(run_state_file "$RR")")" '0:["plan",true,"r6"]'
 # finished: the finish phase, then stopped
 arrun "$RR" r6 phase execute >/dev/null 2>&1; arrun "$RR" r6 phase final >/dev/null 2>&1; arrun "$RR" r6 phase finish >/dev/null 2>&1
 arrun "$RR" r6 stop >/dev/null 2>&1
@@ -571,37 +572,37 @@ arrun "$RX" x1 attach --plan docs/plans/p.md >/dev/null 2>&1
 git -C "$RX" checkout -q -b auto/qa-run
 arrun "$RX" x1 setup-branch auto/qa-run >/dev/null 2>&1
 arrun "$RX" x1 phase execute >/dev/null 2>&1
-check "A11: setup — the run is in the execute phase on its branch" "$(jq -c '[.phase, .branch]' "$RX/.dforge/sdd/auto-run.json")" '["execute","auto/qa-run"]'
+check "A11: setup — the run is in the execute phase on its branch" "$(jq -c '[.phase, .branch]' "$(run_state_file "$RX")")" '["execute","auto/qa-run"]'
 arrun "$RX" x1 stop --reason "manual" >/dev/null 2>&1
 arrun "$RX" x2 resume >/dev/null 2>&1; st=$?
-check "A11: an execute-phase run whose branch exists resumes" "$st:$(jq -c '.active' "$RX/.dforge/sdd/auto-run.json")" "0:true"
+check "A11: an execute-phase run whose branch exists resumes" "$st:$(jq -c '.active' "$(run_state_file "$RX")")" "0:true"
 arrun "$RX" x2 stop --reason "manual 2" >/dev/null 2>&1
 git -C "$RX" checkout -q main; git -C "$RX" branch -q -D auto/qa-run
 arrun "$RX" x3 resume >"$TMP/x.out" 2>"$TMP/x.err"; st=$?
-check "A11: an execute-phase run whose branch is gone is refused with exit 4" "$st:$(jq -c '.active' "$RX/.dforge/sdd/auto-run.json")" "4:false"
+check "A11: an execute-phase run whose branch is gone is refused with exit 4" "$st:$(jq -c '.active' "$(run_state_file "$RX")")" "4:false"
 check "A11: the refusal names the reason" "$([ -s "$TMP/x.err" ] && echo says || echo silent)" "says"
 
 # --- A17: the api-error command line ---
 RE="$TMP/re"; newrepo "$RE"
 arrun "$RE" e1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RE" e1 api-error >/dev/null 2>&1; arrun "$RE" e1 api-error >/dev/null 2>&1; arrun "$RE" e1 api-error >/dev/null 2>&1
-check "A17: three api-error calls count three" "$(jq -c '[.apiErrors, .stalls, .active]' "$RE/.dforge/sdd/auto-run.json")" "[3,0,true]"
+check "A17: three api-error calls count three" "$(jq -c '[.apiErrors, .stalls, .active]' "$(run_state_file "$RE")")" "[3,0,true]"
 arrun "$RE" e1 api-error --clear >/dev/null 2>&1
-check "A17: --clear resets the count" "$(jq -c '.apiErrors' "$RE/.dforge/sdd/auto-run.json")" "0"
+check "A17: --clear resets the count" "$(jq -c '.apiErrors' "$(run_state_file "$RE")")" "0"
 arrun "$RE" e1 api-error >/dev/null 2>&1
 arrun "$RE" e1 task-complete >/dev/null 2>&1
-check "A17: task-complete resets the count" "$(jq -c '.apiErrors' "$RE/.dforge/sdd/auto-run.json")" "0"
+check "A17: task-complete resets the count" "$(jq -c '.apiErrors' "$(run_state_file "$RE")")" "0"
 sts=""
 for i in 1 2 3 4 5 6 7 8 9 10; do arrun "$RE" e1 api-error >/dev/null 2>&1; sts="$sts$? "; done
 check "A17: nine api-errors exit 0 and the tenth exits 5" "$sts" "0 0 0 0 0 0 0 0 0 5 "
-check "A17: the tenth stops the run with an API-error reason" "$(jq -c '[.active, (.stopped | test("api"; "i"))]' "$RE/.dforge/sdd/auto-run.json")" "[false,true]"
-check "A17: api errors never count as stalls" "$(jq -c '[.stalls, .totals.stalls]' "$RE/.dforge/sdd/auto-run.json")" "[0,0]"
+check "A17: the tenth stops the run with an API-error reason" "$(jq -c '[.active, (.stopped | test("api"; "i"))]' "$(run_state_file "$RE")")" "[false,true]"
+check "A17: api errors never count as stalls" "$(jq -c '[.stalls, .totals.stalls]' "$(run_state_file "$RE")")" "[0,0]"
 
 # --- A12: the version warning ---
 RV="$TMP/rv"; newrepo "$RV"; tscript v1 10000 >/dev/null
 arrun "$RV" v1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RV" v1 attach --plan docs/plans/p.md >/dev/null 2>&1
-check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$RV/.dforge/sdd/auto-run.json")" "[\"$VERSION\",\"$P\"]"
+check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$(run_state_file "$RV")")" "[\"$VERSION\",\"$P\"]"
 mkroot() { # mkroot DIR VERSION — a copy of the plugin at another root and version
   mkdir -p "$1"; cp -R "$P/scripts" "$P/.claude-plugin" "$1/"
   jq --arg v "$2" '.version = $v' "$(native "$P/.claude-plugin/plugin.json")" > "$1/.claude-plugin/plugin.json"
@@ -717,7 +718,7 @@ panel() { # panel REPO — one task panel from REPO as session pr1
   (cd "$1" && CLAUDE_CODE_SESSION_ID=pr1 bash "$PANEL" --kind task --tier heavy --cwd "$1" --out-dir "$PN/out" --prompt "$PN/prompt.md" 2>/dev/null)
 }
 quota_line() { printf 'codex-judge gpt-6.2-astra/xhigh status=FAILED exit=1 out=- evidence=none reason=quota%s\n' "${1:+ until=$1}" > "$PN/next-line"; }
-skips() { jq -c '.reviewSkips // []' "$1/.dforge/sdd/auto-run.json" 2>/dev/null; }
+skips() { jq -c '.reviewSkips // []' "$(run_state_file "$1")" 2>/dev/null; }
 
 RPA="$TMP/rpa"; newrepo "$RPA"
 arrun "$RPA" pr1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
@@ -734,7 +735,7 @@ check "A14: inside the window the family is skipped as quota-skip" "$(grep -c 'c
 check "A14: inside the window nothing was launched" "$(launches)" "1"
 # Past the until epoch without waiting for it: a slow runner made a short
 # real window expire before the second panel ran.
-jq '.reviewSkips[0].until = 1' "$RPA/.dforge/sdd/auto-run.json" > "$TMP/ar.json" && mv "$TMP/ar.json" "$RPA/.dforge/sdd/auto-run.json"
+jq '.reviewSkips[0].until = 1' "$(run_state_file "$RPA")" > "$TMP/ar.json" && mv "$TMP/ar.json" "$(run_state_file "$RPA")"
 printf 'codex-judge gpt-6.2-astra/xhigh status=OK exit=0 out=@OUT@ evidence=none\n' > "$PN/next-line"
 out=$(panel "$RPA")
 check "A14: after the until epoch the family launches again" "$(launches):$(grep -c 'status=OK' <<<"$out")" "2:1"
@@ -760,7 +761,7 @@ arrun "$RPB" pr1 stop >/dev/null 2>&1
 RPC="$TMP/rpc"; newrepo "$RPC"
 before=$(launches)
 panel "$RPC" >/dev/null
-check "A14: outside an auto run no skip is recorded" "$([ -f "$RPC/.dforge/sdd/auto-run.json" ] && echo file || echo none)" "none"
+check "A14: outside an auto run no skip is recorded" "$([ -f "$(run_state_file "$RPC")" ] && echo file || echo none)" "none"
 panel "$RPC" >/dev/null
 check "A14: outside an auto run the family launches every time" "$(( $(launches) - before ))" "2"
 # a denied-command review: a panel failure, never a run-long skip
@@ -770,7 +771,7 @@ printf 'codex-judge gpt-6.2-astra/xhigh status=FAILED exit=1 out=- evidence=none
 before=$(launches)
 panel "$RPD" >/dev/null
 panel "$RPD" >/dev/null
-check "A14: a reason=denied review is counted as a panel failure each time" "$(jq -c '.totals.panelFailures' "$RPD/.dforge/sdd/auto-run.json")" "2"
+check "A14: a reason=denied review is counted as a panel failure each time" "$(jq -c '.totals.panelFailures' "$(run_state_file "$RPD")")" "2"
 check "A14: a reason=denied review sets no skip, so the family launches again" "$(skips "$RPD"):$(( $(launches) - before ))" "[]:2"
 unset PANEL_CODEX_GATE PANEL_AGY_GATE PANEL_CODEX_RUNNER
 

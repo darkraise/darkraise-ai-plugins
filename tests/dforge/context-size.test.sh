@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 SCRIPT="$HERE/../../plugins/dforge/scripts/context-size"
 
 pass=0 fail=0
@@ -676,12 +677,12 @@ run --final
 check "auto: --final follows the run's rule" "$out" "budget (auto): 470k of 465k (101%) — compact — source: record"
 run --finish
 check "auto run: --finish prints the auto line" "${out:0:12}" "budget (auto"
-AUTO_STATE="$REPO/.dforge/sdd/auto-run.json"
-jq '.pending = "handoff"' "$AUTO_STATE" > "$AUTO_STATE.tmp" && mv "$AUTO_STATE.tmp" "$AUTO_STATE"
+AUTO_STATE_REPO="$REPO"
+jq '.pending = "handoff"' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
 run --final
 check "auto: --final hands off while a handoff is pending" "$status:$out" "5:budget (auto): 470k of 465k (101%) — handoff — source: record"
 # The high regime reaches 90% of the window in execute only; elsewhere hard caps it.
-jq '.phase = "execute"' "$AUTO_STATE" > "$AUTO_STATE.tmp" && mv "$AUTO_STATE.tmp" "$AUTO_STATE"
+jq '.phase = "execute"' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 compacted)
 asst 400000 > "$AUTO_T"
 run
@@ -707,15 +708,15 @@ has "auto, normal: an unreadable size names the task budget" "$out" "budget (aut
 # A state the run cannot write: the flock file is a directory, and the lock
 # directory used without flock (Git for Windows) is a file.
 asst 470000 > "$AUTO_T"
-rm -f "$AUTO_STATE.lock"; mkdir "$AUTO_STATE.lock"; : > "$AUTO_STATE.lockd"
+rm -f "$(run_state_file "$AUTO_STATE_REPO").lock"; mkdir "$(run_state_file "$AUTO_STATE_REPO").lock"; : > "$(run_state_file "$AUTO_STATE_REPO").lockd"
 DR_LOCK_TENTHS=2 run
 check "auto: a compact it cannot book is unknown, exit 3" "$status:$out" "3:budget (auto): unknown — unknown — the run's state could not be updated"
-rmdir "$AUTO_STATE.lock"; rm -f "$AUTO_STATE.lockd"
+rmdir "$(run_state_file "$AUTO_STATE_REPO").lock"; rm -f "$(run_state_file "$AUTO_STATE_REPO").lockd"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 compacted)
-rm -f "$AUTO_STATE.lock"; mkdir "$AUTO_STATE.lock"; : > "$AUTO_STATE.lockd"
+rm -f "$(run_state_file "$AUTO_STATE_REPO").lock"; mkdir "$(run_state_file "$AUTO_STATE_REPO").lock"; : > "$(run_state_file "$AUTO_STATE_REPO").lockd"
 DR_LOCK_TENTHS=2 run
 check "auto: a compaction it cannot settle is unknown, exit 3" "$status:$out" "3:budget (auto): unknown — unknown — the run's state could not be updated"
-rmdir "$AUTO_STATE.lock"; rm -f "$AUTO_STATE.lockd"
+rmdir "$(run_state_file "$AUTO_STATE_REPO").lock"; rm -f "$(run_state_file "$AUTO_STATE_REPO").lockd"
 # --- --final after the last task's complete line starts the final phase ---
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/auto-1"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 start --spec docs/s.md --register docs/r.md --force >/dev/null)
@@ -723,15 +724,15 @@ mkdir -p "$REPO/docs/plans" "$REPO/.dforge/sdd/fp"
 printf '# FP\n\n### Task 1: One\n\n### Task 2: Two\n' > "$REPO/docs/plans/fp.md"
 printf '# SDD ledger — plan: docs/plans/fp.md\nTask 1: complete (commits a..b, review clean)\n' > "$REPO/.dforge/sdd/fp/progress.md"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 attach --plan docs/plans/fp.md)
-jq '.phase = "execute" | .setupDue = true' "$AUTO_STATE" > "$AUTO_STATE.tmp" && mv "$AUTO_STATE.tmp" "$AUTO_STATE"
+jq '.phase = "execute" | .setupDue = true' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
 asst 300000 > "$AUTO_T"
 run --final
-check "--final with a task still open: the phase stays execute" "$(jq -r .phase "$AUTO_STATE")" "execute"
+check "--final with a task still open: the phase stays execute" "$(jq -r .phase "$(run_state_file "$AUTO_STATE_REPO")")" "execute"
 printf 'Task 2: complete (commits b..c, review clean)\n' >> "$REPO/.dforge/sdd/fp/progress.md"
 run
-check "a task budget check never starts the final phase" "$(jq -r .phase "$AUTO_STATE")" "execute"
+check "a task budget check never starts the final phase" "$(jq -r .phase "$(run_state_file "$AUTO_STATE_REPO")")" "execute"
 run --final
-check "--final after the last task: the phase moves to final" "$status:$(jq -r '"\(.phase) \(.setupDue)"' "$AUTO_STATE")" "0:final false"
+check "--final after the last task: the phase moves to final" "$status:$(jq -r '"\(.phase) \(.setupDue)"' "$(run_state_file "$AUTO_STATE_REPO")")" "0:final false"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 stop)
 unset DFORGE_BUDGET CLAUDE_CODE_SESSION_ID
 

@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$HERE/../../plugins/dforge"
 
 pass=0 fail=0
@@ -162,8 +163,8 @@ rm -f "$L"
 
 # --- every phase measures against its limit, and hard caps the high regime (A9) ---
 printf '{"autoCompactWindow": 800000}\n' > "$HOME/.claude/settings.json"
-ST="$REPO/.dforge/sdd/auto-run.json"
-setst() { jq "$1" "$ST" > "$ST.tmp" && mv "$ST.tmp" "$ST"; }
+ST_REPO="$REPO"
+setst() { jq "$1" "$(run_state_file "$ST_REPO")" > "$(run_state_file "$ST_REPO").tmp" && mv "$(run_state_file "$ST_REPO").tmp" "$(run_state_file "$ST_REPO")"; }
 cs() { out=$(CLAUDE_CODE_SESSION_ID=s-1 DFORGE_BUDGET=300000 bash "$P/scripts/context-size" 2>/dev/null); status=$?; out=${out% — source:*}; }
 usage 310000
 setst '.phase = "final" | .finalCompacted = true | .pending = null | .regime = "normal"'

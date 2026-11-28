@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 START="$HERE/../../plugins/dforge/scripts/turn-start.sh"
 END="$HERE/../../plugins/dforge/scripts/turn-end.sh"
 HOOKS="$HERE/../../plugins/dforge/hooks/hooks.json"
@@ -348,8 +349,8 @@ git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-
 mkdir -p "$HOME/.claude/dforge/sessions/cockpit"
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-1"
 (cd "$REPO" && bash "$AR" --session s-1 start --spec docs/s.md --register docs/r.md >/dev/null)
-STATE="$REPO/.dforge/sdd/auto-run.json"
-pend() { jq --arg p "$1" '.pending = $p' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"; }
+STATE_REPO="$REPO"
+pend() { jq --arg p "$1" '.pending = $p' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
 stop_in() { # stop_in <cwd> <session> <last message> [transcript]
   jq -n --arg cwd "$1" --arg sid "$2" --arg msg "$3" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | bash "$END"
@@ -399,8 +400,8 @@ check "auto run: a first stop starts the count again" "$(stop s-1 'Done.' | jq -
 check "auto run: the second hold in a row" "$(stop s-1 'Done.' true | jq -r .systemMessage | grep -c 'hold 2 of 3')" "1"
 check "auto run: the third hold in a row" "$(stop s-1 'Done.' true | jq -r .systemMessage | grep -c 'hold 3 of 3')" "1"
 out=$(stop s-1 'Done.' true)
-check "auto run: past the cap the run stops" "$(jq -r .active "$STATE")" "false"
-check "auto run: the stop names its reason" "$(jq -r .stopped "$STATE" | grep -c 'without its sentinel')" "1"
+check "auto run: past the cap the run stops" "$(jq -r .active "$(run_state_file "$STATE_REPO")")" "false"
+check "auto run: the stop names its reason" "$(jq -r .stopped "$(run_state_file "$STATE_REPO")" | grep -c 'without its sentinel')" "1"
 check "auto run: past the cap, one hold asks for the attended ending" "$(jq -r .reason <<<"$out" | grep -c '§Stopping')" "1"
 check "auto run: past the cap the user is told" "$(jq -r .systemMessage <<<"$out" | grep -c 'auto run stopped')" "1"
 check "auto run: then the retry passes" "$(stop s-1 'Done.' true)" ""
@@ -417,7 +418,7 @@ H2="$TMP/home-turns-is-a-file"
 mkdir -p "$H2/.claude/dforge/sessions"
 printf 'not a directory\n' > "$H2/.claude/dforge/sessions/turns"
 out=$(HOME="$H2" stop s-5 'Done.' true)
-check "a hold count that cannot be written: the run stops" "$(jq -r .active "$STATE"):$(jq -r .stopped "$STATE" | grep -c 'without its sentinel')" "false:1"
+check "a hold count that cannot be written: the run stops" "$(jq -r .active "$(run_state_file "$STATE_REPO")"):$(jq -r .stopped "$(run_state_file "$STATE_REPO")" | grep -c 'without its sentinel')" "false:1"
 check "a hold count that cannot be written: one hold asks for the attended ending" "$(jq -r .reason <<<"$out" | grep -c '§Stopping')" "1"
 # Every locked write fails (DFORGE_FLOCK=false), auto-run stop included: the
 # hold past the cap says so, keeps the count, and the next retry passes.
@@ -432,7 +433,7 @@ for i in 1 2 3 4; do
 done
 check "auto run: a stop that fails past the cap lets the next retry through" "$cap" "block block block block none"
 check "auto run: a stop that fails past the cap says to stop the run by hand" \
-  "$(jq -r .systemMessage <<<"$out4" | grep -c 'could not be stopped')|$(jq -r .reason <<<"$out4" | grep -c 'scripts/auto-run" stop --reason')|$(jq -r .active "$STATE")" "1|1|true"
+  "$(jq -r .systemMessage <<<"$out4" | grep -c 'could not be stopped')|$(jq -r .reason <<<"$out4" | grep -c 'scripts/auto-run" stop --reason')|$(jq -r .active "$(run_state_file "$STATE_REPO")")" "1|1|true"
 (cd "$REPO" && bash "$AR" --session s-7 stop --reason "test over" >/dev/null 2>&1)
 # Both at once: a count that cannot be kept and a stop that fails.
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-8"
@@ -446,16 +447,16 @@ check "auto run: an unkept count and a failed stop: the retry passes" "$cap" "bl
 # --- hold_books_total ---
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-6"
 (cd "$REPO" && bash "$AR" --session s-6 start --spec docs/s.md --register docs/r.md --force >/dev/null)
-check "hold_books_total: a new run starts with no holds" "$(jq -r .totals.holds "$STATE")" "0"
+check "hold_books_total: a new run starts with no holds" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "0"
 stop s-6 'Done.' >/dev/null
-check "hold_books_total: a Stop hold adds one" "$(jq -r .totals.holds "$STATE")" "1"
+check "hold_books_total: a Stop hold adds one" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "1"
 stop s-6 'Done.' true >/dev/null
-check "hold_books_total: a held retry adds another" "$(jq -r .totals.holds "$STATE")" "2"
+check "hold_books_total: a held retry adds another" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
 pend compact
 stop s-6 $'Done.\n\nAuto run: compacting' >/dev/null
-check "hold_books_total: a sentinel ending books nothing" "$(jq -r .totals.holds "$STATE")" "2"
+check "hold_books_total: a sentinel ending books nothing" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
 stop s-other 'Done.' >/dev/null
-check "hold_books_total: another session's stop books nothing" "$(jq -r .totals.holds "$STATE")" "2"
+check "hold_books_total: another session's stop books nothing" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
 
 # --- progress kept in darkmem: the mirror's ledgers are the ones read ---
 # --- a running service does not pass a plain stop (row 12) ---
@@ -719,25 +720,25 @@ done
 mkdir -p "$NOGIT"
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-h"
 (cd "$RB" && bash "$AR" --session s-h start --spec docs/s.md --register docs/r.md >/dev/null)
-BSTATE="$RB/.dforge/sdd/auto-run.json" ASTATE="$RA/.dforge/sdd/auto-run.json"
+BSTATE_REPO="$RB" ASTATE="$(run_state_file "$RA")"
 BIND="$HOME/.claude/dforge/sessions/run/s-h.json" BYID="$HOME/.claude/dforge/sessions/by-id/s-h.json"
 setj() { jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 has_reason() { jq -r --arg t "$2" '(.reason // "") | contains($t)' <<<"${1:-{\}}" 2>/dev/null; }
-setj "$BSTATE" '.pending = "compact"'
+setj "$(run_state_file "$BSTATE_REPO")" '.pending = "compact"'
 o=$(stop_in "$RA" s-h 'Done.')
 check "binding: holds a turn without its sentinel (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: compact')" "block:true"
-check "binding: books the hold in B" "$(jq -r '.totals.holds' "$BSTATE")" "1"
+check "binding: books the hold in B" "$(jq -r '.totals.holds' "$(run_state_file "$BSTATE_REPO")")" "1"
 o=$(stop_in "$RA" s-h $'Done.\n\nAuto run: compacting'); status=$?
 check "binding: passes a turn that ends on its sentinel (A1)" "$status:$o" "0:"
 o=$(stop_in "$NOGIT" s-h 'Done.')
 check "binding: holds from outside any repository (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: compact')" "block:true"
 
 no_binding() { mv "$BIND" "$BIND.away"; stop_in "$RA" s-h 'Done.'; mv "$BIND.away" "$BIND"; }
-setj "$BSTATE" '.active = false'
+setj "$(run_state_file "$BSTATE_REPO")" '.active = false'
 check "binding: a stopped run changes nothing (A1)" "$(stop_in "$RA" s-h 'Done.')" "$(no_binding)"
-setj "$BSTATE" '.active = true | .session = "s-other"'
+setj "$(run_state_file "$BSTATE_REPO")" '.active = true | .session = "s-other"'
 check "binding: a run bound to another session changes nothing" "$(stop_in "$RA" s-h 'Done.')" "$(no_binding)"
-setj "$BSTATE" '.session = "s-h"'
+setj "$(run_state_file "$BSTATE_REPO")" '.session = "s-h"'
 
 mkdir -p "${BYID%/*}"
 jq -n --arg c "$RA" '{cwd: $c}' > "$BYID"
@@ -750,10 +751,10 @@ rm -f "$BYID"
 (cd "$RA" && bash "$AR" --session s-h start --spec docs/a.md --register docs/r.md >/dev/null)
 setj "$ASTATE" '.pending = "clear"'
 jq -n --arg p "$RB" '{primary: $p, nonce: "n", at: 0}' > "$BIND"
-cp "$BSTATE" "$TMP/b.before"
+cp "$(run_state_file "$BSTATE_REPO")" "$TMP/b.before"
 o=$(stop_in "$RA" s-h 'Done.')
 check "binding: a local run of the session wins" \
-  "$(has_reason "$o" 'pending: clear'):$(jq -r '.totals.holds' "$ASTATE"):$(cmp -s "$BSTATE" "$TMP/b.before" && echo same)" "true:1:same"
+  "$(has_reason "$o" 'pending: clear'):$(jq -r '.totals.holds' "$ASTATE"):$(cmp -s "$(run_state_file "$BSTATE_REPO")" "$TMP/b.before" && echo same)" "true:1:same"
 
 # --- a budget note said handoff: the turn ends on next-step's block, plan or not ---
 # The cockpit writes `due` beside the turn stamp when it tells the model to hand

@@ -8,6 +8,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 ROOT="$(cd "$HERE/../.." && pwd)"
 P="$ROOT/plugins/dforge"
 S="$P/scripts"
@@ -55,8 +56,8 @@ git -C "$REPO" commit -q --allow-empty -m init
 mkdir -p "$HOME/.claude/dforge/sessions/cockpit"
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-7"
 (cd "$REPO" && bash "$S/auto-run" --session s-7 start --spec docs/s.md --register docs/r.md >/dev/null)
-AUTO="$REPO/.dforge/sdd/auto-run.json"
-jq '.pending = "compact"' "$AUTO" > "$AUTO.tmp" && mv "$AUTO.tmp" "$AUTO"
+AUTO_REPO="$REPO"
+jq '.pending = "compact"' "$(run_state_file "$AUTO_REPO")" > "$(run_state_file "$AUTO_REPO").tmp" && mv "$(run_state_file "$AUTO_REPO").tmp" "$(run_state_file "$AUTO_REPO")"
 
 stop() { # stop <session> <last message> <stop_hook_active true|false>
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "$3" \
@@ -83,7 +84,7 @@ check "A7: when auto-run stop fails past the cap, no more than cap+1 stops are h
 passed_at=$(tr ' ' '\n' <<<"$decisions" | grep -n '^none$' | head -1 | cut -d: -f1)
 check "A7: when auto-run stop fails past the cap, the next stop after the cap's holds goes through (within cap+2 stops)" \
   "$([ -n "$passed_at" ] && [ "$passed_at" -le $((CAP + 2)) ] && echo ok || echo "no pass in [$decisions]")" "ok"
-check "A7: the auto run was in fact still active (the stop did fail)" "$(jq -r .active "$AUTO")" "true"
+check "A7: the auto run was in fact still active (the stop did fail)" "$(jq -r .active "$(run_state_file "$AUTO_REPO")")" "true"
 
 # =====================================================================
 # A7: impl-stop-gate, a counter that cannot be written

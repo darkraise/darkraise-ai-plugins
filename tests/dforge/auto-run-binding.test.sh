@@ -4,6 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
 
 pass=0 fail=0
@@ -29,7 +30,7 @@ unset DFORGE_BIND_WAIT DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK DR_SUPERPOWERS_BUDGE
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
 git -C "$REPO" commit -q --allow-empty -m init
-STATE="$REPO/.dforge/sdd/auto-run.json"
+STATE_REPO="$REPO"
 SPEC=docs/dforge/specs/2026-11-25-widget-design.md
 RUN="$HOME/.claude/dforge/sessions/run"
 beat() { # beat <session>: the heartbeat a live cockpit writes
@@ -62,18 +63,18 @@ newer() { jq -n --arg p "$REPO" '{primary: $p, nonce: "newer", at: 0}' > "$RUN/s
 rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && ar_binding_around s-b9 "$REPO" newer >/dev/null 2>&1; echo $? )
 check "binding: a failed call keeps a newer binding" "$rc|$(bfield s-b9 nonce)" "1|newer"
 
-jq '.rebind = true' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+jq '.rebind = true' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 ar --session s-b2 rebind --to s-b2 >/dev/null 2>&1
-check "binding: rebind writes the new session's" "$(bfield s-b2 primary)|$(jq -r .session "$STATE")" "$REPO|s-b2"
+check "binding: rebind writes the new session's" "$(bfield s-b2 primary)|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "$REPO|s-b2"
 
 # A binding that cannot be written leaves the run with the session that can still stop it.
-jq '.rebind = true | .pending = null' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+jq '.rebind = true | .pending = null' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 HB="$TMP/home-b"
 mkdir -p "$HB/.claude/dforge/sessions"
 printf 'x\n' > "$HB/.claude/dforge/sessions/run"
 (cd "$REPO" && HOME="$HB" bash "$AR" --session s-b9 rebind --to s-b9 >/dev/null 2>&1); status=$?
 check "binding: a rebind whose binding cannot be written leaves the state" \
-  "$status|$(jq -r '"\(.session) \(.rebind) \(.pending)"' "$STATE")" "1|s-b2 true null"
+  "$status|$(jq -r '"\(.session) \(.rebind) \(.pending)"' "$(run_state_file "$STATE_REPO")")" "1|s-b2 true null"
 
 ar --session 'a/b:c' start --spec "$SPEC" --force >/dev/null 2>&1
 check "binding: a session id is made file-safe" "$([ -f "$RUN/a-b-c.json" ] && echo yes)|$(bfield a-b-c primary)" "yes|$REPO"
@@ -90,12 +91,12 @@ check "binding: a refused resume restores it" \
 A="$TMP/repo-a"
 git init -q -b main "$A"
 git -C "$A" commit -q --allow-empty -m init
-ASTATE="$A/.dforge/sdd/auto-run.json"
+ASTATE_REPO="$A"
 a() {
   [ "${1:-}" != --session ] || beat "$2"
   (cd "$A" && bash "$AR" "$@")
 }
-setf() { jq "$1" "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"; }
+setf() { jq "$1" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
 ar --session s-x start --spec "$SPEC" --force >/dev/null 2>&1
 
 out=$(a --session s-x status 2>&1); status=$?
@@ -107,23 +108,23 @@ setf '.pending = "after-compact"'
 ar --session s-x after-compact >/dev/null 2>&1; here=$?
 setf '.pending = "after-compact"'
 a --session s-x after-compact >/dev/null 2>&1; there=$?
-check "resolver: after-compact from another repository" "$there|$(jq -r .pending "$STATE")" "$here|null"
+check "resolver: after-compact from another repository" "$there|$(jq -r .pending "$(run_state_file "$STATE_REPO")")" "$here|null"
 setf '.pending = "compact"'
 out=$(cd "$TMP" && bash "$AR" --session s-x pending 2>&1)
 check "resolver: outside any repository" "$out" "compact"
 setf '.pending = null | .rebind = true'
 a --session s-x rebind --to s-y >/dev/null 2>&1; status=$?
 check "resolver: rebind from another repository binds the new session to the run's primary" \
-  "$status|$(bfield s-y primary)|$(jq -r .session "$STATE")" "0|$REPO|s-y"
+  "$status|$(bfield s-y primary)|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "0|$REPO|s-y"
 setf '.session = "s-x" | .pending = null'
 
-cp "$STATE" "$TMP/b.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/b.before"
 err=$(a --session s-x task-complete 2>&1 >/dev/null); status=$?
 check "resolver: task-complete elsewhere exits 7" \
-  "$status|$err|$(cmp -s "$STATE" "$TMP/b.before" && echo same)" "7|auto-run: run this from the run's checkout: cd '$REPO' && …|same"
+  "$status|$err|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/b.before" && echo same)" "7|auto-run: run this from the run's checkout: cd '$REPO' && …|same"
 err=$(a --session s-x phase final 2>&1 >/dev/null); status=$?
 check "resolver: phase final elsewhere exits 7" \
-  "$status|$err|$(cmp -s "$STATE" "$TMP/b.before" && echo same)" "7|auto-run: run this from the run's checkout: cd '$REPO' && …|same"
+  "$status|$err|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/b.before" && echo same)" "7|auto-run: run this from the run's checkout: cd '$REPO' && …|same"
 
 # --- cd-prefix ---
 REC="$HOME/.claude/dforge/sessions/by-id/s-x.json"
@@ -164,10 +165,10 @@ rm -f "$REC"
 
 # --- resolver: the working directory's run, and the commands that act on it ---
 ar --session s-x stop >/dev/null 2>&1
-cp "$STATE" "$TMP/b.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/b.before"
 a --session s-x start --spec docs/a-spec.md >/dev/null 2>&1
 check "resolver: start ignores a binding to a finished run (A49)" \
-  "$(jq -r .session "$ASTATE" 2>/dev/null)|$(cmp -s "$STATE" "$TMP/b.before" && echo same)" "s-x|same"
+  "$(jq -r .session "$(run_state_file "$ASTATE_REPO")" 2>/dev/null)|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/b.before" && echo same)" "s-x|same"
 jq -n --arg p "$REPO" '{primary: $p, nonce: "n", at: 0}' > "$RUN/s-x.json"
 check "resolver: a local run of the caller wins" "$(a --session s-x status | head -n 1 | grep -c 'spec docs/a-spec.md')" "1"
 
@@ -182,12 +183,12 @@ check "resolver: an active bound run goes before an ended local run" "$out|$stat
 a --session s-old start --spec docs/old.md --force >/dev/null 2>&1
 beat s-old && printf '%s\n' "$(( $(date +%s) - 1000 ))" > "$HOME/.claude/dforge/sessions/cockpit/s-old"
 ar --session s-x start --spec "$SPEC" --force >/dev/null 2>&1
-cp "$STATE" "$TMP/b.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/b.before"
 (cd "$A" && bash "$AR" --session s-x stop --stale >/dev/null 2>&1); s1=$?
-active1=$(jq -r .active "$ASTATE")
+active1=$(jq -r .active "$(run_state_file "$ASTATE_REPO")")
 a --session s-x resume >/dev/null 2>&1; s2=$?
 check "resolver: stop --stale and resume act on this repository" \
-  "$s1|$active1|$s2|$(jq -r '"\(.active) \(.session)"' "$ASTATE")|$(cmp -s "$STATE" "$TMP/b.before" && echo same)" \
+  "$s1|$active1|$s2|$(jq -r '"\(.active) \(.session)"' "$(run_state_file "$ASTATE_REPO")")|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/b.before" && echo same)" \
   "0|false|0|true s-x|same"
 
 # --- ack: a second HOME whose cockpit never echoes ---
@@ -196,7 +197,7 @@ mkdir -p "$H2"
 RN="$TMP/repo-n"
 git init -q -b main "$RN"
 git -C "$RN" commit -q --allow-empty -m init
-NSTATE="$RN/.dforge/sdd/auto-run.json"
+NSTATE_REPO="$RN"
 mute() { # mute <session> ARGS… — from RN, in H2, with a live beat and a 1 s wait
   local s=$1 f
   shift
@@ -207,26 +208,26 @@ mute() { # mute <session> ARGS… — from RN, in H2, with a live beat and a 1 s
 }
 err=$(mute s-n1 start --spec "$SPEC" 2>&1 >/dev/null); status=$?
 check "ack: start without an echo exits 2 (A3)" \
-  "$status|$err|$([ -e "$NSTATE" ] && echo state)|$([ -e "$H2/.claude/dforge/sessions/run/s-n1.json" ] && echo binding)" \
+  "$status|$err|$([ -e "$(run_state_file "$NSTATE_REPO")" ] && echo state)|$([ -e "$H2/.claude/dforge/sessions/run/s-n1.json" ] && echo binding)" \
   "2|auto-run: the cockpit in this session does not see this run||"
 
 (cd "$RN" && beat s-n0 && bash "$AR" --session s-n0 start --spec "$SPEC" >/dev/null 2>&1)
 mkdir -p "$H2/.claude/dforge/sessions/run"
 printf '{"primary":"/elsewhere","nonce":"old","at":1}\n' > "$H2/.claude/dforge/sessions/run/s-n1.json"
 cp "$H2/.claude/dforge/sessions/run/s-n1.json" "$TMP/n1.before"
-cp "$NSTATE" "$TMP/n.before"
+cp "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before"
 mute s-n1 start --spec "$SPEC" --force >/dev/null 2>&1; status=$?
 check "ack: start --force over another run changes nothing (A3)" \
-  "$status|$(cmp -s "$NSTATE" "$TMP/n.before" && echo same)|$(cmp -s "$H2/.claude/dforge/sessions/run/s-n1.json" "$TMP/n1.before" && echo same)" "2|same|same"
+  "$status|$(cmp -s "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before" && echo same)|$(cmp -s "$H2/.claude/dforge/sessions/run/s-n1.json" "$TMP/n1.before" && echo same)" "2|same|same"
 
 (cd "$RN" && beat s-n0 && bash "$AR" --session s-n0 stop >/dev/null 2>&1)
-cp "$NSTATE" "$TMP/n.before"
+cp "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before"
 err=$(mute s-n1 resume 2>&1 >/dev/null); status=$?
 check "ack: resume without an echo exits 2 (A3)" \
-  "$status|$err|$(cmp -s "$NSTATE" "$TMP/n.before" && echo same)" "2|auto-run: the cockpit in this session does not see this run|same"
+  "$status|$err|$(cmp -s "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before" && echo same)" "2|auto-run: the cockpit in this session does not see this run|same"
 
 ar --session s-n3 start --spec "$SPEC" --force >/dev/null 2>&1; status=$?
-check "ack: an echoed start succeeds" "$status|$(jq -r .session "$STATE")" "0|s-n3"
+check "ack: an echoed start succeeds" "$status|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "0|s-n3"
 
 check "status: cockpit sees this run (A4)" "$(ar --session s-n3 status | sed -n 2p)" "cockpit: sees this run"
 rm -f "$RUN/s-n3.seen"
@@ -234,7 +235,7 @@ s1=$(ar --session s-n3 status | sed -n 2p)
 jq -c '.nonce = "other"' "$RUN/s-n3.json" > "$RUN/s-n3.seen"
 check "status: cockpit does not see this run (A4)" "$s1|$(ar --session s-n3 status | sed -n 2p)" "cockpit: does not see this run|cockpit: does not see this run"
 
-jq '.active = true | .rebind = true | .stopped = null' "$NSTATE" > "$NSTATE.tmp" && mv "$NSTATE.tmp" "$NSTATE"
+jq '.active = true | .rebind = true | .stopped = null' "$(run_state_file "$NSTATE_REPO")" > "$(run_state_file "$NSTATE_REPO").tmp" && mv "$(run_state_file "$NSTATE_REPO").tmp" "$(run_state_file "$NSTATE_REPO")"
 t0=$(date +%s%N)
 WAIT=10 mute s-n2 rebind --to s-n2 >/dev/null 2>&1; status=$?
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))

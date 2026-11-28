@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 SCRIPT="$HERE/../../plugins/dforge/scripts/next-step"
 
 pass=0 fail=0
@@ -455,11 +456,11 @@ cp "$REPO/$PLAN" "$AR/$PLAN"
 git -C "$AR" add -A && git -C "$AR" commit -qm init
 mkdir -p "$HOME/.claude/dforge/sessions/cockpit"; date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-p"
 (cd "$AR" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session s-p start --spec docs/dforge/specs/demo.md --force >/dev/null 2>&1)
-ARF="$AR/.dforge/sdd/auto-run.json"
-jq '.version = "0.0.0"' "$ARF" > "$ARF.new" && mv -f "$ARF.new" "$ARF"
-before=$(digest "$ARF")
+ARF_REPO="$AR"
+jq '.version = "0.0.0"' "$(run_state_file "$ARF_REPO")" > "$(run_state_file "$ARF_REPO").new" && mv -f "$(run_state_file "$ARF_REPO").new" "$(run_state_file "$ARF_REPO")"
+before=$(digest "$(run_state_file "$ARF_REPO")")
 (cd "$AR" && CLAUDE_CODE_SESSION_ID=s-p timeout 120 bash "$SCRIPT" --print "$PLAN" >/dev/null 2>&1)
-check "print: a version mismatch is not recorded" "$(jq -r '.active' "$ARF"):$(digest "$ARF")" "true:$before"
+check "print: a version mismatch is not recorded" "$(jq -r '.active' "$(run_state_file "$ARF_REPO")"):$(digest "$(run_state_file "$ARF_REPO")")" "true:$before"
 (cd "$AR" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session s-p stop --reason test >/dev/null 2>&1)
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

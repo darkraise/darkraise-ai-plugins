@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
 LIB="$HERE/../../plugins/dforge/scripts/lib"
 
@@ -31,7 +32,7 @@ unset DFORGE_BIND_WAIT DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK DR_SUPERPOWERS_BUDGE
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
 git -C "$REPO" commit -q --allow-empty -m init
-STATE="$REPO/.dforge/sdd/auto-run.json"
+STATE_REPO="$REPO"
 SPEC=docs/dforge/specs/2026-11-25-widget-design.md
 beat() { # beat <session>: the heartbeat a live cockpit writes
   local f
@@ -43,8 +44,8 @@ ar() {
   [ "${1:-}" != --session ] || beat "$2"
   (cd "$REPO" && bash "$AR" "$@")
 }
-field() { jq -r --arg f "$1" '.[$f] | tostring' "$STATE"; }
-setf() { jq "$1" "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"; }
+field() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$STATE_REPO")"; }
+setf() { jq "$1" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
 compactions() { # compactions N: N compacted calls; prints their exits
   local i out=""
   for ((i = 0; i < $1; i++)); do ar --session s-p compacted >/dev/null 2>&1; out="$out$?"; done
@@ -130,13 +131,13 @@ setf '.phase = "final"'
 out=$(due --tokens 300000); status=$?
 check "due: books a compaction at the limit (A10)" "$status|$out|$(ar --session s-d pending)" "6|due: limit=300000 hard=375000 pending=compact|compact"
 setf '.pending = null'
-cp "$STATE" "$TMP/due.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/due.before"
 out=$(due --tokens 299999); status=$?
-check "due: below the limit books nothing (A14)" "$status|$out|$(cmp -s "$STATE" "$TMP/due.before" && echo same)" "0|due: limit=300000 hard=375000 pending=none|same"
+check "due: below the limit books nothing (A14)" "$status|$out|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/due.before" && echo same)" "0|due: limit=300000 hard=375000 pending=none|same"
 setf '.pending = "after-compact"'
-cp "$STATE" "$TMP/due.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/due.before"
 out=$(due --tokens 900000); status=$?
-check "due: something pending is left alone" "$status|$out|$(cmp -s "$STATE" "$TMP/due.before" && echo same)" "0|due: limit=300000 hard=375000 pending=after-compact|same"
+check "due: something pending is left alone" "$status|$out|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/due.before" && echo same)" "0|due: limit=300000 hard=375000 pending=after-compact|same"
 setf '.pending = null | .regime = "high" | .phase = "plan"'
 p1=$(due --tokens 1)
 setf '.phase = "execute"'
@@ -145,16 +146,16 @@ check "due: the capped high limit" "${p1%% hard=*}|${p2%% hard=*}" "due: limit=3
 setf '.regime = "normal" | .phase = "final"'
 transcript s-d claude-unlisted-0 1000
 rm -f "$HOME/.claude/settings.json"
-cp "$STATE" "$TMP/due.before"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/due.before"
 out=$(due --tokens 900000); status=$?
-check "due: an unknown window" "$status|$out|$(cmp -s "$STATE" "$TMP/due.before" && echo same)" "3|due: unknown|same"
+check "due: an unknown window" "$status|$out|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/due.before" && echo same)" "3|due: unknown|same"
 printf '{"autoCompactWindow": 800000}\n' > "$HOME/.claude/settings.json"
 transcript s-d claude-opus-5-5 1000
 A="$TMP/repo-a"
 git init -q -b main "$A"
 git -C "$A" commit -q --allow-empty -m init
 out=$(cd "$A" && beat s-d && DFORGE_BUDGET=300000 bash "$AR" --session s-d due --tokens 300000); status=$?
-check "due: from another repository" "$status|$(field pending)|$([ -e "$A/.dforge/sdd/auto-run.json" ] && echo state || echo none)" "6|compact|none"
+check "due: from another repository" "$status|$(field pending)|$([ -e "$(run_state_file "$A")" ] && echo state || echo none)" "6|compact|none"
 
 # --- line: the commands that change a run print its budget line last ---
 transcript s-d claude-opus-5-5 100000
