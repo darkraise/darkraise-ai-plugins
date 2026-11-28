@@ -3,6 +3,7 @@
 # stub runners stand in for codex-gate, agy-gate and the two runners.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$HERE/../../plugins/dforge"
 PANEL="$P/scripts/run-review-panel"
 pass=0 fail=0
@@ -205,24 +206,24 @@ done
 calls() { wc -l < "$TMP/$1.calls" | tr -d ' '; }
 qn=0
 runrepo() { # runrepo [STATE] — a fresh checkout Q, with an auto run of s1 when STATE is given; resets the call counts
-  qn=$((qn + 1)); Q="$TMP/q$qn"; QS="$Q/.dforge/sdd/auto-run.json"
+  qn=$((qn + 1)); Q="$TMP/q$qn"; QS_REPO="$Q"
   git init -q "$Q"
-  [ -z "${1:-}" ] || { mkdir -p "$Q/.dforge/sdd"; printf '%s\n' "$1" > "$QS"; }
+  [ -z "${1:-}" ] || { mkdir -p "$Q/.dforge/sdd"; printf '%s\n' "$1" > "$(run_state_file "$QS_REPO")"; }
   : > "$TMP/codex.calls"; : > "$TMP/agy.calls"
 }
 RUN='{"active":true,"session":"s1","phase":"execute","decisions":[],"rulings":[]}'
 qpanel() { # qpanel — the panel with --cwd Q
   out=$(HOME="$TMP/home" DFORGE_NO_SETTINGS=1 bash "$PANEL" --cwd "$Q" --out-dir "$TMP/qout$qn" --kind task --tier heavy --prompt "$TMP/prompt.md" 2>"$TMP/err"); rc=$?
 }
-skips() { jq -c '[(.reviewSkips // [])[] | [.family, .kind, (if .until == null then null else .until - .failedAt end)]]' "$QS"; }
-past() { jq '.reviewSkips[0].until = 1' "$QS" > "$QS.t" && mv "$QS.t" "$QS"; }
+skips() { jq -c '[(.reviewSkips // [])[] | [.family, .kind, (if .until == null then null else .until - .failedAt end)]]' "$(run_state_file "$QS_REPO")"; }
+past() { jq '.reviewSkips[0].until = 1' "$(run_state_file "$QS_REPO")" > "$(run_state_file "$QS_REPO").t" && mv "$(run_state_file "$QS_REPO").t" "$(run_state_file "$QS_REPO")"; }
 
 # --- quota_skip_in_run ---
 runrepo "$RUN"
 now=$(date +%s)
 CODEX_UNTIL=$((now + 3600)) PANEL_CODEX_RUNNER="$TMP/codex-quota-runner" qpanel
 check "quota_skip_in_run: the quota failure records a codex skip until the line's until=" \
-  "$(jq -c --argjson u $((now + 3600)) '[.reviewSkips[] | [.family, .until == $u, .kind]]' "$QS")" '[["codex",true,"quota"]]'
+  "$(jq -c --argjson u $((now + 3600)) '[.reviewSkips[] | [.family, .until == $u, .kind]]' "$(run_state_file "$QS_REPO")")" '[["codex",true,"quota"]]'
 PANEL_CODEX_RUNNER="$TMP/codex-quota-runner" qpanel
 check "quota_skip_in_run: a second panel within the hour skips codex" "$(grep '^codex-judge' <<<"$out")" \
   "codex-judge none/none status=SKIPPED exit=0 out=- evidence=none reason=quota-skip"
@@ -256,7 +257,7 @@ check "agy_claude_quota: a Gemini-row quota records the agy skip" "$(skips)" '[[
 # --- no_run_no_record ---
 runrepo
 PANEL_CODEX_RUNNER="$TMP/codex-quota-runner" qpanel
-check "no_run_no_record: outside an auto run a quota failure writes no state file" "$([ -e "$QS" ] && echo written || echo none)" "none"
+check "no_run_no_record: outside an auto run a quota failure writes no state file" "$([ -e "$(run_state_file "$QS_REPO")" ] && echo written || echo none)" "none"
 PANEL_CODEX_RUNNER="$TMP/codex-quota-runner" qpanel
 check "no_run_no_record: and the next panel runs codex" "$(calls codex)" "2"
 
@@ -269,14 +270,14 @@ chmod +x "$TMP/codex-denied-runner"
 runrepo "$RUN"
 CODEX_STATUS=FAILED PANEL_BOUND_SECONDS=3 PANEL_AGY_RUNNER="$TMP/hang-runner" qpanel
 check "failures_book_total: a FAILED and a TIMEOUT line add 2 panel failures" \
-  "$(grep -c -e ' status=FAILED ' -e ' status=TIMEOUT ' <<<"$out"):$(jq -r .totals.panelFailures "$QS")" "2:2"
+  "$(grep -c -e ' status=FAILED ' -e ' status=TIMEOUT ' <<<"$out"):$(jq -r .totals.panelFailures "$(run_state_file "$QS_REPO")")" "2:2"
 PANEL_CODEX_RUNNER="$TMP/codex-denied-runner" qpanel
-check "failures_book_total: a FAILED line with reason=denied counts as one failure" "$(jq -r .totals.panelFailures "$QS")" "3"
+check "failures_book_total: a FAILED line with reason=denied counts as one failure" "$(jq -r .totals.panelFailures "$(run_state_file "$QS_REPO")")" "3"
 qpanel
-check "failures_book_total: OK lines add nothing" "$(jq -r .totals.panelFailures "$QS")" "3"
+check "failures_book_total: OK lines add nothing" "$(jq -r .totals.panelFailures "$(run_state_file "$QS_REPO")")" "3"
 runrepo '{"active":true,"session":"s2","phase":"execute","decisions":[],"rulings":[]}'
 CODEX_STATUS=FAILED qpanel
-check "failures_book_total: a run bound to another session books nothing" "$(jq -r '.totals.panelFailures // 0' "$QS")" "0"
+check "failures_book_total: a run bound to another session books nothing" "$(jq -r '.totals.panelFailures // 0' "$(run_state_file "$QS_REPO")")" "0"
 
 # --- hyphen_id_seam: a hyphenated family id reaches its seams ---
 rm -rf "$TMP/reg"; mkdir -p "$TMP/reg" "$TMP/home"

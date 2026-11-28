@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dforge" && pwd)"
 S="$P/scripts"
 TMP="$(mktemp -d)"
@@ -262,7 +263,7 @@ check "A11: the hook output stays under the 10,000-character cap" "$([ "${#ctx}"
 R12="$TMP/ar"
 mkrepo "$R12"
 AR="$S/auto-run"
-STATE12="$R12/.dforge/sdd/auto-run.json"
+STATE12_REPO="$R12"
 beat() { # beat <session> [age seconds]: the heartbeat a live cockpit writes
   local f
   f="$HOME/.claude/dforge/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
@@ -293,11 +294,11 @@ check "A12: and leaves no clear pending" "$(arun s-12 pending)" "none"
 beat s-12 100000
 (cd "$R12" && bash "$AR" --session s-other stop --stale >"$TMP/o" 2>&1); rc=$?
 check "A12: stop --stale stops a run whose owner session is dead (exit 0)" "$rc" "0"
-check "A12: the run is no longer active" "$(jq -r '.active' "$STATE12" | tr -d '\r')" "false"
+check "A12: the run is no longer active" "$(jq -r '.active' "$(run_state_file "$STATE12_REPO")" | tr -d '\r')" "false"
 arun s-12b start --spec docs/spec12.md --force >/dev/null
 (cd "$R12" && bash "$AR" --session s-other stop --stale >"$TMP/o" 2>&1); rc=$?
 check "A12: stop --stale leaves a live owner alone (exit 3)" "$rc" "3"
-check "A12: the live run stays active" "$(jq -r '.active' "$STATE12" | tr -d '\r')" "true"
+check "A12: the live run stays active" "$(jq -r '.active' "$(run_state_file "$STATE12_REPO")" | tr -d '\r')" "true"
 check "A12: resume-execution names a stale run and the command that stops it" "$(grep -c 'stop --stale' "$P/skills/resume-execution/SKILL.md")" "1"
 
 # --- A13: darkmem stores applied and no Node on PATH ---

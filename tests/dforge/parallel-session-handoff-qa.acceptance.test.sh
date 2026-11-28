@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 PLUGIN=$(basename "$HERE")
 STATE=".$PLUGIN" DOCS="docs/$PLUGIN" PATHCMD="$PLUGIN-path" MIGRATE="$PLUGIN-migrate"
 SCRIPTS="$HERE/../../plugins/$PLUGIN/scripts"
@@ -552,7 +553,7 @@ lacks "A12: ... of any session" "$OUT" "CLAIMED sentinel"
 ar() { # ar <session> <args...> — auto-run in the primary as that session
   (cd "$TOP" && CLAUDE_CODE_SESSION_ID=$1 timeout 120 bash "$AR" --session "$1" "${@:2}" 2>&1)
 }
-arfield() { jq -r --arg f "$1" '.[$f] | tostring' "$TOP/$STATE/sdd/auto-run.json"; }
+arfield() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$TOP")"; }
 fixture
 beat $S1 0
 ar $S1 start --spec "$DOCS/specs/D.md" >/dev/null

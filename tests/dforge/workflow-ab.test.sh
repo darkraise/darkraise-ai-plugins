@@ -9,6 +9,7 @@ case ${OSTYPE:-} in
 esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 WAB="$HERE/../../evals/workflow-ab"
 FIXTURE="$WAB/fixture"
 PLAN=docs/dforge/plans/2026-01-01-fixture.md
@@ -295,7 +296,7 @@ if [ -e "\$T/beat" ] || [ -e "\$T/finish-then-exit" ]; then
 fi
 if [ -e "\$T/finish-then-exit" ]; then
   sleep 1
-  printf '{"active":false,"phase":"finish"}\\n' > .dforge/sdd/auto-run.json
+  printf '{"active":false,"phase":"finish"}\\n' > .dforge/sdd/auto-run.json  # legacy file
   exit 0
 fi
 [ -e "\$T/hang" ] && exec sleep 300

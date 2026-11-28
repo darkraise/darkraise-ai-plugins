@@ -4,6 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$HERE/../../plugins/dforge"
 BRIEF="$P/scripts/task-brief"
 CLOSE="$P/scripts/task-close"
@@ -265,8 +266,8 @@ mkdir -p "$HOME/.claude/dforge/sessions/cockpit"
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-tc"
 bash "$P/scripts/auto-run" --session s-tc start --spec docs/spec.md --isolation in-place >/dev/null 2>&1
 git checkout -q -b auto/tc
-AST="$(git rev-parse --show-toplevel)/.dforge/sdd/auto-run.json"
-jq '.phase = "execute" | .branch = "auto/tc"' "$AST" > "$AST.tmp" && mv "$AST.tmp" "$AST"
+AST_REPO="$(git rev-parse --show-toplevel)"
+jq '.phase = "execute" | .branch = "auto/tc"' "$(run_state_file "$AST_REPO")" > "$(run_state_file "$AST_REPO").tmp" && mv "$(run_state_file "$AST_REPO").tmp" "$(run_state_file "$AST_REPO")"
 run bash "$BRIEF" --open docs/auto-plan.md 1
 CLAUDE_CODE_SESSION_ID=s-tc run bash "$CLOSE" docs/auto-plan.md 1 "$CP"
 check "auto: task-close prints one budget line (A13)" \

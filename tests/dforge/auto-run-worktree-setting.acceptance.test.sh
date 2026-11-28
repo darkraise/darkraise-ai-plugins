@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dforge" && pwd)"
 S="$P/scripts"
 AR="$S/auto-run"
@@ -19,7 +20,7 @@ export LC_ALL=C MSYS_NO_PATHCONV=1 DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GI
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 unset DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK CLAUDE_CONFIG_DIR CODEX_HOME CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_PROJECT_DIR
 REPO="$TMP/repo"
-STATE="$REPO/.dforge/sdd/auto-run.json"
+STATE_REPO="$REPO"
 SPEC=docs/dforge/specs/2026-11-08-widget-design.md
 
 pass=0 fail=0
@@ -47,7 +48,7 @@ arun() { # arun <dir> <session> <args...>
   beat "$s"
   (cd "$dir" && bash "$AR" --session "$s" "$@")
 }
-field() { jq -r --arg f "$1" '.[$f] | tostring' < "$STATE" | tr -d '\r'; }
+field() { jq -r --arg f "$1" '.[$f] | tostring' < "$(run_state_file "$STATE_REPO")" | tr -d '\r'; }
 fresh() { # a new repository on main with two tracked files and no run
   rm -rf "$REPO" "$TMP/side"
   git init -q -b main "$REPO"
@@ -71,13 +72,13 @@ check "A1: the state records in-place" "$(field isolation)" "in-place"
 has "A1: status prints the isolation" "$(arun "$REPO" t1 status)" "isolation in-place"
 arun "$REPO" t1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 has "A2: a start without --isolation reads as worktree" "$(arun "$REPO" t1 status)" "isolation worktree"
-jq 'del(.isolation)' < "$STATE" > "$TMP/state.json" && mv "$TMP/state.json" "$STATE"
+jq 'del(.isolation)' < "$(run_state_file "$STATE_REPO")" > "$TMP/state.json" && mv "$TMP/state.json" "$(run_state_file "$STATE_REPO")"
 has "A2: a state file without the field reads as worktree" "$(arun "$REPO" t1 status)" "isolation worktree"
-rm -f "$STATE"
+rm -f "$(run_state_file "$STATE_REPO")"
 out=$(arun "$REPO" t1 start --spec "$SPEC" --register docs/r.md --isolation elsewhere 2>&1); status=$?
 check "A3: an unknown isolation exits 2" "$status" "2"
 has "A3: and says which values it takes" "$out" "auto-run: --isolation must be worktree or in-place"
-check "A3: and writes no state file" "$([ -e "$STATE" ] && echo yes || echo no)" "no"
+check "A3: and writes no state file" "$([ -e "$(run_state_file "$STATE_REPO")" ] && echo yes || echo no)" "no"
 
 fresh
 arun "$REPO" t1 start --spec "$SPEC" --register docs/r.md --isolation in-place >/dev/null
@@ -242,7 +243,7 @@ has "and points at Step 0" "$out" "follow dforge:using-git-worktrees Step 0 for 
 
 fresh
 arun "$REPO" fx start --spec "$SPEC" --register docs/r.md --isolation worktree >/dev/null
-jq 'del(.isolation)' < "$STATE" > "$TMP/state.json" && mv "$TMP/state.json" "$STATE"
+jq 'del(.isolation)' < "$(run_state_file "$STATE_REPO")" > "$TMP/state.json" && mv "$TMP/state.json" "$(run_state_file "$STATE_REPO")"
 git -C "$REPO" switch -q -c feature
 out=$(arun "$REPO" fx phase execute 2>&1); status=$?
 check "A2: a state without isolation is guarded as worktree in the primary checkout" "$status:$(field phase)" "4:spec"
@@ -297,7 +298,7 @@ arun "$REPO" fx start --spec "$SPEC" --register docs/r.md --isolation in-place >
 git -C "$REPO" switch -q -c auto/widget
 arun "$REPO" fx setup-branch auto/widget >/dev/null
 arun "$REPO" fx phase execute
-jq '.branchBase = "0000000000000000000000000000000000000001"' < "$STATE" > "$TMP/state.json" && mv "$TMP/state.json" "$STATE"
+jq '.branchBase = "0000000000000000000000000000000000000001"' < "$(run_state_file "$STATE_REPO")" > "$TMP/state.json" && mv "$TMP/state.json" "$(run_state_file "$STATE_REPO")"
 out=$(arun "$REPO" fx phase final 2>&1); status=$?
 check "an unreadable branch base: phase final exits 4" "$status:$(field phase)" "4:execute"
 has "and says git could not tell" "$out" "auto-run: git could not list the commits since the run's branch base; stop the run"

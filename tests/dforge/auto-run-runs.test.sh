@@ -4,6 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
 
 pass=0 fail=0
@@ -25,7 +26,6 @@ export MSYS_NO_PATHCONV=1 DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_
 . "$HERE/fixtures/cockpit-ack.sh"
 cockpit_ack_start "$HOME"
 unset DFORGE_BIND_WAIT DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK DR_SUPERPOWERS_BUDGET DR_SUPERPOWERS_JQ CLAUDE_CONFIG_DIR CODEX_HOME CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_PROJECT_DIR
-. "$HERE/fixtures/run-state.sh"
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -40,7 +40,7 @@ ar_in() { # ar_in <dir> [--session ID] ARGS…: auto-run in DIR, the session's c
 
 # --- the run-state fixture ---
 check "run-state: no run file resolves to the legacy path" \
-  "$(run_state_file "$REPO")|$(run_state_id "$REPO")" "$REPO/.dforge/sdd/auto-run.json|legacy"
+  "$(run_state_file "$REPO")|$(run_state_id "$REPO")" "$REPO/.dforge/sdd/auto-run.json|legacy"  # legacy file
 
 mkdir -p "$REPO/.dforge/sdd/auto-run"
 printf '%s\n' '{"active":true,"session":"s-fixture-a","runId":"1-1-1"}' > "$REPO/.dforge/sdd/auto-run/1-1-1.json"

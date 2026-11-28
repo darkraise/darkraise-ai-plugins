@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dforge" && pwd)"
 S="$P/scripts"
 AR="$S/auto-run"
@@ -81,7 +82,7 @@ ctx() { # ctx <dir> <session> <args...>: context-size as that session
 lastline() { tail -n 1 <<<"$1"; }
 verdict() { sed -n 's/.* — \(ok\|compact\|handoff\) — source.*/\1/p' <<<"$1" | tail -n 1; }
 limitk() { sed -n 's/.* of \([0-9][0-9]*\)k (.*/\1/p' <<<"$1" | tail -n 1; }
-state() { printf '%s/.dforge/sdd/auto-run.json' "$1"; }
+state() { run_state_file "$1"; }
 field() { jq -r --arg f "$2" '.[$f] | tostring' < "$(state "$1")" | tr -d '\r'; }
 sum() { { cksum < "$1"; } 2>/dev/null || echo absent; }
 bfield() { jq -r --arg f "$2" '.[$f] | tostring' "$RUN/$1.json" 2>/dev/null | tr -d '\r'; }
