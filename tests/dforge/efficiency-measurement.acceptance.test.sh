@@ -632,7 +632,7 @@ check "A12: a call from the run's own version warns nothing" "$(grep -c 'version
 # --- A13: the budget line after every task-close of an auto run ---
 RW="$TMP/rw"; newrepo "$RW"
 tscript w1 50000 >/dev/null
-arrun "$RW" w1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
+arrun "$RW" w1 start --spec docs/s.md --register docs/r.md --force >/dev/null 2>&1
 arrun "$RW" w1 attach --plan docs/plans/p.md >/dev/null 2>&1
 rw() { (cd "$RW" && CLAUDE_CODE_SESSION_ID=w1 bash "$KIT/scripts/$1" "${@:2}"); }
 rw task-brief --open docs/plans/p.md 1 >/dev/null 2>&1
@@ -751,7 +751,7 @@ out=$(panel "$RPA")
 check "A14: after a second quota failure the family stays skipped past its named reset" "$(launches):$(grep -c 'reason=quota-skip' <<<"$out")" "$LAUNCHES:1"
 # no reset named: 5 hours
 RPB="$TMP/rpb"; newrepo "$RPB"
-arrun "$RPB" pr1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
+arrun "$RPB" pr1 start --spec docs/s.md --register docs/r.md --force >/dev/null 2>&1
 quota_line ""
 panel "$RPB" >/dev/null
 check "A14: with no reset named the skip lasts 5 hours" "$(skips "$RPB" | jq -c '(.[0].until - .[0].failedAt) | . >= 17990 and . <= 18010')" "true"

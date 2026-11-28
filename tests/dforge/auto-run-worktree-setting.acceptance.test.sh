@@ -75,10 +75,11 @@ has "A2: a start without --isolation reads as worktree" "$(arun "$REPO" t1 statu
 jq 'del(.isolation)' < "$(run_state_file "$STATE_REPO")" > "$TMP/state.json" && mv "$TMP/state.json" "$(run_state_file "$STATE_REPO")"
 has "A2: a state file without the field reads as worktree" "$(arun "$REPO" t1 status)" "isolation worktree"
 rm -f "$(run_state_file "$STATE_REPO")"
+runs_before=$(ls "$REPO/.dforge/sdd/auto-run" 2>/dev/null | wc -l | tr -d ' ')
 out=$(arun "$REPO" t1 start --spec "$SPEC" --register docs/r.md --isolation elsewhere 2>&1); status=$?
 check "A3: an unknown isolation exits 2" "$status" "2"
 has "A3: and says which values it takes" "$out" "auto-run: --isolation must be worktree or in-place"
-check "A3: and writes no state file" "$([ -e "$(run_state_file "$STATE_REPO")" ] && echo yes || echo no)" "no"
+check "A3: and writes no state file" "$(ls "$REPO/.dforge/sdd/auto-run" 2>/dev/null | wc -l | tr -d ' ')" "$runs_before"
 
 fresh
 arun "$REPO" t1 start --spec "$SPEC" --register docs/r.md --isolation in-place >/dev/null

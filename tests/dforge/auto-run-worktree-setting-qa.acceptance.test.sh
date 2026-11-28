@@ -53,7 +53,7 @@ newrepo() { # newrepo <name>: a repository on main with tracked files
   git -C "$REPO" commit -q -m base
 }
 startrun() { # startrun [start flags]: start a run in CWD, commit its register, attach a plan
-  ar start --spec "$SPEC" --register docs/r.md "$@" >/dev/null
+  ar start --spec "$SPEC" --register docs/r.md --force "$@" >/dev/null
   git -C "$CWD" add -A -- docs
   git -C "$CWD" diff --cached --quiet || git -C "$CWD" commit -q -m register
   ar attach --plan docs/plan.md

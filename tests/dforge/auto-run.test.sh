@@ -110,23 +110,24 @@ rm -f "$HOME/.dforge/config.json"
 check "pending: none" "$(ar --session s-1 pending)" "none"
 check "the environment names the session" "$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-1 bash "$AR" pending)" "none"
 
-# --- a second start ---
+# --- a second start: another session's run, live or gone, never blocks one ---
 live s-1
 ar --session s-2 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a second start while the first is live: exit 4" "$status:$(field session)" "4:s-1"
+check "a second start beside a live run of another session: exit 0, both active" \
+  "$status:$(jq -r .active "$(run_state_file "$REPO" s-1)"):$(field session)" "0:true:s-2"
 live s-1 '2 hours ago'
 beat s-1 7200
-jq '.decisions = [{"id":"d1"}] | .rulings = ["r1"]' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
-err=$(ar --session s-2 start --spec "$SPEC" --register docs/r.md 2>&1 >/dev/null); status=$?
-check "a stale run holding decisions refuses a start" "$status:$(grep -c 'auto-run stop --stale' <<<"$err"):$(field session):$(jq '.decisions | length' "$(run_state_file "$STATE_REPO")")" "4:1:s-1:1"
-jq '.decisions = [] | .rulings = []' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
-ar --session s-2 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a stale run gives way" "$status:$(field session):$(field register)" "0:s-2:docs/r.md"
+S1F=$(run_state_file "$REPO" s-1)
+jq '.decisions = [{"id":"d1"}] | .rulings = ["r1"]' "$S1F" > "$S1F.tmp" && mv "$S1F.tmp" "$S1F"
+err=$(ar --session s-2 start --spec "$SPEC" --register docs/r.md --force 2>&1 >/dev/null); status=$?
+check "a start beside a gone owner's run holding decisions leaves that run's file" \
+  "$status:$(jq -r '[(.decisions | length), .active] | map(tostring) | join(":")' "$S1F"):$(field session)" "0:1:true:s-2"
+check "a start beside a gone owner's run: its own run is the new one" "$status:$(field session):$(field register)" "0:s-2:docs/r.md"
 mkdir -p "$HOME/.claude/projects/q"
 printf '{}\n' > "$HOME/.claude/projects/q/s-2.jsonl"
 rm -f "$HOME/.claude/dforge/sessions/cockpit/s-2"
 ar --session s-1 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a live transcript without a record still counts" "$status:$(field session)" "4:s-2"
+check "a session's own active run refuses its start, its owner's liveness aside" "$status:$(field session)" "4:s-2"
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "--force replaces a live run" "$status:$(field session)" "0:s-1"
 
@@ -178,8 +179,8 @@ stamp s-4 -5
 at_now --session s-3 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
 check "a run whose heartbeat is a few seconds ahead is live" "$status:$(field session)" "4:s-4"
 stamp s-4 -3600
-at_now --session s-3 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a run whose heartbeat is an hour ahead is stale" "$status:$(field session)" "0:s-3"
+at_now --session s-3 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
+check "a run whose heartbeat is an hour ahead blocks no start" "$status:$(field session)" "0:s-3"
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with its own heartbeat an hour ahead: no live cockpit" "$status:$(field session)" "2:s-3"
 ar --session s.7 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
@@ -385,8 +386,11 @@ check "no flock: a stale reclaim guard is cleared" "$status:$(jq -r '.rulings | 
 
 # The binding is checked again under the lock, so a caller that passed the
 # first check before the run moved to another session changes nothing.
-ar --session s-2 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-1 ar_stop 'from s-1' ) 2>/dev/null
+# The run moves as a rebind moves it: its file names another session.
+ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+LEFT=$(run_state_file "$REPO" s-1)
+jq '.session = "s-2"' "$LEFT" > "$LEFT.tmp" && mv "$LEFT.tmp" "$LEFT"
+( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 ar_stop 'from s-1' ) 2>/dev/null
 status=$?
 check "an update for a session the run left is refused" "$status:$(field active):$(field session)" "3:true:s-2"
 
@@ -412,6 +416,7 @@ held() {
 for lock in flock no-such-flock; do
   [ "$lock" = no-such-flock ] || command -v flock >/dev/null 2>&1 || continue
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+  OLD=$(run_state_file "$REPO" s-1)
   rm -f "$(run_state_file "$STATE_REPO").ready"
   if [ "$lock" = flock ]; then
     flock "$(run_state_file "$STATE_REPO").lock" bash -c 'touch "$1.ready"; s=$(cat "$1"); sleep 2; jq ".rulings = [\"held\"]" <<<"$s" > "$1.held" && mv -f "$1.held" "$1"' _ "$(run_state_file "$STATE_REPO")" &
@@ -421,10 +426,11 @@ for lock in flock no-such-flock; do
     (s=$(cat "$(run_state_file "$STATE_REPO")"); sleep 2; jq '.rulings = ["held"]' <<<"$s" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; rmdir "$(run_state_file "$STATE_REPO").lockd") &
   fi
   holder=$!
-  held "$lock: a start waits for the lock" || continue
-  DFORGE_FLOCK=$lock ar --session s-2 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+  held "$lock: a forced start waits for the lock of the run it replaces" || continue
+  DFORGE_FLOCK=$lock ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
   wait
-  check "$lock: a start waits for the lock" "$(field session):$(field rulings)" "s-2:[]"
+  check "$lock: a forced start waits for the lock of the run it replaces" \
+    "$(field session):$(field rulings):$(jq -c '[.active, .rulings]' "$OLD")" 's-1:[]:[false,["held"]]'
 done
 
 # The refusal is the caller's own status, not a generic failure, from every
@@ -434,8 +440,10 @@ done
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec flock "$@"\n' "$TMP/flock.log" > "$TMP/count-flock"
 chmod +x "$TMP/count-flock"
 for fn in ar_failure ar_stalled ar_compacted; do
-  ar --session s-2 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  ( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-1 $fn ) 2>/dev/null
+  ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+  LEFT=$(run_state_file "$REPO" s-1)
+  jq '.session = "s-2"' "$LEFT" > "$LEFT.tmp" && mv "$LEFT.tmp" "$LEFT"
+  ( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 $fn ) 2>/dev/null
   status=$?
   check "$fn for a session the run left: status 3" "$status:$(field session)" "3:s-2"
   if command -v flock >/dev/null 2>&1; then
@@ -446,7 +454,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
     esac
     jq "$below" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
     : > "$TMP/flock.log"
-    ( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-2 DFORGE_FLOCK="$TMP/count-flock" $fn ) >/dev/null 2>&1
+    ( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-2 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-2 DFORGE_FLOCK="$TMP/count-flock" $fn ) >/dev/null 2>&1
     status=$?
     check "$fn: the cap stop is one locked update" "$status:$(field active):$(wc -l < "$TMP/flock.log" | tr -d ' ')" "5:false:1"
   else
@@ -509,8 +517,8 @@ rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "
   && AR_SESSION=s-1 ar_update '.x = 1' >/dev/null 2>&1; echo $? )
 check "under the lock: an update whose run was replaced while it waited is refused" "$rc:$(field x)" "3:null"
 
-live s-1
-beat s-1
+# s-9's own active run refuses it: refusal a.
+ar --session s-9 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-9 _ar_start_bound docs/dforge/specs/2026-10-14-gadget-design.md "" 0 worktree "$(run_state_file "$STATE_REPO")" >/dev/null 2>&1; echo $? )
 check "start: a start refused under the lock leaves no register" \
   "$rc:$([ -e "$REPO/docs/dforge/registers/$(date +%Y-%m-%d)-gadget-auto.md" ] && echo kept || echo none)" "4:none"
@@ -901,6 +909,11 @@ check "clear: a handoff held by another live session stops with exit 5" \
 rm -f "$REPO/.dforge/handoff/claims/plan"
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 ar --session s-1 attach --plan docs/plan.md
+# s-1's run alone is active, as when the repository held one run.
+for f in "$REPO"/.dforge/sdd/auto-run/*.json; do
+  [ "$(jq -r '.session != "s-1" and .active == true' "$f")" = true ] || continue
+  jq '.active = false | .stopped = "test: one run at a time here"' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+done
 # --- stop --stale (row 33) ---
 ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
 check "stop --stale: refused while the owner lives" "$status:$(field active)" "3:true"
@@ -1223,7 +1236,8 @@ panel failures: 1"
 jq '.mismatch = {run: "5.1.1", root: "R1", call: "5.2.0", callRoot: "R2", at: "2026-01-01T00:00:00Z"}' "$(run_state_file "$CTS_REPO")" > "$TMP/st" && mv "$TMP/st" "$(run_state_file "$CTS_REPO")"
 check "counters_after_events: a recorded mismatch adds the version line" \
   "$(rs "$D" --session s2 counters 2>&1 | sed -n '7,$p')" "version mismatch: 5.1.1 at R1 vs 5.2.0 at R2"
-check "counters_after_events: counters reads a run bound to another session" "$(rs "$D" --session s9 counters 2>/dev/null | wc -l | tr -d ' ')" "7"
+err=$(rs "$D" --session s9 counters 2>&1 >/dev/null); status=$?
+check "counters_after_events: counters from a session that owns no run exits 3" "$status|$err" "3|auto-run: no auto run in this checkout"
 rs "$D" --session s2 stop --reason y >/dev/null 2>&1
 rs "$D" --session s2 total holds >/dev/null 2>&1
 check "counters_after_events: total leaves a stopped run as it is" "$(jq -r .totals.holds "$(run_state_file "$CTS_REPO")")" "1"

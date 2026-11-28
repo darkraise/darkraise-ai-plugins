@@ -54,8 +54,10 @@ ar --session s-b1 start --spec "$SPEC" --force >/dev/null 2>&1
 n2=$(bfield s-b1 nonce)
 check "binding: a second start writes a fresh nonce" "$([ -n "$n1" ] && [ "$n1" != "$n2" ] && echo differ)" "differ"
 
+ar --session s-b3 start --spec "$SPEC" >/dev/null 2>&1
+cp "$RUN/s-b3.json" "$TMP/b3.before"
 ar --session s-b3 start --spec "$SPEC" >/dev/null 2>&1; status=$?
-check "binding: a refused start leaves it" "$status|$([ -e "$RUN/s-b3.json" ] && echo present || echo absent)" "4|absent"
+check "binding: a refused start leaves it" "$status|$(cmp -s "$RUN/s-b3.json" "$TMP/b3.before" && echo same)" "4|same"
 
 # The command rewrote the binding (a newer write of the same session's): the
 # rollback leaves it.
@@ -82,10 +84,12 @@ check "binding: a session id is made file-safe" "$([ -f "$RUN/a-b-c.json" ] && e
 # The resume of an active run is refused under the lock, after the write.
 before=$(cksum < "$RUN/s-b1.json")
 ar --session s-b1 resume >/dev/null 2>&1; s1=$?
+ar --session s-b5 start --spec "$SPEC" >/dev/null 2>&1
+cp "$RUN/s-b5.json" "$TMP/b5.before"
 ar --session s-b5 resume >/dev/null 2>&1; s5=$?
 check "binding: a refused resume restores it" \
-  "$s1|$(cksum < "$RUN/s-b1.json")|$s5|$([ -e "$RUN/s-b5.json" ] && echo present || echo absent)|$(ls "$RUN" | grep -c keep)" \
-  "4|$before|4|absent|0"
+  "$s1|$(cksum < "$RUN/s-b1.json")|$s5|$(cmp -s "$RUN/s-b5.json" "$TMP/b5.before" && echo same)|$(ls "$RUN" | grep -c keep)" \
+  "4|$before|4|same|0"
 
 # --- resolver: the run lives in B ($REPO), bound to s-x; A is another repository ---
 A="$TMP/repo-a"

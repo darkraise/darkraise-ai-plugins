@@ -4,9 +4,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# With no state file there is no run to answer for, so pending (every Stop)
-# and status (every task-close) say so before the libraries load. The path is
-# ar_path's: the primary checkout's state directory.
+# With no run file and no legacy file there is no run to answer for, so
+# pending (every Stop) and status (every task-close) say so before the
+# libraries load, without jq. The paths are ar_runs_json's.
 fast_cmd=${1:-} fast_n=$#
 if [ "$fast_cmd" = --session ] && [ $# -ge 3 ] && [ -n "$2" ]; then fast_cmd=$3 fast_n=$(($# - 2)); fi
 # A caller with a binding may have its run in another checkout, and outside
@@ -18,7 +18,8 @@ case "$fast_cmd:$fast_n" in
     [ "${1:-}" != --session ] || fast_sid=${2:-}
     if fast_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r') \
        && fast_primary=$(git -C "$(dirname "$fast_common")" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') \
-       && [ -n "$fast_primary" ] && [ ! -f "$(dforge_dir state "$fast_primary")/sdd/auto-run.json" ] \
+       && [ -n "$fast_primary" ] && fast_sdir="$(dforge_dir state "$fast_primary")/sdd" \
+       && [ ! -f "$fast_sdir/auto-run.json" ] && ! compgen -G "$fast_sdir/auto-run/*.json" >/dev/null \
        && { [ "${AR_RESOLVE:-}" = local ] || [ -z "$fast_sid" ] \
             || [ ! -f "${HOME:-}/.claude/dforge/sessions/run/$(printf '%s' "$fast_sid" | tr -c 'A-Za-z0-9' '-').json" ]; }; then
       echo "auto-run: no auto run is bound to this session" >&2
@@ -104,6 +105,7 @@ cmd=$1
 shift
 # These act on the working directory's run, never on one a binding names.
 case "$cmd:${1:-}" in start:* | resume:* | stop:--stale) export AR_RESOLVE=local ;; esac
+ar_path_cache
 
 # Needs no run: it runs before the spec review that starts one.
 if [ "$cmd" = preflight ]; then
@@ -245,7 +247,7 @@ case $cmd in
   counters) [ $# -eq 0 ] || usage; ar_counters || { echo "auto-run: no auto run in this checkout" >&2; exit 3; } ;;
   log)
     [ $# -eq 0 ] || usage
-    log=$(ar_path 2>/dev/null) && log="$(dirname "$log")/auto-run-log.tsv" && [ -f "$log" ] \
+    { log=$(ar_log_file 2>/dev/null) || log="$(ar_state_dir 2>/dev/null)/auto-run-log.tsv"; } && [ -f "$log" ] \
       || { echo "auto-run: no run log in this checkout" >&2; exit 3; }
     tr -d '\r' < "$log"
     ;;
