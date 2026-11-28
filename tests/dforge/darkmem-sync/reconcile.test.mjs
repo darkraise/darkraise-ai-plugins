@@ -218,6 +218,20 @@ test("an active auto run is in progress", () => {
   assert.deepEqual(inProgress(cfgFor(repo, env)), ["an auto run is active"], "a linked record is read through");
 });
 
+test("inProgress reports an active run file", () => {
+  const repo = makeRepo();
+  const { env } = mapped(repo);
+  const runs = path.join(repo, ".dforge", "sdd", "auto-run");
+  write(path.join(runs, "100-1-1.json"), JSON.stringify({ active: true, session: "s-1" }));
+  assert.deepEqual(inProgress(cfgFor(repo, env)), ["an auto run is active"]);
+  write(path.join(runs, "100-1-1.json"), JSON.stringify({ active: false, session: "s-1" }));
+  write(path.join(runs, "200-2-2.json"), JSON.stringify({ active: false, session: "s-2" }));
+  write(path.join(runs, "300-3-3.json"), "not json");
+  assert.deepEqual(inProgress(cfgFor(repo, env)), []);
+  write(path.join(runs, "200-2-2.json"), JSON.stringify({ active: true, session: "s-2" }));
+  assert.deepEqual(inProgress(cfgFor(repo, env)), ["an auto run is active"]);
+});
+
 for (const [name, at] of [["auto-run.json", [".dforge", "sdd", "auto-run.json"]], ["completed.md", ["docs", "dforge", "plans", "completed.md"]]]) {
   test(`a named pipe at ${name} never blocks reconcile: it records no active run and no finished plan`, { skip: process.platform === "win32" }, async t => {
     const stub = await startStub();

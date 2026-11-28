@@ -206,15 +206,27 @@ export function planFinished(cfg, checkout, identity, tops) {
 // when it has no identity line.
 export function inProgress(cfg, tops = worktreeTops(cfg).tops) {
   const found = [];
+  const sddState = path.join(dforgeDir("state", cfg.repoRoot), "sdd");
+  const runDir = path.join(sddState, "auto-run");
+  let runNames = [];
   try {
-    const run = JSON.parse(readRegular(path.join(dforgeDir("state", cfg.repoRoot), "sdd", "auto-run.json"), { follow: true }).toString("utf8"));
-    if (run?.active === true) found.push("an auto run is active");
+    runNames = fs.readdirSync(runDir).filter(name => name.endsWith(".json")).sort();
   } catch {
-    // No auto run, or an unreadable record, which auto-run.sh reads as inactive
-    // too. The record is read through a link, as auto-run.sh reads it; one that
-    // is not a regular file holds no run, since auto-run.sh writes the record
-    // with tmp+mv, which replaces a link or a pipe at the path.
+    // No run directory: only the legacy record can hold a run.
   }
+  const records = [...runNames.map(name => path.join(runDir, name)), path.join(sddState, "auto-run.json")];
+  const isActive = record => {
+    try {
+      return JSON.parse(readRegular(record, { follow: true }).toString("utf8"))?.active === true;
+    } catch {
+      // No auto run, or an unreadable record, which auto-run.sh reads as inactive
+      // too. The record is read through a link, as auto-run.sh reads it; one that
+      // is not a regular file holds no run, since auto-run.sh writes the record
+      // with tmp+mv, which replaces a link or a pipe at the path.
+      return false;
+    }
+  };
+  if (records.some(isActive)) found.push("an auto run is active");
   for (const { sdd, checkout } of ledgerSources(cfg, tops)) {
     for (const { name: slug, linked } of dirEntries(sdd)) {
       // A linked plan directory is not read through, so nothing can show its

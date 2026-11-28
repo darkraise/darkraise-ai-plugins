@@ -84,5 +84,32 @@ check "prune: old bindings and seen files go" \
 check "prune: an active run's binding stays" \
   "$([ -e "$RD/live.json" ] && echo kept || echo gone) $([ -e "$RD/live.seen" ] && echo kept || echo gone)" "kept kept"
 
+# prune_bound SESSION PRIMARY — an old binding and seen file of SESSION naming PRIMARY.
+prune_bound() {
+  jq -nc --arg p "$2" '{primary: $p, nonce: "n", at: 1}' > "$RD/$1.json"
+  cp "$RD/$1.json" "$RD/$1.seen"
+  touch -t 202001010000 "$RD/$1.json" "$RD/$1.seen"
+}
+kept() { printf '%s %s' "$([ -e "$RD/$1.json" ] && echo kept || echo gone)" "$([ -e "$RD/$1.seen" ] && echo kept || echo gone)"; }
+
+mkdir -p "$TMP/many/.dforge/sdd/auto-run"
+printf '{"active":false,"session":"s-other-0002"}\n' > "$TMP/many/.dforge/sdd/auto-run/100-1-1.json"
+printf '{"active":true,"session":"s-prune-0001"}\n' > "$TMP/many/.dforge/sdd/auto-run/200-2-2.json"
+prune_bound s-prune-0001 "$TMP/many"
+ss_prune
+first=$(kept s-prune-0001)
+printf '{"active":false,"session":"s-prune-0001"}\n' > "$TMP/many/.dforge/sdd/auto-run/200-2-2.json"
+ss_prune
+check "prune: a binding is kept while a run file of its primary is active for the session" "$first / $(kept s-prune-0001)" "kept kept / gone gone"
+
+mkdir -p "$TMP/old/.dforge/sdd"
+printf '{"active":true,"session":"s-prune-0003"}\n' > "$TMP/old/.dforge/sdd/auto-run.json"  # legacy file
+prune_bound s-prune-0003 "$TMP/old"
+ss_prune
+first=$(kept s-prune-0003)
+printf '{"active":false,"session":"s-prune-0003"}\n' > "$TMP/old/.dforge/sdd/auto-run.json"  # legacy file
+ss_prune
+check "prune: a binding is kept for an active legacy run" "$first / $(kept s-prune-0003)" "kept kept / gone gone"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
