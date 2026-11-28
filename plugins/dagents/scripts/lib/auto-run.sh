@@ -183,12 +183,15 @@ ar_start() {
     fi
   fi
   base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+  # A start from a linked worktree is recorded: its plan may exist only there.
+  local started=""
+  [ "$(dr_native_path "$top")" = "$(dr_native_path "$(ar_primary_root)")" ] || started=$top
   mkdir -p "$(dirname "$path")" || return 1
   dagents_self_ignore "$(dirname "$path")"
   # Under the update lock, so a --force start never lands between another
   # session's read and write of the state and is lost.
   dr_locked "$path" ar_create_unless_busy "$force" "$path" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
-    --arg iso "$iso" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+    --arg iso "$iso" --arg started "$started" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
     active: true, session: $s, runId: $runId, rebind: false, stopped: null, startedAt: $now,
     spec: $spec, plan: null, register: $reg, base: (if $base == "" then null else $base end),
     phase: "spec", regime: "normal", pending: null, resumePrompt: null, launch: null,
@@ -196,6 +199,7 @@ ar_start() {
     setupDue: false, stalls: 0, stalledAt: null, compactionsSinceTask: 0,
     totals: {compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0},
     isolation: $iso, branch: null, branchBase: null, carried: null,
+    startCheckout: (if $started == "" then null else $started end),
     version: $version, root: $root
   }' --arg version "$(ar_plugin_version)" --arg root "$AR_PLUGIN_ROOT" --arg runId "$(date +%s)-$$-$RANDOM"
   rc=$?
@@ -680,11 +684,24 @@ ar_owner_handoff() {
   [ -z "$best" ] || printf '%s\n' "$best"
 }
 
+# ar_plan_checkout HERE PLAN — HERE when PLAN exists there, else the checkout
+# the run started in when it holds PLAN, else HERE. The cockpit calls from the
+# session's own checkout, which need not hold a plan written on another
+# worktree's branch.
+ar_plan_checkout() {
+  local c f
+  for c in "$1" "$(ar_get startCheckout)"; do
+    [ -n "$c" ] && [ -d "$c" ] || continue
+    f=$(dagents_resolve "$2" "$c") && [ -f "$f" ] && { printf '%s\n' "$c"; return 0; }
+  done
+  printf '%s\n' "$1"
+}
+
 # ar_handoff — the first prompt and launch from the handoff scripts/next-step
 # just wrote, into AR_PROMPT, AR_MODEL and AR_EFFORT. Returns 5 when another
 # live session holds the plan's handoff.
 ar_handoff() {
-  local primary here plan latest="" launch
+  local primary here plan latest="" launch why=""
   AR_PROMPT="" AR_MODEL="" AR_EFFORT=""
   primary=$(ar_primary_root) || return 1
   dagents_stores_init "$primary"
@@ -694,6 +711,7 @@ ar_handoff() {
   plan=$(ar_get plan)
   if [ -n "$plan" ]; then
     local err rc=0
+    here=$(ar_plan_checkout "$here" "$plan")
     err=$(mktemp) || return 1
     latest=$(cd "$here" && bash "$AR_LIB_DIR/../next-step" --target "$plan" 2>"$err") || rc=$?
     # 7: another live session holds the plan's handoff, and next-step has
@@ -703,15 +721,15 @@ ar_handoff() {
       rm -f "$err"
       return 5
     fi
+    [ "$rc" -eq 0 ] || { latest=""; why=$(grep -m 1 '^next-step: ' "$err"); }
     rm -f "$err"
-    [ "$rc" -eq 0 ] || latest=""
   else
     # A design-phase clear: the newest handoff whose marker names the run's
     # owner session, read by name; another session's handoff is never resumed.
     latest=$(ar_owner_handoff "$here" "$(ar_get session)")
   fi
   [ -n "$latest" ] && [ -f "$latest" ] && AR_PROMPT=$(ar_fenced "$latest" 'Paste as the first prompt:')
-  [ -n "$AR_PROMPT" ] || { echo "auto-run: no first prompt in ${latest:-any handoff of this run}; run scripts/next-step first" >&2; return 1; }
+  [ -n "$AR_PROMPT" ] || { echo "auto-run: no first prompt in ${latest:-any handoff of this run}; run scripts/next-step first${why:+ ($why)}" >&2; return 1; }
   launch=$(ar_fenced "$latest" 'Launch in ' | head -n 1)
   if [[ $launch =~ claude\ --model\ ([^ ]+)\ --effort\ ([^ ]+) ]]; then
     AR_MODEL=${BASH_REMATCH[1]} AR_EFFORT=${BASH_REMATCH[2]}

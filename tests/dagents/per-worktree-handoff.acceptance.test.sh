@@ -444,6 +444,28 @@ for where in "$W1" "$TOP" "$TOP/docs"; do
   ar "$where" rebind --to s-8 >/dev/null; ar "$where" resumed >/dev/null
 done
 
+# A8b: an in-place run started in a linked worktree whose plan exists only on
+# the worktree's branch, while the session (and so the cockpit) stays in the
+# primary: the cockpit's clear --phase runs from the primary.
+ar9() { beat s-9; (cd "$1" && timeout 60 bash "$AR" --session s-9 "${@:2}" 2>&1); }
+fixture
+W1=$(wt w1)
+PN=2026-11-04-pn
+D="$W1/$DOCS" plan "$PN" S.md
+git -C "$W1" add -A >/dev/null && git -C "$W1" commit -qm "plan $PN" >/dev/null
+check "A8b: the plan is absent from the primary" "$([ -f "$TOP/$DOCS/plans/$PN.md" ] && echo present || echo absent)" absent
+ar9 "$W1" start --spec "$DOCS/specs/S.md" --isolation in-place >/dev/null
+ar9 "$W1" attach --plan "$DOCS/plans/$PN.md" >/dev/null
+ns "$W1" "$DOCS/plans/$PN.md"
+out=$(ar9 "$W1" switch); rc=$?
+check "A8b: switch in the worktree exits 0" "$rc" 0
+out=$(ar9 "$TOP" clear --phase); rc=$?
+check "A8b: clear --phase in the primary exits 0" "$rc" 0
+stored=$(jq -r '.resumePrompt // ""' "$TOP/$STATE/sdd/auto-run.json")
+want=$(opening "$W1" "branch w1")
+check "A8b: clear --phase in the primary stores the worktree's first prompt" "${stored:0:${#want}}" "$want"
+has "A8b: the stored prompt names the plan" "$stored" "$DOCS/plans/$PN.md"
+
 # ---------------------------------------------------------------- A10
 fixture
 W1=$(wt w1); W2=$(wt w2); W3=$(wt w3); W4=$(wt w4); W5=$(wt w5)
