@@ -127,6 +127,8 @@ _ar_runs_ledgers() {
   while IFS=$'\t' read -r i plan; do
     [ -n "$i" ] || continue
     found=$(plan_ledger_any "$primary" "$plan" 2>/dev/null) && [ -n "${found#*$'\t'}" ] || continue
+    # A ledger in the primary names no execution worktree (spec §1: else none).
+    ! ar_same_checkout "${found#*$'\t'}" "$primary" || continue
     json=$(ar_jq -c --argjson i "$i" --arg w "$(dr_native_path "${found#*$'\t'}")" '.[$i].workspace = $w' <<<"$json") || return 1
   done < <(ar_jq -r 'to_entries[] | select(.value.ledgerLookup) | "\(.key)\t\(.value.plan)"' <<<"$json")
   printf '%s\n' "$json"
