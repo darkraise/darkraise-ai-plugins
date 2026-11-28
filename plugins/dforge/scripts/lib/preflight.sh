@@ -58,6 +58,21 @@ preflight_run() {
     [ "$made" = 0 ] || rmdir "$dir" 2>/dev/null
   fi
 
+  # What a start here would refuse or report, judged without writing: a gone
+  # holder's finish lock reads as fl_settle would leave it.
+  local here rule file lock
+  if here=$(ar_here 2>/dev/null); then
+    while IFS=$'\t' read -r rule file; do
+      [ -n "$file" ] || continue
+      line=$(ar_refusal "$rule" "$file") && lines+=("preflight: a start here would be refused: ${line#auto-run: }")
+    done < <(ar_blockers "$here" "$iso" 2>/dev/null)
+    lock=$(fl_settled_json 2>/dev/null)
+    if [ -n "$lock" ]; then
+      line=$(ar_lock_refusal "$here" "$iso" "$lock") && lines+=("preflight: a start here would be refused: ${line#auto-run: }")
+      line=$(ar_lock_notice "$lock") && lines+=("preflight: $line")
+    fi
+  fi
+
   [ "${#lines[@]}" -gt 0 ] || echo "preflight: ok"
   [ "${#lines[@]}" -eq 0 ] || printf '%s\n' "${lines[@]}"
 

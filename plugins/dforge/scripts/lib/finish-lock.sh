@@ -106,25 +106,33 @@ _fl_holder_live() {
   fi
 }
 
-# _fl_free_or_fail JSON — the freeing rule for a held lock its holder did not
-# release: free when the primary has no merge in progress, the base's head is
-# still baseHead and the primary is on primaryBranch; else failed with the
-# base's current head. A lock with no base (one `with` took) is freed. Under
-# the run directory's lock.
-_fl_free_or_fail() {
-  local primary file w base basehead pbranch head gd
+# fl_frees JSON — the freeing rule for a held lock its holder did not release:
+# status 0 when it is freed (the primary has no merge in progress, the base's
+# head is still baseHead and the primary is on primaryBranch; or the lock has
+# no base, as one `with` took), else 1. Sets FL_FAILED_HEAD to the base's
+# current head, the head a lock that is not freed fails at. Writes nothing.
+fl_frees() {
+  local primary w base basehead pbranch gd
+  FL_FAILED_HEAD=""
   primary=$(_fl_primary) || return 1
-  file=$(fl_file "$primary") || return 1
   IFS=$'\x1f' read -r w base basehead pbranch < <(ar_jq -r '[(has("with") | tostring), .base // "",
     .baseHead // "", .primaryBranch // ""] | join("\u001f")' <<<"$1")
-  if [ "$w" = true ] || [ -z "$base" ]; then rm -f "$file"; return 0; fi
-  head=$(_fl_rev "$primary" "$base")
+  if [ "$w" = true ] || [ -z "$base" ]; then return 0; fi
+  FL_FAILED_HEAD=$(_fl_rev "$primary" "$base")
   gd=$(git -C "$primary" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')
-  if [ -n "$gd" ] && [ ! -e "$gd/MERGE_HEAD" ] && [ "$head" = "$basehead" ] \
-      && [ "$(_fl_branch "$primary")" = "$pbranch" ]; then
+  [ -n "$gd" ] && [ ! -e "$gd/MERGE_HEAD" ] && [ "$FL_FAILED_HEAD" = "$basehead" ] \
+    && [ "$(_fl_branch "$primary")" = "$pbranch" ]
+}
+
+# _fl_free_or_fail JSON — fl_frees applied: the lock is removed, or failed at
+# the base's current head. Under the run directory's lock.
+_fl_free_or_fail() {
+  local file
+  file=$(fl_file) || return 1
+  if fl_frees "$1"; then
     rm -f "$file"
   else
-    ar_put "$file" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' --arg h "$head"
+    ar_put "$file" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' --arg h "$FL_FAILED_HEAD"
   fi
 }
 
@@ -139,6 +147,28 @@ fl_settle() {
   _fl_free_or_fail "$json"
 }
 
+# fl_settled_json — the lock as fl_settle would leave it, writing nothing:
+# nothing for a free lock or a gone holder's lock that fl_frees, and a gone
+# holder's lock that it does not free as failed at the base's current head. An
+# unreadable lock reads as failed.
+fl_settled_json() {
+  local json runs
+  json=$(fl_json)
+  if [ -z "$json" ]; then
+    [ ! -f "$(fl_file)" ] || echo '{"state":"failed"}'
+    return 0
+  fi
+  if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
+    runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'
+    if ! _fl_holder_live "$json" "$runs"; then
+      fl_frees "$json" && return 0
+      ar_jq -c --arg h "$FL_FAILED_HEAD" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' <<<"$json"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$json"
+}
+
 # fl_settle_for_run RUNID — the freeing rule for a held lock of that run,
 # whatever its liveness (auto-run stop). Under the run directory's lock.
 fl_settle_for_run() {
@@ -151,11 +181,12 @@ fl_settle_for_run() {
 
 # fl_stranded — the lock is failed and records a primaryBranch other than the
 # branch the primary is on: an abandoned finish left the primary there.
-fl_stranded() {
-  local json pbranch
-  json=$(fl_json)
-  [ -n "$json" ] && ar_jq -e '.state == "failed"' <<<"$json" >/dev/null 2>&1 || return 1
-  pbranch=$(ar_jq -r '.primaryBranch // ""' <<<"$json")
+fl_stranded() { _fl_stranded_json "$(fl_json)"; }
+
+_fl_stranded_json() { # _fl_stranded_json JSON — fl_stranded for the lock in JSON
+  local pbranch
+  [ -n "$1" ] && ar_jq -e '.state == "failed"' <<<"$1" >/dev/null 2>&1 || return 1
+  pbranch=$(ar_jq -r '.primaryBranch // ""' <<<"$1")
   [ "$(_fl_branch "$(_fl_primary)")" != "$pbranch" ]
 }
 

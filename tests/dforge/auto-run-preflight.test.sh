@@ -84,6 +84,61 @@ check "review: a setting that is on, and a gate that cannot answer (A7)" "$statu
   "0|preflight: review agy: gate failed: agy-gate: policy file not found: $TMP/no-policy.json — setting on
 preflight: review codex: usable=false reason=setting … — setting off"
 
+# --- A23: what a start here would refuse or report ---
+unset DFORGE_BIND_WAIT DFORGE_FLOCK
+. "$HERE/fixtures/cockpit-ack.sh"
+cockpit_ack_start "$HOME"
+. "$HERE/fixtures/run-state.sh"
+FL="$HERE/../../plugins/dforge/scripts/finish-lock"
+SPEC=docs/dforge/specs/2026-11-29-widget-design.md
+ar_s() { local s=$1; shift; beat_aged "$s" 0; (cd "$REPO" && bash "$AR" --session "$s" "$@"); }
+fl_s() { local s=$1; shift; beat_aged "$s" 0; (cd "$REPO" && bash "$FL" --session "$s" "$@"); }
+refused() { DFORGE_PREFLIGHT_FREE=0 pf --isolation "$1" | sed -n 's/^preflight: a start here would be refused: //p'; }
+noted() { DFORGE_PREFLIGHT_FREE=0 pf --isolation "$1" | grep -E '^preflight: (a start here would be refused|the base)'; }
+LOCK="$REPO/.dforge/sdd/finish-lock.json"
+
+ar_s s-pre-0001 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1
+id=$(run_state_id "$REPO" s-pre-0001)
+b=$(refused worktree)
+ar_s s-pre-0001 stop --reason test >/dev/null 2>&1
+ar_s s-pre-0002 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1
+id2=$(run_state_id "$REPO" s-pre-0002)
+c=$(refused in-place)
+ar_s s-pre-0002 stop --reason test >/dev/null 2>&1
+fl_s s-pre-0003 take --plan docs/p.md --base main
+d=$(refused in-place)
+fl_s s-pre-0003 fail
+head=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" checkout -q -b off
+e=$(refused in-place)
+git -C "$REPO" checkout -q main
+n=$(noted in-place)
+fl_s s-pre-0003 clear
+none=$(noted in-place)
+fl_s s-pre-0003 take --plan docs/p.md --base main
+git -C "$REPO" commit -q --allow-empty -m moved
+moved=$(git -C "$REPO" rev-parse main)
+beat_aged s-pre-0003 200
+before=$(cksum < "$LOCK")
+gone=$(noted in-place)
+after=$(cksum < "$LOCK")
+check "A23: preflight names a start that would be refused" "$b
+$c
+$d
+$e
+$n
+${none:-no line}
+$gone
+$([ "$before" = "$after" ] && echo unchanged || echo written)" \
+  "this checkout is the workspace of auto run $id ($SPEC, phase spec, session s-pre-00); stop it with auto-run stop, or pass --force
+auto run $id2 ($SPEC, phase spec, session s-pre-00) is writing its spec or plan in the primary checkout; an in-place run here would move it onto another branch
+a finish is merging in the primary checkout (session s-pre-00); start again when it is done
+the primary is on off, left there by a failed finish of docs/p.md; it was on main
+preflight: the base main holds a failed merge of docs/p.md at $head
+no line
+preflight: the base main holds a failed merge of docs/p.md at $moved
+unchanged"
+
 # --- usage ---
 pf --isolation nowhere >/dev/null; s1=$?
 e1=$(cat "$TMP/err")
