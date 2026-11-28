@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$HERE/../../plugins/dagents"
 
 pass=0 fail=0
@@ -142,8 +143,8 @@ check "task_complete_prints_auto_line: exit 0 over the limit" "$status" "0"
 check "task_complete_prints_auto_line: the last line says compact" "$(tail -n 1 <<<"$out")" \
   "budget (auto): 500k of 465k (107%) — compact — source: record"
 # A completion on the run's base branch in the execute phase stops the run.
-AUTO_STATE="$REPO/.dagents/sdd/auto-run.json"
-jq '.phase = "execute"' "$AUTO_STATE" > "$AUTO_STATE.tmp" && mv "$AUTO_STATE.tmp" "$AUTO_STATE"
+AUTO_STATE_REPO="$REPO"
+jq '.phase = "execute"' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
 out=$(CLAUDE_CODE_SESSION_ID=s-1 bash "$P/scripts/auto-run" task-complete 2>/dev/null); status=$?
 check "task_complete_prints_auto_line: a stopped run exits 5" "$status" "5"
 check "task_complete_prints_auto_line: a stopped run prints no budget line" "$(grep -c '^budget' <<<"$out")" "0"

@@ -6,6 +6,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 SCRIPTS="$HERE/../../plugins/dagents/scripts"
 NS="$SCRIPTS/next-step"
 RM="$SCRIPTS/roadmap"
@@ -410,13 +411,13 @@ date +%s > "$HOME/.claude/dagents/sessions/cockpit/s-1"
 ns "$P11"
 (cd "$R" && bash "$AR" --session s-1 switch >/dev/null 2>&1); rc=$?
 check "A11: the auto-run switch accepts the block that carries a marker" "$rc" 0
-STATE="$R/.dagents/sdd/auto-run.json"
-check "A11: the switch stored the block's first prompt" "$(jq -r .resumePrompt "$STATE")" "$PROMPT"
-check "A11: the switch stored the block's launch model" "$(jq -r '.launch.model' "$STATE")" "sonnet"
+STATE_REPO="$R"
+check "A11: the switch stored the block's first prompt" "$(jq -r .resumePrompt "$(run_state_file "$STATE_REPO")")" "$PROMPT"
+check "A11: the switch stored the block's launch model" "$(jq -r '.launch.model' "$(run_state_file "$STATE_REPO")")" "sonnet"
 (cd "$R" && bash "$AR" --session s-1 clear --phase >/dev/null 2>&1); rc=$?
 check "A11: the clear accepts it" "$rc" 0
-check "A11: the clear leaves a clear pending" "$(jq -r .pending "$STATE")" "clear"
-check "A11: the clear's first prompt is the block's" "$(jq -r .resumePrompt "$STATE")" "$PROMPT"
+check "A11: the clear leaves a clear pending" "$(jq -r .pending "$(run_state_file "$STATE_REPO")")" "clear"
+check "A11: the clear's first prompt is the block's" "$(jq -r .resumePrompt "$(run_state_file "$STATE_REPO")")" "$PROMPT"
 (cd "$R" && bash "$AR" --session s-1 stop >/dev/null 2>&1)
 
 # ---------------------------------------------------------------- A10 A25 A26 A27 A28

@@ -6,6 +6,7 @@ unset CLAUDE_CONFIG_DIR CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_PROJECT_DIR CLA
 for name in $(compgen -e | grep -E '^(DFORGE_|DAGENTS_|DR_(CODEX|LOCK|EXECUTORS|AGY)|WORKFLOW_GUARD_)'); do unset "$name"; done
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 PLUGIN="$(cd "$HERE/../../plugins/dagents" && pwd)"
 pass=0 fail=0
 check() { # check <name> <got> <want>
@@ -320,13 +321,13 @@ check "A10: ... and nothing moved at all" "$(exists "$W/proj/docs/dforge")$(exis
 check "A10: ... and no home setting was copied" "$(in_world "$W" bash "$PLUGIN/scripts/dagents-config" get handoffTokens)" "0"
 
 prep_auto() {
-  printf '{"active":true,"session":"live-sess"}\n' > "$1/proj/.dforge/sdd/auto-run.json"
+  printf '{"active":true,"session":"live-sess"}\n' > "$1/proj/.dforge/sdd/auto-run.json"  # legacy file
   mkdir -p "$1/home/.claude/dforge/sessions/cockpit"
   date +%s > "$1/home/.claude/dforge/sessions/cockpit/live-sess"
 }
 case_refused m6 prep_auto
 W="$TMP/m6"
-check "A10: an auto run bound to a live session refuses, and nothing moved" "$rc:$(exists "$W/proj/docs/dforge"):$(exists "$W/proj/.dforge/sdd/auto-run.json")" "1:yes:yes"
+check "A10: an auto run bound to a live session refuses, and nothing moved" "$rc:$(exists "$W/proj/docs/dforge"):$(exists "$W/proj/.dforge/sdd/auto-run.json")" "1:yes:yes"  # legacy file
 
 # A version 5 project: an active plan whose task has no Implementer line
 V5_PLAN='# Version 5 plan

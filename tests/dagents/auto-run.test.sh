@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 AR="$HERE/../../plugins/dagents/scripts/auto-run"
 
 pass=0 fail=0
@@ -27,7 +28,7 @@ unset DAGENTS_BUDGET DAGENTS_JQ DAGENTS_FLOCK DR_SUPERPOWERS_BUDGET DR_SUPERPOWE
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
 git -C "$REPO" commit -q --allow-empty -m init
-STATE="$REPO/.dagents/sdd/auto-run.json"
+STATE_REPO="$REPO"
 SPEC=docs/dagents/specs/2026-10-13-widget-design.md
 beat() { # beat <session> [age in seconds]: the heartbeat a live cockpit writes
   local f
@@ -44,7 +45,7 @@ ar() {
   local h="$REPO/.dagents/handoff/stored.md" plan
   if [ "${1:-}" = --session ] && { [ "${3:-}" = clear ] || [ "${3:-}" = switch ]; } && [ -f "$h" ]; then
     { grep -v '^<!-- next-step: ' "$h"; printf '<!-- next-step: kind=adhoc session=%s done=0 closed=0 subject=- at=%s -->\n' "$2" "$(date +%s)"; } > "$h.tmp.$BASHPID" && mv "$h.tmp.$BASHPID" "$h"
-    plan=$(jq -r '.plan // empty' "$STATE" 2>/dev/null)
+    plan=$(jq -r '.plan // empty' "$(run_state_file "$STATE_REPO")" 2>/dev/null)
     [ -z "$plan" ] || [ ! -f "$REPO/$plan" ] || { cp "$h" "$h.cp.$BASHPID" && mv "$h.cp.$BASHPID" "$REPO/.dagents/handoff/$(basename "$plan")"; }
   fi
   (cd "$REPO" && bash "$AR" "$@")
@@ -52,7 +53,7 @@ ar() {
 # The same, from the linked worktree $TMP/side (made below): where an auto
 # run's execution happens.
 side() { (cd "$TMP/side" && bash "$AR" "$@"); }
-field() { jq -r --arg f "$1" '.[$f] | tostring' "$STATE"; }
+field() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$STATE_REPO")"; }
 # A session's by-id record and transcript, written now or at a touch -d time.
 live() { # live <session> [touch -d argument]
   local rec="$HOME/.claude/dagents/sessions/by-id/$1.json" tp="$HOME/.claude/projects/p/$1.jsonl"
@@ -106,10 +107,10 @@ ar --session s-2 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; stat
 check "a second start while the first is live: exit 4" "$status:$(field session)" "4:s-1"
 live s-1 '2 hours ago'
 beat s-1 7200
-jq '.decisions = [{"id":"d1"}] | .rulings = ["r1"]' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+jq '.decisions = [{"id":"d1"}] | .rulings = ["r1"]' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 err=$(ar --session s-2 start --spec "$SPEC" --register docs/r.md 2>&1 >/dev/null); status=$?
-check "a stale run holding decisions refuses a start" "$status:$(grep -c 'auto-run stop --stale' <<<"$err"):$(field session):$(jq '.decisions | length' "$STATE")" "4:1:s-1:1"
-jq '.decisions = [] | .rulings = []' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+check "a stale run holding decisions refuses a start" "$status:$(grep -c 'auto-run stop --stale' <<<"$err"):$(field session):$(jq '.decisions | length' "$(run_state_file "$STATE_REPO")")" "4:1:s-1:1"
+jq '.decisions = [] | .rulings = []' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 ar --session s-2 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
 check "a stale run gives way" "$status:$(field session):$(field register)" "0:s-2:docs/r.md"
 mkdir -p "$HOME/.claude/projects/q"
@@ -198,7 +199,7 @@ if command -v flock >/dev/null 2>&1; then
 #!/usr/bin/env bash
 if [ ! -e "$TMP/branch-flock.done" ]; then
   touch "$TMP/branch-flock.done"
-  jq '.branch = "auto/first"' "$STATE" > "$STATE.w" && mv -f "$STATE.w" "$STATE"
+  jq '.branch = "auto/first"' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").w" && mv -f "$(run_state_file "$STATE_REPO").w" "$(run_state_file "$STATE_REPO")"
 fi
 exec flock "\$@"
 EOF
@@ -274,7 +275,7 @@ ar --session s-1 clear --phase; status=$?
 check "clear --phase: exit 0" "$status" "0"
 check "clear --phase: pending clear, awaiting a rebind" "$(field pending) $(field rebind)" "clear true"
 check "clear --phase: the first prompt" "$(field resumePrompt)" "Execute docs/plan.md with dagents:subagent-driven-development."
-check "clear --phase: the launch" "$(jq -r '.launch | "\(.model) \(.effort)"' "$STATE")" "sonnet high"
+check "clear --phase: the launch" "$(jq -r '.launch | "\(.model) \(.effort)"' "$(run_state_file "$STATE_REPO")")" "sonnet high"
 check "clear --phase: not a self-resume" "$(field resumes)" "0"
 
 # --- rebind ---
@@ -335,43 +336,43 @@ for lock in flock no-such-flock; do
   wait
   check "$lock: two clears at once count two self-resumes" "$(field resumes):$(field pending)" "2:clear"
 done
-check "no flock: the lock directory is gone" "$([ -e "$STATE.lockd" ] && echo left || echo gone)" "gone"
+check "no flock: the lock directory is gone" "$([ -e "$(run_state_file "$STATE_REPO").lockd" ] && echo left || echo gone)" "gone"
 # An ownerless lock is a claim in progress until it is a minute old.
-mkdir "$STATE.lockd"
+mkdir "$(run_state_file "$STATE_REPO").lockd"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a fresh claim' 2>/dev/null; status=$?
-check "no flock: a lock still being claimed is never taken" "$status:$(jq -r '.rulings | length' "$STATE")" "1:0"
+check "no flock: a lock still being claimed is never taken" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "1:0"
 # ago SECONDS: that long ago as touch -t reads it, from GNU or BSD date.
 ago() { local t=$(( $(date +%s) - $1 )); date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S; }
-touch -t "$(ago 10)" "$STATE.lockd"
+touch -t "$(ago 10)" "$(run_state_file "$STATE_REPO").lockd"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a stalled claim' 2>/dev/null; status=$?
-check "no flock: a claim stalled ten seconds keeps its lock" "$status:$(jq -r '.rulings | length' "$STATE")" "1:0"
-touch -t "$(ago 40)" "$STATE.lockd"
+check "no flock: a claim stalled ten seconds keeps its lock" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "1:0"
+touch -t "$(ago 40)" "$(run_state_file "$STATE_REPO").lockd"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 task-complete; status=$?
 check "no flock: a lock its holder left behind is taken within the wait" "$status:$(field resumes)" "0:0"
-check "no flock: and released" "$([ -e "$STATE.lockd" ] && echo left || echo gone)" "gone"
+check "no flock: and released" "$([ -e "$(run_state_file "$STATE_REPO").lockd" ] && echo left || echo gone)" "gone"
 # A held lock is taken over only from an owner that provably exited: a live
 # but slow holder keeps it, and the waiter gives up rather than writing.
 sleep 30 & live_holder=$!
-mkdir "$STATE.lockd" && printf '%s\n' "$live_holder" > "$STATE.lockd/pid" && uname -n > "$STATE.lockd/host"
+mkdir "$(run_state_file "$STATE_REPO").lockd" && printf '%s\n' "$live_holder" > "$(run_state_file "$STATE_REPO").lockd/pid" && uname -n > "$(run_state_file "$STATE_REPO").lockd/host"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a live holder' 2>/dev/null; status=$?
-check "no flock: a live holder's lock is never taken" "$status:$(jq -r '.rulings | length' "$STATE")" "1:0"
+check "no flock: a live holder's lock is never taken" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "1:0"
 kill "$live_holder"; wait "$live_holder" 2>/dev/null
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a dead holder'; status=$?
-check "no flock: a dead holder's lock is taken" "$status:$(jq -r '.rulings | length' "$STATE")" "0:1"
-check "no flock: and released after" "$([ -e "$STATE.lockd" ] && echo left || echo gone)" "gone"
-mkdir "$STATE.lockd" && uname -n > "$STATE.lockd/host" && touch -t 202001010000 "$STATE.lockd"
+check "no flock: a dead holder's lock is taken" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "0:1"
+check "no flock: and released after" "$([ -e "$(run_state_file "$STATE_REPO").lockd" ] && echo left || echo gone)" "gone"
+mkdir "$(run_state_file "$STATE_REPO").lockd" && uname -n > "$(run_state_file "$STATE_REPO").lockd/host" && touch -t 202001010000 "$(run_state_file "$STATE_REPO").lockd"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a claim killed before its pid'; status=$?
-check "no flock: a claim killed before its pid is taken" "$status:$(jq -r '.rulings | length' "$STATE")" "0:2"
+check "no flock: a claim killed before its pid is taken" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "0:2"
 # A reclaimer killed inside its guard leaves the guard; once old it is no bar.
 sleep 0 & dead_holder=$!
 wait "$dead_holder"
-mkdir "$STATE.lockd" && printf '%s\n' "$dead_holder" > "$STATE.lockd/pid" && uname -n > "$STATE.lockd/host"
-mkdir "$STATE.lockd.reclaim"
+mkdir "$(run_state_file "$STATE_REPO").lockd" && printf '%s\n' "$dead_holder" > "$(run_state_file "$STATE_REPO").lockd/pid" && uname -n > "$(run_state_file "$STATE_REPO").lockd/host"
+mkdir "$(run_state_file "$STATE_REPO").lockd.reclaim"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a fresh guard' 2>/dev/null; status=$?
-check "no flock: a fresh reclaim guard holds off a reclaim" "$status:$(jq -r '.rulings | length' "$STATE")" "1:2"
-touch -t 202001010000 "$STATE.lockd.reclaim"
+check "no flock: a fresh reclaim guard holds off a reclaim" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "1:2"
+touch -t 202001010000 "$(run_state_file "$STATE_REPO").lockd.reclaim"
 DAGENTS_LOCK_TENTHS=5 DAGENTS_FLOCK=no-such-flock side --session s-1 ruling add 'past a stale guard'; status=$?
-check "no flock: a stale reclaim guard is cleared" "$status:$(jq -r '.rulings | length' "$STATE"):$([ -e "$STATE.lockd" ] && echo left || echo gone):$([ -e "$STATE.lockd.reclaim" ] && echo left || echo gone)" "0:3:gone:gone"
+check "no flock: a stale reclaim guard is cleared" "$status:$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")"):$([ -e "$(run_state_file "$STATE_REPO").lockd" ] && echo left || echo gone):$([ -e "$(run_state_file "$STATE_REPO").lockd.reclaim" ] && echo left || echo gone)" "0:3:gone:gone"
 
 # The binding is checked again under the lock, so a caller that passed the
 # first check before the run moved to another session changes nothing.
@@ -383,14 +384,14 @@ check "an update for a session the run left is refused" "$status:$(field active)
 # --- a start writes under the same lock as an update ---
 # The holder reads the state, keeps the lock two seconds, then writes back what
 # it read, as an update does: a start that does not wait for it is lost.
-# held <name>: waits up to 10 s for the holder to touch $STATE.ready, which it
+# held <name>: waits up to 10 s for the holder to touch "$(run_state_file "$STATE_REPO")".ready, which it
 # does once it holds the lock; on timeout it fails <name> and stops the holder,
 # so the case cannot hang. The flock holder's bash -c child keeps the lock and
-# writes $STATE after flock itself is killed, so the children go first.
+# writes "$(run_state_file "$STATE_REPO")" after flock itself is killed, so the children go first.
 held() {
   local i
   for i in $(seq 100); do
-    [ -e "$STATE.ready" ] && return 0
+    [ -e "$(run_state_file "$STATE_REPO").ready" ] && return 0
     sleep 0.1
   done
   check "$1" "the holder never took the lock" "taken"
@@ -402,13 +403,13 @@ held() {
 for lock in flock no-such-flock; do
   [ "$lock" = no-such-flock ] || command -v flock >/dev/null 2>&1 || continue
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  rm -f "$STATE.ready"
+  rm -f "$(run_state_file "$STATE_REPO").ready"
   if [ "$lock" = flock ]; then
-    flock "$STATE.lock" bash -c 'touch "$1.ready"; s=$(cat "$1"); sleep 2; jq ".rulings = [\"held\"]" <<<"$s" > "$1.held" && mv -f "$1.held" "$1"' _ "$STATE" &
+    flock "$(run_state_file "$STATE_REPO").lock" bash -c 'touch "$1.ready"; s=$(cat "$1"); sleep 2; jq ".rulings = [\"held\"]" <<<"$s" > "$1.held" && mv -f "$1.held" "$1"' _ "$(run_state_file "$STATE_REPO")" &
   else
-    mkdir "$STATE.lockd"
-    touch "$STATE.ready"
-    (s=$(cat "$STATE"); sleep 2; jq '.rulings = ["held"]' <<<"$s" > "$STATE.held" && mv -f "$STATE.held" "$STATE"; rmdir "$STATE.lockd") &
+    mkdir "$(run_state_file "$STATE_REPO").lockd"
+    touch "$(run_state_file "$STATE_REPO").ready"
+    (s=$(cat "$(run_state_file "$STATE_REPO")"); sleep 2; jq '.rulings = ["held"]' <<<"$s" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; rmdir "$(run_state_file "$STATE_REPO").lockd") &
   fi
   holder=$!
   held "$lock: a start waits for the lock" || continue
@@ -434,7 +435,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
       ar_stalled) below='.stalls = 2' ;;
       *) below='.phase = "execute" | .compactionsSinceTask = 2' ;;
     esac
-    jq "$below" "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+    jq "$below" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
     : > "$TMP/flock.log"
     ( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-2 DAGENTS_FLOCK="$TMP/count-flock" $fn ) >/dev/null 2>&1
     status=$?
@@ -449,19 +450,19 @@ done
 for lock in flock no-such-flock; do
   [ "$lock" = no-such-flock ] || command -v flock >/dev/null 2>&1 || continue
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  rm -f "$STATE.ready"
+  rm -f "$(run_state_file "$STATE_REPO").ready"
   if [ "$lock" = flock ]; then
-    flock "$STATE.lock" bash -c 'touch "$1.ready"; sleep 2; jq ".session = \"s-2\"" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$STATE" &
+    flock "$(run_state_file "$STATE_REPO").lock" bash -c 'touch "$1.ready"; sleep 2; jq ".session = \"s-2\"" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$(run_state_file "$STATE_REPO")" &
   else
-    mkdir "$STATE.lockd"
-    touch "$STATE.ready"
-    (sleep 2; jq '.session = "s-2"' "$STATE" > "$STATE.held" && mv -f "$STATE.held" "$STATE"; rmdir "$STATE.lockd") &
+    mkdir "$(run_state_file "$STATE_REPO").lockd"
+    touch "$(run_state_file "$STATE_REPO").ready"
+    (sleep 2; jq '.session = "s-2"' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; rmdir "$(run_state_file "$STATE_REPO").lockd") &
   fi
   holder=$!
   held "$lock: a caller that waited for the lock finds the run rebound meanwhile" || continue
   DAGENTS_FLOCK=$lock ar --session s-1 ruling add 'too late' >/dev/null 2>&1; status=$?
   wait
-  check "$lock: a caller that waited for the lock finds the run rebound meanwhile" "$status:$(field session):$(jq -r '.rulings | length' "$STATE")" "3:s-2:0"
+  check "$lock: a caller that waited for the lock finds the run rebound meanwhile" "$status:$(field session):$(jq -r '.rulings | length' "$(run_state_file "$STATE_REPO")")" "3:s-2:0"
 done
 
 # --- a start that is not forced re-checks for a live run under the lock ---
@@ -472,13 +473,13 @@ for lock in flock no-such-flock; do
   [ "$lock" = no-such-flock ] || command -v flock >/dev/null 2>&1 || continue
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
   ar --session s-1 stop >/dev/null
-  rm -f "$STATE.ready"
+  rm -f "$(run_state_file "$STATE_REPO").ready"
   if [ "$lock" = flock ]; then
-    flock "$STATE.lock" bash -c 'touch "$1.ready"; sleep 2; jq ".active = true" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$STATE" &
+    flock "$(run_state_file "$STATE_REPO").lock" bash -c 'touch "$1.ready"; sleep 2; jq ".active = true" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$(run_state_file "$STATE_REPO")" &
   else
-    mkdir "$STATE.lockd"
-    touch "$STATE.ready"
-    (sleep 2; jq '.active = true' "$STATE" > "$STATE.held" && mv -f "$STATE.held" "$STATE"; rmdir "$STATE.lockd") &
+    mkdir "$(run_state_file "$STATE_REPO").lockd"
+    touch "$(run_state_file "$STATE_REPO").ready"
+    (sleep 2; jq '.active = true' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; rmdir "$(run_state_file "$STATE_REPO").lockd") &
   fi
   holder=$!
   held "$lock: a start that waited for the lock finds the run made live meanwhile" || continue
@@ -489,13 +490,13 @@ done
 
 # --- a run's identity: an update and a start refused under the lock ---
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-rc=$( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_SEEN=r-old ar_write "$STATE" '.x = 1' >/dev/null 2>&1; echo $? )
+rc=$( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_SEEN=r-old ar_write "$(run_state_file "$STATE_REPO")" '.x = 1' >/dev/null 2>&1; echo $? )
 check "under the lock: an update observed against a replaced run is refused" "$rc:$(field x)" "3:null"
 
 # ar_update reads the run's id before the lock: a run replaced while it waited
 # (here, by the lock's holder) is refused.
 rc=$( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" \
-  && dr_locked() { jq '.runId = "r-new"' "$STATE" > "$STATE.held" && mv -f "$STATE.held" "$STATE"; shift; "$@"; } \
+  && dr_locked() { jq '.runId = "r-new"' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; shift; "$@"; } \
   && AR_SESSION=s-1 ar_update '.x = 1' >/dev/null 2>&1; echo $? )
 check "under the lock: an update whose run was replaced while it waited is refused" "$rc:$(field x)" "3:null"
 
@@ -625,12 +626,12 @@ ar --session s-1 resumed
 asst 30000 > "$T"
 out=$(after); status=$?
 check "after-compact: with nothing pending it only measures" "$status:${out%% *}:$(field pending)" "0:continue:null"
-cp "$STATE" "$TMP/state.keep60"
-jq '.regime = "normal" | .phase = "spec" | .pending = null' "$STATE" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+cp "$(run_state_file "$STATE_REPO")" "$TMP/state.keep60"
+jq '.regime = "normal" | .phase = "spec" | .pending = null' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 asst 450000 > "$T"
 out=$(after); status=$?
 check "after-compact: with nothing pending prints the stored regime" "$status:$out" "0:continue — 450k after compaction; regime normal"
-mv -f "$TMP/state.keep60" "$STATE"
+mv -f "$TMP/state.keep60" "$(run_state_file "$STATE_REPO")"
 ar --session s-1 compacted
 asst 700000 > "$T"
 after >/dev/null
@@ -667,7 +668,7 @@ ar --session s-1 switch; status=$?
 check "switch: exit 0, switch pending" "$status:$(field pending)" "0:switch"
 check "switch: the phase moves to execute" "$(field phase)" "execute"
 check "switch: the first prompt" "$(field resumePrompt)" "Execute docs/plan.md with dagents:subagent-driven-development."
-check "switch: the launch" "$(jq -r '.launch | "\(.model) \(.effort)"' "$STATE")" "sonnet high"
+check "switch: the launch" "$(jq -r '.launch | "\(.model) \(.effort)"' "$(run_state_file "$STATE_REPO")")" "sonnet high"
 check "switch: not a self-resume, no rebind" "$(field resumes):$(field rebind)" "0:false"
 check "pending prints switch" "$(ar --session s-1 pending)" "switch"
 ar --session s-1 compacted --switch >/dev/null 2>&1; status=$?
@@ -806,7 +807,7 @@ check "stalled with no run bound: exit 3" "$status" "3"
 # --- the progress fields: a state written before them, and the final phases ---
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 side --session s-1 phase execute
-jq 'del(.stalls, .stalledAt, .compactionsSinceTask)' "$STATE" > "$STATE.old" && mv -f "$STATE.old" "$STATE"
+jq 'del(.stalls, .stalledAt, .compactionsSinceTask)' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").old" && mv -f "$(run_state_file "$STATE_REPO").old" "$(run_state_file "$STATE_REPO")"
 ar --session s-1 stalled; status=$?
 check "a state without the progress fields: a stall counts from zero" "$status:$(field stalls)" "0:1"
 ar --session s-1 compacted; status=$?
@@ -887,16 +888,16 @@ check "stop --stale: refused while the owner lives" "$status:$(field active)" "3
 beat s-1 100000
 ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
 check "stop --stale: a dead owner's run stops" "$status:$(field active)" "0:false"
-check "stop --stale: records when it stopped" "$(jq -r '"\(.stoppedAt | type):\(.stoppedKind)"' "$STATE")" "string:null"
+check "stop --stale: records when it stopped" "$(jq -r '"\(.stoppedAt | type):\(.stoppedKind)"' "$(run_state_file "$STATE_REPO")")" "string:null"
 # A run started with --force between the check and the locked write is left
 # alone: the fake flock swaps it in just before the lock is taken.
 if command -v flock >/dev/null 2>&1; then
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
   beat s-1 100000
-  cp "$STATE" "$TMP/fresh-run.json"
+  cp "$(run_state_file "$STATE_REPO")" "$TMP/fresh-run.json"
   jq '.session = "s-3"' "$TMP/fresh-run.json" > "$TMP/swap.json"
   beat s-3
-  printf '#!/usr/bin/env bash\n[ ! -f "%s" ] || mv -f "%s" "%s"\nexec flock "$@"\n' "$TMP/swap.json" "$TMP/swap.json" "$STATE" > "$TMP/swap-flock"
+  printf '#!/usr/bin/env bash\n[ ! -f "%s" ] || mv -f "%s" "%s"\nexec flock "$@"\n' "$TMP/swap.json" "$TMP/swap.json" "$(run_state_file "$STATE_REPO")" > "$TMP/swap-flock"
   chmod +x "$TMP/swap-flock"
   DAGENTS_FLOCK="$TMP/swap-flock" ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
   check "stop --stale: a run that replaced the stale one meanwhile keeps running" "$status:$(field session):$(field active)" "3:s-3:true"
@@ -951,7 +952,7 @@ khandoff() { # khandoff <file> <session> <prompt>
 REPO="$TMP/keyed"; git init -q -b main "$REPO"; printf '.dagents/\n' > "$REPO/.gitignore"
 mkdir -p "$REPO/docs"; printf '# K\n\n### Task 1: One\n' > "$REPO/docs/k.md"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm init
-STATE="$REPO/.dagents/sdd/auto-run.json"
+STATE_REPO="$REPO"
 # clear_reads_keyed_plan_handoff
 ar --session "$SA" start --spec "$SPEC" --register docs/r.md --force >/dev/null
 ar --session "$SA" attach --plan docs/k.md
@@ -1000,7 +1001,7 @@ rs_state() { # rs_state DIR FILTER — a run of session s1, changed by FILTER
     spec: $spec, plan: "docs/p.md", register: "docs/r.md", base: "main", phase: "execute", regime: "normal",
     pending: "compact", resumePrompt: "p", launch: {at: 1}, failures: 1, compactions: 7, resumes: 2, decisions: [],
     rulings: [], setupDue: false, stalls: 3, stalledAt: "2026-01-01T00:00:00Z", compactionsSinceTask: 2, apiErrors: 4,
-    isolation: "in-place", branch: "b", branchBase: null, carried: null} | '"$2" > "$1/.dagents/sdd/auto-run.json"
+    isolation: "in-place", branch: "b", branchBase: null, carried: null} | '"$2" > "$(run_state_file "$1")"
 }
 rs() { local d=$1; shift; beat "$2"; (cd "$d" && bash "$AR" "$@"); }
 rs_resume() { # rs_resume DIR — resume from s2 with a live beat; sets status, out and err
@@ -1016,16 +1017,16 @@ rs_resume "$D"
 check "resume_reactivates: exit 0" "$status" "0"
 check "resume_reactivates: prints the status line" "$(grep -c '^auto run: execute — ' <<<"$out")" "1"
 check "resume_reactivates: the run is kept and bound to s2" \
-  "$(jq -c '[.active, .session, .phase, .base, .plan, .register, .isolation, .compactions, .branch]' "$D/.dagents/sdd/auto-run.json")" \
+  "$(jq -c '[.active, .session, .phase, .base, .plan, .register, .isolation, .compactions, .branch]' "$(run_state_file "$D")")" \
   '[true,"s2","execute","main","docs/p.md","docs/r.md","in-place",7,"b"]'
 check "resume_reactivates: the cap counters reset" \
-  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask, .stalledAt, .pending, .resumePrompt, .launch, .rebind, .stopped]' "$D/.dagents/sdd/auto-run.json")" \
+  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask, .stalledAt, .pending, .resumePrompt, .launch, .rebind, .stopped]' "$(run_state_file "$D")")" \
   '[0,0,0,0,0,null,null,null,null,false,null]'
 check "resume_reactivates: the stop moves to stopHistory" \
-  "$(jq -c '[(.stopHistory | length), .stopHistory[0].reason, (.stopHistory[0].at | type), (.stopHistory[0].resumedAt | type)]' "$D/.dagents/sdd/auto-run.json")" \
+  "$(jq -c '[(.stopHistory | length), .stopHistory[0].reason, (.stopHistory[0].at | type), (.stopHistory[0].resumedAt | type)]' "$(run_state_file "$D")")" \
   '[1,"x","string","string"]'
 check "resume_reactivates: the calling plugin's version and root" \
-  "$(jq -r '"\(.version) \(.root)"' "$D/.dagents/sdd/auto-run.json")" "$PVERSION $PROOT"
+  "$(jq -r '"\(.version) \(.root)"' "$(run_state_file "$D")")" "$PVERSION $PROOT"
 
 # --- resume_refusals ---
 D="$TMP/rs2"; rs_repo "$D"; rs_state "$D" .
@@ -1037,7 +1038,7 @@ check "resume_refusals: a finished run: exit 4 with the reason" "$status:$(reaso
 rs_state "$D" .
 git -C "$D" switch -q main
 rs "$D" --session s1 task-complete >/dev/null 2>&1
-check "resume_refusals: a task completed on the base records a guard stop" "$(jq -r .stoppedKind "$D/.dagents/sdd/auto-run.json")" "guard"
+check "resume_refusals: a task completed on the base records a guard stop" "$(jq -r .stoppedKind "$(run_state_file "$D")")" "guard"
 git -C "$D" switch -q b
 rs_resume "$D"
 check "resume_refusals: a guard stop: exit 4 with the reason" "$status:$(reason)" "4:said"
@@ -1051,7 +1052,7 @@ rs_state "$D" '.active = false | .stopped = "carried path c was committed" | .st
 rs_resume "$D"
 check "resume_refusals: a carried stop: exit 4 with the reason" "$status:$(reason)" "4:said"
 rs_state "$D" '.active = false | .stopped = "x" | .phase = "plan" | .carried = ["c.txt"]'
-jq --arg bb "$(git -C "$D" rev-parse HEAD)" '.branchBase = $bb' "$D/.dagents/sdd/auto-run.json" > "$TMP/st" && mv "$TMP/st" "$D/.dagents/sdd/auto-run.json"
+jq --arg bb "$(git -C "$D" rev-parse HEAD)" '.branchBase = $bb' "$(run_state_file "$D")" > "$TMP/st" && mv "$TMP/st" "$(run_state_file "$D")"
 printf 'c\n' > "$D/c.txt"; git -C "$D" add c.txt; git -C "$D" commit -q -m c
 rs_resume "$D"
 check "resume_refusals: a carried path committed since the stop: exit 4 with the reason" "$status:$(reason)" "4:said"
@@ -1060,7 +1061,7 @@ rs_resume "$D"
 check "resume_refusals: a carried path committed then reverted: exit 4 with the reason" "$status:$(reason)" "4:said"
 D="$TMP/rs4"; rs_repo "$D"
 rs_state "$D" '.active = false | .stopped = "x" | .phase = "plan" | .carried = ["c.txt"]'
-jq --arg bb "$(git -C "$D" rev-parse HEAD)" '.branchBase = $bb' "$D/.dagents/sdd/auto-run.json" > "$TMP/st" && mv "$TMP/st" "$D/.dagents/sdd/auto-run.json"
+jq --arg bb "$(git -C "$D" rev-parse HEAD)" '.branchBase = $bb' "$(run_state_file "$D")" > "$TMP/st" && mv "$TMP/st" "$(run_state_file "$D")"
 git -C "$D" switch -q -c side; printf 's\n' > "$D/s.txt"; git -C "$D" add s.txt; git -C "$D" commit -q -m s
 git -C "$D" switch -q b; git -C "$D" merge -q --no-ff --no-commit side
 printf 'c\n' > "$D/c.txt"; git -C "$D" add c.txt; git -C "$D" commit -q -m merge
@@ -1090,7 +1091,7 @@ mkdir -p "$W/docs"; printf '# W\n' > "$W/docs/wplan.md"
 rs_state "$D" '.active = false | .stopped = "x" | .isolation = "worktree" | .branch = null | .plan = "docs/wplan.md"'
 rs_resume "$W"
 check "resume_early_phase: a worktree run stopped before its ledger exists resumes from its worktree" \
-  "$status:$(jq -r .active "$D/.dagents/sdd/auto-run.json")" "0:true"
+  "$status:$(jq -r .active "$(run_state_file "$D")")" "0:true"
 
 # --- one plugin version per run: copies of this plugin at other roots ---
 vcopy() { # vcopy DIR VERSION — this plugin's scripts, agents and manifest at DIR, with VERSION
@@ -1114,7 +1115,7 @@ vrepo() { # vrepo DIR [FILTER] — a repository on branch b with a two-task plan
   } > "$1/docs/p.md"
   git -C "$1" add docs/p.md && git -C "$1" commit -q -m plan
   rs_state "$1" '.pending = null | .launch = null | .stalls = 0 | .compactionsSinceTask = 0 | .version = "5.1.1" | .root = "R1"'
-  [ -z "${2:-}" ] || { jq "$2" "$1/.dagents/sdd/auto-run.json" > "$TMP/st" && mv "$TMP/st" "$1/.dagents/sdd/auto-run.json"; }
+  [ -z "${2:-}" ] || { jq "$2" "$(run_state_file "$1")" > "$TMP/st" && mv "$TMP/st" "$(run_state_file "$1")"; }
 }
 vcall() { # vcall DIR ROOT SCRIPT ARGS… — sets out and the count of warnings on stderr
   local d=$1 root=$2 script=$3
@@ -1133,12 +1134,12 @@ check "version_mismatch_warns_once: task-step start warns once" "$warned" "1"
 check "version_mismatch_warns_once: task-step start opened the task" "$(grep -c '^Task 1: ' "$D/.dagents/sdd/p/progress.md" 2>/dev/null)" "1"
 check "version_mismatch_warns_once: the warning names both versions and roots" "$(grep '^auto run: plugin' "$TMP/verr")" "$WARN"
 check "version_mismatch_warns_once: the first mismatch is recorded" \
-  "$(jq -c '[.mismatch.run, .mismatch.root, .mismatch.call, .mismatch.callRoot, (.mismatch.at | type)]' "$D/.dagents/sdd/auto-run.json")" \
+  "$(jq -c '[.mismatch.run, .mismatch.root, .mismatch.call, .mismatch.callRoot, (.mismatch.at | type)]' "$(run_state_file "$D")")" \
   "[\"5.1.1\",\"R1\",\"5.2.0\",\"$R2\",\"string\"]"
-first_at=$(jq -r .mismatch.at "$D/.dagents/sdd/auto-run.json")
+first_at=$(jq -r .mismatch.at "$(run_state_file "$D")")
 vcall "$D" "$R2" auto-run status
 check "version_mismatch_warns_once: a direct auto-run call warns once" "$warned" "1"
-check "version_mismatch_warns_once: a later call keeps the first record" "$(jq -r .mismatch.at "$D/.dagents/sdd/auto-run.json")" "$first_at"
+check "version_mismatch_warns_once: a later call keeps the first record" "$(jq -r .mismatch.at "$(run_state_file "$D")")" "$first_at"
 vcall "$D" "$R2" task-brief docs/p.md 2
 check "version_mismatch_warns_once: task-brief for task 2 warns once" "$warned" "1"
 vcall "$D" "$R2" auto-run stop --reason x
@@ -1150,33 +1151,33 @@ vcall "$D" "$R3" task-step start docs/p.md 1
 check "same_version_other_root_silent: task-step start prints nothing" "$warned" "0"
 vcall "$D" "$R3" auto-run status
 check "same_version_other_root_silent: auto-run status prints nothing" "$warned" "0"
-check "same_version_other_root_silent: no mismatch recorded" "$(jq -r 'has("mismatch")' "$D/.dagents/sdd/auto-run.json")" "false"
+check "same_version_other_root_silent: no mismatch recorded" "$(jq -r 'has("mismatch")' "$(run_state_file "$D")")" "false"
 
 # --- legacy_run_skips ---
 D="$TMP/v3"; vrepo "$D" 'del(.version, .root)'
 vcall "$D" "$R2" auto-run status
 check "legacy_run_skips: a run with no version prints nothing" "$warned" "0"
-check "legacy_run_skips: and records nothing" "$(jq -r 'has("mismatch")' "$D/.dagents/sdd/auto-run.json")" "false"
+check "legacy_run_skips: and records nothing" "$(jq -r 'has("mismatch")' "$(run_state_file "$D")")" "false"
 
 # --- api_error_counts_apart ---
 D="$TMP/ae1"; rs_repo "$D"; rs_state "$D" '.pending = null | .stalls = 1 | .apiErrors = 0'
-AES="$D/.dagents/sdd/auto-run.json"
+AES_REPO="$D"
 for i in 1 2 3 4 5 6 7 8 9; do rs "$D" --session s1 api-error >/dev/null 2>&1; done
 check "api_error_counts_apart: nine API errors count 9, apart from stalls, and the run goes on" \
-  "$(jq -c '[.apiErrors, .stalls, .active]' "$AES")" '[9,1,true]'
+  "$(jq -c '[.apiErrors, .stalls, .active]' "$(run_state_file "$AES_REPO")")" '[9,1,true]'
 rs "$D" --session s1 api-error >/dev/null 2>&1; status=$?
-check "api_error_counts_apart: the tenth exits 5 and stops the run" "$status:$(jq -c '[.active, .stopped]' "$AES")" '5:[false,"10 API errors in a row"]'
+check "api_error_counts_apart: the tenth exits 5 and stops the run" "$status:$(jq -c '[.active, .stopped]' "$(run_state_file "$AES_REPO")")" '5:[false,"10 API errors in a row"]'
 rs_state "$D" '.pending = null | .apiErrors = 4'
 rs "$D" --session s1 api-error --clear >/dev/null 2>&1; status=$?
-check "api_error_counts_apart: --clear resets the count" "$status:$(jq -r .apiErrors "$AES")" "0:0"
+check "api_error_counts_apart: --clear resets the count" "$status:$(jq -r .apiErrors "$(run_state_file "$AES_REPO")")" "0:0"
 rs_state "$D" '.pending = null | .apiErrors = 4'
 rs "$D" --session s1 task-complete >/dev/null 2>&1
-check "api_error_counts_apart: task-complete resets the count" "$(jq -r .apiErrors "$AES")" "0"
+check "api_error_counts_apart: task-complete resets the count" "$(jq -r .apiErrors "$(run_state_file "$AES_REPO")")" "0"
 
 # --- counters_after_events ---
 D="$TMP/ct1"; rs_repo "$D"
 rs_state "$D" '.pending = null | .compactions = 0 | .stalls = 0 | .apiErrors = 0 | .compactionsSinceTask = 0 | del(.totals)'
-CTS="$D/.dagents/sdd/auto-run.json"
+CTS_REPO="$D"
 rs "$D" --session s1 compacted --seconds 120 >/dev/null 2>&1
 rs "$D" --session s1 stalled >/dev/null 2>&1
 rs "$D" --session s1 api-error >/dev/null 2>&1
@@ -1192,13 +1193,13 @@ stalls: 1
 API errors: 1
 reconcile prompts: 1
 panel failures: 1"
-jq '.mismatch = {run: "5.1.1", root: "R1", call: "5.2.0", callRoot: "R2", at: "2026-01-01T00:00:00Z"}' "$CTS" > "$TMP/st" && mv "$TMP/st" "$CTS"
+jq '.mismatch = {run: "5.1.1", root: "R1", call: "5.2.0", callRoot: "R2", at: "2026-01-01T00:00:00Z"}' "$(run_state_file "$CTS_REPO")" > "$TMP/st" && mv "$TMP/st" "$(run_state_file "$CTS_REPO")"
 check "counters_after_events: a recorded mismatch adds the version line" \
   "$(rs "$D" --session s2 counters 2>&1 | sed -n '7,$p')" "version mismatch: 5.1.1 at R1 vs 5.2.0 at R2"
 check "counters_after_events: counters reads a run bound to another session" "$(rs "$D" --session s9 counters 2>/dev/null | wc -l | tr -d ' ')" "7"
 rs "$D" --session s2 stop --reason y >/dev/null 2>&1
 rs "$D" --session s2 total holds >/dev/null 2>&1
-check "counters_after_events: total leaves a stopped run as it is" "$(jq -r .totals.holds "$CTS")" "1"
+check "counters_after_events: total leaves a stopped run as it is" "$(jq -r .totals.holds "$(run_state_file "$CTS_REPO")")" "1"
 rs "$D" --session s2 total bogus >/dev/null 2>&1; status=$?
 check "counters_after_events: an unknown total is a usage error" "$status" "2"
 
