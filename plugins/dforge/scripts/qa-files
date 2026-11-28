@@ -123,11 +123,17 @@ if out=$(bash "$HERE/auto-run" carried 2>/dev/null); then
 else
   # A failed read means nothing is carried only when no run here is active: a
   # stopped run keeps its file with active false. An active run bound to
-  # another session or a missing jq could hide carried paths, so nothing is
-  # cleaned then.
+  # another session, an unparseable run file or a missing jq could hide
+  # carried paths, so nothing is cleaned then. ar_runs_json leaves an
+  # unparseable file out, so each file is read here as well.
   . "$HERE/lib/auto-run.sh"
   runs=$(ar_runs_json 2>/dev/null) || runs=""
-  if [ -z "$runs" ] || ! "${DFORGE_JQ:-jq}" -e 'type == "array" and all(.[]; .active != true)' <<<"$runs" >/dev/null 2>&1; then
+  unreadable=""
+  for f in "$(ar_run_dir 2>/dev/null)"/*.json "$(ar_state_dir 2>/dev/null)/auto-run.json"; do
+    [ ! -f "$f" ] || "${DFORGE_JQ:-jq}" -e 'type == "object"' < "$f" >/dev/null 2>&1 || unreadable=1
+  done
+  if [ -z "$runs" ] || [ -n "$unreadable" ] \
+     || ! "${DFORGE_JQ:-jq}" -e 'type == "array" and all(.[]; .active != true)' <<<"$runs" >/dev/null 2>&1; then
     blocked=1
     echo "qa-files: could not read the auto run's carried paths; nothing was cleaned" >&2
   fi
