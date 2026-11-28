@@ -142,7 +142,7 @@ ar "$a2" s-a2 compacted >/dev/null 2>&1; rc=$?
 check "A2: compacted from A succeeds and counts on B's run" "$rc|$(field "$b2" compactions)|$(field "$b2" pending)" "0|1|after-compact"
 ar "$b2" s-a2 clear --phase >/dev/null 2>&1; rc=$?
 check "A2: clear --phase in the run's checkout succeeds for the session started in A" "$rc|$(field "$b2" pending)" "0|clear"
-ar "$b2" s-a2 rebind --to s-a2b >/dev/null 2>&1; rc=$?
+ar "$b2" s-a2 rebind --to s-a2b --run "$(run_state_id "$b2")" >/dev/null 2>&1; rc=$?
 check "A2: rebind --to after the clear succeeds and moves B's run to the new session, bound to B" "$rc|$(field "$b2" session)|$(bfield s-a2b primary)" "0|s-a2b|$b2"
 check "A2: A holds no state of its own" "$(sum "$(state "$a2")")" "absent"
 # the same call made with the session's directory (A) as the working directory
@@ -154,7 +154,7 @@ ar "$b2c" s-a2c attach --plan "$PLAN" >/dev/null 2>&1
 (cd "$b2c" && bash "$S/next-step" "$PLAN" >/dev/null 2>&1)
 size s-a2c 100000 "$a2c"
 ar "$b2c" s-a2c clear --phase >/dev/null 2>&1
-ar "$a2c" s-a2c rebind --to s-a2d >/dev/null 2>&1; rc=$?
+ar "$a2c" s-a2c rebind --to s-a2d --run "$(run_state_id "$b2c")" >/dev/null 2>&1; rc=$?
 check "A2: rebind --to run with A as the working directory succeeds and binds the new session to B's run" "$rc|$(field "$b2c" session)|$(bfield s-a2d primary)" "0|s-a2d|$b2c"
 
 # --- A3: a start or resume the cockpit does not echo is undone ---
@@ -224,7 +224,7 @@ rm -rf "$a4home"
 mkdir -p "$a4home"
 cp -R "$HOME/.claude" "$a4home/.claude"
 t0=$(date +%s)
-HOME="$a4home" DFORGE_BIND_WAIT=30 ar "$b4" s-a4 rebind --to s-a4n >/dev/null 2>&1; rrc=$?
+HOME="$a4home" DFORGE_BIND_WAIT=30 ar "$b4" s-a4 rebind --to s-a4n --run "$(run_state_id "$b4")" >/dev/null 2>&1; rrc=$?
 t1=$(date +%s)
 check "A4: rebind --to exits 0 and writes the new session's binding" \
   "$rrc|$(jq -r .primary "$a4home/.claude/dforge/sessions/run/s-a4n.json" 2>/dev/null)|$(jq -r '.nonce | length > 0' "$a4home/.claude/dforge/sessions/run/s-a4n.json" 2>/dev/null)" "0|$b4|true"
@@ -267,7 +267,7 @@ ar "$b6" s-a6 attach --plan "$PLAN" >/dev/null 2>&1
 size s-a6 100000 "$b6"
 ar "$b6" s-a6 compacted >/dev/null 2>&1
 ar "$b6" s-a6 clear --phase >/dev/null 2>&1
-ar "$b6" s-a6 rebind --to s-a6b >/dev/null 2>&1
+ar "$b6" s-a6 rebind --to s-a6b --run "$(run_state_id "$b6")" >/dev/null 2>&1
 ar "$b6" s-a6b stop --reason "the disk is full" >/dev/null 2>&1
 ar "$b6" s-a6c start --spec "$SPEC" --isolation in-place >/dev/null 2>&1; src=$?
 check "A6: setup, a later start replaces the state file" "$src|$(field "$b6" session)|$(field "$b6" stopped)" "0|s-a6c|null"
@@ -525,6 +525,9 @@ unbeat s-a41-u
 before=$(sum "$(state "$b41")")
 out=$(ar "$a41" s-a41 stop --stale 2>&1); rc=$?
 check "A41: stop --stale from A stops A's run whatever S's binding names" "$rc|$(field "$a41" active)|$(sum "$(state "$b41")")|$(field "$b41" active)" "0|false|$before|true"
+# s-a41's run in B stops first: a session that owns an active run resumes none (refusal a).
+ar "$b41" s-a41 stop --reason "set aside" >/dev/null 2>&1
+before=$(sum "$(state "$b41")")
 out=$(ar "$a41" s-a41 resume 2>&1); rc=$?
 check "A41: resume in A resumes A's run for the caller, and B's state stays" "$rc|$(field "$a41" active)|$(field "$a41" session)|$(sum "$(state "$b41")")" "0|true|s-a41|$before"
 

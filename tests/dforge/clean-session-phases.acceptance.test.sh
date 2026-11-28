@@ -79,7 +79,7 @@ arun s-1 attach --plan "$PLAN_REL" >/dev/null
 arun s-1 phase plan >/dev/null
 (cd "$REPO" && bash "$S/next-step" "$PLAN_REL" >/dev/null)
 arun s-1 clear >/dev/null
-arun s-1 rebind --to s-2 >/dev/null
+arun s-1 rebind --to s-2 --run "$(run_state_id "$REPO")" >/dev/null
 arun s-2 resumed >/dev/null
 before=$(resumes s-2)
 check "A3: the fixture run has self-resumed once" "$before" "1"

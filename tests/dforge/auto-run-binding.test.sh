@@ -66,7 +66,7 @@ rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "
 check "binding: a failed call keeps a newer binding" "$rc|$(bfield s-b9 nonce)" "1|newer"
 
 jq '.rebind = true' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
-ar --session s-b2 rebind --to s-b2 >/dev/null 2>&1
+ar --session s-b2 rebind --to s-b2 --run "$(run_state_id "$STATE_REPO")" >/dev/null 2>&1
 check "binding: rebind writes the new session's" "$(bfield s-b2 primary)|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "$REPO|s-b2"
 
 # A binding that cannot be written leaves the run with the session that can still stop it.
@@ -74,7 +74,7 @@ jq '.rebind = true | .pending = null' "$(run_state_file "$STATE_REPO")" > "$(run
 HB="$TMP/home-b"
 mkdir -p "$HB/.claude/dforge/sessions"
 printf 'x\n' > "$HB/.claude/dforge/sessions/run"
-(cd "$REPO" && HOME="$HB" bash "$AR" --session s-b9 rebind --to s-b9 >/dev/null 2>&1); status=$?
+(cd "$REPO" && HOME="$HB" bash "$AR" --session s-b9 rebind --to s-b9 --run "$(run_state_id "$STATE_REPO")" >/dev/null 2>&1); status=$?
 check "binding: a rebind whose binding cannot be written leaves the state" \
   "$status|$(jq -r '"\(.session) \(.rebind) \(.pending)"' "$(run_state_file "$STATE_REPO")")" "1|s-b2 true null"
 
@@ -117,7 +117,7 @@ setf '.pending = "compact"'
 out=$(cd "$TMP" && bash "$AR" --session s-x pending 2>&1)
 check "resolver: outside any repository" "$out" "compact"
 setf '.pending = null | .rebind = true'
-a --session s-x rebind --to s-y >/dev/null 2>&1; status=$?
+a --session s-x rebind --to s-y --run "$(run_state_id "$STATE_REPO")" >/dev/null 2>&1; status=$?
 check "resolver: rebind from another repository binds the new session to the run's primary" \
   "$status|$(bfield s-y primary)|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "0|$REPO|s-y"
 setf '.session = "s-x" | .pending = null'
@@ -187,6 +187,9 @@ check "resolver: an active bound run goes before an ended local run" "$out|$stat
 a --session s-old start --spec docs/old.md --force >/dev/null 2>&1
 beat s-old && printf '%s\n' "$(( $(date +%s) - 1000 ))" > "$HOME/.claude/dforge/sessions/cockpit/s-old"
 ar --session s-x start --spec "$SPEC" --force >/dev/null 2>&1
+# Stopped, so s-x owns no active run its resume would be refused by (refusal a),
+# and is a run a resume that followed the binding would take.
+ar --session s-x stop --reason "set aside" >/dev/null 2>&1
 cp "$(run_state_file "$STATE_REPO")" "$TMP/b.before"
 (cd "$A" && bash "$AR" --session s-x stop --stale >/dev/null 2>&1); s1=$?
 active1=$(jq -r .active "$(run_state_file "$ASTATE_REPO")")
@@ -224,7 +227,7 @@ mute s-n1 start --spec "$SPEC" --force >/dev/null 2>&1; status=$?
 check "ack: start --force over another run changes nothing (A3)" \
   "$status|$(cmp -s "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before" && echo same)|$(cmp -s "$H2/.claude/dforge/sessions/run/s-n1.json" "$TMP/n1.before" && echo same)" "2|same|same"
 
-(cd "$RN" && beat s-n0 && bash "$AR" --session s-n0 stop >/dev/null 2>&1)
+(cd "$RN" && beat s-n0 && bash "$AR" --session s-n0 stop --reason "set aside" >/dev/null 2>&1)
 cp "$(run_state_file "$NSTATE_REPO")" "$TMP/n.before"
 err=$(mute s-n1 resume 2>&1 >/dev/null); status=$?
 check "ack: resume without an echo exits 2 (A3)" \
@@ -241,7 +244,7 @@ check "status: cockpit does not see this run (A4)" "$s1|$(ar --session s-n3 stat
 
 jq '.active = true | .rebind = true | .stopped = null' "$(run_state_file "$NSTATE_REPO")" > "$(run_state_file "$NSTATE_REPO").tmp" && mv "$(run_state_file "$NSTATE_REPO").tmp" "$(run_state_file "$NSTATE_REPO")"
 t0=$(date +%s%N)
-WAIT=10 mute s-n2 rebind --to s-n2 >/dev/null 2>&1; status=$?
+WAIT=10 mute s-n2 rebind --to s-n2 --run "$(run_state_id "$RN")" >/dev/null 2>&1; status=$?
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))
 check "ack: rebind does not wait (A4)" \
   "$status|$([ "$ms" -lt 5000 ] && echo quick || echo "$ms ms")|$([ -f "$H2/.claude/dforge/sessions/run/s-n2.json" ] && echo written)" "0|quick|written"
@@ -271,19 +274,19 @@ out=$(lr log); status=$?
 check "log: a stopped run survives the next start (A6)" \
   "$status|$(cut -f2 <<<"$out" | head -n 8 | tr '\n' ' ')|$(awk -F'\t' '$2 == "stop" { print $5 }' <<<"$out")|$(cut -f2 <<<"$out" | grep -cx start)" \
   "0|start bind phase compacted clear stop start bind |disk full|2"
-check "log: rows have five columns" \
-  "$(awk -F'\t' 'NF != 5 || $1 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:][0-9:][0-9:][0-9:][0-9:][0-9:][0-9:][0-9:]Z$/' <<<"$out" | wc -l | tr -d ' ')|$(awk -F'\t' '$2 == "phase" || $2 == "compacted" || $2 == "start" { printf "%s %s %s;", $2, $3, $4 }' <<<"$out")" \
+check "log: rows have six columns" \
+  "$(awk -F'\t' 'NF != 6 || $1 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:][0-9:][0-9:][0-9:][0-9:][0-9:][0-9:][0-9:]Z$/' <<<"$out" | wc -l | tr -d ' ')|$(awk -F'\t' '$2 == "phase" || $2 == "compacted" || $2 == "start" { printf "%s %s %s;", $2, $3, $4 }' <<<"$out")" \
   "0|start s-l1 spec;phase s-l1 plan;compacted s-l1 plan;start s-l2 spec;"
 
 lr --session s-l2 stop --reason $'a\tb\nc' >/dev/null 2>&1
 check "log: a reason with a tab stays one row" "$(tail -n 1 "$LOG" | cut -f2,5)" $'stop\ta b c'
 
-lr --session s-l2 resume >/dev/null 2>&1
+lr --session s-l2 resume --run "$(run_state_id "$LR" s-l2)" >/dev/null 2>&1
 lr --session s-l2 total holds >/dev/null 2>&1
 lr --session s-l2 stalled >/dev/null 2>&1
 handoff_for s-l2
 lr --session s-l2 clear >/dev/null 2>&1
-lr --session s-l3 rebind --to s-l3 >/dev/null 2>&1
+lr --session s-l3 rebind --to s-l3 --run "$(run_state_id "$LR")" >/dev/null 2>&1
 check "log: a hold, a stall, a rebind and a resume are rows" \
   "$(cut -f2 "$LOG" | tail -n 6 | tr '\n' ' ')|$(awk -F'\t' '$2 == "rebind" { print $5 }' "$LOG")" \
   "resume bind hold stalled clear rebind |s-l3"
