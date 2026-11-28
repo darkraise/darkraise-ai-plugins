@@ -98,6 +98,22 @@ ss_launches() {
   return 0
 }
 
+# _ss_run_active PRIMARY SESSION — status 0 when a run file of PRIMARY
+# (.dforge/sdd/auto-run/*.json) or its legacy auto-run.json is active for
+# SESSION. One jq over the files, each fed on stdin as a native jq can read
+# it; a file that does not parse hides no other.
+_ss_run_active() {
+  local sdd="$1/.dforge/sdd" f
+  for f in "$sdd"/auto-run/*.json "$sdd/auto-run.json"; do
+    [ -f "$f" ] || continue
+    printf '\036'
+    cat -- "$f"
+    printf '\n'
+  done | "${DFORGE_JQ:-jq}" -Rs --arg s "$2" \
+    'any(split("\u001e")[] | try fromjson catch null; type == "object" and .active == true and .session == $s)' 2>/dev/null \
+    | tr -d '\r' | grep -qx true
+}
+
 # ss_prune — delete state files untouched for 30 days, and run bindings and
 # their seen files as old, except those of a session whose bound run is still
 # active. Without jq no binding is deleted.
@@ -110,8 +126,7 @@ ss_prune() {
     base=${f%.*}
     if [ -f "$base.json" ]; then
       primary=$("${DFORGE_JQ:-jq}" -r '.primary // empty | strings' < "$base.json" 2>/dev/null | tr -d '\r')
-      [ -z "$primary" ] || ! "${DFORGE_JQ:-jq}" -e --arg s "$(basename "$base")" '.active == true and .session == $s' \
-        < "$primary/.dforge/sdd/auto-run.json" >/dev/null 2>&1 || continue
+      [ -z "$primary" ] || ! _ss_run_active "$primary" "$(basename "$base")" || continue
     fi
     rm -f "$f"
   done < <(find "$run" -maxdepth 1 -type f \( -name '*.json' -o -name '*.seen' \) -mtime +30 2>/dev/null)
