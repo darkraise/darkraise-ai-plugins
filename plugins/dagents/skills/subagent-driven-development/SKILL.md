@@ -109,7 +109,7 @@ What changes here:
 
 Identify the host through its native tool schemas, never by which executables
 are installed. On Codex, follow [native-codex.md](../../reference/native-codex.md):
-its `codex-v4` protocol replaces every Claude agent and external-CLI
+its `codex-v5` protocol replaces every Claude agent and external-CLI
 invocation below, including the final branch review, and carries its own
 conversion, retry and reserve rules. On Claude, use the seats and loop below.
 

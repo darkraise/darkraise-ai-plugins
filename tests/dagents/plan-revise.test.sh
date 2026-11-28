@@ -83,9 +83,9 @@ check "total 1 fails the floor" "$(field gate "$(unit1)")" "fail:total"
 plan "$(mktask 1 0 1 0 2)"
 out=$(unit1)
 check "total 2 passes" "$(field gate "$out")" "pass"
-check "total 2 takes the low rung" "$(field rungs "$out")" "codex:gpt-6.1-sol/low"
+check "total 2 takes the low rung" "$(field rungs "$out")" "codex:gpt-6.2-sol/low"
 plan "$(mktask 1 1 1 0 3)"
-check "total 3 takes the medium rung" "$(field rungs "$(unit1)")" "codex:gpt-6.1-sol/medium"
+check "total 3 takes the medium rung" "$(field rungs "$(unit1)")" "codex:gpt-6.2-sol/medium"
 plan "$(mktask 1 0 1 2 4)"
 check "risk 2 fails the ceiling" "$(field gate "$(unit1)")" "fail:risk"
 # spec 3 alone, with reducible 3, so the case cannot pass by the reducible rule.
@@ -94,7 +94,7 @@ check "spec 3 fails Rule S on its own" "$(field gate "$(unit1)")" "fail:rule_s"
 plan "$(mktask 1 1 2 0 4)"
 out=$(unit1)
 check "reducible 4 passes Rule S on a Claude plan" "$(field rule_s "$out")" "ok"
-check "reducible 4 at total 4 takes the high rung" "$(field rungs "$out")" "codex:gpt-6.1-sol/high"
+check "reducible 4 at total 4 takes the high rung" "$(field rungs "$out")" "codex:gpt-6.2-sol/high"
 plan "$(mktask 2 2 1 0 5)"
 out=$(unit1)
 check "reducible 5 passes Rule S" "$(field rule_s "$out")" "ok"
@@ -170,7 +170,7 @@ check "the highest total wins" "$(field score "$out")" "3"
 check "the highest risk wins independently" "$(field risk "$out")" "2"
 check "a disqualifying risk on a lower-total line still fails" "$(field gate "$out")" "fail:risk"
 
-EXECLINE='**Executor:** codex gpt-6.1-sol / low'
+EXECLINE='**Executor:** codex gpt-6.2-sol / low'
 plan "$(mktask 1 0 1 0 2)
 $EXECLINE"
 check "an existing Executor line is reported" "$(field executor "$(unit1)")" "codex"
@@ -190,10 +190,10 @@ both() { hdr '
 ' "$1"; }
 
 plan "$(mktask 1 0 1 0 2)"
-check "codex alone ticked: rungs are unchanged" "$(field rungs "$(unit1)")" "codex:gpt-6.1-sol/low"
+check "codex alone ticked: rungs are unchanged" "$(field rungs "$(unit1)")" "codex:gpt-6.2-sol/low"
 both "$(mktask 1 0 1 0 2)"
 check "both ticked: rungs follow priority, not the header order" \
-  "$(field rungs "$(unit1)")" "agy:$(agyrung 2),codex:gpt-6.1-sol/low"
+  "$(field rungs "$(unit1)")" "agy:$(agyrung 2),codex:gpt-6.2-sol/low"
 check "both ticked: the unit passes the gate" "$(field gate "$(unit1)")" "pass"
 both "$(mktask 0 0 1 0 1)"
 check "both ticked: a total-1 unit is admitted by agy alone" "$(field rungs "$(unit1)")" "agy:$(agyrung 1)"
@@ -260,7 +260,7 @@ printf '# No tasks\n' > "$REPO/docs/empty.md"
 
 # --- a Codex-host plan is not this script's ---
 codex_plan() { # codex_plan <path>
-  printf '# Codex Plan\n\nHost: codex\nRouting policy: codex-v4\n\n**Execution:** subagent — codex gpt-6.1-sol / high — native\n\n### Task 1: One\n\n**Files:**\n- Create: `x`\n\n**Implementer:** codex gpt-6.1-sol / low\n**Evaluation:** files=1, spec=1, coupling=1, risk=0; weighted routing score=3\n**Assignment source:** rubric\n' > "$1"
+  printf '# Codex Plan\n\nHost: codex\nRouting policy: codex-v5\n\n**Execution:** subagent — codex gpt-6.2-sol / high — native\n\n### Task 1: One\n\n**Files:**\n- Create: `x`\n\n**Implementer:** codex gpt-6.2-sol / low\n**Evaluation:** files=1, spec=1, coupling=1, risk=0; weighted routing score=3\n**Assignment source:** rubric\n' > "$1"
 }
 codex_plan "$REPO/docs/codex.md"
 out=$( (cd "$REPO" && bash "$SCRIPT" docs/codex.md) 2>&1 ); rc=$?

@@ -77,7 +77,7 @@ done
 
 # --- validation happens before anything is spawned ----------------------------
 check "rejects a model absent from agy-assignment" "$(dry_rc --model gpt-4o --effort medium)" "2"
-check "rejects a codex model" "$(dry_rc --model gpt-6.1-sol --effort medium)" "2"
+check "rejects a codex model" "$(dry_rc --model gpt-6.2-sol --effort medium)" "2"
 check "rejects xhigh, which only codex accepts" "$(dry_rc --model claude-sonnet-5-5 --effort xhigh)" "2"
 check "rejects a multi-word effort" "$(dry_rc --model claude-sonnet-5-5 --effort 'medium high')" "2"
 check "rejects a rung with no agy-timeout row" "$(dry_rc --model gemini-3.8-flash --effort low)" "2"

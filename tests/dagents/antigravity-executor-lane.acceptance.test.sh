@@ -429,7 +429,7 @@ if selected A5; then
     mkplan "$LREPO/docs/a5-codex.md" "codex" "0 1 1 0|**Executor:** codex $(rung_of codex-assignment 2)" \
       "0 1 1 1|**Executor:** codex $(rung_of codex-assignment 3)" "0 1 1 2" "0 0 1 0"
     mkplan "$LREPO/docs/a5-none.md" "" "0 1 1 0" "0 1 1 1" "0 1 1 2" "2 1 2 2" "0 1 1 3"
-    mkplan "$LREPO/docs/a5-bad.md" "codex" "0 1 1 2|**Executor:** codex gpt-6.1-sol / low" "0 1 1 3|**Executor:** codex gpt-6.1-sol / low"
+    mkplan "$LREPO/docs/a5-bad.md" "codex" "0 1 1 2|**Executor:** codex gpt-6.2-sol / low" "0 1 1 3|**Executor:** codex gpt-6.2-sol / low"
     plans="a5-codex.md a5-none.md a5-bad.md"
     mkdir -p "$LREPO/docs/real"
     for rel in docs/superpowers/plans/2026-09-11-dr-superpowers-fold-companions.md \

@@ -251,7 +251,7 @@ native_task_pairs() {
 }
 
 # final_fix_native FILE... — final_fix for a Host: codex plan: the highest native
-# rank the ledger recorded among the matched tasks, between rank 5 (gpt-6.1-sol
+# rank the ledger recorded among the matched tasks, between rank 5 (gpt-6.2-sol
 # high, Acceptance QA's native seat and the impl-sonnet-high row) and the top
 # execution rank. A reserve pair is capped there, as impl-opus-high caps one.
 final_fix_native() {
@@ -409,7 +409,7 @@ elif ! executor_session_on codex review; then
 elif [ "$max_risk" -ge 3 ]; then
   primary=codex:heavy+judge-opus fallback=$OPUS reason=risk
 else
-  # Below risk 3 every total takes the light row, gpt-6.1-sol; Astra is kept
+  # Below risk 3 every total takes the light row, gpt-6.2-sol; Astra is kept
   # for risk 3, plan review and the final round.
   primary=codex:light fallback=$(band "$max_total") reason=band
 fi

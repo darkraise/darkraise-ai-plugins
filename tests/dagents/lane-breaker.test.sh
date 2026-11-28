@@ -35,7 +35,7 @@ AGY1='Task 1: implementer impl-sonnet-low (assigned; base aaaaaaa; executor agy 
 HB1='Task 1: fix round 1/2 (0 addressed, 2 open — x; commits aaaaaaa..aaaaaaa; HANDBACK to impl-sonnet-low)'
 AGY4='Task 4: implementer impl-sonnet-low (assigned; base ddddddd; executor agy claude-sonnet-5-5/medium, thread t4)'
 HB4='Task 4: fix round 2/2 (0 addressed, 1 open — y; commits ddddddd..ddddddd; HANDBACK to impl-sonnet-low)'
-CODEX3='Task 3: implementer impl-sonnet-low (assigned; base ccccccc; executor codex gpt-6.1-sol/low, thread t3)'
+CODEX3='Task 3: implementer impl-sonnet-low (assigned; base ccccccc; executor codex gpt-6.2-sol/low, thread t3)'
 HB3='Task 3: fix round 1/2 (0 addressed, 1 open — z; commits ccccccc..ccccccc; HANDBACK to impl-sonnet-low)'
 
 check "the script exists" "$([ -f "$BREAKER" ] && echo yes || echo no)" "yes"
@@ -55,7 +55,7 @@ ledger "$AGY1" "$HB1" "$CODEX3" "$HB3" "$AGY4" "$HB4"
 check "two handed-back agy tasks trip the breaker" "$(breaker agy)" "lane-breaker agy state=tripped handbacks=2"
 check "codex stays open at one" "$(breaker codex)" "lane-breaker codex state=open handbacks=1"
 
-ledger 'Task 1: implementer impl-sonnet-low (assigned; base aaaaaaa; executor codex gpt-6.1-sol/low, thread t1)' \
+ledger 'Task 1: implementer impl-sonnet-low (assigned; base aaaaaaa; executor codex gpt-6.2-sol/low, thread t1)' \
   'Task 1: fix round 1/2 (0 addressed, 1 open — x; commits aaaaaaa..aaaaaaa; HANDBACK to impl-sonnet-low)' \
   'Task 10: implementer impl-sonnet-low (assigned; base bbbbbbb; executor agy claude-sonnet-5-5/medium, thread t10)'
 check "Task 10 is not Task 1" "$(breaker agy)" "lane-breaker agy state=open handbacks=0"

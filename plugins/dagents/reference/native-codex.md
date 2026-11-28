@@ -19,13 +19,13 @@ at most 6. All scores 0–9 are reachable without weakening Rule S. Claude uses
 the unweighted total in ladder.md; its assignment and external CLI tables do
 not apply to native Codex.
 
-New plans contain `Host: codex` and `Routing policy: codex-v4`. Every task contains
+New plans contain `Host: codex` and `Routing policy: codex-v5`. Every task contains
 `Implementer`, `Evaluation`, and `Assignment source: rubric` or `Assignment source: human`.
 Native assignments use `codex <model> / <effort>`. Evaluation preserves all four
 raw axes and explicitly labels the weighted routing score, for example:
 
 ```text
-**Implementer:** codex gpt-6-astra / medium
+**Implementer:** codex gpt-6.2-astra / medium
 **Evaluation:** files=1, spec=1, coupling=1, risk=2; weighted routing score=7
 **Assignment source:** rubric
 ```
@@ -37,29 +37,33 @@ The machine policy is [codex-routing.json](codex-routing.json):
 | 0 | gpt-6-luna | low |
 | 1 | gpt-6-luna | medium |
 | 2 | gpt-6-luna | high |
-| 3 | gpt-6.1-sol | low |
-| 4 | gpt-6.1-sol | medium |
-| 5 | gpt-6.1-sol | high |
-| 6 | gpt-6.1-sol | xhigh |
-| 7 | gpt-6-astra | medium |
-| 8 | gpt-6-astra | high |
-| 9 | gpt-6-astra | xhigh |
+| 3 | gpt-6.2-sol | low |
+| 4 | gpt-6.2-sol | medium |
+| 5 | gpt-6.2-sol | high |
+| 6 | gpt-6.2-sol | xhigh |
+| 7 | gpt-6.2-astra | medium |
+| 8 | gpt-6.2-astra | high |
+| 9 | gpt-6.2-astra | xhigh |
 
 These tiers are policy choices, not benchmark results. codex-v4 (2026-10-07)
 moved ranks 3 to 6 from `gpt-6-sol` to `gpt-6.1-sol`, Codex's default model
-since 0.159.1, on OpenAI's description of it as near-Astra on software work;
-no calibration replay was run for the move. Only currently advertised
-and user-allowed model/effort pairs can run; API model availability does not
-establish access through a native client or the external CLI.
+since 0.159.1, on OpenAI's description of it as near-Astra on software work.
+codex-v5 (2026-11-28) moved ranks 3 to 6 to `gpt-6.2-sol` and ranks 7 to 9
+and the reserve to `gpt-6.2-astra`, both released on 2026-11-17. On a ChatGPT
+sign-in, Codex CLI 0.163.0 is refused both GPT-6.2 models and 0.172.0 serves
+them; update the client first. No calibration replay was run for either move.
+Only currently advertised and user-allowed model/effort pairs can run; API
+model availability does not establish access through a native client or the
+external CLI.
 
 ## Existing plans
 
 Treat an existing assignment without a source as human-pinned. Keep original
 assignments fixed; actual attempts, promotions, and substitutions go in the
-ledger. `scripts/select-native-tier.sh` and `scripts/plan-lint` accept only `codex-v4`: they reject
-codex-v1, codex-v2, codex-v3 and unknown policy versions with a
+ledger. `scripts/select-native-tier.sh` and `scripts/plan-lint` accept only `codex-v5`: they reject
+codex-v1, codex-v2, codex-v3, codex-v4 and unknown policy versions with a
 conversion-required error. Never reinterpret an older plan's scores or ranks as
-v4.
+v5.
 
 For an old Codex or Claude plan, preview the preserved raw axes, original policy,
 old total, new weighted score, and old/proposed assignments. Obtain approval
@@ -69,18 +73,35 @@ missing, obtain an explicit evaluation instead of inferring them from the total.
 Keep original evaluations and assignments in the conversion record, preserve
 human pins, and never automatically translate reserve overrides.
 
-A codex-v2 or codex-v3 plan keeps its scores: v2, v3 and v4 share the weighted
-formula, so the preview states each score as unchanged. A rubric task's proposed
-pair is the v4 execution tier at its score. The Execution line's pair maps by
-rank: an older execution pair becomes the v4 pair at the same rank (v3
-`gpt-6-sol / high`, rank 5, becomes `gpt-6.1-sol / high`; v2 `gpt-5.6-sol /
-high`, rank 7, becomes `gpt-6-astra / medium`), and a reserve pair stays itself.
-A human pin stays verbatim even when it names an older pair, which still runs
-while it is advertised; the preview flags each such pin so
-your human partner keeps or re-pins it explicitly.
+A codex-v2, codex-v3 or codex-v4 plan keeps its scores: v2 to v5 share the
+weighted formula, so the preview states each score as unchanged. A rubric task's
+proposed pair is the v5 execution tier at its score. The Execution line's pair
+maps by rank: an older execution pair becomes the v5 pair at the same rank (v4
+`gpt-6.1-sol / high`, rank 5, becomes `gpt-6.2-sol / high`; v3 `gpt-6-sol /
+high`, rank 5, becomes `gpt-6.2-sol / high`; v2 `gpt-5.6-sol / high`, rank 7,
+becomes `gpt-6.2-astra / medium`), and a reserve pair stays itself. A human
+pin stays verbatim even when it names
+an older pair, which still runs while it is advertised; the preview flags each
+such pin so your human partner keeps or re-pins it explicitly.
 
 The older ranks, kept here because the policy file no longer carries them.
-codex-v3 differs from v4 only at ranks 3 to 6:
+codex-v4 differs from v5 at ranks 3 to 9 and the reserve; codex-v3 differs from
+v4 only at ranks 3 to 6:
+
+```text
+rank  codex-v4 pair
+0     gpt-6-luna / low
+1     gpt-6-luna / medium
+2     gpt-6-luna / high
+3     gpt-6.1-sol / low
+4     gpt-6.1-sol / medium
+5     gpt-6.1-sol / high
+6     gpt-6.1-sol / xhigh
+7     gpt-6-astra / medium
+8     gpt-6-astra / high
+9     gpt-6-astra / xhigh
+reserve  gpt-6-astra / max, then gpt-6-astra / ultra
+```
 
 ```text
 rank  codex-v3 pair
@@ -106,21 +127,21 @@ reserve  gpt-6-astra / max, then gpt-6-astra / ultra
 ```
 
 An unstarted plan, one with no ledger, is converted in place and committed:
-its `Routing policy:` line becomes `codex-v4` in its existing bold or plain
+its `Routing policy:` line becomes `codex-v5` in its existing bold or plain
 form, the Execution line and every `Assignment source: rubric` Implementer line
-take their v4 pairs, Evaluation lines stay untouched, and a conversion record
+take their v5 pairs, Evaluation lines stay untouched, and a conversion record
 goes in the header immediately before `## Task index`, so no task's text
 absorbs it:
 
 ```text
 ## Policy conversion
 
-codex-v3 → codex-v4, approved <date>. Scores unchanged.
+codex-v4 → codex-v5, approved <date>. Scores unchanged.
 
-| Task | Axes (f/s/c/r) | Score | codex-v3 | codex-v4 | Source |
+| Task | Axes (f/s/c/r) | Score | codex-v4 | codex-v5 | Source |
 |---|---|---|---|---|---|
-| 1 | 1/1/1/0 | 3 | gpt-6-sol / low | gpt-6.1-sol / low | rubric |
-| 2 | 0/1/0/1 | 3 | gpt-6-sol / high | gpt-6-sol / high | human (kept) |
+| 1 | 1/1/1/0 | 3 | gpt-6.1-sol / low | gpt-6.2-sol / low | rubric |
+| 2 | 0/1/0/1 | 3 | gpt-6.1-sol / high | gpt-6.1-sol / high | human (kept) |
 ```
 
 `scripts/plan-lint` must pass on the converted plan.
@@ -131,14 +152,14 @@ at a reconciled task boundary, recording the approved preview as one ledger
 line:
 
 ```text
-Ruling: policy conversion codex-v3 -> codex-v4 — approved preview; Task 4 gpt-6.1-sol / low, Task 5 gpt-6-astra / medium — attempts above this line stay codex-v3
+Ruling: policy conversion codex-v4 -> codex-v5 — approved preview; Task 4 gpt-6.2-sol / low, Task 5 gpt-6.2-astra / medium — attempts above this line stay codex-v4
 ```
 
-Later selector requests carry `"policy": "codex-v4"`. Preserve policy-tagged
+Later selector requests carry `"policy": "codex-v5"`. Preserve policy-tagged
 attempt history and consumed split/review budgets; never relabel old attempts,
-fabricate v4 ranks, or reset budgets to make a request pass. If v4 cannot
+fabricate v5 ranks, or reset budgets to make a request pass. If v5 cannot
 represent the active history, as for a task caught mid-escalation, stop for an
-explicit handoff decision. A fresh unstarted v4 task can have empty local
+explicit handoff decision. A fresh unstarted v5 task can have empty local
 history while retaining the prior task record.
 A Claude `Executor: codex` line never starts recursive CLI offload in a Codex host.
 
@@ -159,7 +180,7 @@ final review.
 
 The Execution pair runs the main session, so it is sized to what that session
 does, not to the judge floor. A subagent session coordinates and dispatches, and
-names `gpt-6.1-sol / high`. An inline session implements every task it does not delegate, and
+names `gpt-6.2-sol / high`. An inline session implements every task it does not delegate, and
 names the execution tier at its highest weighted routing score. `scripts/plan-lint`
 warns on any other pair and errors on an inline pair below that score. Design
 handoffs from `scripts/next-step` launch Sol high as well.
@@ -179,7 +200,7 @@ agent name. Two routes do answer on a Codex plan, printing the seat as
 - `--final-fix <file> ...` prints the highest native rank the ledger recorded
   for the tasks whose `**Files:**` blocks name those paths (an escalation
   counts, and an `inline` implementer counts as the Execution pair), raised to
-  rank 5 (`gpt-6.1-sol / high`) and capped at rank 9 (`gpt-6-astra / xhigh`).
+  rank 5 (`gpt-6.2-sol / high`) and capped at rank 9 (`gpt-6.2-astra / xhigh`).
   Append `Final fix: implementer codex <model> / <effort> (assigned; base <sha7>)`
   and dispatch that exact pair when it is advertised and allowed; otherwise
   ask your human partner, as an unavailable pin does.
@@ -217,12 +238,12 @@ This complete example dispatches Astra medium when that is the allowed advertise
 
 ```json
 {
-  "policy": "codex-v4",
+  "policy": "codex-v5",
   "operation": "assign",
   "role": "implementer",
   "assignment_source": "rubric",
   "axes": {"files": 1, "spec": 1, "coupling": 1, "risk": 2},
-  "available_pairs": [{"model": "gpt-6-astra", "effort": "medium"}],
+  "available_pairs": [{"model": "gpt-6.2-astra", "effort": "medium"}],
   "attempted_ranks": [],
   "attempted_reserves": [],
   "split_consumed": false,
@@ -314,7 +335,7 @@ invoke a Codex CLI round. Independence here does not guarantee cross-provider
 review. Record the restriction mode and this limitation in the ledger.
 
 The process roles take native seats too. The architecture critic and every review lens are native judges at rank 8 (Astra high) or above, with no
-file writes beyond their report files. Acceptance QA is a native implementer at `gpt-6.1-sol / high`
+file writes beyond their report files. Acceptance QA is a native implementer at `gpt-6.2-sol / high`
 (the `impl-sonnet-high` row), dispatched with
 [acceptance-qa.md](acceptance-qa.md). `scripts/lens-route` exits 2 on a
 `Host: codex` plan, as `review-route` does, so pick the lenses by hand. For

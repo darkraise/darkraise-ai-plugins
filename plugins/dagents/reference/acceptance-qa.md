@@ -9,7 +9,7 @@ is the seat's brief; final-review.md §0.5 is the session's part.
 ## The dispatch
 
 The session dispatches `dagents:impl-sonnet-high` (on a Codex host, the
-native implementer `gpt-6.1-sol / high`) with this file and:
+native implementer `gpt-6.2-sol / high`) with this file and:
 
 - `[SPEC]` — the spec's path.
 - `[STATEMENTS]` — every `A<n>` line of the spec's `## Acceptance` section

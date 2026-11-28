@@ -8,7 +8,7 @@ under an older plugin prefix to its `dagents:` name, score each task, and add
 the lines.
 
 **Codex host:** follow [native-codex.md](../../../reference/native-codex.md) — its
-`codex-v4` selector, plan headers, assignment-source fields, and conversion
+`codex-v5` selector, plan headers, assignment-source fields, and conversion
 rules replace the Claude table, fleet, and external CLI lane below. Honor the
 user's inline or delegation preference on either host.
 
@@ -43,7 +43,7 @@ user's inline or delegation preference on either host.
    - `**Implementer:**` — always; the fully qualified agent, for example
      `dagents:impl-sonnet-low`
    - `**Executor:**` — only when the lane gate passed, for example
-     `codex gpt-6.1-sol / low`
+     `codex gpt-6.2-sol / low`
    - `**Evaluation:**` — always, for example
      `files 0 - spec 1 - coupling 1 - risk 0 = 2`
    - `**Approach:**` — only when the task involved an approach decision:

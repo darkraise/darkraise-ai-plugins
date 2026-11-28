@@ -107,9 +107,9 @@ bash "$S/task-brief" risk3.md 1 "$TMP/r1.md" > /dev/null 2>&1
 check "A5: a risk-3 brief's second line is the review marker" "$(sed -n 2p "$TMP/r1.md")" "**Review:** per-task — risk 3"
 bash "$S/task-brief" risk3.md 2 "$TMP/r2.md" > /dev/null 2>&1
 check "A5: a total-6 risk-2 brief has no review marker" "$(grep -c '^\*\*Review:\*\*' "$TMP/r2.md")" "0"
-io_plan "$INLINE_OPUS" "1 2 2 2" "0 1 1 0" "codex gpt-6.1-sol / low" > exec.md
+io_plan "$INLINE_OPUS" "1 2 2 2" "0 1 1 0" "codex gpt-6.2-sol / low" > exec.md
 check "A6: an executor task is still delegated" "$(plan_delegated exec.md | tr '\t\n' ' |')" "2 executor|"
-io_plan "$INLINE_OPUS" "1 2 2 2" "1 2 2 2" "codex gpt-6.1-sol / high" > exec-heavy.md
+io_plan "$INLINE_OPUS" "1 2 2 2" "1 2 2 2" "codex gpt-6.2-sol / high" > exec-heavy.md
 check "A6: a heavy executor task is delegated as executor" "$(plan_delegated exec-heavy.md | tr '\t\n' ' |')" "2 executor|"
 bash "$S/task-brief" --header heavy.md "$TMP/h.md" > /dev/null 2>&1
 check "A16: the header names the heavy task" "$(tail -n 1 "$TMP/h.md")" "**Heavy:** Task 1 (total 7, risk 2)"
