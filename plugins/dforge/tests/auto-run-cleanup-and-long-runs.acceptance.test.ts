@@ -307,7 +307,7 @@ describe('auto-run-cleanup-and-long-runs: the cockpit follows the binding (A2)',
     expect(w.commands).toEqual(['/clear'])
     const rebinds = callsOf(w, 'rebind')
     expect(rebinds).toHaveLength(1)
-    expect(rebinds[0]!.words).toEqual(['rebind', '--to', 'sess-2'])
+    expect(rebinds[0]!.words).toEqual(['rebind', '--to', 'sess-2', '--run', 'legacy'])
     expect(primaryOf(rebinds[0]!.dir)).toBe(B_ROOT)
     expect(rebinds[0]!.exit).toBe(0)
     expect(stateOf(w).session).toBe('sess-2')

@@ -28,6 +28,9 @@ import {
   autoLimitFor,
   activeRunOwner,
   autoRunFor,
+  autoRunPick,
+  goneRuns,
+  runIdOf,
   agentGroups,
   bar,
   billingLabel,
@@ -2973,6 +2976,10 @@ const S = {
   // one found; undefined before the first.
   autoTracking: Promise.resolve() as Promise<void>,
   autoRunSeen: undefined as CockpitAutoRun | null | undefined,
+  // The session's active run file, read alone while it names the session and
+  // is active; and each listed run file's text by its modification time.
+  autoRunMine: null as { session: string; path: string } | null,
+  runFilesSeen: new Map<string, { mtimeMs: number; text: string }>(),
 }
 
 async function endedEvent($: EngineInterface, sessionId: string): Promise<NotifyEvent> {
@@ -3215,28 +3222,68 @@ async function endWait($: EngineInterface, id: string, outcome: string) {
   if (kind === 'background') await settleBackground($)
 }
 
-// The auto run state file in the primary checkout, or, when that holds no run
-// of this session's, the one in the primary its binding names; null when there
-// is none.
-async function autoRunText($: EngineInterface): Promise<string | null> {
-  const root = S.where.primary ?? (await read($, place))?.root ?? null
-  const stateAt = async (dir: string) => {
-    const text = await $.fs.read(`${dir}/.dforge/sdd/auto-run.json`).catch(() => null)
-    return typeof text === 'string' ? text : null
-  }
-  const local = root === null ? null : await stateAt(root)
-  const bound = S.where.bound
-  if (bound !== null && bound !== root) {
-    const id = await $.session.id()
-    const mine = local === null ? null : autoRunFor(local, id)
-    // A run of this session's that ended here must not hide the active one its binding names.
-    if (mine === null || !mine.active) {
-      const there = await stateAt(bound)
-      const theirs = there === null ? null : autoRunFor(there, id)
-      if (theirs !== null && (mine === null || theirs.active)) return there
+type RunFile = { path: string; text: string }
+
+// The run files of a primary (<dir>/.dforge/sdd/auto-run/*.json) and its
+// legacy auto-run.json. A listed file is read again only when it is new or its
+// modification time changed; the legacy file is read each time, as before.
+async function runFilesAt($: EngineInterface, dir: string): Promise<RunFile[]> {
+  const runDir = `${dir}/.dforge/sdd/auto-run`
+  const files: RunFile[] = []
+  const listed = new Set<string>()
+  for (const entry of (await $.fs.list(runDir).catch(() => null)) ?? []) {
+    if (!entry.name.endsWith('.json')) continue
+    const path = `${runDir}/${entry.name}`
+    listed.add(path)
+    const mtimeMs = (await $.fs.stat(path).catch(() => null))?.mtimeMs ?? null
+    const known = S.runFilesSeen.get(path)
+    if (known !== undefined && mtimeMs !== null && known.mtimeMs === mtimeMs) {
+      files.push({ path, text: known.text })
+      continue
     }
+    const text = await $.fs.read(path).catch(() => null)
+    if (typeof text !== 'string') continue
+    if (mtimeMs === null) S.runFilesSeen.delete(path)
+    else S.runFilesSeen.set(path, { mtimeMs, text })
+    files.push({ path, text })
   }
-  return local
+  for (const path of S.runFilesSeen.keys()) if (path.startsWith(`${runDir}/`) && !listed.has(path)) S.runFilesSeen.delete(path)
+  const legacy = `${dir}/.dforge/sdd/auto-run.json`
+  const text = await $.fs.read(legacy).catch(() => null)
+  if (typeof text === 'string') files.push({ path: legacy, text })
+  return files
+}
+
+// The session's run file: in the primary checkout, or, when that holds no
+// active run of this session's, in the primary its binding names (`mine`);
+// and the primary checkout's run files, read for the closed-session notice
+// only when the session has no active run of its own (`others`). Once the
+// session's active run is found, only its file is read, until it stops naming
+// the session or being active, or the session changes (a /clear).
+async function autoRunScan($: EngineInterface): Promise<{ mine: RunFile | null; others: string[] }> {
+  const id = await $.session.id()
+  const cached = S.autoRunMine
+  if (cached !== null && cached.session === id) {
+    const text = await $.fs.read(cached.path).catch(() => null)
+    // Read here, the listing's copy is old: the next scan reads the file afresh.
+    S.runFilesSeen.delete(cached.path)
+    if (typeof text === 'string' && autoRunFor(text, id)?.active === true) return { mine: { path: cached.path, text }, others: [] }
+  }
+  S.autoRunMine = null
+  const root = S.where.primary ?? (await read($, place))?.root ?? null
+  const local = root === null ? [] : await runFilesAt($, root)
+  let mine = autoRunPick(local, id)
+  const bound = S.where.bound
+  // A run of this session's that ended here must not hide the active one its binding names.
+  if (bound !== null && bound !== root && (mine === null || autoRunFor(mine.text, id)?.active !== true)) {
+    const theirs = autoRunPick(await runFilesAt($, bound), id)
+    if (theirs !== null && (mine === null || autoRunFor(theirs.text, id)?.active === true)) mine = theirs
+  }
+  if (mine !== null && autoRunFor(mine.text, id)?.active === true) {
+    S.autoRunMine = { session: id, path: mine.path }
+    return { mine, others: [] }
+  }
+  return { mine, others: local.map(file => file.text) }
 }
 
 // The session's run binding (scripts/lib/auto-run.sh ar_binding_file): keeps
@@ -3275,11 +3322,15 @@ async function writeSeen(base: string, primary: string, nonce: string, $: Engine
   }
 }
 
-// The auto run state file's run, as the run bound to this session; null when
-// there is none or another session owns it.
+// The run bound to this session, with its file; null when it owns none.
+async function readAutoRunFile($: EngineInterface): Promise<{ auto: CockpitAutoRun; file: RunFile } | null> {
+  const { mine } = await autoRunScan($)
+  const auto = mine === null ? null : autoRunFor(mine.text, await $.session.id())
+  return auto === null || mine === null ? null : { auto, file: mine }
+}
+
 async function readAutoRun($: EngineInterface): Promise<CockpitAutoRun | null> {
-  const text = await autoRunText($)
-  return text === null ? null : autoRunFor(text, await $.session.id())
+  return (await readAutoRunFile($))?.auto ?? null
 }
 
 // Whether a session's cockpit still beats, by the heartbeat beat() writes,
@@ -3305,6 +3356,17 @@ async function isSessionAlive($: EngineInterface, sid: string): Promise<boolean 
   } catch {
     return null
   }
+}
+
+// Whether another session's active run among `texts` has a gone owner, as
+// the closed-session notice judges it.
+async function isRunLeft($: EngineInterface, texts: string[], sessionId: string): Promise<boolean> {
+  const alive = new Map<string, boolean | null>()
+  for (const text of texts) {
+    const owner = activeRunOwner(text)
+    if (owner !== null && owner !== sessionId && !alive.has(owner)) alive.set(owner, await isSessionAlive($, owner))
+  }
+  return goneRuns(texts, owner => (owner === sessionId ? null : (alive.get(owner) ?? null))).length > 0
 }
 
 // Runs scripts/auto-run as `sessionId` in the session's checkout, where its
@@ -3340,11 +3402,10 @@ function trackAutoRun($: EngineInterface): Promise<void> {
 }
 
 async function syncAutoRun($: EngineInterface) {
-  const text = await autoRunText($)
+  const { mine, others } = await autoRunScan($)
   const id = await $.session.id()
-  const now = text === null ? null : autoRunFor(text, id)
-  const owner = now === null && text !== null ? activeRunOwner(text) : null
-  const isLeft = owner !== null && owner !== id && (await isSessionAlive($, owner)) === false
+  const now = mine === null ? null : autoRunFor(mine.text, id)
+  const isLeft = now?.active !== true && (await isRunLeft($, others, id))
   if ((await read($, autoRunLeft)) !== isLeft) await update($, autoRunLeft, () => isLeft)
   const stored = await read($, autoRun)
   // A hook running beside the one that wrote the atom still reads the old
@@ -3417,8 +3478,9 @@ async function bookStageFailure($: EngineInterface, stage: AutoStage, why: strin
 }
 
 async function autoStage($: EngineInterface, stage: AutoStage) {
-  const auto = await readAutoRun($)
-  if (auto === null || !auto.active || auto.pending !== AUTO_STAGE_PENDING[stage]) {
+  const found = await readAutoRunFile($)
+  const auto = found?.auto ?? null
+  if (found === null || auto === null || !auto.active || auto.pending !== AUTO_STAGE_PENDING[stage]) {
     // The run stopped or moved on: its deferral, if any, ends with it.
     S.autoDeferredSince = null
     return
@@ -3484,7 +3546,7 @@ async function autoStage($: EngineInterface, stage: AutoStage) {
         const base = await runFileBase($, cleared)
         if (base !== null) await writeSeen(base, boundPrimary, '', $)
       }
-      if ((await autoRunCall($, cleared, ['rebind', '--to', cleared], elsewhere)) !== 0) {
+      if ((await autoRunCall($, cleared, ['rebind', '--to', cleared, '--run', runIdOf(found.file.text)], elsewhere)) !== 0) {
         // The run is still bound to the session /clear ended: stop it from there.
         await endUnboundRun($, bound, 'the cleared session could not be bound')
         return
