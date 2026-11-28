@@ -4,6 +4,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dagents" && pwd)"
 
 pass=0 fail=0
@@ -125,7 +126,7 @@ tscript() { # tscript SID CTX
 }
 beat() { mkdir -p "$HOME/.claude/dagents/sessions/cockpit"; date +%s > "$HOME/.claude/dagents/sessions/cockpit/$1"; }
 arrun() { local d=$1 s=$2; shift 2; beat "$s"; (cd "$d" && bash "$AR" --session "$s" "$@"); }
-state() { cat "$1/.dagents/sdd/auto-run.json"; }
+state() { cat "$(run_state_file "$1")"; }
 mcol() { awk -F'\t' -v ev="$2" -v t="$3" '$2 == ev && $7 == t' "$1" 2>/dev/null; }
 
 # --- A2: task-step start writes one open row for each task number ---
@@ -193,7 +194,7 @@ arrun "$RR" r1 total holds >/dev/null 2>&1; arrun "$RR" r1 total holds >/dev/nul
 arrun "$RR" r1 compacted --seconds 40 >/dev/null 2>&1
 arrun "$RR" r1 stalled >/dev/null 2>&1
 arrun "$RR" r1 api-error >/dev/null 2>&1
-jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$RR/.dagents/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dagents/sdd/auto-run.json"
+jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 BEFORE=$(state "$RR")
 check "A11: setup — the run's caps are non-zero before the stop" \
   "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask] | map(. > 0) | all' <<<"$BEFORE")" "true"
@@ -213,21 +214,21 @@ check "A11: the stopped marker is cleared" "$(jq -c '.stopped' <<<"$AFTER")" "nu
 arrun "$RR" r3 resume >/dev/null 2>&1; st=$?
 check "A11: resume of an active run exits 4" "$st" "4"
 arrun "$RR" r2 stop --reason again >/dev/null 2>&1
-jq '.stoppedKind = "guard"' "$RR/.dagents/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dagents/sdd/auto-run.json"
+jq '.stoppedKind = "guard"' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 arrun "$RR" r4 resume >"$TMP/g.out" 2>"$TMP/g.err"; st=$?
 check "A11: a guard stop is refused with exit 4, naming the reason" "$st:$([ -s "$TMP/g.err" ] && echo says || echo silent)" "4:says"
-jq '.stoppedKind = "carried"' "$RR/.dagents/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dagents/sdd/auto-run.json"
+jq '.stoppedKind = "carried"' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 arrun "$RR" r4 resume >/dev/null 2>&1; st=$?
 check "A11: a carried-path stop is refused with exit 4" "$st" "4"
-jq '.stoppedKind = null' "$RR/.dagents/sdd/auto-run.json" > "$TMP/st.json" && cp "$TMP/st.json" "$RR/.dagents/sdd/auto-run.json"
+jq '.stoppedKind = null' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 (cd "$RR" && bash "$AR" --session r5 resume >/dev/null 2>&1); st=$?
-check "A11: resume from a session with no live cockpit exits 2 and leaves the run stopped" "$st:$(jq -c '.active' "$RR/.dagents/sdd/auto-run.json")" "2:false"
+check "A11: resume from a session with no live cockpit exits 2 and leaves the run stopped" "$st:$(jq -c '.active' "$(run_state_file "$RR")")" "2:false"
 arrun "$RR" r4 resume >/dev/null 2>&1; st=$?
 check "A11: with the stop kind cleared the same run resumes" "$st" "0"
 arrun "$RR" r4 phase plan >/dev/null 2>&1
 arrun "$RR" r4 stop --reason planstop >/dev/null 2>&1
 arrun "$RR" r6 resume >/dev/null 2>&1; st=$?
-check "A11: a run stopped in the plan phase resumes" "$st:$(jq -c '[.phase, .active, .session]' "$RR/.dagents/sdd/auto-run.json")" '0:["plan",true,"r6"]'
+check "A11: a run stopped in the plan phase resumes" "$st:$(jq -c '[.phase, .active, .session]' "$(run_state_file "$RR")")" '0:["plan",true,"r6"]'
 # finished: the finish phase, then stopped
 arrun "$RR" r6 phase execute >/dev/null 2>&1; arrun "$RR" r6 phase final >/dev/null 2>&1; arrun "$RR" r6 phase finish >/dev/null 2>&1
 arrun "$RR" r6 stop >/dev/null 2>&1
@@ -241,37 +242,37 @@ arrun "$RX" x1 attach --plan docs/plans/p.md >/dev/null 2>&1
 git -C "$RX" checkout -q -b auto/qa-run
 arrun "$RX" x1 setup-branch auto/qa-run >/dev/null 2>&1
 arrun "$RX" x1 phase execute >/dev/null 2>&1
-check "A11: setup — the run is in the execute phase on its branch" "$(jq -c '[.phase, .branch]' "$RX/.dagents/sdd/auto-run.json")" '["execute","auto/qa-run"]'
+check "A11: setup — the run is in the execute phase on its branch" "$(jq -c '[.phase, .branch]' "$(run_state_file "$RX")")" '["execute","auto/qa-run"]'
 arrun "$RX" x1 stop --reason "manual" >/dev/null 2>&1
 arrun "$RX" x2 resume >/dev/null 2>&1; st=$?
-check "A11: an execute-phase run whose branch exists resumes" "$st:$(jq -c '.active' "$RX/.dagents/sdd/auto-run.json")" "0:true"
+check "A11: an execute-phase run whose branch exists resumes" "$st:$(jq -c '.active' "$(run_state_file "$RX")")" "0:true"
 arrun "$RX" x2 stop --reason "manual 2" >/dev/null 2>&1
 git -C "$RX" checkout -q main; git -C "$RX" branch -q -D auto/qa-run
 arrun "$RX" x3 resume >"$TMP/x.out" 2>"$TMP/x.err"; st=$?
-check "A11: an execute-phase run whose branch is gone is refused with exit 4" "$st:$(jq -c '.active' "$RX/.dagents/sdd/auto-run.json")" "4:false"
+check "A11: an execute-phase run whose branch is gone is refused with exit 4" "$st:$(jq -c '.active' "$(run_state_file "$RX")")" "4:false"
 check "A11: the refusal names the reason" "$([ -s "$TMP/x.err" ] && echo says || echo silent)" "says"
 
 # --- A17: the api-error command line ---
 RE="$TMP/re"; newrepo "$RE"
 arrun "$RE" e1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RE" e1 api-error >/dev/null 2>&1; arrun "$RE" e1 api-error >/dev/null 2>&1; arrun "$RE" e1 api-error >/dev/null 2>&1
-check "A17: three api-error calls count three" "$(jq -c '[.apiErrors, .stalls, .active]' "$RE/.dagents/sdd/auto-run.json")" "[3,0,true]"
+check "A17: three api-error calls count three" "$(jq -c '[.apiErrors, .stalls, .active]' "$(run_state_file "$RE")")" "[3,0,true]"
 arrun "$RE" e1 api-error --clear >/dev/null 2>&1
-check "A17: --clear resets the count" "$(jq -c '.apiErrors' "$RE/.dagents/sdd/auto-run.json")" "0"
+check "A17: --clear resets the count" "$(jq -c '.apiErrors' "$(run_state_file "$RE")")" "0"
 arrun "$RE" e1 api-error >/dev/null 2>&1
 arrun "$RE" e1 task-complete >/dev/null 2>&1
-check "A17: task-complete resets the count" "$(jq -c '.apiErrors' "$RE/.dagents/sdd/auto-run.json")" "0"
+check "A17: task-complete resets the count" "$(jq -c '.apiErrors' "$(run_state_file "$RE")")" "0"
 sts=""
 for i in 1 2 3 4 5 6 7 8 9 10; do arrun "$RE" e1 api-error >/dev/null 2>&1; sts="$sts$? "; done
 check "A17: nine api-errors exit 0 and the tenth exits 5" "$sts" "0 0 0 0 0 0 0 0 0 5 "
-check "A17: the tenth stops the run with an API-error reason" "$(jq -c '[.active, (.stopped | test("api"; "i"))]' "$RE/.dagents/sdd/auto-run.json")" "[false,true]"
-check "A17: api errors never count as stalls" "$(jq -c '[.stalls, .totals.stalls]' "$RE/.dagents/sdd/auto-run.json")" "[0,0]"
+check "A17: the tenth stops the run with an API-error reason" "$(jq -c '[.active, (.stopped | test("api"; "i"))]' "$(run_state_file "$RE")")" "[false,true]"
+check "A17: api errors never count as stalls" "$(jq -c '[.stalls, .totals.stalls]' "$(run_state_file "$RE")")" "[0,0]"
 
 # --- A12: the version warning ---
 RV="$TMP/rv"; newrepo "$RV"; tscript v1 10000 >/dev/null
 arrun "$RV" v1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RV" v1 attach --plan docs/plans/p.md >/dev/null 2>&1
-check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$RV/.dagents/sdd/auto-run.json")" "[\"$VERSION\",\"$P\"]"
+check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$(run_state_file "$RV")")" "[\"$VERSION\",\"$P\"]"
 mkroot() { # mkroot DIR VERSION — a copy of the plugin at another root and version
   mkdir -p "$1"; cp -R "$P/scripts" "$P/skills" "$P/reference" "$P/criteria" "$P/agents" "$P/.claude-plugin" "$1/" 2>/dev/null
   jq --arg v "$2" '.version = $v' "$(native "$P/.claude-plugin/plugin.json")" > "$1/.claude-plugin/plugin.json"
@@ -399,7 +400,7 @@ for dep in jq timeout head tr sed awk grep cat mktemp rm; do printf '#!%s\nexec 
 printf '#!%s\n[ "${1:-}" = --refresh ] && exit 1\necho "codex-gate usable=true reason=ok review=true lane=true resets_at=- source=cache"\n' "$BASH_BIN" > "$CR/gate"
 git -C "$CR/work" init -q -b main; git -C "$CR/work" commit -q --allow-empty -m base
 printf 'prompt\n' > "$CR/p.txt"
-RUNSTATE="$CR/work/.dagents/sdd/auto-run.json"
+RUNSTATE_REPO="$CR/work"
 seat() { # seat MODE — one task review from the work tree as session cr1
   printf '0' > "$CR/calls"
   mkdir -p "$DAGENTS_CODEX_SESSION_DIR"
@@ -414,20 +415,20 @@ seat() { # seat MODE — one task review from the work tree as session cr1
     bash "$P/scripts/run-codex-review.sh" --kind task --cwd "$CR/work" --out "$CR/o.json" --prompt "$CR/p.txt" 2>"$CR/err"
 }
 ncalls() { cat "$CR/calls" 2>/dev/null || echo 0; }
-mkdir -p "$(dirname "$RUNSTATE")"
-jq -n '{active: true, session: "cr1", phase: "execute", decisions: [], rulings: []}' > "$RUNSTATE"
+mkdir -p "$(dirname "$(run_state_file "$RUNSTATE_REPO")")"
+jq -n '{active: true, session: "cr1", phase: "execute", decisions: [], rulings: []}' > "$(run_state_file "$RUNSTATE_REPO")"
 seat quota >/dev/null
 check "A14: a quota failure in an auto run is recorded under reviewSkips for the codex family, for 5 hours" \
-  "$(jq -c '[.reviewSkips[0].family, (.reviewSkips[0].until - .reviewSkips[0].failedAt)]' "$RUNSTATE")" '["codex",18000]'
+  "$(jq -c '[.reviewSkips[0].family, (.reviewSkips[0].until - .reviewSkips[0].failedAt)]' "$(run_state_file "$RUNSTATE_REPO")")" '["codex",18000]'
 [ "$fail" -eq "$G4" ] || sed 's/^/# A14 seat stderr: /' "$CR/err"
 out=$(seat ok)
 check "A14: inside the window the family is skipped as quota-skip and nothing launches" "$(grep -c 'status=SKIPPED .* reason=quota-skip' <<<"$out"):$(ncalls)" "1:0"
-jq '.reviewSkips[0].until = 1' "$RUNSTATE" > "$RUNSTATE.tmp" && mv "$RUNSTATE.tmp" "$RUNSTATE"
+jq '.reviewSkips[0].until = 1' "$(run_state_file "$RUNSTATE_REPO")" > "$(run_state_file "$RUNSTATE_REPO").tmp" && mv "$(run_state_file "$RUNSTATE_REPO").tmp" "$(run_state_file "$RUNSTATE_REPO")"
 out=$(seat ok)
 check "A14: after the window it launches again" "$(grep -c SKIPPED <<<"$out"):$(ncalls)" "0:1"
 rm -rf "$CR/work/.dagents"
 seat quota >/dev/null
-check "A14: outside an auto run nothing is recorded" "$([ -e "$CR/work/.dagents/sdd/auto-run.json" ] && echo recorded || echo none)" "none"
+check "A14: outside an auto run nothing is recorded" "$([ -e "$(run_state_file "$CR/work")" ] && echo recorded || echo none)" "none"
 CODEX_BAD=$((fail - G4))
 
 # --- A15: task-step verdict reads 71-76(diff) as lines 71-76 ---

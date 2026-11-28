@@ -5,6 +5,7 @@ set -uo pipefail
 unset AR_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 FM="$HERE/../../plugins/dagents/scripts/dagents-migrate"
 
 pass=0 fail=0
@@ -754,15 +755,15 @@ sleep 0 & dead=$!; wait "$dead"; echo "$dead" > "$H4G/dforge/locks/run.abc/pid"
 migrate "$FM" "$H4" > /dev/null 2>&1; check "dead pid: migrates" "$?$(exists "$H4/docs/dagents/plans/p.md")" "0yes"
 H5="$TMP/r-bound"; fixture "$H5"
 mkdir -p "$H5/.dforge/sdd" "$HOME/.claude/dforge/sessions/cockpit"
-printf '{"active":true,"session":"s:1"}\n' > "$H5/.dforge/sdd/auto-run.json"
+printf '{"active":true,"session":"s:1"}\n' > "$H5/.dforge/sdd/auto-run.json"  # legacy file
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-1"
 out=$(migrate "$FM" "$H5" 2>&1); code=$?
 check "bound auto run: refused" "$code$(printf '%s' "$out" | grep -c 'a dforge run still holds .*auto run of session s:1')" "11"
 check "bound auto run: nothing moved" "$(exists "$H5/docs/dagents")$(exists "$H5/.dagents")" "nono"
 echo $(( $(date +%s) - 600 )) > "$HOME/.claude/dforge/sessions/cockpit/s-1"
-migrate "$FM" "$H5" > /dev/null 2>&1; check "stale auto run: migrates" "$?$(exists "$H5/.dagents/sdd/auto-run.json")" "0yes"
+migrate "$FM" "$H5" > /dev/null 2>&1; check "stale auto run: migrates" "$?$(exists "$H5/.dagents/sdd/auto-run.json")" "0yes"  # legacy file
 H6="$TMP/r-unreadable"; fixture "$H6"
-mkdir -p "$H6/.dforge/sdd"; printf '{"active":tru\n' > "$H6/.dforge/sdd/auto-run.json"
+mkdir -p "$H6/.dforge/sdd"; printf '{"active":tru\n' > "$H6/.dforge/sdd/auto-run.json"  # legacy file
 if command -v jq >/dev/null 2>&1; then
   out=$(migrate "$FM" "$H6" 2>&1); code=$?
   check "unreadable auto run: refused" "$code$(printf '%s' "$out" | grep -c 'jq could not read')" "11"

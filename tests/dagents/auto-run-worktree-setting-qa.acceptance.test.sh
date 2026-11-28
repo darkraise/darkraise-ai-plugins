@@ -6,6 +6,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 PLUGIN="$HERE/../../plugins/dagents"
 AR="$PLUGIN/scripts/auto-run"
 
@@ -26,7 +27,7 @@ export MSYS_NO_PATHCONV=1 DAGENTS_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR
 unset DAGENTS_BUDGET DAGENTS_JQ DAGENTS_FLOCK DR_SUPERPOWERS_BUDGET DR_SUPERPOWERS_JQ CLAUDE_CONFIG_DIR CODEX_HOME CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_PROJECT_DIR
 
 SPEC=docs/dagents/specs/2026-10-13-widget-design.md
-REPO="" CWD="" STATE=""
+REPO="" CWD="" STATE_REPO=""
 
 beat() { # the heartbeat a live cockpit writes
   local f="$HOME/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
@@ -35,11 +36,11 @@ beat() { # the heartbeat a live cockpit writes
 }
 ar() { beat s-1; (cd "$CWD" && bash "$AR" --session s-1 "$@"); }
 gi() { git -C "$CWD" "$@"; }
-fld() { jq -r --arg f "$1" '.[$f] | tostring' "$STATE" | tr -d '\r'; }
-snap() { jq -c '[.branch, .branchBase, .carried, .isolation, .phase, .base]' "$STATE" | tr -d '\r'; }
+fld() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$STATE_REPO")" | tr -d '\r'; }
+snap() { jq -c '[.branch, .branchBase, .carried, .isolation, .phase, .base]' "$(run_state_file "$STATE_REPO")" | tr -d '\r'; }
 
 newrepo() { # newrepo <name>: a repository on main with tracked files
-  REPO="$TMP/$1" CWD="$TMP/$1" STATE="$TMP/$1/.dagents/sdd/auto-run.json"
+  REPO="$TMP/$1" CWD="$TMP/$1" STATE_REPO="$TMP/$1"
   git init -q -b main "$REPO"
   mkdir -p "$REPO/tracked" "$REPO/docs"
   local f
@@ -79,17 +80,17 @@ fingerprint() { # the content of every dirty path and the full status
 
 t_A1() {
   newrepo a1; startrun --isolation in-place
-  check "A1: start --isolation in-place records isolation \"in-place\"" "$(jq -c '.isolation' "$STATE" | tr -d '\r')" '"in-place"'
+  check "A1: start --isolation in-place records isolation \"in-place\"" "$(jq -c '.isolation' "$(run_state_file "$STATE_REPO")" | tr -d '\r')" '"in-place"'
   check "A1: status prints isolation in-place" "$(ar status | grep -c 'isolation in-place')" "1"
   newrepo a1w; startrun --isolation worktree
-  check "A1: start --isolation worktree records isolation \"worktree\"" "$(jq -c '.isolation' "$STATE" | tr -d '\r')" '"worktree"'
+  check "A1: start --isolation worktree records isolation \"worktree\"" "$(jq -c '.isolation' "$(run_state_file "$STATE_REPO")" | tr -d '\r')" '"worktree"'
 }
 
 t_A2() {
   newrepo a2; startrun
   check "A2: a start without --isolation reads as isolation worktree" "$(ar status | grep -c 'isolation worktree')" "1"
-  jq 'del(.isolation)' "$STATE" > "$STATE.new" && mv "$STATE.new" "$STATE"
-  check "A2: the old state file has no isolation field" "$(jq 'has("isolation")' "$STATE" | tr -d '\r')" "false"
+  jq 'del(.isolation)' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").new" && mv "$(run_state_file "$STATE_REPO").new" "$(run_state_file "$STATE_REPO")"
+  check "A2: the old state file has no isolation field" "$(jq 'has("isolation")' "$(run_state_file "$STATE_REPO")" | tr -d '\r')" "false"
   check "A2: a state file without isolation reads as isolation worktree" "$(ar status | grep -c 'isolation worktree')" "1"
   gi switch -q -c feature
   ar phase execute >/dev/null 2>&1; local status=$?
@@ -107,13 +108,13 @@ t_A3() {
   for v in elsewhere In-Place inplace worktrees ''; do
     out=$(ar start --spec "$SPEC" --register docs/r.md --isolation "$v" 2>&1); status=$?
     check "A3: --isolation '$v' exits 2" "$status" "2"
-    check "A3: --isolation '$v' writes no state file" "$([ -e "$STATE" ] && echo exists || echo none)" "none"
+    check "A3: --isolation '$v' writes no state file" "$([ -e "$(run_state_file "$STATE_REPO")" ] && echo exists || echo none)" "none"
   done
   newrepo a3b; startrun --isolation in-place
-  local before; before=$(cksum < "$STATE")
+  local before; before=$(cksum < "$(run_state_file "$STATE_REPO")")
   ar start --spec "$SPEC" --register docs/r.md --isolation elsewhere --force >/dev/null 2>&1; status=$?
   check "A3: a bad value over a live run exits 2" "$status" "2"
-  check "A3: a bad value over a live run leaves its state alone" "$(cksum < "$STATE")" "$before"
+  check "A3: a bad value over a live run leaves its state alone" "$(cksum < "$(run_state_file "$STATE_REPO")")" "$before"
 }
 
 t_A4() {
@@ -207,7 +208,7 @@ t_A9() {
   check "A9: records the branch" "$(fld branch)" "auto/widget"
   check "A9: records branchBase, the commit the branch was created at" "$(fld branchBase)" "$head0"
   check "A9: carried holds every modified and untracked path, both sides of the rename, each file of an untracked directory" \
-    "$(jq -r '.carried[]' "$STATE" | tr -d '\r' | LC_ALL=C sort)" "$DIRTY_WANT"
+    "$(jq -r '.carried[]' "$(run_state_file "$STATE_REPO")" | tr -d '\r' | LC_ALL=C sort)" "$DIRTY_WANT"
   check "A9: carried lists them one per line" "$(ar carried | LC_ALL=C sort)" "$DIRTY_WANT"
   check "A9: status names the branch" "$(ar status | grep -c 'branch auto/widget')" "1"
 

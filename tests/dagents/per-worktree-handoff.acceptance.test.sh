@@ -9,6 +9,7 @@ set -uo pipefail
 PLUGIN=dagents STATE=.dagents DOCS=docs/dagents PATHCMD=dagents-path
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 SCRIPTS="$HERE/../../plugins/$PLUGIN/scripts"
 NS="$SCRIPTS/next-step"
 START="$SCRIPTS/turn-start.sh"
@@ -431,12 +432,12 @@ ar "$TOP" attach --plan "$DOCS/plans/$PA.md" >/dev/null
 ledger "$W1" "$PA" 'Task 1: complete (commits a..b, review clean)'
 ns "$W1" "$DOCS/plans/$PA.md"
 has "A8: the worktree's handoff holds the resume block" "$(cat "$(handoff "$W1")")" "Resume at Task 2"
-arstate="$TOP/$STATE/sdd/auto-run.json"
+arstate_REPO="$TOP"
 for where in "$W1" "$TOP" "$TOP/docs"; do
   case $where in "$W1") label="in the worktree" ;; "$TOP") label="in the primary" ;; *) label="from a subdirectory of the primary" ;; esac
   out=$(ar "$where" clear --phase); rc=$?
   check "A8: clear --phase $label exits 0" "$rc" 0
-  stored=$(jq -r '.resumePrompt // ""' "$arstate")
+  stored=$(jq -r '.resumePrompt // ""' "$(run_state_file "$arstate_REPO")")
   want=$(opening "$W1" "branch w1")
   check "A8: clear --phase $label stores the worktree's first prompt" "${stored:0:${#want}}" "$want"
   has "A8: clear --phase $label stores the resume text" "$stored" "Resume at Task 2"
@@ -461,7 +462,7 @@ out=$(ar9 "$W1" switch); rc=$?
 check "A8b: switch in the worktree exits 0" "$rc" 0
 out=$(ar9 "$TOP" clear --phase); rc=$?
 check "A8b: clear --phase in the primary exits 0" "$rc" 0
-stored=$(jq -r '.resumePrompt // ""' "$TOP/$STATE/sdd/auto-run.json")
+stored=$(jq -r '.resumePrompt // ""' "$(run_state_file "$TOP")")
 want=$(opening "$W1" "branch w1")
 check "A8b: clear --phase in the primary stores the worktree's first prompt" "${stored:0:${#want}}" "$want"
 has "A8b: the stored prompt names the plan" "$stored" "$DOCS/plans/$PN.md"

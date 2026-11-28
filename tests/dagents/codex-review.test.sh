@@ -6,6 +6,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 SCRIPT="$HERE/../../plugins/dagents/scripts/run-codex-review.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -376,25 +377,25 @@ STUB_TURN_STATUS=1 STUB_FINAL_MESSAGE='the diff mentions an unsupported model'  
 check "an ordinary failure leaves the session on" "$(jq -r '.usable | tostring' "$SFILE" | tr -d '\r')" "true"
 
 # --- quota_skip_in_run: an auto run of session s1 in the work tree ---
-RUNSTATE="$TMP/work/.dagents/sdd/auto-run.json"
-mkdir -p "$(dirname "$RUNSTATE")"
-jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$RUNSTATE"
+RUNSTATE_REPO="$TMP/work"
+mkdir -p "$(dirname "$(run_state_file "$RUNSTATE_REPO")")"
+jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$(run_state_file "$RUNSTATE_REPO")"
 open_session
 CLAUDE_CODE_SESSION_ID=s1 STUB_MODE=quota seat task --out "$TMP/o.json" --prompt "$TMP/p.txt" >/dev/null
 check "quota_skip_in_run: a quota failure records a five-hour codex skip" \
-  "$(jq -c '[.reviewSkips[] | [.family, .kind, (.until - .failedAt)]]' "$RUNSTATE")" '[["codex","quota",18000]]'
+  "$(jq -c '[.reviewSkips[] | [.family, .kind, (.until - .failedAt)]]' "$(run_state_file "$RUNSTATE_REPO")")" '[["codex","quota",18000]]'
 open_session
 out=$(CLAUDE_CODE_SESSION_ID=s1 seat task --out "$TMP/o.json" --prompt "$TMP/p.txt"); rc=$?
 check "quota_skip_in_run: called again within the window it is SKIPPED" "$out" \
   "codex-judge none/none status=SKIPPED exit=0 out=- evidence=none reason=quota-skip"
 check "quota_skip_in_run: and exits 1 without launching" "$rc:$(calls)" "1:0"
-jq '.reviewSkips[0].until = 1' "$RUNSTATE" > "$RUNSTATE.tmp" && mv "$RUNSTATE.tmp" "$RUNSTATE"
+jq '.reviewSkips[0].until = 1' "$(run_state_file "$RUNSTATE_REPO")" > "$(run_state_file "$RUNSTATE_REPO").tmp" && mv "$(run_state_file "$RUNSTATE_REPO").tmp" "$(run_state_file "$RUNSTATE_REPO")"
 out=$(CLAUDE_CODE_SESSION_ID=s1 seat task --out "$TMP/o.json" --prompt "$TMP/p.txt")
 check "quota_skip_in_run: after the window it launches again" "$(grep -c SKIPPED <<<"$out"):$(calls)" "0:1"
-jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$RUNSTATE"
+jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$(run_state_file "$RUNSTATE_REPO")"
 open_session
 CLAUDE_CODE_SESSION_ID=s1 GATE_STUB_REFRESH_EPOCH=4102444800 STUB_MODE=quota seat task --out "$TMP/o.json" --prompt "$TMP/p.txt" >/dev/null
-check "quota_records_reset: the run's skip lasts until the reset" "$(jq -c '[.reviewSkips[] | [.family, .until]]' "$RUNSTATE")" '[["codex",4102444800]]'
+check "quota_records_reset: the run's skip lasts until the reset" "$(jq -c '[.reviewSkips[] | [.family, .until]]' "$(run_state_file "$RUNSTATE_REPO")")" '[["codex",4102444800]]'
 rm -rf "$TMP/work/.dagents"
 open_session
 CLAUDE_CODE_SESSION_ID=s1 STUB_MODE=quota seat task --out "$TMP/o.json" --prompt "$TMP/p.txt" >/dev/null
@@ -413,9 +414,9 @@ check "prompt_says_headless: a composed final prompt opens with it too" "$(head 
   "this sandbox is read-only: read each file this prompt names with a shell command such as cat; nothing can be written"
 
 # --- failures_book_total: a seat that ran and failed books the run's total ---
-mkdir -p "$(dirname "$RUNSTATE")"
-jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$RUNSTATE"
-pf() { jq -r '.totals.panelFailures // 0' "$RUNSTATE"; }
+mkdir -p "$(dirname "$(run_state_file "$RUNSTATE_REPO")")"
+jq -n '{active: true, session: "s1", phase: "execute", decisions: [], rulings: []}' > "$(run_state_file "$RUNSTATE_REPO")"
+pf() { jq -r '.totals.panelFailures // 0' "$(run_state_file "$RUNSTATE_REPO")"; }
 open_session
 CLAUDE_CODE_SESSION_ID=s1 STUB_EMPTY=1 seat final --out "$TMP/o.md" --base main >/dev/null
 check "failures_book_total: a FAILED seat adds one" "$(pf)" "1"

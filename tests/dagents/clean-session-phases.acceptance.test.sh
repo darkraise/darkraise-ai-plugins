@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
 P="$(cd "$HERE/../../plugins/dagents" && pwd)"
 S="$P/scripts"
 AR="$S/auto-run"
@@ -39,7 +40,7 @@ matches() { # matches <name> <haystack> <extended regex>
 
 # --- the script statements: A3, A4, A5 ---
 REPO="$TMP/repo"
-STATE="$REPO/.dagents/sdd/auto-run.json"
+STATE_REPO="$REPO"
 HANDOFF="$REPO/.dagents/handoff/latest.md"
 SPEC=docs/dagents/specs/2026-11-09-widget-design.md
 PLAN_REL=docs/dagents/plans/2026-11-09-widget.md
@@ -56,7 +57,7 @@ arun() { # arun <session> <args...>
   beat "$s"
   (cd "$REPO" && bash "$AR" --session "$s" "$@")
 }
-field() { jq -r --arg f "$1" '.[$f] | tostring' < "$STATE" | tr -d '\r'; }
+field() { jq -r --arg f "$1" '.[$f] | tostring' < "$(run_state_file "$STATE_REPO")" | tr -d '\r'; }
 resumes() { arun "$1" status | sed -n 's/.* \([0-9][0-9]*\) resumes.*/\1/p'; }
 
 git init -q -b main "$REPO"
