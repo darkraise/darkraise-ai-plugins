@@ -214,6 +214,47 @@ ar_log_file() {
 
 ar_run_live() { ! session_gone "$1"; } # ar_run_live SESSION
 
+# ar_blockers CHECKOUT ISOLATION [EXCEPT_FILE] — "<b|c>\t<file>" for each live
+# run in the way of a run occupying CHECKOUT with ISOLATION: b, CHECKOUT is
+# its workspace; c, an in-place run in the primary while a run whose home is
+# the primary has no workspace yet. The caller's own runs and EXCEPT_FILE are
+# skipped. The caller holds the run directory's lock.
+ar_blockers() {
+  local checkout=$1 iso=$2 except=${3:-} primary json file sid ws home
+  primary=${AR_LOCK_PRIMARY:-}
+  [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
+  json=$(ar_runs_json "$primary") || return 1
+  # \x1f, not a tab: read collapses adjacent tabs, and a field may be empty.
+  while IFS=$'\x1f' read -r file sid ws home; do
+    [ -n "$file" ] && [ "$file" != "$except" ] && [ "$sid" != "${AR_SESSION:-}" ] || continue
+    ar_run_live "$sid" || continue
+    if [ -n "$ws" ] && ar_same_checkout "$ws" "$checkout"; then
+      printf 'b\t%s\n' "$file"
+    elif [ -z "$ws" ] && [ "$iso" = in-place ] && ar_same_checkout "$checkout" "$primary" \
+        && ar_same_checkout "$home" "$primary"; then
+      printf 'c\t%s\n' "$file"
+    fi
+  done < <(ar_jq -r '.[] | select(.active) | [.file, .session // "", .workspace // "", .home // ""] | join("\u001f")' <<<"$json")
+}
+
+# _ar_run_id FILE — the run's id: its runId, else its file's name, else legacy.
+_ar_run_id() {
+  local id
+  id=$(ar_jq -r '.runId // empty' < "$1" 2>/dev/null)
+  if [ -z "$id" ]; then
+    case $1 in */auto-run/*.json) id=${1##*/}; id=${id%.json} ;; *) id=legacy ;; esac
+  fi
+  printf '%s\n' "$id"
+}
+
+# ar_refusal RULE FILE — the start refusal of rule b or c for the run in FILE.
+ar_refusal() {
+  ar_jq -r --arg rule "$1" --arg id "$(_ar_run_id "$2")" \
+    '"\($id) (\(.spec // "none"), phase \(.phase // "none"), session \((.session // "")[0:8]))" as $r
+    | if $rule == "b" then "auto-run: this checkout is the workspace of auto run \($r); stop it with auto-run stop, or pass --force"
+      else "auto-run: auto run \($r) is writing its spec or plan in the primary checkout; an in-place run here would move it onto another branch" end' < "$2"
+}
+
 # ar_foreign — true when the working directory is not in the run's primary
 # checkout's repository, or in no repository at all.
 ar_foreign() {
@@ -223,11 +264,16 @@ ar_foreign() {
   [ "$(dr_native_path "$mine")" != "$(dr_native_path "$run")" ]
 }
 
-# ar_checkout — where the run's steps run: the worktree of the attached
-# plan's ledger, else the run's primary.
+# ar_checkout — where the run's steps run: its recorded workspace while that
+# exists, else the worktree of the attached plan's ledger, else the run's primary.
 ar_checkout() {
-  local primary plan found
+  local primary plan found ws
   primary=$(ar_run_primary) || return 1
+  ws=$(ar_get workspace)
+  if [ -n "$ws" ] && [ -d "$ws" ]; then
+    printf '%s\n' "$ws"
+    return 0
+  fi
   plan=$(ar_get plan)
   if [ -n "$plan" ] && found=$(plan_ledger_any "$primary" "$plan" 2>/dev/null) && [ -n "${found#*$'\t'}" ]; then
     printf '%s\n' "${found#*$'\t'}"
@@ -546,7 +592,7 @@ _ar_start_bound() {
   runid="$(date +%s)-$$-$RANDOM"
   # Under the run directory's lock, so two starts of one session never both
   # find no run of it.
-  ar_dir_locked _ar_create_run "$force" "$rdir/$runid.json" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
+  ar_dir_locked _ar_create_run "$force" "$iso" "$rdir/$runid.json" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
     --arg iso "$iso" --arg started "$started" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
     active: true, session: $s, runId: $runId, rebind: false, stopped: null, startedAt: $now,
     spec: $spec, plan: null, register: $reg, base: (if $base == "" then null else $base end),
@@ -580,12 +626,22 @@ _ar_start_bound() {
   printf '%s\n' "$register"
 }
 
-# _ar_create_run FORCE FILE [jq options…] FILTER — under the run directory's
-# lock: refusal a, or the forced stop of the session's own run, then FILE.
+# _ar_create_run FORCE ISOLATION FILE [jq options…] FILTER — under the run
+# directory's lock: refusals a, b and c, or with FORCE the stop of each run in
+# the way, then FILE.
 _ar_create_run() {
-  local force=$1
-  shift
+  local force=$1 iso=$2 blockers rule file
+  shift 2
   _ar_own_run "$(ar_primary_root)" "$force" || return
+  blockers=$(ar_blockers "$(ar_here)" "$iso") || return 1
+  while IFS=$'\t' read -r rule file; do
+    [ -n "$file" ] || continue
+    if [ "$force" != 1 ]; then
+      ar_refusal "$rule" "$file" >&2
+      return 4
+    fi
+    ar_stop_file "$file" "replaced by session ${AR_SESSION:0:8}'s start" || return 1
+  done <<<"$blockers"
   ar_create "$@"
 }
 
@@ -948,6 +1004,10 @@ ar_set_phase() {
     fi
     return 4
   fi
+  case $1 in
+    execute) ar_settle_workspace 1 || return ;;
+    final) ar_settle_workspace 0 || return ;;
+  esac
   if [ "$1" = final ] || [ "$1" = finish ]; then
     hit=$(ar_carried_hit)
     rc=$?
@@ -961,6 +1021,39 @@ ar_set_phase() {
   fi
   ar_update '.phase = $p | if $p == "execute" or $p == "final" then .setupDue = false else . end' --arg p "$1" || return
   ar_log phase "$1"
+}
+
+# ar_settle_workspace STRICT — record the working directory's checkout as the
+# run's workspace when none is recorded or the recorded directory is gone.
+# Return 4 when it is another live run's workspace, and with STRICT (phase
+# execute) when the recorded workspace exists and is another checkout.
+ar_settle_workspace() {
+  local strict=$1 path primary here ws
+  path=$(ar_path) || return 1
+  primary=$(_ar_file_primary "$path")
+  here=$(ar_here) || return 1
+  ws=$(ar_runs_json "$primary" | ar_jq -r --arg f "$path" 'map(select(.file == $f)) | first | .workspace // empty')
+  if [ -n "$ws" ] && [ -d "$ws" ]; then
+    ar_same_checkout "$ws" "$here" && return 0
+    [ "$strict" = 1 ] || return 0
+    echo "auto-run: the run's workspace is $ws; run phase execute there" >&2
+    return 4
+  fi
+  # A worktree run never executes in the primary (ar_guard rule 3).
+  if [ "$(ar_get isolation)" != in-place ] && ar_in_primary; then return 0; fi
+  AR_LOCK_PRIMARY=$primary ar_dir_locked _ar_record_workspace "$path" "$here"
+}
+
+# _ar_record_workspace PATH HERE — under the run directory's lock.
+_ar_record_workspace() {
+  local path=$1 here=$2 blockers file
+  blockers=$(ar_blockers "$here" worktree "$path") || return 1
+  file=$(awk -F'\t' '$1 == "b" { print $2; exit }' <<<"$blockers")
+  if [ -n "$file" ]; then
+    echo "auto-run: $here is the workspace of auto run $(_ar_run_id "$file") ($(ar_jq -r '.spec // "none"' < "$file"))" >&2
+    return 4
+  fi
+  ar_update '.workspace = $w' --arg w "$here"
 }
 
 # ar_enter_final — in the execute phase, once the attached plan's ledger has a
@@ -978,6 +1071,7 @@ ar_enter_final() {
   tasks=$(plan_tasks "$plan" | cut -f1 | sort -u)
   [ -n "$tasks" ] || return 0
   [ -z "$(comm -23 <(printf '%s\n' "$tasks") <(ledger_done "$ledger" | sort -u))" ] || return 0
+  ar_settle_workspace 0 || return
   ar_update '.phase = "final" | .setupDue = false' || return
   ar_log phase final
 }
@@ -1012,6 +1106,7 @@ ar_task_complete() {
     echo "auto-run: $reason; the run has stopped. End as reference/auto-run.md §Stopping says." >&2
     return 5
   fi
+  if [ "$phase" = execute ] || [ "$phase" = final ]; then ar_settle_workspace 0 || return; fi
   ar_update '.resumes = 0 | .stalls = 0 | .stalledAt = null | .compactionsSinceTask = 0 | .apiErrors = 0 | .setupDue = false' || return $?
   ar_sweep_closes
 }
