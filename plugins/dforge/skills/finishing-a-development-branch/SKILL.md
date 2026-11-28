@@ -57,6 +57,11 @@ In phase `finish`, follow this skill with these changes:
   went unchecked.
   `merge` and `pr` also keep when Step 1b's `ui-proof check` exited 1
   after the Prove re-run.
+  `merge` also keeps when the finish lock's wait ran out (`finish-lock take`
+  exit 4 past `DFORGE_FINISH_WAIT`) and when the take exits 5 (the base holds
+  a failed merge): Option 1's first step, in
+  [execute-choice.md](references/execute-choice.md), gives the ruling, and
+  the run ends as finished, not stopped.
   The mapping
   keeps the recorded-choice block's first call: once these cases settle the
   option (`merge`, `pr` or `keep`), run
@@ -65,7 +70,9 @@ In phase `finish`, follow this skill with these changes:
   record reads as acted on.
 - **Where an unattended finish stops** (failing tests at Step 1, a merged
   result failing its tests, a rejected push, a refused worktree removal,
-  a refused checkout, pull or merge of the base), run
+  a refused checkout, pull or merge of the base, staged changes in the
+  primary's index that stay 5 minutes: `the primary's index holds staged
+  changes: <paths>`), run
   `scripts/auto-run stop --reason "<what stopped it>"` first, then stop as
   Step 1 or Step 5's "Whose choice it is" says. In place, list the carried paths (`scripts/auto-run carried`) with the failure.
 - **In place,** `pr` and `keep` end with: This checkout is on `auto/<slug>`; your uncommitted changes are here.

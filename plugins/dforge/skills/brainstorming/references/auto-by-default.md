@@ -82,7 +82,18 @@ Then:
    partner picks one of the two approvals.
    `specReview=false` does not skip this stop.
 6. **Start the run.** On **Approve and run unattended**, commit the spec and
-   the register, run `scripts/auto-run start --spec <spec>` (add
+   the register under the finish lock, naming their paths and staging and
+   committing them in one command, in a Bash call whose `timeout` is 600000:
+   `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <spec> <register> && git commit -m "<message>" -- <spec> <register>'`.
+   The message stays in the call's text, where the attribution guard reads
+   it; an apostrophe is written `'\''`, never moved to a `-F` file. In a
+   linked worktree `with` runs at once. On exit 4 repeat the call until
+   `DFORGE_FINISH_WAIT` seconds (default 3600) have passed since the first;
+   then commit without the lock only while the primary's HEAD is on the
+   branch the commit goes to, and otherwise say what holds the lock and go
+   on as **Approve, keep the normal stops** (no run has started, so there is
+   no run to stop or ruling to record). Then
+   run `scripts/auto-run start --spec <spec>` (add
    `--register <path>` when a register is open, and always the register
    step 5's deferrals went to). The command
    passes `--isolation <worktree|in-place>`: the `Worktree:` line's value
@@ -94,7 +105,9 @@ Then:
    Invoke dforge:writing-plans in this session: `scripts/context-size --plan`
    does not run. On exit 2 or 4 from `start`, say why in one line and continue
    as **Approve, keep the normal stops**.
-7. **Approve, keep the normal stops** commits the spec and the register and
-   continues at Implementation below, with no run.
+7. **Approve, keep the normal stops** commits the spec and the register the
+   same way, under the finish lock (attended: say what holds the lock at the
+   first exit 4 and ask at the bound), and continues at Implementation
+   below, with no run.
 
 From step 6 on, [auto-run.md](../../../reference/auto-run.md) applies.

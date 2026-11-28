@@ -94,7 +94,21 @@ cleanly."
      `State` must carry every item.
 2. **Commit the plan and the spec** if either has uncommitted changes, in a
    `docs(<scope>): …` commit of their own (push instead while documents live
-   in darkmem; see project-state.md). Never commit `<state>/`.
+   in darkmem; see project-state.md). Never commit `<state>/`. The commit
+   names its paths and stages and commits them in one command, under the
+   finish lock, in a Bash call whose `timeout` is 600000:
+   `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <paths> && git commit -m "<message>" -- <paths>'`.
+   The `git commit` and its message stay in the text of the Bash call, where
+   the attribution guard reads them; an apostrophe in the message is written
+   `'\''` inside the single-quoted script, never moved to a `-F` file. In a
+   linked worktree `with` runs it at once. On exit 4 repeat the call until
+   `DFORGE_FINISH_WAIT` seconds (default 3600) have passed since the first;
+   after that commit without the lock only while the primary's HEAD is on
+   the branch the commit goes to (a run's `base`), an auto run recording
+   `bash <plugin-root>/scripts/auto-run ruling add "commit: did not wait further for the finish lock"`;
+   otherwise an auto run stops with
+   `--reason "the primary is on <branch>, held by <holder>"`. Attended, say
+   what holds the lock at the first exit 4, and ask at the bound.
 3. **Write the handoff's notes.** Run `scripts/next-step --target <the
    arguments step 4 will pass>`: it prints the handoff the next session reads,
    `<checkout>/<state>/handoff/<key>.md` in the checkout that session works

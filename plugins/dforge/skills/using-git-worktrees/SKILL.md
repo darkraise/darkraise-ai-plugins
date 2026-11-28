@@ -63,6 +63,8 @@ The user has asked for an isolated workspace (Step 0 consent). Do you already ha
 
 Native tools handle directory placement, branch creation, and cleanup automatically. Using `git worktree add` when you have a native tool creates phantom state your harness can't see or manage.
 
+For a worktree run started in the primary (an auto run under `isolation worktree`), create it under the finish lock: `bash <plugin-root>/scripts/finish-lock take --wait 540` in a Bash call whose `timeout` is 600000, then the native tool, then `bash <plugin-root>/scripts/finish-lock release`, whether the tool succeeded or not. The wait and its bound are the commit's in [git-worktree-fallback.md](references/git-worktree-fallback.md): on exit 4 repeat the take until `DFORGE_FINISH_WAIT` seconds (default 3600) have passed since the first, then stop the run with `--reason "the primary is on <branch>, held by <holder>"`.
+
 Only proceed to Step 1b if you have no native worktree tool available.
 
 ### 1b. Git Worktree Fallback
