@@ -303,7 +303,7 @@ setup_lens_repo() { # setup_lens_repo [dir] — a repository with one empty base
     lens_plan "$d" 0 > "$LRR/$d-plan.md"
   done
   lens_plan light 3 "security, lang-bash, type-design, docs-comments, lang-python, lang-csharp, lang-typescript" > "$LRR/task-plan.md"
-  { printf 'Host: codex\nRouting policy: codex-v4\n\n'; lens_plan light 3 "security, lang-bash"; } > "$LRR/codex-plan.md"
+  { printf 'Host: codex\nRouting policy: codex-v5\n\n'; lens_plan light 3 "security, lang-bash"; } > "$LRR/codex-plan.md"
 }
 lens_plan() { # lens_plan <depth> <risk> [lenses] — a one-task plan on that depth's spec
   printf '# Lens Fixture Plan\n\n**Spec:** `specs/%s.md`\n\n## Task index\n\n1. only\n\n### Task 1: only\n\n' "$1"

@@ -36,7 +36,7 @@ Four findings from real transcripts drove the fork:
   template and TDD.
 
 **Codex host.** Read [native-codex.md](reference/native-codex.md). Its
-`codex-v4` policy routes scores 0–9 through Luna, Sol and Astra with
+`codex-v5` policy routes scores 0–9 through Luna, Sol and Astra with
 the same four raw axes; judges start at Astra high; the
 Claude hooks are disabled in the native manifest. Native reviewers have
 independent contexts; enforce read-only restrictions where the host allows and
@@ -112,7 +112,7 @@ high, what scores low, and what to ignore. Task reviews score four criteria -
 spec, scope, verification, quality - 1 to 20 each, alongside the spec and
 quality verdicts and never replacing them, because the fix loop keys on those
 verdicts. With Codex reviews on (`codexReview`), tasks at risk 3 are reviewed
-by Codex `gpt-6-astra` and then by `judge-opus`, which rules CONFIRMED or
+by Codex `gpt-6.2-astra` and then by `judge-opus`, which rules CONFIRMED or
 REJECTED on every Codex finding in the same pass. Every judge
 writes its full report to a file in the plan's workspace and replies in at most
 ten lines; `scripts/task-step verdict` prints the digest the session reads.
@@ -138,7 +138,7 @@ error.
 
 **A reviewer panel.** Codex and agy review; neither implements a task. When a
 family's review surface is open, `scripts/run-review-panel` runs every open
-family at once (Codex `gpt-6-astra`, agy `claude-opus-5-5`, each falling back
+family at once (Codex `gpt-6.2-astra`, agy `claude-opus-5-5`, each falling back
 once to its last row on a refusal) for a risk-3 task, for plan review round 1
 and for the final review's external round at depth full. A family whose gate is closed is skipped with its
 reason, so the panel answers with whatever lists came back, and a Claude judge
@@ -170,6 +170,15 @@ rests on OpenAI's description of 6.1 Sol as near-Astra on software work, at
 about a fifth of Astra's price; no calibration replay was run, because no Codex
 client was available to run one. Native Codex plans moved to `codex-v4`, which
 puts `gpt-6.1-sol` at ranks 3 to 6.
+
+On 2026-11-28 every Sol seat moved to `gpt-6.2-sol` and every Astra seat to
+`gpt-6.2-astra`, both released on 2026-11-17; Luna stays `gpt-6-luna`, since
+there is no 6.2 Luna. On a ChatGPT sign-in, Codex CLI 0.163.0 is refused both
+GPT-6.2 models and 0.172.0 serves them, so update the client first. agentrouter
+no longer serves `gpt-6-astra` (HTTP 503, no channel) and serves
+`gpt-6.2-astra`. Native Codex plans moved to `codex-v5`, which puts
+`gpt-6.2-sol` at ranks 3 to 6 and `gpt-6.2-astra` at ranks 7 to 9 and the
+reserve.
 
 A different machine, account, or Codex version must verify the tables against
 its own account before relying on them. Do not make paid capability probes.
@@ -620,8 +629,8 @@ Everything is off until you set a cap: `apiBudgetAnthropic`,
 Decisions API also needs `decisionApi` set to `shadow` or `on`. A planning
 choice with listed options goes to the Decisions API first; a ruling it cannot
 make goes to an API-billed judge, tried in this order: `anthropic`
-(`claude-opus-5-5` medium), `openai` (`gpt-6-astra` xhigh), `agentrouter`
-(`gpt-6-astra` xhigh), the rows of the `api-judge` block in
+(`claude-opus-5-5` medium), `openai` (`gpt-6.2-astra` xhigh), `agentrouter`
+(`gpt-6.2-astra` xhigh), the rows of the `api-judge` block in
 [ladder.md](reference/ladder.md). A budget is skipped when its cap is 0, its
 key is unset, 95% of the cap is spent, the spend file cannot be read, or, for
 `openai` and `agentrouter`, its model has no price row. The cap is checked
@@ -1114,14 +1123,14 @@ implement a task.
   last task. The brief of a task the session implements no longer repeats the
   header's Global Constraints and Contracts.
 
-## Migrating Codex plans to codex-v4
+## Migrating Codex plans to codex-v5
 
 Treat an existing assignment without a source as human-pinned. Keep original
 assignments fixed; actual attempts, promotions, and substitutions go in the
-ledger. `scripts/plan-lint` accepts only `codex-v4`: it rejects
-codex-v1, codex-v2, codex-v3 and unknown policy versions with a
+ledger. `scripts/plan-lint` accepts only `codex-v5`: it rejects
+codex-v1, codex-v2, codex-v3, codex-v4 and unknown policy versions with a
 conversion-required error. Never reinterpret an older plan's scores or ranks as
-v4.
+v5.
 
 For an old Codex or Claude plan, preview the preserved raw axes, original policy,
 old total, new weighted score, and old/proposed assignments. Obtain approval
@@ -1131,18 +1140,35 @@ missing, obtain an explicit evaluation instead of inferring them from the total.
 Keep original evaluations and assignments in the conversion record, preserve
 human pins, and never automatically translate reserve overrides.
 
-A codex-v2 or codex-v3 plan keeps its scores: v2, v3 and v4 share the weighted
-formula, so the preview states each score as unchanged. A rubric task's proposed
-pair is the v4 execution tier at its score. The Execution line's pair maps by
-rank: an older execution pair becomes the v4 pair at the same rank (v3
-`gpt-6-sol / high`, rank 5, becomes `gpt-6.1-sol / high`; v2 `gpt-5.6-sol /
-high`, rank 7, becomes `gpt-6-astra / medium`), and a reserve pair stays itself.
-A human pin stays verbatim even when it names an older pair, which still runs
-while it is advertised; the preview flags each such pin so
-your human partner keeps or re-pins it explicitly.
+A codex-v2, codex-v3 or codex-v4 plan keeps its scores: v2 to v5 share the
+weighted formula, so the preview states each score as unchanged. A rubric task's
+proposed pair is the v5 execution tier at its score. The Execution line's pair
+maps by rank: an older execution pair becomes the v5 pair at the same rank (v4
+`gpt-6.1-sol / high`, rank 5, becomes `gpt-6.2-sol / high`; v3 `gpt-6-sol /
+high`, rank 5, becomes `gpt-6.2-sol / high`; v2 `gpt-5.6-sol / high`, rank 7,
+becomes `gpt-6.2-astra / medium`), and a reserve pair stays itself. A human
+pin stays verbatim even when it names an older pair, which still runs while it
+is advertised; the preview flags each such pin so your human partner keeps or
+re-pins it explicitly.
 
 The older ranks, kept here because the policy file no longer carries them.
-codex-v3 differs from v4 only at ranks 3 to 6:
+codex-v4 differs from v5 at ranks 3 to 9 and the reserve; codex-v3 differs from
+v4 only at ranks 3 to 6:
+
+```text
+rank  codex-v4 pair
+0     gpt-6-luna / low
+1     gpt-6-luna / medium
+2     gpt-6-luna / high
+3     gpt-6.1-sol / low
+4     gpt-6.1-sol / medium
+5     gpt-6.1-sol / high
+6     gpt-6.1-sol / xhigh
+7     gpt-6-astra / medium
+8     gpt-6-astra / high
+9     gpt-6-astra / xhigh
+reserve  gpt-6-astra / max, then gpt-6-astra / ultra
+```
 
 ```text
 rank  codex-v3 pair
@@ -1168,20 +1194,20 @@ reserve  gpt-6-astra / max, then gpt-6-astra / ultra
 ```
 
 An unstarted plan, one with no ledger, is converted in place and committed:
-its `Routing policy:` line becomes `codex-v4` in its existing bold or plain
-form and the Execution line take their v4 pairs, Evaluation lines stay untouched, and a conversion record
+its `Routing policy:` line becomes `codex-v5` in its existing bold or plain
+form and the Execution line takes its v5 pair, Evaluation lines stay untouched, and a conversion record
 goes in the header immediately before `## Task index`, so no task's text
 absorbs it:
 
 ```text
 ## Policy conversion
 
-codex-v3 → codex-v4, approved <date>. Scores unchanged.
+codex-v4 → codex-v5, approved <date>. Scores unchanged.
 
-| Task | Axes (f/s/c/r) | Score | codex-v3 | codex-v4 | Source |
+| Task | Axes (f/s/c/r) | Score | codex-v4 | codex-v5 | Source |
 |---|---|---|---|---|---|
-| 1 | 1/1/1/0 | 3 | gpt-6-sol / low | gpt-6.1-sol / low | rubric |
-| 2 | 0/1/0/1 | 3 | gpt-6-sol / high | gpt-6-sol / high | human (kept) |
+| 1 | 1/1/1/0 | 3 | gpt-6.1-sol / low | gpt-6.2-sol / low | rubric |
+| 2 | 0/1/0/1 | 3 | gpt-6.1-sol / high | gpt-6.1-sol / high | human (kept) |
 ```
 
 `scripts/plan-lint` must pass on the converted plan.
@@ -1192,12 +1218,12 @@ at a reconciled task boundary, recording the approved preview as one ledger
 line:
 
 ```text
-Ruling: policy conversion codex-v3 -> codex-v4 — approved preview; Task 4 gpt-6.1-sol / low, Task 5 gpt-6-astra / medium — attempts above this line stay codex-v3
+Ruling: policy conversion codex-v4 -> codex-v5 — approved preview; Task 4 gpt-6.2-sol / low, Task 5 gpt-6.2-astra / medium — attempts above this line stay codex-v4
 ```
 
-Tasks after that line run under `codex-v4`. Keep the ledger lines above it as
-they are: never relabel them, fabricate v4 ranks, or reset a review budget. If
-v4 cannot represent the task in flight, stop for an explicit handoff decision.
+Tasks after that line run under `codex-v5`. Keep the ledger lines above it as
+they are: never relabel them, fabricate v5 ranks, or reset a review budget. If
+v5 cannot represent the task in flight, stop for an explicit handoff decision.
 
 ## Migrating to 4.11
 

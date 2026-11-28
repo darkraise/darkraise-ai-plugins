@@ -10,11 +10,11 @@ would be. With both surfaces off, the default, every review stays on Claude.
 
 Each family has a judge block in [ladder.md](ladder.md), first row preferred,
 last row the fallback, each row `model effort seconds`: `codex-judge`
-(`gpt-6-astra xhigh 5400`, then `gpt-6.1-sol xhigh 2400`) and `agy-judge`
+(`gpt-6.2-astra xhigh 5400`, then `gpt-6.2-sol xhigh 2400`) and `agy-judge`
 (`claude-opus-5-5 high 5400`, then `gemini-4-argon high 2400`).
 
 Every panel run starts each family on its first row and falls back once to
-its last row on a refusal: Codex `gpt-6-astra`, then `gpt-6.1-sol`; agy
+its last row on a refusal: Codex `gpt-6.2-astra`, then `gpt-6.2-sol`; agy
 `claude-opus-5-5`, then `gemini-4-argon`. The panel runs for a risk-3 task's
 review (only a risk-3 task gets a per-task review), plan review round 1 and
 the final review's external round.
@@ -113,7 +113,7 @@ The judge's report carries its reading of the lists as `## External findings`,
 its last section, which `task-step verdict` reads.
 
 The ledger's seat clause names each reviewer that returned a list and the
-judge, joined with `+`: `seat codex gpt-6.1-sol/xhigh+agy
+judge, joined with `+`: `seat codex gpt-6.2-sol/xhigh+agy
 gemini-4-argon/high+judge-opus`. A reviewer that ran and returned no
 list adds ` (<id> <STATUS> — <reason>)`; no open surface adds
 ` (reviewers off — <answers>)`.

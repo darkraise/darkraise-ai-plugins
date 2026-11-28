@@ -122,13 +122,13 @@ codex_plan() {
 # Codex Demo Plan
 
 Host: codex
-Routing policy: codex-v4
+Routing policy: codex-v5
 
 **Goal:** Demo.
 
 **Spec:** docs/spec.md
 
-**Execution:** inline — codex gpt-6.1-sol / low — native pair
+**Execution:** inline — codex gpt-6.2-sol / low — native pair
 
 **Task check:** `bash quick.sh` — gate 1 has Tier: task
 
@@ -136,7 +136,7 @@ Routing policy: codex-v4
 
 **CI:** none
 
-**Plan review:** 2026-09-12 — codex gpt-6-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
+**Plan review:** 2026-09-12 — codex gpt-6.2-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
 
 ## Global Constraints
 
@@ -159,7 +159,7 @@ None
 **Files:**
 - Create: `b.txt`
 
-**Implementer:** codex gpt-6.1-sol / low
+**Implementer:** codex gpt-6.2-sol / low
 **Evaluation:** files=1, spec=1, coupling=1, risk=0; weighted routing score=3
 **Assignment source:** rubric
 EOF
@@ -259,10 +259,10 @@ variant v9h.md 's/^\*\*Execution:\*\* .*/**Execution:** inline — `claude --mod
 lint v9h.md
 variant v9i.md 's/files 0 - spec 0 - coupling 1 - risk 0 = 1/files 1 - spec 0 - coupling 1 - risk 3 = 5/; s/impl-sonnet-low$/impl-sonnet-high/; s/files 0 - spec 1 - coupling 1 - risk 2 = 4/files 1 - spec 1 - coupling 1 - risk 2 = 5/; s/impl-sonnet-medium$/impl-sonnet-high/'
 lint v9i.md
-codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.1-sol / low#**Execution:** inline — codex gpt-6.1-sol / high#; s/risk=0; weighted routing score=3/risk=3; weighted routing score=9/' > codex-inline.md
+codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**Execution:** inline — codex gpt-6.2-sol / high#; s/risk=0; weighted routing score=3/risk=3; weighted routing score=9/' > codex-inline.md
 lint codex-inline.md
 has "a Codex inline pair below the highest score errors" "$out" "ERROR header: inline Execution rank 5 is below the highest task score 9"
-codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.1-sol / low#**Execution:** inline — codex gpt-6-astra / xhigh#; s#^\*\*Implementer:\*\* codex gpt-6.1-sol / low#**Implementer:** codex gpt-6-astra / xhigh#; s/risk=0; weighted routing score=3/risk=3; weighted routing score=9/' > codex-inline-heavy-fit.md
+codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**Execution:** inline — codex gpt-6.2-astra / xhigh#; s#^\*\*Implementer:\*\* codex gpt-6.2-sol / low#**Implementer:** codex gpt-6.2-astra / xhigh#; s/risk=0; weighted routing score=3/risk=3; weighted routing score=9/' > codex-inline-heavy-fit.md
 lint codex-inline-heavy-fit.md
 check "A12: a heavy Codex inline plan at its rank: exit 0" "$status" "0"
 lacks "A12: a heavy Codex inline plan at its rank lints without error" "$out" "ERROR"
@@ -270,16 +270,16 @@ codex_plan | sed -E 's#^\*\*Execution:\*\* inline#**Execution:** subagent#' > co
 lint codex-sub.md
 check "Codex subagent line: exit 1" "$status" "1"
 has "Codex subagent line is an error" "$out" "ERROR header: subagent execution was retired in 5.0.0; use inline"
-codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.1-sol / low#**Execution:** inline — codex gpt-6.1-sol / low#' > codex-inline-fit.md
+codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**Execution:** inline — codex gpt-6.2-sol / low#' > codex-inline-fit.md
 lint codex-inline-fit.md
 check "Codex inline at the highest score: clean" "$out" "plan-lint: 0 errors, 0 warnings"
-codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.1-sol / low#**Execution:** inline — codex gpt-6-astra / high#' > codex-inline-over.md
+codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**Execution:** inline — codex gpt-6.2-astra / high#' > codex-inline-over.md
 lint codex-inline-over.md
 check "Codex inline above the highest score: exit 0" "$status" "0"
 has "Codex inline above the highest score warns" "$out" "WARN header: inline Execution rank 8 is above the highest task score 3"
-codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.1-sol / low#**Execution:** inline — codex gpt-6-astra / max#' > codex-inline-reserve.md
+codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**Execution:** inline — codex gpt-6.2-astra / max#' > codex-inline-reserve.md
 lint codex-inline-reserve.md
-has "Codex inline on a reserve pair warns" "$out" "WARN header: inline Execution pair codex gpt-6-astra / max is a reserve tier; the highest task score is 3"
+has "Codex inline on a reserve pair warns" "$out" "WARN header: inline Execution pair codex gpt-6.2-astra / max is a reserve tier; the highest task score is 3"
 
 # --- R5: no task is delegated for its score, heavy or total 4 -------------
 ev() { # ev <total> — "<agent> <evaluation>" for a lint-clean task at that total
@@ -434,27 +434,32 @@ lint t12.md
 has "missing Files" "$out" "ERROR Task 2: missing **Files:** block"
 
 # --- per task, Codex ---
-codex_plan | sed 's/files=1, spec=1, coupling=1, risk=0; weighted routing score=3/files=2, spec=1, coupling=1, risk=0; weighted routing score=4/; s#gpt-6.1-sol / low#gpt-6.1-sol / medium#' > c0.md
+codex_plan | sed 's/files=1, spec=1, coupling=1, risk=0; weighted routing score=3/files=2, spec=1, coupling=1, risk=0; weighted routing score=4/; s#gpt-6.2-sol / low#gpt-6.2-sol / medium#' > c0.md
 lint c0.md
 has "Rule S on a Codex plan still rejects reducible 4" "$out" "ERROR Task 1: Rule S: files+spec+coupling must be below 4 and spec below 3"
 codex_plan | sed 's/weighted routing score=3/weighted routing score=4/' > c1.md
 lint c1.md
 has "weighted score mismatch" "$out" "ERROR Task 1: weighted routing score 4 is not files+spec+coupling+2*risk = 3"
-codex_plan | sed 's#^Routing policy: codex-v4$#Routing policy: codex-v2#; s#codex gpt-6.1-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.1-sol / low#codex gpt-5.6-terra / medium#' > cv2.md
+codex_plan | sed 's#^Routing policy: codex-v5$#Routing policy: codex-v2#; s#codex gpt-6.2-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.2-sol / low#codex gpt-5.6-terra / medium#' > cv2.md
 lint cv2.md
 check "codex-v2 plan: exit 1" "$status" "1"
-has "codex-v2 plan: conversion error" "$out" "ERROR header: Routing policy is codex-v2, not codex-v4; convert the plan per README.md §Migrating Codex plans to codex-v4"
+has "codex-v2 plan: conversion error" "$out" "ERROR header: Routing policy is codex-v2, not codex-v5; convert the plan per README.md §Migrating Codex plans to codex-v5"
 lacks "codex-v2 plan: no Execution pair error" "$out" "is not in codex-routing.json"
 has "codex-v2 plan: the conversion error is the only finding" "$out" "plan-lint: 1 errors, 0 warnings"
-codex_plan | sed '/^Routing policy:/d; s#codex gpt-6.1-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.1-sol / low#codex gpt-5.6-terra / medium#' > cnone.md
+codex_plan | sed 's#^Routing policy: codex-v5$#Routing policy: codex-v4#; s#gpt-6\.2-sol#gpt-6.1-sol#g' > cv4.md
+lint cv4.md
+check "codex-v4 plan: exit 1" "$status" "1"
+has "codex-v4 plan: conversion error" "$out" "ERROR header: Routing policy is codex-v4, not codex-v5; convert the plan per README.md §Migrating Codex plans to codex-v5"
+has "codex-v4 plan: the conversion error is the only finding" "$out" "plan-lint: 1 errors, 0 warnings"
+codex_plan | sed '/^Routing policy:/d; s#codex gpt-6.2-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.2-sol / low#codex gpt-5.6-terra / medium#' > cnone.md
 lint cnone.md
 check "no Routing policy line: exit 1" "$status" "1"
-has "no Routing policy line: conversion error names it missing" "$out" "ERROR header: Routing policy is missing, not codex-v4; convert the plan per README.md §Migrating Codex plans to codex-v4"
+has "no Routing policy line: conversion error names it missing" "$out" "ERROR header: Routing policy is missing, not codex-v5; convert the plan per README.md §Migrating Codex plans to codex-v5"
 lacks "no Routing policy line: no Execution pair error" "$out" "is not in codex-routing.json"
 has "no Routing policy line: the conversion error is the only finding" "$out" "plan-lint: 1 errors, 0 warnings"
-codex_plan | sed '/^Routing policy:/d; s#codex gpt-6.1-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.1-sol / low#codex gpt-5.6-terra / medium#; s#^\*\*Goal:\*\* Demo\.$#**Goal:** Demo.\n\n```text\nRouting policy: codex-v4\n```#' > cfenced.md
+codex_plan | sed '/^Routing policy:/d; s#codex gpt-6.2-sol / high#codex gpt-5.6-sol / high#; s#codex gpt-6.2-sol / low#codex gpt-5.6-terra / medium#; s#^\*\*Goal:\*\* Demo\.$#**Goal:** Demo.\n\n```text\nRouting policy: codex-v5\n```#' > cfenced.md
 lint cfenced.md
-has "a fenced Routing policy line does not count" "$out" "ERROR header: Routing policy is missing, not codex-v4; convert the plan per README.md §Migrating Codex plans to codex-v4"
+has "a fenced Routing policy line does not count" "$out" "ERROR header: Routing policy is missing, not codex-v5; convert the plan per README.md §Migrating Codex plans to codex-v5"
 lacks "a fenced Routing policy line: no Execution pair error" "$out" "is not in codex-routing.json"
 has "a fenced Routing policy line: the conversion error is the only finding" "$out" "plan-lint: 1 errors, 0 warnings"
 # A fenced Host line is an example, not the host: the plan stays a Claude plan.
@@ -464,7 +469,7 @@ check "a fenced Host line: exit 0" "$status" "0"
 lacks "a fenced Host line: no Codex checks" "$out" "Routing policy"
 has "a fenced Host line: lints as the Claude plan" "$out" "plan-lint: 0 errors, 1 warnings"
 # A backticked Routing policy value is the value.
-codex_plan | sed 's#^Routing policy: codex-v4$#Routing policy: `codex-v4`#' > cbt.md
+codex_plan | sed 's#^Routing policy: codex-v5$#Routing policy: `codex-v5`#' > cbt.md
 lint cbt.md
 check "a backticked Routing policy: exit 0" "$status" "0"
 check "a backticked Routing policy: clean" "$out" "plan-lint: 0 errors, 0 warnings"
@@ -501,7 +506,7 @@ check "no jq: exit 2" "$status" "2"
 has "no jq: says jq is not installed" "$out" "codex-routing.json: jq is not installed"
 lacks "no jq: plan-lint found every other tool it runs" "$out" "command not found"
 # A converted plan keeps its conversion record before the Task index and lints clean.
-codex_plan | awk '/^## Task index$/ { print "## Policy conversion\n\ncodex-v3 → codex-v4, approved 2026-09-23. Scores unchanged.\n\n| Task | Axes (f/s/c/r) | Score | codex-v3 | codex-v4 | Source |\n|---|---|---|---|---|---|\n| 1 | 1/1/1/0 | 3 | gpt-6-sol / low | gpt-6.1-sol / low | rubric |\n" } { print }' > cconv.md
+codex_plan | awk '/^## Task index$/ { print "## Policy conversion\n\ncodex-v3 → codex-v5, approved 2026-09-23. Scores unchanged.\n\n| Task | Axes (f/s/c/r) | Score | codex-v3 | codex-v5 | Source |\n|---|---|---|---|---|---|\n| 1 | 1/1/1/0 | 3 | gpt-6-sol / low | gpt-6.2-sol / low | rubric |\n" } { print }' > cconv.md
 lint cconv.md
 check "a Policy conversion record: exit 0" "$status" "0"
 check "a Policy conversion record: clean" "$out" "plan-lint: 0 errors, 0 warnings"
@@ -511,7 +516,7 @@ tplan "$TMP/clean-plan.md" inline sonnet low 2 2
 sed -e '/^## Global Constraints/i\
 > **External executors:** [x] codex\
 ' -e '/^### Task 2/,/^\*\*Evaluation:/{/^\*\*Evaluation:/a\
-**Executor:** codex gpt-6.1-sol / low
+**Executor:** codex gpt-6.2-sol / low
 }' "$TMP/clean-plan.md" > "$TMP/exec-plan.md"
 check "the clean plan lints clean" "$(bash "$LINT" "$TMP/clean-plan.md" >/dev/null 2>&1; echo $?)" "0"
 out=$(bash "$LINT" "$TMP/exec-plan.md" 2>&1); rc=$?
@@ -729,7 +734,7 @@ lacks "plan-lint: no register means no premature-last finding" "$OUT" "register 
 printf '# P\n\n**Goal:** g\n\n**Execution:** subagent — `claude --model sonnet --effort high` — legacy\n\n## Task index\n\n1. One\n\n---\n\n### Task 1: One\n\n**Files:**\n- Modify: `a.sh`\n' > "$TMP/signpost-sub.md"
 sub=$(bash "$LINT" "$TMP/signpost-sub.md" 2>&1)
 check "subagent error names dagents" "$(printf '%s' "$sub" | grep -q 'dagents.*/dagents:migrate' && echo yes || echo no)" "yes"
-printf '# P\n\n**Goal:** g\n\n**Execution:** inline — `claude --model sonnet --effort low` — x\n\n## Task index\n\n1. One\n\n---\n\n### Task 1: One\n\n**Files:**\n- Modify: `a.sh`\n\n**Executor:** codex gpt-6.1-sol / low\n' > "$TMP/signpost-exe.md"
+printf '# P\n\n**Goal:** g\n\n**Execution:** inline — `claude --model sonnet --effort low` — x\n\n## Task index\n\n1. One\n\n---\n\n### Task 1: One\n\n**Files:**\n- Modify: `a.sh`\n\n**Executor:** codex gpt-6.2-sol / low\n' > "$TMP/signpost-exe.md"
 exe=$(bash "$LINT" "$TMP/signpost-exe.md" 2>&1)
 check "Executor warning names dagents" "$(printf '%s' "$exe" | grep -q 'dagents.*/dagents:migrate' && echo yes || echo no)" "yes"
 fi
@@ -783,7 +788,7 @@ has "a stale parent score is a NOTE" "$out" \
 lacks "a stale parent score is not an error" "$out" "ERROR Task 1"
 check "the stale-parent fixture is otherwise clean" "$status" "0"
 
-lintplan stale-parent-exec.md "$(printf '### Task 1: One\n\n**Files:**\n- Create: `x.txt`\n\n**Executor:** codex gpt-6.1-sol / medium\n\n#### Part A: a\n\n**Files:**\n- Create: `a.txt`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n\n#### Part B: b\n\n**Files:**\n- Create: `b.txt`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n')"
+lintplan stale-parent-exec.md "$(printf '### Task 1: One\n\n**Files:**\n- Create: `x.txt`\n\n**Executor:** codex gpt-6.2-sol / medium\n\n#### Part A: a\n\n**Files:**\n- Create: `a.txt`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n\n#### Part B: b\n\n**Files:**\n- Create: `b.txt`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n')"
 lint stale-parent-exec.md
 check "a parent Executor line gets the obsolete warning once" \
   "$(grep -c '^WARN Task 1: the \*\*Executor:\*\* line is obsolete; the session implements this task — the 4.x agent workflow continues in the dagents plugin; run /dagents:migrate there$' <<<"$out")" "1"

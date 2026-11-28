@@ -145,7 +145,7 @@ else
   jq -nc --arg p "$STUB" '{version:2, plugins:{"codex@openai-codex":[{scope:"user", installPath:$p, version:"1.0.3"}]}}' > "$CFG/plugins/installed_plugins.json"
   jq -nc '{plugin:"codex@openai-codex", min_version:"1.0.3", max_major:1, trust:{calibration:"pending", smoke:"pending"}}' > "$TMP/policy.json"
   fence='```'
-  { printf '%scodex-judge\n' "$fence"; printf 'gpt-6-astra high 120\ngpt-6.1-sol high 120\n'; printf '%s\n' "$fence"; } > "$TMP/ladder.md"
+  { printf '%scodex-judge\n' "$fence"; printf 'gpt-6.2-astra high 120\ngpt-6.2-sol high 120\n'; printf '%s\n' "$fence"; } > "$TMP/ladder.md"
   printf '#!/usr/bin/env bash\nprintf "codex-gate usable=true reason=ok review=true resets_at=- source=cache\\n"\n' > "$TMP/gate-stub"
   git -C "$TMP/work8" init -q -b main && git -C "$TMP/work8" commit -q --allow-empty -m base
   printf 'review this\n' > "$TMP/prompt8.txt"

@@ -716,7 +716,7 @@ panel() { # panel REPO — one task panel from REPO as session pr1
   rm -rf "$PN/out"
   (cd "$1" && CLAUDE_CODE_SESSION_ID=pr1 bash "$PANEL" --kind task --tier heavy --cwd "$1" --out-dir "$PN/out" --prompt "$PN/prompt.md" 2>/dev/null)
 }
-quota_line() { printf 'codex-judge gpt-6-astra/xhigh status=FAILED exit=1 out=- evidence=none reason=quota%s\n' "${1:+ until=$1}" > "$PN/next-line"; }
+quota_line() { printf 'codex-judge gpt-6.2-astra/xhigh status=FAILED exit=1 out=- evidence=none reason=quota%s\n' "${1:+ until=$1}" > "$PN/next-line"; }
 skips() { jq -c '.reviewSkips // []' "$1/.dforge/sdd/auto-run.json" 2>/dev/null; }
 
 RPA="$TMP/rpa"; newrepo "$RPA"
@@ -735,7 +735,7 @@ check "A14: inside the window nothing was launched" "$(launches)" "1"
 # Past the until epoch without waiting for it: a slow runner made a short
 # real window expire before the second panel ran.
 jq '.reviewSkips[0].until = 1' "$RPA/.dforge/sdd/auto-run.json" > "$TMP/ar.json" && mv "$TMP/ar.json" "$RPA/.dforge/sdd/auto-run.json"
-printf 'codex-judge gpt-6-astra/xhigh status=OK exit=0 out=@OUT@ evidence=none\n' > "$PN/next-line"
+printf 'codex-judge gpt-6.2-astra/xhigh status=OK exit=0 out=@OUT@ evidence=none\n' > "$PN/next-line"
 out=$(panel "$RPA")
 check "A14: after the until epoch the family launches again" "$(launches):$(grep -c 'status=OK' <<<"$out")" "2:1"
 # a second quota failure skips the family for the rest of the run
@@ -766,7 +766,7 @@ check "A14: outside an auto run the family launches every time" "$(( $(launches)
 # a denied-command review: a panel failure, never a run-long skip
 RPD="$TMP/rpd"; newrepo "$RPD"
 arrun "$RPD" pr1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
-printf 'codex-judge gpt-6-astra/xhigh status=FAILED exit=1 out=- evidence=none reason=denied\n' > "$PN/next-line"
+printf 'codex-judge gpt-6.2-astra/xhigh status=FAILED exit=1 out=- evidence=none reason=denied\n' > "$PN/next-line"
 before=$(launches)
 panel "$RPD" >/dev/null
 panel "$RPD" >/dev/null

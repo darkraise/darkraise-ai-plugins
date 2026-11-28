@@ -232,7 +232,7 @@ check "plan_part_text: one part's text only" \
 check "plan_part_text: an absent part is empty" \
   "$(plan_task_text "$TMP/split.md" 1 | plan_part_text Z)" ""
 
-printf '# P\n\n### Task 1: Executor\n\n**Executor:** codex gpt-6.1-sol / medium\n\n```markdown\n**Executor:** codex gpt-6.1-sol / high\n```\n' > "$TMP/exec.md"
+printf '# P\n\n### Task 1: Executor\n\n**Executor:** codex gpt-6.2-sol / medium\n\n```markdown\n**Executor:** codex gpt-6.2-sol / high\n```\n' > "$TMP/exec.md"
 check "plan_lines: a fenced label line is not a line" \
   "$(plan_task_text "$TMP/exec.md" 1 | plan_lines Executor | grep -c .)" "1"
 

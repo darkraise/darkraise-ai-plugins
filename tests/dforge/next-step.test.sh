@@ -102,7 +102,7 @@ lacks "mid-plan: no assigned-line warning" "$(cat "$TMP/stderr")" "warning"
 
 # --- a ledger ending on an assigned line prints the block ---
 ledger 'Task 1: complete (commits a..b, review clean)' \
-       'Task 2: implementer impl-sonnet-low (assigned; base bbbbbbb; executor codex gpt-6.1-sol/low, thread pending)'
+       'Task 2: implementer impl-sonnet-low (assigned; base bbbbbbb; executor codex gpt-6.2-sol/low, thread pending)'
 run "$REPO" "$PLAN_REL"
 check "thread pending: exits 0" "$status" "0"
 has "thread pending: still prints the block" "$out" "**Next:** Resume at Task 2 (Second thing)."
@@ -165,9 +165,9 @@ write_plan "$PLAN" '**Execution:** inline -- claude --model sonnet --effort medi
 run "$REPO" "$PLAN_REL"
 has "inline: prompt names executing-plans" "$out" "with dforge:executing-plans."
 has "inline: command without backticks" "$out" "claude --model sonnet --effort medium"
-write_plan "$PLAN" '**Execution:** inline — codex gpt-6.1-sol / high — Codex host' ""
+write_plan "$PLAN" '**Execution:** inline — codex gpt-6.2-sol / high — Codex host' ""
 run "$REPO" "$PLAN_REL"
-has "codex pair: the launch command names the Codex client" "$out" "codex -m gpt-6.1-sol -c model_reasoning_effort=high"
+has "codex pair: the launch command names the Codex client" "$out" "codex -m gpt-6.2-sol -c model_reasoning_effort=high"
 lacks "codex pair: no claude command" "$out" "claude --model"
 write_plan "$PLAN" '**Execution:** inline — whatever the owner pinned' ""
 run "$REPO" "$PLAN_REL"
@@ -520,13 +520,13 @@ check "handoff: and one Next session block remains" "$(grep -c '^## Next session
 # The session knows its host (native-codex.md identifies it from callable tool
 # schemas, never from an executable), so the adhoc and draft paths take it as a
 # flag. A plan carries `Host: codex` in its header instead.
-CODEX_DESIGN='codex -m gpt-6.1-sol -c model_reasoning_effort=high'
-CODEX_BUILD='codex -m gpt-6.1-sol -c model_reasoning_effort=high'
+CODEX_DESIGN='codex -m gpt-6.2-sol -c model_reasoning_effort=high'
+CODEX_BUILD='codex -m gpt-6.2-sol -c model_reasoning_effort=high'
 
 run "$REPO" --adhoc --key adhoc-c0dec0de --phase design --host codex --next "Scope item C with dforge:brainstorming"
 check "adhoc design on codex: exits 0" "$status" "0"
 has "adhoc design on codex: sol launch command" "$out" "$CODEX_DESIGN"
-lacks "adhoc design on codex: no astra launch command" "$out" "gpt-6-astra"
+lacks "adhoc design on codex: no astra launch command" "$out" "gpt-6.2-astra"
 lacks "adhoc design on codex: no claude launch command" "$out" "claude --model"
 run "$REPO" --adhoc --key adhoc-c0dec0de --phase build --host codex --next "Commit items A and B"
 check "adhoc build on codex: exits 0" "$status" "0"
@@ -548,13 +548,13 @@ CODEX_PLAN="$REPO/$CODEX_PLAN_REL"
 CODEX_LEDGER_DIR="$REPO/.dforge/sdd/2026-01-01-codex"
 EXEC_CODEX='**Host:** codex
 
-**Routing policy:** codex-v4
+**Routing policy:** codex-v5
 
-**Execution:** inline — `codex gpt-6.1-sol / medium` — every task totals 4 or less'
+**Execution:** inline — `codex gpt-6.2-sol / medium` — every task totals 4 or less'
 write_plan "$CODEX_PLAN" "$EXEC_CODEX" "$PROG_NEXT"
 run "$REPO" "$CODEX_PLAN_REL"
 check "codex plan: exits 0" "$status" "0"
-has "codex plan: launch command from the Execution line" "$out" "codex -m gpt-6.1-sol -c model_reasoning_effort=medium"
+has "codex plan: launch command from the Execution line" "$out" "codex -m gpt-6.2-sol -c model_reasoning_effort=medium"
 lacks "codex plan: no fallback to reading the Execution line" "$out" "see the **Execution:** line"
 
 run "$REPO" --complete "$CODEX_PLAN_REL"
@@ -1097,9 +1097,9 @@ if [ -n "$a4_pre" ]; then
   rm -f "$TMP/stub/cygpath"
 fi
 # A Codex Execution line gets the same prefix (spec §3); WA reads its own copy of the plan.
-write_plan "$WA/$PLAN_REL" '**Execution:** inline — codex gpt-6.1-sol / high — Codex host' "$PROG_NEXT"
+write_plan "$WA/$PLAN_REL" '**Execution:** inline — codex gpt-6.2-sol / high — Codex host' "$PROG_NEXT"
 run "$WA" "$PLAN_REL"
-check "A4: a Codex launch gets the same prefix" "$(launch_of "$out")" "${a4_pre}codex -m gpt-6.1-sol -c model_reasoning_effort=high"
+check "A4: a Codex launch gets the same prefix" "$(launch_of "$out")" "${a4_pre}codex -m gpt-6.2-sol -c model_reasoning_effort=high"
 git -C "$WA" checkout -q -- "$PLAN_REL"
 for args in "$PLAN_REL" "--draft $OTHER_REL --next x" "--adhoc --phase build --next x" "--project" "--kept $PLAN_REL"; do
   # shellcheck disable=SC2086

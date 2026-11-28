@@ -236,9 +236,9 @@ gen_plan() { # gen_plan <extra header line or empty> <"F S C R impl[~label line.
 
 gen_codex_plan() { # gen_codex_plan <"F S C R pair">... — a Host: codex plan, pair as "model/effort"
   local i=0 spec f s c r pair model effort
-  printf '%s\n' '# Gen Codex Plan' '' 'Host: codex' 'Routing policy: codex-v4' '' '**Goal:** Fixture.' '' '**Spec:** docs/spec.md' '' \
-    '**Execution:** inline — codex gpt-6.1-sol / high — native pair' '' \
-    '**Plan review:** 2026-10-26 — codex gpt-6-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)' '' \
+  printf '%s\n' '# Gen Codex Plan' '' 'Host: codex' 'Routing policy: codex-v5' '' '**Goal:** Fixture.' '' '**Spec:** docs/spec.md' '' \
+    '**Execution:** inline — codex gpt-6.2-sol / high — native pair' '' \
+    '**Plan review:** 2026-10-26 — codex gpt-6.2-astra / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)' '' \
     '## Global Constraints' '' '- None.' '' '## Contracts' '' 'None' '' '## Assumptions (evidence)' '' '- None.' '' '## Task index' ''
   for spec in "$@"; do i=$((i + 1)); printf '%d. T%d\n' "$i" "$i"; done
   printf '\n'
@@ -285,17 +285,17 @@ a2() {
   check "A2: a spec 3 task with a human Override passes plan-lint" "$rc" "0"
   absent "A2: and draws no error on its task" "$out" 'ERROR Task 2'
 
-  gen_codex_plan "1 1 1 0 gpt-6.1-sol/low" > "$LINTDIR/x3.md"
+  gen_codex_plan "1 1 1 0 gpt-6.2-sol/low" > "$LINTDIR/x3.md"
   lint x3.md
   check "A2: a Host: codex task with files+spec+coupling 3 passes plan-lint" "$rc" "0"
   absent "A2: and draws no Rule S finding" "$out" 'Rule S'
 
-  gen_codex_plan "2 1 1 0 gpt-6.1-sol/medium" > "$LINTDIR/x4.md"
+  gen_codex_plan "2 1 1 0 gpt-6.2-sol/medium" > "$LINTDIR/x4.md"
   lint x4.md
   check "A2: a Host: codex task with files+spec+coupling 4 still fails plan-lint" "$rc" "1"
   matches "A2: and the error is Rule S at 4" "$out" 'ERROR Task 1: Rule S: files\+spec\+coupling must be below 4'
 
-  gen_codex_plan "1 2 1 0 gpt-6.1-sol/medium" > "$LINTDIR/x4b.md"
+  gen_codex_plan "1 2 1 0 gpt-6.2-sol/medium" > "$LINTDIR/x4b.md"
   lint x4b.md
   matches "A2: a Host: codex task of 1+2+1 also fails at 4" "$out" 'ERROR Task 1: Rule S'
 }
@@ -678,7 +678,7 @@ a22() {
 # --- A23 ---------------------------------------------------------------------
 
 a23() {
-  gen_codex_plan "1 1 1 0 gpt-6.1-sol/low" "2 1 1 0 gpt-6.1-sol/medium" > "$LINTDIR/x-two.md"
+  gen_codex_plan "1 1 1 0 gpt-6.2-sol/low" "2 1 1 0 gpt-6.2-sol/medium" > "$LINTDIR/x-two.md"
   lint x-two.md
   check "A23: a Host: codex plan with a task at files+spec+coupling 4 fails plan-lint" "$rc" "1"
   matches "A23: Rule S is at 4, on Task 2 and not Task 1" "$out" 'ERROR Task 2: Rule S: files\+spec\+coupling must be below 4'

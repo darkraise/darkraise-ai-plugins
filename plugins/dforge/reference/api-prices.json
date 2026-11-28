@@ -11,6 +11,20 @@
       "cached_input": 1,
       "output": 50
     },
+    "gpt-6.2-astra": {
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "input": 8,
+      "cached_input": 0.4,
+      "output": 40,
+      "checked": "2026-11-28"
+    },
+    "gpt-6.2-sol": {
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "input": 2,
+      "cached_input": 0.1,
+      "output": 10,
+      "checked": "2026-11-28"
+    },
     "claude-fable-5-2": {
       "provider": "anthropic",
       "model": "claude-fable-5-2",

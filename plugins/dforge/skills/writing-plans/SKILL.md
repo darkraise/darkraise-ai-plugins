@@ -155,7 +155,7 @@ Task N contains the verifying step. When the spec's riskiest assumption reads
 
 Read [task-check-line.md](references/task-check-line.md) before you write the header's Task check and Integration check lines.
 
-Codex plans also carry `Host: codex` and `Routing policy: codex-v4` lines
+Codex plans also carry `Host: codex` and `Routing policy: codex-v5` lines
 ([native-codex.md](../../reference/native-codex.md)), and their Execution line
 names the native pair:
 `**Execution:** inline — codex <model> / <effort> — <why>`.

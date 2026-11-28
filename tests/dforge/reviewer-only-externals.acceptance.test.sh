@@ -199,12 +199,12 @@ t_A1() {
   needs_spawn A1 || return
   fresh; settings true true
   TS_LOG="$TMP/ts.log" AGY_DELAY=3 TURN_DELAY_MS=3000 panel heavy
-  check "A1: the panel prints the Codex gpt-6-astra line once" "$(grep -c '^codex-judge gpt-6-astra/xhigh status=OK ' <<<"$out")" "1"
+  check "A1: the panel prints the Codex gpt-6.2-astra line once" "$(grep -c '^codex-judge gpt-6.2-astra/xhigh status=OK ' <<<"$out")" "1"
   check "A1: the panel prints the agy claude-opus-5-5 line once" "$(grep -c '^agy-judge claude-opus-5-5/high status=OK ' <<<"$out")" "1"
   check "A1: the panel prints one status line per reviewer and the summary" "$(grep -c '' <<<"$out")" "3"
   check "A1: the summary is panel tier=heavy lists=2" "$(tail -1 <<<"$out")" "panel tier=heavy lists=2"
   check "A1: the panel exits 0" "$rc" "0"
-  check "A1: Codex ran gpt-6-astra" "$(turns)" "gpt-6-astra/xhigh "
+  check "A1: Codex ran gpt-6.2-astra" "$(turns)" "gpt-6.2-astra/xhigh "
   check "A1: agy ran claude-opus-5-5" "$(agy_models)" "claude-opus-5-5 "
   local cs as ae
   cs=$(awk '$1 == "codex" && $2 == "start" { print $3 }' "$TMP/ts.log" | head -1)
@@ -225,16 +225,16 @@ t_A2() {
   needs_spawn A2 || return
   fresh; settings true true
   panel heavy
-  check "A2: Codex runs gpt-6-astra" "$(model_of "$(sline codex)")" "gpt-6-astra/xhigh"
+  check "A2: Codex runs gpt-6.2-astra" "$(model_of "$(sline codex)")" "gpt-6.2-astra/xhigh"
   check "A2: agy runs claude-opus-5-5" "$(model_of "$(sline agy)")" "claude-opus-5-5/high"
   check "A2: both heavy runners answer OK and count as lists" "$(tail -1 <<<"$out")" "panel tier=heavy lists=2"
-  check "A2: Codex sent the Astra request" "$(turns)" "gpt-6-astra/xhigh "
+  check "A2: Codex sent the Astra request" "$(turns)" "gpt-6.2-astra/xhigh "
   check "A2: agy was asked for Opus" "$(agy_models)" "claude-opus-5-5 "
 
   fresh; settings true true
   STUB_REFUSE_ONCE=1 STUB_AGY_REFUSE_MODEL=claude-opus-5-5 panel heavy
-  check "A2: a refused Astra falls back to gpt-6.1-sol" "$(model_of "$(sline codex)") $(sval "$(sline codex)" status)" "gpt-6.1-sol/xhigh FALLBACK"
-  check "A2: Codex tried Astra, then Sol, and nothing else" "$(turns)" "gpt-6-astra/xhigh gpt-6.1-sol/xhigh "
+  check "A2: a refused Astra falls back to gpt-6.2-sol" "$(model_of "$(sline codex)") $(sval "$(sline codex)" status)" "gpt-6.2-sol/xhigh FALLBACK"
+  check "A2: Codex tried Astra, then Sol, and nothing else" "$(turns)" "gpt-6.2-astra/xhigh gpt-6.2-sol/xhigh "
   check "A2: a refused Opus falls back to gemini-4-argon high" "$(model_of "$(sline agy)") $(sval "$(sline agy)" status)" "gemini-4-argon/high FALLBACK"
   check "A2: agy was asked for Opus, then Argon, and nothing else" "$(agy_models)" "claude-opus-5-5 gemini-4-argon "
   check "A2: agy ran exactly two print calls" "$(agy_prints)" "2"
@@ -242,7 +242,7 @@ t_A2() {
   fresh; settings true true
   STUB_MODE=refusal panel heavy
   check "A2: Codex falls back once only: two refused rows end FAILED" "$(sval "$(sline codex)" status)" "FAILED"
-  check "A2: Codex made exactly two attempts" "$(turns)" "gpt-6-astra/xhigh gpt-6.1-sol/xhigh "
+  check "A2: Codex made exactly two attempts" "$(turns)" "gpt-6.2-astra/xhigh gpt-6.2-sol/xhigh "
 }
 
 # --- A3 ---
@@ -512,7 +512,7 @@ t_A7() {
   check "A7: the next heavy agy run is not a failure" "$(sval "$(sline agy)" status)" "OK"
   check "A7: agy was asked for Argon only" "$(agy_models)" "gemini-4-argon "
   check "A7: agy was given the high effort" "$(grep -A1 -x -e '--effort' "$STUB_AGY_ARGS_LOG" | grep -v -e '^--' | tr '\n' ' ')" "high "
-  check "A7: the next heavy panel still runs Astra" "$(model_of "$(sline codex)")" "gpt-6-astra/xhigh"
+  check "A7: the next heavy panel still runs Astra" "$(model_of "$(sline codex)")" "gpt-6.2-astra/xhigh"
   check "A7: the next heavy panel counts both lists" "$(tail -1 <<<"$out")" "panel tier=heavy lists=2"
 }
 
@@ -610,7 +610,7 @@ EOF
   git -C "$R" config user.email darkraise@example.com
   printf '# Spec\n' > "$R/docs/spec.md"
   printf '%s\n' "$body" > "$R/plan-plain.md"
-  printf '%s\n' "$body" | awk '/^### Task 2:/ { t = 1 } { print } t && /^\*\*Implementer:\*\*/ { print "**Executor:** codex gpt-6.1-sol / high"; t = 0 }' > "$R/plan-exec.md"
+  printf '%s\n' "$body" | awk '/^### Task 2:/ { t = 1 } { print } t && /^\*\*Implementer:\*\*/ { print "**Executor:** codex gpt-6.2-sol / high"; t = 0 }' > "$R/plan-exec.md"
   git -C "$R" add -A
   git -C "$R" commit -q -m plans
 
@@ -735,7 +735,7 @@ t_A17() {
   fresh; settings true true
   STUB_REFUSE_ONCE=1 panel heavy
   check "A17: a heavy run with a Codex fallback still makes no auth probe" "$(auth_probes)" "0"
-  check "A17: that run made both Codex attempts" "$(turns)" "gpt-6-astra/xhigh gpt-6.1-sol/xhigh "
+  check "A17: that run made both Codex attempts" "$(turns)" "gpt-6.2-astra/xhigh gpt-6.2-sol/xhigh "
   fresh; settings false true
   panel heavy
   check "A17: a panel run with Codex skipped makes no Codex auth probe" "$(auth_probes)" "0"

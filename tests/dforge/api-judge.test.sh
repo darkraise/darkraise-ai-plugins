@@ -31,9 +31,9 @@ export STUB_JUDGE_ARGS_LOG="$TMP/args.log" STUB_JUDGE_STDIN_LOG="$TMP/stdin.log"
 caps() { printf '{"apiBudgetAnthropic":%s,"apiBudgetOpenai":%s,"apiBudgetAgentRouter":%s}\n' "$1" "$2" "$3" > "$HOME/.dforge/config.json"; }
 fresh() { rm -f "$HOME/.dforge/api-spend.json"; }
 ladder() { # ladder <seconds> — the three rows of the api-judge block, with one bound
-  printf '%s\n' '# fixture' '' '```api-judge' "anthropic claude-opus-5-5 medium $1" "openai gpt-6-astra xhigh $1" "agentrouter gpt-6-astra xhigh $1" '```' > "$TMP/ladder.md"
+  printf '%s\n' '# fixture' '' '```api-judge' "anthropic claude-opus-5-5 medium $1" "openai gpt-6.2-astra xhigh $1" "agentrouter gpt-6.2-astra xhigh $1" '```' > "$TMP/ladder.md"
 }
-printf '%s\n' '{"checked":"2026-11-14","models":{"gpt-6-astra":{"source":"https://example.invalid/pricing","input":2,"cached_input":0.5,"output":8}}}' > "$TMP/prices.json"
+printf '%s\n' '{"checked":"2026-11-14","models":{"gpt-6.2-astra":{"source":"https://example.invalid/pricing","input":2,"cached_input":0.5,"output":8}}}' > "$TMP/prices.json"
 export DFORGE_API_PRICES="$TMP/prices.json" API_JUDGE_LADDER="$TMP/ladder.md"
 ladder 30
 

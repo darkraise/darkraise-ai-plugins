@@ -31,7 +31,7 @@ printf '%s\n' "\$args" > "$TMP/$fam.args"
 sleep "\${${fam^^}_SLEEP:-1}"
 printf '%s end %s\n' $fam "\$(date +%s%N)" >> "$TMP/times"
 printf '{}' > "\$out"
-model=\$( [ "\$tier" = light ] && echo $( [ $fam = codex ] && echo gpt-6.1-sol/xhigh || echo gemini-4-argon/high) || echo $( [ $fam = codex ] && echo gpt-6-astra/xhigh || echo claude-opus-5-5/high))
+model=\$( [ "\$tier" = light ] && echo $( [ $fam = codex ] && echo gpt-6.2-sol/xhigh || echo gemini-4-argon/high) || echo $( [ $fam = codex ] && echo gpt-6.2-astra/xhigh || echo claude-opus-5-5/high))
 printf '%s-judge %s status=%s exit=0 out=%s evidence=none\n' $fam "\$model" "\${${fam^^}_STATUS:-OK}" "\$out"
 EOF
   chmod +x "$TMP/$fam-gate" "$TMP/$fam-runner"
@@ -41,7 +41,7 @@ panel() { rm -f "$TMP/times" "$TMP"/*.args; rm -rf "$TMP/out"; out=$(bash "$PANE
 
 panel --kind task --tier heavy --prompt "$TMP/prompt.md"
 check "a task panel prints both reviewers in ranked order and a summary" "$out" "agy-judge claude-opus-5-5/high status=OK exit=0 out=$TMP/out/agy.json evidence=none
-codex-judge gpt-6-astra/xhigh status=OK exit=0 out=$TMP/out/codex.json evidence=none
+codex-judge gpt-6.2-astra/xhigh status=OK exit=0 out=$TMP/out/codex.json evidence=none
 panel tier=heavy lists=2"
 check "the panel exits 0" "$rc" "0"
 first_end=$(awk '$2 == "end" { print $3; exit }' "$TMP/times")
@@ -50,7 +50,7 @@ check "both reviewers run at the same time" "$([ "$last_start" -lt "$first_end" 
 check "the heavy tier reaches the runners" "$(grep -c -- '--tier heavy' "$TMP/codex.args" "$TMP/agy.args" | awk -F: '{ s += $2 } END { print s }')" "2"
 
 panel --kind task --tier heavy --prompt "$TMP/prompt.md"
-check "heavy panel runs Astra and agy Opus" "$(grep -c -e 'gpt-6-astra/xhigh status=OK' -e 'claude-opus-5-5/high status=OK' <<<"$out")" "2"
+check "heavy panel runs Astra and agy Opus" "$(grep -c -e 'gpt-6.2-astra/xhigh status=OK' -e 'claude-opus-5-5/high status=OK' <<<"$out")" "2"
 
 AGY_STATUS=FALLBACK panel --kind task --tier heavy --prompt "$TMP/prompt.md"
 check "a FALLBACK runner counts as a list" "$(tail -1 <<<"$out")" "panel tier=heavy lists=2"
@@ -133,7 +133,7 @@ check "one panel run reads each gate once" "$(sort "$TMP/gates.log" | uniq -c | 
 
 # Each wrong rule gives another figure: the last rows (485), the graces
 # swapped (1190), or a closed family still counted (1180).
-printf '%s\n' '```codex-judge' 'gpt-6-astra xhigh 1000' 'gpt-6.1-sol xhigh 300' '```' \
+printf '%s\n' '```codex-judge' 'gpt-6.2-astra xhigh 1000' 'gpt-6.2-sol xhigh 300' '```' \
   '```agy-judge' 'claude-opus-5-5 high 900' 'gemini-4-argon high 295' '```' > "$TMP/bound-ladder.md"
 bound_of() { grep -o 'bound .*' "$TMP/err" | tr -d '\r'; }
 PANEL_LADDER="$TMP/bound-ladder.md" panel --kind task --tier heavy --prompt "$TMP/prompt.md"
@@ -141,7 +141,7 @@ check "the heavy bound takes the first rows" "$(bound_of)" "bound 1180 s, watchd
 CODEX_GATE_LINE='codex-gate usable=false reason=setting review=false resets_at=- source=setting' \
   PANEL_LADDER="$TMP/bound-ladder.md" panel --kind task --tier heavy --prompt "$TMP/prompt.md"
 check "a skipped family adds nothing to the bound" "$(bound_of)" "bound 1090 s, watchdog at 1075 s"
-printf '%s\n' '```codex-judge' 'gpt-6-astra xhigh 30' 'gpt-6.1-sol xhigh 20' '```' > "$TMP/codex-only-ladder.md"
+printf '%s\n' '```codex-judge' 'gpt-6.2-astra xhigh 30' 'gpt-6.2-sol xhigh 20' '```' > "$TMP/codex-only-ladder.md"
 PANEL_LADDER="$TMP/codex-only-ladder.md" panel --kind task --tier heavy --prompt "$TMP/prompt.md"
 check "a family with no ladder block fails as error" "$(head -1 <<<"$out")" "agy-judge none/none status=FAILED exit=0 out=- evidence=none reason=error"
 check "and its cause is in its stderr file" "$(grep -c 'agy-judge block' "$TMP/out/agy.stderr" 2>/dev/null)" "1"

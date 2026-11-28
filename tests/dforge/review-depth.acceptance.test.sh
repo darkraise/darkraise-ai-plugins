@@ -291,9 +291,9 @@ a7() {
   local spec
   for spec in spec-light.md -; do
     {
-      printf '# Native Fixture\n\n**Host:** codex\n**Routing policy:** codex-v4\n'
+      printf '# Native Fixture\n\n**Host:** codex\n**Routing policy:** codex-v5\n'
       [ "$spec" = - ] || printf '**Spec:** docs/dforge/specs/%s\n' "$spec"
-      printf '**Execution:** inline — codex gpt-6.1-sol / high — x\n\n### Task 1: low\n\n'
+      printf '**Execution:** inline — codex gpt-6.2-sol / high — x\n\n### Task 1: low\n\n'
       printf '**Implementer:** codex gpt-6-luna / high\n'
       printf '**Evaluation:** files=0, spec=0, coupling=0, risk=0; weighted routing score=0\n'
       printf '**Assignment source:** rubric\n'
