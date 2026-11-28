@@ -391,7 +391,7 @@ CR="$TMP/cr"; mkdir -p "$CR/bin" "$CR/config/plugins" "$CR/work"
 printf '{"enabledPlugins":{"codex@openai-codex":true}}\n' > "$CR/config/settings.json"
 jq -nc --arg p "$(native "$HERE/fixtures/stub-codex-plugin")" '{version:2, plugins:{"codex@openai-codex":[{scope:"user", installPath:$p, version:"1.0.3"}]}}' > "$CR/config/plugins/installed_plugins.json"
 jq -nc '{plugin:"codex@openai-codex", min_version:"1.0.3", max_major:1, trust:{calibration:"pending", smoke:"pending"}}' > "$CR/policy.json"
-printf '```codex-judge\ngpt-6-astra high 2\ngpt-6.1-sol high 2\n```\n' > "$CR/ladder.md"
+printf '```codex-judge\ngpt-6.2-astra high 2\ngpt-6.2-sol high 2\n```\n' > "$CR/ladder.md"
 BASH_BIN=$(command -v bash)
 for dep in jq timeout head tr sed awk grep cat mktemp rm; do printf '#!%s\nexec "%s" "$@"\n' "$BASH_BIN" "$(command -v "$dep")" > "$CR/bin/$dep"; chmod +x "$CR/bin/$dep"; done
 # The re-probe after a quota error (--refresh) answers nothing, so no reset

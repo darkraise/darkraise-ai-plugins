@@ -41,7 +41,7 @@ Four findings from real transcripts drove the fork:
   template, the implementer template and TDD.
 
 **Codex host.** Read [native-codex.md](reference/native-codex.md). Its
-`codex-v4` policy routes scores 0–9 through Luna, Sol and Astra with
+`codex-v5` policy routes scores 0–9 through Luna, Sol and Astra with
 the same four raw axes; judges start at Astra high; the
 Claude hooks are disabled in the native manifest. Native reviewers have
 independent contexts; enforce read-only restrictions where the host allows and
@@ -144,7 +144,7 @@ high, what scores low, and what to ignore. Task reviews score four criteria -
 spec, scope, verification, quality - 1 to 20 each, alongside the spec and
 quality verdicts and never replacing them, because the fix loop keys on those
 verdicts. With Codex reviews on (`codexReview`), tasks at risk 3 are reviewed
-by Codex `gpt-6-astra` and then by `judge-opus`, which rules CONFIRMED or
+by Codex `gpt-6.2-astra` and then by `judge-opus`, which rules CONFIRMED or
 REJECTED on every Codex finding in the same pass. Every judge
 writes its full report to a file in the plan's workspace and replies in at most
 ten lines; `scripts/task-step verdict` prints the digest the session reads.
@@ -280,6 +280,13 @@ about a fifth of Astra's price; no calibration replay was run, because no Codex
 client was available to run one. Native Codex plans moved to `codex-v4`, which
 puts `gpt-6.1-sol` at ranks 3 to 6.
 
+On 2026-11-28 the lane and every Sol seat moved to `gpt-6.2-sol`, and every
+Astra seat to `gpt-6.2-astra`, both released on 2026-11-17; Luna stays
+`gpt-6-luna`, since there is no 6.2 Luna. On a ChatGPT sign-in, Codex CLI
+0.163.0 is refused both GPT-6.2 models and 0.172.0 serves them, so update the
+client first. Native Codex plans moved to `codex-v5`, which puts `gpt-6.2-sol`
+at ranks 3 to 6 and `gpt-6.2-astra` at ranks 7 to 9 and the reserve.
+
 A different machine, account, or Codex version must verify the tables against
 its own account before relying on them. Do not make paid capability probes.
 
@@ -288,8 +295,8 @@ on Claude judges: `judge-sonnet-high` for tasks totalling 0 to 5, `judge-opus`
 for 6 and at risk 3, plan review and the final review. For a one-off Codex
 review, run `/codex:review` or `/codex:adversarial-review` from the codex
 plugin. Turning the `codexReview` setting on gives Codex the review seats below
-for every run. With it on, Codex is the default task reviewer: `gpt-6.1-sol` for
-tasks totalling 0 to 6, and `gpt-6-astra` followed by `judge-opus` at risk 3. A task the executor lane implemented is always
+for every run. With it on, Codex is the default task reviewer: `gpt-6.2-sol` for
+tasks totalling 0 to 6, and `gpt-6.2-astra` followed by `judge-opus` at risk 3. A task the executor lane implemented is always
 reviewed by a Claude judge, so Codex never reviews its own work there; when a
 Codex seat produces nothing, `judge-sonnet-high` takes totals 0 to 5 and
 `judge-opus` 6 and at risk 3. Plan review takes Astra for round 1
@@ -312,7 +319,7 @@ contains whatever the executor lane produced, which is why no finding is acted
 on unchecked.
 `scripts/review-route` prints the review seat for a task or plan round, and
 every Codex seat runs through `scripts/run-codex-review.sh`, which checks
-availability on each run and falls back once to `gpt-6.1-sol` when Astra
+availability on each run and falls back once to `gpt-6.2-sol` when Astra
 refuses the run. Selection, the run bound and the four
 outcomes live in those scripts rather than in prose, so a refused model is a
 recorded substitution instead of a silently missing seat.
@@ -1250,7 +1257,7 @@ differences:
 3. **Escalation ladder.** Round 2 and the BLOCKED handler climb
    [ladder.md](reference/ladder.md)'s table, ending in one split and then the
    reserve chain. An external task hands back to its Claude implementer instead.
-   A `Host: codex` plan escalates through the `codex-v4` selector over its
+   A `Host: codex` plan escalates through the `codex-v5` selector over its
    five rounds instead.
 4. **Cache-aware resumes.** Fix round 1 resumes the implementer only while
    its cache is warm - returned under five minutes ago, or under about 100k

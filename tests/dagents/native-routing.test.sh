@@ -7,12 +7,12 @@ trap 'rm -rf "$fixture"' EXIT
 pass=0 fail=0
 check() { if [ "$2" = "$3" ]; then printf 'ok - %s\n' "$1"; pass=$((pass+1)); else printf 'FAIL - %s: got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
 cat > "$fixture/request.json" <<'JSON'
-{"policy":"codex-v4","operation":"assign","role":"implementer","assignment_source":"rubric",
+{"policy":"codex-v5","operation":"assign","role":"implementer","assignment_source":"rubric",
  "axes":{"files":0,"spec":0,"coupling":0,"risk":0},
  "available_pairs":[{"model":"gpt-6-luna","effort":"low"},{"model":"gpt-6-luna","effort":"medium"},{"model":"gpt-6-luna","effort":"high"},
- {"model":"gpt-6.1-sol","effort":"low"},{"model":"gpt-6.1-sol","effort":"medium"},{"model":"gpt-6.1-sol","effort":"high"},{"model":"gpt-6.1-sol","effort":"xhigh"},
- {"model":"gpt-6-astra","effort":"medium"},{"model":"gpt-6-astra","effort":"high"},{"model":"gpt-6-astra","effort":"xhigh"},
- {"model":"gpt-6-astra","effort":"max"},{"model":"gpt-6-astra","effort":"ultra"}],
+ {"model":"gpt-6.2-sol","effort":"low"},{"model":"gpt-6.2-sol","effort":"medium"},{"model":"gpt-6.2-sol","effort":"high"},{"model":"gpt-6.2-sol","effort":"xhigh"},
+ {"model":"gpt-6.2-astra","effort":"medium"},{"model":"gpt-6.2-astra","effort":"high"},{"model":"gpt-6.2-astra","effort":"xhigh"},
+ {"model":"gpt-6.2-astra","effort":"max"},{"model":"gpt-6.2-astra","effort":"ultra"}],
  "attempted_ranks":[],"attempted_reserves":[],"split_consumed":false,"review_rounds":0}
 JSON
 select_with() { jq "$1" "$fixture/request.json" > "$fixture/input.json"; bash "$selector" --request "$fixture/input.json"; }
@@ -33,13 +33,13 @@ done <<'CASES'
 0 0 0 0 0 gpt-6-luna low
 1 1 0 0 0 gpt-6-luna medium
 2 1 1 0 0 gpt-6-luna high
-3 1 1 1 0 gpt-6.1-sol low
-4 1 1 0 1 gpt-6.1-sol medium
-5 1 1 1 1 gpt-6.1-sol high
-6 1 1 0 2 gpt-6.1-sol xhigh
-7 1 1 1 2 gpt-6-astra medium
-8 1 1 0 3 gpt-6-astra high
-9 1 1 1 3 gpt-6-astra xhigh
+3 1 1 1 0 gpt-6.2-sol low
+4 1 1 0 1 gpt-6.2-sol medium
+5 1 1 1 1 gpt-6.2-sol high
+6 1 1 0 2 gpt-6.2-sol xhigh
+7 1 1 1 2 gpt-6.2-astra medium
+8 1 1 0 3 gpt-6.2-astra high
+9 1 1 1 3 gpt-6.2-astra xhigh
 CASES
 
 decision 'calculate weighted score without a supplied total' '.axes={files:1,spec:1,coupling:1,risk:2}' '.score' 7
@@ -58,27 +58,28 @@ expect_error 'null supplied total' '.score=null' 'score'
 expect_error 'old policy' '.policy="codex-v1"' 'conversion required'
 expect_error 'older policy' '.policy="codex-v2"' 'conversion required'
 expect_error 'previous policy' '.policy="codex-v3"' 'conversion required'
-expect_error 'rejection names the current policy' '.policy="codex-v2"' 'conversion required before using codex-v4'
+expect_error 'last policy' '.policy="codex-v4"' 'conversion required'
+expect_error 'rejection names the current policy' '.policy="codex-v2"' 'conversion required before using codex-v5'
 expect_error 'unknown policy' '.policy="codex-v99"' 'conversion required'
 expect_error 'missing capability metadata' 'del(.available_pairs)' 'metadata'
 
 decision 'missing Luna effort promotes within Luna' '.axes={files:1,spec:0,coupling:0,risk:0} | .available_pairs=[{model:"gpt-6-luna",effort:"high"}]' '[.score,.rank,.model,.effort]' '[1,2,"gpt-6-luna","high"]'
-decision 'missing Luna promotes to Sol low' '.axes={files:1,spec:1,coupling:0,risk:0} | .available_pairs |= map(select(.model != "gpt-6-luna"))' '[.score,.rank,.model,.effort]' '[2,3,"gpt-6.1-sol","low"]'
-decision 'initial assignment neither demotes nor enters reserve' '.axes={files:1,spec:1,coupling:1,risk:3} | .available_pairs=[{model:"gpt-6.1-sol",effort:"xhigh"},{model:"gpt-6-astra",effort:"max"}]' '.action' '"blocked"'
+decision 'missing Luna promotes to Sol low' '.axes={files:1,spec:1,coupling:0,risk:0} | .available_pairs |= map(select(.model != "gpt-6-luna"))' '[.score,.rank,.model,.effort]' '[2,3,"gpt-6.2-sol","low"]'
+decision 'initial assignment neither demotes nor enters reserve' '.axes={files:1,spec:1,coupling:1,risk:3} | .available_pairs=[{model:"gpt-6.2-sol",effort:"xhigh"},{model:"gpt-6.2-astra",effort:"max"}]' '.action' '"blocked"'
 decision 'empty capabilities block initial assignment' '.available_pairs=[]' '.action' '"blocked"'
 expect_error 'the scout role is gone' '.role="scout"' 'invalid request'
-decision 'judge retains Astra high floor' '.role="judge"' '[.rank,.model,.effort]' '[8,"gpt-6-astra","high"]'
-decision 'judge never drops below its floor' '.role="judge" | .available_pairs=[{model:"gpt-6.1-sol",effort:"xhigh"}]' '.action' '"blocked"'
+decision 'judge retains Astra high floor' '.role="judge"' '[.rank,.model,.effort]' '[8,"gpt-6.2-astra","high"]'
+decision 'judge never drops below its floor' '.role="judge" | .available_pairs=[{model:"gpt-6.2-sol",effort:"xhigh"}]' '.action' '"blocked"'
 decision 'judge exhaustion never enters implementer reserve' '.role="judge" | .operation="escalate" | .attempted_ranks=[8,9] | .split_consumed=true' '.action' '"blocked"'
 
-decision 'human reserve pin needs neither axes nor split' 'del(.axes) | .assignment_source="human" | .pinned_pair={model:"gpt-6-astra",effort:"ultra"}' '[.action,.model,.effort]' '["dispatch","gpt-6-astra","ultra"]'
-decision 'human override may retain an undecided approach' '.axes.spec=3 | .assignment_source="human" | .pinned_pair={model:"gpt-6-astra",effort:"high"}' '.action' '"dispatch"'
+decision 'human reserve pin needs neither axes nor split' 'del(.axes) | .assignment_source="human" | .pinned_pair={model:"gpt-6.2-astra",effort:"ultra"}' '[.action,.model,.effort]' '["dispatch","gpt-6.2-astra","ultra"]'
+decision 'human override may retain an undecided approach' '.axes.spec=3 | .assignment_source="human" | .pinned_pair={model:"gpt-6.2-astra",effort:"high"}' '.action' '"dispatch"'
 decision 'unavailable human pin requires approval' '.assignment_source="human" | .pinned_pair={model:"absent",effort:"high"}' '.action' '"approval"'
-decision 'human escalation requires approval' '.assignment_source="human" | .pinned_pair={model:"gpt-6-astra",effort:"high"} | .operation="escalate"' '.action' '"approval"'
+decision 'human escalation requires approval' '.assignment_source="human" | .pinned_pair={model:"gpt-6.2-astra",effort:"high"} | .operation="escalate"' '.action' '"approval"'
 
 expect_error 'reassignment with execution history' '.attempted_ranks=[0]' 'initial assignment'
 expect_error 'reassignment with reserve history' '.attempted_ranks=[9] | .attempted_reserves=["max"] | .split_consumed=true' 'initial assignment'
-expect_error 'human reassignment with history' '.assignment_source="human" | .pinned_pair={model:"gpt-6-astra",effort:"high"} | .attempted_ranks=[8]' 'initial assignment'
+expect_error 'human reassignment with history' '.assignment_source="human" | .pinned_pair={model:"gpt-6.2-astra",effort:"high"} | .attempted_ranks=[8]' 'initial assignment'
 expect_error 'escalation without an attempt' '.operation="escalate"' 'execution history'
 expect_error 'rank above nine' '.operation="escalate" | .attempted_ranks=[10]' 'history'
 expect_error 'repeated execution rank' '.operation="escalate" | .attempted_ranks=[1,1]' 'history'
@@ -97,13 +98,13 @@ decision 'new xhigh cannot revive exhausted reserve' '.operation="escalate" | .a
 decision 'exhausted ultra cannot return to newly available max' '.operation="escalate" | .attempted_ranks=[8] | .split_consumed=true | .attempted_reserves=["ultra"]' '.action' '"blocked"'
 decision 'exhausted capabilities cannot split twice' '.operation="escalate" | .attempted_ranks=[9] | .split_consumed=true | .available_pairs=[]' '.action' '"blocked"'
 decision 'five-round cap stops another dispatch' '.review_rounds=5' '.action' '"blocked"'
-decision 'human pin cannot bypass review cap' '.review_rounds=5 | .assignment_source="human" | .pinned_pair={model:"gpt-6-astra",effort:"ultra"}' '.action' '"blocked"'
+decision 'human pin cannot bypass review cap' '.review_rounds=5 | .assignment_source="human" | .pinned_pair={model:"gpt-6.2-astra",effort:"ultra"}' '.action' '"blocked"'
 cat "$fixture/request.json" "$fixture/request.json" > "$fixture/input.json"
 bash "$selector" --request "$fixture/input.json" > "$fixture/output.json" 2>/dev/null
 check 'multiple JSON requests are rejected' "$?" 2
 check 'invalid request emits no decision' "$(wc -c < "$fixture/output.json" | tr -d ' ')" 0
 awk '/^```json$/ { inside=1; next } inside && /^```$/ { exit } inside { print }' "$HERE/../../plugins/dagents/reference/native-codex.md" > "$fixture/documented.json"
 out="$(bash "$selector" --request "$fixture/documented.json" 2>/dev/null)"
-check 'documented request executes with the stated assignment' "$(jq -c '[.action,.score,.rank,.model,.effort]' <<< "$out")" '["dispatch",7,7,"gpt-6-astra","medium"]'
+check 'documented request executes with the stated assignment' "$(jq -c '[.action,.score,.rank,.model,.effort]' <<< "$out")" '["dispatch",7,7,"gpt-6.2-astra","medium"]'
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

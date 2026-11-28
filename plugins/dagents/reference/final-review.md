@@ -145,7 +145,7 @@ after-snapshot is taken, since those reviews need no concurrent writer; steps
   (a) Append `Acceptance QA: dispatched (base <sha7>)` (the HEAD you hand QA).
 
   (b) Dispatch `dagents:impl-sonnet-high` (on a Codex host, the native
-      implementer `gpt-6.1-sol / high`) with
+      implementer `gpt-6.2-sol / high`) with
       [acceptance-qa.md](acceptance-qa.md) and its placeholders: the spec,
       its `test` statements verbatim, MERGE_BASE, HEAD, the test command
       `gates.md` declares or `none`, the workspace, and `[MODE]` `first`.

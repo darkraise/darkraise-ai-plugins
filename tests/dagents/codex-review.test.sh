@@ -38,8 +38,8 @@ jq -nc '{plugin:"codex@openai-codex", min_version:"1.0.3", max_major:1,
 export CODEX_REVIEW_LADDER="$TMP/ladder.md"
 fence='```'
 { printf '%scodex-judge\n' "$fence"
-  printf 'gpt-6-astra high 2\n'
-  printf 'gpt-6.1-sol high 2\n'
+  printf 'gpt-6.2-astra high 2\n'
+  printf 'gpt-6.2-sol high 2\n'
   printf '%s\n' "$fence"; } > "$CODEX_REVIEW_LADDER"
 
 # --kind final composes its own prompt from `git diff <base>...HEAD`, so the
@@ -107,7 +107,7 @@ check "script exists" "$([ -f "$SCRIPT" ] && echo yes || echo no)" "yes"
 
 # --- term_reaps_group: a TERM to the runner's group reaps the client too ---
 if command -v setsid >/dev/null 2>&1; then
-  { printf '%scodex-judge\n' "$fence"; printf 'gpt-6-astra high 120\ngpt-6.1-sol high 120\n'; printf '%s\n' "$fence"; } > "$TMP/ladder-long.md"
+  { printf '%scodex-judge\n' "$fence"; printf 'gpt-6.2-astra high 120\ngpt-6.2-sol high 120\n'; printf '%s\n' "$fence"; } > "$TMP/ladder-long.md"
   : > "$TMP/stub.pid"; printf '0' > "$TMP/calls"; printf 'review this\n' > "$TMP/tp.txt"
   PATH="$TMP/bin:$PATH" CODEX_REVIEW_GATE="$TMP/gate-stub" CODEX_REVIEW_LADDER="$TMP/ladder-long.md" \
     CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" CLAUDE_PROJECT_DIR= DAGENTS_CODEX_POLICY="$DAGENTS_CODEX_POLICY" \
@@ -136,12 +136,12 @@ check "native_request_paths" "$(jq -r '.cwd' <<<"$r" | tr -d '\r')|$(jq -r '.sch
 # --- selection ---------------------------------------------------------------
 out=$(run --kind final --cwd "$TMP/work" --out "$TMP/o.md" --base main --dry-run)
 req_of() { sed -n '2p' <<<"$1"; } # req_of <dry-run output>; echoes the request JSON
-present "the heavy tier selects astra" "$out" "codex-judge gpt-6-astra/high"
+present "the heavy tier selects astra" "$out" "codex-judge gpt-6.2-astra/high"
 present "dry run reports OK" "$out" "status=OK"
 present "dry run reports no catalog evidence" "$out" "evidence=none"
 r=$(req_of "$out")
 check "final: prints a turn request" "$(jq -r '.op' <<<"$r")" "turn"
-check "final: carries the selected model" "$(jq -r '.model' <<<"$r")" "gpt-6-astra"
+check "final: carries the selected model" "$(jq -r '.model' <<<"$r")" "gpt-6.2-astra"
 check "final: carries the selected effort" "$(jq -r '.effort' <<<"$r")" "high"
 check "final: sends no base field" "$(jq -r 'has("base")' <<<"$r")" "false"
 check "final: read-only sandbox" "$(jq -r '.sandbox' <<<"$r")" "read-only"
@@ -210,11 +210,11 @@ check "TIMEOUT does not run a second seat" "$(cat "$TMP/calls")" "1"
 # A client that never answers, its event loop blocked, is stopped by the outer
 # timeout: that is a TIMEOUT too, not an error.
 out=$(CODEX_REVIEW_GRACE=1 STUB_MODE=wedge seat final --out "$TMP/o.md" --base main)
-check "outer_kill_is_timeout" "$out" "codex-judge gpt-6-astra/high status=TIMEOUT exit=124 out=$TMP/o.md evidence=none"
+check "outer_kill_is_timeout" "$out" "codex-judge gpt-6.2-astra/high status=TIMEOUT exit=124 out=$TMP/o.md evidence=none"
 
 out=$(STUB_REFUSE_ONCE=1 seat final --out "$TMP/o.md" --base main); rc=$?
 present "a refused model falls back once" "$out" "status=FALLBACK"
-present "the fallback line names the model that ran" "$out" "codex-judge gpt-6.1-sol/high"
+present "the fallback line names the model that ran" "$out" "codex-judge gpt-6.2-sol/high"
 check "FALLBACK exits 0" "$rc" "0"
 check "the fallback runs exactly one extra seat" "$(cat "$TMP/calls")" "2"
 
@@ -244,9 +244,9 @@ check "a thrown turn runs no second seat" "$(cat "$TMP/calls")" "1"
 # It travels in the result's own stderr field now and reaches the runner's
 # message rather than a log file.
 STUB_REFUSE_ONCE=1 seat final --out "$TMP/o.md" --base main >/dev/null
-check "the refusal is quoted before the fallback runs"   "$(grep -c 'refused (.*); falling back to gpt-6.1-sol/high' "$TMP/err")" "1"
+check "the refusal is quoted before the fallback runs"   "$(grep -c 'refused (.*); falling back to gpt-6.2-sol/high' "$TMP/err")" "1"
 check "both seats ran, preferred rung first"   "$(awk '/^runAppServerTurn/{print $2}' "$TMP/events.log" | tr '
-' ',')"   "gpt-6-astra/high,gpt-6.1-sol/high,"
+' ',')"   "gpt-6.2-astra/high,gpt-6.2-sol/high,"
 check "no seat ever reaches a review entry point"   "$(grep -c 'runAppServerReview' "$TMP/events.log")" "0"
 
 # Malformed structured output must fail on both the preferred and fallback seats.
@@ -270,25 +270,25 @@ for mutation in '.spec_verdict="met"' '.task_quality=18' '.cannot_verify=[42]' '
 done
 out=$(STUB_REFUSE_ONCE=1 STUB_FINAL_MESSAGE='{}' seat task --out "$TMP/o.json" --prompt "$TMP/p.txt")
 present "malformed fallback is FAILED" "$out" 'status=FAILED'
-present "the malformed report came from the fallback seat" "$out" "codex-judge gpt-6.1-sol/high status=FAILED"
+present "the malformed report came from the fallback seat" "$out" "codex-judge gpt-6.2-sol/high status=FAILED"
 out=$(STUB_REFUSE_ONCE=1 STUB_FINAL_MESSAGE="$UNREAD_TASK" seat task --out "$TMP/o.json" --prompt "$TMP/p.txt")
-present "an unread fallback review is FAILED" "$out" "codex-judge gpt-6.1-sol/high status=FAILED"
+present "an unread fallback review is FAILED" "$out" "codex-judge gpt-6.2-sol/high status=FAILED"
 
 # --- task and plan kinds, and the light tier ---------------------------------
 out=$(run --kind task --cwd "$TMP/work" --out "$TMP/o.json" --prompt "$TMP/p.txt" --dry-run)
 r=$(req_of "$out")
 check "task: passes the task-review schema"   "$(jq -r '.schemaPath' <<<"$r" | grep -c 'codex-review-schema.json')" "1"
-present "task defaults to the heavy tier" "$out" "codex-judge gpt-6-astra/high"
+present "task defaults to the heavy tier" "$out" "codex-judge gpt-6.2-astra/high"
 
 out=$(run --kind task --tier light --cwd "$TMP/work" --out "$TMP/o.json" --prompt "$TMP/p.txt" --dry-run)
-present "the light tier selects the last judge row" "$out" "codex-judge gpt-6.1-sol/high"
+present "the light tier selects the last judge row" "$out" "codex-judge gpt-6.2-sol/high"
 present "the light tier reports no catalog evidence" "$out" "evidence=none"
 
 out=$(run --kind plan --cwd "$TMP/work" --out "$TMP/o.json" --prompt "$TMP/p.txt" --dry-run)
 r=$(req_of "$out")
 check "plan: passes the plan-review schema"   "$(jq -r '.schemaPath' <<<"$r" | grep -c 'codex-plan-review-schema.json')" "1"
 check "plan: read-only sandbox" "$(jq -r '.sandbox' <<<"$r")" "read-only"
-present "plan takes the heavy selection" "$out" "codex-judge gpt-6-astra/high"
+present "plan takes the heavy selection" "$out" "codex-judge gpt-6.2-astra/high"
 
 run --kind task --cwd "$TMP/work" --out "$TMP/o.json" --dry-run >/dev/null; rc=$?
 check "task without --prompt is a usage error" "$rc" "2"
@@ -337,7 +337,7 @@ check "a refused gate runs no codex" "$(calls)" "0"
 
 out=$(GATE_STUB_LINE='codex-gate usable=true reason=ok review=false lane=false resets_at=- source=probe' \
   run --kind plan --cwd "$TMP/work" --out "$TMP/o.json" --prompt "$TMP/p.txt" --dry-run)
-present "an untrusted review surface still runs: the runner reads usable only" "$out" "codex-judge gpt-6-astra/high status=OK"
+present "an untrusted review surface still runs: the runner reads usable only" "$out" "codex-judge gpt-6.2-astra/high status=OK"
 
 SFILE="$DAGENTS_CODEX_SESSION_DIR/codex-review-test.json"
 open_session() {
@@ -346,7 +346,7 @@ open_session() {
 }
 open_session
 out=$(STUB_MODE=quota seat task --out "$TMP/o.json" --prompt "$TMP/p.txt"); rc=$?
-present "a quota error is FAILED on the model that ran" "$out" "codex-judge gpt-6-astra/high status=FAILED exit=1"
+present "a quota error is FAILED on the model that ran" "$out" "codex-judge gpt-6.2-astra/high status=FAILED exit=1"
 check "a quota error exits 1" "$rc" "1"
 check "a quota error is never a refusal: no second seat" "$(calls)" "1"
 check "a quota error turns Codex off for the session" \
@@ -355,7 +355,7 @@ check "the marked-off file keeps the plugin version" "$(jq -r '.plugin_version' 
 
 open_session
 out=$(STUB_REFUSE_ONCE=1 STUB_SECOND_MODE=quota seat final --out "$TMP/o.md" --base main); rc=$?
-present "a quota error on the fallback run is FAILED" "$out" "codex-judge gpt-6.1-sol/high status=FAILED exit=1"
+present "a quota error on the fallback run is FAILED" "$out" "codex-judge gpt-6.2-sol/high status=FAILED exit=1"
 check "the quota fallback ran exactly one extra seat" "$(calls)" "2"
 check "a quota error on the fallback run turns Codex off" "$(jq -r '.usable | tostring' "$SFILE" | tr -d '\r')" "false"
 

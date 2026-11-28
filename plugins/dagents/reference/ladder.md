@@ -3,7 +3,7 @@
 The raw axis definitions are shared across hosts; Rule S's threshold is set by
 host below. The unweighted totals, agent tables, and external CLI lane here
 apply to Claude. Native Codex uses [native-codex.md](native-codex.md) and its
-weighted `codex-v4` score.
+weighted `codex-v5` score.
 The fenced blocks below are parsed by `tests/dagents/ladder.test.sh` in the repository; keep them machine-readable.
 
 ## Scoring rubric
@@ -235,12 +235,12 @@ orchestrate.
 ### Codex assignment
 
 ```codex-assignment
-2 gpt-6.1-sol low
-3 gpt-6.1-sol medium
-4 gpt-6.1-sol high
+2 gpt-6.2-sol low
+3 gpt-6.2-sol medium
+4 gpt-6.2-sol high
 ```
 
-Only `gpt-6.1-sol` appears in this external CLI *execution* policy; the review
+Only `gpt-6.2-sol` appears in this external CLI *execution* policy; the review
 seats take their rows from the `codex-judge` block below.
 
 This CLI policy allows `low`, `medium`, `high`, and `xhigh`, and rejects
@@ -251,10 +251,10 @@ do not infer them from the native model list or make paid capability probes.
 ### Codex successor
 
 ```codex-successor
-gpt-6.1-sol/low gpt-6.1-sol/medium
-gpt-6.1-sol/medium gpt-6.1-sol/high
-gpt-6.1-sol/high gpt-6.1-sol/xhigh
-gpt-6.1-sol/xhigh HANDBACK
+gpt-6.2-sol/low gpt-6.2-sol/medium
+gpt-6.2-sol/medium gpt-6.2-sol/high
+gpt-6.2-sol/high gpt-6.2-sol/xhigh
+gpt-6.2-sol/xhigh HANDBACK
 ```
 
 This is a single-successor column consulted at most once per task, not a
@@ -272,7 +272,7 @@ by `HANDBACK` instead - the exit it was already heading for at round 2.
 of the escalation table. It resolves to the Claude assignment-table row for the
 task's score, after which the ordinary ladder governs.
 
-Ranking a rung as `model_rank * 10 + effort_rank`, where `gpt-6.1-sol` ranks 0,
+Ranking a rung as `model_rank * 10 + effort_rank`, where `gpt-6.2-sol` ranks 0,
 gives every successor a strictly higher rank than its source, so the column is
 acyclic and every walk reaches `HANDBACK`. With one model the rank is the
 effort's alone; the formula stays so a second model can join the column.
@@ -280,10 +280,10 @@ effort's alone; the formula stays so a second model can join the column.
 ### Codex timeout
 
 ```codex-timeout
-gpt-6.1-sol/low 900
-gpt-6.1-sol/medium 1200
-gpt-6.1-sol/high 1800
-gpt-6.1-sol/xhigh 2400
+gpt-6.2-sol/low 900
+gpt-6.2-sol/medium 1200
+gpt-6.2-sol/high 1800
+gpt-6.2-sol/xhigh 2400
 ```
 
 Seconds. One constant cannot serve both a `medium` and an `xhigh` run.
@@ -298,16 +298,16 @@ risk 3; every other seat (risk 3, plan review, the final round) uses the first
 row with its fallback.
 
 ```codex-judge
-gpt-6-astra xhigh 5400
-gpt-6.1-sol xhigh 2400
+gpt-6.2-astra xhigh 5400
+gpt-6.2-sol xhigh 2400
 ```
 
 The effort and the bound move together. Raising the effort without raising
 the bound would only buy more `TIMEOUT` rows, because more thinking takes more
 wall clock on exactly the plans that already ran out of it.
 
-The two rows carry different bounds on purpose. `gpt-6-astra/xhigh` appears
-only here, so its 5400 is free to be set for review work. `gpt-6.1-sol/xhigh`
+The two rows carry different bounds on purpose. `gpt-6.2-astra/xhigh` appears
+only here, so its 5400 is free to be set for review work. `gpt-6.2-sol/xhigh`
 also appears in `codex-timeout`, where 2400 bounds *task execution*, and
 `tests/dagents/lanes.test.sh` in the repository requires the two blocks to agree on any pair they share
 — a constant in two places drifts otherwise. Widening the judge row would mean
@@ -321,7 +321,7 @@ models, so a judge row in `codex-successor` would fail the termination proof.
 Judges are excluded from the implementer ladder anyway: nothing escalates into
 a review seat.
 
-`gpt-6-astra` is the rung `reference/codex-routing.json` already floors native
+`gpt-6.2-astra` is the rung `reference/codex-routing.json` already floors native
 judges at, so both hosts now judge at the same tier. This plugin reads no model
 catalog: `scripts/run-codex-review.sh` attempts the first row and falls back
 once to the last row on a refusal, which is the only evidence of entitlement

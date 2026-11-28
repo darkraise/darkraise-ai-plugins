@@ -505,7 +505,7 @@ None
 
 **Implementer:** dforge:impl-sonnet-low
 **Evaluation:** files 0 - spec 1 - coupling 1 - risk 0 = 2
-**Executor:** codex gpt-6.1-sol / low
+**Executor:** codex gpt-6.2-sol / low
 
 - [ ] **Step 1: Write the failing test**
 `;

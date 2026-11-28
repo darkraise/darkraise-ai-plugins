@@ -51,7 +51,7 @@ STUB
 export CODEX_TASK_GATE="$fixture/gate-stub"
 
 run() { bash "$SCRIPT" --cwd "$fixture/work" --task-id task-one --write-set "$fixture/scope.json" \
-  --brief "$fixture/brief.md" --report "$fixture/report.md" --model gpt-6.1-sol --effort medium "$@" > "$fixture/out" 2> "$fixture/err"; }
+  --brief "$fixture/brief.md" --report "$fixture/report.md" --model gpt-6.2-sol --effort medium "$@" > "$fixture/out" 2> "$fixture/err"; }
 GATE_STUB_LINE='codex-gate usable=false reason=quota review=false lane=false resets_at=- source=cache' run
 check 'a closed lane is refused' "$?" 2
 check 'a closed lane never launches model' "$(launches)" 0

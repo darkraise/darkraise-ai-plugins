@@ -103,7 +103,7 @@ sed 's/^|//' > docs/plan.md <<'PLAN'
 |### Task 3: executor
 |
 |**Implementer:** dagents:impl-sonnet-high
-|**Executor:** codex gpt-6.1-sol / high
+|**Executor:** codex gpt-6.2-sol / high
 |**Evaluation:** files 1 - spec 0 - coupling 1 - risk 1 = 3
 |
 |### Task 4: unscored

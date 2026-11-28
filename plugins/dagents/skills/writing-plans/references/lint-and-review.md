@@ -43,7 +43,7 @@
 
      Read its one status line. `OK` and `FALLBACK` are a review: read the four
      scores and `findings` from the JSON. On `FALLBACK`, or a line naming
-     `gpt-6.1-sol/xhigh` with `status=OK`, say the substitution aloud with the
+     `gpt-6.2-sol/xhigh` with `status=OK`, say the substitution aloud with the
      runner's reason or the line's `evidence=`. `TIMEOUT` or `FAILED` produced
      no review: dispatch the printed `fallback` (`dagents:judge-opus`)
      with the full-plan template and

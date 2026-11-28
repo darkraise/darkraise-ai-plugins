@@ -520,7 +520,7 @@ bash "<plugin-root>/scripts/run-codex-review.sh" --kind task --tier <light|heavy
 
 `codex:light` is `--tier light`; `codex:heavy+judge-opus` is `--tier heavy`. Read the runner's status line and take its word: `OK` and
 `FALLBACK` are a seat that reviewed — on `FALLBACK`, or a `--tier heavy` line
-naming `gpt-6.1-sol/xhigh` with `status=OK`, say the substitution aloud — and
+naming `gpt-6.2-sol/xhigh` with `status=OK`, say the substitution aloud — and
 `TIMEOUT or FAILED` is a seat that did not: dispatch the route's `fallback`
 seat (the judge after `fallback:` on the `seat:` line `task-step review` printed) with the judge
 prompt file, say so with the runner's reason, and
@@ -673,7 +673,7 @@ its reserve successor `impl-opus-xhigh` at round 2, said aloud. Both splits
 and reserve entries are `Ruling:` lines. The details are in
 [escalation.md](../skills/subagent-driven-development/references/escalation.md).
 On a Codex host the rungs are not these: escalation, the single split and the
-reserve chain all come from the `codex-v4` selector
+reserve chain all come from the `codex-v5` selector
 ([native-codex.md](native-codex.md) §Selector contract), which the caller runs
 through `scripts/select-native-tier.sh`. A Codex host keeps its five-round cap (`review_cap: 5`) from [codex-routing.json](codex-routing.json).
 
@@ -782,8 +782,8 @@ the next task in plan order; after the last task, to the final review, written
 
 - `Task <N>: complete (commits <base7>..<head7>, review clean; scores spec 17 / scope 18 / verification 15 / quality 16, seat <seat>) — done: …; verified: …; remaining: none; discovered: …; assumptions: …`
 - `Task <N>: complete (commits <base7>..<head7>, <K> parked, <C> carried to Task <M>; scores …, seat <seat>) — …; remaining: <parked and carried one-liners>; …` after a tripped breaker; drop the `carried` clause when nothing was
-- end the scores clause with `, seat <seat>`: `codex gpt-6.1-sol/xhigh`,
-  `codex gpt-6-astra/xhigh+judge-opus`, or the judge's short name, followed by
+- end the scores clause with `, seat <seat>`: `codex gpt-6.2-sol/xhigh`,
+  `codex gpt-6.2-astra/xhigh+judge-opus`, or the judge's short name, followed by
   ` (codex <STATUS> — <reason>)` when it replaced a Codex seat, or by
   ` (codex off — <reason>)` when §3's `gate:` and `seat:` lines say Codex is off
 - a group member's complete line (§3a) takes its `commits` range from its

@@ -160,7 +160,7 @@ sed 's/^|//' > "$DTMP/offload.md" <<'EOF'
 |### Task 1: offloaded
 |
 |**Implementer:** dagents:impl-sonnet-medium
-|**Executor:** codex gpt-6.1-sol / medium
+|**Executor:** codex gpt-6.2-sol / medium
 |**Evaluation:** files 0 - spec 1 - coupling 1 - risk 0 = 2
 |
 |### Task 2: plain

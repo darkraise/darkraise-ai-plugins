@@ -81,13 +81,13 @@ sed 's/^|//' > "$TMP/plan.md" <<'EOF'
 |### Task 5: executor
 |
 |**Implementer:** dagents:impl-sonnet-high
-|**Executor:** codex gpt-6.1-sol / high
+|**Executor:** codex gpt-6.2-sol / high
 |**Evaluation:** files 1 - spec 0 - coupling 1 - risk 1 = 3
 |
 |### Task 6: executor risky
 |
 |**Implementer:** dagents:impl-sonnet-high
-|**Executor:** codex gpt-6.1-sol / high
+|**Executor:** codex gpt-6.2-sol / high
 |**Evaluation:** files 0 - spec 0 - coupling 1 - risk 2 = 3
 |
 |### Task 7: split
@@ -120,7 +120,7 @@ sed 's/^|//' > "$TMP/plan.md" <<'EOF'
 |### Task 11: executor risk three
 |
 |**Implementer:** dagents:impl-sonnet-high
-|**Executor:** codex gpt-6.1-sol / high
+|**Executor:** codex gpt-6.2-sol / high
 |**Evaluation:** files 0 - spec 0 - coupling 1 - risk 3 = 4
 |
 |### Task 12: band six
@@ -557,8 +557,8 @@ sed 's/^|//' > "$FF/docs/native.md" <<'EOF'
 |# Native Fixture
 |
 |**Host:** codex
-|**Routing policy:** codex-v4
-|**Execution:** inline — codex gpt-6.1-sol / xhigh — x
+|**Routing policy:** codex-v5
+|**Execution:** inline — codex gpt-6.2-sol / xhigh — x
 |
 |### Task 1: low
 |
@@ -574,7 +574,7 @@ sed 's/^|//' > "$FF/docs/native.md" <<'EOF'
 |**Files:**
 |- Modify: `b.txt`
 |
-|**Implementer:** codex gpt-6-astra / medium
+|**Implementer:** codex gpt-6.2-astra / medium
 |**Evaluation:** files=1, spec=1, coupling=1, risk=2; weighted routing score=7
 |**Assignment source:** rubric
 |
@@ -583,7 +583,7 @@ sed 's/^|//' > "$FF/docs/native.md" <<'EOF'
 |**Files:**
 |- Modify: `c.txt`
 |
-|**Implementer:** codex gpt-6.1-sol / high
+|**Implementer:** codex gpt-6.2-sol / high
 |**Evaluation:** files=1, spec=1, coupling=1, risk=1; weighted routing score=5
 |**Assignment source:** rubric
 |
@@ -592,7 +592,7 @@ sed 's/^|//' > "$FF/docs/native.md" <<'EOF'
 |**Files:**
 |- Modify: `d.txt`
 |
-|**Implementer:** codex gpt-6-astra / max
+|**Implementer:** codex gpt-6.2-astra / max
 |**Evaluation:** files=1, spec=1, coupling=1, risk=1; weighted routing score=5
 |**Assignment source:** human
 |
@@ -607,34 +607,34 @@ sed 's/^|//' > "$FF/docs/native.md" <<'EOF'
 EOF
 sed 's/^|//' > "$FF/.dagents/sdd/native/progress.md" <<'EOF'
 |# SDD ledger — plan: docs/native.md
-|Task 3: implementer codex gpt-6.1-sol / high (assigned; base aaaaaaa)
-|Task 3: fix round 4/5 (1 addressed, 1 open — x; commits aaaaaaa..bbbbbbb; escalated gpt-6.1-sol / high -> gpt-6-astra / high)
-|Task 3: complete (commits aaaaaaa..ccccccc, review clean; scores spec 17 / scope 18 / verification 15 / quality 16, seat codex gpt-6-astra/xhigh) — done: x
+|Task 3: implementer codex gpt-6.2-sol / high (assigned; base aaaaaaa)
+|Task 3: fix round 4/5 (1 addressed, 1 open — x; commits aaaaaaa..bbbbbbb; escalated gpt-6.2-sol / high -> gpt-6.2-astra / high)
+|Task 3: complete (commits aaaaaaa..ccccccc, review clean; scores spec 17 / scope 18 / verification 15 / quality 16, seat codex gpt-6.2-astra/xhigh) — done: x
 |Task 5: implementer inline (assigned; base ddddddd)
 EOF
 native() { out=$(bash "$ROUTE" "$FF/docs/native.md" "$@" 2>"$TMP/err"); rc=$?; }
 native --plan-round 1
 check "native plan round: the raw total sets the cap, at the judge floor" "$out" \
-  "review-seat plan-round=1 primary=native:gpt-6-astra/high fallback=- reason=round cap=2"
+  "review-seat plan-round=1 primary=native:gpt-6.2-astra/high fallback=- reason=round cap=2"
 native --plan-round 3
 check "native plan round: one cap-critical round" "$out" \
-  "review-seat plan-round=3 primary=native:gpt-6-astra/high fallback=- reason=cap-critical cap=2"
+  "review-seat plan-round=3 primary=native:gpt-6.2-astra/high fallback=- reason=cap-critical cap=2"
 native --plan-round 4
 check "native plan round: past the cap exits 2" "$rc" "2"
 awk '{ print } /^\*\*Routing policy:\*\*/ { print "**Spec:** `specs/light.md`" }' "$FF/docs/native.md" > "$TMP/drepo/native-light.md"
 rround "$TMP/drepo/native-light.md" 1
 check "native plan round: a light spec leaves the native cap alone" "$rc:$out" \
-  "0:review-seat plan-round=1 primary=native:gpt-6-astra/high fallback=- reason=round cap=2"
+  "0:review-seat plan-round=1 primary=native:gpt-6.2-astra/high fallback=- reason=round cap=2"
 rround "$TMP/drepo/native-light.md" 3
 check "native plan round: a light spec keeps the cap-critical round" "$out" \
-  "review-seat plan-round=3 primary=native:gpt-6-astra/high fallback=- reason=cap-critical cap=2"
+  "review-seat plan-round=3 primary=native:gpt-6.2-astra/high fallback=- reason=cap-critical cap=2"
 native --task 1
 check "native: a task seat still exits 2" "$rc" "2"
 # A score with a leading zero is read as decimal, as plan_scores reads it.
 sed 's/^\*\*Evaluation:\*\* files=0,/**Evaluation:** files=08,/' "$FF/docs/native.md" > "$FF/docs/native-zero.md"
 out=$(bash "$ROUTE" "$FF/docs/native-zero.md" --plan-round 1 2>"$TMP/err"); rc=$?
 check "native plan round: a score written 08 is read as 8" "$rc:$out" \
-  "0:review-seat plan-round=1 primary=native:gpt-6-astra/high fallback=- reason=round cap=3"
+  "0:review-seat plan-round=1 primary=native:gpt-6.2-astra/high fallback=- reason=round cap=3"
 # A routing policy with no judge floor names no pair: the round has no seat.
 cp -R "$HERE/../../plugins/dagents" "$TMP/plug"
 printf '{"role_floors":{},"execution":[]}\n' > "$TMP/plug/reference/codex-routing.json"
@@ -643,19 +643,19 @@ check "native plan round: an unreadable judge pair exits 2" "$rc|$out|$(grep -c 
 rm -rf "$TMP/plug"
 NATIVE="review-seat final-fix primary=native"
 native --final-fix zzz.txt
-check "native final-fix: no matched task is rank 5" "$out" "$NATIVE:gpt-6.1-sol/high fallback=- reason=floor"
+check "native final-fix: no matched task is rank 5" "$out" "$NATIVE:gpt-6.2-sol/high fallback=- reason=floor"
 native --final-fix a.txt
-check "native final-fix: a low rank is raised to rank 5" "$out" "$NATIVE:gpt-6.1-sol/high fallback=- reason=tasks:1"
+check "native final-fix: a low rank is raised to rank 5" "$out" "$NATIVE:gpt-6.2-sol/high fallback=- reason=tasks:1"
 native --final-fix b.txt
-check "native final-fix: the plan's pair without a ledger line" "$out" "$NATIVE:gpt-6-astra/medium fallback=- reason=tasks:2"
+check "native final-fix: the plan's pair without a ledger line" "$out" "$NATIVE:gpt-6.2-astra/medium fallback=- reason=tasks:2"
 native --final-fix c.txt
-check "native final-fix: the escalation counts, the review seat does not" "$out" "$NATIVE:gpt-6-astra/high fallback=- reason=tasks:3"
+check "native final-fix: the escalation counts, the review seat does not" "$out" "$NATIVE:gpt-6.2-astra/high fallback=- reason=tasks:3"
 native --final-fix d.txt
-check "native final-fix: a reserve pair is capped at rank 9" "$out" "$NATIVE:gpt-6-astra/xhigh fallback=- reason=tasks:4"
+check "native final-fix: a reserve pair is capped at rank 9" "$out" "$NATIVE:gpt-6.2-astra/xhigh fallback=- reason=tasks:4"
 native --final-fix e.txt
-check "native final-fix: an inline implementer is the Execution pair" "$out" "$NATIVE:gpt-6.1-sol/xhigh fallback=- reason=tasks:5"
+check "native final-fix: an inline implementer is the Execution pair" "$out" "$NATIVE:gpt-6.2-sol/xhigh fallback=- reason=tasks:5"
 native --final-fix a.txt b.txt c.txt
-check "native final-fix: the highest of the matched tasks" "$out" "$NATIVE:gpt-6-astra/high fallback=- reason=tasks:1,2,3"
+check "native final-fix: the highest of the matched tasks" "$out" "$NATIVE:gpt-6.2-astra/high fallback=- reason=tasks:1,2,3"
 
 # --- README, version and program amendment -------------------------------------
 # The version is read from the Claude manifest, so a release bump needs no edit here.
@@ -689,10 +689,10 @@ check "an unknown ruling kind is still rejected" "$?" "2"
 # The spec's §12 asks for this row. Routing decides who *reviews* a task, and
 # that has never depended on which executor produced the diff, so a stub
 # Executor line must route exactly as the codex line it replaces does.
-# Tasks 5 and 6 of the fixture plan both carry `**Executor:** codex gpt-6.1-sol /
+# Tasks 5 and 6 of the fixture plan both carry `**Executor:** codex gpt-6.2-sol /
 # high` (lines 84 and 90), so this rewrites both; only Task 5 is asserted on.
 # Swapping the executor and nothing else is the sharpest possible test.
-sed 's|\*\*Executor:\*\* codex gpt-6.1-sol / high|**Executor:** stub stub-model / high|' \
+sed 's|\*\*Executor:\*\* codex gpt-6.2-sol / high|**Executor:** stub stub-model / high|' \
   "$TMP/plan.md" > "$TMP/stub-plan.md"
 codex_seat=$(bash "$ROUTE" "$TMP/plan.md" --task 5 2>/dev/null)
 stub_seat=$(DAGENTS_EXECUTORS_DIR="$HERE/fixtures/executors" \
@@ -748,11 +748,11 @@ check "a fenced example inside a part does not escalate it" "$out" "review-seat 
 seat "$TMP/ev-partfence.md" 1
 check "a fenced example inside a part does not escalate the whole task" "$out" "review-seat task=1 $LIGHT"
 
-printf '# P\n\n### Task 1: Fenced executor\n\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n\n```markdown\n**Executor:** codex gpt-6.1-sol / medium\n```\n' > "$TMP/ev-fexec.md"
+printf '# P\n\n### Task 1: Fenced executor\n\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n\n```markdown\n**Executor:** codex gpt-6.2-sol / medium\n```\n' > "$TMP/ev-fexec.md"
 seat "$TMP/ev-fexec.md" 1
 check "a fenced Executor line does not claim the task is offloaded" "$out" "review-seat task=1 $LIGHT"
 
-printf '# P\n\n### Task 1: Real executor\n\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n**Executor:** codex gpt-6.1-sol / medium\n' > "$TMP/ev-rexec.md"
+printf '# P\n\n### Task 1: Real executor\n\n**Evaluation:** files 1 - spec 0 - coupling 1 - risk 0 = 2\n**Executor:** codex gpt-6.2-sol / medium\n' > "$TMP/ev-rexec.md"
 seat "$TMP/ev-rexec.md" 1
 check "a real Executor line still routes to a Claude judge" "$out" \
   "review-seat task=1 primary=dagents:judge-sonnet-high fallback=- review=group reason=executor"
