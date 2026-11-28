@@ -295,6 +295,22 @@ ar_in "$R" --session s-work-0013 start --spec "$SP/thirteen-design.md" --isolati
 check "legacy workspace: an in-place legacy run started in a linked worktree occupies that worktree" \
   "$st1|$err|$st2" "4|$(refusal_b "$LEG")|0"
 
+fresh ws8b
+mkdir -p "$R/.dforge/sdd" "$W1/.dforge/sdd/2026-11-29-leg"
+jq -n '{active: true, session: "s-legacy-0003", rebind: false, stopped: null, startedAt: "2026-11-01T00:00:00Z",
+  spec: "docs/leg-design.md", plan: "docs/plans/2026-11-29-leg.md", base: "main", phase: "execute", isolation: "worktree",
+  branch: null, startCheckout: null}' > "$R/.dforge/sdd/auto-run.json"  # legacy file
+LEG="$R/.dforge/sdd/auto-run.json"  # legacy file
+printf '# SDD ledger — plan: docs/plans/2026-11-29-leg.md\n' > "$W1/.dforge/sdd/2026-11-29-leg/progress.md"
+beat_aged s-legacy-0003 0
+err=$(ar_in "$W1" --session s-work-0017 start --spec "$SP/seventeen-design.md" 2>&1 >/dev/null); st1=$?
+ar_in "$R" --session s-work-0018 start --spec "$SP/eighteen-design.md" --isolation worktree >/dev/null 2>&1; st2=$?
+mkdir -p "$R/.dforge/sdd/2026-11-29-leg"
+mv "$W1/.dforge/sdd/2026-11-29-leg/progress.md" "$R/.dforge/sdd/2026-11-29-leg/progress.md"
+ar_in "$R" --session s-work-0019 start --spec "$SP/nineteen-design.md" --isolation worktree >/dev/null 2>&1; st3=$?
+check "legacy workspace: a legacy worktree run with a plan occupies its ledger's worktree" \
+  "$st1|$err|$st2|$st3" "4|$(refusal_b "$LEG")|0|0"
+
 # (9) a clear keeps the run's workspace until its old session's beat is stale
 fresh ws9
 ar_in "$R" --session s-work-0014 start --spec "$SP/fourteen-design.md" --isolation in-place >/dev/null 2>&1
