@@ -140,7 +140,10 @@ beat s-3 181
 check "a heartbeat older than 180 seconds: exit 2" "$status:$(field session)" "2:s-1"
 beat s-1 181
 ar --session s-3 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a run whose cockpit heartbeat is older than 180 seconds is stale" "$status:$(field session)" "0:s-3"
+# A start no longer asks whether another run's owner lives; session_gone,
+# which stop --stale and the workspace rules ask, does.
+gone_now() { (. "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh"; session_gone "$1" && echo gone || echo live) 2>/dev/null; }
+check "a run whose cockpit heartbeat is older than 180 seconds is stale" "$status:$(field session):$(gone_now s-1)" "0:s-3:gone"
 
 # --- the heartbeat's age, on a clock that stands still ---
 # A fixed clock, so the 180-second boundary cannot slip a second between
@@ -172,13 +175,15 @@ check "a heartbeat 181 seconds ahead: no age" "$(age_of s-4)" "fails"
 stamp s-4 180
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with a heartbeat 180 seconds old: exit 0" "$status:$(field session)" "0:s-4"
+gone_of() { (PATH="$CLOCK_PATH:$PATH"; . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh"; session_gone "$1" && echo gone || echo live) 2>/dev/null; }
 stamp s-3 0
-at_now --session s-3 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a run whose heartbeat is 180 seconds old is live" "$status:$(field session)" "4:s-4"
+check "a run whose heartbeat is 180 seconds old is live" "$(gone_of s-4)" "live"
+stamp s-4 181
+check "a run whose heartbeat is 181 seconds old is gone" "$(gone_of s-4)" "gone"
 stamp s-4 -5
-at_now --session s-3 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
-check "a run whose heartbeat is a few seconds ahead is live" "$status:$(field session)" "4:s-4"
+check "a run whose heartbeat is a few seconds ahead is live" "$(gone_of s-4)" "live"
 stamp s-4 -3600
+check "a run whose heartbeat is an hour ahead is stale" "$(gone_of s-4)" "gone"
 at_now --session s-3 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "a run whose heartbeat is an hour ahead blocks no start" "$status:$(field session)" "0:s-3"
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
