@@ -1,5 +1,6 @@
-# Sourced. An auto run's state (reference/auto-run.md): one JSON file in the
-# primary checkout's self-ignoring sdd/ directory, bound to one session.
+# Sourced. An auto run's state (reference/auto-run.md): one JSON file per run
+# in the primary checkout's self-ignoring sdd/auto-run/ directory, each bound
+# to one session.
 # Defines functions only; scripts/auto-run is the command line.
 #
 # AR_SESSION names the caller. A caller whose session the run is not bound to
@@ -34,60 +35,184 @@ ar_in_primary() {
   [ "$dir" = "$common" ]
 }
 
-# ar_path — the state file's path, whether or not it exists: the working
-# directory's when its run is the caller's, else the one the caller's binding
-# names when that run is the caller's, else the working directory's. An
-# active run the binding names goes before a run of the caller's that ended
-# in the working directory, which would otherwise hide it.
-# AR_RESOLVE=local takes the working directory's at once.
+# A run's state is one file per run: <state>/sdd/auto-run/<run id>.json in
+# the primary checkout. A legacy <state>/sdd/auto-run.json, written before
+# runs had files of their own, is read as one more run and never created.
+# Lock order: the run directory's lock (ar_dir_locked) first, a run file's
+# own lock only inside it.
+
+ar_state_dir() { # ar_state_dir [PRIMARY]
+  local primary=${1:-}
+  [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
+  printf '%s/sdd\n' "$(dforge_dir state "$primary")"
+}
+
+ar_run_dir() { # ar_run_dir [PRIMARY]
+  local sdir
+  sdir=$(ar_state_dir "$@") || return 1
+  printf '%s/auto-run\n' "$sdir"
+}
+
+# ar_here — the working directory's checkout top level, as a native path.
+ar_here() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+  dr_native_path "$top"
+}
+
+ar_same_checkout() { # ar_same_checkout A B
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  [ "$(dr_native_path "$1")" = "$(dr_native_path "$2")" ] || [ "$1" -ef "$2" ]
+}
+
+# ar_dir_locked COMMAND [ARGS…] — COMMAND under the run directory's lock of
+# the primary AR_LOCK_PRIMARY names, else of the working directory's
+# repository. dr_locked is not re-entrant: never call it with the lock held.
+ar_dir_locked() {
+  local primary=${AR_LOCK_PRIMARY:-} rdir
+  [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
+  rdir=$(ar_run_dir "$primary") || return 1
+  mkdir -p "$rdir" || return 1
+  dforge_self_ignore "$(dirname "$rdir")"
+  dr_locked "$rdir/.dir" "$@"
+}
+
+# The object ar_runs_json prints for each run; $dir is the run directory and
+# $legacy the legacy file, both in the shell's own form, $primary native.
+AR_RUN_OBJECT='(input_filename | split("/")) as $p
+  | ($p[-2] == "auto-run") as $isrun
+  | (.startCheckout // $primary) as $home
+  | {file: (if $isrun then $dir + "/" + $p[-1] else $legacy end),
+     id: (.runId // (if $isrun then ($p[-1] | sub("\\.json$"; "")) else "legacy" end)),
+     legacy: ($isrun | not), active: (.active == true), session, phase, isolation, home: $home,
+     workspace: (if has("workspace") then .workspace
+       elif .isolation == "in-place" or .startCheckout != null then $home
+       else null end),
+     ledgerLookup: ((has("workspace") | not) and .isolation != "in-place" and .startCheckout == null and .plan != null),
+     startedAt, stopped, stoppedAt, spec, plan, base, rebind}'
+
+# ar_runs_json [PRIMARY] — every run of the primary as one JSON array, read
+# with one jq process (none when there is no file). A file jq cannot parse is
+# left out and hides no other run.
+ar_runs_json() {
+  local primary=${1:-} sdir rdir legacy nprimary nsdir f files=() natives=() out
+  [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
+  sdir=$(ar_state_dir "$primary") || return 1
+  rdir="$sdir/auto-run" legacy="$sdir/auto-run.json"
+  nprimary=$(dr_native_path "$primary")
+  nsdir=$(dr_native_path "$sdir")
+  for f in "$rdir"/*.json; do
+    [ -f "$f" ] || continue
+    files+=("$f") natives+=("$nsdir/auto-run/${f##*/}")
+  done
+  if [ -f "$legacy" ]; then files+=("$legacy") natives+=("$nsdir/auto-run.json"); fi
+  if [ "${#files[@]}" -eq 0 ]; then echo '[]'; return 0; fi
+  if ! out=$(ar_jq -c -n --arg dir "$rdir" --arg legacy "$legacy" --arg primary "$nprimary" \
+      "[inputs | objects | $AR_RUN_OBJECT]" "${natives[@]}" 2>/dev/null); then
+    out=$(for f in "${natives[@]}"; do
+        ar_jq -c -n --arg dir "$rdir" --arg legacy "$legacy" --arg primary "$nprimary" \
+          "[inputs | objects | $AR_RUN_OBJECT]" "$f" 2>/dev/null || true
+      done | ar_jq -c -s 'add // []') || return 1
+  fi
+  case $out in
+    *'"ledgerLookup":true'*) _ar_runs_ledgers "$primary" "$out" ;;
+    *) printf '%s\n' "$out" ;;
+  esac
+}
+
+# _ar_runs_ledgers PRIMARY JSON — a legacy worktree run with an attached plan
+# executes in the worktree of the plan's ledger.
+_ar_runs_ledgers() {
+  local primary=$1 json=$2 i plan found
+  while IFS=$'\t' read -r i plan; do
+    [ -n "$i" ] || continue
+    found=$(plan_ledger_any "$primary" "$plan" 2>/dev/null) && [ -n "${found#*$'\t'}" ] || continue
+    json=$(ar_jq -c --argjson i "$i" --arg w "$(dr_native_path "${found#*$'\t'}")" '.[$i].workspace = $w' <<<"$json") || return 1
+  done < <(ar_jq -r 'to_entries[] | select(.value.ledgerLookup) | "\(.key)\t\(.value.plan)"' <<<"$json")
+  printf '%s\n' "$json"
+}
+
+# _ar_pick SID — from ar_runs_json on stdin, "<active|ended>\t<file>" for
+# SID's run: the active one, else the one started last.
+_ar_pick() {
+  ar_jq -r --arg s "$1" '[.[] | select(.session == $s)]
+    | ((map(select(.active)) | first) // (sort_by(.startedAt // "") | last))
+    | select(. != null) | "\(if .active then "active" else "ended" end)\t\(.file)"'
+}
+
+# ar_path — the caller's run file: the session's active run, else its run
+# started last, here; then the primary the session's binding names, where an
+# active run goes before a run of the session's that ended here. Status 1
+# when the session owns no run. AR_RESOLVE=local reads only the working
+# directory's repository. AR_RUN_FILE caches the answer for AR_RUN_FILE_SESSION.
 ar_path() {
-  local primary="" here="" sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} bfile bound_primary there
-  if primary=$(ar_primary_root); then
-    here="$(dforge_dir state "$primary")/sdd/auto-run.json"
+  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+  [ -n "$sid" ] || return 1
+  if [ -n "${AR_RUN_FILE:-}" ] && [ "${AR_RUN_FILE_SESSION:-}" = "$sid" ] && [ -f "$AR_RUN_FILE" ]; then
+    printf '%s\n' "$AR_RUN_FILE"
+    return 0
+  fi
+  _ar_path_find "$sid"
+}
+
+_ar_path_find() { # _ar_path_find SID
+  local sid=$1 primary="" here="" there="" bound_primary
+  if primary=$(ar_primary_root 2>/dev/null); then
+    here=$(ar_runs_json "$primary" | _ar_pick "$sid")
   else
     primary=""
   fi
-  if [ "${AR_RESOLVE:-}" = local ]; then
-    [ -n "$here" ] || return 1
-    printf '%s\n' "$here"
-    return 0
-  fi
-  # With no binding elsewhere every step lands on the working directory's
-  # file, so the common case reads no state.
-  if [ -n "$sid" ]; then
-    bfile=$(ar_binding_file "$sid")
-    if [ -f "$bfile" ]; then
-      bound_primary=$(ar_binding_get "$sid" primary)
-      if [ -n "$bound_primary" ]; then
-        there="$(dforge_dir state "$bound_primary")/sdd/auto-run.json"
-        if [ "$there" != "$here" ] && _ar_session_is "$there" "$sid" \
-           && { ! { [ -n "$here" ] && _ar_session_is "$here" "$sid"; } \
-                || { ! _ar_active_for "$here" "$sid" && _ar_active_for "$there" "$sid"; }; }; then
-          printf '%s\n' "$there"
-          return 0
-        fi
-      fi
+  if [ "${AR_RESOLVE:-}" != local ] && [ "${here%%$'\t'*}" != active ] && [ -f "$(ar_binding_file "$sid")" ]; then
+    bound_primary=$(ar_binding_get "$sid" primary)
+    if [ -n "$bound_primary" ] && [ -d "$bound_primary" ] && ! ar_same_checkout "$bound_primary" "$primary"; then
+      there=$(ar_runs_json "$bound_primary" | _ar_pick "$sid")
     fi
   fi
-  [ -n "$here" ] || return 1
-  printf '%s\n' "$here"
+  if [ "${here%%$'\t'*}" = active ]; then printf '%s\n' "${here#*$'\t'}"
+  elif [ "${there%%$'\t'*}" = active ]; then printf '%s\n' "${there#*$'\t'}"
+  elif [ -n "$here" ]; then printf '%s\n' "${here#*$'\t'}"
+  elif [ -n "$there" ]; then printf '%s\n' "${there#*$'\t'}"
+  else return 1
+  fi
 }
 
-_ar_session_is() { # _ar_session_is PATH SID
-  [ -f "$1" ] && ar_jq -e --arg s "$2" '.session == $s' < "$1" >/dev/null 2>&1
+# ar_path_cache — resolve once and export the answer for later calls.
+ar_path_cache() {
+  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} f
+  unset AR_RUN_FILE AR_RUN_FILE_SESSION
+  [ -n "$sid" ] || return 0
+  f=$(_ar_path_find "$sid") || return 0
+  _ar_use_file "$f"
 }
 
-_ar_active_for() { # _ar_active_for PATH SID
-  [ -f "$1" ] && ar_jq -e --arg s "$2" '.session == $s and .active == true' < "$1" >/dev/null 2>&1
+# _ar_use_file FILE — the caller's commands act on FILE from here on.
+_ar_use_file() {
+  export AR_RUN_FILE=$1 AR_RUN_FILE_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
 }
 
-# ar_run_primary — the primary checkout holding the resolved state file
-# (<primary>/<state>/sdd/auto-run.json).
+# _ar_file_primary FILE — the primary holding a run file or the legacy file.
+_ar_file_primary() {
+  local d=${1%/*}
+  [ "${d##*/}" != auto-run ] || d=${d%/*}
+  d=${d%/*}
+  printf '%s\n' "${d%/*}"
+}
+
+# ar_run_primary — the primary checkout holding the resolved run file.
 ar_run_primary() {
   local path
   path=$(ar_path) || return 1
-  dirname "$(dirname "$(dirname "$path")")"
+  _ar_file_primary "$path"
 }
+
+# ar_log_file — the run log, in the state directory of the run's primary.
+ar_log_file() {
+  local primary
+  primary=$(ar_run_primary) || return 1
+  printf '%s/auto-run-log.tsv\n' "$(ar_state_dir "$primary")"
+}
+
+ar_run_live() { ! session_gone "$1"; } # ar_run_live SESSION
 
 # ar_foreign — true when the working directory is not in the run's primary
 # checkout's repository, or in no repository at all.
@@ -324,68 +449,74 @@ ar_beat_age() { session_beat_age "$@"; }
 # with no session counts as gone.
 ar_is_stale() { session_gone "$(ar_get session)"; }
 
-# ar_busy — true when the recorded run is active and its owner is not gone.
-ar_busy() {
-  ar_state | ar_jq -e '.active == true' >/dev/null 2>&1 && ! ar_is_stale
-}
-
-ar_busy_refusal() {
-  echo "auto-run: an auto run is already active ($(ar_state | ar_jq -r '.spec')); stop it with auto-run stop, or pass --force" >&2
-  return 4
-}
-
-# ar_stale_holds — true, with the refusal on stderr, when the recorded run is
-# active, its owner gone, and its state still holds a decision or a ruling: a
-# start over it would lose them, so stop --stale reads them first.
-ar_stale_holds() {
-  local counts
-  ar_state | ar_jq -e '.active == true' >/dev/null 2>&1 && ar_is_stale || return 1
-  counts=$(ar_state | ar_jq -r '"\((.decisions // []) | length) \((.rulings // []) | length)"')
-  [ -n "$counts" ] && [ "$counts" != "0 0" ] || return 1
-  echo "auto-run: the run of gone session $(ar_get session) ($(ar_get spec)) still holds ${counts% *} pending decisions and ${counts#* } rulings; run auto-run stop --stale to read them, then start again" >&2
-}
-
-# ar_create_unless_busy FORCE PATH [jq options…] FILTER — ar_create, run under
-# the state's lock: a start that waited for the lock looks again, because the
-# run it found absent may have been started meanwhile.
-ar_create_unless_busy() {
-  local force=$1
-  shift
-  if [ "$force" != 1 ] && ar_busy; then ar_busy_refusal; return; fi
-  if [ "$force" != 1 ] && ar_stale_holds; then return 4; fi
-  ar_create "$@"
-}
-
-# ar_log EVENT [DETAIL] — append one row to the run log beside the state file.
-# Never fails its caller.
+# ar_log EVENT [DETAIL] — append one row to the run log in the state
+# directory of the caller's run. Never fails its caller.
 ar_log() {
-  local path phase="" detail=${2:-}
+  local path
   path=$(ar_path 2>/dev/null) || return 0
-  [ -f "$path" ] && phase=$(ar_jq -r '.phase // empty' < "$path" 2>/dev/null | tr -d '\r')
+  _ar_log_to "$path" "$@"
+}
+
+_ar_log_to() { # _ar_log_to FILE EVENT [DETAIL] — the row names FILE's phase
+  local path=$1 phase="" detail=${3:-} sdir
+  [ -f "$path" ] && phase=$(ar_jq -r '.phase // empty' < "$path" 2>/dev/null)
   detail=${detail//[$'\t\n\r']/ }
-  { printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${AR_SESSION:-}" "$phase" "$detail" \
-      >> "$(dirname "$path")/auto-run-log.tsv"; } 2>/dev/null
+  sdir=$(ar_state_dir "$(_ar_file_primary "$path")")
+  { printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "${AR_SESSION:-}" "$phase" "$detail" \
+      >> "$sdir/auto-run-log.tsv"; } 2>/dev/null
   return 0
+}
+
+# ar_stop_file FILE REASON [KIND] — stop the run in FILE whoever owns it,
+# under the file's lock. The caller holds the run directory's lock.
+ar_stop_file() {
+  dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
+    | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
+    --arg r "${2:-}" --arg k "${3:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+  _ar_log_to "$1" stop "${2:-}"
+}
+
+# _ar_active_of PRIMARY SID — the file of SID's active run in PRIMARY.
+_ar_active_of() {
+  ar_runs_json "$1" | ar_jq -r --arg s "$2" 'map(select(.session == $s and .active)) | first | .file // empty'
+}
+
+# _ar_own_run PRIMARY FORCE — refusal a for the session's active run in
+# PRIMARY, or with FORCE its stop. The caller holds PRIMARY's directory lock.
+_ar_own_run() {
+  local file
+  file=$(_ar_active_of "$1" "$AR_SESSION") || return 1
+  [ -n "$file" ] || return 0
+  if [ "$2" != 1 ]; then
+    echo "auto-run: this session already owns an active auto run ($(ar_jq -r '.spec // empty' < "$file")); stop it with auto-run stop, or pass --force" >&2
+    return 4
+  fi
+  ar_stop_file "$file" "replaced by a new start"
 }
 
 # ar_start SPEC REGISTER FORCE [ISOLATION] — prints the register path. A
 # register it creates goes in the checkout the run starts from, where its path
 # resolves. ISOLATION is worktree (the default) or in-place.
 ar_start() {
-  local spec=$1 register=$2 force=$3 iso=${4:-worktree} path age
-  path=$(ar_path) || { echo "auto-run: not inside a git repository" >&2; return 2; }
+  local spec=$1 register=$2 force=$3 iso=${4:-worktree} age primary bound_primary
+  primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
-  if [ "$force" != 1 ] && ar_busy; then ar_busy_refusal; return; fi
-  if [ "$force" != 1 ] && ar_stale_holds; then return 4; fi
-  ar_binding_around "$AR_SESSION" "$(ar_primary_root)" _ar_start_bound "$spec" "$register" "$force" "$iso" "$path"
+  # The session's active run in the primary its binding names, looked for
+  # before the binding is rewritten to this one.
+  bound_primary=$(ar_binding_get "$AR_SESSION" primary)
+  if [ -n "$bound_primary" ] && [ -d "$bound_primary" ] && ! ar_same_checkout "$bound_primary" "$primary"; then
+    AR_LOCK_PRIMARY=$bound_primary ar_dir_locked _ar_own_run "$bound_primary" "$force" || return
+  fi
+  unset AR_RUN_FILE AR_RUN_FILE_SESSION
+  ar_binding_around "$AR_SESSION" "$primary" _ar_start_bound "$spec" "$register" "$force" "$iso"
 }
 
-# _ar_start_bound SPEC REGISTER FORCE ISOLATION PATH — ar_start once the
-# cockpit sees the binding.
+# _ar_start_bound SPEC REGISTER FORCE ISOLATION — ar_start once the cockpit
+# sees the binding.
 _ar_start_bound() {
-  local spec=$1 register=$2 force=$3 iso=$4 path=$5 top slug base regfile="" made="" rc
+  local spec=$1 register=$2 force=$3 iso=$4 top slug base regfile="" made="" rc rdir runid primary workspace=""
   top=$(git rev-parse --show-toplevel)
   dforge_stores_init "$top"
   if [ -z "$register" ]; then
@@ -404,12 +535,18 @@ _ar_start_bound() {
   base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   # A start from a linked worktree is recorded: its plan may exist only there.
   local started=""
-  [ "$(dr_native_path "$top")" = "$(dr_native_path "$(ar_primary_root)")" ] || started=$top
-  mkdir -p "$(dirname "$path")" || return 1
-  dforge_self_ignore "$(dirname "$path")"
-  # Under the update lock, so a --force start never lands between another
-  # session's read and write of the state and is lost.
-  dr_locked "$path" ar_create_unless_busy "$force" "$path" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
+  primary=$(ar_primary_root) || return 1
+  ar_same_checkout "$top" "$primary" || started=$(dr_native_path "$top")
+  # The run's workspace: the checkout an in-place run, or a run started in a
+  # linked worktree, works in. A worktree run's is set when it executes.
+  if [ -n "$started" ]; then workspace=$started
+  elif [ "$iso" = in-place ]; then workspace=$(dr_native_path "$primary")
+  fi
+  rdir=$(ar_run_dir "$primary") || return 1
+  runid="$(date +%s)-$$-$RANDOM"
+  # Under the run directory's lock, so two starts of one session never both
+  # find no run of it.
+  ar_dir_locked _ar_create_run "$force" "$rdir/$runid.json" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
     --arg iso "$iso" --arg started "$started" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
     active: true, session: $s, runId: $runId, rebind: false, stopped: null, startedAt: $now,
     spec: $spec, plan: null, register: $reg, base: (if $base == "" then null else $base end),
@@ -420,16 +557,18 @@ _ar_start_bound() {
     totals: {compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0},
     isolation: $iso, branch: null, branchBase: null, carried: null,
     startCheckout: (if $started == "" then null else $started end),
+    workspace: (if $ws == "" then null else $ws end),
     version: $version, root: $root
-  }' --arg version "$(ar_plugin_version)" --arg root "$AR_PLUGIN_ROOT" --arg runId "$(date +%s)-$$-$RANDOM"
+  }' --arg version "$(ar_plugin_version)" --arg root "$AR_PLUGIN_ROOT" --arg runId "$runid" --arg ws "$workspace"
   rc=$?
   # A register this start made goes with the refused start.
   if [ "$rc" -ne 0 ]; then
     [ -z "$made" ] || rm -f "$regfile"
     return "$rc"
   fi
+  _ar_use_file "$rdir/$runid.json"
   ar_log start "$spec"
-  ar_log bind "$(ar_primary_root)"
+  ar_log bind "$primary"
   # A register opened at the spec review before the spec existed may still
   # cover nothing, and next-step finds a register only through its Covers.
   [ -z "$regfile" ] && [ -n "$register" ] && regfile=$(dforge_resolve "$register" "$top")
@@ -439,6 +578,15 @@ _ar_start_bound() {
       || echo "auto-run: could not set **Covers:** in $regfile to $spec; set it by hand, or next-step finds no register" >&2
   fi
   printf '%s\n' "$register"
+}
+
+# _ar_create_run FORCE FILE [jq options…] FILTER — under the run directory's
+# lock: refusal a, or the forced stop of the session's own run, then FILE.
+_ar_create_run() {
+  local force=$1
+  shift
+  _ar_own_run "$(ar_primary_root)" "$force" || return
+  ar_create "$@"
 }
 
 # _ar_set_covers REGISTER SPEC — under the register's lock, an empty Covers
@@ -485,10 +633,17 @@ ar_version_check() {
 # when the run cannot resume.
 ar_resume() {
   local path age
-  path=$(ar_path) || { echo "auto-run: not inside a git repository" >&2; return 2; }
+  ar_primary_root >/dev/null || { echo "auto-run: not inside a git repository" >&2; return 2; }
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
-  [ -f "$path" ] || { echo "auto-run: there is no auto run to resume" >&2; return 4; }
+  # The session's active run, which says it cannot resume; else a stopped run
+  # here, the session's own first; else the run started last here.
+  path=$(ar_runs_json | ar_jq -r --arg s "$AR_SESSION" 'sort_by(.startedAt // "")
+    | (map(select(.active and .session == $s)) | last)
+      // (map(select((.active | not) and (.stopped // "") != "")) | (map(select(.session == $s)) | last) // last)
+      // last | .file // empty')
+  [ -n "$path" ] && [ -f "$path" ] || { echo "auto-run: there is no auto run to resume" >&2; return 4; }
+  _ar_use_file "$path"
   ar_binding_around "$AR_SESSION" "$(ar_primary_root)" dr_locked "$path" _ar_resume_locked "$path" || return $?
   ar_log resume
   ar_log bind "$(ar_primary_root)"
@@ -744,7 +899,15 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
 # leaves undecided. A replaced or crashed session can never bind again, so the
 # binding check is skipped. Return 3 when no run is active or its owner lives.
 ar_stop_stale() {
-  local path sid
+  local path sid file
+  # An active run here whose owner is gone, else the active run started last.
+  path=""
+  while IFS=$'\t' read -r file sid; do
+    [ -n "$file" ] || continue
+    [ -n "$path" ] || path=$file
+    if session_gone "$sid"; then path=$file; break; fi
+  done < <(ar_runs_json | ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "") | reverse[] | "\(.file)\t\(.session // "")"')
+  [ -z "$path" ] || _ar_use_file "$path"
   ar_state | ar_jq -e '.active == true' >/dev/null 2>&1 \
     || { echo "auto-run: no auto run is active" >&2; return 3; }
   sid=$(ar_get session)
@@ -1022,6 +1185,12 @@ ar_clear() {
 # session check applies: the waiting clear is what authorises the rebind.
 ar_rebind() { # ar_rebind ID
   local path
+  # The cleared session rebinds a run it does not own yet: the run here
+  # waiting for its session.
+  if ! ar_state | ar_jq -e '.active == true and .rebind == true' >/dev/null 2>&1; then
+    path=$(ar_runs_json | ar_jq -r 'map(select(.active and .rebind == true)) | sort_by(.startedAt // "") | last | .file // empty')
+    [ -z "$path" ] || _ar_use_file "$path"
+  fi
   ar_state | ar_jq -e '.active == true and .rebind == true' >/dev/null 2>&1 \
     || { echo "auto-run: no clear is waiting for its session" >&2; return 4; }
   path=$(ar_path) || return 1
@@ -1034,7 +1203,7 @@ ar_rebind_locked() { # ar_rebind_locked PATH ID
   # The binding first: a failed write must leave the state with the session
   # that can still stop the run. It names the run's primary, which is not the
   # working directory's when the call comes from another repository.
-  ar_binding_write "$2" "$(dirname "$(dirname "$(dirname "$1")")")" >/dev/null || return
+  ar_binding_write "$2" "$(_ar_file_primary "$1")" >/dev/null || return
   ar_put "$1" '.session = $id | .rebind = false | .pending = "resume" | .failures = 0 | .regime = "normal"' --arg id "$2" \
     || { local rc=$?; rm -f "$(ar_binding_file "$2")"; return "$rc"; }
   ar_log rebind "$2"

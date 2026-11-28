@@ -720,7 +720,7 @@ done
 mkdir -p "$NOGIT"
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-h"
 (cd "$RB" && bash "$AR" --session s-h start --spec docs/s.md --register docs/r.md >/dev/null)
-BSTATE_REPO="$RB" ASTATE="$(run_state_file "$RA")"
+BSTATE_REPO="$RB" ASTATE_REPO="$RA"
 BIND="$HOME/.claude/dforge/sessions/run/s-h.json" BYID="$HOME/.claude/dforge/sessions/by-id/s-h.json"
 setj() { jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 has_reason() { jq -r --arg t "$2" '(.reason // "") | contains($t)' <<<"${1:-{\}}" 2>/dev/null; }
@@ -748,13 +748,16 @@ o2=$(stop_in "$RA" s-h 'Done.')
 check "binding: the hold message names the checkout (A44)" "$(has_reason "$o1" "cd '$(git -C "$RB" rev-parse --show-toplevel | tr -d '\r')' &&"):$(has_reason "$o2" "cd '")" "true:false"
 rm -f "$BYID"
 
-(cd "$RA" && bash "$AR" --session s-h start --spec docs/a.md --register docs/r.md >/dev/null)
-setj "$ASTATE" '.pending = "clear"'
+# Two active runs of one session, as runs from before refusal a can be: the
+# forced start stops B's, which is made active again.
+(cd "$RA" && bash "$AR" --session s-h start --spec docs/a.md --register docs/r.md --force >/dev/null)
+setj "$(run_state_file "$BSTATE_REPO")" '.active = true | .stopped = null'
+setj "$(run_state_file "$ASTATE_REPO")" '.pending = "clear"'
 jq -n --arg p "$RB" '{primary: $p, nonce: "n", at: 0}' > "$BIND"
 cp "$(run_state_file "$BSTATE_REPO")" "$TMP/b.before"
 o=$(stop_in "$RA" s-h 'Done.')
 check "binding: a local run of the session wins" \
-  "$(has_reason "$o" 'pending: clear'):$(jq -r '.totals.holds' "$ASTATE"):$(cmp -s "$(run_state_file "$BSTATE_REPO")" "$TMP/b.before" && echo same)" "true:1:same"
+  "$(has_reason "$o" 'pending: clear'):$(jq -r '.totals.holds' "$(run_state_file "$ASTATE_REPO")"):$(cmp -s "$(run_state_file "$BSTATE_REPO")" "$TMP/b.before" && echo same)" "true:1:same"
 
 # --- a budget note said handoff: the turn ends on next-step's block, plan or not ---
 # The cockpit writes `due` beside the turn stamp when it tells the model to hand

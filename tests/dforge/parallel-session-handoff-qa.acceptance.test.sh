@@ -556,7 +556,7 @@ ar() { # ar <session> <args...> — auto-run in the primary as that session
 arfield() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$TOP")"; }
 fixture
 beat $S1 0
-ar $S1 start --spec "$DOCS/specs/D.md" >/dev/null
+ar $S1 start --spec "$DOCS/specs/D.md" --force >/dev/null
 ns $S1 "$TOP" --adhoc --phase build --next "OWNER design handoff"
 ns $S2 "$TOP" --draft "$DOCS/specs/E.md" --next "FOREIGN newer handoff"
 set_mtime 300 "$HD/adhoc-$(id8 $S1).md"; set_mtime 10 "$HD/E.md"
@@ -569,7 +569,7 @@ check "A13: a clear is pending" "$(arfield pending)" "clear"
 
 fixture
 beat $S1 0
-ar $S1 start --spec "$DOCS/specs/D.md" >/dev/null
+ar $S1 start --spec "$DOCS/specs/D.md" --force >/dev/null
 ar $S1 attach --plan "$DOCS/plans/$PA.md" >/dev/null
 ns $S2 "$TOP" "$DOCS/plans/$PA.md"                                   # the plan's keyed handoff, written by another session
 ns $S1 "$TOP" --adhoc --phase build --next "OWNER newer unrelated handoff"
@@ -619,7 +619,7 @@ fixture
 beat $S1 0; beat $S2 0
 ns $S2 "$TOP" --draft "$DOCS/specs/D.md" --next "S2 design"
 hc $S2 "$TOP" claim "$HD/D.md"
-ar $S1 start --spec "$DOCS/specs/E.md" >/dev/null
+ar $S1 start --spec "$DOCS/specs/E.md" --force >/dev/null
 check "A21: the auto run is active" "$(arfield active)" "true"
 hc $S1 "$TOP" claim "$HD/D.md"
 check "A21: handoff claim refused: exit 3" "$RC" "3"
@@ -630,7 +630,7 @@ fixture
 beat $S1 0; beat $S2 0
 ns $S2 "$TOP" --draft "$DOCS/specs/D.md" --next "S2 design"
 hc $S2 "$TOP" claim "$HD/D.md"
-ar $S1 start --spec "$DOCS/specs/E.md" >/dev/null
+ar $S1 start --spec "$DOCS/specs/E.md" --force >/dev/null
 ns $S1 "$TOP" --draft "$DOCS/specs/D.md" --next "S1 design"
 check "A21: next-step refused: exit 7" "$RC" "7"
 check "A21: the auto run is stopped after the refusal" "$(arfield active)" "false"
