@@ -256,7 +256,7 @@ export const windowsSeconds = {
   'tests/dagents/with-timeout.test.sh': 20,
   'tests/dagents/wording-pin-deletion.acceptance.test.sh': 20,
   'tests/dagents/working-directory.test.sh': 82,
-  'tests/dagents/workspace.test.sh': 300,
+  'tests/dagents/workspace.test.sh': 870,
   'tests/dagents/worktree-instructions.test.sh': 10,
 };
 
@@ -285,10 +285,11 @@ export const windowsSeconds = {
 // 750 s with 185 of 188; their weights are scaled by those shares. Limits of
 // the suites that passed above 75% of theirs in that run went up with them.
 // auto-run's 3000 s is why both Windows steps run for 52 minutes.
-// dforge's workspace suite is weighted 870 s from its local time, so its
+// Both workspace suites are weighted 870 s from their local time, so their
 // limit is 1100 s.
 export const suiteSeconds = {
   'tests/dforge/workspace.test.sh': 1100,
+  'tests/dagents/workspace.test.sh': 1100,
   'tests/dforge/efficiency-measurement.acceptance.test.sh': 1400,
   'tests/dagents/efficiency-measurement.acceptance.test.sh': 900,
   'tests/dforge/parallel-session-handoff-qa.acceptance.test.sh': 1500,
