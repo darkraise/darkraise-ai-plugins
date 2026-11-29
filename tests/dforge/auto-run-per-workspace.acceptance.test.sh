@@ -477,10 +477,11 @@ if want A19; then
   mk a19
   inprog() { # inprog REPO: inProgress with no ledger sources, one reason per line
     (cd "$1" && timeout 60 node --input-type=module -e '
-      const { inProgress } = await import(process.argv[1]);
+      import { pathToFileURL } from "node:url";
+      const { inProgress } = await import(pathToFileURL(process.argv[1]).href);
       const cfg = { repoRoot: process.argv[2], progress: { applied: "local" }, documents: { applied: "local" } };
       for (const one of inProgress(cfg, [process.argv[2]])) console.log(one);
-    ' "$(node -p "require('url').pathToFileURL(process.argv[1]).href" "$PLUGIN/scripts/lib/darkmem-reconcile.mjs")" "$1" 2>&1) | tr -d '\r'
+    ' "$PLUGIN/scripts/lib/darkmem-reconcile.mjs" "$1" 2>&1) | tr -d '\r'
   }
   ar "$REPO" qa19-1 start --spec "$SP/one-design.md" --isolation worktree >/dev/null; r1=$(rid "$REPO" qa19-1)
   ar "$REPO" qa19-2 start --spec "$SP/two-design.md" --isolation worktree >/dev/null; r2=$(rid "$REPO" qa19-2)

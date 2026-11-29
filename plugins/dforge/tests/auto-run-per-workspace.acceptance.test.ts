@@ -184,7 +184,7 @@ async function settle(clock: ReturnType<typeof world>) {
 const fresh = (files: Files, sessionId: string): World => ({ files, sessionId, commands: [], prompts: [], autoRuns: [] })
 
 describe('A17: several live runs in one repository', () => {
-  const LEDGER = (plan: string) => `# SDD ledger — plan: ${plan}\nTask 1: implementer dforge:impl-sonnet-low (assigned; base abc1234)\n`
+  const LEDGER = (plan: string) => `# SDD ledger — plan: ${plan}\nTask 1: implementer inline (assigned; base abc1234)\n`
   const PLAN = '# Plan\n\n### Task 1: Add the helpers\n\n### Task 2: Draw the card\n'
   for (const [session, own, other, shown, hidden] of [
     ['sess-1', 'a', 'b', /Auto run · execute · normal · 1 compaction · 0 resumes/, /Auto run · plan /],
