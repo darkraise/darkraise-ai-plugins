@@ -409,5 +409,23 @@ mkdir -p "$HOME/.claude" && printf '{}' > "$HOME/.claude/settings.json"
 DFORGE_CLAUDE_WRITE_DELAY_MS=1500 fc set autoCompactWindow 700000 & DFORGE_CLAUDE_WRITE_DELAY_MS=1500 fc set autoCompactEnabled false & wait
 check "two concurrent Claude-key writes both persist" "$(jq -c '{autoCompactWindow, autoCompactEnabled}' "$HOME/.claude/settings.json")" '{"autoCompactWindow":700000,"autoCompactEnabled":false}'
 
+# --- API keys: key-set reads stdin, key-status prints only the tail ---
+fresh keys
+KEYS="$HOME/.dforge/api-keys.json"
+check "key-status with no file: every key unset" "$(fc key-status | tr -d '\r')" '{"anthropic":null,"openai":null,"agentrouter":null}'
+printf 'sk-test-SENTINEL-wxyz\n' | fc key-set openai; check "key-set: exit 0" "$?" "0"
+check "key-set: the key is saved, its newline trimmed" "$(jq -r .openai "$KEYS" | tr -d '\r')" "sk-test-SENTINEL-wxyz"
+check "key-status: only the last four characters" "$(fc key-status | tr -d '\r')" '{"anthropic":null,"openai":"…wxyz","agentrouter":null}'
+if [ "$(uname -s | cut -c1-5)" != MINGW ] && [ "$(uname -s | cut -c1-4)" != MSYS ]; then
+  check "key-set: the file is the owner's alone" "$(stat -c '%a' "$KEYS" 2>/dev/null || stat -f '%Lp' "$KEYS")" "600"
+fi
+printf 'two words' | fc key-set anthropic; check "key-set: a key with a space is refused" "$?" "2"
+lacks_text=$(cat "$TMP/stderr")
+case "$lacks_text" in *"two words"*) check "the refusal never repeats the text" "[$lacks_text]" "no text" ;; *) check "the refusal never repeats the text" yes yes ;; esac
+printf 'x' | fc key-set vendor; check "key-set: an unknown budget is refused" "$?" "2"
+printf '' | fc key-set openai
+check "key-set: an empty key removes it" "$(jq -c . "$KEYS" | tr -d '\r')" '{}'
+check "key-set leaves config.json alone" "$([ -e "$FILE" ] && echo yes || echo no)" "no"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

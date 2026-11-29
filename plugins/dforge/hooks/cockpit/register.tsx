@@ -41,7 +41,6 @@ import {
   collapsedFrom,
   collapsedToggled,
   commandLine,
-  denseLine,
   duration,
   elapsed,
   endsOnSentinel,
@@ -90,7 +89,6 @@ import {
   runDirFor,
   runList,
   shellAge,
-  runsCut,
   runsWidth,
   SECTIONS,
   BAND_SEGMENTS,
@@ -115,7 +113,7 @@ import {
   windowElapsed,
   writesGitText,
 } from './lib'
-import type { AgentGroupKey, BandInput, BandSegment, DenseInput, Run, Section, TrackPart } from './lib'
+import type { AgentGroupKey, BandInput, BandSegment, Run, Section, TrackPart } from './lib'
 import { SCHEMA, claudeLocks, envLocks, inertLocks, rangeText, resolveSettings, rowsOf, settingProblems, settingWritten, steppedSetting, tabsOf, typedNumber } from './config'
 import type { SettingValue, SettingsFile } from './config'
 import { nativeLine, nativeRun } from './native'
@@ -143,9 +141,6 @@ const BUTTON_MAIN = 'permission'
 const BUTTON_REST = 'inactive'
 // The rows the band asks for: its frame, two lines and a warning.
 const COMPACT_ROWS = 5
-// What the detailed cards take in a quiet session. A docked terminal pane
-// with fewer rows would hide its last cards below the edge.
-const DETAILED_ROWS = 44
 // The most /context categories the pane lists (breakdownRows caps it lower).
 const MAX_BREAKDOWN_ROWS = 12
 // Below this the band drops its frame.
@@ -174,6 +169,13 @@ const RESTORE_WRITES = 3
 const CONSENTS: Readonly<Record<string, string>> = {
   apiBudgetAgentRouter: 'ruling prompts, and any file its judge reads, then go to AgentRouter, a third party',
 }
+type ApiBudget = 'anthropic' | 'openai' | 'agentrouter'
+// Each API budget's cap setting, the variable its key may come from, and its vendor.
+const API_KEYS: readonly { budget: ApiBudget; cap: string; env: string; vendor: string }[] = [
+  { budget: 'anthropic', cap: 'apiBudgetAnthropic', env: 'DFORGE_ANTHROPIC_API_KEY', vendor: 'Anthropic' },
+  { budget: 'openai', cap: 'apiBudgetOpenai', env: 'DFORGE_OPENAI_API_KEY', vendor: 'OpenAI' },
+  { budget: 'agentrouter', cap: 'apiBudgetAgentRouter', env: 'DFORGE_AGENTROUTER_API_KEY', vendor: 'AgentRouter' },
+]
 const RESTORE_WAIT_MS = 3_000
 const RESTORE_POLL_MS = 500
 type AutoStage = 'compact' | 'continue' | 'clear' | 'resume' | 'switch'
@@ -341,7 +343,6 @@ type Options = {
   guardAttribution: boolean
   guardNestedWorktree: boolean
   layout: string
-  density: string
   paneGlyphs: string
   sections: string
   collapsed: string
@@ -361,9 +362,8 @@ type Options = {
 type Tuning = { handoffTokens: number; nudgeModel: boolean; isRelaxed: boolean }
 
 /** The options with their defaults filled in, and what the pane derives from them. */
-type Live = Omit<Options, 'layout' | 'density' | 'paneGlyphs'> & {
+type Live = Omit<Options, 'layout' | 'paneGlyphs'> & {
   layout: 'auto' | 'full' | 'compact'
-  density: 'detailed' | 'dense'
   paneGlyphs: 'unicode' | 'ascii'
   tuning: Tuning
   shown: Section[]
@@ -380,7 +380,6 @@ function liveFrom(values: Partial<Options>): Live {
     guardAttribution = true,
     guardNestedWorktree = true,
     layout: layoutSetting = 'auto',
-    density: densitySetting = 'detailed',
     paneGlyphs = 'unicode',
     sections = '',
     collapsed = '',
@@ -404,7 +403,6 @@ function liveFrom(values: Partial<Options>): Live {
     guardAttribution,
     guardNestedWorktree,
     layout,
-    density: densitySetting === 'dense' ? 'dense' : 'detailed',
     paneGlyphs: paneGlyphs === 'ascii' ? 'ascii' : 'unicode',
     sections,
     collapsed,
@@ -1216,9 +1214,6 @@ export const register: Register = on => {
     )
     const autoNow = await read($, autoRun)
     const isRunLeft = !autoNow?.active && (await read($, autoRunLeft))
-    const isShort = e.surface === 'terminal' && e.props.placement === 'dock' && e.props.scroll.bodyRows < DETAILED_ROWS
-    const isForcedDense = isShort && o.density !== 'dense'
-    const isDense = o.density === 'dense' || isShort
     const actions = (
       <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {isRunLeft && (
@@ -1226,7 +1221,7 @@ export const register: Register = on => {
             auto run left by a closed session — run scripts/auto-run stop --stale
           </Text>
         )}
-        {isRunLeft && button('pane-stop-stale', '■ Stop stale run', () => void stopStaleRun($).catch(() => undefined), { isCompact: isDense })}
+        {isRunLeft && button('pane-stop-stale', '■ Stop stale run', () => void stopStaleRun($).catch(() => undefined))}
         {autoNow?.active && (
           <Text key="auto-line" color="magenta">
             {`Auto run · ${autoNow.phase} · ${autoNow.regime} · ${autoNow.compactions} ${autoNow.compactions === 1 ? 'compaction' : 'compactions'} · ${autoNow.resumes} ${autoNow.resumes === 1 ? 'resume' : 'resumes'}`}
@@ -1237,23 +1232,16 @@ export const register: Register = on => {
             {`version mismatch — run ${autoNow.mismatch.run}, this call ${autoNow.mismatch.call}`}
           </Text>
         )}
-        {autoNow?.active && button('pane-stop-auto', '■ Stop auto', () => void stopAutoRun($).catch(() => undefined), { isCompact: isDense })}
-        {canHandOff && !autoNow?.active && button('pane-handoff', '↪ Hand off', () => $.prompt.submit({ text: HANDOFF_PROMPT, asUser: true }), { hotkey: 'h', isMain: isNearHandoff, isCompact: isDense })}
-        {button('pane-compact', '⇣ Compact', () => compactFromPane($), { hotkey: 'c', isCompact: isDense })}
+        {autoNow?.active && button('pane-stop-auto', '■ Stop auto', () => void stopAutoRun($).catch(() => undefined))}
+        {canHandOff && !autoNow?.active && button('pane-handoff', '↪ Hand off', () => $.prompt.submit({ text: HANDOFF_PROMPT, asUser: true }), { hotkey: 'h', isMain: isNearHandoff })}
+        {button('pane-compact', '⇣ Compact', () => compactFromPane($), { hotkey: 'c' })}
       </Box>
     )
     // The pane's own buttons, in a row below the account: they act on the pane, not the context.
     const controls = (
       <Box key="pane-controls" flexDirection="row" flexWrap="wrap" columnGap={1}>
-        {!isForcedDense && button('pane-density', isDense ? '☰ Detailed' : '≡ Dense', () => setOption($, 'density', isDense ? 'detailed' : 'dense'), { hotkey: 'd', isCompact: isDense })}
-        {button('pane-settings', '⚙ Settings', () => showSettings($), { hotkey: 's', isCompact: isDense })}
-        {canMinimize && (isDesktop || !isCompact) && button('pane-minimize', '▁ Minimize', minimize, { hotkey: 'm', isCompact: isDense })}
-      </Box>
-    )
-    // The density button would save a setting the short pane cannot show.
-    const shortNote = isForcedDense && (
-      <Box key="pane-short">
-        <Text dimColor wrap="truncate-end">{`Dense: pane has ${e.props.scroll.bodyRows} rows, Detailed needs ${DETAILED_ROWS}`}</Text>
+        {button('pane-settings', '⚙ Settings', () => showSettings($), { hotkey: 's' })}
+        {canMinimize && (isDesktop || !isCompact) && button('pane-minimize', '▁ Minimize', minimize, { hotkey: 'm' })}
       </Box>
     )
 
@@ -1404,6 +1392,52 @@ export const register: Register = on => {
           </Box>
         )
       }
+      if (S.apiKeys === null && tab === 'Workflow') void loadApiKeys($)
+      // Under each API budget's cap: its key, shown by its last four characters.
+      const keyRow = (one: (typeof API_KEYS)[number]): RenderChildren => {
+        const id = `set-key-${one.budget}`
+        const editing = `apiKey:${one.budget}`
+        if (state.editing === editing && Input !== undefined) {
+          return row(
+            id,
+            'API key',
+            <Box key={`${id}-field`} flexDirection="column" flexGrow={1}>
+              <Input
+                key={`${id}-input`}
+                placeholder={`${one.vendor} API key`}
+                submitLabel="save"
+                autoFocus
+                onSubmit={async (value: string) => {
+                  const problem = value.trim() === '' ? 'paste a key, or press Cancel' : await saveApiKey($, one.budget, value)
+                  await update($, settingsView, now => ({ ...now, editing: problem === null ? null : editing, error: problem, isConfirmingReset: false }))
+                }}
+              />
+              {state.error !== null && <Text color="red">✗ {state.error}</Text>}
+              <Box key={`${id}-cancel`}>{compact(`${id}-cancel-button`, 'Cancel', () => show({}))}</Box>
+            </Box>,
+          )
+        }
+        const keys = S.apiKeys
+        const saved = keys?.saved?.[one.budget] ?? null
+        const isFromEnv = keys?.fromEnv[one.budget] === true
+        const canChange = !isFromEnv && keys !== null && keys.saved !== null
+        return row(
+          id,
+          'API key',
+          isFromEnv ? <Text key={`${id}-env`} wrap="truncate-end"><Text color="green">✓ </Text>{`from ${one.env} `}</Text>
+          : keys === null ? <Text key={`${id}-reading`} dimColor>reading… </Text>
+          : keys.saved === null ? <Text key={`${id}-unread`} color="yellow">~/.dforge/api-keys.json could not be read </Text>
+          : saved === null ? <Text key={`${id}-none`} dimColor>not set </Text>
+          : <Text key={`${id}-set`}><Text color="green">✓ </Text>{`${saved} `}</Text>,
+          canChange && canType && compact(`${id}-edit`, saved === null ? 'Set' : 'Change', () => openField($, `${id}-input`, () => show({ editing })), { isMain: saved === null && Number(values[one.cap] ?? 0) > 0 }),
+          canChange && saved !== null && compact(`${id}-remove`, 'Remove', async () => {
+            const problem = await saveApiKey($, one.budget, '')
+            if (problem !== null) $.ui.toast(`dforge: API key not removed: ${problem}`)
+          }),
+          canChange && !canType && saved === null && <Text key={`${id}-cli`} dimColor>{`set it in a terminal, or export ${one.env}`}</Text>,
+        )
+      }
+      const after: Record<string, RenderChildren> = Object.fromEntries(API_KEYS.map(one => [one.cap, keyRow(one)]))
       const consent = S.consentPending
       const consentSpec = consent === null ? undefined : SCHEMA[consent.key]
       const custom: Record<string, RenderChildren> = {
@@ -1467,6 +1501,7 @@ export const register: Register = on => {
           problems: S.settingProblems,
           custom,
           top: tab === 'Notifications' ? webhookRows : null,
+          after,
         },
         {
           openTab: next => show({ tab: next }),
@@ -1548,58 +1583,6 @@ export const register: Register = on => {
         },
         e.props.bodyColumns,
       ))
-    }
-
-    if (isDense) {
-      // A task waiting on the person is the one to name: the row is all the dense layout has.
-      const waiting = summary?.tasks.find(task => task.state === 'waiting') ?? null
-      const inFlight = summary?.tasks.find(task => task.state === 'assigned') ?? null
-      const current =
-        waiting !== null ? `? Task ${waiting.n} waiting${waiting.question === null ? '' : `: ${waiting.question}`}`
-        : inFlight === null ? null
-        : `Task ${inFlight.n}${inFlight.title === '' ? '' : `: ${inFlight.title}`}`
-      const dense: DenseInput = {
-        email: who?.email ?? null,
-        billing,
-        remote: remoteRuns(remoteNow.clients, remoteNow.setting),
-        context: head === null ? null : { tokens: head.tokens, limit: head.limit },
-        estimate,
-        turnsLeft: head === null ? null : turnsToBudget(await read($, turnTokens), head.limit),
-        limits,
-        shells: background,
-        agents: running.map(one => shortSeat(one.seat)),
-        run: summary === null || summary.total === 0 ? null : { done: summary.done, total: summary.total, current },
-        todos: items.length === 0 ? null : { done: doneCount, total: items.length, current: items.find(item => item.status === 'in_progress')?.text ?? null },
-        repo: git,
-        refused: refused.length,
-        isGuardOn: o.guardAttribution,
-        now,
-      }
-      const rows = o.shown.flatMap(name => {
-        const runs = denseLine(name, dense)
-        return runs === null ? [] : [{ key: `dense-${name}`, runs: runsCut(runs, room) }]
-      })
-      return glyphed(
-        <Box flexDirection="column">
-          {resumeCard}
-          {problemLine}
-          <Box key="dense-now" flexDirection="row" alignItems="center" columnGap={1}>
-            <Box key="dense-now-text" flexGrow={1} flexShrink={1}>
-              <Text key="now" wrap="truncate-end">
-                {drawRuns('now', nowLine(actNow, now, work, glyphs))}
-              </Text>
-            </Box>
-          </Box>
-          {!rows.some(row => row.key === 'dense-account') && [controls, shortNote]}
-          {rows.map(row => [
-            <Box key={row.key}>
-              <Text wrap="truncate-end">{drawRuns(row.key, row.runs)}</Text>
-            </Box>,
-            row.key === 'dense-account' && [controls, shortNote],
-          ])}
-          {actions}
-        </Box>
-      )
     }
 
     // Each section is a card: a rounded frame in its own color, its title and
@@ -2849,6 +2832,11 @@ const S = {
   brokenConfig: null as string | null,
   // Keys something outside the settings file forces, with the words their rows show.
   locks: {} as Record<string, string>,
+  // Each API key as the settings view shows it: saved holds the last four
+  // characters (null when the file could not be read), fromEnv which the
+  // environment sets. Null until read; the mod never holds a whole key.
+  apiKeys: null as { saved: Record<ApiBudget, string | null> | null; fromEnv: Record<ApiBudget, boolean> } | null,
+  isReadingApiKeys: false,
   // Skill-enforced settings changed since the model was last told, with their new values.
   changed: {} as Record<string, SettingValue>,
   // Claude keys this session saved: the engine's settings snapshot may not show another process's write at once.
@@ -4858,9 +4846,54 @@ async function expand($: EngineInterface, isDocking: boolean) {
 /** Opens the settings afresh: no half-typed value, pending consent or pending reset survives a close. */
 async function showSettings($: EngineInterface) {
   S.consentPending = null
+  // Read again when the Workflow tab next draws, so a key saved elsewhere shows.
+  S.apiKeys = null
   if ((await read($, notifier)).editing !== null) await update($, notifier, now => ({ ...now, editing: null, error: null }))
   await update($, settingsView, now => ({ ...now, editing: null, error: null, isConfirmingReset: false }))
   await update($, view, () => 'settings')
+}
+
+/** Reads which API keys are saved, by their last four characters, and which the environment sets. */
+async function loadApiKeys($: EngineInterface) {
+  if (S.isReadingApiKeys) return
+  S.isReadingApiKeys = true
+  try {
+    // $.env.get takes only a literal name.
+    const fromEnv = {
+      anthropic: Boolean(await $.env.get('DFORGE_ANTHROPIC_API_KEY')),
+      openai: Boolean(await $.env.get('DFORGE_OPENAI_API_KEY')),
+      agentrouter: Boolean(await $.env.get('DFORGE_AGENTROUTER_API_KEY')),
+    }
+    const ran = await $.process.run(['node', `${$.plugin.root}/scripts/lib/dforge-config.mjs`, 'key-status'], { timeoutMs: 15_000 }).catch(() => null)
+    let saved: Record<ApiBudget, string | null> | null = null
+    try {
+      const data: unknown = ran?.exitCode === 0 ? JSON.parse(ran.stdout) : null
+      if (data !== null && typeof data === 'object') {
+        const tail = (value: unknown) => (typeof value === 'string' ? value : null)
+        const one = data as Record<string, unknown>
+        saved = { anthropic: tail(one.anthropic), openai: tail(one.openai), agentrouter: tail(one.agentrouter) }
+      }
+    } catch {
+      // Unparsed output reads as a file that could not be read.
+    }
+    S.apiKeys = { saved, fromEnv }
+  } finally {
+    S.isReadingApiKeys = false
+  }
+  $.ui.invalidate('ui.render')
+}
+
+/** Saves a budget's API key, or removes it when the text is empty; resolves why not, or null once saved. */
+async function saveApiKey($: EngineInterface, budget: ApiBudget, text: string): Promise<string | null> {
+  try {
+    // The key goes on standard input, so it never shows in a process listing.
+    const ran = await $.process.run(['node', `${$.plugin.root}/scripts/lib/dforge-config.mjs`, 'key-set', budget], { stdin: text, timeoutMs: 15_000 })
+    if (ran.exitCode !== 0) return ran.stderr.trim().replace(/^dforge-config: /, '') || `dforge-config exited ${ran.exitCode}`
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  await loadApiKeys($)
+  return null
 }
 
 /** ~/.dforge/config.json, or null when no home directory is set. */
