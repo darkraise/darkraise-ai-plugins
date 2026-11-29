@@ -471,5 +471,26 @@ fl_in "$REPO" --session s-fin-0009 take --wait 0 >/dev/null 2>&1; t1=$?
 check "take: a holder whose run file cannot be parsed keeps the lock" "$t1|$(lk '[.state, .holder.kind, .holder.id]')" \
   "4|[\"held\",\"run\",\"$RID\"]"
 
+# --- resume makes checks c and e too; clear names a stranded primary ---
+fin_repo fin-resume-ce
+run_in s-fin-0010
+ar_in "$REPO" --session s-fin-0010 stop --reason test >/dev/null 2>&1
+ar_in "$REPO" --session s-fin-0011 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1
+err=$(ar_in "$REPO" --session s-fin-0010 resume 2>&1 >/dev/null); r1=$?
+has "resume: refused by rule c beside a worktree run with no workspace yet" "$r1|$err" "4|auto-run: auto run "
+has "resume: rule c's line names the spec or plan phase" "$err" "is writing its spec or plan in the primary checkout"
+ar_in "$REPO" --session s-fin-0011 stop --reason test >/dev/null 2>&1
+fl_in "$REPO" --session s-fin-0012 take --plan docs/p2.md --base main
+git -C "$REPO" checkout -q -b off
+beat_aged s-fin-0012 200
+err=$(ar_in "$REPO" --session s-fin-0010 resume --run "$RID" 2>&1 >/dev/null); r2=$?
+check "resume: refused by rule e while a failed finish left the primary off its branch" "$r2|$err" \
+  "4|auto-run: the primary is on off, left there by a failed finish of docs/p2.md; it was on main"
+out=$(fl_in "$REPO" --session s-fin-0012 clear 2>&1); c1=$?
+[ -f "$LOCK" ]; e1=$?
+check "clear: a stranded primary is named before the lock goes" "$c1|$out|$e1" \
+  "0|finish-lock: the primary is still on off; it was on main|1"
+git -C "$REPO" checkout -q main
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
