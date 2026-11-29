@@ -2,6 +2,9 @@
 # an epic register) owns for its whole life, and the lanes cut from it.
 # Defines functions only.
 
+# shellcheck source=auto-run.sh
+. "$(dirname "${BASH_SOURCE[0]}")/auto-run.sh"
+
 # ws_slug NAME — the basename without .md and without a leading YYYY-MM-DD-.
 ws_slug() {
   local name
@@ -22,4 +25,159 @@ ws_launch() {
   status=$?
   [ "$status" -ne 0 ] || printf 'attach: tmux attach -t %s\n' "$name"
   return "$status"
+}
+
+_ws_jq() { "${DFORGE_JQ:-jq}" "$@" | tr -d '\r'; }
+_ws_checkout() { git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null | tr -d '\r'; }
+_ws_record() { printf '%s/sdd/workspace.json\n' "$(dforge_dir state "$1")"; }
+_ws_lane_record() { printf '%s/sdd/worktree.json\n' "$(dforge_dir state "$1")"; }
+
+# _ws_lane_field TOP FIELD — FIELD of TOP's worktree record when it is a lane
+# record: kind made with a workspace.
+_ws_lane_field() {
+  local file
+  file=$(_ws_lane_record "$1")
+  [ -f "$file" ] || return 1
+  _ws_jq -er --arg f "$2" 'select(.kind == "made" and (.workspace // null) != null) | .[$f] // empty' < "$file" 2>/dev/null
+}
+
+# _ws_plan_key NAME TOP — NAME as a repository-relative document key.
+_ws_plan_key() {
+  local name=${1//\\//}
+  name=${name#"$(dr_native_path "$2")"/}
+  name=${name#"$2"/}
+  name=${name#./}
+  dforge_name_key "$name"
+}
+
+# ws_default_branch — origin/HEAD's branch, else main or master when exactly
+# one of them exists locally.
+ws_default_branch() {
+  local head have=()
+  head=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | tr -d '\r')
+  if [ -n "$head" ]; then printf '%s\n' "${head#origin/}"; return 0; fi
+  git show-ref --verify --quiet refs/heads/main && have+=(main)
+  git show-ref --verify --quiet refs/heads/master && have+=(master)
+  [ "${#have[@]}" -eq 1 ] || return 1
+  printf '%s\n' "${have[0]}"
+}
+
+# ws_top [DIR] — the workspace top for DIR's checkout: the checkout itself
+# when it holds a workspace record, a lane's workspace while that still does.
+ws_top() {
+  local top ws
+  top=$(_ws_checkout "${1:-.}") || return 1
+  [ -n "$top" ] || return 1
+  if [ -f "$(_ws_record "$top")" ]; then dr_native_path "$top"; echo; return 0; fi
+  ws=$(_ws_lane_field "$top" workspace) && [ -n "$ws" ] || return 1
+  [ -f "$(_ws_record "$ws")" ] || return 1
+  printf '%s\n' "$ws"
+}
+
+# ws_lane_plan [DIR] — the plan a lane checkout was made for.
+ws_lane_plan() {
+  local top
+  top=$(_ws_checkout "${1:-.}") && [ -n "$top" ] || return 1
+  _ws_lane_field "$top" madeFor
+}
+
+# ws_get FIELD [TOP] — one field of the workspace record.
+ws_get() {
+  local top=${2:-}
+  [ -n "$top" ] || top=$(ws_top) || return 1
+  _ws_jq -er --arg f "$1" '.[$f] // empty | tostring' < "$(_ws_record "$top")" 2>/dev/null
+}
+
+# _ws_ledger_open FILE TOP — the ledger's plan is unfinished: completed.md
+# beside the plan does not record it, and a task of the plan, or the plan
+# itself, is missing its complete line.
+_ws_ledger_open() {
+  local plan key file index n num done_tasks
+  plan=$(ledger_plan "$1")
+  [ -n "$plan" ] || return 1
+  key=$(_ws_plan_key "$plan" "$2") || key=$plan
+  file="$2/$key"
+  index="$(dirname "$file")/completed.md"
+  if [ -f "$index" ] && tr -d '\r' < "$index" | grep -qF "\`$key\`"; then return 1; fi
+  [ -f "$file" ] || return 0
+  done_tasks=$(ledger_done "$1")
+  n=0
+  while IFS=$'\t' read -r num _; do
+    [ -n "$num" ] || continue
+    n=$((n + 1))
+    grep -qx "$num" <<<"$done_tasks" || return 0
+  done < <(plan_tasks "$file")
+  [ "$n" -eq 0 ]
+}
+
+# _ws_own_branch BRANCH PLAN — BRANCH is the one a plan is cut on in place.
+_ws_own_branch() {
+  local slug
+  slug=$(ws_slug "$2")
+  [[ $1 =~ ^(plan|auto)/$slug(-[0-9]+)?$ ]]
+}
+
+# ws_busy CHECKOUT [EXCEPT_PLAN] — status 0 and one reason line when
+# CHECKOUT, a workspace or a lane, is busy; status 1 when idle. EXCEPT_PLAN's
+# own ledger, branch and auto run do not count.
+ws_busy() {
+  local top except=${2:-} ekey="" want what branch f plan pkey json id sid ws
+  top=$(_ws_checkout "$1") && [ -n "$top" ] || return 1
+  [ -z "$except" ] || ekey=$(_ws_plan_key "$except" "$top") || ekey=$except
+  if [ -f "$(_ws_record "$top")" ]; then
+    want=$(ws_get branch "$top") what="workspace branch"
+  else
+    want=$(_ws_lane_field "$top" branch) what="lane branch"
+  fi
+  branch=$(git -C "$top" branch --show-current 2>/dev/null | tr -d '\r')
+  if [ "$branch" != "$want" ] && { [ -z "$ekey" ] || ! _ws_own_branch "$branch" "$ekey"; }; then
+    printf 'off the %s (on %s)\n' "$what" "${branch:-detached}"
+    return 0
+  fi
+  for f in "$(dforge_dir state "$top")"/sdd/*/progress.md; do
+    [ -f "$f" ] || continue
+    plan=$(ledger_plan "$f")
+    [ -n "$plan" ] || continue
+    pkey=$(_ws_plan_key "$plan" "$top") || pkey=$plan
+    [ "$pkey" != "$ekey" ] || continue
+    if _ws_ledger_open "$f" "$top"; then printf 'plan %s has an unfinished ledger\n' "$plan"; return 0; fi
+  done
+  json=$(ar_runs_json "$(plan_primary_root "$top")" 2>/dev/null) || json='[]'
+  while IFS=$'\x1f' read -r id sid ws plan; do
+    [ -n "$id" ] && ar_same_checkout "$ws" "$top" || continue
+    if [ -n "$ekey" ] && [ -n "$plan" ] && [ "$(_ws_plan_key "$plan" "$top" || printf '%s' "$plan")" = "$ekey" ]; then continue; fi
+    ar_run_live "$sid" || continue
+    printf 'auto run %s is active here\n' "$id"
+    return 0
+  done < <(_ws_jq -r '.[] | select(.active) | [.id, (.session // ""), (.workspace // ""), (.plan // "")] | join("\u001f")' <<<"$json")
+  return 1
+}
+
+# ws_lanes TOP — "<lane top>\t<plan>\t<branch>" for each lane of TOP.
+ws_lanes() {
+  local wt
+  while IFS= read -r -d '' wt; do
+    case $wt in worktree\ *) wt=${wt#worktree } ;; *) continue ;; esac
+    ar_same_checkout "$(_ws_lane_field "$wt" workspace)" "$1" || continue
+    printf '%s\t%s\t%s\n' "$(dr_native_path "$wt")" "$(_ws_lane_field "$wt" madeFor)" "$(_ws_lane_field "$wt" branch)"
+  done < <(dr_worktree_list git -C "$1")
+}
+
+# ws_all [PRIMARY] — each workspace top of the repository.
+ws_all() {
+  local wt primary=${1:-}
+  [ -n "$primary" ] || primary=$(plan_primary_root) || return 1
+  while IFS= read -r -d '' wt; do
+    case $wt in worktree\ *) wt=${wt#worktree } ;; *) continue ;; esac
+    [ ! -f "$(_ws_record "$wt")" ] || { dr_native_path "$wt"; echo; }
+  done < <(dr_worktree_list git -C "$primary")
+}
+
+# ws_log TOP OPERATION RESULT — one tab-separated line in TOP's workspace log.
+ws_log() {
+  local dir
+  dir=$(dforge_dir state "$1")
+  [ -d "$dir" ] || return 0
+  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}" "$3" \
+    >> "$dir/workspace.log" 2>/dev/null || true
 }
