@@ -6586,6 +6586,44 @@ describe('resume offer', () => {
     }
   })
 
+  // The roadmap the offer's cache key stats in a workspace session: the
+  // record's programme, none for an epic register, roadmap.md with no record.
+  const WS = '/home/me/code/shop-media'
+  const LANE = '/home/me/code/shop-media--band'
+  const workspaceRecord = (programme: string) => ({ text: JSON.stringify({ programme, branch: 'feat/media', featureBase: 'main' }), mtimeMs: 1 })
+  const roadmapCases: [string, string, World['files'], string[], string[]][] = [
+    ['a roadmap workspace', WS, { [`${WS}/.dforge/sdd/workspace.json`]: workspaceRecord('docs/dforge/roadmaps/media.md') }, [`${WS}/docs/dforge/roadmaps/media.md`], [`${WS}/docs/dforge/roadmap.md`]],
+    ['an epic-register workspace', WS, { [`${WS}/.dforge/sdd/workspace.json`]: workspaceRecord('docs/dforge/registers/2026-11-28-data-programme.md') }, [], [`${WS}/docs/dforge/roadmap.md`, `${WS}/docs/dforge/roadmaps/media.md`]],
+    ['no record', WS, {}, [`${WS}/docs/dforge/roadmap.md`], [`${WS}/docs/dforge/roadmaps/media.md`]],
+    [
+      'a lane',
+      LANE,
+      {
+        [`${LANE}/.dforge/sdd/worktree.json`]: { text: JSON.stringify({ kind: 'made', madeFor: '2026-10-14-band', workspace: WS }), mtimeMs: 1 },
+        [`${WS}/.dforge/sdd/workspace.json`]: workspaceRecord('docs/dforge/roadmaps/media.md'),
+      },
+      [`${LANE}/docs/dforge/roadmaps/media.md`],
+      [`${LANE}/docs/dforge/roadmap.md`, `${WS}/docs/dforge/roadmaps/media.md`],
+    ],
+  ]
+  for (const [name, checkout, records, watched, unwatched] of roadmapCases) {
+    test(`offer times watch the workspace roadmap: ${name}`, async ($, on) => {
+      const stats: string[] = []
+      on('fs.stat', {} as never, ((_$: unknown, e: { path: string }, next: (e: unknown) => unknown) => {
+        stats.push(e.path)
+        return next(e)
+      }) as never)
+      const w = await begin($, on, RESUMABLE, {
+        w: { checkout },
+        more: { [checkout]: { text: '', kind: 'dir' }, [`${checkout}/.dforge/handoff/stored.md`]: { text: marked(RESUMABLE, 900), mtimeMs: 900_000 }, ...records },
+      })
+      expect(w.nextStepRuns).toEqual([checkout])
+      for (const path of watched) expect(stats).toContain(path)
+      for (const path of unwatched) expect(stats).not.toContain(path)
+      expect(stats).toContain('/home/me/code/shop/docs/dforge/roadmap.md')
+    })
+  }
+
   test('runs again once an auto run ends, though no keyed file changed', async ($, on) => {
     const w = await begin($, on, marked(RESUMABLE, 900), {
       w: { nextStepOuts: [{ exitCode: 0, stdout: recomputed('Resume at Task 3', 950) }, { exitCode: 0, stdout: recomputed('Resume at Task 5', 950) }] },
