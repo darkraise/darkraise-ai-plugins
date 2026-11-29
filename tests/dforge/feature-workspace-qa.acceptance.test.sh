@@ -113,6 +113,30 @@ mkrmws() { # mkrmws <name>: fx plus a roadmap workspace "media" (milestone M1, o
     "| M1 | Media MVP | every epic resolved | $DOCS/registers/media-m1.md | open | - |" > "$W/$RM1"
   git -C "$W" add -A >/dev/null && git -C "$W" commit -qm "the roadmap"
 }
+stub_tmux() { # stub_tmux <dir>: a tmux in <dir>/bin that logs its argv, one argument per line, to <dir>/tmux.argv
+  mkdir -p "$1/bin"
+  cat > "$1/bin/tmux" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$@" >> '$1/tmux.argv'
+printf -- '--\n' >> '$1/tmux.argv'
+case \${1:-} in has-session) exit 1 ;; esac
+exit 0
+STUB
+  chmod +x "$1/bin/tmux"
+}
+no_tmux_path() { # no_tmux_path <dir>: PATH with each directory holding a tmux replaced by links to its other entries
+  local out="" d e i=0 shim
+  local IFS=:
+  for d in $PATH; do
+    if [ -x "$d/tmux" ]; then
+      i=$((i + 1)); shim="$1/shim$i"; mkdir -p "$shim"
+      for e in "$d"/*; do [ "${e##*/}" = tmux ] || ln -sf "$e" "$shim/${e##*/}" 2>/dev/null; done
+      d=$shim
+    fi
+    out="${out:+$out:}$d"
+  done
+  printf '%s' "$out"
+}
 beat() { # beat <session> [age]: the cockpit heartbeat of a live session (200 reads as gone)
   local f="$HOME/.claude/$PLUGIN/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
   mkdir -p "$(dirname "$f")"
@@ -542,6 +566,229 @@ if selected A12; then
   parked=$(find "$R/$STATE" -path '*removed-worktrees*' -type f 2>/dev/null)
   has "A12: remove --discard parks workspace.log" "$parked" "workspace.log"
   has "A12: remove --discard parks workspace.json" "$parked" "workspace.json"
+fi
+
+# ================================================================= A13
+if selected A13; then
+  mkws a13a
+  git -C "$R" remote add origin "$TMP/a13a-nowhere.git"
+  cm "$R" base.txt "from the base" "a base commit after create"
+  basehead=$(git -C "$R" rev-parse main)
+  w "$W" sync
+  check "A13: sync on an idle workspace exits 0" "$RC" 0
+  check "A13: the workspace contains the base commit" "$(git -C "$W" merge-base --is-ancestor "$basehead" HEAD && echo yes || echo no)" yes
+  check "A13: the workspace has the base file" "$(cat "$W/base.txt" 2>/dev/null)" "from the base"
+  check "A13: the workspace stays on its branch" "$(git -C "$W" branch --show-current)" feat/data-programme
+  check "A13: sync fetched nothing" "$(git -C "$R" for-each-ref refs/remotes | wc -l | tr -d ' ')" 0
+  check "A13: the feature base is unchanged" "$(git -C "$R" rev-parse main)" "$basehead"
+  # a conflicting merge
+  mkws a13b
+  cm "$W" shared.txt "workspace side" "workspace edit"
+  cm "$R" shared.txt "base side" "base edit"
+  before=$(git -C "$W" rev-parse HEAD)
+  w "$W" sync
+  check "A13: a conflicting sync exits 4" "$RC" 4
+  check "A13: the workspace branch head is unchanged" "$(git -C "$W" rev-parse HEAD)" "$before"
+  check "A13: the merge was aborted" "$([ -e "$(git -C "$W" rev-parse --git-dir)/MERGE_HEAD" ] && echo yes || echo no)" no
+  check "A13: the tree is clean" "$(git -C "$W" status --porcelain | wc -l | tr -d ' ')" 0
+  has "A13: the conflicting path is printed" "$ALL" "shared.txt"
+fi
+
+# ================================================================= A14
+if selected A14; then
+  # the workspace is busy: a plan branch cut in place
+  mkws a14a
+  cm "$R" base.txt "from the base" "a base commit"
+  once "$W" bash "$PW" cut plan/data-gates --plan "$DOCS/plans/$G.md"
+  head=$(git -C "$W" rev-parse HEAD)
+  w "$W" sync
+  nonzero "A14: sync while the workspace is busy is refused" "$RC"
+  has "A14: it names the plan" "$ALL" "data-gates"
+  check "A14: nothing was merged" "$(git -C "$W" rev-parse HEAD)" "$head"
+  # the workspace is busy: an unfinished ledger
+  mkws a14b
+  cm "$R" base.txt "from the base" "a base commit"
+  ledger "$W" "$G"
+  head=$(git -C "$W" rev-parse HEAD)
+  w "$W" sync
+  nonzero "A14: sync with an unfinished ledger is refused" "$RC"
+  has "A14: it names the ledger's plan" "$ALL" "data-gates"
+  check "A14: nothing was merged with an unfinished ledger" "$(git -C "$W" rev-parse HEAD)" "$head"
+  # a lane is busy
+  mkws a14c
+  cm "$R" base.txt "from the base" "a base commit"
+  w "$W" lane open --plan "$DOCS/plans/$I.md"
+  L=$(lane_of data-imports)
+  ledger "$L" "$I"
+  head=$(git -C "$W" rev-parse HEAD)
+  w "$W" sync
+  nonzero "A14: sync while a lane is busy is refused" "$RC"
+  has "A14: it names the lane's plan" "$ALL" "data-imports"
+  check "A14: nothing was merged with a busy lane" "$(git -C "$W" rev-parse HEAD)" "$head"
+fi
+
+# ================================================================= A15
+if selected A15; then
+  mkws a15
+  P1="$DOCS/plans/$G.md" P2="$DOCS/plans/$I.md"
+  cm "$R" later.txt "after create" "a feature-base commit after create"
+  later=$(git -C "$R" rev-parse main)
+  # a plan cut in place, finished into the workspace branch
+  once "$W" bash "$PW" cut plan/data-gates --plan "$P1"
+  cm "$W" gates.txt gates "gates work"
+  git -C "$W" checkout -q feat/data-programme
+  git -C "$W" merge -q --no-ff plan/data-gates -m "merge the gates plan"
+  once "$W" bash "$PW" close "$W" --branch plan/data-gates --base feat/data-programme --plan "$P1"
+  check "A15: the in-workspace plan closes" "$RC" 0
+  # a lane plan, finished into the workspace branch
+  w "$W" lane open --plan "$P2"
+  L=$(lane_of data-imports)
+  cm "$L" imports.txt imports "imports work"
+  w "$W" merge --plan "$P2"
+  check "A15: the lane plan merges into the workspace" "$RC" 0
+  once "$W" bash "$PW" close "$L" --branch feat/data-programme--data-imports --base feat/data-programme --plan "$P2"
+  check "A15: the lane closes" "$RC" 0
+  check "A15: the workspace holds both plans' work" "$(cat "$W/gates.txt" "$W/imports.txt" | tr '\n' ' ')" "gates imports "
+  check "A15: the feature base's head is unchanged" "$(git -C "$R" rev-parse main)" "$later"
+  check "A15: the workspace branch has no feature-base commit made after create" "$(git -C "$W" merge-base --is-ancestor "$later" feat/data-programme && echo yes || echo no)" no
+  check "A15: the later base file is absent from the workspace" "$([ -e "$W/later.txt" ] && echo yes || echo no)" no
+  w "$W" sync
+  check "A15: workspace sync exits 0" "$RC" 0
+  check "A15: after sync the workspace branch contains the feature-base commit" "$(git -C "$W" merge-base --is-ancestor "$later" feat/data-programme && echo yes || echo no)" yes
+  check "A15: sync leaves the feature base's head unchanged" "$(git -C "$R" rev-parse main)" "$later"
+fi
+
+# ================================================================= A16
+if selected A16; then
+  mkws a16
+  P2="$DOCS/plans/$I.md"
+  cm "$W" ws.txt advance "the workspace branch moves on"
+  wshead=$(git -C "$W" rev-parse feat/data-programme)
+  w "$W" lane open --plan "$P2"
+  check "A16: lane open exits 0" "$RC" 0
+  L=$(lane_of data-imports)
+  check "A16: the lane is the workspace's sibling <workspace>--<slug>" "$([ -d "$L" ] && echo yes || echo no)" yes
+  check "A16: the lane is on <workspace branch>--<slug>" "$(git -C "$L" branch --show-current)" feat/data-programme--data-imports
+  check "A16: the lane was cut from the workspace branch" "$(git -C "$L" merge-base HEAD feat/data-programme)" "$wshead"
+  rec="$L/$STATE/sdd/worktree.json"
+  check "A16: the lane's record is made" "$(jqf "$rec" .kind)" made
+  check "A16: the lane's record is for the plan" "$(jqf "$rec" .madeFor)" "$I"
+  check "A16: the lane's record names the workspace" "$(jqf "$rec" .workspace)" "$W"
+  check "A16: the plan's handoff is written in the lane" "$([ -f "$L/$STATE/handoff/$I.md" ] && echo yes || echo no)" yes
+  check "A16: no handoff for the plan is written in the workspace" "$([ -f "$W/$STATE/handoff/$I.md" ] && echo yes || echo no)" no
+  # finishing the lane's plan while the workspace is idle
+  mkdir -p "$L/$STATE/sdd/$I"
+  printf '# SDD ledger — plan: %s/plans/%s.md\nTask 1: implementer inline (assigned; base 0000000)\nFinal review: clean (2 rounds)\n' "$DOCS" "$I" > "$L/$STATE/sdd/$I/progress.md"
+  cm "$L" lane.txt "lane work" "the lane's work"
+  once "$L" bash "$SCRIPTS/review-record" retain "$P2" --from "$L"
+  check "A16: review-record retain exits 0" "$RC" 0
+  git -C "$L" add -A >/dev/null && git -C "$L" commit -qm "retain the review record"
+  w "$W" merge --plan "$P2"
+  check "A16: with the workspace idle the lane merges into the workspace branch" "$RC" 0
+  check "A16: the lane's work is on the workspace branch" "$(cat "$W/lane.txt" 2>/dev/null)" "lane work"
+  rm -rf "$L/$STATE/sdd/$I"
+  once "$W" bash "$PW" close "$L" --branch feat/data-programme--data-imports --base feat/data-programme --plan "$P2"
+  check "A16: plan-worktree close exits 0" "$RC" 0
+  check "A16: the lane worktree is removed" "$([ -e "$L" ] && echo yes || echo no)" no
+  check "A16: the lane branch is deleted" "$(git -C "$R" for-each-ref refs/heads/feat/data-programme--data-imports | wc -l | tr -d ' ')" 0
+  parked=$(find "$R/$STATE" -path '*removed-worktrees*' -type f 2>/dev/null)
+  has "A16: the lane's state is parked under the primary's removed-worktrees" "$parked" "$I.md"
+  check "A16: the review record is retained in the workspace" "$([ -f "$W/$DOCS/reviews/$I.md" ] && echo yes || echo no)" yes
+  check "A16: the workspace is still on its branch" "$(git -C "$W" branch --show-current)" feat/data-programme
+fi
+
+# ================================================================= A17
+if selected A17; then
+  mkws a17
+  P2="$DOCS/plans/$I.md" P3="$DOCS/plans/$X.md"
+  # a live owner of the plan
+  claim "$R" "$X" s-owner-1
+  w "$W" lane open --plan "$P3"
+  nonzero "A17: lane open for a plan with a live owner is refused" "$RC"
+  check "A17: no lane was made for it" "$([ -e "$(lane_of data-export)" ] && echo yes || echo no)" no
+  check "A17: no worktree was added" "$(wtcount "$R")" 2
+  # a lane whose claim is gone
+  w "$W" lane open --plan "$P2"
+  check "A17: lane open for a free plan exits 0" "$RC" 0
+  L=$(lane_of data-imports)
+  claim "$L" "$I" s-gone-1
+  beat s-gone-1 200
+  once "$L" bash "$HO" list
+  has "A17: handoff list reports the claim gone" "$OUT" "gone"
+  count=$(wtcount "$R")
+  w "$W" lane open --plan "$P2"
+  check "A17: lane open on a lane whose claim is gone exits 0" "$RC" 0
+  check "A17: it reuses the lane: no worktree was added" "$(wtcount "$R")" "$count"
+  check "A17: it reuses the lane: no second lane" "$(ls "$FX" | grep -c -- '--data-imports')" 1
+  has "A17: it names the lane" "$OUT" "$L"
+fi
+
+# ================================================================= A18
+if selected A18; then
+  mkws a18
+  P2="$DOCS/plans/$I.md"
+  stub_tmux "$TMP/a18stub"
+  once "$W" env PATH="$TMP/a18stub/bin:$PATH" bash "$WS" lane open --plan "$P2" --launch
+  check "A18: lane open --launch with tmux exits 0" "$RC" 0
+  L=$(lane_of data-imports)
+  argv=$(cat "$TMP/a18stub/tmux.argv" 2>/dev/null)
+  has "A18: tmux was asked for a new session" "$argv" "new-session"
+  has "A18: the session is detached" "$argv" "-d"
+  has "A18: the session is named after the lane" "$(grep -- 'data-imports' "$TMP/a18stub/tmux.argv" | head -3)" "data-imports"
+  has "A18: its command line carries the handoff prompt (the plan)" "$argv" "$DOCS/plans/$I.md"
+  has "A18: its command line carries the handoff prompt (the first instruction)" "$argv" "scripts/handoff"
+  has "A18: the prompt names the plan's handoff" "$argv" "$L/$STATE/handoff/$I.md"
+  has "A18: the attach command is printed" "$OUT" "tmux attach"
+  nt=$(no_tmux_path "$TMP/a18shim")
+  check "A18: the fixture PATH really has no tmux" "$(PATH="$nt" command -v tmux >/dev/null 2>&1 && echo yes || echo no)" no
+  mkws a18b
+  once "$W" env PATH="$nt" bash "$WS" lane open --plan "$P2" --launch
+  nonzero "A18: lane open --launch with no tmux exits non-zero" "$RC"
+  has "A18: with no tmux the launch block is printed" "$ALL" "Launch in"
+  has "A18: the launch block carries the handoff prompt" "$ALL" "claim it with"
+  L=$(lane_of data-imports)
+  check "A18: with no tmux the lane record names no tmux session" "$(jqf "$L/$STATE/sdd/worktree.json" '.tmux // "none"')" none
+fi
+
+# ================================================================= A20
+if selected A20; then
+  mkws a20
+  P2="$DOCS/plans/$I.md" P3="$DOCS/plans/$X.md"
+  w "$W" lane open --plan "$P2"
+  L=$(lane_of data-imports)
+  w "$W" list
+  check "A20: list exits 0" "$RC" 0
+  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  has "A20: the lane line names the plan" "$line" "$DOCS/plans/$I.md"
+  has "A20: a lane with no claim shows its owner state" "$line" "owner none"
+  has "A20: a lane without tmux shows - for the tmux name" "$line" "tmux -"
+  has "A20: a lane before its first task shows no ledger" "$line" "no ledger"
+  lacks "A20: a lane before its first task is not waiting" "$line" "waiting"
+  # a live owner and a ledger line
+  claim "$L" "$I" s-lane-1
+  ledger "$L" "$I" "Task 1: implementer inline (assigned; base 0000000)"
+  w "$W" list
+  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  has "A20: a live owner shows" "$line" "owner live"
+  has "A20: the ledger's last line shows" "$line" "Task 1: implementer inline"
+  check "A20: the ledger's last line shows its age" "$(grep -cE 'Task 1: implementer inline.*\([0-9]+[smhd]\)' <<<"$line")" 1
+  lacks "A20: a fresh ledger is not waiting" "$line" "waiting"
+  now=$(date +%s)
+  once "$W" env WORKSPACE_NOW=$((now + 1700)) bash "$WS" list
+  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  lacks "A20: 28 minutes without a ledger change is not waiting" "$line" "waiting"
+  once "$W" env WORKSPACE_NOW=$((now + 1900)) bash "$WS" list
+  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  has "A20: 32 minutes without a ledger change is waiting" "$line" "waiting"
+  has "A20: the ledger's last line still shows" "$line" "Task 1: implementer inline"
+  check "A20: its age is about 32 minutes" "$(grep -cE '\((31|32)m\)' <<<"$line")" 1
+  # a lane launched in tmux shows its session name
+  stub_tmux "$TMP/a20stub"
+  once "$W" env PATH="$TMP/a20stub/bin:$PATH" bash "$WS" lane open --plan "$P3" --launch
+  L3=$(lane_of data-export)
+  w "$W" list
+  line=$(grep -F -- "$L3" <<<"$OUT" | head -1)
+  has "A20: a launched lane shows its tmux session name" "$line" "tmux $(basename "$L3")"
 fi
 
 echo
