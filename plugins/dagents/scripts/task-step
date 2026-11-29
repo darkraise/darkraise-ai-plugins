@@ -20,8 +20,9 @@
 # line, but no dispatch file and no task line, since the session writes its own
 # `implementer inline` assigned line. An executor task never takes it.
 # Exit: 0 ok; 2 usage, or any subcommand on a Host: codex plan; 3 no such task;
-# 4 an amendment does not apply, hold was refused because review-route reviews
-# the task alone, or review --group was given a task with no awaiting group
+# 4 an amendment does not apply, start was given a plan a feature workspace's
+# programme owns outside that workspace and its lanes, hold was refused
+# because review-route reviews the task alone, or review --group was given a task with no awaiting group
 # review line or one already in a group's review rounds; 5 (verdict) the seat
 # wrote no report, or one outside the grammar; 6 a required earlier step has
 # not run, or (verdict) a tracked file changed during the review; 7 the fix
@@ -832,8 +833,13 @@ group_round_tasks() {
 do_start() {
   local base base7 out rc n a agent="" best=-1 rank unknown=0 exec_id="" suffix=")" label titles kept=0
   local template="$plugin_root/skills/subagent-driven-development/references/implementer-prompt.md"
-  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene
+  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene outside
 
+  declare -F ws_outside >/dev/null || . "$HERE/lib/workspace.sh"
+  if outside=$(ws_outside plan "$plan_arg" 2>/dev/null); then
+    echo "task-step: $outside" >&2
+    exit 4
+  fi
   if [ -f "$state" ] && [ "$reset" -eq 0 ]; then
     kept=1
     base=$(jq -r '.base' "$state" | tr -d '\r')
