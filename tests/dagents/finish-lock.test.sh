@@ -100,7 +100,8 @@ state=$(lk '[.state, .failedHead, .primaryBranch]')
 t0=$SECONDS
 err=$(fl_in "$REPO" --session s-lock-0002 take --wait 8 2>&1 >/dev/null); t1=$?
 took=$((SECONDS - t0))
-quick=no; [ "$took" -lt 2 ] && quick=yes
+# A refused take that waited would use its 8 s; a Windows runner needs over 2 s for the call alone.
+quick=no; [ "$took" -lt 7 ] && quick=yes
 err2=$(fl_in "$REPO" --session s-lock-0002 fail 2>&1 >/dev/null); f1=$?
 fl_in "$REPO" --session s-lock-0003 clear; c1=$?
 [ -f "$LOCK" ]; e1=$?
