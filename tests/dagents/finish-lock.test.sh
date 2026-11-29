@@ -276,5 +276,161 @@ check "A30: a run that was rebound still holds its lock" "$t1|$after|$e1" \
 git -C "$REPO" switch -q main
 ar_in "$REPO" --session s-lock-0004 stop --reason "test done" >/dev/null 2>&1
 
+# ===== the finish lock in start, stop and resume =====
+fin_repo() { # fin_repo NAME — a fresh primary REPO with its LOCK; the runs and branches of earlier groups stay behind
+  REPO="$TMP/$1"
+  git init -q -b main "$REPO"
+  git -C "$REPO" commit -q --allow-empty -m init
+  LOCK="$REPO/.dagents/sdd/finish-lock.json"
+}
+run_in() { # run_in SESSION — an in-place run of SESSION started in the primary, plan docs/p.md; sets RID
+  ar_in "$REPO" --session "$1" start --spec "$SPEC" --isolation in-place >/dev/null 2>&1
+  ar_in "$REPO" --session "$1" attach --plan docs/p.md
+  RID=$(run_state_id "$REPO" "$1")
+}
+REFUSE_D='auto-run: a finish is merging in the primary checkout (session s-fin-00); start again when it is done'
+
+# --- A21: stop frees the run's lock when nothing moved ---
+fin_repo fin-a21
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+held=$(lk '[.state, .holder.kind, .plan, .base]')
+ar_in "$REPO" --session s-fin-0001 stop --reason test >/dev/null 2>&1
+[ -f "$LOCK" ]; e1=$?
+check "A21: auto-run stop releases a held lock of its run whose base has not moved" \
+  "$held|$e1|$(fl_in "$REPO" --session s-fin-0002 status)" "[\"held\",\"run\",\"docs/p.md\",\"main\"]|1|finish-lock: free"
+
+# --- A36: stop fails the lock when the base moved or a merge is in progress ---
+fin_repo fin-a36
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+git -C "$REPO" commit -q --allow-empty -m moved
+moved=$(head_of main)
+ar_in "$REPO" --session s-fin-0001 stop --reason test >/dev/null 2>&1
+r1=$(lk '[.state, .failedHead]')
+fl_in "$REPO" --session s-fin-0002 take 2>/dev/null; t1=$?
+fl_in "$REPO" --session s-fin-0002 clear
+git -C "$REPO" switch -q -c conflict
+printf 'b\n' > "$REPO/f.txt"; git -C "$REPO" add f.txt; git -C "$REPO" commit -q -m b
+git -C "$REPO" switch -q main
+printf 'a\n' > "$REPO/f.txt"; git -C "$REPO" add f.txt; git -C "$REPO" commit -q -m a
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+git -C "$REPO" merge -q conflict >/dev/null 2>&1
+ar_in "$REPO" --session s-fin-0001 stop --reason test >/dev/null 2>&1
+r2=$(lk .state)
+git -C "$REPO" merge --abort
+check "A36: auto-run stop leaves a lock whose base moved, or whose primary is mid-merge, failed" \
+  "$r1|$t1|$r2" "[\"failed\",\"$moved\"]|5|\"failed\""
+
+# --- A39: a stop off the recorded branch strands the lock ---
+fin_repo fin-a39
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+git -C "$REPO" checkout -q -b elsewhere
+ar_in "$REPO" --session s-fin-0001 stop --reason test >/dev/null 2>&1
+state=$(lk .state)
+want_e='auto-run: the primary is on elsewhere, left there by a failed finish of docs/p.md; it was on main'
+got=""
+for args in "--isolation in-place" "--isolation in-place --force" "--isolation worktree" "--isolation worktree --force"; do
+  # shellcheck disable=SC2086
+  err=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" $args 2>&1 >/dev/null); st=$?
+  got="$got$st:$([ "$err" = "$want_e" ] && echo same || echo "$err");"
+done
+err=$(fl_in "$REPO" --session s-fin-0002 with --wait 0 -- touch "$TMP/ran-e" 2>&1 >/dev/null); w1=$?
+[ -f "$TMP/ran-e" ]; e1=$?
+git -C "$REPO" checkout -q main
+ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1; s1=$?
+fl_in "$REPO" --session s-fin-0002 with --wait 0 -- touch "$TMP/ran-e"; w2=$?
+[ -f "$TMP/ran-e" ]; e2=$?
+check "A39: a stop with the primary off its recorded branch strands the lock" \
+  "$state|$got|$w1|$e1|$s1|$w2|$e2" "\"failed\"|4:same;4:same;4:same;4:same;|4|1|0|0|0"
+ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+
+# --- A29: a stop leaves a failed lock as it is ---
+fin_repo fin-a29
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+fl_in "$REPO" --session s-fin-0001 fail
+before=$(sum)
+ar_in "$REPO" --session s-fin-0001 stop --reason test >/dev/null 2>&1
+check "A29: auto-run stop by the holder leaves a failed lock" "$(sum)" "$before"
+
+# --- A28: rule d refuses an in-place start in the primary ---
+fin_repo fin-a28
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+e1=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place 2>&1 >/dev/null); s1=$?
+e2=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place --force 2>&1 >/dev/null); s2=$?
+ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1; s3=$?
+check "A28: an in-place start in the primary is refused while a finish holds the lock" "$s1|$e1|$s2|$e2|$s3" \
+  "4|$REFUSE_D|4|$REFUSE_D|0"
+ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+
+fin_repo fin-a28f
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+ar_in "$REPO" --session s-fin-0005 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1
+F5=$(run_state_file "$REPO" s-fin-0005)
+before=$(cksum < "$F5")
+err=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place --force 2>&1 >/dev/null); st=$?
+check "A28: a forced start that the finish lock refuses stops no run" "$st|$err|$(cksum < "$F5")" "4|$REFUSE_D|$before"
+ar_in "$REPO" --session s-fin-0005 stop --reason test >/dev/null 2>&1
+
+# --- A38: the base of a start during a finish ---
+fin_repo fin-a38
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+git -C "$REPO" checkout -q -b tmp-base
+ar_in "$REPO" --session s-fin-0004 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1; st=$?
+check "A38: a start during a finish records the branch the lock recorded" \
+  "$st|$(jq -r .base < "$(run_state_file "$REPO" s-fin-0004)" | tr -d '\r')" "0|main"
+git -C "$REPO" checkout -q main
+ar_in "$REPO" --session s-fin-0004 stop --reason test >/dev/null 2>&1
+
+# --- A35: resume meets rule d ---
+fin_repo fin-a35
+run_in s-fin-0001
+ar_in "$REPO" --session s-fin-0001 stop --reason paused >/dev/null 2>&1
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+err=$(ar_in "$REPO" --session s-fin-0001 resume --run "$RID" 2>&1 >/dev/null); st=$?
+check "A35: resume of an in-place run in the primary is refused while a finish holds the lock" "$st|$err" "4|$REFUSE_D"
+
+# --- start settles a gone holder's lock first ---
+fin_repo fin-settle
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+beat_aged s-fin-0003 200
+ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1; s1=$?
+[ -f "$LOCK" ]; e1=$?
+ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+git -C "$REPO" commit -q --allow-empty -m moved
+moved=$(head_of main)
+beat_aged s-fin-0003 200
+err=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place 2>&1 >/dev/null); s2=$?
+notice=no
+case $err in *"auto-run: the base main holds a failed merge of docs/p.md at $moved"*) notice=yes ;; esac
+check "start: a gone holder's lock is settled first" "$s1|$e1|$s2|$notice|$(lk .state)" "0|1|0|yes|\"failed\""
+ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+
+# --- A21 (A11): a cap stop settles the run's lock ---
+cap_stop() { # cap_stop SESSION — auto-run failure until it stops the run; prints its last status
+  local st=0
+  for _ in 1 2 3 4 5; do
+    ar_in "$REPO" --session "$1" failure --reason test >/dev/null 2>&1; st=$?
+    [ "$st" -ne 5 ] || break
+  done
+  echo "$st"
+}
+fin_repo fin-cap
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+c1=$(cap_stop s-fin-0001)
+[ -f "$LOCK" ]; e1=$?
+run_in s-fin-0001
+fl_in "$REPO" --session s-fin-0001 take
+git -C "$REPO" commit -q --allow-empty -m moved
+moved=$(head_of main)
+c2=$(cap_stop s-fin-0001)
+check "A21: a cap stop settles a held lock of its run" "$c1|$e1|$c2|$(lk '[.state, .failedHead]')" \
+  "5|1|5|[\"failed\",\"$moved\"]"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
