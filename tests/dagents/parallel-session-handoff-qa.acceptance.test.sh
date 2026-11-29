@@ -93,6 +93,7 @@ fixture() { # fixture — a fresh repository in $R (path $TOP) holding plans PA,
 }
 wt() { # wt <branch> — a linked worktree; prints its top-level path
   git -C "$R" worktree add -q -b "$1" "$TMP/w$n-$1" >/dev/null 2>&1
+  (cd "$TMP/w$n-$1" && bash "$SCRIPTS/plan-worktree" mark >/dev/null)
   git -C "$TMP/w$n-$1" rev-parse --show-toplevel
 }
 ledger() { # ledger <checkout> <slug> <lines...>
