@@ -3994,8 +3994,12 @@ async function compactFromPane($: EngineInterface) {
   S.isPaneCompacting = true
   try {
     const startedAt = await $.clock.now()
-    const done = await $.session.compact()
-    if (!('skip' in done)) {
+    // The engine throws on a conversation with nothing to compact; unhandled, the press only logs a skipped hook.
+    const done = await $.session.compact().catch((error: unknown) => {
+      $.ui.toast(`dforge: not compacted: ${(error instanceof Error ? error.message : String(error)).replace(/^.*\$\.session\.compact: /, '')}`)
+      return null
+    })
+    if (done !== null && !('skip' in done)) {
       await afterMainCompaction($)
       await bookAutoCompaction($, true, await secondsSince($, startedAt))
     }
