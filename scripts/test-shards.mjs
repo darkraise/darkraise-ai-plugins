@@ -107,7 +107,7 @@ export const windowsSeconds = {
   'tests/dforge/parallel-session-handoff-qa.acceptance.test.sh': 1075,
   'tests/dforge/finish-and-worktree-fixes.acceptance.test.sh': 365,
   'tests/dforge/session-live.test.sh': 10,
-  'tests/dforge/route.test.sh': 120,
+  'tests/dforge/route.test.sh': 210,
   'tests/dforge/seats.test.sh': 10,
   'tests/dforge/session-state.test.sh': 20,
   'tests/dforge/settings-skills.test.sh': 10,

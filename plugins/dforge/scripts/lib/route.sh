@@ -192,7 +192,7 @@ _route_held() {
 route_rows() {
   local rreg rid rassigned rstate a c r k t tpath vs target_path="" via_spec=0 \
     target_exec ms_id ms_name followups="" ids classes=$'\n' covered=$'\n' \
-    cands="" idx=0 path heldkeys=$'\n' pkey ledger="" wt
+    cands="" idx=0 path heldkeys=$'\n' pkey ledger="" wt owner route_ws="" here_ws ltop lplan f
   ROUTE_KIND="" ROUTE_TARGET="" ROUTE_ACTION="" ROUTE_LAUNCH_CMD="" ROUTE_LAUNCH_PLAN=""
   ROUTE_LAUNCH_DIR="" ROUTE_HELD=""
   ROUTE_WAITING="" ROUTE_BUILT="" ROUTE_STALE="" ROUTE_ELSEWHERE="" ROUTE_UNRECORDED=""
@@ -202,7 +202,21 @@ route_rows() {
   # path absent here belongs to another repository. Among the rest the
   # first row of the most concrete kind wins: a plan to execute, a spec to
   # plan, a label to specify, then a ruling on unassigned rows. A plan a live
-  # session holds is skipped, so the next candidate wins over it.
+  # session holds is skipped, so the next candidate wins over it. In an idle
+  # workspace a lane kept because the workspace was busy goes ahead of every
+  # row: its merge is what the busy workspace held up.
+  declare -F ws_top >/dev/null || . "$_ROUTE_LIB_DIR/workspace.sh"
+  if here_ws=$(ws_top "$ROUTE_ROOT") && ! ws_busy "$here_ws" >/dev/null; then
+    while IFS=$'\t' read -r ltop lplan _; do
+      [ -n "$ltop" ] && [ -n "$lplan" ] || continue
+      # Read directly: finish-choice records a choice as a side effect.
+      f="$(dforge_dir state "$ltop")/sdd/$(basename "$lplan" .md)/finish.json"
+      [ -f "$f" ] && [ "$("${DFORGE_JQ:-jq}" -r '.blocked.case // empty' < "$f" 2>/dev/null | tr -d '\r')" = workspace-busy ] || continue
+      case $lplan in */*) ;; *) lplan="$(dforge_dir_rel docs "$here_ws")/plans/${lplan%.md}.md" ;; esac
+      cands="0"$'\036'"0"$'\036'"lane"$'\036'"$lplan"$'\036'"$here_ws"$'\036'"0"$'\n'
+      break
+    done < <(ws_lanes "$here_ws")
+  fi
   while IFS=$'\037' read -r rreg rid _ rassigned _ rstate _; do
     a=${rassigned#\`}
     a=${a%\`}
@@ -251,6 +265,7 @@ route_rows() {
         declare -F ar_runs_json >/dev/null || . "$_ROUTE_LIB_DIR/auto-run.sh"
         _ROUTE_PRIMARY=$(plan_primary_root "$ROUTE_ROOT")
         _ROUTE_RUNS=$(ar_runs_json "$_ROUTE_PRIMARY" 2>/dev/null) || _ROUTE_RUNS='[]'
+        _ROUTE_WSALL=$(ws_all "$_ROUTE_PRIMARY" 2>/dev/null) || _ROUTE_WSALL=""
       fi
       if _route_held "$t" "$path"; then
         heldkeys="$heldkeys$pkey"$'\n'
@@ -258,11 +273,13 @@ route_rows() {
         ROUTE_HELD="${ROUTE_HELD:+$ROUTE_HELD; }\`$t\` in ${wt:-an unknown checkout} (session $(printf '%.8s' "${_ROUTE_HOLD#*$'\t'}"))"
         continue
       fi
+      # A programme's plan runs in its workspace, wherever the caller is.
+      if [ -n "$_ROUTE_WSALL" ] && owner=$(ws_owner plan "$t" "$_ROUTE_PRIMARY"); then route_ws=$owner; fi
     fi
     ROUTE_TARGET=$t ROUTE_KIND=$k target_path=$tpath via_spec=$vs
     break
   done < <(LC_ALL=C sort -t $'\036' -k1,1n -k2,2n <<<"$cands")
-  _ROUTE_PRIMARY="" _ROUTE_RUNS=""
+  _ROUTE_PRIMARY="" _ROUTE_RUNS="" _ROUTE_WSALL=""
 
   ROUTE_LAUNCH_CMD=$(launch_for design)
   case $ROUTE_KIND in
@@ -282,8 +299,22 @@ route_rows() {
       else
         ROUTE_ACTION="Continue \`$ROUTE_TARGET\` with dforge:executing-plans."
       fi
+      # Never into a busy checkout: a busy workspace takes the plan in a lane.
+      if [ -n "$route_ws" ]; then
+        if ws_busy "$route_ws" "$ROUTE_TARGET" >/dev/null; then
+          ROUTE_ACTION="Open a lane for \`$ROUTE_TARGET\`: run \`scripts/workspace lane open --plan $ROUTE_TARGET --launch\` in $route_ws."
+          ROUTE_LAUNCH_DIR=$route_ws
+        else
+          ROUTE_LAUNCH_DIR=${ROUTE_LAUNCH_DIR:-$route_ws}
+        fi
+      fi
       [ "$via_spec" -eq 0 ] || ROUTE_ACTION="$ROUTE_ACTION If it was abandoned, record it in completed.md or delete it."
       ROUTE_LAUNCH_CMD=$(execution_launch "$target_exec") ROUTE_LAUNCH_PLAN=$ROUTE_TARGET
+      ;;
+    lane)
+      ROUTE_ACTION="Merge the lane of \`$ROUTE_TARGET\` (kept workspace-busy) into $(ws_get branch "$target_path") with dforge:finishing-a-development-branch."
+      ROUTE_LAUNCH_DIR=$target_path ROUTE_LAUNCH_PLAN=$ROUTE_TARGET
+      [ ! -f "$target_path/$ROUTE_TARGET" ] || ROUTE_LAUNCH_CMD=$(execution_launch "$(plan_header_line "$target_path/$ROUTE_TARGET" Execution)")
       ;;
     spec)  ROUTE_ACTION="\`$ROUTE_TARGET\`: write its plan with dforge:writing-plans." ;;
     followup)

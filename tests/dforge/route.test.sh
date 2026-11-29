@@ -402,5 +402,66 @@ complete 2026-09-01-p1
 has "A9: a gone claim does not hold the plan — the prompt" "$PROMPT" "Resume \`$PA\` in $WA (no live session) with dforge:resume-execution."
 has "A9: a gone claim does not hold the plan — the launch folder" "$OUT" "Launch in \`$WA\`:"
 
+# --- programme plans route into their workspace, a lane when it is busy, kept lanes first ---
+P1=docs/dforge/plans/2026-10-01-d1.md
+P2=docs/dforge/plans/2026-10-02-d2.md
+P3=docs/dforge/plans/2026-10-03-d3.md
+DPROG=docs/dforge/registers/2026-11-28-data-programme.md
+ws_fixture() { # ws_fixture — workspace $WS of the data programme: #1 done on P1 (finished), #2 on P2, #3 on P3
+  fixture
+  plan 2026-10-01-d1 "$X"
+  plan 2026-10-02-d2 "$X"
+  plan 2026-10-03-d3 "$X"
+  completed 2026-10-01-d1
+  register 2026-11-28-data-programme - "1|d one|$P1|done" "2|d two|$P2|doing" "3|d three|$P3|doing"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+  git -C "$R" worktree add -q "$R-ws" -b feat/data-programme
+  WS=$(git -C "$R-ws" rev-parse --show-toplevel)
+  ws_hand "$WS" "$DPROG"
+}
+in_dir() { # in_dir DIR ARGS... — next-step ARGS in DIR; sets OUT, NEXT, PROMPT
+  OUT=$(cd "$1" && shift && timeout 60 bash "$SCRIPT" "$@" 2>&1)
+  NEXT=$(grep '^\*\*Next:\*\*' <<<"$OUT")
+  PROMPT=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$OUT")
+}
+ws_fixture
+in_dir "$WS" --print --complete "$P1"
+has "A31: an idle workspace routes its next plan into the workspace — the prompt" "$PROMPT" "Continue \`$P2\` with dforge:executing-plans."
+has "A31: an idle workspace routes its next plan into the workspace — the launch folder" "$OUT" "Launch in \`$WS\`:"
+in_dir "$R" --print --complete "$P1"
+has "A31: an idle workspace routes its next plan into the workspace — from the primary, the prompt" "$PROMPT" "Continue \`$P2\` with dforge:executing-plans."
+has "A31: an idle workspace routes its next plan into the workspace — from the primary, the launch folder" "$OUT" "Launch in \`$WS\`:"
+
+ws_fixture
+ws_ledger "$WS" "$P3"
+L1=$(ws_lane_hand "$WS" "$P1")
+in_dir "$L1" --print --complete "$P1"
+has "A31: a busy workspace routes its next plan to a lane — the prompt" "$PROMPT" \
+  "Open a lane for \`$P2\`: run \`scripts/workspace lane open --plan $P2 --launch\` in $WS."
+has "A31: a busy workspace routes its next plan to a lane — the launch folder" "$OUT" "Launch in \`$WS\`:"
+lacks "A31: a busy workspace routes its next plan to a lane — the launch names no primary" "$OUT" "Launch in \`$R\`"
+lacks "A31: a busy workspace routes its next plan to a lane — the prompt names no primary" "$PROMPT" " in $R."
+
+KEPT="Merge the lane of \`$P2\` (kept workspace-busy) into feat/data-programme with dforge:finishing-a-development-branch."
+ws_fixture
+L2=$(ws_lane_hand "$WS" "$P2")
+mkdir -p "$L2/.dforge/sdd/2026-10-02-d2"
+jq -n '{action: "merge", base: "feat/data-programme", answer: "keep", answeredAt: 1760000000,
+  blocked: {case: "workspace-busy", reason: "plan d3 has an unfinished ledger", branch: "feat/data-programme--d2"}}' \
+  > "$L2/.dforge/sdd/2026-10-02-d2/finish.json"
+ws_claim "$R" 2026-10-02-d2 s-lane-000001
+ws_beat s-lane-000001 0
+in_dir "$WS" --print --project
+has "A29: a kept lane routes first in an idle workspace — lane claim live, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — lane claim live, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
+has "A29: a kept lane routes first in an idle workspace — lane claim live, the Next line" "$NEXT" "$KEPT"
+ws_beat s-lane-000001 200
+in_dir "$WS" --print --project
+has "A29: a kept lane routes first in an idle workspace — lane claim gone, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — lane claim gone, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
+in_dir "$WS" --print --complete "$P1"
+has "A29: a kept lane routes first in an idle workspace — completing P1, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — completing P1, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
