@@ -619,11 +619,26 @@ ar_start() {
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
+  # A forced start that rule d or e refuses here stops no run in the primary
+  # the binding names either; _ar_create_run judges them again under the lock.
+  if [ "$force" = 1 ]; then ar_dir_locked _ar_lock_precheck "$iso" || return; fi
   # The session's active run in the primary its binding names, looked for
   # before the binding is rewritten to this one.
   _ar_own_bound "$primary" "$force" || return
   unset AR_RUN_FILE AR_RUN_FILE_SESSION
   ar_binding_around "$AR_SESSION" "$primary" _ar_start_bound "$spec" "$register" "$force" "$iso"
+}
+
+# _ar_lock_precheck ISOLATION — under the run directory's lock: a gone
+# holder's finish lock settled, then the refusal of rule d or e, status 4.
+_ar_lock_precheck() {
+  local here line
+  fl_settle || return 1
+  here=$(ar_here) || return 1
+  if line=$(ar_lock_refusal "$here" "$1"); then
+    printf '%s\n' "$line" >&2
+    return 4
+  fi
 }
 
 # _ar_own_bound PRIMARY FORCE — refusal a, or its forced stop, for the

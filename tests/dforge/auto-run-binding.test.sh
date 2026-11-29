@@ -302,5 +302,29 @@ git -C "$NL" commit -q --allow-empty -m init
 out=$(cd "$NL" && bash "$AR" log 2>/dev/null); status=$?
 check "log: no log exits 3" "$status|$out" "3|"
 
+# --- a start beside the session's active run in the primary its binding names ---
+FL="$HERE/../../plugins/dforge/scripts/finish-lock"
+RA="$TMP/own-a" RB="$TMP/own-b"
+for r in "$RA" "$RB"; do git init -q -b main "$r"; git -C "$r" commit -q --allow-empty -m init; done
+in_dir() { # in_dir <dir> [--session ID] ARGS…: auto-run in DIR
+  local d=$1; shift
+  [ "${1:-}" != --session ] || beat "$2"
+  (cd "$d" && bash "$AR" "$@")
+}
+rb_run() { jq -r "$1" "$(run_state_file "$RB" s-own-0001)" 2>/dev/null; }
+in_dir "$RB" --session s-own-0001 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1
+err=$(in_dir "$RA" --session s-own-0001 start --spec "$SPEC" --isolation worktree 2>&1 >/dev/null); s1=$?
+check "own bound run: a start in another repository is refused by rule a" \
+  "$s1|$(rb_run .active)|$(find "$RA/.dforge/sdd/auto-run" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')" "4|true|0"
+has "own bound run: the refusal names the session's own run" "$err" "this session already owns an active auto run"
+(cd "$RA" && beat s-own-0002 && bash "$FL" --session s-own-0002 take --plan docs/p.md --base main) >/dev/null 2>&1
+err=$(in_dir "$RA" --session s-own-0001 start --spec "$SPEC" --isolation in-place --force 2>&1 >/dev/null); s2=$?
+check "own bound run: a forced start rule d refuses stops no run in the bound primary" "$s2|$(rb_run .active)" "4|true"
+has "own bound run: the refusal is rule d's" "$err" "a finish is merging in the primary checkout"
+(cd "$RA" && bash "$FL" --session s-own-0002 release) >/dev/null 2>&1
+in_dir "$RA" --session s-own-0001 start --spec "$SPEC" --isolation in-place --force >/dev/null 2>&1; s3=$?
+check "own bound run: a forced start stops it, replaced by a new start" "$s3|$(rb_run '"\(.active) \(.stopped)"')" \
+  "0|false replaced by a new start"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
