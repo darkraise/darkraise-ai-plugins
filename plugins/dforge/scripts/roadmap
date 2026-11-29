@@ -32,7 +32,7 @@
 #       nor one of its lanes
 # --file F names the roadmap (default: a roadmap workspace's programme, else
 # <docs>/roadmap.md); in an epic-register workspace there is none, and every
-# verb but settle exits 2 `no roadmap in this checkout`.
+# verb but settle and status --line exits 2 `no roadmap in this checkout`.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -74,6 +74,8 @@ dforge_stores_init "$root"
 if [ -n "$file_arg" ]; then FILE=$(dforge_resolve "$file_arg" "$root")
 else _roadmap_ws_load; FILE=$(roadmap_path "$root"); fi
 if [ -z "$FILE" ]; then
+  # status --line is the session-start line: with no roadmap there is none.
+  [ "$verb" != status ] || [ "${1:-}" != --line ] || exit 0
   [ "$verb" = settle ] || { echo "no roadmap in this checkout" >&2; exit 2; }
   echo "no roadmap in this checkout"
   exit 0
@@ -198,7 +200,7 @@ cmd_status() {
     case $1 in --line) line=1; shift ;; *) usage ;; esac
   done
   if [ "$line" -eq 1 ]; then
-    roadmap_line "$root"
+    roadmap_line "$root" "$FILE"
     return 0
   fi
   need_roadmap

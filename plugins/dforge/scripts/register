@@ -179,10 +179,10 @@ cmd_set() {
       *) usage ;;
     esac
   done
+  outside_guard "$file"
   need_file "$file"
   state_known "$state" || { echo "unknown state: $state; one of $REGISTER_STATES" >&2; exit 2; }
   need_cells "$note" "$assigned" "$acceptance"
-  outside_guard "$file"
   locked "$file" set_row
 }
 

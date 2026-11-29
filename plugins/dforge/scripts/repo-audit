@@ -81,6 +81,23 @@ in_ws() { # in_ws CHECKOUT — status 0 when CHECKOUT is the workspace or a lane
   return 1
 }
 
+# audit_registers — in a workspace, the registers of its programme; in the
+# primary, every register but the ones a workspace's programme owns.
+audit_registers() {
+  local w owned="" f
+  if [ -n "$ws_here" ]; then
+    programme_scope "$root" | awk -F'\t' '$1 == "register" { print $2 }'
+    return
+  fi
+  while IFS= read -r w; do
+    [ -z "$w" ] || owned+=$(_ws_owned "$w" | awk -F'\t' '$1 == "register" { print $2 }')$'\n'
+  done < <(ws_all "$primary" 2>/dev/null)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    grep -qxF -- "$(_ws_plan_key "$f" "$root")" <<<"$owned" || printf '%s\n' "$f"
+  done < <(register_files "$root")
+}
+
 echo
 echo "## Plans in flight"
 found=0
@@ -116,14 +133,17 @@ while IFS= read -r reg_file; do
   reg_open=$(register_open "$reg_file" | grep -c . || true)
   reg_verify=$(register_open "$reg_file" | awk -F'\t' '$5 == "verify"' | grep -c . || true)
   echo "- \`$reg_rel\` — $reg_open open ($reg_verify awaiting your check) of $reg_total rows"
-done < <(programme_scope "$root" | awk -F'\t' '$1 == "register" { print $2 }')
+done < <(audit_registers)
 [ "$reg_found" -eq 1 ] || echo "- none"
 
 echo
 echo "## Workspaces"
 # Run from the primary, so list logs nothing; in a workspace, only its block.
-ws_listing=$(cd "$primary" && bash "$here/workspace" list 2>/dev/null | tr -d '\r')
-if [ -n "$ws_here" ]; then
+ws_status=0
+ws_listing=$(cd "$primary" && bash "$here/workspace" list 2>/dev/null | tr -d '\r'; exit "${PIPESTATUS[0]}") || ws_status=$?
+if [ "$ws_status" -ne 0 ]; then
+  ws_listing="workspace list failed (exit $ws_status)"
+elif [ -n "$ws_here" ]; then
   ws_listing=$(W="workspace $ws_here — " awk 'index($0, "workspace ") == 1 { keep = (index($0, ENVIRON["W"]) == 1) } keep' <<<"$ws_listing")
 fi
 if [ -n "$ws_listing" ]; then
