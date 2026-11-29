@@ -41,7 +41,6 @@ import {
   collapsedFrom,
   collapsedToggled,
   commandLine,
-  denseLine,
   duration,
   elapsed,
   endsOnSentinel,
@@ -90,7 +89,6 @@ import {
   runDirFor,
   runList,
   shellAge,
-  runsCut,
   runsWidth,
   SECTIONS,
   BAND_SEGMENTS,
@@ -115,7 +113,7 @@ import {
   windowElapsed,
   writesGitText,
 } from './lib'
-import type { AgentGroupKey, BandInput, BandSegment, DenseInput, Run, Section, TrackPart } from './lib'
+import type { AgentGroupKey, BandInput, BandSegment, Run, Section, TrackPart } from './lib'
 import { SCHEMA, claudeLocks, envLocks, inertLocks, rangeText, resolveSettings, rowsOf, settingProblems, settingWritten, steppedSetting, tabsOf, typedNumber } from './config'
 import type { SettingValue, SettingsFile } from './config'
 import { nativeLine, nativeRun } from './native'
@@ -143,9 +141,6 @@ const BUTTON_MAIN = 'permission'
 const BUTTON_REST = 'inactive'
 // The rows the band asks for: its frame, two lines and a warning.
 const COMPACT_ROWS = 5
-// What the detailed cards take in a quiet session. A docked terminal pane
-// with fewer rows would hide its last cards below the edge.
-const DETAILED_ROWS = 44
 // The most /context categories the pane lists (breakdownRows caps it lower).
 const MAX_BREAKDOWN_ROWS = 12
 // Below this the band drops its frame.
@@ -341,7 +336,6 @@ type Options = {
   guardAttribution: boolean
   guardNestedWorktree: boolean
   layout: string
-  density: string
   paneGlyphs: string
   sections: string
   collapsed: string
@@ -361,9 +355,8 @@ type Options = {
 type Tuning = { handoffTokens: number; nudgeModel: boolean; isRelaxed: boolean }
 
 /** The options with their defaults filled in, and what the pane derives from them. */
-type Live = Omit<Options, 'layout' | 'density' | 'paneGlyphs'> & {
+type Live = Omit<Options, 'layout' | 'paneGlyphs'> & {
   layout: 'auto' | 'full' | 'compact'
-  density: 'detailed' | 'dense'
   paneGlyphs: 'unicode' | 'ascii'
   tuning: Tuning
   shown: Section[]
@@ -380,7 +373,6 @@ function liveFrom(values: Partial<Options>): Live {
     guardAttribution = true,
     guardNestedWorktree = true,
     layout: layoutSetting = 'auto',
-    density: densitySetting = 'detailed',
     paneGlyphs = 'unicode',
     sections = '',
     collapsed = '',
@@ -404,7 +396,6 @@ function liveFrom(values: Partial<Options>): Live {
     guardAttribution,
     guardNestedWorktree,
     layout,
-    density: densitySetting === 'dense' ? 'dense' : 'detailed',
     paneGlyphs: paneGlyphs === 'ascii' ? 'ascii' : 'unicode',
     sections,
     collapsed,
@@ -1216,9 +1207,6 @@ export const register: Register = on => {
     )
     const autoNow = await read($, autoRun)
     const isRunLeft = !autoNow?.active && (await read($, autoRunLeft))
-    const isShort = e.surface === 'terminal' && e.props.placement === 'dock' && e.props.scroll.bodyRows < DETAILED_ROWS
-    const isForcedDense = isShort && o.density !== 'dense'
-    const isDense = o.density === 'dense' || isShort
     const actions = (
       <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {isRunLeft && (
@@ -1226,7 +1214,7 @@ export const register: Register = on => {
             auto run left by a closed session — run scripts/auto-run stop --stale
           </Text>
         )}
-        {isRunLeft && button('pane-stop-stale', '■ Stop stale run', () => void stopStaleRun($).catch(() => undefined), { isCompact: isDense })}
+        {isRunLeft && button('pane-stop-stale', '■ Stop stale run', () => void stopStaleRun($).catch(() => undefined))}
         {autoNow?.active && (
           <Text key="auto-line" color="magenta">
             {`Auto run · ${autoNow.phase} · ${autoNow.regime} · ${autoNow.compactions} ${autoNow.compactions === 1 ? 'compaction' : 'compactions'} · ${autoNow.resumes} ${autoNow.resumes === 1 ? 'resume' : 'resumes'}`}
@@ -1237,23 +1225,16 @@ export const register: Register = on => {
             {`version mismatch — run ${autoNow.mismatch.run}, this call ${autoNow.mismatch.call}`}
           </Text>
         )}
-        {autoNow?.active && button('pane-stop-auto', '■ Stop auto', () => void stopAutoRun($).catch(() => undefined), { isCompact: isDense })}
-        {canHandOff && !autoNow?.active && button('pane-handoff', '↪ Hand off', () => $.prompt.submit({ text: HANDOFF_PROMPT, asUser: true }), { hotkey: 'h', isMain: isNearHandoff, isCompact: isDense })}
-        {button('pane-compact', '⇣ Compact', () => compactFromPane($), { hotkey: 'c', isCompact: isDense })}
+        {autoNow?.active && button('pane-stop-auto', '■ Stop auto', () => void stopAutoRun($).catch(() => undefined))}
+        {canHandOff && !autoNow?.active && button('pane-handoff', '↪ Hand off', () => $.prompt.submit({ text: HANDOFF_PROMPT, asUser: true }), { hotkey: 'h', isMain: isNearHandoff })}
+        {button('pane-compact', '⇣ Compact', () => compactFromPane($), { hotkey: 'c' })}
       </Box>
     )
     // The pane's own buttons, in a row below the account: they act on the pane, not the context.
     const controls = (
       <Box key="pane-controls" flexDirection="row" flexWrap="wrap" columnGap={1}>
-        {!isForcedDense && button('pane-density', isDense ? '☰ Detailed' : '≡ Dense', () => setOption($, 'density', isDense ? 'detailed' : 'dense'), { hotkey: 'd', isCompact: isDense })}
-        {button('pane-settings', '⚙ Settings', () => showSettings($), { hotkey: 's', isCompact: isDense })}
-        {canMinimize && (isDesktop || !isCompact) && button('pane-minimize', '▁ Minimize', minimize, { hotkey: 'm', isCompact: isDense })}
-      </Box>
-    )
-    // The density button would save a setting the short pane cannot show.
-    const shortNote = isForcedDense && (
-      <Box key="pane-short">
-        <Text dimColor wrap="truncate-end">{`Dense: pane has ${e.props.scroll.bodyRows} rows, Detailed needs ${DETAILED_ROWS}`}</Text>
+        {button('pane-settings', '⚙ Settings', () => showSettings($), { hotkey: 's' })}
+        {canMinimize && (isDesktop || !isCompact) && button('pane-minimize', '▁ Minimize', minimize, { hotkey: 'm' })}
       </Box>
     )
 
@@ -1548,58 +1529,6 @@ export const register: Register = on => {
         },
         e.props.bodyColumns,
       ))
-    }
-
-    if (isDense) {
-      // A task waiting on the person is the one to name: the row is all the dense layout has.
-      const waiting = summary?.tasks.find(task => task.state === 'waiting') ?? null
-      const inFlight = summary?.tasks.find(task => task.state === 'assigned') ?? null
-      const current =
-        waiting !== null ? `? Task ${waiting.n} waiting${waiting.question === null ? '' : `: ${waiting.question}`}`
-        : inFlight === null ? null
-        : `Task ${inFlight.n}${inFlight.title === '' ? '' : `: ${inFlight.title}`}`
-      const dense: DenseInput = {
-        email: who?.email ?? null,
-        billing,
-        remote: remoteRuns(remoteNow.clients, remoteNow.setting),
-        context: head === null ? null : { tokens: head.tokens, limit: head.limit },
-        estimate,
-        turnsLeft: head === null ? null : turnsToBudget(await read($, turnTokens), head.limit),
-        limits,
-        shells: background,
-        agents: running.map(one => shortSeat(one.seat)),
-        run: summary === null || summary.total === 0 ? null : { done: summary.done, total: summary.total, current },
-        todos: items.length === 0 ? null : { done: doneCount, total: items.length, current: items.find(item => item.status === 'in_progress')?.text ?? null },
-        repo: git,
-        refused: refused.length,
-        isGuardOn: o.guardAttribution,
-        now,
-      }
-      const rows = o.shown.flatMap(name => {
-        const runs = denseLine(name, dense)
-        return runs === null ? [] : [{ key: `dense-${name}`, runs: runsCut(runs, room) }]
-      })
-      return glyphed(
-        <Box flexDirection="column">
-          {resumeCard}
-          {problemLine}
-          <Box key="dense-now" flexDirection="row" alignItems="center" columnGap={1}>
-            <Box key="dense-now-text" flexGrow={1} flexShrink={1}>
-              <Text key="now" wrap="truncate-end">
-                {drawRuns('now', nowLine(actNow, now, work, glyphs))}
-              </Text>
-            </Box>
-          </Box>
-          {!rows.some(row => row.key === 'dense-account') && [controls, shortNote]}
-          {rows.map(row => [
-            <Box key={row.key}>
-              <Text wrap="truncate-end">{drawRuns(row.key, row.runs)}</Text>
-            </Box>,
-            row.key === 'dense-account' && [controls, shortNote],
-          ])}
-          {actions}
-        </Box>
-      )
     }
 
     // Each section is a card: a rounded frame in its own color, its title and
