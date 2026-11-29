@@ -387,6 +387,23 @@ plan_item_citations() {
   ' "$1" | sort -u
 }
 
+# plan_worktree_kind TOP PRIMARY — made, borrowed or none: the kind TOP's
+# worktree record names; with no record, a worktree under PRIMARY's legacy
+# .worktrees/ or worktrees/ folder counts as made. Returns 2, printing nothing,
+# when the record cannot be read.
+plan_worktree_kind() {
+  local rec kind=none
+  rec="$(dagents_dir state "$1")/sdd/worktree.json"
+  if [ -s "$rec" ]; then
+    kind=$(jq -r '.kind // "none"' < "$rec" 2>/dev/null) || return 2
+    kind=${kind//$'\r'/}
+  fi
+  if [ "$kind" = none ] && [ ! "$1" -ef "$2" ]; then
+    case $1/ in "$2"/.worktrees/*|"$2"/worktrees/*) kind=made ;; esac
+  fi
+  printf '%s\n' "$kind"
+}
+
 # plan_checkout ROOT PLAN — the absolute top level of the checkout PLAN's work
 # lives in: the spec's one rule for it, which every reader of a plan's finish
 # record and handoff shares. The checkout holding the plan's ledger, else the

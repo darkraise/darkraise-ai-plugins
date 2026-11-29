@@ -423,14 +423,14 @@ handoff_target() {
 }
 
 # finished_target — T of a --complete or chosen-keep block: the folder
-# --launch-in names; else this checkout when it is a linked worktree no record
-# says was made (none, or borrowed), since nothing removes it; else the primary.
+# --launch-in names; else this checkout when it is a linked worktree that
+# plan-worktree close keeps (borrowed, or unrecorded outside the legacy
+# folders); else the primary. A record it cannot read counts as not made.
 finished_target() {
-  local rec kind=""
+  local kind
   if [ -n "$launch_in" ]; then printf '%s\n' "$launch_in"; return 0; fi
   if [ ! "$root" -ef "$primary" ]; then
-    rec="$(dagents_dir state "$root")/sdd/worktree.json"
-    [ ! -s "$rec" ] || kind=$(jq -r '.kind // empty' < "$rec" 2>/dev/null | tr -d '\r') || kind=""
+    kind=$(plan_worktree_kind "$root" "$primary") || kind=none
     if [ "$kind" != made ]; then printf '%s\n' "$root"; return 0; fi
   fi
   printf '%s\n' "$primary"
