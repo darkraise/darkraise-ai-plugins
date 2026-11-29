@@ -129,11 +129,13 @@ commit_in "$wd" f.txt
 merge_in "$R" feat-d
 printf 'changed\n' > "$wd/f.txt"
 printf 'new\n' > "$wd/u.txt"
-out=$(cd "$R" && pw close "$wd" --branch feat-d --base main 2>&1); rc=$?
+mkdir -p "$wd/.dforge/sdd/p" && printf 'progress\n' > "$wd/.dforge/sdd/p/progress.md"
+out=$(cd "$R" && pw close "$wd" --branch feat-d --base main --plan p 2>&1); rc=$?
 check "close refuses dirty: exits 5" "$rc" "5"
 has "close refuses dirty: names the modified file" "$out" "f.txt"
 has "close refuses dirty: names the untracked file" "$out" "u.txt"
 check "close refuses dirty: nothing changes" "$(gone "$wd"):$(ref "$R" feat-d):$(cat "$wd/f.txt"):$(cat "$wd/u.txt")" "present:kept:changed:new"
+check "close refuses dirty: the plan's ledger stays" "$(cat "$wd/.dforge/sdd/p/progress.md")" "progress"
 
 # moves state
 R=$(newrepo state)
@@ -179,6 +181,7 @@ printf '.dforge/\n' > "$wf/.gitignore"
 git -C "$wf" add .gitignore && git -C "$wf" commit -q -m ignore
 (cd "$wf" && pw mark --plan p >/dev/null)
 mkdir -p "$wf/.dforge/handoff" && printf 'keep me\n' > "$wf/.dforge/handoff/h.md"
+mkdir -p "$wf/.dforge/sdd/p" && printf 'progress\n' > "$wf/.dforge/sdd/p/progress.md"
 merge_in "$R" feat-f
 mkdir -p "$TMP/bin"
 real_git=$(command -v git)
@@ -198,6 +201,7 @@ has "close removal fails: names git's message" "$out" "removal failed: fatal: ca
 has "close removal fails: says how to finish later" "$out" "run later from $R"
 check "close removal fails: everything back in place" \
   "$(gone "$wf"):$(ref "$R" feat-f):$(cd "$wf" && pw owned | jq -r .kind):$(cat "$wf/.dforge/handoff/h.md")" "present:kept:made:keep me"
+check "close removal fails: the plan's ledger stays" "$(cat "$wf/.dforge/sdd/p/progress.md")" "progress"
 check "close removal fails: nothing left aside" "$(find "$R/.dforge/removed-worktrees/wt-f" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 R=$(newrepo movefails)
@@ -242,9 +246,10 @@ git -C "$R" worktree add -q ../wt-n -b feat-n
 wu=$(top "$TMP/borrowed/wt-n")
 commit_in "$wu" n.txt
 merge_in "$R" feat-n
-out=$(cd "$R" && pw close ../wt-n --branch feat-n --base main 2>&1); rc=$?
-check "close never removes unrecorded: kept as it is" \
-  "$rc:$out:$(ref "$R" feat-n):$(cat "$wu/n.txt")" "0:kept $wu on feat-n:kept:n.txt"
+mkdir -p "$wu/.dforge/sdd/p" && printf 'progress\n' > "$wu/.dforge/sdd/p/progress.md"
+out=$(cd "$R" && pw close ../wt-n --branch feat-n --base main --plan p 2>&1); rc=$?
+check "close never removes unrecorded: kept as it is, the plan's workspace deleted" \
+  "$rc:$out:$(ref "$R" feat-n):$(cat "$wu/n.txt"):$(gone "$wu/.dforge/sdd/p")" "0:kept $wu on feat-n:kept:n.txt:gone"
 R=$(newrepo back)
 git -C "$R" switch -q -c other
 git -C "$R" worktree add -q ../wt-m main
@@ -254,6 +259,47 @@ commit_in "$wm" m.txt
 git -C "$R" branch -f main auto/m
 out=$(cd "$R" && pw close ../wt-m --branch auto/m --base main 2>&1); rc=$?
 check "close never removes borrowed: returns to main" "$rc:$out:$(git -C "$wm" branch --show-current):$(ref "$R" auto/m)" "0:kept $wm on main:main:deleted"
+R=$(newrepo refused)
+commit_in "$R" c.txt
+git -C "$R" branch base3
+git -C "$R" worktree add -q ../wt-r base3
+wr=$(top "$TMP/refused/wt-r")
+(cd "$wr" && pw cut auto/r --plan p >/dev/null)
+printf 'auto\n' > "$wr/c.txt" && git -C "$wr" commit -q -am r
+merge_in "$R" auto/r
+printf 'dirty\n' > "$wr/c.txt"
+mkdir -p "$wr/.dforge/sdd/p" && printf 'progress\n' > "$wr/.dforge/sdd/p/progress.md"
+out=$(cd "$R" && pw close ../wt-r --branch auto/r --base main --plan p 2>&1); rc=$?
+(cd "$wr" && pw owned >/dev/null 2>&1); owned_rc=$?
+check "close borrowed: a refused switch exits 6, on BRANCH with its record and ledger" \
+  "$rc:${out%%:*}:$(git -C "$wr" branch --show-current):$owned_rc:$(ref "$R" auto/r):$(cat "$wr/c.txt"):$(gone "$wr/.dforge/sdd/p")" \
+  "6:switch failed:auto/r:0:kept:dirty:present"
+R=$(newrepo held)
+git -C "$R" branch base4
+git -C "$R" worktree add -q ../wt-h base4
+wh=$(top "$TMP/held/wt-h")
+(cd "$wh" && pw cut auto/h >/dev/null)
+commit_in "$wh" h.txt
+merge_in "$R" auto/h
+git -C "$R" switch -q base4
+out=$(cd "$R" && pw close ../wt-h --branch auto/h --base main 2>&1); rc=$?
+check "close borrowed: a returnTo branch another checkout holds detaches at its head" \
+  "$rc:$out:$(git -C "$wh" rev-parse HEAD):$(ref "$R" auto/h)" \
+  "0:kept $wh on detached $(git -C "$R" rev-parse --short=7 base4):$(git -C "$R" rev-parse base4):deleted"
+R=$(newrepo moved)
+git -C "$R" branch base5
+git -C "$R" worktree add -q ../wt-v base5
+wv=$(top "$TMP/moved/wt-v")
+(cd "$wv" && pw cut auto/v --plan p >/dev/null)
+commit_in "$wv" v.txt
+merge_in "$R" auto/v
+git -C "$wv" switch -q -c elsewhere
+mkdir -p "$wv/.dforge/sdd/p" && printf 'progress\n' > "$wv/.dforge/sdd/p/progress.md"
+out=$(cd "$R" && pw close ../wt-v --branch auto/v --base main --plan p 2>&1); rc=$?
+(cd "$wv" && pw owned >/dev/null 2>&1); owned_rc=$?
+check "close borrowed: off BRANCH it stays put; BRANCH, record and workspace go" \
+  "$rc:$out:$(git -C "$wv" branch --show-current):$(ref "$R" auto/v):$owned_rc:$(gone "$wv/.dforge/sdd/p")" \
+  "0:kept $wv on elsewhere:elsewhere:deleted:3:gone"
 
 # refuses unmerged
 R=$(newrepo unmerged)
@@ -263,6 +309,17 @@ commit_in "$wu" u.txt
 (cd "$wu" && pw mark >/dev/null)
 out=$(cd "$R" && pw close ../wt-u --branch feat-u --base main 2>&1); rc=$?
 check "close refuses unmerged: a linked worktree" "$rc:$out:$(gone "$wu"):$(ref "$R" feat-u)" "4:feat-u is not merged into main:present:kept"
+R2=$(newrepo offbranch)
+git -C "$R2" worktree add -q ../wt-o -b feat-o
+wo=$(top "$TMP/offbranch/wt-o")
+(cd "$wo" && pw mark >/dev/null)
+commit_in "$wo" o.txt
+merge_in "$R2" feat-o
+git -C "$wo" switch -q -c side
+commit_in "$wo" side.txt
+out=$(cd "$R2" && pw close ../wt-o --branch feat-o --base main 2>&1); rc=$?
+check "close refuses unmerged: a made worktree off BRANCH is judged by its HEAD" \
+  "$rc:$out:$(gone "$wo"):$(git -C "$wo" log -1 --format=%s):$(ref "$R2" feat-o)" "4:HEAD is not merged into main:present:side.txt:kept"
 out=$(cd "$R" && pw close "$R" --branch feat-u --base main 2>&1); rc=$?
 check "close refuses unmerged: the primary" "$rc:$out:$(ref "$R" feat-u)" "4:feat-u is not merged into main:kept"
 out=$(cd "$R" && pw close ../wt-u --branch feat-u --base main --discard 2>&1); rc=$?
