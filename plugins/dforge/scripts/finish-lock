@@ -18,7 +18,7 @@ take records the caller (its active run, else its session) as the holder:
       take --checkout DIR names the checkout the finish merges in (default
       the primary); only the primary is refused as another run's workspace.
 release removes the caller's held lock. fail marks it failed at --head (the
-      primary's HEAD by default). clear removes a failed lock, from any
+      HEAD of the lock's checkout by default). clear removes a failed lock, from any
       session. status prints the lock.
 with runs COMMAND at once in a linked worktree, when the caller holds the
       lock, or on a failed lock the primary's branch has not left; otherwise

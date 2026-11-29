@@ -334,7 +334,7 @@ _fl_release_with() {
 }
 
 # _fl_fail [HEAD] — mark the caller's held lock failed at HEAD (default the
-# primary's HEAD), printing the head. Under the run directory's lock.
+# HEAD of the lock's checkout, the primary for older locks), printing the head. Under the run directory's lock.
 _fl_fail() {
   local head=${1:-} primary file json checkout
   primary=$(_fl_primary) || return 1
@@ -345,9 +345,9 @@ _fl_fail() {
     echo "finish-lock: this session holds no held lock" >&2
     return 4
   fi
-  [ -n "$head" ] || head=$(git -C "$primary" rev-parse HEAD 2>/dev/null | tr -d '\r')
   checkout=$(ar_jq -r '.checkout // ""' <<<"$json")
   [ -n "$checkout" ] || checkout=$primary
+  [ -n "$head" ] || head=$(git -C "$checkout" rev-parse HEAD 2>/dev/null | tr -d '\r')
   ar_put "$file" 'def n: if . == "" then null else . end;
     .state = "failed" | .failedHead = ($h | n) | .primaryBranch = ($b | n)
     | if has("checkout") then .checkoutBranch = ($cb | n) else . end' \
