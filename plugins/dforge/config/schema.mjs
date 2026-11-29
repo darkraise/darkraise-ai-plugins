@@ -71,11 +71,6 @@ export default {
     label: 'Layout', title: 'Pane layout',
     description: 'auto: the full pane beside the transcript, the band above the prompt. full: always the full pane. compact: the minimized box by the prompt; Minimize sets it, Expand leaves it.',
   },
-  density: {
-    type: 'enum', values: ['detailed', 'dense'], default: 'detailed', group: 'Cockpit', target: 'dforge',
-    label: 'Density', title: 'Pane density',
-    description: 'detailed: cards, charts and lists. dense: one line per section. The pane\'s Dense and Detailed buttons set it.',
-  },
   paneGlyphs: {
     type: 'enum', values: ['unicode', 'ascii'], default: 'unicode', group: 'Cockpit', target: 'dforge',
     label: 'Glyphs', title: 'Pane glyphs',
