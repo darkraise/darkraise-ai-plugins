@@ -114,7 +114,7 @@ risk-3 task, or on a `Host: codex` plan, carries them.
 
 **CI:** [none, or the line ci-line.md builds from the CI configuration]
 
-**Worktree setup:** [what a fresh worktree runs before its tests, or `none`]
+**Worktree setup:** [what a fresh worktree runs before its tests, or `none`; never a command that creates a worktree]
 
 **Program:** [only when the spec is one sub-project of a program design:
 `<program spec path>` — sub-project <k> of <n> — next: <title of sub-project
