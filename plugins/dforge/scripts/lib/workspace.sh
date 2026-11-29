@@ -195,9 +195,15 @@ _ws_rel() { _ws_plan_key "$2" "$1"; }
 # TOP owns: register, spec (a covered or assigned spec) and plan (an assigned
 # plan), each as a document key.
 _ws_owned() {
-  local top=$1 prog reg cov id item assigned acceptance state note a
+  local prog
+  prog=$(ws_get programme "$1") || return 1
+  _ws_owned_prog "$1" "$prog"
+}
+
+# _ws_owned_prog ROOT PROGRAMME — the same for a programme read in ROOT.
+_ws_owned_prog() {
+  local top=$1 prog=$2 reg cov id item assigned acceptance state note a
   declare -F programme_registers >/dev/null || . "$_WS_LIB_DIR/roadmap.sh"
-  prog=$(ws_get programme "$top") || return 1
   printf 'programme\t%s\n' "$(dforge_name_key "$prog")"
   while IFS= read -r reg; do
     [ -n "$reg" ] || continue
@@ -213,9 +219,18 @@ _ws_owned() {
   done < <(programme_registers "$top" "$prog")
 }
 
+# _ws_owns_plan OWNED KEY FILE — the owned set names the plan KEY, or the
+# Spec of the plan FILE.
+_ws_owns_plan() {
+  local spec=""
+  grep -qxF "plan	$2" <<<"$1" && return 0
+  [ ! -f "$3" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$3" Spec)")
+  [ -n "$spec" ] && grep -qxF "spec	$(dforge_name_key "$spec")" <<<"$1"
+}
+
 # ws_owner KIND PATH [PRIMARY] — the workspace whose programme owns PATH.
 ws_owner() {
-  local kind=$1 path=$2 primary=${3:-} here key ws owned file spec
+  local kind=$1 path=$2 primary=${3:-} here key ws owned file
   case $kind in spec|register|plan|programme) ;; *) return 2 ;; esac
   [ -n "$primary" ] || primary=$(plan_primary_root) || return 1
   here=$(_ws_checkout .)
@@ -228,13 +243,9 @@ ws_owner() {
       register) grep -qxF "register	$key" <<<"$owned" || grep -qxF "programme	$key" <<<"$owned" ;;
       spec) grep -qxF "spec	$key" <<<"$owned" ;;
       plan)
-        if ! grep -qxF "plan	$key" <<<"$owned"; then
-          file=$path
-          [ -f "$file" ] || file="$ws/$key"
-          spec=""
-          [ ! -f "$file" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$file" Spec)")
-          [ -n "$spec" ] && grep -qxF "spec	$(dforge_name_key "$spec")" <<<"$owned"
-        fi ;;
+        file=$path
+        [ -f "$file" ] || file="$ws/$key"
+        _ws_owns_plan "$owned" "$key" "$file" ;;
     esac || continue
     printf '%s\n' "$ws"
     return 0

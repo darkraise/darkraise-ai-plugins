@@ -181,5 +181,116 @@ out=$(cd "$FDP" && ws_outside plan "$GATES"); rc=$?
 check "ws_outside: refused outside, silent inside — no record" "$rc:$out" "1:"
 mv "$TMP/fd-workspace.json" "$WT/.dforge/sdd/workspace.json"
 
+# --- create ---
+# created DIR — "<worktrees> <feat/ branches>" of the repository at DIR.
+created() { printf '%s %s' "$(git -C "$1" worktree list --porcelain | grep -c '^worktree ')" "$(git -C "$1" branch --list 'feat/*' | grep -c .)"; }
+# refused NAME DIR WANT_MESSAGE WANT_CREATED ARGS… — create in DIR exits 4
+# with the message on stderr and leaves the repository as WANT_CREATED.
+refused() {
+  local name=$1 dir=$2 msg=$3 want=$4 err rc
+  shift 4
+  err=$(cd "$dir" && ws create "$@" 2>&1 >/dev/null); rc=$?
+  check "create refuses and creates nothing — $name" "$rc:$err:$(created "$(cd "$dir" && git rev-parse --show-toplevel)")" "4:workspace: $msg:$want"
+}
+ws_repo "$TMP/c1"
+out=$(cd "$TMP/c1" && ws --session s-ws-00000001 create --programme "$DATA"); rc=$?
+C1W=$(ws_native "$TMP/c1-data-programme")
+check "create --programme: worktree, branch and record — output" "$rc:$out" \
+  "0:workspace $C1W
+branch feat/data-programme
+base main"
+check "create --programme: worktree, branch and record — listed on its branch" \
+  "$(git -C "$TMP/c1" worktree list --porcelain | grep -A2 "^worktree $TMP/c1-data-programme$" | sed -n 's/^branch //p')" \
+  "refs/heads/feat/data-programme"
+check "create --programme: worktree, branch and record — record" \
+  "$(jq -r '[.programme, .branch, .featureBase, .primary] | join(" ")' < "$TMP/c1-data-programme/.dforge/sdd/workspace.json")" \
+  "$DATA feat/data-programme main $(ws_native "$TMP/c1")"
+log=$(cat "$TMP/c1-data-programme/.dforge/workspace.log")
+check "create --programme: worktree, branch and record — one log line" \
+  "$(grep -c . <<<"$log"):$(awk -F'\t' '{ print $3 " " $4 }' <<<"$log")" "1:s-ws-00000001 ok"
+check "create --programme: worktree, branch and record — status idle" \
+  "$(cd "$TMP/c1-data-programme" && ws status | tail -n 1)" "busy no"
+
+refused "inside a linked worktree" "$TMP/c1-data-programme" "run create in the primary checkout $(ws_native "$TMP/c1")" "2 1" --programme "$DATA"
+refused "a second create" "$TMP/c1" "$DATA already has workspace $C1W" "2 1" --programme "$DATA"
+ws_repo "$TMP/c3"
+printf '# New\n' > "$TMP/c3/docs/dforge/registers/new.md"
+refused "an untracked programme" "$TMP/c3" \
+  "docs/dforge/registers/new.md is not tracked at main; git add -f docs/dforge/registers/new.md and commit it on main" "1 0" \
+  --programme docs/dforge/registers/new.md
+ws_repo "$TMP/c4"
+(
+  export HOME="$TMP/home-dm"
+  mkdir -p "$HOME"
+  . "$HERE/fixtures/darkmem-stores.sh"
+  stores_home "$HOME" "$TMP/c4" fx darkmem local >/dev/null
+  refused "documents in darkmem" "$TMP/c4" \
+    "documents live in darkmem (documentStore=darkmem); a workspace needs local documents" "1 0" --programme "$DATA"
+  printf '%s\n%s\n' "$pass" "$fail" > "$TMP/c4.counts"
+)
+{ read -r pass; read -r fail; } < "$TMP/c4.counts"
+ws_repo "$TMP/c5"
+git -C "$TMP/c5" worktree add -q ../c5-other -b other
+mkdir -p "$TMP/c5-other/docs/dforge/plans"
+printf '%s\n' '# Gates' '' '**Spec:** docs/dforge/specs/data-gates-design.md' '' '### Task 1: gates' > "$TMP/c5-other/$GATES"
+ws_ledger "$TMP/c5-other" "$GATES" "Task 1: assigned"
+refused "an unfinished plan of the programme" "$TMP/c5" \
+  "plan $GATES is unfinished in $(ws_native "$TMP/c5-other"); finish it there, then run create again" "2 0" --programme "$DATA"
+ws_repo "$TMP/c6"
+mkdir -p "$TMP/c6/docs/dforge/plans"
+printf '%s\n' '# Gates' '' '**Spec:** docs/dforge/specs/data-gates-design.md' '' '### Task 1: gates' > "$TMP/c6/$GATES"
+ws_claim "$TMP/c6" 2026-11-29-data-gates abcdef12-live-claim
+ws_beat abcdef12-live-claim 0
+refused "a live claim of a plan of the programme" "$TMP/c6" \
+  "plan $GATES is claimed by live session abcdef12; finish it there, then run create again" "1 0" --programme "$DATA"
+ws_repo "$TMP/c7"
+git -C "$TMP/c7" branch master
+refused "no default branch" "$TMP/c7" "no default branch; pass --base" "1 0" --programme "$DATA"
+ws_repo "$TMP/c8"
+git -C "$TMP/c8" switch -q -c topic
+refused "the primary off the default branch" "$TMP/c8" \
+  "the primary is on topic, not the default branch main; pass --base" "1 0" --programme "$DATA"
+ws_repo "$TMP/c9"
+printf '* text=auto\n' > "$TMP/c9/.gitattributes"
+git -C "$TMP/c9" commit -q -am 'other attributes'
+refused "no merge=union attribute" "$TMP/c9" \
+  "docs/dforge/plans/completed.md has no merge=union attribute in .gitattributes" "1 0" --programme "$DATA"
+
+out=$(cd "$TMP/c8" && ws create --programme "$DATA" --base topic); rc=$?
+check "create --base on another branch" "$rc:$(tail -n 1 <<<"$out")" "0:base topic"
+
+ws_repo "$TMP/c10"
+(cd "$TMP/c10" && ws create --new media --kind roadmap >/dev/null && ws create --new data --kind register >/dev/null)
+check "create --new: kinds name the programme to write" \
+  "$(jq -r .programme < "$TMP/c10-media/.dforge/sdd/workspace.json") $(jq -r .programme < "$TMP/c10-data/.dforge/sdd/workspace.json")" \
+  "docs/dforge/roadmaps/media.md docs/dforge/registers/$(date +%Y-%m-%d)-data.md"
+check "create --new: kinds name the programme to write — no file written" \
+  "$(ls "$TMP/c10-media/docs/dforge/roadmaps" 2>/dev/null | grep -c .):$(ls "$TMP/c10/docs/dforge/roadmaps" 2>/dev/null | grep -c .)" "0:0"
+
+git init -q -b main "$TMP/c11"
+out=$(cd "$TMP/c11" && ws create --new data --kind register); rc=$?
+check "create --new in a repository with no commit" \
+  "$rc:$(git -C "$TMP/c11" log --oneline main | grep -c .):$(git -C "$TMP/c11" show main:.gitattributes):$(git -C "$TMP/c11-data" branch --show-current)" \
+  "0:1:docs/dforge/plans/completed.md merge=union:feat/data"
+
+git init -q -b main "$TMP/c12"
+printf 'x\n' > "$TMP/c12/a.txt" && git -C "$TMP/c12" add a.txt && git -C "$TMP/c12" commit -q -m init
+out=$(cd "$TMP/c12" && ws create --new data --kind register); rc=$?
+check "create --new adds the attribute on the feature base" \
+  "$rc:$(git -C "$TMP/c12" show --name-only --format= main):$(git -C "$TMP/c12" show main:.gitattributes)" \
+  "0:.gitattributes:docs/dforge/plans/completed.md merge=union"
+git init -q -b main "$TMP/c13"
+mkdir -p "$TMP/c13/docs/dforge/registers" && cp "$TMP/c1/$DATA" "$TMP/c13/$DATA"
+git -C "$TMP/c13" add -A && git -C "$TMP/c13" commit -q -m init
+refused "--programme with no attribute" "$TMP/c13" \
+  "docs/dforge/plans/completed.md has no merge=union attribute in .gitattributes" "1 0" --programme "$DATA"
+
+git init -q -b main "$TMP/c14"
+printf 'x\n' > "$TMP/c14/a.txt" && git -C "$TMP/c14" add a.txt && git -C "$TMP/c14" commit -q -m init
+printf 'y\n' > "$TMP/c14/x.txt" && git -C "$TMP/c14" add x.txt
+out=$(cd "$TMP/c14" && ws create --new data --kind register); rc=$?
+check "create --new leaves staged files out of the attribute commit" \
+  "$rc:$(git -C "$TMP/c14" show --name-only --format= main):$(git -C "$TMP/c14" diff --cached --name-only)" "0:.gitattributes:x.txt"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
