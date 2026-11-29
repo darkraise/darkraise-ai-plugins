@@ -345,6 +345,9 @@ render_rows() {
     [ -z "$ROUTE_BUILT" ] || built_clause=" Built, awaiting the audit: $ROUTE_BUILT."
     prompt="Close milestone $ms_id ($ms_name) of \`$(dforge_name "$roadmap" "$root")\` with dforge:closing-a-milestone$verify_clause.$built_clause"
     launch=1
+  elif [ "$kind" = lane ]; then
+    prompt=$action
+    launch=1
   elif [ -n "$kind" ]; then
     prompt="Continue the work recorded in $reg_list: $open_n rows are open ($row_list). $action"
     launch=1
