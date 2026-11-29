@@ -228,6 +228,7 @@ cmd_add() {
       *) usage ;;
     esac
   done
+  outside_guard "$file"
   need_file "$file"
   [ -n "$item" ] || usage
   state_known "$state" || { echo "unknown state: $state; one of $REGISTER_STATES" >&2; exit 2; }
@@ -237,7 +238,6 @@ cmd_add() {
   fi
 
   need_cells "$item" "$assigned" "$acceptance" "$note"
-  outside_guard "$file"
   locked "$file" add_row
 }
 

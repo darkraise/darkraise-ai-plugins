@@ -758,6 +758,8 @@ cp "$TMP/g1.json" "$FW/.dagents/sdd/workspace.json"
 rm "$FP/$DATA"
 err=$(cd "$FP" && bash "$SCRIPTS/register" set "$DATA" 1 done --note x 2>&1 >/dev/null); rc=$?
 check "register set: the workspace refusal comes before the file check" "$rc:$(grep -c 'belongs to the programme' <<<"$err")" "4:1"
+err=$(cd "$FP" && bash "$SCRIPTS/register" add "$DATA" "another row" 2>&1 >/dev/null); rc=$?
+check "register add: the workspace refusal comes before the file check" "$rc:$(grep -c 'belongs to the programme' <<<"$err")" "4:1"
 git -C "$FP" checkout -q -- "$DATA"
 out=$(cd "$FW" && bash "$SCRIPTS/roadmap" status --line); rc=$?
 check "roadmap status --line: no roadmap in an epic-register workspace prints nothing" "$rc:$out" "0:"
@@ -808,8 +810,9 @@ if windows; then skip_tmux "$name"; else
   mkdir -p "$TMP/lt8/bin"
   printf '#!/usr/bin/env bash\n[ "${1:-}" != new-session ] || exit 3\nexit 1\n' > "$TMP/lt8/bin/tmux"
   chmod +x "$TMP/lt8/bin/tmux"
-  err=$(cd "$LW" && PATH="$TMP/lt8/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1 >/dev/null); rc=$?
-  check "$name" "$rc:$(grep -c 'tmux could not start session l8-data-programme--q (exit 3)' <<<"$err")" "4:1"
+  mkdir -p "$TMP/lt8tmp"
+  err=$(cd "$LW" && TMPDIR="$TMP/lt8tmp" PATH="$TMP/lt8/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1 >/dev/null); rc=$?
+  check "$name" "$rc:$(grep -c 'tmux could not start session l8-data-programme--q (exit 3)' <<<"$err"):$(ls -A "$TMP/lt8tmp" | grep -c 'lane-prompt\.')" "4:1:0"
 fi
 name="lane open --launch: a codex Execution line launches"
 if windows; then skip_tmux "$name"; else
@@ -819,6 +822,7 @@ if windows; then skip_tmux "$name"; else
   stub_tmux "$TMP/lt9"
   out=$(cd "$LW" && PATH="$TMP/lt9/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1); rc=$?
   check "$name" "$rc:$(tail -n 1 "$TMP/lt9/tmux.argv" | cut -d' ' -f1-4)" "0:codex -m gpt-5.5 -c"
+  lacks "$name — no Claude Code trust notice" "$out" "launch: Claude Code"
 fi
 ln_group l10
 err=$(cd "$LW" && ws --session s-l-00000001 lane open --plan docs/dagents/plans/2026-11-29-none.md 2>&1 >/dev/null); rc=$?
@@ -840,6 +844,12 @@ printf 'other\n' > "$TMP/z13/.gitattributes" && git -C "$TMP/z13" commit -q -am 
 git -C "$TMP/z13" switch -q -c side
 err=$(cd "$TMP/z13" && ws --session s-z-00000013 create --new p13 --kind roadmap --base main 2>&1); rc=$?
 check "create --new: a base without the union line that is not checked out is refused" "$rc:$(grep -c 'is not checked out here' <<<"$err"):$(created "$TMP/z13")" "4:1:1 0"
+ws_repo "$TMP/z14"
+ws_beat s-hold-0000002 0
+(cd "$TMP/z14" && bash "$LOCKFL" --session s-hold-0000002 take >/dev/null 2>&1)
+err=$(cd "$TMP/z14" && WORKSPACE_LOCK_WAIT=1 ws --session s-z-00000014 create --programme "$DATA" 2>&1 >/dev/null); rc=$?
+check "create: a held lock is waited for aloud, then nothing is created" \
+  "$rc:$(grep -c '^workspace: waiting up to 1s for the finish lock' <<<"$err"):$(grep -c 'the finish lock stayed held; nothing created' <<<"$err"):$(created "$TMP/z14")" "4:1:1:1 0"
 sy_group s9
 jq '.featureBase = "gone"' < "$SW/.dagents/sdd/workspace.json" > "$TMP/s9.json" && mv "$TMP/s9.json" "$SW/.dagents/sdd/workspace.json"
 err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?

@@ -175,7 +175,7 @@ _ws_blocking_plans() {
 
 # ws_create (--programme P | --new SLUG --kind roadmap|register) [--branch B] [--path DIR] [--base BASE]
 ws_create() {
-  local prog="" new="" kind="" branch="" path="" base="" primary here docs slug ws top default current line rec at
+  local prog="" new="" kind="" branch="" path="" base="" primary here docs slug ws top default current line rec at rc
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
     case $1 in
@@ -236,8 +236,15 @@ ws_create() {
       { refuse "$base has no completed.md merge=union line and is not checked out here; switch the primary to $base or add the line there, then run create again"; return; }
     _ws_attr_commit "$line" || return 1
   fi
-  bash "$HERE/finish-lock" ${WS_SESSION:+--session "$WS_SESSION"} with --wait 60 -- \
-    git worktree add -q -b "$branch" "$path" "$base" || { echo "workspace: git worktree add failed" >&2; return 4; }
+  _ws_lock with -- git worktree add -q -b "$branch" "$path" "$base"
+  rc=$?
+  if [ "$rc" -eq 4 ] && [ "${WORKSPACE_LOCK_WAIT:-60}" != 0 ]; then
+    echo "workspace: waiting up to ${WORKSPACE_LOCK_WAIT:-60}s for the finish lock" >&2
+    _ws_lock with --wait "${WORKSPACE_LOCK_WAIT:-60}" -- git worktree add -q -b "$branch" "$path" "$base"
+    rc=$?
+  fi
+  [ "$rc" -ne 4 ] || { echo "workspace: the finish lock stayed held; nothing created" >&2; return 4; }
+  [ "$rc" -eq 0 ] || { echo "workspace: git worktree add failed" >&2; return 4; }
   top=$(_ws_checkout "$path")
   mkdir -p "$(dagents_dir state "$top")/sdd" && dagents_state_ignore "$top"
   rec=$(_ws_record "$top")
@@ -479,7 +486,9 @@ ws_lane_open() {
     if [ -n "$old" ] && command -v tmux >/dev/null 2>&1 && tmux has-session -t "=$old" 2>/dev/null; then
       tmux kill-session -t "=$old" 2>/dev/null || { _ws_fail 4 "tmux session $old of $lane still runs and could not be stopped"; return; }
     fi
-    echo "launch: Claude Code asks whether to trust a new folder before it starts; attach to answer it"
+    if [[ $cmd == claude\ * ]] && command -v tmux >/dev/null 2>&1; then
+      echo "launch: Claude Code asks whether to trust a new folder before it starts; attach to answer it"
+    fi
     ws_launch "$tname" "$lane" "$cmd" "$prompt"
     rc=$?
     case $rc in
