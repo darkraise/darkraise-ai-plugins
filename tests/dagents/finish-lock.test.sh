@@ -446,5 +446,14 @@ c2=$(cap_stop s-fin-0001)
 check "A21: a cap stop settles a held lock of its run" "$c1|$e1|$c2|$(lk '[.state, .failedHead]')" \
   "5|1|5|[\"failed\",\"$moved\"]"
 
+# --- stop --stale settles a held lock of each run it stops ---
+fin_repo fin-stale
+run_in s-fin-0004
+fl_in "$REPO" --session s-fin-0004 take
+beat_aged s-fin-0004 200
+ar_in "$REPO" --session s-fin-0005 stop --stale >/dev/null 2>&1; s1=$?
+[ -f "$LOCK" ]; e1=$?
+check "stop --stale: a gone run's held lock with its base unmoved is freed" "$s1|$e1" "0|1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
