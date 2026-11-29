@@ -9,6 +9,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/../../plugins/dforge/scripts/next-step"
 
 pass=0 fail=0
+check() { # check <name> <got> <want>
+  if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
+  else printf 'FAIL - %s\n       want: [%s]\n       got:  [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
+}
 has() { # has <name> <haystack> <needle>
   if grep -qF -- "$3" <<<"$2"; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
   else printf 'FAIL - %s\n       missing: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
@@ -280,6 +284,77 @@ has "project notes: by the given ones" "$(cat "$LATEST")" "new notes"
 check "project notes: the notes file is deleted" "$([ -e "$TMP/notes.md" ] && echo kept || echo gone)" "gone"
 CLAUDE_CODE_SESSION_ID=$S0 project --project --keep-notes
 has "project: --keep-notes is a usage error" "$OUT" "usage: next-step"
+
+# --- completion rows come from the programme scope ---
+. "$HERE/fixtures/workspace.sh"
+AOT=docs/dforge/specs/aot-matrix-design.md
+GATES=docs/dforge/specs/data-gates-design.md
+IMPORTS=docs/dforge/specs/data-imports-design.md
+framework_fixture() { # framework_fixture — roadmap M1 on media-m1.md, the data epic register, an unfinished media plan
+  fixture
+  : > "$R/$AOT"; : > "$R/$GATES"; : > "$R/$IMPORTS"
+  roadmap media-m1
+  register media-m1 docs/dforge/specs/shop.md "1|aot matrix|$AOT|open"
+  register aot "$AOT" "1|a matrix row|-|open"
+  register 2026-11-28-data-programme - "8|data gates|docs/dforge/plans/2026-11-29-data-gates.md|doing" "9|data imports|$IMPORTS|open"
+  register data-gates "$GATES" "1|a gate|-|done"
+  plan 2026-11-29-data-gates "$GATES"
+  plan 2026-11-29-aot-matrix "$AOT"
+  completed 2026-11-29-data-gates
+  mkdir -p "$R/.dforge/sdd/2026-11-29-aot-matrix"
+  printf '%s\n' '# SDD ledger — plan: docs/dforge/plans/2026-11-29-aot-matrix.md' 'Task 1: implementer inline (assigned; base 0000000)' \
+    > "$R/.dforge/sdd/2026-11-29-aot-matrix/progress.md"
+}
+framework_fixture
+complete 2026-11-29-data-gates
+has "A7: completing a data plan outside any workspace — names the data register" "$NEXT" "\`docs/dforge/registers/2026-11-28-data-programme.md\`"
+has "A7: completing a data plan outside any workspace — names #9" "$NEXT" "#9 data imports"
+lacks "A7: completing a data plan outside any workspace — no media-m1 row" "$NEXT" "media-m1.md"
+lacks "A7: completing a data plan outside any workspace — no aot row" "$NEXT" "aot.md"
+lacks "A7: completing a data plan outside any workspace — Next routes no aot-matrix" "$NEXT" "aot-matrix"
+lacks "A7: completing a data plan outside any workspace — the prompt routes no aot-matrix" "$PROMPT" "aot-matrix"
+
+framework_fixture
+rm -f "$D/roadmap.md"
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-data" -b feat/data
+ws_hand "$(git -C "$R-data" rev-parse --show-toplevel)" docs/dforge/registers/2026-11-28-data-programme.md
+project --print --project
+has "--project in the primary leaves owned programmes out — media rows" "$NEXT" "media-m1.md"
+lacks "--project in the primary leaves owned programmes out — no data register" "$NEXT" "2026-11-28-data-programme.md"
+
+fixture
+: > "$R/$AOT"
+mkdir -p "$D/roadmaps"
+roadmap media-m1
+mv "$D/roadmap.md" "$D/roadmaps/media.md"
+register media-m1 docs/dforge/specs/shop.md "1|aot matrix|$AOT|done"
+register aot "$AOT" "1|a matrix row|-|done"
+plan 2026-11-29-aot-matrix "$AOT"
+completed 2026-11-29-aot-matrix
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-media" -b feat/media
+MW=$(git -C "$R-media" rev-parse --show-toplevel)
+ws_hand "$MW" docs/dforge/roadmaps/media.md
+OUT=$(cd "$MW" && timeout 60 bash "$SCRIPT" --print --complete docs/dforge/plans/2026-11-29-aot-matrix.md 2>&1)
+PROMPT=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$OUT")
+has "milestone prompts name the roadmap file — a roadmap workspace" "$PROMPT" \
+  "Close milestone M1 (MVP) of \`docs/dforge/roadmaps/media.md\` with dforge:closing-a-milestone"
+
+fixture
+: > "$R/$GATES"
+roadmap media-m1
+register media-m1 docs/dforge/specs/shop.md "1|aot matrix|-|done"
+register 2026-11-28-data-programme - "8|data gates|docs/dforge/plans/2026-11-29-data-gates.md|done"
+register data-gates "$GATES" "1|a gate|-|done"
+plan 2026-11-29-data-gates "$GATES"
+completed 2026-11-29-data-gates
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-data" -b feat/data
+DW=$(git -C "$R-data" rev-parse --show-toplevel)
+ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
+OUT=$(cd "$DW" && timeout 60 bash "$SCRIPT" --print --complete docs/dforge/plans/2026-11-29-data-gates.md 2>&1)
+lacks "milestone prompts name the roadmap file — an epic-register workspace" "$OUT" "Close milestone"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

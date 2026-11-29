@@ -48,9 +48,10 @@ printf '# Draft\n' > "$D/specs/draft.md"
 } > "$REPO/$PLAN"
 printf '# Completed plans\n\n- 2026-10-01 — `docs/dforge/plans/2026-10-01-a.md` — merged\n- 2026-10-02 — `docs/dforge/plans/2026-10-02-b.md` — merged\n' \
   > "$D/plans/completed.md"
-printf '# M2\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Epic | - | - | done | - |\n' \
-  > "$D/registers/m2.md"
-cp "$D/registers/m2.md" "$D/registers/m1.md"
+printf '# M1\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Epic | - | - | done | - |\n' \
+  > "$D/registers/m1.md"
+# The plan is an epic of the current milestone, so completing it reads the roadmap.
+sed -e 's/^# M1$/# M2/' -e 's#| 1 | Epic | - |#| 1 | Epic | docs/dforge/specs/demo.md |#' "$D/registers/m1.md" > "$D/registers/m2.md"
 {
   printf '# Shop — roadmap\n\n**Product:** a shop\n**Spec:** docs/dforge/specs/demo.md\n\n'
   printf '| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n'
