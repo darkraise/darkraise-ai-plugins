@@ -50,6 +50,7 @@ ar() {
   fi
   (cd "$REPO" && bash "$AR" "$@")
 }
+rid() { run_state_id "$STATE_REPO" "$1"; } # rid SESSION — the id of the run SESSION owns
 # The same, from the linked worktree $TMP/side (made below): where an auto
 # run's execution happens.
 side() { (cd "$TMP/side" && bash "$AR" "$@"); }
@@ -287,7 +288,7 @@ check "clear --phase: the launch" "$(jq -r '.launch | "\(.model) \(.effort)"' "$
 check "clear --phase: not a self-resume" "$(field resumes)" "0"
 
 # --- rebind ---
-ar --session s-1 rebind --to s-9; status=$?
+ar --session s-1 rebind --to s-9 --run "$(rid s-1)"; status=$?
 check "rebind: exit 0" "$status" "0"
 check "rebind: the cleared session is bound" "$(ar --session s-9 pending)" "resume"
 ar --session s-1 status >/dev/null 2>&1; status=$?
@@ -295,22 +296,22 @@ check "rebind: the old session is not" "$status" "3"
 check "rebind: nothing awaits a rebind" "$(field rebind)" "false"
 ar --session s-9 resumed
 check "resumed: nothing pending" "$(field pending)" "null"
-ar --session s-7 rebind --to s-7 >/dev/null 2>&1; status=$?
+ar --session s-7 rebind --to s-7 --run "$(rid s-9)" >/dev/null 2>&1; status=$?
 check "rebind without a clear: exit 4" "$status:$(field session)" "4:s-9"
 # The cockpit calls rebind from the session that replaced the cleared one.
 ar --session s-9 clear --phase
-ar --session s-20 rebind --to s-20; status=$?
+ar --session s-20 rebind --to s-20 --run "$(rid s-9)"; status=$?
 check "rebind from the new session: exit 0" "$status:$(field session):$(field pending)" "0:s-20:resume"
 ar --session s-20 resumed
-ar --session s-20 clear --phase; ar --session s-9 rebind --to s-9; ar --session s-9 resumed
+ar --session s-20 clear --phase; ar --session s-9 rebind --to s-9 --run "$(rid s-20)"; ar --session s-9 resumed
 
 # --- self-resumes ---
-ar --session s-9 clear; ar --session s-9 rebind --to s-10
+ar --session s-9 clear; ar --session s-9 rebind --to s-10 --run "$(rid s-9)"
 check "a clear without --phase counts" "$(field resumes)" "1"
 side --session s-10 task-complete
 check "task-complete resets the count" "$(field resumes)" "0"
-ar --session s-10 clear; ar --session s-10 rebind --to s-11
-ar --session s-11 clear; ar --session s-11 rebind --to s-12
+ar --session s-10 clear; ar --session s-10 rebind --to s-11 --run "$(rid s-10)"
+ar --session s-11 clear; ar --session s-11 rebind --to s-12 --run "$(rid s-11)"
 ar --session s-12 clear >/dev/null 2>&1; status=$?
 check "the third self-resume in a row stops the run" "$status:$(field active)" "5:false"
 check "the stop says why" "$(field stopped)" "3 self-resumes without a completed task"
@@ -572,7 +573,7 @@ check "a re-probe before clear still hands off" "$status:${out%% *}" "5:handoff"
 ar --session s-1 clear --phase
 out=$(verdict --tokens 10000); status=$?
 check "a pending clear answers handoff" "$status:${out%% *}" "5:handoff"
-ar --session s-1 rebind --to s-1
+ar --session s-1 rebind --to s-1 --run "$(rid s-1)"
 ar --session s-1 compacted
 out=$(ar --session s-1 verdict --tokens 260000 --budget 300000 --window 400000)
 check "another budget and window" "$out" "ok 360000 high"
@@ -583,7 +584,7 @@ check "verdict without a window: exit 2" "$status" "2"
 
 # --- an ok verdict clears a resume the cockpit never confirmed ---
 ar --session s-1 clear --phase
-ar --session s-1 rebind --to s-1
+ar --session s-1 rebind --to s-1 --run "$(rid s-1)"
 check "rebind: a resume is pending" "$(field pending)" "resume"
 out=$(verdict --tokens 10000); status=$?
 check "an ok verdict clears a stale resume" "$status:${out%% *}:$(field pending)" "0:ok:null"
@@ -628,7 +629,7 @@ check "after-compact: a pending clear is a handoff in progress" "$status:${out%%
 printf '{}\n' > "$T"
 out=$(after); status=$?
 check "after-compact: a pending clear hands off when the size is unknown too" "$status:${out%% *}:$(field pending)" "5:handoff:clear"
-ar --session s-1 rebind --to s-1
+ar --session s-1 rebind --to s-1 --run "$(rid s-1)"
 asst 30000 > "$T"
 out=$(after); status=$?
 check "after-compact: a pending resume is measured, not written" "$status:${out%% *}:$(field pending)" "0:continue:resume"
@@ -654,7 +655,7 @@ check "after-compact: a pending handoff stays a handoff" "$status:${out%% *}:$(f
 
 # --- resumed ends the failure count ---
 ar --session s-1 clear --phase
-ar --session s-1 rebind --to s-1
+ar --session s-1 rebind --to s-1 --run "$(rid s-1)"
 ar --session s-1 failure --reason "model refused"
 check "a failure after a rebind is counted" "$(field failures)" "1"
 ar --session s-1 resumed
@@ -1022,9 +1023,9 @@ rs_state() { # rs_state DIR FILTER — a run of session s1, changed by FILTER
     isolation: "in-place", branch: "b", branchBase: null, carried: null} | '"$2" > "$(run_state_file "$1")"
 }
 rs() { local d=$1; shift; beat "$2"; (cd "$d" && bash "$AR" "$@"); }
-rs_resume() { # rs_resume DIR — resume from s2 with a live beat; sets status, out and err
+rs_resume() { # rs_resume DIR [ARGS…] — resume from s2 with a live beat; sets status, out and err
   beat s2
-  out=$(cd "$1" && bash "$AR" --session s2 resume 2>"$TMP/err"); status=$?
+  out=$(cd "$1" && bash "$AR" --session s2 resume "${@:2}" 2>"$TMP/err"); status=$?
 }
 reason() { [ -s "$TMP/err" ] && echo said || echo silent; }
 
@@ -1107,7 +1108,8 @@ D="$TMP/rs6"; rs_repo "$D"; git -C "$D" switch -q main
 W="$TMP/rs6-wt"; git -C "$D" worktree add -q "$W" -b w
 mkdir -p "$W/docs"; printf '# W\n' > "$W/docs/wplan.md"
 rs_state "$D" '.active = false | .stopped = "x" | .isolation = "worktree" | .branch = null | .plan = "docs/wplan.md"'
-rs_resume "$W"
+# Its home is the primary until Setup records a workspace, so W names it by id.
+rs_resume "$W" --run legacy
 check "resume_early_phase: a worktree run stopped before its ledger exists resumes from its worktree" \
   "$status:$(jq -r .active "$(run_state_file "$D")")" "0:true"
 
