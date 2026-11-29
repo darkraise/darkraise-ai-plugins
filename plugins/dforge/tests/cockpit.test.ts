@@ -7979,6 +7979,47 @@ describe('auto run', () => {
       expect(autoCalls(w).some(argv => argv.startsWith(IN_DEPOT) && argv.includes('--session sess-2 rebind --to sess-2 --run legacy'))).toBe(true)
     })
 
+    const DEPOT_RUNS = `${DEPOT}/.dforge/sdd/auto-run`
+    const boundRuns = (own: Record<string, unknown>): NonNullable<World['files']> => ({
+      [`${DEPOT_RUNS}/100-1-1.json`]: {
+        text: autoFiles({ pending: null, runId: '100-1-1', startedAt: '2026-11-29T10:00:00Z', ...own })[AUTO]!.text,
+        mtimeMs: 1,
+      },
+      [`${DEPOT_RUNS}/200-2-2.json`]: {
+        text: autoFiles({ pending: null, runId: '200-2-2', session: 'sess-9', phase: 'plan', compactions: 7, startedAt: '2026-11-29T11:00:00Z' })[AUTO]!.text,
+        mtimeMs: 1,
+      },
+      [BINDING]: { text: JSON.stringify({ primary: DEPOT, nonce: 'n1', at: 1 }) },
+    })
+
+    test("reads the session's run among the bound primary's run files", async ($, on) => {
+      const files = boundRuns({ compactions: 3 })
+      const w: World = { ...SIGNED_IN, files, autoRuns: [], written: {}, autoFile: files[`${DEPOT_RUNS}/100-1-1.json`] }
+      const clock = world(on, w)
+      signedIn(on, files)
+      await $.session.start(START)
+      await clock.advance(2_000)
+      await settle(clock)
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 3 compactions · 0 resumes/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Auto run · plan / })).toBeUndefined()
+    })
+
+    test("rebinds the cleared session to its run among the bound primary's run files", async ($, on) => {
+      const files = boundRuns({ pending: 'clear', resumePrompt: 'Execute docs/plan.md.' })
+      const w: World = {
+        ...SIGNED_IN, files, commands: [], autoRuns: [], prompts: [], processRuns: [], written: {},
+        autoFileAt: { [DEPOT]: files[`${DEPOT_RUNS}/100-1-1.json`]! },
+      }
+      const clock = world(on, w)
+      signedIn(on, files)
+      await $.session.start(START)
+      await $.turn.complete({ answer: 'Handed off.\n\nAuto run: clearing', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+      await settle(clock)
+      expect(w.commands).toEqual(['/clear'])
+      expect(autoCalls(w).some(argv => argv.startsWith(IN_DEPOT) && argv.includes('--session sess-2 rebind --to sess-2 --run 100-1-1'))).toBe(true)
+    })
+
     for (const prefix of [`cd '${DEPOT}' && `, '']) {
       test(`the after-compaction prompt names the checkout (A44): prefix "${prefix}"`, async ($, on) => {
         const files = autoFiles()
