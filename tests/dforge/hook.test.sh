@@ -348,5 +348,36 @@ else
   check "no node: a later start of the same session does not repeat it" "$(nn_ctx resume | grep -c 'node is required while darkmem stores are applied')" "0"
 fi
 
+# --- a feature workspace: its session start reads its own roadmap ---
+. "$HERE/fixtures/workspace.sh"
+WR="$TMP/wsroad"
+ws_repo "$WR"
+mkdir -p "$WR/docs/dforge/roadmaps"
+ws_roadmap() { # ws_roadmap NAME STATE
+  printf '%s\n' '# Roadmap' '' '**Product:** p' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | $1 | every epic resolved | docs/dforge/registers/data-gates.md | $2 | - |"
+}
+ws_roadmap Inherited open > "$WR/docs/dforge/roadmap.md"
+ws_roadmap Media closed > "$WR/docs/dforge/roadmaps/media.md"
+git -C "$WR" add -A && git -C "$WR" commit -qm roadmaps
+git -C "$WR" worktree add -q ../wsroad-media -b feat/media
+git -C "$WR" worktree add -q ../wsroad-data -b feat/data
+WMW=$(git -C "$TMP/wsroad-media" rev-parse --show-toplevel | tr -d '\r')
+WDW=$(git -C "$TMP/wsroad-data" rev-parse --show-toplevel | tr -d '\r')
+ws_hand "$WMW" docs/dforge/roadmaps/media.md
+ws_hand "$WDW" docs/dforge/registers/2026-11-28-data-programme.md
+ws_start() { # ws_start CWD — the Roadmap: lines session-start injects there
+  MSYS_NO_PATHCONV=1 jq -n --arg tp "$TR" --arg cwd "$1" \
+    '{hook_event_name:"SessionStart",session_id:"s-ws",transcript_path:$tp,cwd:$cwd,source:"startup"}' \
+    | HOME="$HOME_D" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:'
+}
+# A roadmap workspace need not hold the primary's roadmap.md.
+rm -f "$WMW/docs/dforge/roadmap.md"
+check "hooks: session-start uses the workspace roadmap — a roadmap workspace" "$(ws_start "$WMW")" \
+  "Roadmap: every milestone is closed (docs/dforge/roadmaps/media.md)."
+git -C "$WMW" checkout -q -- docs/dforge/roadmap.md
+check "hooks: session-start uses the workspace roadmap — an epic-register workspace" "$(ws_start "$WDW")" ""
+check "hooks: session-start uses the workspace roadmap — the primary" "$(ws_start "$WR" | grep -c '^Roadmap: M1 Inherited')" "1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

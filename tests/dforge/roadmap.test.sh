@@ -479,5 +479,39 @@ check "programme_registers: roadmap and epic register — an epic register" \
   "$(programme_registers "$FW" docs/dforge/registers/2026-11-28-data-programme.md)" \
   "$(printf '%s\n' "$FD/registers/2026-11-28-data-programme.md" "$FD/registers/data-gates.md")"
 
+# --- scripts/roadmap reads the workspace roadmap ---
+printf '%s\n' '# Tiny' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+  '| M1 | Tiny | every epic resolved | docs/dforge/registers/tiny-m1.md | open | - |' > "$FD/roadmaps/tiny.md"
+register "$FD/registers/tiny-m1.md" - '| 1 | a done epic | - | - | done | - |'
+sum=$(cksum < "$FD/roadmap.md")
+run bash "$RM" status --root "$FW" --file docs/dforge/roadmaps/media.md
+check "roadmap --file: verbs read the named file — status" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Media — closed — -"
+run bash "$RM" close --root "$FW" M1 --note x --file docs/dforge/roadmaps/tiny.md
+check "roadmap --file: verbs read the named file — close" \
+  "$RC:$(roadmap_rows "$FD/roadmaps/tiny.md" | awk -F'\t' '{ print $5 }'):$(cksum < "$FD/roadmap.md")" "0:closed:$sum"
+
+run bash "$RM" status --root "$MW"
+check "roadmap: the default is the workspace roadmap — status" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Media — closed — -"
+sed -i 's/| a matrix row | - | - | open |/| a matrix row | - | - | done |/' "$MW/docs/dforge/registers/aot.md"
+run bash "$RM" settle --root "$MW" --spec docs/dforge/specs/aot-matrix-design.md
+check "roadmap: the default is the workspace roadmap — settle" \
+  "$RC:$OUT:$(register_rows "$MW/docs/dforge/registers/media-m1.md" | register_cells | awk -F'\037' '{ print $5 }')" \
+  "0:M1: #1 aot matrix — verify:verify"
+
+dsum=$(cksum < "$DW/docs/dforge/roadmap.md")
+run bash "$RM" status --root "$DW"
+check "roadmap: an epic-register workspace has no roadmap — status" "$RC:$OUT" "2:no roadmap in this checkout"
+run bash "$RM" settle --root "$DW" --spec docs/dforge/specs/data-gates-design.md
+check "roadmap: an epic-register workspace has no roadmap — settle" \
+  "$RC:$OUT:$(cksum < "$DW/docs/dforge/roadmap.md")" "0:no roadmap in this checkout:$dsum"
+
+NR="$TMP/noroadmap"
+git init -q -b main "$NR"
+NRT=$(git -C "$NR" rev-parse --show-toplevel)
+ERR=$(bash "$RM" status --root "$NR" 2>&1 >/dev/null); RC=$?
+check "roadmap: outside a workspace a missing roadmap reads as today — status" "$RC:$ERR" "2:no roadmap at $NRT/docs/dforge/roadmap.md"
+run bash "$RM" settle --root "$NR" --spec x.md
+check "roadmap: outside a workspace a missing roadmap reads as today — settle" "$RC:$OUT" "0:no roadmap; nothing to settle"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
