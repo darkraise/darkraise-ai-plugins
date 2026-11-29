@@ -1390,6 +1390,9 @@ has "launch-in: without the flag, in an unrecorded worktree, that worktree" "$ou
 (cd "$LW" && bash "$PW" cut lw-cut >/dev/null)
 run "$LW" --print --complete "$PLAN_REL"
 has "launch-in: without the flag, in a borrowed worktree, that worktree" "$out" "Launch in \`$LW\`:"
+git -C "$LR" worktree add -q -b lw-legacy .worktrees/lw
+run "$LR/.worktrees/lw" --print --complete "$PLAN_REL"
+has "launch-in: without the flag, in an unrecorded .worktrees/ worktree, the primary" "$out" "Launch in \`$LTOP\`:"
 CLAUDE_CODE_SESSION_ID=$S0 run "$LR" --print --adhoc --phase build --next x --launch-in "$LW"
 check "launch-in: with --adhoc is a usage error" "$status" "2"
 git init -q "$TMP/lr-other"; mkdir -p "$TMP/lr-plain"
