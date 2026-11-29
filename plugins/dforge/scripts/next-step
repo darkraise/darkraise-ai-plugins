@@ -440,7 +440,12 @@ if [ "$latest_mode" -eq 1 ]; then
   [ -n "$stored" ] || unreadable "$latest has no Next session section"
   marker=$(grep -E '^<!-- next-step: .* -->$' <<<"$stored" | tail -n 1 || true)
   stored=$(grep -vE '^<!-- next-step: ' <<<"$stored" | awk 'NF { last = NR } { line[NR] = $0 } END { for (i = 1; i <= last; i++) print line[i] }')
-  stored_block() { printf '%s\n%s\n' "$stored" "$marker"; exit 0; }
+  # stored_block [WHY] — WHY, on stderr, says a block that could have been
+  # recomputed was not, so a reader does not label it recomputed.
+  stored_block() {
+    [ -z "${1:-}" ] || printf 'next-step: kept as stored: %s\n' "$1" >&2
+    printf '%s\n%s\n' "$stored" "$marker"; exit 0
+  }
   if [ -z "$marker" ]; then
     at=$(stat -c %Y "$latest" 2>/dev/null || stat -f %m "$latest")
     marker="<!-- next-step: kind=none subject=- at=$at -->"
@@ -487,9 +492,10 @@ if [ "$latest_mode" -eq 1 ]; then
     recompute_in=$(git -C "$root" worktree list --porcelain 2>/dev/null | tr -d '\r' | M_BASE=$m_base awk '
       /^worktree / { wt = substr($0, 10) }
       !found && $0 == "branch refs/heads/" ENVIRON["M_BASE"] { print wt; found = 1 }') || recompute_in=""
-    [ -n "$recompute_in" ] || stored_block
-    handoff_top=$(git -C "$(dr_native_path "$(dirname "$latest")")" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') || stored_block
-    [ -n "$handoff_top" ] || stored_block
+    [ -n "$recompute_in" ] || stored_block "no checkout is on $m_base"
+    handoff_top=$(git -C "$(dr_native_path "$(dirname "$latest")")" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') \
+      || stored_block "the handoff is in no checkout"
+    [ -n "$handoff_top" ] || stored_block "the handoff is in no checkout"
     launch_args=(--launch-in "$handoff_top")
   fi
   case $m_kind in
