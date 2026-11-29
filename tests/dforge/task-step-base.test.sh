@@ -529,5 +529,29 @@ clean_report 23
 ts verdict docs/plan.md 23
 check "task 23: two failures sharing a 200-character prefix stay apart" "$(grep '^suite: ' <<<"$out")" "suite: red (1 failing, 1 baseline)"
 
+
+# Task 24: a setup that adds a worktree is refused before anything is created,
+# and the run ends as a failed setup does (Task 6).
+printf '\n### Task 24: Task 24\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' >> "$REPO/docs/plan.md"
+set_setup 'git worktree add ../made -b made && touch setup.done'
+set_failing $'not ok 1 - alpha\n'
+commit "a setup that adds a worktree"
+seed docs/plan.md 24 'bash suite.sh'
+set_failing $'not ok 1 - alpha\nnot ok 2 - beta\n'
+commit "work 24"
+sr
+ts review docs/plan.md 24
+clean_report 24
+wt_before=$(g worktree list --porcelain)
+mkdir -p "$TMP/tt"
+TMPDIR="$TMP/tt" ts verdict docs/plan.md 24
+check "setup that adds a worktree is refused: a failed setup, no baseline" "$(grep '^suite: ' <<<"$out")" "suite: red (2 failing, 0 baseline)"
+check "setup that adds a worktree is refused: no base run" "$(grep -c 'no base run' <<<"$err")" "1"
+check "setup that adds a worktree is refused: the stderr names the line" \
+  "$(grep -cxF 'task-step: the **Worktree setup:** line runs git worktree add, so it is not run: **Worktree setup:** `git worktree add ../made -b made && touch setup.done`' <<<"$err")" "1"
+check "setup that adds a worktree is refused: nothing was created" \
+  "$(find "$TMP" -name setup.done | grep -c .):$(find "$TMP" -type d -name made | grep -c .):$(g show-ref --verify --quiet refs/heads/made && echo branch || echo nobranch)" "0:0:nobranch"
+check "setup that adds a worktree is refused: the worktree list is unchanged" "$(g worktree list --porcelain)" "$wt_before"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
