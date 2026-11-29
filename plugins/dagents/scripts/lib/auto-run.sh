@@ -514,7 +514,9 @@ _ar_create_run() {
     pbranch=$(fl_json | ar_jq -r '.primaryBranch // empty')
   fi
   ar_create "$@" || return
-  [ -z "$pbranch" ] || ar_put "$run" '.base = $b' --arg b "$pbranch"
+  # A run whose base could not be written is taken back: nothing else has
+  # seen it under the run directory's lock.
+  [ -z "$pbranch" ] || ar_put "$run" '.base = $b' --arg b "$pbranch" || { rm -f "$run"; return 1; }
 }
 
 # ar_sweep_runs — retention (spec §1): delete, with its lock, the file of a
@@ -939,10 +941,7 @@ ar_set_phase() {
     fi
     return 4
   fi
-  case $1 in
-    execute) ar_settle_workspace 1 || return ;;
-    final) ar_settle_workspace 0 || return ;;
-  esac
+  if [ "$1" = execute ]; then ar_settle_workspace 1 || return; fi
   if [ "$1" = final ] || [ "$1" = finish ]; then
     hit=$(ar_carried_hit)
     rc=$?
@@ -954,6 +953,8 @@ ar_set_phase() {
       return 4
     fi
   fi
+  # After the carried-path check: a refused final phase records no workspace.
+  if [ "$1" = final ]; then ar_settle_workspace 0 || return; fi
   ar_update '.phase = $p | if $p == "execute" or $p == "final" then .setupDue = false else . end' --arg p "$1"
 }
 
