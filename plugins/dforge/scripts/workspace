@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# A feature workspace: one linked worktree a programme (a roadmap or an epic
+# register) owns for its whole life, every plan of it branching, finishing and
+# handing off inside it or a lane cut from it.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: workspace [--session ID] OPERATION [ARGS…]
+  create (--programme P | --new <slug> --kind roadmap|register) [--branch B] [--path DIR] [--base BASE]
+  status [PATH]
+  find --spec S | --register R | --plan P | --programme F
+  list
+  merge --plan P [--branch B]
+  sync
+  lane open --plan P [--launch]
+  check-finish
+  remove [--discard] [PATH]
+Exit: 0 done; 2 usage; 3 not in a workspace, or nothing found; 4 refused or
+blocked; 5 lane open --launch with no tmux on PATH; 6 merge or sync refused
+because the workspace or a lane is busy.
+EOF
+  exit 2
+}
+
+command -v "${DFORGE_JQ:-jq}" >/dev/null 2>&1 || { echo "workspace: jq is required" >&2; exit 2; }
+
+WS_SESSION=${CLAUDE_CODE_SESSION_ID:-}
+if [ "${1:-}" = --session ]; then
+  [ $# -ge 2 ] && [ -n "$2" ] || usage
+  WS_SESSION=$2
+  shift 2
+fi
+export WS_SESSION
+[ $# -ge 1 ] || usage
+op=$1
+shift
+
+. "$HERE/lib/workspace.sh"
+
+# ws_status [PATH] — the record of the workspace PATH is in, its busy state
+# and, in a lane, the lane's plan.
+ws_status() {
+  local dir=${1:-.} top field reason plan
+  [ $# -le 1 ] || usage
+  top=$(ws_top "$dir") || { echo "workspace: $(dr_native_path "$(cd "$dir" 2>/dev/null && pwd || printf '%s' "$dir")") is not in a workspace" >&2; return 3; }
+  printf 'workspace %s\n' "$top"
+  for field in programme branch featureBase; do printf '%s %s\n' "$field" "$(ws_get "$field" "$top")"; done
+  if reason=$(ws_busy "$top"); then printf 'busy yes — %s\n' "$reason"; else echo "busy no"; fi
+  if plan=$(ws_lane_plan "$dir"); then printf 'lane %s/plans/%s.md\n' "$(dforge_dir_rel docs "$top")" "$plan"; fi
+  ws_log "$top" "status${1:+ $1}" ok
+}
+
+case $op in
+  status) ws_status "$@" ;;
+  *) usage ;;
+esac
