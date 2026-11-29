@@ -246,6 +246,10 @@ ws_merge_or_abort() {
 
 _ws_lock() { bash "$HERE/finish-lock" ${WS_SESSION:+--session "$WS_SESSION"} "$@"; }
 
+# _ws_fail CODE MESSAGE — the refusal on stderr and in the log of the caller's
+# workspace $ws, for its operation $opline.
+_ws_fail() { echo "workspace: $2" >&2; ws_log "$ws" "$opline" "exit $1: workspace: $2"; return "$1"; }
+
 # _ws_plan_branch TOP NAME — the branch of NAME's lane of workspace TOP, else
 # of TOP's borrowed record made for NAME.
 _ws_plan_branch() {
@@ -261,7 +265,7 @@ _ws_plan_branch() {
 # ws_merge --plan P [--branch B] — merge P's branch into the workspace branch
 # under the finish lock, which stays held on success for the finishing skill.
 ws_merge() {
-  local plan="" branch="" ws here wb orig opline reason out err sha
+  local plan="" branch="" ws here wb orig reason out err sha
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
     case $1 in --plan) plan=$2 ;; --branch) branch=$2 ;; *) usage ;; esac
@@ -270,18 +274,16 @@ ws_merge() {
   [ -n "$plan" ] || usage
   opline="merge --plan $plan${branch:+ --branch $branch}"
   ws=$(ws_top .) || { echo "workspace: $(dr_native_path "$PWD") is not in a workspace" >&2; return 3; }
-  # fail CODE MESSAGE — the refusal on stderr and in the workspace log.
-  fail() { echo "workspace: $2" >&2; ws_log "$ws" "$opline" "exit $1: workspace: $2"; return "$1"; }
   here=$(_ws_checkout .)
-  _ws_same "$here" "$ws" || { fail 4 "run merge in the workspace $ws, not in $(dr_native_path "$here")"; return; }
+  _ws_same "$here" "$ws" || { _ws_fail 4 "run merge in the workspace $ws, not in $(dr_native_path "$here")"; return; }
   cd "$ws" || return 1
   wb=$(ws_get branch "$ws")
   [ -n "$branch" ] || branch=$(_ws_plan_branch "$ws" "$(basename "$plan" .md)") ||
-    { fail 4 "no lane or cut branch of plan $plan in $ws; pass --branch"; return; }
-  git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { fail 4 "no branch $branch; pass --branch"; return; }
-  if reason=$(ws_busy "$ws" "$plan"); then fail 6 "$ws is busy: $reason"; return; fi
+    { _ws_fail 4 "no lane or cut branch of plan $plan in $ws; pass --branch"; return; }
+  git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { _ws_fail 4 "no branch $branch; pass --branch"; return; }
+  if reason=$(ws_busy "$ws" "$plan"); then _ws_fail 6 "$ws is busy: $reason"; return; fi
   git diff --quiet && git diff --cached --quiet ||
-    { fail 4 "$ws has uncommitted tracked changes; commit or stash them, then run merge again"; return; }
+    { _ws_fail 4 "$ws has uncommitted tracked changes; commit or stash them, then run merge again"; return; }
   if ! err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" --plan "$plan" --base "$wb" 2>&1 >/dev/null); then
     printf '%s\n' "$err" >&2
     ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
@@ -293,9 +295,9 @@ ws_merge() {
   [ -n "$orig" ] || orig=$(git rev-parse HEAD | tr -d '\r')
   # back — return the workspace to the branch, or commit, it was on.
   back() { git switch -q "$orig" 2>/dev/null || git switch -q --detach "$orig"; }
-  git switch -q "$wb" || { fail 4 "cannot switch $ws to $wb"; return; }
+  git switch -q "$wb" || { _ws_fail 4 "cannot switch $ws to $wb"; return; }
   if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-    git pull -q --ff-only || { back; fail 4 "git pull --ff-only of $wb failed; bring $wb up to date with its upstream, then run merge again"; return; }
+    git pull -q --ff-only || { back; _ws_fail 4 "git pull --ff-only of $wb failed; bring $wb up to date with its upstream, then run merge again"; return; }
   fi
   out=$(ws_merge_or_abort "$branch" "workspace: merging $branch into $wb conflicts in:" 2>&1)
   if [ $? -ne 0 ]; then
@@ -310,11 +312,139 @@ ws_merge() {
   printf 'merged %s into %s at %s\n' "$branch" "$wb" "$sha"
 }
 
+# _ws_lane_put RECORD JQ_ARGS… — rewrite RECORD through jq; called under its lock.
+_ws_lane_put() { local rec=$1; shift; _ws_jq "$@" < "$rec" > "$rec.tmp" && mv -f "$rec.tmp" "$rec"; }
+
+# _ws_lane_set LANE JQ_ARGS… — rewrite LANE's worktree record under its lock.
+_ws_lane_set() {
+  local rec lock
+  rec=$(_ws_lane_record "$1")
+  shift
+  declare -F dr_locked >/dev/null || . "$HERE/lib/lock.sh"
+  lock=$(dr_lock_base "$rec") || return 1
+  dr_locked "$lock" _ws_lane_put "$rec" "$@"
+}
+
+# _ws_fence FILE HEADER — the first fenced block after the line starting HEADER.
+_ws_fence() {
+  tr -d '\r' < "$1" | H=$2 awk 'f == 0 && index($0, ENVIRON["H"]) == 1 { f = 1; next }
+    f == 1 && /^```/ { f = 2; next } f == 2 && /^```/ { exit } f == 2 { print }'
+}
+
+# _ws_launch_block FILE — the handoff's Launch in and first-prompt sections.
+_ws_launch_block() {
+  tr -d '\r' < "$1" | awk '/^Launch in / { p = 1 } p { print } p && /^Paste as the first prompt:/ { q = 1 }
+    q && /^```/ { if (++n == 2) exit }'
+}
+
+# _ws_owner_live PRIMARY NAME KEY — the id of a live session that owns the
+# plan: its handoff claim, or an active run naming it.
+_ws_owner_live() {
+  local claim sid id ws plan
+  claim="$(dforge_dir state "$1")/handoff/claims/$2"
+  if [ -f "$claim" ]; then
+    sid=$(tr -d '\r' < "$claim" | sed -n 's/^session=//p' | head -n 1)
+    if [ -n "$sid" ] && ! session_gone "$sid"; then printf '%s\n' "$sid"; return 0; fi
+  fi
+  declare -F ar_runs_json >/dev/null || . "$HERE/lib/auto-run.sh"
+  while IFS=$'\x1f' read -r id sid plan; do
+    [ -n "$plan" ] && [ "$(_ws_plan_key "$plan" "$1")" = "$3" ] || continue
+    [ -n "$sid" ] && ! session_gone "$sid" || continue
+    printf '%s\n' "$sid"
+    return 0
+  done < <(_ws_jq -r '.[] | select(.active) | [.id, (.session // ""), (.plan // "")] | join("\u001f")' \
+    <<<"$(ar_runs_json "$1" 2>/dev/null || echo '[]')")
+  return 1
+}
+
+# ws_lane_open --plan P [--launch] — make the lane of P beside the workspace,
+# or reuse one with no live owner, write its handoff with next-step, and print
+# its launch block or start it in tmux.
+ws_lane_open() {
+  local plan="" launch=0 ws here primary name key sid lane="" branch="" l lp lb wb err at lockf hfile cmd prompt tname rc
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
+      --launch) launch=1; shift ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$plan" ] || usage
+  opline="lane open --plan $plan"
+  [ "$launch" -eq 0 ] || opline="$opline --launch"
+  ws=$(ws_top .) || { echo "workspace: $(dr_native_path "$PWD") is not in a workspace" >&2; return 3; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$ws" || { _ws_fail 4 "run lane open in the workspace $ws, not in $(dr_native_path "$here")"; return; }
+  primary=$(plan_primary_root "$ws") || return 1
+  name=$(basename "$plan" .md)
+  key=$(_ws_plan_key "$plan" "$ws")
+  [ -f "$ws/$key" ] || { _ws_fail 4 "no plan $key in $ws; commit it on $(ws_get branch "$ws") first"; return; }
+  if sid=$(_ws_owner_live "$primary" "$name" "$key"); then _ws_fail 4 "plan $plan has a live owner (session ${sid:0:8})"; return; fi
+  while IFS=$'\t' read -r l lp lb; do
+    [ "$lp" = "$name" ] || continue
+    lane=$l branch=$lb
+    break
+  done < <(ws_lanes "$ws")
+  if [ -z "$lane" ]; then
+    wb=$(ws_get branch "$ws")
+    lane="$(dirname "$ws")/$(basename "$ws")--$(ws_slug "$plan")"
+    branch="$wb--$(ws_slug "$plan")"
+    lockf="$(dforge_dir state "$primary")/sdd/finish-lock.json"
+    at=$( { _ws_jq -r 'select(.state == "held") | .at // empty' < "$lockf"; } 2>/dev/null)
+    if ! err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" 2>&1 >/dev/null); then
+      printf '%s\n' "$err" >&2
+      ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
+      return 4
+    fi
+    git -C "$ws" worktree add -q -b "$branch" "$lane" "$wb"
+    rc=$?
+    # A lock the caller already held keeps its time and stays held.
+    [ -n "$at" ] && [ "$at" = "$( { _ws_jq -r '.at // empty' < "$lockf"; } 2>/dev/null)" ] ||
+      _ws_lock release >/dev/null 2>&1
+    [ "$rc" -eq 0 ] || { _ws_fail 4 "git worktree add of $lane on $branch failed"; return; }
+    lane=$(dr_native_path "$(_ws_checkout "$lane")")
+    (cd "$lane" && bash "$HERE/plan-worktree" mark --plan "$plan" >/dev/null) ||
+      { _ws_fail 4 "plan-worktree mark failed in $lane"; return; }
+    _ws_lane_set "$lane" --arg ws "$ws" '.workspace = $ws | .tmux = null' || { _ws_fail 4 "cannot write the lane record in $lane"; return; }
+  fi
+  err=$(cd "$lane" && CLAUDE_CODE_SESSION_ID=${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} bash "$HERE/next-step" "$plan" 2>&1 >/dev/null)
+  rc=$?
+  case $rc in
+    0) ;;
+    5) _ws_fail 4 "next-step found background work still running; run lane open again when it ends"; return ;;
+    *) [ -z "$err" ] || printf '%s\n' "$err" >&2; _ws_fail 4 "next-step $plan failed in $lane (exit $rc)"; return ;;
+  esac
+  hfile=$(dforge_handoff_file "$name" "$lane")
+  [ -f "$hfile" ] || { _ws_fail 4 "next-step wrote no handoff at $hfile"; return; }
+  printf 'lane %s\nbranch %s\nhandoff %s\n' "$lane" "$branch" "$hfile"
+  if [ "$launch" -eq 1 ]; then
+    cmd=$(_ws_fence "$hfile" "Launch in ")
+    prompt=$(_ws_fence "$hfile" "Paste as the first prompt:")
+    [[ $cmd != "cd '"* ]] || cmd=${cmd#*"' && "}
+    tname=$(printf '%s' "$(basename "$lane")" | tr -c 'A-Za-z0-9_-' '-')
+    ws_launch "$tname" "$lane" "$cmd" "$prompt"
+    rc=$?
+    case $rc in
+      0) _ws_lane_set "$lane" --arg t "$tname" '.tmux = $t' || { _ws_fail 4 "cannot write the lane record in $lane"; return; }
+         ws_log "$ws" "$opline" ok
+         return 0 ;;
+      5) echo; _ws_launch_block "$hfile"
+         ws_log "$ws" "$opline" "exit 5: no tmux on PATH"
+         return 5 ;;
+      *) _ws_fail 4 "tmux could not start session $tname (exit $rc)"; return ;;
+    esac
+  fi
+  echo
+  _ws_launch_block "$hfile"
+  ws_log "$ws" "$opline" ok
+}
+
 case $op in
   create) ws_create "$@" ;;
   status) ws_status "$@" ;;
   find) ws_find "$@" ;;
   list) ws_list "$@" ;;
   merge) ws_merge "$@" ;;
+  lane) [ "${1:-}" = open ] || usage; shift; ws_lane_open "$@" ;;
   *) usage ;;
 esac

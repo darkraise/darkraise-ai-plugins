@@ -466,5 +466,83 @@ check "merge: pulls only with an upstream — the upstream's commit" \
   "0:merged feat/data-programme--q into feat/data-programme:contains:1"
 (cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
 
+# --- lane open ---
+LQ=docs/dforge/plans/2026-11-29-q.md
+# ln_group NAME — a primary at $TMP/NAME holding plan Q of the data programme
+# and its created workspace LW.
+ln_group() {
+  LP="$TMP/$1"
+  ws_repo "$LP"
+  mkdir -p "$LP/docs/dforge/plans"
+  printf '%s\n' '# Q' '' "**Spec:** $GSPEC" '' '**Execution:** inline — `claude --model opus --effort high` — one task' '' \
+    '### Task 1: q' '' '- [ ] **Step 1: q**' > "$LP/$LQ"
+  git -C "$LP" add -A && git -C "$LP" commit -q -m plan
+  (cd "$LP" && ws --session s-l-00000001 create --programme "$DATA" >/dev/null)
+  LW=$(ws_native "$(top "$LP-data-programme")")
+}
+wtcount() { git -C "$1" worktree list --porcelain | grep -c '^worktree '; }
+lrec() { jq -r '[.kind, .madeFor, .workspace, (.tmux | tostring)] | join(" ")' < "$1/.dforge/sdd/worktree.json"; }
+ws_beat s-l-00000001 0
+stub_tmux "$TMP/lt"
+
+ln_group l1
+LLANE="$(dirname "$LW")/$(basename "$LW")--q"
+out=$(cd "$LW" && PATH="$TMP/lt/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ"); rc=$?
+LH="$LLANE/.dforge/handoff/2026-11-29-q.md"
+check "A16: lane open makes a made worktree off the workspace branch — the lines" "$rc:$(sed -n 1,3p <<<"$out")" \
+  "0:lane $LLANE
+branch feat/data-programme--q
+handoff $LH"
+check "A16: lane open makes a made worktree off the workspace branch — the launch block" \
+  "$(grep -c '^Launch in ' <<<"$out"):$(grep -c '^Paste as the first prompt:$' <<<"$out")" "1:1"
+check "A16: lane open makes a made worktree off the workspace branch — branch start and record" \
+  "$(git -C "$LW" rev-parse feat/data-programme--q):$(lrec "$LLANE")" \
+  "$(git -C "$LW" rev-parse feat/data-programme):made 2026-11-29-q $LW null"
+check "A16: lane open makes a made worktree off the workspace branch — the handoff names Q" \
+  "$([ -f "$LH" ] && echo file):$(tr -d '\r' < "$LH" 2>/dev/null | awk 'f == 0 && /^Paste as the first prompt:/ { f = 1; next } f == 1 && /^```/ { f = 2; next } f == 2 && /^```/ { exit } f == 2' | grep -c "$LQ")" "file:1"
+
+name="A18: --launch with tmux starts a session named after the lane"
+if windows; then skip_tmux "$name"; else
+  out=$(cd "$LW" && PATH="$TMP/lt/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch); rc=$?
+  argv=$(cat "$TMP/lt/tmux.argv")
+  lprompt=$(tr -d '\r' < "$LH" | awk 'f == 0 && /^Paste as the first prompt:/ { f = 1; next } f == 1 && /^```/ { f = 2; next } f == 2 && /^```/ { exit } f == 2')
+  check "$name — attach line and record" "$rc:$(tail -n 1 <<<"$out"):$(lrec "$LLANE")" \
+    "0:attach: tmux attach -t l1-data-programme--q:made 2026-11-29-q $LW l1-data-programme--q"
+  check "$name — argv" "$(grep -A1 -x -- -s <<<"$argv" | tail -n 1):$(grep -A1 -x -- -c <<<"$argv" | tail -n 1):$(tail -n 1 <<<"$argv")" \
+    "l1-data-programme--q:$LLANE:claude --model opus --effort high $(printf %q "$lprompt")"
+fi
+
+name="A18: --launch without tmux exits 5 and prints the launch block"
+if windows; then skip_tmux "$name"; else
+  ln_group l2
+  mkdir -p "$TMP/notmux"
+  IFS=: read -ra pdirs <<<"$PATH"
+  for d in "${pdirs[@]}"; do [ -d "$d" ] && ln -s "$d"/* "$TMP/notmux/" 2>/dev/null; done
+  rm -f "$TMP/notmux/tmux"
+  out=$(cd "$LW" && PATH="$TMP/notmux" ws --session s-l-00000001 lane open --plan "$LQ" --launch); rc=$?
+  check "$name" "$rc:$(grep -c '^Launch in ' <<<"$out"):$(grep -c '^Paste as the first prompt:$' <<<"$out"):$(lrec "$(dirname "$LW")/$(basename "$LW")--q")" \
+    "5:1:1:made 2026-11-29-q $LW null"
+fi
+
+ln_group l3
+ws_claim "$LP" 2026-11-29-q s-own-0000001
+ws_beat s-own-0000001 0
+n=$(wtcount "$LP")
+err=$(cd "$LW" && PATH="$TMP/lt/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" 2>&1 >/dev/null); rc=$?
+check "A17: refused while Q has a live owner" "$rc:$err:$(wtcount "$LP")" \
+  "4:workspace: plan $LQ has a live owner (session s-own-00):$n"
+
+name="A17: a lane whose claim is gone is reused"
+if windows; then skip_tmux "$name"; else
+  ln_group l4
+  stub_tmux "$TMP/lt4"
+  (cd "$LW" && PATH="$TMP/lt4/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch >/dev/null)
+  ws_claim "$LP" 2026-11-29-q s-gone-000001
+  ws_beat s-gone-000001 200
+  n=$(wtcount "$LP")
+  out=$(cd "$LW" && PATH="$TMP/lt4/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch); rc=$?
+  check "$name" "$rc:$(wtcount "$LP"):$(grep -cx new-session "$TMP/lt4/tmux.argv")" "0:$n:2"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
