@@ -1438,5 +1438,84 @@ check "launch-in after a borrowed merge: with no checkout on main, the stored bl
   "$status:$([ "$out" = "$(awk '/^## Next session/{f=1} f' "$BH")" ] && echo same || echo differs):$(cat "$TMP/stderr")" \
   "0:same:next-step: kept as stored: no checkout is on main"
 git -C "$BR" switch -q main
+# --- completion in a feature workspace hands off there and names check-finish ---
+. "$HERE/fixtures/workspace.sh"
+PW="$HERE/../../plugins/dagents/scripts/plan-worktree"
+wsplan() { # wsplan REPO NAME SPEC — a one-task plan
+  printf '# %s\n\n**Spec:** %s\n**Execution:** inline — `claude --model sonnet --effort high` — small\n\n### Task 1: One\n\nBody.\n' "$2" "$3" \
+    > "$1/docs/dagents/plans/$2.md"
+}
+wsblock() { # wsblock DIR ARGS... — next-step ARGS in DIR; sets out, rc, next, prompt
+  out=$(cd "$1" && shift && timeout 120 bash "$SCRIPT" "$@" 2>&1); rc=$?
+  next=$(grep '^\*\*Next:\*\*' <<<"$out")
+  prompt=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$out")
+}
+GP=docs/dagents/plans/2026-11-29-data-gates.md
+LPL=docs/dagents/plans/2026-11-29-data-lane.md
+mkdir -p "$TMP/wsn"
+ws_repo "$TMP/wsn/p"
+WP=$(git -C "$TMP/wsn/p" rev-parse --show-toplevel)
+mkdir -p "$WP/docs/dagents/plans"
+wsplan "$WP" 2026-11-29-data-gates docs/dagents/specs/data-gates-design.md
+wsplan "$WP" 2026-11-29-data-lane docs/dagents/specs/data-imports-design.md
+printf '# Completed plans\n\n- 2026-11-29 — `%s` — merged\n- 2026-11-29 — `%s` — merged\n' "$GP" "$LPL" > "$WP/docs/dagents/plans/completed.md"
+printf '.dagents/\n' > "$WP/.gitignore"
+git -C "$WP" add -A && git -C "$WP" commit -qm plans
+git -C "$WP" worktree add -q -b feat/data-programme ../p-data
+WSD=$(git -C "$TMP/wsn/p-data" rev-parse --show-toplevel)
+ws_hand "$WSD" docs/dagents/registers/2026-11-28-data-programme.md
+(cd "$WSD" && bash "$PW" cut plan/data-gates --plan "$GP" >/dev/null)
+printf 'gates\n' > "$WSD/gates.txt" && git -C "$WSD" add gates.txt && git -C "$WSD" commit -qm gates
+git -C "$WP" branch -f feat/data-programme plan/data-gates
+(cd "$WP" && bash "$PW" close "$WSD" --branch plan/data-gates --base feat/data-programme --plan "$GP" >/dev/null 2>&1)
+wsblock "$WSD" --complete "$GP"
+check "A6: completion in a workspace writes the handoff there — exits 0 on the workspace branch" \
+  "$rc:$(git -C "$WSD" branch --show-current)" "0:feat/data-programme"
+check "A6: completion in a workspace writes the handoff there — the handoff file" \
+  "$([ -f "$WSD/.dagents/handoff/2026-11-29-data-gates.md" ] && echo there || echo missing)" "there"
+has "A6: completion in a workspace writes the handoff there — the launch folder" "$out" "Launch in \`$WSD\`:"
+
+LANE=$(ws_lane_hand "$WSD" "$LPL")
+wsblock "$LANE" --complete "$LPL"
+check "A30: a lane plan's completion targets the workspace — the handoff file" \
+  "$rc:$([ -f "$WSD/.dagents/handoff/2026-11-29-data-lane.md" ] && echo there || echo missing)" "0:there"
+has "A30: a lane plan's completion targets the workspace — the launch folder" "$out" "Launch in \`$WSD\`:"
+lacks "A30: a lane plan's completion targets the workspace — not the primary" "$out" "Launch in \`$WP\`"
+
+sed -i.bak 's/| open | - |$/| done | - |/' "$WSD/docs/dagents/registers/2026-11-28-data-programme.md" "$WSD/docs/dagents/registers/data-gates.md"
+rm -f "$WSD"/docs/dagents/registers/*.bak
+wsblock "$WSD" --print --complete "$GP"
+has "A11: an epic-register programme with no open row names check-finish — the command" "$next" "scripts/workspace check-finish"
+has "A11: an epic-register programme with no open row names check-finish — the finishing skill" "$next" "dagents:finishing-a-development-branch"
+lacks "A11: an epic-register programme with no open row names check-finish — not Nothing" "$next" "Nothing —"
+
+MR="$TMP/wsm/p"
+mkdir -p "$TMP/wsm"
+git init -q -b main "$MR"
+mkdir -p "$MR/docs/dagents/roadmaps" "$MR/docs/dagents/registers" "$MR/docs/dagents/specs" "$MR/docs/dagents/plans"
+printf '.dagents/\n' > "$MR/.gitignore"
+: > "$MR/docs/dagents/specs/media.md"; : > "$MR/docs/dagents/specs/mp.md"
+{ printf '# Media — roadmap\n\n**Product:** media\n**Spec:** docs/dagents/specs/media.md\n\n'
+  printf '| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| M1 | One | done | docs/dagents/registers/m1.md | closed | audit |\n'
+  printf '| M2 | Two | done | docs/dagents/registers/m2.md | open | - |\n'; } > "$MR/docs/dagents/roadmaps/media.md"
+for m in m1 m2; do
+  { printf '# %s\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n' "$m"
+    printf '| 1 | Epic | docs/dagents/specs/mp.md | - | done | - |\n'; } > "$MR/docs/dagents/registers/$m.md"
+done
+wsplan "$MR" 2026-11-29-mp docs/dagents/specs/mp.md
+printf '# Completed plans\n\n- 2026-11-29 — `docs/dagents/plans/2026-11-29-mp.md` — merged\n' > "$MR/docs/dagents/plans/completed.md"
+git -C "$MR" add -A && git -C "$MR" commit -qm init
+git -C "$MR" worktree add -q -b feat/media ../p-media
+MWS=$(git -C "$TMP/wsm/p-media" rev-parse --show-toplevel)
+ws_hand "$MWS" docs/dagents/roadmaps/media.md
+wsblock "$MWS" --print --complete docs/dagents/plans/2026-11-29-mp.md
+has "A11: a roadmap programme names the audit, then check-finish — the last milestone open" "$prompt" "Close milestone M2 (Two) of \`docs/dagents/roadmaps/media.md\`"
+sed -i.bak 's/| M2 | Two | done | docs\/dagents\/registers\/m2.md | open | - |/| M2 | Two | done | docs\/dagents\/registers\/m2.md | closed | audit |/' "$MWS/docs/dagents/roadmaps/media.md"
+rm -f "$MWS/docs/dagents/roadmaps/media.md.bak"
+wsblock "$MWS" --print --complete docs/dagents/plans/2026-11-29-mp.md
+has "A11: a roadmap programme names the audit, then check-finish — every milestone closed" "$next" "scripts/workspace check-finish"
+lacks "A11: a roadmap programme names the audit, then check-finish — not Nothing" "$next" "Nothing —"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
