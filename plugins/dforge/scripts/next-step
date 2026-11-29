@@ -4,13 +4,16 @@
 # nothing; for a design draft: its
 # next step — as a "## Next session" block, and write the same block into the
 # handoff of the checkout the next session works in (T): the plan's worktree
-# for a plan in flight, the primary once it is complete, else this checkout.
+# for a plan in flight, the primary once it is complete (or the folder
+# --launch-in names, or this linked worktree when no record says it was made),
+# else this checkout.
 #
 # Sessions end by pasting this block verbatim, so what comes next is computed
 # here rather than remembered by the model: small executors reliably forget to
 # say it, and a hand-written handoff goes stale the moment work moves on.
 #
 # Usage: next-step [--host claude|codex] [--print|--target] [--notes FILE] [--complete|--kept] PLAN_FILE
+#        next-step [--host claude|codex] [--print|--target] [--notes FILE] --complete|--kept --launch-in DIR PLAN_FILE
 #        next-step [--host claude|codex] [--print|--target] [--notes FILE] --draft DRAFT_FILE --next ACTION
 #        next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --adhoc --phase design|build --next ACTION
 #        next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --project
@@ -37,6 +40,10 @@
 #               pending, so the block names the branch, its worktree and the
 #               finish choices still open, and reads no register or roadmap.
 #               Replaces the handoff as --complete does.
+#   --launch-in the folder a --complete or chosen-keep block launches in and
+#               writes its handoff to, when finishing computed it in the
+#               primary on the base for a worktree it kept; DIR must be a
+#               checkout of this repository. A usage error with another mode.
 #   --complete, --kept and --adhoc delete the no-plan finish record
 #   (.dforge/sdd/finish.json) of the current checkout and of the primary
 #   checkout once the block is printed.
@@ -73,9 +80,13 @@
 # ~/.claude/dforge/sessions/turns/<session>.next.
 # The handoff's Next session section ends with a marker line the printed block
 # never carries, naming what the block was computed from and who wrote it:
-#   <!-- next-step: kind=<kind> [branch=<name> or branch=detached:<sha>] key=<key> session=<id or -> [host=codex] done=<n> closed=<n> subject=<name or -> at=<epoch> -->
+#   <!-- next-step: kind=<kind> [branch=<name> or branch=detached:<sha>] [choice=keep] [base=<branch>] key=<key> session=<id or -> [host=codex] done=<n> closed=<n> subject=<name or -> at=<epoch> -->
 #   host=codex appears only for a Codex block; --print --handoff without --host
-#   recomputes for the host it names.
+#   recomputes for the host it names. base= appears on a block written with
+#   --launch-in and names the branch it was computed on: --print --handoff
+#   recomputes a complete or chosen-keep block in the checkout on that branch,
+#   launching in the handoff's checkout, and prints the stored block when no
+#   checkout is on it.
 # Exit: 0 ok; 2 usage or missing file, or a --print --handoff FILE whose
 #       Next session section or marker cannot be read; 3 plan has no tasks;
 #       4 block printed but the handoff could not be written; 5 background work this session started
@@ -99,16 +110,17 @@ fail() { # fail EXIT MESSAGE
   exit "$1"
 }
 
-usage() { fail 2 "usage: next-step [--host claude|codex] [--print|--target] [--notes FILE] [--complete|--kept] PLAN_FILE | next-step [--host claude|codex] [--print|--target] [--notes FILE] --draft DRAFT_FILE --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --adhoc --phase design|build --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --project | next-step [--host claude|codex] --print --handoff FILE"; }
+usage() { fail 2 "usage: next-step [--host claude|codex] [--print|--target] [--notes FILE] [--complete|--kept [--launch-in DIR]] PLAN_FILE | next-step [--host claude|codex] [--print|--target] [--notes FILE] --draft DRAFT_FILE --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --adhoc --phase design|build --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --project | next-step [--host claude|codex] --print --handoff FILE"; }
 . "$(cd "$(dirname "$0")" && pwd)/lib/plan.sh"
 . "$(cd "$(dirname "$0")" && pwd)/lib/roadmap.sh"
 . "$(cd "$(dirname "$0")" && pwd)/lib/lock.sh"
 . "$(cd "$(dirname "$0")" && pwd)/lib/route.sh"
 . "$(cd "$(dirname "$0")" && pwd)/lib/session-live.sh"
 
-# --host, --print, --target, --notes and --key are pulled out wherever they
-# sit so the remaining arguments keep their strict positional contract.
-host=claude host_given=0 print_only=0 target_only=0 notes_file="" key_arg=""
+# --host, --print, --target, --notes, --key and --launch-in are pulled out
+# wherever they sit so the remaining arguments keep their strict positional
+# contract.
+host=claude host_given=0 print_only=0 target_only=0 notes_file="" key_arg="" launch_in=""
 hostless=()
 while [ $# -gt 0 ]; do
   case $1 in
@@ -122,6 +134,10 @@ while [ $# -gt 0 ]; do
     --key)
       [ $# -ge 2 ] && [ -n "$2" ] || usage
       key_arg=$2; shift 2
+      ;;
+    --launch-in)
+      [ $# -ge 2 ] && [ -n "$2" ] || usage
+      launch_in=$2; shift 2
       ;;
     --host)
       [ $# -ge 2 ] || usage
@@ -256,6 +272,7 @@ case "${1:-}" in
     ;;
 esac
 [ "$latest_mode" -eq 0 ] || { [ -z "$notes_file" ] && [ -z "$key_arg" ]; } || usage
+[ -z "$launch_in" ] || [ "$complete" -eq 1 ] || [ "$kept" -eq 1 ] || usage
 # --key names an adhoc handoff for a caller with no session id to key it by.
 if [ -n "$key_arg" ]; then
   { [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ]; } && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || usage
@@ -333,6 +350,17 @@ fi
 
 dforge_stores_init "$root"
 
+# --launch-in names a checkout of this repository, spelled as git spells its
+# top level, as every other T is.
+if [ -n "$launch_in" ]; then
+  li_native=$(dr_native_path "$launch_in")
+  li_top=$(git -C "$li_native" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') || usage
+  li_common=$(git -C "$li_native" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r') || usage
+  root_common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r') || usage
+  [ -n "$li_top" ] && [ "$li_common" -ef "$root_common" ] || usage
+  launch_in=$li_top
+fi
+
 # The handoff's key (spec §1). A key taken from the session id is held only to
 # the file-name rule: ids from other clients and tests need not be hex.
 session_id=${CLAUDE_CODE_SESSION_ID:-} key=""
@@ -361,12 +389,26 @@ fi
 # mirror ledger has no checkout of its own: the one holding its workspace
 # stands in (_plan_ledger_tree).
 handoff_target() {
-  if [ "$complete" -eq 1 ]; then printf '%s\n' "$primary"
+  if [ "$complete" -eq 1 ]; then finished_target
   elif [ "${kept_shape:-}" = blocked ]; then printf '%s\n' "$plan_root"
   elif [ "$kept" -eq 1 ] || [ "$draft" -eq 1 ] || [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ]; then printf '%s\n' "$root"
   elif [ "$has_ledger" -eq 1 ] && [ "$(dforge_progress_store)" = darkmem ]; then _plan_ledger_tree "$root" "$slug"
   elif [ "$has_ledger" -eq 1 ]; then printf '%s\n' "$ledger_root"
   else printf '%s\n' "${plan_root:-$root}"; fi
+}
+
+# finished_target — T of a --complete or chosen-keep block: the folder
+# --launch-in names; else this checkout when it is a linked worktree no record
+# says was made (none, or borrowed), since nothing removes it; else the primary.
+finished_target() {
+  local rec kind=""
+  if [ -n "$launch_in" ]; then printf '%s\n' "$launch_in"; return 0; fi
+  if [ ! "$root" -ef "$primary" ]; then
+    rec="$(dforge_dir state "$root")/sdd/worktree.json"
+    [ ! -s "$rec" ] || kind=$(jq -r '.kind // empty' < "$rec" 2>/dev/null | tr -d '\r') || kind=""
+    if [ "$kind" != made ]; then printf '%s\n' "$root"; return 0; fi
+  fi
+  printf '%s\n' "$primary"
 }
 
 # draft_planned ROOT DRAFT — a plan's Spec line names DRAFT; a Program line
@@ -407,12 +449,13 @@ if [ "$latest_mode" -eq 1 ]; then
   m=${marker#<!-- next-step: }; m=${m% -->}
   m=${m% at=*}
   m_subject=${m#* subject=}
-  m_kind="" m_branch="" m_choice="" m_done=0 m_closed=0
+  m_kind="" m_branch="" m_choice="" m_base="" m_done=0 m_closed=0
   for word in ${m%% subject=*}; do
     case $word in
       kind=*) m_kind=${word#kind=} ;;
       branch=*) m_branch=${word#branch=} ;;
       choice=*) m_choice=${word#choice=} ;;
+      base=*) m_base=${word#base=} ;;
       done=*) m_done=${word#done=} ;;
       closed=*) m_closed=${word#closed=} ;;
       host=codex) [ "$host_given" -eq 1 ] || host=codex ;;
@@ -425,10 +468,10 @@ if [ "$latest_mode" -eq 1 ]; then
       case $m_subject in *.md) ;; *) unreadable "malformed marker subject: $m_subject" ;; esac ;;
   esac
   self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-  terminal_gone=0
+  terminal_gone=0 recompute_in=$root launch_args=()
   recompute() { # recompute ARGS... — this script's own --print block, naming the handoff, then the marker
     local out status=0
-    out=$(cd "$root" && DFORGE_NEXT_STEP_HANDOFF=$latest bash "$self" --host "$host" --print "$@") || status=$?
+    out=$(cd "$recompute_in" && DFORGE_NEXT_STEP_HANDOFF=$latest bash "$self" --host "$host" --print ${launch_args[@]+"${launch_args[@]}"} "$@") || status=$?
     if [ "$status" -ne 0 ]; then printf '%s\n' "$out"; exit "$status"; fi
     if [ "$terminal_gone" -eq 1 ] && grep -q '^\*\*Next:\*\* Nothing — ' <<<"$out"; then
       gone "the recomputed block is terminal"
@@ -436,6 +479,19 @@ if [ "$latest_mode" -eq 1 ]; then
     printf '%s\n%s\n' "$out" "$marker"
     exit 0
   }
+  # A block written with --launch-in was computed on the base, which holds the
+  # finished plan's register and roadmap commits this checkout may lack: it is
+  # recomputed in the checkout on that branch, or kept as stored with none.
+  if [ -n "$m_base" ] && { [ "$m_kind" = complete ] || { [ "$m_kind" = kept ] && [ "$m_choice" = keep ]; }; }; then
+    case $m_base in -*|*[[:cntrl:]]*) unreadable "malformed marker base: $m_base" ;; esac
+    recompute_in=$(git -C "$root" worktree list --porcelain 2>/dev/null | tr -d '\r' | M_BASE=$m_base awk '
+      /^worktree / { wt = substr($0, 10) }
+      !found && $0 == "branch refs/heads/" ENVIRON["M_BASE"] { print wt; found = 1 }') || recompute_in=""
+    [ -n "$recompute_in" ] || stored_block
+    handoff_top=$(git -C "$(dr_native_path "$(dirname "$latest")")" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') || stored_block
+    [ -n "$handoff_top" ] || stored_block
+    launch_args=(--launch-in "$handoff_top")
+  fi
   case $m_kind in
     plan)
       plan_finished "$root" "$m_subject" && gone "the plan is finished: $m_subject"
@@ -867,6 +923,10 @@ elif [ "$kept" -eq 1 ] || [ "${kept_shape:-}" = keep ]; then
   marker_subject=$rel
 elif [ "$complete" -eq 1 ]; then marker_kind=complete marker_subject=$rel
 else marker_kind=plan marker_subject=$rel
+fi
+if [ -n "$launch_in" ]; then
+  marker_base=$(git -C "$root" branch --show-current 2>/dev/null | tr -d '\r')
+  [ -z "$marker_base" ] || marker_kind="$marker_kind base=$marker_base"
 fi
 read -r marker_done marker_closed < <(handoff_counts "$primary")
 marker_host=""; [ "$host" != codex ] || marker_host=" host=codex"
