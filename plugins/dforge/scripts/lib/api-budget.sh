@@ -13,6 +13,25 @@ api_budget_key_var() {
   esac
 }
 
+api_budget_keys_file() { printf '%s\n' "${DFORGE_API_KEYS_FILE:-$HOME/.dforge/api-keys.json}"; }
+
+# A key saved in the cockpit's settings (dforge-config key-set) fills its
+# variable when the environment leaves it empty; an exported key wins. Under
+# DFORGE_NO_SETTINGS, a suite running against the real home reads no key.
+_api_budget_load_keys() {
+  local file id var value
+  [ -z "${DFORGE_NO_SETTINGS:-}" ] || return 0
+  file=$(api_budget_keys_file)
+  [ -f "$file" ] || return 0
+  for id in anthropic openai agentrouter; do
+    var=$(api_budget_key_var "$id")
+    [ -z "${!var:-}" ] || continue
+    value=$(MSYS_NO_PATHCONV=1 jq -r --arg id "$id" '.[$id] | strings' < "$file" 2>/dev/null | tr -d '\r') || value=""
+    if [ -n "$value" ]; then export "$var=$value"; fi
+  done
+  return 0
+}
+
 _api_budget_cap_setting() {
   case $1 in
     anthropic) printf 'apiBudgetAnthropic' ;;
@@ -60,3 +79,5 @@ api_budget_price() {
 api_budget_charge() {
   bash "$_API_BUDGET_DIR/../api-spend" add "$1" "$2"
 }
+
+_api_budget_load_keys

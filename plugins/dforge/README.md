@@ -631,6 +631,13 @@ subscription seat. dforge reads three key variables of its own,
 vendors' own names: an exported `ANTHROPIC_API_KEY` would move the whole
 Claude Code session onto API billing.
 
+Instead of the shell profile, a key can be typed into the cockpit's settings:
+the Workflow tab has an **API key** row under each cap, with **Set**,
+**Change** and **Remove**. It saves to `~/.dforge/api-keys.json`, which only
+you can read (on Windows, the file's folder permissions apply), and the row
+shows only the key's last four characters. A variable exported in the
+environment wins over a saved key, and its row then says so.
+
 Everything is off until you set a cap: `apiBudgetAnthropic`,
 `apiBudgetOpenai` and `apiBudgetAgentRouter`, in US dollars, default 0. The
 Decisions API also needs `decisionApi` set to `shadow` or `on`. A planning
@@ -764,7 +771,7 @@ desktop window joins the session, unless you closed it.
   for all sessions" is on in `/config`, and `not connected` otherwise; a session
   started with `/remote-control` reads `not connected` until a device joins. Its frame takes one of eight colors picked from the config
   directory, so each account keeps its own. Below it a row holds the pane's own
-  buttons: **≡ Dense** (`d`), **⚙ Settings** (`s`) and **▁ Minimize** (`m`);
+  buttons: **⚙ Settings** (`s`) and **▁ Minimize** (`m`);
   with Account hidden the row leads the pane.
 - **Context** is the main session against its handoff budget, the window and
   where auto-compaction runs, and the largest `/context` categories, estimated
@@ -824,21 +831,6 @@ collapsed Context section keeps its buttons, and the resumable-work card never
 collapses. The Run card is the `plan` section during a dforge run, so collapsing
 either one collapses the other.
 
-**Dense** (`d`) turns the pane into one line per section, in the `sections`
-order: the Now row, then `ctx` with a bar, the share of the handoff budget and
-the turns left, `lim` with the 5-hour and 7-day limits, the background shells
-with the newest command, the running subagents, the plan or run's progress
-and its task in flight, the branch and changes, and refusals. A section with
-nothing to show is left out; the buttons shrink to one line, and
-**Detailed** (`d`) brings the cards back. Each press saves the `density`
-setting. In the desktop app the dense rows are text, without the gauges.
-
-In the terminal, a docked pane with fewer than 44 rows (a terminal under 50
-rows) draws the dense rows whatever `density` says: the cards would run below
-its edge. The setting is not changed. A dim line under the buttons gives the
-row count in place of the density button, and the cards return once the
-terminal is tall enough.
-
 **Live readings.** While a turn runs under a drawn pane or band, the cockpit
 checks `~/.dforge/config.json` and the dforge keys in Claude's settings every
 two seconds, and every ten seconds otherwise, and puts a change in force, so an
@@ -895,7 +887,7 @@ one card with slim meters whose ticks mark how far each window has run.
 
 Each button sits in a rounded box, the letter of its hotkey underlined in the
 label as a desktop app marks one; the hotkey presses it while the pane has the
-keyboard: `h` **Hand off**, `r` **Resume**, `c` **Compact**, `d` **Dense** or **Detailed**, `s` **Settings**, `m` **Minimize**,
+keyboard: `h` **Hand off**, `r` **Resume**, `c` **Compact**, `s` **Settings**, `m` **Minimize**,
 and `b` **Back** in the settings view. The box is gray at rest and takes the accent color on the one
 that matters: **Hand off** once the context passes 80% of the handoff budget, **Resume**
 whenever it shows. In the terminal's settings view a switch reads `● On` or `○ Off`, the
@@ -996,7 +988,6 @@ The same settings can be set with
 | --- | --- | --- | --- |
 | Cockpit | `openAtStart` | `true` | Open the pane when a session starts. Claude Code shows it once the terminal is 144 columns wide (110 once you have opened it before); `/dforge:cockpit` opens it at any width. No effect while `layout` is `compact`: the settings view locks the row then. |
 | Cockpit | `layout` | `auto` | `auto`: the full layout docked beside the transcript, the band in a pane above the prompt. `full`: always the full layout. `compact`: minimized, no pane, and the band above the prompt. **Minimize** sets `compact`, **Expand** sets `auto` (`full` where the pane does not dock). |
-| Cockpit | `density` | `detailed` | `detailed`: cards, charts and lists. `dense`: one line per section. **Dense** and **Detailed** in the pane set it. A docked terminal pane under 44 rows draws dense either way. |
 | Cockpit | `paneGlyphs` | `unicode` | `unicode`: meters, dots and borders drawn in Unicode. `ascii`: the pane draws only ASCII, for a terminal or font that lacks those glyphs; a row too long for the pane wraps rather than ending in an ellipsis. |
 | Cockpit | `sections` | empty | The pane's sections and their order, comma-separated: `account`, `context`, `usage`, `shells`, `agents`, `plan`, `repo`, `guard`. Empty shows all eight. The band draws the lines the Minimized tab picks instead. |
 | Cockpit | `collapsed` | empty | Sections drawn as their title row and headline only, comma-separated, from the same eight names. Pressing a section's title collapses or expands it and saves this setting. Empty expands all eight. |
@@ -1013,11 +1004,11 @@ The same settings can be set with
 | Context | `keepWarm` | `50` | Minutes, outside an auto run, that the session may wait on background work with no turn before the cockpit submits a one-line keep-warm prompt, so the prompt cache does not expire; at most six in a row, and none while the prompt box holds a draft. `0` turns it off. Set `4` on the five-minute cache. See [API budgets](#api-budgets). |
 | Workflow | `codexReview` | `false` | `true` lets Codex take review seats when its gate passes. `false`, the default, makes `scripts/codex-gate` report `review=false reason=setting` without probing, and keeps every review on Claude; `/codex:review` runs a Codex review on demand. |
 | Workflow | `agyReview` | `false` | `true` lets the Antigravity CLI (`agy`) take review seats when its gate passes and the policy's `trust.review` is `pass`. `false`, the default, makes `scripts/agy-gate` report `review=false reason=setting` without probing, and keeps agy out of every review. |
-| Workflow | `decisionApi` | `off` | In an auto run, a planning choice with listed options goes first to OpenAI's Decisions API. `off` never calls it; `shadow` calls it and logs the answer without ruling; `on` lets a confident answer stand. Needs `DFORGE_OPENAI_API_KEY` and `apiBudgetOpenai` above 0. See [API budgets](#api-budgets). |
+| Workflow | `decisionApi` | `off` | In an auto run, a planning choice with listed options goes first to OpenAI's Decisions API. `off` never calls it; `shadow` calls it and logs the answer without ruling; `on` lets a confident answer stand. Needs the OpenAI API key and `apiBudgetOpenai` above 0. See [API budgets](#api-budgets). |
 | Workflow | `decisionConfidence` | `85` | The confidence, in percent (50 to 99), a Decisions API answer needs in both option orders to rule. |
-| Workflow | `apiBudgetAnthropic` | `0` | US dollars auto runs may spend on rulings through `DFORGE_ANTHROPIC_API_KEY`, up to 1000. `0` never uses the key. |
-| Workflow | `apiBudgetOpenai` | `0` | US dollars auto runs may spend on rulings and Decisions API requests through `DFORGE_OPENAI_API_KEY`, up to 1000. `0` never uses the key. |
-| Workflow | `apiBudgetAgentRouter` | `0` | US dollars auto runs may spend on rulings through `DFORGE_AGENTROUTER_API_KEY`, up to 1000. `0` never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party; setting it is the consent. |
+| Workflow | `apiBudgetAnthropic` | `0` | US dollars auto runs may spend on rulings through the Anthropic API key (`DFORGE_ANTHROPIC_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. |
+| Workflow | `apiBudgetOpenai` | `0` | US dollars auto runs may spend on rulings and Decisions API requests through the OpenAI API key (`DFORGE_OPENAI_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. |
+| Workflow | `apiBudgetAgentRouter` | `0` | US dollars auto runs may spend on rulings through the AgentRouter API key (`DFORGE_AGENTROUTER_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party; setting it is the consent. |
 | Workflow | `lensCap` | `5` | How many specialist review lenses (security, ui-ux, silent failures, test quality, and code quality: the language lenses, type design and docs grouped by the change's stack) the final review runs at most, in that priority order. At standard depth it runs at most 2 plus test quality and code quality. `0` turns them off. `DFORGE_LENS_CAP` overrides it. |
 | Workflow | `lensMinorFrom` | `20` | The plan size, in tasks, from which the final review's lenses also report Minor findings. A smaller plan's lenses report Critical and Important findings only, so the fix wave does not triage a long Minor tail. `0` always asks for Minor findings. `DFORGE_LENS_MINOR_FROM` overrides it. |
 | Workflow | `worktree` | `ask` | `always` isolates work in a git worktree without asking, `never` works in place, `ask` keeps the consent question. |

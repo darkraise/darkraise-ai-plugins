@@ -33,8 +33,6 @@ import {
   cellWidth,
   collapsedFrom,
   collapsedToggled,
-  denseLabel,
-  denseLine,
   duration,
   elapsed,
   endsOnSentinel,
@@ -87,7 +85,7 @@ import {
   nestedWorktreeCall,
   runDirFor,
 } from '../hooks/cockpit/lib'
-import type { ActivityInput, DenseInput, Run } from '../hooks/cockpit/lib'
+import type { ActivityInput, Run } from '../hooks/cockpit/lib'
 import {
   discordBody,
   excerpt,
@@ -278,6 +276,8 @@ type World = {
   toasts?: string[]
   notes?: string[]
   env?: Record<string, string>
+  /** The API keys dforge-config holds, by budget; undefined, key-status fails. */
+  apiKeys?: Record<string, string>
   /** Files the plugin reads, by path, with their modification time. */
   files?: Record<string, { text: string; mtimeMs?: number; kind?: 'file' | 'dir' | 'other'; isLink?: boolean }>
   /** Paths whose stat rejects; the kit drops the code, so the mod sees a rejection with none. */
@@ -608,6 +608,21 @@ function world(on: On, w: World) {
     }
     if (argv.includes('/scripts/lib/dforge-config.mjs ')) {
       w.runs?.push(argv)
+      const ok = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
+      if (e.argv.includes('key-status')) {
+        if (w.apiKeys === undefined) return ok('', 1, 'dforge-config: /home/me/.dforge/api-keys.json is not valid JSON; fix or remove it\n')
+        const keys = w.apiKeys
+        return ok(`${JSON.stringify(Object.fromEntries(['anthropic', 'openai', 'agentrouter'].map(id => [id, keys[id] === undefined ? null : `…${keys[id]!.slice(-4)}`])))}\n`)
+      }
+      if (e.argv.includes('key-set')) {
+        const id = e.argv[e.argv.length - 1]!
+        const text = (e.init?.stdin ?? '').trim()
+        if (/\s/.test(text)) return ok('', 2, 'dforge-config: not an API key: it holds spaces or control characters, or runs past 4096 characters\n')
+        w.apiKeys ??= {}
+        if (text === '') delete w.apiKeys[id]
+        else w.apiKeys[id] = text
+        return ok('')
+      }
       const restore = e.argv[e.argv.indexOf('claude-restore') + 1]
       if (e.argv.includes('claude-restore') && !w.isDforgeConfigRefusing && w.userSettings !== undefined) {
         if ((w.missedRestores ?? 0) > 0) w.missedRestores = (w.missedRestores ?? 0) - 1
@@ -2437,7 +2452,7 @@ describe('settings', () => {
 
   test('the minimized band counts setting problems', async ($, on) => {
     world(on, SIGNED_IN)
-    signedIn(on, configured({ layout: 'compact', density: 'nope' }))
+    signedIn(on, configured({ layout: 'compact', notifyDetail: 'nope' }))
     await $.session.start(START)
     const band = await $.ui.mount(minimized('terminal'))
     expect(await band.find({ type: 'Text', text: /1 setting problem/ })).toBeDefined()
@@ -2818,38 +2833,15 @@ describe('repo card', () => {
   })
 })
 
-describe('dense pane', () => {
-  const SHELL = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7k2' }, text: 'Running in the background' }
-
-  test('draws one line per shown section, and Detailed switches back', async ($, on) => {
-    const written: Record<string, string> = {}
-    const files = configured({ density: 'dense', sections: 'context,usage,shells,agents,repo' })
-    world(on, { ...SIGNED_IN, written, files, tools: { Bash: () => SHELL } })
-    signedIn(on, files)
+describe('pane controls', () => {
+  test('a docked terminal pane shorter than the cards still draws the cards', async ($, on) => {
+    world(on, SIGNED_IN)
+    signedIn(on)
     await $.session.start(START)
-    await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true } as never)
-    await $.session.measure(MEASURE)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Button', text: '▾ Context' })).toBeUndefined()
-    expect((await ui.find({ key: 'dense-context' }))?.text).toMatch(/^ctx  ▰+▱* 61% 284k\/465k/)
-    expect((await ui.find({ key: 'dense-usage' }))?.text).toMatch(/^lim  5h ▰+▱* 23% · 7d ▰+▱* 61%$/)
-    expect((await ui.find({ key: 'dense-shells' }))?.text).toBe('$    1 shell · npm run dev · 0s')
-    expect(await ui.find({ key: 'dense-agents' })).toBeUndefined()
-    expect((await ui.find({ key: 'dense-repo' }))?.text).toBe('⎇    feat/pane ↑2 ↓1 · ~1 changed · ?1')
-    expect(await ui.find({ key: 'pane-compact' })).toBeDefined()
-    await ui.press({ key: 'pane-density' })
-    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBeUndefined()
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 20 } }, surface: 'terminal' })
     expect(await ui.find({ type: 'Button', text: '▾ Context' })).toBeDefined()
-  })
-
-  test('Dense saves the setting', async ($, on) => {
-    const written: Record<string, string> = {}
-    world(on, { tokens: 284_000, written, config: {} })
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pane-density' })
-    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBe('dense')
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
+    expect(await ui.find({ key: 'pane-density' })).toBeUndefined()
+    expect(await ui.find({ key: 'pane-short' })).toBeUndefined()
   })
 
   test('saves through dforge-config, under the lock every writer of the file takes', async ($, on) => {
@@ -2858,10 +2850,10 @@ describe('dense pane', () => {
     world(on, { tokens: 284_000, written, runs, config: {} })
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pane-density' })
-    expect(runs.filter(run => run.includes(' set '))).toEqual([expect.stringMatching(/^node .*\/scripts\/lib\/dforge-config\.mjs set density dense$/)])
-    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBe('dense')
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
+    await ui.press({ key: 'context-title' })
+    expect(runs.filter(run => run.includes(' set '))).toEqual([expect.stringMatching(/^node .*\/scripts\/lib\/dforge-config\.mjs set collapsed context$/)])
+    expect(JSON.parse(written[CONFIG] ?? '{}').collapsed).toBe('context')
+    expect(await ui.find({ type: 'Button', text: '▸ Context' })).toBeDefined()
   })
 
   test('without node a save writes the settings file itself', async ($, on) => {
@@ -2869,64 +2861,10 @@ describe('dense pane', () => {
     world(on, { tokens: 284_000, written, config: {}, isNodeMissing: true })
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pane-density' })
-    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBe('dense')
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
+    await ui.press({ key: 'context-title' })
+    expect(JSON.parse(written[CONFIG] ?? '{}').collapsed).toBe('context')
+    expect(await ui.find({ type: 'Button', text: '▸ Context' })).toBeDefined()
   })
-
-  test('reads an unknown density as detailed', async ($, on) => {
-    world(on, SIGNED_IN)
-    signedIn(on, configured({ density: 'tiles' }))
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Button', text: '▾ Context' })).toBeDefined()
-    expect(await ui.find({ key: 'dense-context' })).toBeUndefined()
-    expect((await ui.find({ key: 'pane-density' }))?.props).toMatchObject({ label: '≡ Dense', plain: true })
-    expect(await ui.find({ key: 'pane-density-box' })).toBeDefined()
-  })
-
-  const rowsOf = (bodyRows: number) => ({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows } } })
-
-  test('a docked terminal pane too short for the cards draws the dense rows and says why', async ($, on) => {
-    const written: Record<string, string> = {}
-    world(on, { ...SIGNED_IN, written })
-    signedIn(on)
-    await $.session.start(START)
-    await $.tool.call({ tool: 'Bash', command: 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"' })
-    const ui = await $.ui.mount({ ...rowsOf(34), surface: 'terminal' })
-    expect(await ui.find({ type: 'Button', text: '▾ Context' })).toBeUndefined()
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
-    expect((await ui.find({ key: 'dense-guard' }))?.text).toMatch(/^grd +✗ 1 refused$/)
-    expect((await ui.find({ key: 'pane-short' }))?.text).toBe('Dense: pane has 34 rows, Detailed needs 44')
-    expect(await ui.find({ key: 'pane-density' })).toBeUndefined()
-    for (const [key, hotkey] of [['pane-settings', 's'], ['pane-minimize', 'm'], ['pane-compact', 'c']]) expect((await ui.find({ key }))?.props.hotkey).toBe(hotkey)
-    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBeUndefined()
-  })
-
-  test('a short pane with dense saved keeps the Detailed button and no note', async ($, on) => {
-    world(on, SIGNED_IN)
-    signedIn(on, configured({ density: 'dense' }))
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...rowsOf(34), surface: 'terminal' })
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
-    expect((await ui.find({ key: 'pane-density' }))?.props.label).toBe('☰ Detailed')
-    expect(await ui.find({ key: 'pane-short' })).toBeUndefined()
-  })
-
-  for (const [name, mount, isDense] of [
-    ['one row under the cards\' height', { ...rowsOf(43), surface: 'terminal' }, true],
-    ['at the cards\' height', { ...rowsOf(44), surface: 'terminal' }, false],
-    ['on the desktop', { ...rowsOf(34), surface: 'desktop' }, false],
-    ['inline above the prompt', { ...INLINE, props: { ...INLINE.props, scroll: { offset: 0, bodyRows: 34 } }, surface: 'terminal' }, false],
-  ] as const)
-    test(`a detailed pane ${name} ${isDense ? 'draws the dense rows' : 'keeps its layout'}`, async ($, on) => {
-      world(on, SIGNED_IN)
-      signedIn(on)
-      await $.session.start(START)
-      const ui = await $.ui.mount(mount)
-      expect((await ui.find({ key: 'dense-context' })) !== undefined).toBe(isDense)
-      expect((await ui.find({ key: 'pane-short' })) !== undefined).toBe(isDense)
-    })
 
   for (const surface of SURFACES) {
     test(`the pane's own buttons sit in a row below the account on ${surface}`, async ($, on) => {
@@ -2939,7 +2877,7 @@ describe('dense pane', () => {
       expect(at('pane-controls')).toBeGreaterThan(at('account'))
       expect(at('pane-controls')).toBeLessThan(at('context'))
       const controls = JSON.stringify(await ui.find({ key: 'pane-controls' }))
-      for (const key of ['pane-density', 'pane-settings', 'pane-minimize']) expect(controls).toContain(`"${key}"`)
+      for (const key of ['pane-settings', 'pane-minimize']) expect(controls).toContain(`"${key}"`)
       const context = JSON.stringify(await ui.find({ key: 'context' }))
       expect(context).toContain('"pane-compact"')
       expect(context).not.toContain('"pane-settings"')
@@ -2956,18 +2894,6 @@ describe('dense pane', () => {
     const drawn = JSON.stringify(await ui.drawn())
     expect(drawn.indexOf('"key":"pane-controls"')).toBeGreaterThan(-1)
     expect(drawn.indexOf('"key":"pane-controls"')).toBeLessThan(drawn.indexOf('"key":"context"'))
-  })
-
-  test('a dense pane draws its buttons right after the account row', async ($, on) => {
-    world(on, SIGNED_IN)
-    signedIn(on, configured({ density: 'dense' }))
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const drawn = JSON.stringify(await ui.drawn())
-    const at = (key: string) => drawn.indexOf(`"key":"${key}"`)
-    expect(at('pane-controls')).toBeGreaterThan(at('dense-account'))
-    expect(at('pane-controls')).toBeLessThan(at('dense-context'))
-    expect((await ui.find({ key: 'pane-density' }))?.props.label).toBe('☰ Detailed')
   })
 
   test('the context card shows the estimate until the first response', async ($, on) => {
@@ -3014,48 +2940,6 @@ describe('dense pane', () => {
     expect(log.length).toBeGreaterThan(1)
   })
 
-  test('offers Hand off as a one-line button, the main one near the budget', async ($, on) => {
-    const prompts: string[] = []
-    world(on, { ...SIGNED_IN, tokens: 470_000, prompts })
-    signedIn(on, configured({ density: 'dense' }))
-    await $.session.start(START)
-    await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
-    await $.tool.call({ tool: 'Bash', command: 'ls' })
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ key: 'pane-handoff-box' })).toBeUndefined()
-    const handoff = await ui.find({ key: 'pane-handoff' })
-    expect(handoff?.type).toBe('Button')
-    expect(handoff?.props).toMatchObject({ label: '↪ Hand off', hotkey: 'h', variant: 'primary' })
-    await ui.press({ key: 'pane-handoff' })
-    expect(prompts).toHaveLength(1)
-  })
-
-  test('offers Stop auto as a one-line button that stops the run', async ($, on) => {
-    const files = { ...autoFiles({ pending: null }), ...configured({ density: 'dense' }) }
-    const w: World = { ...SIGNED_IN, autoRuns: [], autoFile: files[AUTO] }
-    world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const stop = await ui.find({ key: 'pane-stop-auto' })
-    expect(stop?.type).toBe('Button')
-    expect(stop?.props).toMatchObject({ label: '■ Stop auto' })
-    expect(await ui.find({ key: 'pane-stop-auto-box' })).toBeUndefined()
-    expect(await ui.find({ key: 'pane-handoff' })).toBeUndefined()
-    await ui.press({ key: 'pane-stop-auto' })
-    expect(w.autoRuns).toContain('--session sess-1 stop --reason owner pressed Stop auto')
-  })
-
-  test('draws the same rows as text on the desktop', async ($, on) => {
-    world(on, SIGNED_IN)
-    signedIn(on, configured({ density: 'dense' }))
-    await $.session.start(START)
-    await $.session.measure(MEASURE)
-    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
-    expect(await ui.findAll({ type: 'Svg' })).toEqual([])
-    expect(await ui.find({ key: 'pane-minimize' })).toBeDefined()
-  })
 })
 
 describe('/dforge:cockpit', () => {
@@ -3447,7 +3331,7 @@ describe('settings view', () => {
   test('the desktop draws a free-text row as an open field alone', () => {
     const TABLE = { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', Select: 'Select' } as never
     const spec = { type: 'string', default: '', group: 'Cockpit', target: 'dforge', label: 'Note', title: 'A note', description: 'Free text.' } as never
-    const model = { tabs: ['Cockpit'], tab: 'Cockpit', hint: null, rows: [rowOf('note', spec, 'hello')], isHelpShown: false, editing: null, error: null, isConfirmingReset: false, canType: true, isDesktop: true, problems: [], custom: {}, top: null }
+    const model = { tabs: ['Cockpit'], tab: 'Cockpit', hint: null, rows: [rowOf('note', spec, 'hello')], isHelpShown: false, editing: null, error: null, isConfirmingReset: false, canType: true, isDesktop: true, problems: [], custom: {}, top: null, after: {} }
     const found: { props: Record<string, unknown> }[] = []
     const walk = (node: unknown) => {
       if (Array.isArray(node)) node.forEach(walk)
@@ -4103,9 +3987,6 @@ describe('now row', () => {
     expect(flat(nowLine({ ...IDLE, kind: 'background' }, at, blank))).toBe('◐ background · 1 shell · npm test · 3m')
     const empty = { shells: [{ command: ' \n', startedAt: 20_000 }], agents: 0 }
     expect(flat(nowLine({ ...IDLE, kind: 'background' }, at, empty))).toBe('◐ background · 1 shell · 3m')
-    const dense: DenseInput = { email: null, billing: null, remote: [], context: null, estimate: null, turnsLeft: null, limits: [], shells: blank.shells, agents: [], run: null, todos: null, repo: null, refused: 0, isGuardOn: true, now: at }
-    expect(flat(denseLine('shells', dense) ?? [])).toBe('$    1 shell · npm test · 3m')
-    expect(flat(denseLine('shells', { ...dense, shells: empty.shells }) ?? [])).toBe('$    1 shell · 3m')
   })
 
   test('tells a service from a job that ends', () => {
@@ -4136,115 +4017,6 @@ describe('now row', () => {
     await $.turn.complete({ answer: 'ok', durationMs: 6_000, isAborted: false, turnId: 't1', reason: 'answer' })
     ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /○ idle · last turn 6s/ })).toBeDefined()
-  })
-})
-
-describe('dense rows', () => {
-  const INPUT: DenseInput = {
-    email: 'me@example.com',
-    billing: 'subscription',
-    remote: [{ text: '○ not connected' }],
-    context: { tokens: 284_000, limit: 465_000 },
-    estimate: null,
-    turnsLeft: 8,
-    limits: [
-      { kind: 'five_hour', percent: 23 },
-      { kind: 'seven_day', percent: 61 },
-      { kind: 'spend_limit', percent: 5 },
-    ],
-    shells: [
-      { command: 'npm test', startedAt: 100_000 },
-      { command: 'node codex-companion.mjs review --background\nmore', startedAt: 160_000 },
-    ],
-    agents: ['impl-sonnet-medium', 'judge-opus'],
-    run: { done: 3, total: 5, current: 'Task 4: Draw the card' },
-    todos: null,
-    repo: { branch: 'main', ahead: 2, behind: 0, changed: 3, untracked: 1 },
-    refused: 0,
-    isGuardOn: true,
-    now: 340_000,
-  }
-
-  test('draw one line per section', () => {
-    expect(flat(denseLine('account', INPUT) ?? [])).toBe('acct me@example.com · subscription · Remote ○ not connected')
-    expect(flat(denseLine('context', INPUT) ?? [])).toBe('ctx  ▰▰▰▰▰▰▱▱▱▱ 61% 284k/465k · ≈8 turns')
-    expect(flat(denseLine('usage', INPUT) ?? [])).toBe('lim  5h ▰▱▱▱▱▱ 23% · 7d ▰▰▰▰▱▱ 61%')
-    expect(flat(denseLine('shells', INPUT) ?? [])).toBe('$    2 shells · node codex-companion.mjs review --backg… · 3m')
-    expect(flat(denseLine('agents', INPUT) ?? [])).toBe('agt  2 running · impl-sonnet-medium, judge-opus')
-    expect(flat(denseLine('plan', INPUT) ?? [])).toBe('plan ▰▰▰▱▱ 3/5 · Task 4: Draw the card')
-    expect(flat(denseLine('repo', INPUT) ?? [])).toBe('⎇    main ↑2 · ~3 changed · ?1')
-    expect(flat(denseLine('guard', INPUT) ?? [])).toBe('grd  on · none refused')
-    expect(flat(denseLine('guard', { ...INPUT, isGuardOn: false }) ?? [])).toBe('grd  off')
-    expect(flat(denseLine('guard', { ...INPUT, refused: 2 }) ?? [])).toBe('grd  ✗ 2 refused')
-  })
-
-  test('colour and dim each part as the row reads it', () => {
-    const run = (runs: Run[] | null, text: string) => runs?.find(one => one.text === text)
-    const account = denseLine('account', INPUT)
-    expect(run(account, 'acct ')).toMatchObject({ dim: true, color: undefined })
-    expect(run(account, 'me@example.com')).toMatchObject({ bold: true })
-    expect(run(account, 'subscription')).toMatchObject({ dim: true })
-    const context = denseLine('context', INPUT)
-    expect(run(context, '▰▰▰▰▰▰▱▱▱▱')).toMatchObject({ color: 'warning' })
-    expect(run(context, ' 61%')).toMatchObject({ color: 'warning', bold: true })
-    expect(run(context, ' 284k/465k')).toMatchObject({ dim: true })
-    expect(run(context, '≈8 turns')).toMatchObject({ dim: true, color: undefined })
-    expect(run(denseLine('shells', INPUT), '$    ')).toMatchObject({ color: 'yellow', dim: false })
-    expect(run(denseLine('shells', INPUT), '2 shells')).toMatchObject({ color: 'yellow' })
-    expect(run(denseLine('shells', INPUT), '3m')).toMatchObject({ dim: true })
-    expect(run(denseLine('agents', INPUT), 'agt  ')).toMatchObject({ color: 'cyan', dim: false })
-    expect(run(denseLine('plan', INPUT), 'plan ')).toMatchObject({ color: 'magenta', dim: false })
-    expect(run(denseLine('plan', INPUT), ' 3/5')).toMatchObject({ bold: true })
-    const repo = denseLine('repo', INPUT)
-    expect(run(repo, 'main')).toMatchObject({ color: 'magenta', bold: true })
-    expect(run(repo, '~3 changed')).toMatchObject({ color: 'yellow' })
-    expect(run(repo, '?1')).toMatchObject({ dim: true })
-    expect(run(denseLine('guard', { ...INPUT, refused: 2 }), '✗ 2 refused')).toMatchObject({ color: 'red' })
-  })
-
-  test('turn amber at three turns left, and say one turn', () => {
-    const turns = (turnsLeft: number | null) => denseLine('context', { ...INPUT, turnsLeft })?.slice(4)
-    expect(turns(4)).toEqual([{ text: ' · ', dim: true }, { text: '≈4 turns', color: undefined, dim: true }])
-    expect(turns(3)).toEqual([{ text: ' · ', dim: true }, { text: '≈3 turns', color: '#ffaf5f', dim: false }])
-    expect(turns(1)?.[1]).toEqual({ text: '≈1 turn', color: '#ffaf5f', dim: false })
-    expect(turns(null)).toEqual([])
-  })
-
-  test('name only the repo counts above zero', () => {
-    const repo = (ahead: number, behind: number, changed: number, untracked: number) => flat(denseLine('repo', { ...INPUT, repo: { branch: 'main', ahead, behind, changed, untracked } }) ?? [])
-    expect(repo(0, 0, 0, 0)).toBe('⎇    main')
-    expect(repo(0, 3, 0, 0)).toBe('⎇    main ↓3')
-    expect(repo(1, 3, 0, 2)).toBe('⎇    main ↑1 ↓3 · ?2')
-    expect(repo(0, 0, 4, 0)).toBe('⎇    main · ~4 changed')
-  })
-
-  test('draw no plan row for a plan with no tasks', () => {
-    expect(denseLine('plan', { ...INPUT, run: { done: 0, total: 0, current: null } })).toBeNull()
-    expect(denseLine('plan', { ...INPUT, run: { done: 0, total: 0, current: null }, todos: { done: 1, total: 2, current: 'Write it' } })).toBeNull()
-    expect(denseLine('plan', { ...INPUT, run: null, todos: { done: 0, total: 0, current: null } })).toBeNull()
-    expect(flat(denseLine('plan', { ...INPUT, run: { done: 2, total: 2, current: null } }) ?? [])).toBe('plan ▰▰ 2/2')
-  })
-
-  test('pad each label to five cells, whatever cells its characters take', () => {
-    for (const section of ['account', 'context', 'usage', 'shells', 'agents', 'plan', 'repo'] as const) expect(cellWidth(denseLine(section, INPUT)?.[0]?.text ?? '')).toBe(5)
-    expect(denseLabel('中').text).toBe('中   ')
-    expect(denseLabel('e\u0301').text).toBe('e\u0301    ')
-    expect(denseLabel('agents').text).toBe('agents')
-  })
-
-  test('leave out the Remote label with no remote to name', () => {
-    expect(flat(denseLine('account', { ...INPUT, remote: [] }) ?? [])).toBe('acct me@example.com · subscription')
-    expect(flat(denseLine('account', { ...INPUT, billing: null, remote: [] }) ?? [])).toBe('acct me@example.com')
-  })
-
-  test('leave out what has nothing to show, and say when nothing was read yet', () => {
-    const empty: DenseInput = { ...INPUT, email: null, context: null, limits: [], shells: [], agents: [], run: null, todos: null, repo: null }
-    expect(denseLine('account', empty)).toBeNull()
-    expect(flat(denseLine('context', empty) ?? [])).toBe('ctx  no reading yet')
-    expect(flat(denseLine('context', { ...empty, estimate: 218_000 }) ?? [])).toBe('ctx  ≈218k estimated')
-    expect(flat(denseLine('usage', empty) ?? [])).toBe('lim  no reading yet')
-    for (const section of ['shells', 'agents', 'plan', 'repo'] as const) expect(denseLine(section, empty)).toBeNull()
-    expect(flat(denseLine('plan', { ...empty, todos: { done: 1, total: 4, current: 'Write the tests' } }) ?? [])).toBe('plan ▰▱▱▱ 1/4 · Write the tests')
   })
 })
 
@@ -5576,19 +5348,6 @@ describe('run card', () => {
     const drawn = JSON.stringify(await ui.drawn())
     expect(drawn.indexOf('Task 2: Draw the card')).toBeLessThan(drawn.indexOf('Task 3: Ship it'))
     expect(drawn.indexOf('Task 3: Ship it')).toBeLessThan(drawn.indexOf('Task 1: Add the helpers'))
-  })
-
-  test('the dense plan row names a waiting task and its question ahead of an assigned one', async ($, on) => {
-    const files = {
-      ...runFiles(`${LEDGER}\nTask 3: implementer inline (assigned; base 1234567)\nTask 3: waiting — which meter width?`),
-      ...configured({ density: 'dense' }),
-    }
-    world(on, { ...SIGNED_IN, files })
-    signedIn(on, files)
-    await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect((await ui.find({ key: 'dense-plan' }))?.text).toMatch(/1\/3 · \? Task 3 waiting: which meter width\?$/)
   })
 
   test('reads an unchanged ledger no more, however many ticks pass', async ($, on) => {
@@ -7262,6 +7021,94 @@ describe('flight deck', () => {
     expect(await tileRows(80)).toEqual([['Context:0/1.35', '5h:0/1', '7d:0/1']])
     expect(await tileRows(46)).toEqual([['Context:0/1.35'], ['5h:0/1', '7d:0/1']])
     expect(await tileRows(30)).toEqual([['Context:0/1.35'], ['5h:0/1'], ['7d:0/1']])
+  })
+})
+
+describe('API keys in the settings', () => {
+  const workflow = async ($: Parameters<TestBody>[0], surface: 'terminal' | 'desktop' = 'terminal') => {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'pane-settings' })
+    await ui.press({ key: 'settings-tab-Workflow' })
+    return ui
+  }
+
+  test('draws a key row under each API budget cap', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: { openai: 'sk-test-openai-SENTINEL-wxyz' } })
+    await $.session.start(START)
+    const ui = await workflow($)
+    for (const [cap, budget] of [['apiBudgetAnthropic', 'anthropic'], ['apiBudgetOpenai', 'openai'], ['apiBudgetAgentRouter', 'agentrouter']]) {
+      expect(JSON.stringify(await ui.find({ key: `set-${cap}-block` }))).toContain(`"set-key-${budget}"`)
+    }
+    const drawn = JSON.stringify(await ui.drawn())
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/API key.*✓ …wxyz/)
+    expect((await ui.find({ key: 'set-key-anthropic' }))?.text).toMatch(/not set/)
+    expect(drawn).not.toContain('SENTINEL')
+    expect(await ui.find({ type: 'Text', text: /API keys to ~\/\.dforge\/api-keys\.json/ })).toBeDefined()
+  })
+
+  test('Set saves the typed key through dforge-config on stdin, never on the command line', async ($, on) => {
+    const runs: string[] = []
+    const w: World = { tokens: 284_000, config: {}, apiKeys: {}, runs }
+    world(on, w)
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-anthropic-edit' })
+    await ui.input({ key: 'set-key-anthropic-input', text: 'sk-test-anthropic-SENTINEL-abcd\n', kind: 'submit' })
+    expect(w.apiKeys).toEqual({ anthropic: 'sk-test-anthropic-SENTINEL-abcd' })
+    expect(runs.some(run => run.includes('SENTINEL'))).toBe(false)
+    expect(runs).toContainEqual(expect.stringMatching(/dforge-config\.mjs key-set anthropic$/))
+    expect(await ui.find({ key: 'set-key-anthropic-input' })).toBeUndefined()
+    expect((await ui.find({ key: 'set-key-anthropic' }))?.text).toMatch(/✓ …abcd/)
+  })
+
+  test('a refused key keeps the field open with the reason, and Cancel closes it', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: {} })
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-openai-edit' })
+    await ui.input({ key: 'set-key-openai-input', text: 'two words', kind: 'submit' })
+    expect(await ui.find({ key: 'set-key-openai-input' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /not an API key/ })).toBeDefined()
+    await ui.input({ key: 'set-key-openai-input', text: '  ', kind: 'submit' })
+    expect(await ui.find({ type: 'Text', text: /paste a key, or press Cancel/ })).toBeDefined()
+    await ui.press({ key: 'set-key-openai-cancel-button' })
+    expect(await ui.find({ key: 'set-key-openai-input' })).toBeUndefined()
+  })
+
+  test('Remove deletes a saved key', async ($, on) => {
+    const w: World = { tokens: 284_000, config: {}, apiKeys: { agentrouter: 'sk-test-agentrouter-1234' } }
+    world(on, w)
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-agentrouter-remove' })
+    expect(w.apiKeys).toEqual({})
+    expect((await ui.find({ key: 'set-key-agentrouter' }))?.text).toMatch(/not set/)
+    expect(await ui.find({ key: 'set-key-agentrouter-remove' })).toBeUndefined()
+  })
+
+  test('a key the environment sets is shown as such, with nothing to change', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: {}, env: { DFORGE_OPENAI_API_KEY: 'sk-test-env-SENTINEL' } })
+    await $.session.start(START)
+    const ui = await workflow($)
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/✓ from DFORGE_OPENAI_API_KEY/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeUndefined()
+    expect(JSON.stringify(await ui.drawn())).not.toContain('SENTINEL')
+  })
+
+  test('an unreadable keys file says so and offers no Set', async ($, on) => {
+    world(on, { tokens: 284_000, config: {} })
+    await $.session.start(START)
+    const ui = await workflow($)
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/could not be read/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeUndefined()
+  })
+
+  test('the desktop draws the same key rows', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: { openai: 'sk-test-openai-wxyz' } })
+    await $.session.start(START)
+    const ui = await workflow($, 'desktop')
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/✓ …wxyz/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeDefined()
   })
 })
 
@@ -9020,7 +8867,7 @@ describe('auto run', () => {
   const apiErrorPrompts = (w: World) => (w.prompts ?? []).filter(text => text.startsWith('The last turn ended on an API error'))
 
   test('stop auto cancels the api-error retry', async ($, on) => {
-    const files: NonNullable<World['files']> = { ...autoFiles({ pending: null }), ...byId(), ...configured({ density: 'dense' }) }
+    const files: NonNullable<World['files']> = { ...autoFiles({ pending: null }), ...byId() }
     const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO], transcript: API_ERROR_TEXT }
     const clock = world(on, w)
     signedIn(on, files)

@@ -138,6 +138,18 @@ check "every shipped row names its source and an input price" \
   "$(j '[.models[] | select((.source | startswith("https://") | not) or (.input | type != "number"))] | length' < "$P/reference/api-prices.json")" "0"
 check "the shipped table is dated" "$(j '.checked | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")' < "$P/reference/api-prices.json")" "true"
 
+# --- a key saved in the cockpit's settings ---
+nokeys; caps 10 10 10
+printf '{"openai":"sk-test-openai-SENTINEL"}\n' > "$HOME/.dforge/api-keys.json"
+has "a saved key opens its budget" "$(line openai)" "open=true"
+has "a budget with no saved key stays closed" "$(line agentrouter)" "reason=no-key"
+check "a saved key fills its variable for the scripts" "$(lib printenv DFORGE_OPENAI_API_KEY)" "sk-test-openai-SENTINEL"
+check "an exported key wins over the saved one" "$(DFORGE_OPENAI_API_KEY=sk-from-env lib printenv DFORGE_OPENAI_API_KEY)" "sk-from-env"
+check "DFORGE_NO_SETTINGS reads no saved key" "$(DFORGE_NO_SETTINGS=1 lib printenv DFORGE_OPENAI_API_KEY)" ""
+printf 'not json' > "$HOME/.dforge/api-keys.json"
+has "an unreadable keys file is no key" "$(line openai)" "reason=no-key"
+rm -f -- "$HOME/.dforge/api-keys.json"
+
 # --- A8: no key value is printed or stored ---
 lacks "A8: no key value in the output or the spend file" "$(status) $(cat "$TMP/err" 2>/dev/null) $(cat "$FILE")" "SENTINEL"
 
