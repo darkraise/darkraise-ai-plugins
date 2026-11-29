@@ -27,6 +27,9 @@
 #              refused (a later milestone is closed), 2 usage, unknown
 #              milestone or a missing note
 #       settle 0 done (whether or not a row changed), 2 usage
+#       add, close, reopen and settle exit 4 when a feature workspace's
+#       programme is the roadmap and this checkout is neither that workspace
+#       nor one of its lanes
 # --file F names the roadmap (default: a roadmap workspace's programme, else
 # <docs>/roadmap.md); in an epic-register workspace there is none, and every
 # verb but settle exits 2 `no roadmap in this checkout`.
@@ -75,6 +78,15 @@ if [ -z "$FILE" ]; then
   echo "no roadmap in this checkout"
   exit 0
 fi
+case $verb in
+  add | close | reopen | settle)
+    _roadmap_ws_load
+    if outside=$(cd "$root" && ws_outside programme "${FILE#"$root"/}" 2>/dev/null); then
+      echo "roadmap: $outside" >&2
+      exit 4
+    fi
+    ;;
+esac
 
 need_roadmap() {
   [ -f "$FILE" ] || { echo "no roadmap at $FILE" >&2; exit 2; }
