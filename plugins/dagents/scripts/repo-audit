@@ -201,8 +201,13 @@ show_handoff() {
   case $rc in
     0)
       echo "$line"
-      echo "- recomputed from the repository"
-      status_lines <<<"$out"
+      if kept=$(grep -m 1 '^next-step: kept as stored: ' <<<"$out"); then
+        echo "- stored, not recomputed: ${kept#next-step: kept as stored: }"
+        stored_lines "$f"
+      else
+        echo "- recomputed from the repository"
+        status_lines <<<"$out"
+      fi
       ;;
     6)
       reason=$(grep -m 1 '^next-step: ' <<<"$out" | sed 's/^next-step: //')
