@@ -27,7 +27,9 @@ ws_launch() {
   # no $'…' quoting, so the prompt is read from a file; and env in the
   # command, not new-session -e, carries the config dir on a tmux before 3.2.
   file="$(dforge_dir state "$dir")/lane-prompt.txt"
-  mkdir -p "$(dirname "$file")" && printf '%s' "$prompt" > "$file" || return 1
+  # A path a checkout could plant (a link) is removed, and the write is
+  # exclusive, so it never lands outside the lane.
+  mkdir -p "$(dirname "$file")" && rm -f -- "$file" && ( set -C; printf '%s' "$prompt" > "$file" ) || return 1
   cmd="$launch \"\$(cat $(printf %q "$file"))\""
   if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then cmd="env CLAUDE_CONFIG_DIR=$(printf %q "$CLAUDE_CONFIG_DIR") $cmd"; fi
   tmux new-session -d -s "$name" -c "$dir" "$cmd"

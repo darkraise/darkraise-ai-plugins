@@ -70,6 +70,16 @@ if windows; then skip_tmux "$name"; else
   check "$name" "$rc:$(grep -c -x -- -e <<<"$argv"):$(sed -n 6p <<<"$argv"):$(sed -n 7p <<<"$argv" | cut -c1-7)" "0:0:$TMP/l:claude "
 fi
 
+name="ws_launch: a link planted at the prompt file is replaced, never written through"
+if windows; then skip_tmux "$name"; else
+  stub_tmux "$TMP/t4"
+  mkdir -p "$TMP/l4/.dforge"
+  ln -s "$TMP/l4-target" "$TMP/l4/.dforge/lane-prompt.txt"
+  PATH="$TMP/t4/bin:$PATH" ws_launch lane-a "$TMP/l4" "claude" "$prompt" >/dev/null; rc=$?
+  check "$name" "$rc:$([ -e "$TMP/l4-target" ] && echo written || echo untouched):$([ -L "$TMP/l4/.dforge/lane-prompt.txt" ] && echo link || echo file)" \
+    "0:untouched:file"
+fi
+
 name="ws_launch: no tmux returns 5 and starts nothing"
 if windows; then skip_tmux "$name"; else
   stub_tmux "$TMP/t3"
