@@ -3,7 +3,8 @@
 A saved, reviewed plan is a hard stop (except at depth light, below): execution
 starts in a fresh session (in
 an auto run the cockpit clears the session instead; see Auto run).
-Invoke dagents:handoff. It commits (or pushes) the plan and the spec, writes
+Invoke dagents:handoff. It commits (or pushes) the plan and the spec, under
+the finish lock as its step 2 says (`bash <plugin-root>/scripts/finish-lock with`), writes
 the plan's `<handoff>` through `scripts/next-step PLAN_FILE`, and ends
 your message with the resume guide — the launch command from the Execution
 line and the first prompt for dagents:executing-plans for `inline`, dagents:subagent-driven-development for `subagent`. Offer no execution

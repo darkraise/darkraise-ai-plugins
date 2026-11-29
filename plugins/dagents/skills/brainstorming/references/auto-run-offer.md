@@ -34,5 +34,7 @@ writing the spec, and follow [auto-run.md](../../../reference/auto-run.md) from
 here to the finished branch. The isolation is `worktree` for option 1, and for
 yes under `worktree=always`; option 2 passes
 `--isolation in-place`, as yes under `worktree=never` does. A preference your
-human partner's instructions name outranks the setting. On exit 2 or 4, say
-why in one line and continue without an auto run. On no, continue as below.
+human partner's instructions name outranks the setting. On exit 2 or 4, show
+the refusal as printed and ask: **Try the start again** (run the same `start`
+once more) or **Continue with the normal stops** (continue without an auto
+run). On no, continue as below.

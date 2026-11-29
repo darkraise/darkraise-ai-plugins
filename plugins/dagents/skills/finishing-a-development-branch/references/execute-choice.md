@@ -11,6 +11,52 @@ partner.
 
 ### Option 1: Merge Locally
 
+A local merge runs under the finish lock (`bash <plugin-root>/scripts/finish-lock`),
+attended or in an auto run, so one finish at a time merges in the primary
+checkout and no other session's commit lands between the merge and the test
+of its result:
+
+1. **Take the lock** before `git checkout <base-branch>`, in a Bash call whose
+   `timeout` is 600000:
+   `bash <plugin-root>/scripts/finish-lock take --wait 540 --plan PLAN_FILE --base <base-branch>`.
+   - In an auto run the take comes before `finish-choice answer`. Exit 4
+     repeats the call until `DAGENTS_FINISH_WAIT` seconds (default 3600) have
+     passed since the first. A wait that ran out, and exit 5, keep the branch:
+     carry it out as Keep As-Is (`finish-choice answer keep`, Step 7 with
+     `--kept`), with the ruling
+     `bash <plugin-root>/scripts/auto-run ruling add "finish: kept the branch — the primary was held by <holder>"`
+     or `… "finish: kept the branch — the base holds a failed merge of <plan>"`,
+     the final message naming the holder, and the run ending as finished,
+     not stopped.
+   - Attended, say what holds the lock (the exit 4 line names it), wait the
+     same way and ask at the bound; on exit 5, say so and ask.
+2. **A clean index.** When the primary's index differs from HEAD
+   (`git diff --cached --quiet` fails), look again every 30 seconds for up to
+   5 minutes, then run `bash <plugin-root>/scripts/finish-lock release` and
+   stop with the reason `the primary's index holds staged changes: <paths>`
+   (`git diff --cached --name-only`).
+3. **Merge and verify** as below. When the checkout, the pull or the merge is
+   refused or conflicts: run `git merge --abort` when a merge is in progress
+   (`git rev-parse -q --verify MERGE_HEAD`), put the primary back on the
+   lock's `primaryBranch` (`bash <plugin-root>/scripts/finish-lock status`
+   prints it) with `git checkout <primaryBranch>`, run
+   `bash <plugin-root>/scripts/finish-lock release`, then stop as Step 5's
+   "Whose choice it is" says. When HEAD is no longer the merged head after the
+   suite, the final message names the commits that landed in between
+   (`git log --oneline <merged head>..HEAD`).
+4. **On a green result** make the finish's commits to the base (Step 5b; the
+   lock's holder needs no `with`), run Step 6 and `git branch -d`, and run
+   Step 7's `next-step --complete`. Then, when the lock's `primaryBranch` is
+   neither the base nor the branch just merged, put the primary back on it.
+   Then run `bash <plugin-root>/scripts/finish-lock release`.
+5. **On a red result,** when the lock's `primaryBranch` is neither the base
+   nor the branch just merged, put the primary back on it; the merge stays on
+   the base's ref for a person to look at. Then run
+   `bash <plugin-root>/scripts/finish-lock fail`, and only then stop as
+   below (`scripts/auto-run stop --reason …` in a run).
+
+A pull request, a kept branch, base `none` and a detached HEAD take no lock.
+
 ```bash
 # Get main repo root for CWD safety
 MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
@@ -52,9 +98,9 @@ repositories needs one base per repository: capture each repository's
 pre-merge `git rev-parse HEAD` the same way, before that repository's merge,
 and name each sha with its repository.
 
-If tests fail on the merged result: stop, leave the worktree and branch in
-place, and investigate — nothing has been pushed, so the merge is local
-and recoverable.
+If tests fail on the merged result: run step 5 of the finish lock above, then
+stop, leave the worktree and branch in place, and investigate — nothing has
+been pushed, so the merge is local and recoverable.
 
 Step 5b also writes the plan's review record before its commit (The review
 record, below).
@@ -66,6 +112,10 @@ delete the branch:
 ```bash
 git branch -d <feature-branch>
 ```
+
+Then Step 7's `next-step --complete`, and step 4 of the finish lock above:
+the primary back on its `primaryBranch` when that is neither the base nor the
+merged branch, then `finish-lock release`.
 
 After a local merge, nothing was pushed, so do not wait: print `gh run list --commit <merge sha>` and `gh run watch <id>` for your human partner to run after pushing, and never call the branch CI-green.
 
