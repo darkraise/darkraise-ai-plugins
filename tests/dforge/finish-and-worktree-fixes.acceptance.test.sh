@@ -456,12 +456,13 @@ fi
 
 # ---------------------------------------------------------------- A13
 if want A13; then
+  if [ "$PLUGIN" = dforge ]; then EXEC=inline IMPL=dforge:impl-sonnet-high; else EXEC=subagent IMPL=dagents:impl-sonnet-low; fi
   L="$TMP/l13"; mkrepo "$L"
   mkdir -p "$L/docs"
   lintplan() { # lintplan <setup line> — a plan whose header carries that Worktree setup
     {
-      printf '# L Plan\n\n**Goal:** Fixture.\n\n**Execution:** inline — `claude --model sonnet --effort high` — fixture\n\n'
-      printf '**Worktree setup:** `%s`\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** %s:impl-sonnet-high\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' "$1" "$PLUGIN"
+      printf '# L Plan\n\n**Goal:** Fixture.\n\n**Execution:** %s — `claude --model sonnet --effort high` — fixture\n\n' "$EXEC"
+      printf '**Worktree setup:** `%s`\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** %s\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' "$1" "$IMPL"
     } > "$L/docs/lint.md"
   }
   lintplan 'git worktree add ../x -b x'
@@ -477,8 +478,8 @@ if want A13; then
   T="$TMP/t13"; mkdir -p "$T"; git init -q -b main "$T"
   mkdir -p "$T/docs"
   {
-    printf '# Base Run Fixture Plan\n\n**Goal:** Fixture.\n\n**Execution:** inline — `claude --model sonnet --effort high` — fixture\n\n'
-    printf '**Worktree setup:** `git worktree add ../made -b made && touch setup.done`\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** %s:impl-sonnet-high\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' "$PLUGIN"
+    printf '# Base Run Fixture Plan\n\n**Goal:** Fixture.\n\n**Execution:** %s — `claude --model sonnet --effort high` — fixture\n\n' "$EXEC"
+    printf '**Worktree setup:** `git worktree add ../made -b made && touch setup.done`\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** %s\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' "$IMPL"
   } > "$T/docs/plan.md"
   cat > "$T/suite.sh" <<'SUITE'
 #!/usr/bin/env bash
@@ -489,12 +490,16 @@ SUITE
   seq 1 5 | sed 's/^/line /' > "$T/app.txt"
   printf 'not ok 1 - alpha\n' > "$T/failing.txt"
   git -C "$T" add -A && git -C "$T" commit -q -m base
-  . "$HERE/fixtures/step-state.sh"
   export SUITE_MARK="$TMP/marks" TASK_STEP_CODEX_GATE="$TMP/gate-stub" TASK_STEP_AGY_GATE="$TMP/agy-gate-stub"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "codex-gate usable=true reason=ok review=true resets_at=- source=cache"' > "$TMP/gate-stub"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "agy-gate usable=false reason=setting review=false resets_at=- claude=on claude_resets_at=- source=setting"' > "$TMP/agy-gate-stub"
   export CLAUDE_CODE_SESSION_ID=a13-session
-  (cd "$T" && seed_step "$SCRIPTS" docs/plan.md 1 'bash suite.sh') >/dev/null 2>&1
+  if [ "$PLUGIN" = dforge ]; then
+    . "$HERE/fixtures/step-state.sh"
+    (cd "$T" && seed_step "$SCRIPTS" docs/plan.md 1 'bash suite.sh') >/dev/null 2>&1
+  else
+    (cd "$T" && bash "$TS" start docs/plan.md 1 --suite 'bash suite.sh') >/dev/null 2>&1
+  fi
   printf 'not ok 1 - alpha\nnot ok 2 - beta\n' > "$T/failing.txt"
   git -C "$T" add -A && git -C "$T" commit -q -m work
   (cd "$T" && bash "$SCRIPTS/suite-run" -- bash -c 'bash suite.sh' >/dev/null 2>&1)
@@ -653,12 +658,16 @@ if want A27; then
 fi
 
 # ---------------------------------------------------------------- A18
+# The plugin's own skill-size suite is the cap's authority (the spec keeps it
+# unchanged): dforge caps each SKILL.md body at 19,500 characters, dagents each
+# file at 20,000 bytes.
 if want A18; then
   n_skills=$(ls "$SKILLS"/*/SKILL.md | wc -l | tr -d ' ')
   check "A18: the plugin has SKILL.md files" "$([ "$n_skills" -gt 0 ] && echo yes || echo no)" "yes"
   out=$(bash "$HERE/skill-size.test.sh" 2>&1); rc=$?
-  check "A18: the plugin's own skill-size suite passes (every SKILL.md body at most 19,500 characters)" "$rc" "0"
-  over=$(node -e '
+  check "A18: the plugin's own skill-size suite passes" "$rc" "0"
+  if [ "$PLUGIN" = dforge ]; then
+    over=$(node -e '
 const fs = require("fs"), path = require("path");
 const dir = process.argv[1];
 let bad = [];
@@ -672,7 +681,14 @@ for (const d of fs.readdirSync(dir)) {
 }
 console.log(bad.join("\n"));
 ' "$SKILLS" | tr -d '\r')
-  check "A18: no SKILL.md body is over 19,500 characters" "$over" ""
+    check "A18: no SKILL.md body is over 19,500 characters" "$over" ""
+  else
+    over=""
+    for f in "$SKILLS"/*/SKILL.md; do
+      [ "$(wc -c < "$f" | tr -d ' ')" -le 20000 ] || over="$over $(basename "$(dirname "$f")")"
+    done
+    check "A18: no SKILL.md is over 20,000 bytes" "$over" ""
+  fi
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
