@@ -32,10 +32,17 @@ session from memory or from a summary.
    forward slashes, lowercase drive letter, no trailing slash
    (`D:\Repos\x`, `D:/Repos/x` and `/d/Repos/x` are one path).
    - Listed: continue.
-   - Missing, but its branch still exists (`git branch --list <branch>`): run
-     `git worktree prune`, then `git worktree add <path> <branch>`, and log
+   - Missing, but its branch still exists (`git branch --list <branch>`):
+     re-add it only from the primary checkout
+     (`bash <plugin-root>/scripts/plan-worktree check` exits 0): run
+     `git worktree prune`, then `git worktree add <path> <branch>`, then
+     `bash <plugin-root>/scripts/plan-worktree mark --plan <the ledger's plan>`
+     inside it, and log
      `Ruling: re-added worktree <path> for <branch> — stale registration — none`
-     in the ledger once you can read it.
+     in the ledger once you can read it. From a linked worktree (exit 4),
+     create nothing: say to start the session in the primary checkout and
+     stop; an auto run stops with
+     `scripts/auto-run stop --reason "the worktree <path> is missing; resume from the primary checkout"`.
    - Missing, and the branch is gone: stop and ask your human partner. The
      work may have been merged or discarded; guessing either way is worse than
      asking.

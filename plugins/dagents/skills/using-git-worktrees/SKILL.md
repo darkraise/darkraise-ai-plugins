@@ -18,30 +18,21 @@ Ensure work happens in an isolated workspace. Prefer your platform's native work
 **Before creating anything, check if you are already in an isolated workspace.**
 
 ```bash
-GIT_DIR=$(cd "$(git rev-parse --git-dir)" 2>/dev/null && pwd -P)
-GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
-BRANCH=$(git branch --show-current)
+bash <plugin-root>/scripts/plan-worktree check
 ```
 
-**Submodule guard:** `GIT_DIR != GIT_COMMON` is also true inside git submodules. Before concluding "already in a worktree," verify you are not in a submodule:
-
-```bash
-# If this returns a path, you're in a submodule, not a worktree — treat as normal repo
-git rev-parse --show-superproject-working-tree 2>/dev/null
-```
-
-**If `GIT_DIR != GIT_COMMON` (and not a submodule):** You are already in a linked worktree. Skip to Step 2 (Project Setup). Do NOT create another worktree.
+**Exit 4** (`linked worktree <path> on <branch>`, or `on detached <sha7>`): you are already in a linked worktree. Skip to Step 2 (Project Setup). Do NOT create another worktree: inside a linked worktree no plan line, handoff note or project rule creates another, and a rule that gives each project its own worktree is met by the one the session is in. A run that needs its own branch here runs `bash <plugin-root>/scripts/plan-worktree cut <branch> --plan PLAN_FILE` (no `--plan` for work without a plan) when the worktree is on the base or detached, so finishing returns the worktree to where it was; a worktree that already has a record (`plan-worktree owned` exits 0) uses `git switch -c <branch>`. On another branch, work on that branch, with no record.
 
 Report with branch state:
 - On a branch: "Already in isolated workspace at `<path>` on branch `<name>`."
 - Detached HEAD: "Already in isolated workspace at `<path>` (detached HEAD, externally managed). Branch creation needed at finish time."
 
-**If `GIT_DIR == GIT_COMMON` (or in a submodule):** You are in a normal repo checkout.
+**Exit 0:** you are in a normal repo checkout (a submodule counts as one).
 
 **In an auto run** (`scripts/auto-run status` exits 0, [auto-run.md](../../reference/auto-run.md)), read the auto-run state (`scripts/auto-run status`), not the `worktree` setting, and do it before the linked-worktree check above, in any checkout: the run's `isolation` was settled when it started, and it never commits to its base branch.
 
 - When the status names `branch <name>`, switch to that branch if HEAD is elsewhere (`git switch <name>`), then go to Step 2.
-- With no branch recorded, when HEAD is the run's base (the status's `base`) or detached, and the run is `isolation in-place` or this is a linked worktree under either isolation: run `git switch -c auto/<plan slug>`, the slug being the plan filename without `.md` and its `YYYY-MM-DD-` prefix, suffixed `-2`, `-3`, … until `git show-ref --verify --quiet refs/heads/<name>` fails. Unstaged and untracked changes come along. Then run `scripts/auto-run setup-branch <name>`, which records the branch and every uncommitted path as carried: the run never commits those. When it refuses with `staged changes in this checkout: <paths>`, run `git checkout -` and `git branch -d <name>`, so HEAD is back where it was, then `scripts/auto-run stop --reason "staged changes in this checkout: <paths>"` and end as auto-run.md §Stopping says. Exit 4 `the run's branch is already recorded: <b>`: go to the first bullet (switch to `<b>`), then run `git branch -d <name>`. Exit 4 `<name> is the run's base branch`: run `git checkout -` and `git branch -d <name>`, then `scripts/auto-run stop --reason "<the refusal text>"` and end as auto-run.md §Stopping says. Exit 4 `HEAD is not on <name>` means the switch did not happen, so HEAD has not moved: run `scripts/auto-run stop --reason "<the refusal text>"` alone and end as auto-run.md §Stopping says. Then go to Step 2.
+- With no branch recorded, when HEAD is the run's base (the status's `base`) or detached, and the run is `isolation in-place` or this is a linked worktree under either isolation: run `git switch -c auto/<plan slug>`, the slug being the plan filename without `.md` and its `YYYY-MM-DD-` prefix, suffixed `-2`, `-3`, … until `git show-ref --verify --quiet refs/heads/<name>` fails. In a linked worktree with no record, that call is `bash <plugin-root>/scripts/plan-worktree cut <name> --plan PLAN_FILE`, and each rollback below that runs `git checkout -` and `git branch -d <name>` runs `bash <plugin-root>/scripts/plan-worktree close . --branch <name> --base <the status's base> --discard` in their place, which also drops the record. Unstaged and untracked changes come along. Then run `scripts/auto-run setup-branch <name>`, which records the branch and every uncommitted path as carried: the run never commits those. When it refuses with `staged changes in this checkout: <paths>`, run `git checkout -` and `git branch -d <name>`, so HEAD is back where it was, then `scripts/auto-run stop --reason "staged changes in this checkout: <paths>"` and end as auto-run.md §Stopping says. Exit 4 `the run's branch is already recorded: <b>`: go to the first bullet (switch to `<b>`), then run `git branch -d <name>`. Exit 4 `<name> is the run's base branch`: run `git checkout -` and `git branch -d <name>`, then `scripts/auto-run stop --reason "<the refusal text>"` and end as auto-run.md §Stopping says. Exit 4 `HEAD is not on <name>` means the switch did not happen, so HEAD has not moved: run `scripts/auto-run stop --reason "<the refusal text>"` alone and end as auto-run.md §Stopping says. Then go to Step 2.
 - With no branch recorded and HEAD on a branch other than the run's base: under `isolation worktree` in a linked worktree, that branch is the run's own (Step 1 created it, and the run's branch guard accepts it), so go to Step 2. Otherwise run `scripts/auto-run stop --reason "HEAD is on <branch>, not the run's base, and the run has no branch"` and end as auto-run.md §Stopping says.
 - Under `isolation worktree` in the primary checkout, create the worktree without asking (Step 1).
 
@@ -55,11 +46,13 @@ Honor any existing declared preference without asking. If the user declines cons
 
 ## Step 1: Create Isolated Workspace
 
-**You have two mechanisms. Try them in this order.**
+**You have two mechanisms. Try them in this order.** A declared worktree directory outside `.claude/worktrees/`, or a base the native tool would not start from, takes Step 1b although a native tool exists; once git has created the worktree, enter it with that tool's `path`, so the session's folder is the worktree.
+
+**Right after a worktree is created**, by the native tool or by git, run `bash <plugin-root>/scripts/plan-worktree mark --plan PLAN_FILE` inside it (`mark` alone for work without a plan): finishing removes only a worktree with that record.
 
 ### 1a. Native Worktree Tools (preferred)
 
-The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree`, `WorktreeCreate`, a `/worktree` command, or a `--worktree` flag. If you do, use it and skip to Step 2.
+The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree`, `WorktreeCreate`, a `/worktree` command, or a `--worktree` flag. If you do, use it, run `mark` as above, and skip to Step 2.
 
 Native tools handle directory placement, branch creation, and cleanup automatically. Using `git worktree add` when you have a native tool creates phantom state your harness can't see or manage.
 
@@ -69,7 +62,7 @@ Only proceed to Step 1b if you have no native worktree tool available.
 
 ### 1b. Git Worktree Fallback
 
-**Only use this if Step 1a does not apply** — you have no native worktree tool available. Create a worktree manually using git.
+**Only use this if Step 1a does not apply** — you have no native worktree tool available, or Step 1 sent you here for a declared directory or a base. Create a worktree manually using git.
 
 #### Directory Selection
 
@@ -123,6 +116,12 @@ path="$LOCATION/$BRANCH_NAME"
 git worktree add "$path" -b "$BRANCH_NAME"
 cd "$path"
 ```
+
+Right after the worktree is created, run
+`bash <plugin-root>/scripts/plan-worktree mark --plan PLAN_FILE` inside it
+(`mark` alone for work without a plan). When a native tool exists, enter the
+worktree with that tool's `path` rather than `cd`, so the session's folder is
+the worktree.
 
 For a worktree run started in the primary (an auto run under
 `isolation worktree`), name the start point and create the worktree under
