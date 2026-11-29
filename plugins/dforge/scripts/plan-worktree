@@ -60,6 +60,9 @@ pw_top() { git -C "$1" rev-parse --show-toplevel 2>/dev/null | tr -d '\r'; }
 pw_branch() { git -C "$1" branch --show-current 2>/dev/null | tr -d '\r'; }
 pw_record() { printf '%s/sdd/worktree.json\n' "$(dforge_dir state "$1")"; }
 pw_plan_name() { [ -z "$plan" ] || basename "$plan" .md; }
+# drop_workspace joins the name into an rm -rf path: `/` would aim it at the
+# whole sdd directory, and `.` or `..` name no workspace.
+case $(pw_plan_name) in .|..|*/*) echo "plan-worktree: --plan names no plan: $plan" >&2; exit 2 ;; esac
 
 # write_record FILE TOP KIND BRANCH RETURN_TO — through a temporary file and a
 # rename, so a reader never sees it half-written. Called under FILE's lock.
