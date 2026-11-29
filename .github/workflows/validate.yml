@@ -281,7 +281,7 @@ jobs:
     needs: [scope, homelab]
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 57
     strategy:
       fail-fast: false
       matrix:
@@ -296,7 +296,8 @@ jobs:
         shell: pwsh
         run: choco install jq ripgrep --yes --no-progress
       - name: Run Windows regression suites
-        timeout-minutes: 40
+        # auto-run.test.sh alone may take 3000 s (scripts/test-shards.mjs).
+        timeout-minutes: 52
         shell: pwsh
         env:
           DR_TEST_BASH: C:/Program Files/Git/bin/bash.exe
