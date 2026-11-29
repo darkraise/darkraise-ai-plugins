@@ -63,7 +63,7 @@ export const windowsSeconds = {
   'tests/dforge/executor-session.test.sh': 100,
   'tests/dforge/executors.test.sh': 10,
   'tests/dforge/faster-plans.acceptance.test.sh': 900,
-  'tests/dforge/finish-choice.test.sh': 315,
+  'tests/dforge/finish-choice.test.sh': 425,
   'tests/dforge/finish-lock.test.sh': 700,
   'tests/dforge/fleet.test.sh': 10,
   'tests/dforge/gates-manifest.test.sh': 10,
