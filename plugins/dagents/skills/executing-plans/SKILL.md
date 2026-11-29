@@ -42,6 +42,7 @@ What changes here:
   from the execution workspace once dagents:using-git-worktrees Step 0 has prepared it.
   Exit 4 means the workspace step was skipped:
   follow dagents:using-git-worktrees Step 0 for the run, then run the command again.
+  Its workspace exit 4s: auto-run.md §Starting.
 - **Nothing stops for your human partner.** A ruling-seat or exhausted
   `BLOCKED` goes on the pending list and one Fable batch runs at once. An
   irreversible, security-sensitive or outside-the-worktree action is never
@@ -60,7 +61,7 @@ What changes here:
   before the turn ends, so a compaction from there on never hands off.
   A `task-complete` exit 5 means the run stopped (a task was completed
   on the run base, off its branch or in the primary checkout, or a carried path was committed):
-  end as auto-run.md §Stopping says.
+  end as auto-run.md §Stopping says. An exit 4 naming another run's workspace: stop instead (auto-run.md §Starting).
 - **The budget line** reads `budget (auto…)`. On `compact` (exit 6), finish
   the task in flight, then end the turn with
   `Auto run: compacting` as its last line. On `handoff`, finish the task in
@@ -68,7 +69,7 @@ What changes here:
   The tail rule and the final-phase limit do not apply;
   `scripts/context-size --final` prints the auto line too.
 - **Final review:** run `scripts/auto-run phase final`; on exit 4 (here or after the last task),
-  run `scripts/auto-run stop --reason "<path> is a carried path and was committed"` (no path: `--reason "git could not check the carried paths"`) and end as auto-run.md §Stopping says. With pending items,
+  run `scripts/auto-run stop --reason "<path> is a carried path and was committed"` (no path: `--reason "git could not check the carried paths"`) and end as auto-run.md §Stopping says (another run's workspace: stop with that reason). With pending items,
   run the Fable batch first; the review's findings take the
   same ladder.
 - **A turn ends** only on `Auto run: compacting` or `Auto run: clearing` as

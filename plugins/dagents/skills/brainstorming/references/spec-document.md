@@ -23,4 +23,18 @@
   `unverified — the plan's first task verifies it`, so a wrong design fails
   before the rest is built on it.
 - Use elements-of-style:writing-clearly-and-concisely skill if available
-- Commit the design document to git
+- Commit the design document to git.
+  The commit names its paths and stages and commits them in one command,
+  under the finish lock, in a Bash call whose `timeout` is 600000:
+  `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <paths> && git commit -m "<message>" -- <paths>'`.
+  The `git commit` and its message stay in the text of the Bash call, where
+  the attribution guard reads them; an apostrophe in the message is written
+  `'\''` inside the single-quoted script, never moved to a `-F` file. In a
+  linked worktree `with` runs it at once. On exit 4 repeat the call until
+  `DAGENTS_FINISH_WAIT` seconds (default 3600) have passed since the first;
+  after that commit without the lock only while the primary's HEAD is on the
+  branch the commit goes to (a run's `base`), an auto run recording
+  `bash <plugin-root>/scripts/auto-run ruling add "commit: did not wait further for the finish lock"`;
+  otherwise an auto run stops with
+  `--reason "the primary is on <branch>, held by <holder>"`. Attended, say
+  what holds the lock at the first exit 4, and ask at the bound.

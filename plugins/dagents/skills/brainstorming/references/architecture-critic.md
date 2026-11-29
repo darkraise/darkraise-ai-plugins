@@ -39,7 +39,19 @@ new-subsystem trigger gives it, keeps the separate critic round.
   finding answered in a `## Critic findings` section at the end of the spec:
   one bullet per finding, with the reason the design stands.
 - List every Medium and Nit finding in that section too; they need no answer.
-- Commit the spec, then state the counts in the review request below:
+- Commit the spec under the finish lock, naming its path and staging and
+  committing it in one command, in a Bash call whose `timeout` is 600000:
+  `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <spec> && git commit -m "<message>" -- <spec>'`
+  (the message stays in the call's text for the attribution guard, an
+  apostrophe written `'\''`, never a `-F` file; in a linked worktree `with`
+  runs at once; on exit 4 repeat until `DAGENTS_FINISH_WAIT` seconds, default
+  3600, have passed since the first, then commit without the lock only while
+  the primary's HEAD is on the branch the commit goes to, an auto run
+  recording the ruling `commit: did not wait further for the finish lock`,
+  and otherwise an auto run stops with the reason
+  `the primary is on <branch>, held by <holder>`; attended, say what holds
+  the lock at the first exit 4 and ask at the bound). Then state the counts
+  in the review request below:
   `Critic: <b> Blocker, <h> High (<f> fixed, <a> answered), <m> Medium`,
   followed by ` (in Fable's review)` when the critic was folded into it.
   At depth light the review request says `Critic: skipped (depth light)`

@@ -30,8 +30,30 @@ preference your human partner's instructions name outranks the setting.
 `--register` names the item register when one is open; without it the script
 creates `<docs>/registers/<date>-<slug>-auto.md` in this checkout and prints
 its path. The branch checked out here becomes the run's base, the branch the
-finish merges into. Exit 4 means another live run is active, exit 2 that this
-session cannot be bound: say so in one line and continue without an auto run.
+finish merges into. Exit 4 names what is in the way: this session's own run,
+another live run's workspace, a run writing its spec or plan in the primary,
+a finish holding the primary, or a primary a failed finish left on another
+branch. Exit 2 means this session cannot be bound. After **Approve and run
+unattended**, show the refusal as printed and ask: **Try the start again** or
+**Continue with the normal stops**.
+
+Each run has its own file, `<state>/sdd/auto-run/<run id>.json` in the
+primary checkout, so several runs can work in one repository; the old
+`<state>/sdd/auto-run.json` is read as a run until it ends. A session's run
+is its active one, else the one it started last. A run's workspace is the
+checkout its tasks are committed in, and a checkout takes one live run.
+`scripts/auto-run list` prints one line per run: `<id> — <active|stopped|finished>
+— phase <phase> — isolation <isolation> — session <id8> <live|gone> —
+workspace <path|none> — spec <spec>`.
+
+`phase execute` exits 4 with `auto-run: the run's workspace is <path>; run
+phase execute there`: run it again from `<path>`. With `auto-run: <W> is the
+workspace of auto run <id> (<spec>)` it means this checkout already belongs
+to another run: follow dagents:using-git-worktrees Step 0 to create this run's
+own worktree, then run `phase execute` from it. When `task-complete` or
+`phase final` exits 4 after printing that same line, run
+`scripts/auto-run stop --reason "<W> is the workspace of auto run <id>"` and
+end as Stopping says.
 
 ## While a run is bound to this session
 
@@ -122,8 +144,9 @@ The ladder for anything you would have asked:
    `dagents:judge-opus` yourself with the question, its options with your
    recommendation first, the spec's path and the plan's path when one exists,
    asking for `ruling: <choice> — <reason>` or `no ruling`, naming the report
-   file `<state>/rulings-preexec-<k>-report.md` (`<k>` the next unused number)
-   and telling it to write nothing else, and reply in at most 10 lines; the
+   file `<state>/rulings-preexec-<run id>-<k>-report.md` (the run id is the
+   first field of the run's `scripts/auto-run list` line, `<k>` the next
+   unused number) and telling it to write nothing else, and reply in at most 10 lines; the
    report opens with `## Verdict` holding `ruling: <choice> — <reason>` or
    `no ruling`.
 2. **The pending list.** An Opus `BLOCKED` or `no ruling`, a task the session
@@ -135,7 +158,7 @@ The ladder for anything you would have asked:
 3. **Fable, in one batch.** Dispatch `dagents:judge-fable` once with every
    line of `scripts/auto-run decision list`, asking for each item
    `ruling: <choice> — <reason>` or `no ruling`, naming the report file
-   `<state>/rulings-fable-<k>-report.md` and telling it to
+   `<state>/rulings-fable-<run id>-<k>-report.md` (the run id as above) and telling it to
    write nothing else, and reply in at most 10 lines; its `## Verdict` section holds one
    `### Item <id>` block per item with `ruling: <choice> — <reason>` or
    `no ruling`. Read only that section. Carry out each ruling as a
@@ -320,6 +343,10 @@ newest handoff whose marker names this run's session), then:
 - **The switch** (§The switch): the cockpit runs `scripts/auto-run clear --phase` itself.
 - **Finishing** (§Finishing): `scripts/auto-run clear --phase`.
 
+After the clear the cockpit binds the new session to the run the cleared one
+owned: `scripts/auto-run rebind --to <new session> --run <run id>`; without
+`--run` the command is a usage error (exit 2).
+
 A saved plan moves through §The switch, where the cockpit runs the phase clear. A run
 started under `autoRun=ask` also writes its plan in the session that wrote the
 spec.
@@ -362,15 +389,26 @@ another live session holds stops the run the same way: `scripts/handoff claim`
 "handoff <key> is held by <id8>"` themselves, so report the holder and ask. The cockpit
 sends one Discord `blocked` notice when a run stops with a reason.
 
+`scripts/auto-run stop --stale` stops every active run of the repository
+whose owner session is gone, printing for each
+`auto-run: stopped <id> (<spec>) — owner session <session> is gone` and then
+its `pending decision: …` and `ruling: …` lines; exit 3 with
+`auto-run: no auto run has a gone owner` when there is none. The cockpit's
+closed-session notice shows only in a session with no active run of its own.
+
 ## Resuming
 
-`scripts/auto-run resume` reactivates a stopped run and binds it to the
+`scripts/auto-run resume [--run ID]` reactivates a stopped run and binds it to the
 calling session, which needs a live cockpit, as `start` does. It keeps the
 phase, base branch, plan, register, isolation, branch and run totals, sets the
 stall, resume, failure and API-error counts and `compactionsSinceTask` to 0,
 clears the pending stage, and moves the stop to `stopHistory`
 (`{reason, at, resumedAt}`). It records the resuming plugin's version and root
-and prints the status line.
+and prints the status line. Without `--run` it takes the one stopped run
+this checkout can resume; with none here or several, it exits 4 with
+`auto-run: pass --run <id> to choose the run to resume:` followed by the
+candidates as `scripts/auto-run list` lines, and with no stopped run at all
+it says `auto-run: there is no auto run to resume`.
 
 It refuses with exit 4, naming why, when:
 
@@ -422,7 +460,12 @@ red test at finishing's first step, and one the fix wave fixed does not keep
 the branch. A row
 deferred at the spec review, before the run started, counts as one the run
 added. `merge` also keeps the branch when the run added a deferred row whose
-Note is `final review residual`. On a detached HEAD there is no merge: `merge`
+Note is `final review residual`. `merge` also keeps the branch when the finish
+lock's wait ran out and when `finish-lock take` exits 5 (the base holds a
+failed merge): the ruling `finish: kept the branch — the primary was held by
+<holder>` or `finish: kept the branch — the base holds a failed merge of
+<plan>`, the final message naming the holder, and the run ending as
+finished, not stopped. On a detached HEAD there is no merge: `merge`
 keeps the branch and `pr` pushes a new branch from the detached HEAD. A `pr`
 with base `none` opens its request against the code host's default branch. No
 menu. Its final message lists every `Ruling:` ledger line, every line of
@@ -445,3 +488,18 @@ seconds waiting on background work. When the save printed
 reference/session-budget.md §Compact Instructions for CLAUDE.md.` It runs
 `scripts/auto-run stop` with no `--reason` before the next-step block: a
 reason marks the run as stopped and sends a `blocked` notice.
+
+## The finish lock
+
+`scripts/finish-lock` serialises the writes several runs make in the primary
+checkout. Every commit of a spec, register, plan or `.gitignore` names its
+paths and stages and commits them in one command under
+`bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <paths> && git commit -m "<message>" -- <paths>'`,
+in a Bash call whose `timeout` is 600000, repeated on exit 4 until
+`DAGENTS_FINISH_WAIT` seconds (default 3600) have passed. A local merge (Option
+1 of finishing) takes the lock before the checkout of the base and releases
+it once the merged result is green and the primary is back on its branch, or
+fails it on a red result; the steps are in
+[execute-choice.md](../skills/finishing-a-development-branch/references/execute-choice.md).
+`scripts/finish-lock status` says who holds it, and `finish-lock clear`
+frees a failed lock once a person has looked at the base.

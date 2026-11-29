@@ -44,15 +44,15 @@ In phase `finish`, follow this skill with these changes:
   partial commits never reach the base unreviewed.
   `merge` also keeps when the `Acceptance QA: complete` line reports a nonzero count of
   `cannot-test`, or when the run added a deferred register
-  row whose Item begins `A<n>:` or whose Note is `critic Blocker unresolved`.
-  A row deferred at the spec review, before the run started, counts as one
-  the run added. `merge` also keeps when the run added a deferred row whose
-  Note is `final review residual`.
+  row whose Item begins `A<n>:` or whose Note is `critic Blocker unresolved`
+  or `final review residual`. A row deferred at the spec review, before the
+  run started, counts as one the run added.
   An `Acceptance QA: skipped (depth light)` line carries no counts, so the
   `cannot-test` case does not apply to it; Step 7's final message lists what
   went unchecked.
   `merge` and `pr` also keep when Step 1b's `ui-proof check` exited 1
   after the Prove re-run.
+  `merge` also keeps on Option 1's finish-lock timeout or exit 5.
   The mapping
   keeps the recorded-choice block's first call: once these cases settle the
   option (`merge`, `pr` or `keep`), run
@@ -61,7 +61,7 @@ In phase `finish`, follow this skill with these changes:
   record reads as acted on.
 - **Where an unattended finish stops** (failing tests at Step 1, a merged
   result failing its tests, a rejected push, a refused worktree removal,
-  a refused checkout, pull or merge of the base), run
+  a refused checkout, pull or merge of the base, a staged primary index), run
   `scripts/auto-run stop --reason "<what stopped it>"` first, then stop as
   Step 1 or Step 5's "Whose choice it is" says. In place, list the carried paths (`scripts/auto-run carried`) with the failure.
 - **In place,** `pr` and `keep` end with: This checkout is on `auto/<slug>`; your uncommitted changes are here.

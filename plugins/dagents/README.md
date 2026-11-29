@@ -668,6 +668,14 @@ line is held up to three times in a row, retries included; then the run stops
 with a reason, which the cockpit sends to Discord. See
 [auto-run.md](reference/auto-run.md).
 
+Several runs can work in one repository, each in its own execution workspace:
+each run keeps its own file under `.dagents/sdd/auto-run/`, a checkout takes
+one live run, and `scripts/auto-run list` prints every run with its phase,
+owner and workspace; `scripts/auto-run resume --run <id>` resumes the one you
+name. Local merges, and the spec and plan commits in the primary checkout, run
+one at a time under the finish lock; `scripts/finish-lock status` says who
+holds it.
+
 ## Cockpit
 
 Claude Code only. Built and tested against Claude Code 2.1.299 to 2.1.327; the
