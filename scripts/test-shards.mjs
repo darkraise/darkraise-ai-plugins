@@ -36,6 +36,7 @@ export const windowsSeconds = {
   'tests/dforge/auto-run-binding.test.sh': 269,
   'tests/dforge/auto-run-budget.test.sh': 263,
   'tests/dforge/auto-run-cleanup-and-long-runs.acceptance.test.sh': 1200,
+  'tests/dforge/auto-run-per-workspace.acceptance.test.sh': 480,
   'tests/dforge/auto-run-preflight.test.sh': 10,
   'tests/dforge/auto-run-runs.test.sh': 320,
   'tests/dforge/auto-run-skills.test.sh': 10,
