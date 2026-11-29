@@ -318,6 +318,7 @@ type World = {
   compacts?: string[]
   /** Every compaction is vetoed, as a PreCompact hook would. */
   isCompactVetoed?: boolean
+  isCompactRefused?: boolean
   /** Each slash command the plugin runs, as typed. */
   commands?: string[]
   /** Slash commands that refuse to run, by name. */
@@ -506,6 +507,7 @@ function world(on: On, w: World) {
   })
   on('session.compact', (_$, e) => {
     w.compacts?.push(`${e.trigger}:${(e as { instructions?: string }).instructions ?? ''}`)
+    if (w.isCompactRefused) throw new Error('Not enough messages to compact.')
     const done = w.isCompactVetoed ? ({ skip: 'vetoed' } as never) : { messages: e.messages ?? [SUMMARY] }
     return w.compactMs === undefined ? done : clock.sleep(w.compactMs).then(() => done)
   })
@@ -1906,6 +1908,17 @@ describe('handoff reading', () => {
     await ui.press({ key: 'pane-compact' })
     expect(w.compacts).toHaveLength(1)
     expect(written[MARK]).toBe('')
+  })
+
+  test('a pane compaction the engine refuses is told in a toast', async ($, on) => {
+    const w: World = { tokens: 470_000, env: { HOME: '/home/me' }, compacts: [], toasts: [], isCompactRefused: true }
+    world(on, w)
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await ui.press({ key: 'pane-compact' })
+    expect(w.compacts).toHaveLength(1)
+    expect(w.toasts).toEqual([expect.stringMatching(/^dagents: not compacted: .+/)])
+    expect(await ui.find({ key: 'pane-compact' })).toBeDefined()
   })
 })
 
