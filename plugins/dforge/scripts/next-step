@@ -338,7 +338,7 @@ render_rows() {
   launch_cmd=$ROUTE_LAUNCH_CMD launch_plan=$ROUTE_LAUNCH_PLAN
   stale_note=""
   [ -z "$stale" ] || stale_note="Still assigned to a finished plan: $stale — resolve or reassign them with \`scripts/register set\`."
-  next_line="Register rows still open ($open_n) in $reg_list: $row_list.${stale_note:+ $stale_note}${action:+ $action}"
+  next_line="Register rows still open ($open_n) in $reg_list: $row_list.${stale_note:+ $stale_note}${action:+ $action}${ROUTE_HELD:+ In progress elsewhere: $ROUTE_HELD.}"
   if [ "$kind" = milestone ]; then
     ms_id=$(cut -f1 <<<"$current_ms") ms_name=$(cut -f2 <<<"$current_ms")
     [ -z "$waiting" ] || verify_clause="; rows awaiting the owner's check (verify): $waiting"
@@ -351,7 +351,7 @@ render_rows() {
   fi
 }
 
-status_line="" next_line="" prompt="" launch=1 launch_cmd="" launch_plan=""
+status_line="" next_line="" prompt="" launch=1 launch_cmd="" launch_plan="" ROUTE_LAUNCH_DIR="" ROUTE_HELD=""
 
 if [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ] || [ "$latest_mode" -eq 1 ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || fail 2 "not inside a git repository"
@@ -412,7 +412,9 @@ fi
 # mirror ledger has no checkout of its own: the one holding its workspace
 # stands in (_plan_ledger_tree).
 handoff_target() {
-  if [ "$complete" -eq 1 ]; then finished_target
+  # A routed plan resumed in its own checkout launches there.
+  if { [ "$complete" -eq 1 ] || [ "$project" -eq 1 ]; } && [ -n "${ROUTE_LAUNCH_DIR:-}" ]; then printf '%s\n' "$ROUTE_LAUNCH_DIR"
+  elif [ "$complete" -eq 1 ]; then finished_target
   elif [ "${kept_shape:-}" = blocked ]; then printf '%s\n' "$plan_root"
   elif [ "$kept" -eq 1 ] || [ "$draft" -eq 1 ] || [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ]; then printf '%s\n' "$root"
   elif [ "$has_ledger" -eq 1 ] && [ "$(dforge_progress_store)" = darkmem ]; then _plan_ledger_tree "$root" "$slug"

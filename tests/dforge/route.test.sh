@@ -219,7 +219,7 @@ mkdir -p "$TMP/wt$n/.dforge/sdd/2026-10-05-live"
 printf '# SDD ledger — plan: docs/dforge/plans/2026-10-05-live.md\nTask 1: implementer inline (assigned; base abc1234)\n' \
   > "$TMP/wt$n/.dforge/sdd/2026-10-05-live/progress.md"
 complete 2026-09-01-p1
-has "worktree ledger: the plan row resumes" "$NEXT" "Resume \`docs/dforge/plans/2026-10-05-live.md\` with dforge:resume-execution."
+has "worktree ledger: the plan row resumes" "$NEXT" "Resume \`docs/dforge/plans/2026-10-05-live.md\` in $(git -C "$TMP/wt$n" rev-parse --show-toplevel) (no live session) with dforge:resume-execution."
 
 project() { # project [args...] — run next-step --project in $R; sets OUT, NEXT, STATUS
   git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
@@ -355,6 +355,52 @@ DW=$(git -C "$R-data" rev-parse --show-toplevel)
 ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
 OUT=$(cd "$DW" && timeout 60 bash "$SCRIPT" --print --complete docs/dforge/plans/2026-11-29-data-gates.md 2>&1)
 lacks "milestone prompts name the roadmap file — an epic-register workspace" "$OUT" "Close milestone"
+
+# --- a plan a live session holds is skipped; an orphaned one resumes where its ledger is ---
+PA=docs/dforge/plans/2026-10-01-a.md
+PB=docs/dforge/plans/2026-10-02-b.md
+held_fixture() { # held_fixture — row #1 on plan A, whose ledger is unfinished in worktree $WA, row #2 on plan B
+  fixture
+  plan 2026-09-01-p1 "$X"
+  plan 2026-10-01-a "$X"
+  plan 2026-10-02-b "$X"
+  completed 2026-09-01-p1
+  register r "$X" "1|Do A|$PA|doing" "2|Do B|$PB|doing"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+  git -C "$R" worktree add -q "$TMP/wa$n" -b feat-a
+  WA=$(git -C "$TMP/wa$n" rev-parse --show-toplevel)
+  ws_ledger "$WA" "$PA"
+}
+held_fixture
+ws_claim "$R" 2026-10-01-a s-held-000001
+ws_beat s-held-000001 0
+complete 2026-09-01-p1
+has "A8: a plan a live session claims is skipped — the prompt routes B" "$PROMPT" "Continue \`$PB\` with dforge:executing-plans."
+lacks "A8: a plan a live session claims is skipped — the prompt names no A" "$PROMPT" "2026-10-01-a"
+has "A8: a plan a live session claims is skipped — A is in progress elsewhere" "$NEXT" "In progress elsewhere: \`$PA\` in $WA (session s-held-0)."
+
+held_fixture
+mkdir -p "$R/.dforge/sdd/auto-run"
+jq -n --arg plan "$PA" '{runId: "r-a", active: true, session: "s-run-0000001", plan: $plan, isolation: "in-place", phase: "execute"}' \
+  > "$R/.dforge/sdd/auto-run/r-a.json"
+ws_beat s-run-0000001 0
+complete 2026-09-01-p1
+has "A8: a plan an active auto run names is skipped — the prompt routes B" "$PROMPT" "Continue \`$PB\` with dforge:executing-plans."
+lacks "A8: a plan an active auto run names is skipped — the prompt names no A" "$PROMPT" "2026-10-01-a"
+has "A8: a plan an active auto run names is skipped — A is in progress elsewhere" "$NEXT" "In progress elsewhere: \`$PA\` in $WA (session s-run-00)."
+
+held_fixture
+complete 2026-09-01-p1
+has "A9: an orphaned ledger elsewhere routes Resume in that checkout — the prompt" "$PROMPT" "Resume \`$PA\` in $WA (no live session) with dforge:resume-execution."
+has "A9: an orphaned ledger elsewhere routes Resume in that checkout — the launch folder" "$OUT" "Launch in \`$WA\`:"
+lacks "A9: an orphaned ledger elsewhere routes Resume in that checkout — nothing held" "$NEXT" "In progress elsewhere"
+
+held_fixture
+ws_claim "$R" 2026-10-01-a s-gone-000001
+ws_beat s-gone-000001 200
+complete 2026-09-01-p1
+has "A9: a gone claim does not hold the plan — the prompt" "$PROMPT" "Resume \`$PA\` in $WA (no live session) with dforge:resume-execution."
+has "A9: a gone claim does not hold the plan — the launch folder" "$OUT" "Launch in \`$WA\`:"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
