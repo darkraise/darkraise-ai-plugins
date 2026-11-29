@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-// Acceptance test A14 of docs/dforge/specs/2026-11-29-finish-and-worktree-fixes-design.md,
+// Acceptance test A14 of the 2026-11-29 finish-and-worktree-fixes design spec,
 // written from the spec's Acceptance section. A mod test cannot run real git,
 // so the engine answers every git question the plugin may ask about the
 // session's folder the way git would for a primary checkout or a linked
