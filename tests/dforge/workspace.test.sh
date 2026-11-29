@@ -347,5 +347,124 @@ check "A21: the refusal lifts once the record is gone" \
   "$rc:$(grep -c "^Task 1: implementer inline (assigned; base " "$GP/.dforge/sdd/2026-11-29-guard/progress.md" 2>/dev/null)" \
   "0:1"
 
+# --- merge ---
+MPLAN=docs/dforge/plans/2026-11-29-p.md
+MQ=docs/dforge/plans/2026-11-29-q.md
+LOCKFL="$SCRIPTS/finish-lock"
+# mg_group NAME [conflict] — a primary at $TMP/NAME with a created data
+# workspace MW on feat/data-programme, a lane ML of plan Q with one commit, and
+# plan P cut in place in MW as plan/p with one commit; MAIN is main's head.
+# With conflict, plan/p and feat/data-programme change the same register line.
+mg_group() {
+  MP="$TMP/$1"
+  ws_repo "$MP"
+  mkdir -p "$MP/docs/dforge/plans"
+  printf '%s\n' '# P' '' "**Spec:** $GSPEC" '' '### Task 1: p' > "$MP/$MPLAN"
+  printf '%s\n' '# Q' '' "**Spec:** $GSPEC" '' '### Task 1: q' > "$MP/$MQ"
+  git -C "$MP" add -A && git -C "$MP" commit -q -m plans
+  MAIN=$(git -C "$MP" rev-parse main)
+  (cd "$MP" && ws --session s-m-00000001 create --programme "$DATA" >/dev/null)
+  MW=$(ws_native "$(top "$MP-data-programme")")
+  ML=$(ws_lane_hand "$MW" "$MQ")
+  printf 'q\n' > "$ML/q.txt" && git -C "$ML" add q.txt && git -C "$ML" commit -q -m q
+  local start
+  start=$(git -C "$MW" rev-parse HEAD)
+  if [ "${2:-}" = conflict ]; then
+    sed -i 's/| data gates | \(.*\) | open | - |/| data gates | \1 | open | workspace |/' "$MW/$DATA"
+    git -C "$MW" commit -q -am 'workspace edit'
+  fi
+  (cd "$MW" && bash "$SCRIPTS/plan-worktree" cut plan/p "$start" --plan "$MPLAN" >/dev/null)
+  if [ "${2:-}" = conflict ]; then
+    sed -i 's/| data gates | \(.*\) | open | - |/| data gates | \1 | open | plan |/' "$MW/$DATA"
+    git -C "$MW" commit -q -am 'plan edit'
+  else
+    printf 'p\n' > "$MW/p.txt" && git -C "$MW" add p.txt && git -C "$MW" commit -q -m p
+  fi
+}
+lock_state() { jq -r '[.state, .checkout] | join(" ")' < "$MP/.dforge/sdd/finish-lock.json" 2>/dev/null; }
+lock_status() { (cd "$MP" && bash "$LOCKFL" status 2>&1); }
+ws_beat s-m-00000001 0
+
+mg_group m1
+out=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MPLAN"); rc=$?
+check "merge: a plan cut in place merges into the workspace branch — output" "$rc:$out" \
+  "0:merged plan/p into feat/data-programme at $(git -C "$MW" rev-parse --short=7 HEAD)"
+check "merge: a plan cut in place merges into the workspace branch — branch and history" \
+  "$(git -C "$MW" branch --show-current):$(git -C "$MW" merge-base --is-ancestor plan/p feat/data-programme && echo contains)" \
+  "feat/data-programme:contains"
+check "merge: a plan cut in place merges into the workspace branch — the lock stays held" "$(lock_state)" "held $MW"
+(cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
+check "merge: a plan cut in place merges into the workspace branch — released, main untouched" \
+  "$(lock_status):$(git -C "$MP" rev-parse main)" "finish-lock: free:$MAIN"
+
+out=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MQ"); rc=$?
+check "merge: a lane plan merges from its lane branch" \
+  "$rc:$out:$(git -C "$MW" merge-base --is-ancestor feat/data-programme--q feat/data-programme && echo contains)" \
+  "0:merged feat/data-programme--q into feat/data-programme at $(git -C "$MW" rev-parse --short=7 HEAD):contains"
+(cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
+
+printf 'q2\n' > "$ML/q.txt" && git -C "$ML" commit -q -am q2
+ws_beat s-hold-0000001 0
+(cd "$MP" && bash "$LOCKFL" --session s-hold-0000001 take >/dev/null 2>&1)
+head_before=$(git -C "$MW" rev-parse feat/data-programme)
+err=$(cd "$MW" && WORKSPACE_LOCK_WAIT=0 ws --session s-m-00000001 merge --plan "$MQ" 2>&1 >/dev/null); rc=$?
+check "merge: refused while another checkout holds the finish lock" \
+  "$rc:$(grep -c 's-hold-0' <<<"$err"):$(git -C "$MW" rev-parse feat/data-programme)" "4:1:$head_before"
+(cd "$MP" && bash "$LOCKFL" --session s-hold-0000001 release >/dev/null 2>&1)
+
+mg_group m2
+mkdir -p "$MP/.dforge/sdd/auto-run"
+own_run() { jq -n --arg ws "$MW" --arg plan "$1" '{runId: "r-own", active: true, session: "s-ar-00000001", isolation: "in-place",
+  startCheckout: $ws, workspace: $ws, plan: $plan, phase: "execute"}' > "$MP/.dforge/sdd/auto-run/r-own.json"; }
+own_run "$MPLAN"
+ws_beat s-ar-00000001 0
+out=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1); rc=$?
+check "merge: the plan's own auto run does not make the workspace busy — its own plan" "$rc:${out%% at *}" \
+  "0:merged plan/p into feat/data-programme"
+(cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
+own_run docs/dforge/plans/2026-11-29-other.md
+err=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1 >/dev/null); rc=$?
+check "merge: the plan's own auto run does not make the workspace busy — another plan" "$rc:$err" \
+  "6:workspace: $MW is busy: auto run r-own is active here"
+rm -f "$MP/.dforge/sdd/auto-run/r-own.json"
+
+mg_group m3 conflict
+heads=$(git -C "$MW" rev-parse plan/p feat/data-programme)
+err=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1 >/dev/null); rc=$?
+check "merge: a conflict aborts and lists the paths — exit and paths" "$rc:$err" \
+  "4:workspace: merging plan/p into feat/data-programme conflicts in:
+$DATA"
+check "merge: a conflict aborts and lists the paths — heads, branch, no merge, lock free" \
+  "$(git -C "$MW" rev-parse plan/p feat/data-programme | tr '\n' ' '):$(git -C "$MW" branch --show-current):$(git -C "$MW" rev-parse -q --verify MERGE_HEAD || echo none):$(lock_status)" \
+  "$(tr '\n' ' ' <<<"$heads"):plan/p:none:finish-lock: free"
+
+git -C "$MW" switch -q feat/data-programme
+ws_ledger "$MW" "$MPLAN"
+err=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MQ" 2>&1 >/dev/null); rc=$?
+check "merge: refused while the workspace is busy with another plan" "$rc:$err" \
+  "6:workspace: $MW is busy: plan $MPLAN has an unfinished ledger"
+
+mg_group m4
+mkdir -p "$TMP/gw"
+printf '#!/usr/bin/env bash\n[ "${1:-}" != pull ] || echo pull >> %q\nexec %q "$@"\n' "$TMP/gw/pulls" "$(command -v git)" > "$TMP/gw/git"
+chmod +x "$TMP/gw/git"
+out=$(cd "$MW" && PATH="$TMP/gw:$PATH" ws --session s-m-00000001 merge --plan "$MPLAN"); rc=$?
+check "merge: pulls only with an upstream — no upstream" "$rc:${out%% at *}:$(cat "$TMP/gw/pulls" 2>/dev/null | grep -c pull)" \
+  "0:merged plan/p into feat/data-programme:0"
+(cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
+git init -q --bare "$TMP/m4-origin.git"
+git -C "$MW" remote add origin "$TMP/m4-origin.git"
+git -C "$MW" push -q -u origin feat/data-programme 2>/dev/null
+git clone -q -b feat/data-programme "$TMP/m4-origin.git" "$TMP/m4-clone" 2>/dev/null
+printf 'up\n' > "$TMP/m4-clone/up.txt" && git -C "$TMP/m4-clone" add up.txt && git -C "$TMP/m4-clone" commit -q -m up
+git -C "$TMP/m4-clone" push -q origin feat/data-programme 2>/dev/null
+up=$(git -C "$TMP/m4-clone" rev-parse HEAD)
+git -C "$MW" fetch -q origin
+out=$(cd "$MW" && PATH="$TMP/gw:$PATH" ws --session s-m-00000001 merge --plan "$MQ"); rc=$?
+check "merge: pulls only with an upstream — the upstream's commit" \
+  "$rc:${out%% at *}:$(git -C "$MW" merge-base --is-ancestor "$up" feat/data-programme && echo contains):$(grep -c pull "$TMP/gw/pulls")" \
+  "0:merged feat/data-programme--q into feat/data-programme:contains:1"
+(cd "$MP" && bash "$LOCKFL" --session s-m-00000001 release >/dev/null 2>&1)
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
