@@ -1,6 +1,6 @@
 # Step 1b: Git worktree fallback
 
-**Only use this if Step 1a does not apply** — you have no native worktree tool available. Create a worktree manually using git.
+**Only use this if Step 1a does not apply** — you have no native worktree tool available, or Step 1 sent you here for a declared directory or a base. Create a worktree manually using git.
 
 ## Directory Selection
 
@@ -54,6 +54,12 @@ path="$LOCATION/$BRANCH_NAME"
 git worktree add "$path" -b "$BRANCH_NAME"
 cd "$path"
 ```
+
+Right after the worktree is created, run
+`bash <plugin-root>/scripts/plan-worktree mark --plan PLAN_FILE` inside it
+(`mark` alone for work without a plan). When a native tool exists, enter the
+worktree with that tool's `path` rather than `cd`, so the session's folder is
+the worktree.
 
 For a worktree run started in the primary (an auto run under
 `isolation worktree`), name the start point and create the worktree under
