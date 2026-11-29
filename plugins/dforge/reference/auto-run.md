@@ -599,8 +599,10 @@ whatever its reason (final-review.md step 4 writes them; do not run
 `scripts/lens-route --final` here, since after a merge its base..HEAD range is
 empty), and, when the ledger's `Review depth:` line says `light`, every `test`
 statement of the spec under `not verified (depth light)`. It names each of
-`decisionApi`, the three `apiBudget` caps and the three `DFORGE_*_API_KEY`
-variables that is still off, 0 or unset.
+`decisionApi`, the three `apiBudget` caps and the three API keys that is
+still off, 0 or unset; a key is unset when neither its `DFORGE_*_API_KEY`
+variable nor the settings hold it (`scripts/dforge-config key-status` names
+the saved ones by their last four characters).
 Then the final message prints `scripts/auto-run counters` verbatim, then
 the plan's usage summary from `<state>/sdd/usage-report-<plan>.json` in the
 primary checkout (run `scripts/usage-report --plan PLAN_FILE --save` first when

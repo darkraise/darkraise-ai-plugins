@@ -38,8 +38,12 @@ dforge's auto runs can rule through developer API keys
 `DFORGE_AGENTROUTER_API_KEY`). Each is unused until its budget cap is set
 above 0.
 
-- The keys live in your shell profile, so every process the session starts
-  can read them, not only dforge's scripts.
+- A key lives in your shell profile, so every process the session starts
+  can read it, not only dforge's scripts; or in `~/.dforge/api-keys.json`,
+  saved from the cockpit's settings with permissions only you can read
+  (mode 0600; on Windows, the folder's permissions). The cockpit never holds
+  a whole saved key: it shows the last four characters, and passes a typed
+  key to `dforge-config` on standard input, never as an argument.
 - What dforge's scripts guarantee: each judge runs with a scrubbed
   environment holding only the one key it needs (Codex in a fresh
   `CODEX_HOME`), with the known variables that would route the key or the
@@ -50,13 +54,13 @@ above 0.
   CLI's own output, which can echo its key in an error, is held only in a
   private temporary directory that is removed when the run ends.
 - What they do not: a Codex judge can read any file you can read, the shell
-  profile that holds all three keys included. The Anthropic judge reads the
+  profile and `~/.dforge/api-keys.json` that hold the keys included. The Anthropic judge reads the
   worktree and the directories added to its run, ignored files included. The
   scrubbed environment and the reply scan stop an accidental leak, not a
   judge steered to look for a key.
 - AgentRouter is a third party. The ruling prompt, and every file its judge
   reads, pass through it. It is off until both `apiBudgetAgentRouter` and
-  `DFORGE_AGENTROUTER_API_KEY` are set; setting the cap is the consent.
+  its key are set; setting the cap is the consent.
 - Only `scripts/decide` filters what it sends: it refuses evidence files that
   git ignores or that sit under a `.git` directory. The judges get whatever
   their prompt names and whatever they choose to read.

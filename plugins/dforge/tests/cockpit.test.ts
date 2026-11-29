@@ -276,6 +276,8 @@ type World = {
   toasts?: string[]
   notes?: string[]
   env?: Record<string, string>
+  /** The API keys dforge-config holds, by budget; undefined, key-status fails. */
+  apiKeys?: Record<string, string>
   /** Files the plugin reads, by path, with their modification time. */
   files?: Record<string, { text: string; mtimeMs?: number; kind?: 'file' | 'dir' | 'other'; isLink?: boolean }>
   /** Paths whose stat rejects; the kit drops the code, so the mod sees a rejection with none. */
@@ -606,6 +608,21 @@ function world(on: On, w: World) {
     }
     if (argv.includes('/scripts/lib/dforge-config.mjs ')) {
       w.runs?.push(argv)
+      const ok = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
+      if (e.argv.includes('key-status')) {
+        if (w.apiKeys === undefined) return ok('', 1, 'dforge-config: /home/me/.dforge/api-keys.json is not valid JSON; fix or remove it\n')
+        const keys = w.apiKeys
+        return ok(`${JSON.stringify(Object.fromEntries(['anthropic', 'openai', 'agentrouter'].map(id => [id, keys[id] === undefined ? null : `…${keys[id]!.slice(-4)}`])))}\n`)
+      }
+      if (e.argv.includes('key-set')) {
+        const id = e.argv[e.argv.length - 1]!
+        const text = (e.init?.stdin ?? '').trim()
+        if (/\s/.test(text)) return ok('', 2, 'dforge-config: not an API key: it holds spaces or control characters, or runs past 4096 characters\n')
+        w.apiKeys ??= {}
+        if (text === '') delete w.apiKeys[id]
+        else w.apiKeys[id] = text
+        return ok('')
+      }
       const restore = e.argv[e.argv.indexOf('claude-restore') + 1]
       if (e.argv.includes('claude-restore') && !w.isDforgeConfigRefusing && w.userSettings !== undefined) {
         if ((w.missedRestores ?? 0) > 0) w.missedRestores = (w.missedRestores ?? 0) - 1
@@ -3314,7 +3331,7 @@ describe('settings view', () => {
   test('the desktop draws a free-text row as an open field alone', () => {
     const TABLE = { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input', Select: 'Select' } as never
     const spec = { type: 'string', default: '', group: 'Cockpit', target: 'dforge', label: 'Note', title: 'A note', description: 'Free text.' } as never
-    const model = { tabs: ['Cockpit'], tab: 'Cockpit', hint: null, rows: [rowOf('note', spec, 'hello')], isHelpShown: false, editing: null, error: null, isConfirmingReset: false, canType: true, isDesktop: true, problems: [], custom: {}, top: null }
+    const model = { tabs: ['Cockpit'], tab: 'Cockpit', hint: null, rows: [rowOf('note', spec, 'hello')], isHelpShown: false, editing: null, error: null, isConfirmingReset: false, canType: true, isDesktop: true, problems: [], custom: {}, top: null, after: {} }
     const found: { props: Record<string, unknown> }[] = []
     const walk = (node: unknown) => {
       if (Array.isArray(node)) node.forEach(walk)
@@ -7004,6 +7021,94 @@ describe('flight deck', () => {
     expect(await tileRows(80)).toEqual([['Context:0/1.35', '5h:0/1', '7d:0/1']])
     expect(await tileRows(46)).toEqual([['Context:0/1.35'], ['5h:0/1', '7d:0/1']])
     expect(await tileRows(30)).toEqual([['Context:0/1.35'], ['5h:0/1'], ['7d:0/1']])
+  })
+})
+
+describe('API keys in the settings', () => {
+  const workflow = async ($: Parameters<TestBody>[0], surface: 'terminal' | 'desktop' = 'terminal') => {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'pane-settings' })
+    await ui.press({ key: 'settings-tab-Workflow' })
+    return ui
+  }
+
+  test('draws a key row under each API budget cap', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: { openai: 'sk-test-openai-SENTINEL-wxyz' } })
+    await $.session.start(START)
+    const ui = await workflow($)
+    for (const [cap, budget] of [['apiBudgetAnthropic', 'anthropic'], ['apiBudgetOpenai', 'openai'], ['apiBudgetAgentRouter', 'agentrouter']]) {
+      expect(JSON.stringify(await ui.find({ key: `set-${cap}-block` }))).toContain(`"set-key-${budget}"`)
+    }
+    const drawn = JSON.stringify(await ui.drawn())
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/API key.*✓ …wxyz/)
+    expect((await ui.find({ key: 'set-key-anthropic' }))?.text).toMatch(/not set/)
+    expect(drawn).not.toContain('SENTINEL')
+    expect(await ui.find({ type: 'Text', text: /API keys to ~\/\.dforge\/api-keys\.json/ })).toBeDefined()
+  })
+
+  test('Set saves the typed key through dforge-config on stdin, never on the command line', async ($, on) => {
+    const runs: string[] = []
+    const w: World = { tokens: 284_000, config: {}, apiKeys: {}, runs }
+    world(on, w)
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-anthropic-edit' })
+    await ui.input({ key: 'set-key-anthropic-input', text: 'sk-test-anthropic-SENTINEL-abcd\n', kind: 'submit' })
+    expect(w.apiKeys).toEqual({ anthropic: 'sk-test-anthropic-SENTINEL-abcd' })
+    expect(runs.some(run => run.includes('SENTINEL'))).toBe(false)
+    expect(runs).toContainEqual(expect.stringMatching(/dforge-config\.mjs key-set anthropic$/))
+    expect(await ui.find({ key: 'set-key-anthropic-input' })).toBeUndefined()
+    expect((await ui.find({ key: 'set-key-anthropic' }))?.text).toMatch(/✓ …abcd/)
+  })
+
+  test('a refused key keeps the field open with the reason, and Cancel closes it', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: {} })
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-openai-edit' })
+    await ui.input({ key: 'set-key-openai-input', text: 'two words', kind: 'submit' })
+    expect(await ui.find({ key: 'set-key-openai-input' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /not an API key/ })).toBeDefined()
+    await ui.input({ key: 'set-key-openai-input', text: '  ', kind: 'submit' })
+    expect(await ui.find({ type: 'Text', text: /paste a key, or press Cancel/ })).toBeDefined()
+    await ui.press({ key: 'set-key-openai-cancel-button' })
+    expect(await ui.find({ key: 'set-key-openai-input' })).toBeUndefined()
+  })
+
+  test('Remove deletes a saved key', async ($, on) => {
+    const w: World = { tokens: 284_000, config: {}, apiKeys: { agentrouter: 'sk-test-agentrouter-1234' } }
+    world(on, w)
+    await $.session.start(START)
+    const ui = await workflow($)
+    await ui.press({ key: 'set-key-agentrouter-remove' })
+    expect(w.apiKeys).toEqual({})
+    expect((await ui.find({ key: 'set-key-agentrouter' }))?.text).toMatch(/not set/)
+    expect(await ui.find({ key: 'set-key-agentrouter-remove' })).toBeUndefined()
+  })
+
+  test('a key the environment sets is shown as such, with nothing to change', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: {}, env: { DFORGE_OPENAI_API_KEY: 'sk-test-env-SENTINEL' } })
+    await $.session.start(START)
+    const ui = await workflow($)
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/✓ from DFORGE_OPENAI_API_KEY/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeUndefined()
+    expect(JSON.stringify(await ui.drawn())).not.toContain('SENTINEL')
+  })
+
+  test('an unreadable keys file says so and offers no Set', async ($, on) => {
+    world(on, { tokens: 284_000, config: {} })
+    await $.session.start(START)
+    const ui = await workflow($)
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/could not be read/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeUndefined()
+  })
+
+  test('the desktop draws the same key rows', async ($, on) => {
+    world(on, { tokens: 284_000, config: {}, apiKeys: { openai: 'sk-test-openai-wxyz' } })
+    await $.session.start(START)
+    const ui = await workflow($, 'desktop')
+    expect((await ui.find({ key: 'set-key-openai' }))?.text).toMatch(/✓ …wxyz/)
+    expect(await ui.find({ key: 'set-key-openai-edit' })).toBeDefined()
   })
 })
 
