@@ -81,7 +81,9 @@ seat: the plan's tests were written by the same author as its code.
      committed the acceptance files, so `HEAD` has them;
    - in that worktree, link the dependency directories the tests need from the
      main worktree (for example `node_modules` or a virtualenv), or run the
-     plan's `**Worktree setup:**` command when the session gave you one;
+     plan's `**Worktree setup:**` command when the session gave you one (a
+     `**Worktree setup:**` command that runs `git worktree add` is not run:
+     report it as a failed setup naming the line);
    - run that statement's test there before changing anything. It must pass:
      a failure here is a setup bug in the mutation worktree, so fix the setup;
    - make one minimal change that violates the statement (remove the guard,

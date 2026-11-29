@@ -125,7 +125,7 @@ cleanly."
    ```markdown
    ## State
    - Stopped for: <budget | phase stop | Codex count | owner request>
-   - Worktree: `<absolute worktree path>` (branch `<branch>`, HEAD `<sha7>`)
+   - Worktree: `<absolute path of the checkout the work is in>` (branch `<branch>`, HEAD `<sha7>`) — never a worktree still to be created
    - Plan: `<plan name>`; ledger: `<ledger dir>/progress.md`; handoff: `<ledger dir>/handoff.md`
    - <one line on where the work stands>
 
