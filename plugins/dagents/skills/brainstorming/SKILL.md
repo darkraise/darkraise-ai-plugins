@@ -221,8 +221,8 @@ and its self-review is the whole process.
   is how it was lost before.
 - Before asking detailed questions, assess scope: if the request describes multiple independent subsystems (e.g., "build a platform with chat, file storage, billing, and analytics"), flag this immediately. Don't spend questions refining details of a project that needs to be decomposed first.
 - Under `autoRun=ask` or `autoRun=off` only (under `on`, one spec covers the whole request) on Claude Code, and under any setting on a Codex host: if the project is too large for a single spec and the next bullet does not send it to dagents:planning-a-product, help the user decompose into sub-projects: what are the independent pieces, how do they relate, what order should they be built? Then brainstorm the first sub-project through the normal design flow. Each sub-project gets its own spec → plan → implementation cycle.
-- A new product built from scratch, or a request naming several subsystems in a repository with no `<docs>/roadmap.md`, goes to dagents:planning-a-product instead: its epics and milestones become register rows before any feature is designed, rather than prose in a program spec.
-- When `<docs>/roadmap.md` exists, this spec is an epic. Find its row with `scripts/roadmap status`, set the row's Assigned cell to this spec's path once the spec is written (`scripts/register set <milestone register> <id> doing --assigned <spec path>`), and open the spec's requirement register below even when the request was one sentence: the roadmap is the list the requirements came from.
+- A new product built from scratch, or a request naming several subsystems outside a feature workspace that has a programme, goes to dagents:planning-a-product instead: its epics and milestones become register rows before any feature is designed, rather than prose in a program spec.
+- When `scripts/roadmap status` exits 0 (it reads this checkout's roadmap), this spec is an epic. Find its row with `scripts/roadmap status`, set the row's Assigned cell to this spec's path once the spec is written (`scripts/register set <milestone register> <id> doing --assigned <spec path>`), and open the spec's requirement register below even when the request was one sentence: the roadmap is the list the requirements came from.
 - For appropriately-scoped projects, ask questions one at a time to refine the idea
 - Prefer multiple choice questions when possible, but open-ended is fine too
 - Only one question per message - if a topic needs more exploration, break it into multiple questions (`questionStyle=batched` asks them all in one message; see Settings)
@@ -239,6 +239,12 @@ exists, and the table header
 separator row. Add each item with
 `scripts/register add <file> "<the requester's words>"` — their words, not your
 paraphrase — and confirm the file with `scripts/register check <file>`.
+
+**An epic register** (a programme of two or more epics, each its own spec):
+first, in the primary checkout, run
+`bash <plugin-root>/scripts/workspace create --new <slug> --kind register`,
+and write the register in the workspace it prints, at the path its record's
+`programme` names; the epics' specs and plans then run there.
 
 Once the spec is written, set the register's `**Covers:**` line to that spec's
 repository-relative path, comma-separated when several apply. Nothing else
