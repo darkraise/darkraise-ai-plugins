@@ -317,5 +317,119 @@ beat_aged s-work-0014 200
 ar_in "$R" --session s-work-0015 start --spec "$SP/fifteen-design.md" >/dev/null 2>&1; st2=$?
 check "clear: a run waiting for its rebind keeps its workspace" "$st1|$err|$st2" "4|$(refusal_b "$f14")|0"
 
+# --- list, resume --run, stop --stale, rebind --run, retention ---
+sid_file() { run_state_file "$R" "$1"; }
+sid_id() { run_state_id "$R" "$1"; }
+
+fresh ls1
+ar_in "$R" --session s-list-0001 start --spec "$SP/l1-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-list-0002 start --spec "$SP/l2-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-list-0002 stop --reason "a reason" >/dev/null 2>&1
+ar_in "$R" --session s-list-0003 start --spec "$SP/l3-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-list-0003 stop >/dev/null 2>&1
+ar_in "$R" --session s-list-0004 start --spec "$SP/l4-design.md" --isolation worktree >/dev/null 2>&1
+beat_aged s-list-0004 200
+jq -n '{active: true, session: "s-list-0005", startedAt: "2026-01-01T00:00:00Z", stopped: null, spec: "docs/leg-design.md",
+  phase: "plan", isolation: "worktree", startCheckout: null, plan: null}' > "$R/.dagents/sdd/auto-run.json"  # legacy file
+beat_aged s-list-0005 0
+out=$(ar_in "$R" list 2>&1); st=$?
+line1="$(sid_id s-list-0001) — active — phase spec — isolation worktree — session s-list-0 live — workspace none — spec $SP/l1-design.md"
+check "A14: list prints one line per run" \
+  "$st|$(grep -c . <<<"$out")|$(grep -cxF "$line1" <<<"$out")|$(grep -c ' — stopped — ' <<<"$out")|$(grep -c ' — finished — ' <<<"$out")|$(grep -c ' gone — ' <<<"$out")|$(grep -c '^legacy — active — phase plan' <<<"$out")" \
+  "0|5|1|1|1|1|1"
+fresh ls0
+out=$(ar_in "$R" list 2>&1); st=$?
+check "A14: list prints one line per run — none" "$st|$out" "0|"
+
+fresh ls2
+ar_in "$W1" --session s-list-0012 start --spec "$SP/l12-design.md" --isolation in-place >/dev/null 2>&1
+ar_in "$W1" --session s-list-0012 stop --reason "x" >/dev/null 2>&1
+ar_in "$W2" --session s-list-0013 start --spec "$SP/l13-design.md" --isolation in-place >/dev/null 2>&1
+ar_in "$W2" --session s-list-0013 stop --reason "x" >/dev/null 2>&1
+f12=$(sid_file s-list-0012) f13=$(sid_file s-list-0013) id12=$(sid_id s-list-0012) id13=$(sid_id s-list-0013)
+c12=$(cksum < "$f12") c13=$(cksum < "$f13")
+want=$(printf 'auto-run: pass --run <id> to choose the run to resume:\n%s' "$(ar_in "$R" list | grep -F -e "$id12 " -e "$id13 ")")
+err=$(ar_in "$R" --session s-list-0010 resume 2>&1 >/dev/null); st=$?
+check "A11: resume from elsewhere lists the candidates" \
+  "$st|$err|$(cksum < "$f12")|$(cksum < "$f13")" "4|$want|$c12|$c13"
+ar_in "$W1" --session s-list-0010 resume >/dev/null 2>&1; st=$?
+check "A11: resume from a stopped run's workspace resumes it" \
+  "$st|$(field "$f12" '[.active, .session] | map(tostring) | join(",")')|$(cksum < "$f13")" "0|true,s-list-0010|$c13"
+want=$(printf 'auto-run: pass --run <id> to choose the run to resume:\n%s' "$(ar_in "$R" list | grep -F -e "$id13 ")")
+err=$(ar_in "$R" --session s-list-0011 resume --run no-such-id 2>&1 >/dev/null); st1=$?
+ar_in "$R" --session s-list-0011 resume --run "$id13" >/dev/null 2>&1; st2=$?
+fresh ls3
+err3=$(ar_in "$R" --session s-list-0014 resume 2>&1 >/dev/null); st3=$?
+check "A11: resume --run resumes the named run" \
+  "$st1|$err|$st2|$(field "$f13" '[.active, .session] | map(tostring) | join(",")')|$st3|$err3" \
+  "4|$want|0|true,s-list-0011|4|auto-run: there is no auto run to resume"
+R="$TMP/ls2" W1="$TMP/ls2-w1"
+ar_in "$R" --session s-list-0015 start --spec "$SP/l15-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-list-0015 stop --reason "y" >/dev/null 2>&1
+f15=$(sid_file s-list-0015) c15=$(cksum < "$(sid_file s-list-0015)")
+err=$(ar_in "$R" --session s-list-0010 resume --run "$(sid_id s-list-0015)" 2>&1 >/dev/null); st=$?
+check "A6: resume by a session that owns an active run is refused" "$st|$err|$(cksum < "$f15")" \
+  "4|auto-run: this session already owns an active auto run ($SP/l12-design.md); stop it with auto-run stop, or pass --force|$c15"
+
+fresh ls4
+ar_in "$W1" --session s-list-0016 start --spec "$SP/l16-design.md" --isolation in-place >/dev/null 2>&1
+ar_in "$W1" --session s-list-0016 stop --reason "z" >/dev/null 2>&1
+ar_in "$W1" --session s-list-0017 start --spec "$SP/l17-design.md" --isolation in-place >/dev/null 2>&1
+err=$(ar_in "$R" --session s-list-0018 resume --run "$(sid_id s-list-0016)" 2>&1 >/dev/null); st=$?
+check "A35: resume is refused while the run's workspace is another live run's" "$st|$err" "4|$(refusal_b "$(sid_file s-list-0017)")"
+
+fresh ls5
+for s in s-list-0020 s-list-0021 s-list-0022; do
+  ar_in "$R" --session "$s" start --spec "$SP/$s-design.md" --isolation worktree >/dev/null 2>&1
+done
+ar_in "$R" --session s-list-0020 ruling add "kept ruling" >/dev/null 2>&1
+beat_aged s-list-0020 200; beat_aged s-list-0021 200
+c22=$(cksum < "$(sid_file s-list-0022)")
+out=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1); st=$?
+err=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1 >/dev/null); st2=$?
+check "A12: stop --stale stops the runs whose owner is gone and no other" \
+  "$st|$(grep -cxF "auto-run: stopped $(sid_id s-list-0020) ($SP/s-list-0020-design.md) — owner session s-list-0020 is gone" <<<"$out")|$(grep -cxF "auto-run: stopped $(sid_id s-list-0021) ($SP/s-list-0021-design.md) — owner session s-list-0021 is gone" <<<"$out")|$(grep -A1 'owner session s-list-0020 is gone' <<<"$out" | tail -1)|$(field "$(sid_file s-list-0020)" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(sid_file s-list-0021)" '[.active, .stopped] | map(tostring) | join(",")')|$(cksum < "$(sid_file s-list-0022)")|$st2|$err" \
+  "0|1|1|ruling: kept ruling|false,owner session s-list-0020 is gone|false,owner session s-list-0021 is gone|$c22|3|auto-run: no auto run has a gone owner"
+
+fresh ls6
+ar_in "$R" --session s-list-0024 start --spec "$SP/l24-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-list-0025 start --spec "$SP/l25-design.md" --isolation worktree >/dev/null 2>&1
+f24=$(sid_file s-list-0024) f25=$(sid_file s-list-0025) id24=$(sid_id s-list-0024)
+set_field "$f24" '.rebind = true'; set_field "$f25" '.rebind = true'
+c25=$(cksum < "$f25")
+ar_in "$R" --session s-list-0030 rebind --to s-list-0030 --run "$id24" >/dev/null 2>&1; st1=$?
+ar_in "$R" --session s-list-0030 rebind --to s-list-0030 >/dev/null 2>&1; st2=$?
+err=$(ar_in "$R" --session s-list-0031 rebind --to s-list-0031 --run "$id24" 2>&1 >/dev/null); st3=$?
+check "A13: rebind --run binds only the named run" \
+  "$st1|$(field "$f24" '[.session, .rebind] | map(tostring) | join(",")')|$(cksum < "$f25")|$st2|$st3|$err" \
+  "0|s-list-0030,false|$c25|2|4|auto-run: no clear is waiting for its session"
+
+fresh ls8
+mkdir -p "$R/.dagents/sdd/auto-run"
+ago() { jq -nr --argjson s "$1" 'now - $s | floor | todate'; }
+put_run() { # put_run ID JSON-FILTER — a hand-written run file
+  jq -n --arg id "$1" "{runId: \$id, session: (\"s-old-\" + \$id), startedAt: \"2026-01-01T00:00:00Z\", spec: \"docs/old.md\", phase: \"spec\", isolation: \"worktree\", startCheckout: null, plan: null} + ($2)" \
+    > "$R/.dagents/sdd/auto-run/$1.json"
+}
+put_run r1 "{active: false, stopped: null, stoppedAt: \"$(ago 172800)\"}"
+put_run r2 "{active: false, stopped: \"x\", stoppedAt: \"$(ago 2678400)\"}"
+put_run r3 "{active: false, stopped: \"x\", stoppedAt: \"$(ago 2505600)\"}"
+put_run r4 "{active: false, stopped: null, stoppedAt: \"$(ago 43200)\"}"
+put_run r5 '{active: false, stopped: "x"}'
+put_run r6 '{active: false, stopped: null}'
+put_run r7 '{active: true, stopped: null}'
+put_run r8 '{active: true, stopped: null}'
+put_run r9 '{active: true, stopped: null, session: "s-live-0009"}'
+beat_aged s-live-0009 0
+touch -t 202001010000 "$R/.dagents/sdd/auto-run/r5.json" "$R/.dagents/sdd/auto-run/r6.json" "$R/.dagents/sdd/auto-run/r7.json"
+jq -n --arg t "$(ago 172800)" '{active: false, stopped: null, stoppedAt: $t, session: "s-old-leg", spec: "docs/old.md"}' \
+  > "$R/.dagents/sdd/auto-run.json"  # legacy file
+: > "$R/.dagents/sdd/auto-run/r1.json.lock"; mkdir -p "$R/.dagents/sdd/auto-run/r2.json.lockd"; : > "$R/.dagents/sdd/auto-run/r3.json.lock"
+ar_in "$R" --session s-list-0050 start --spec "$SP/l50-design.md" --isolation worktree >/dev/null 2>&1; st=$?
+left=$(cd "$R/.dagents/sdd/auto-run" && ls *.json | grep -v -e '^r' | wc -l | tr -d ' '):$(cd "$R/.dagents/sdd/auto-run" && ls r*.json | tr '\n' ' ')
+check "A16: a start sweeps the run files past their retention" \
+  "$st|$left|$(no_legacy "$R")|$(ls -d "$R"/.dagents/sdd/auto-run/r1.json.lock "$R"/.dagents/sdd/auto-run/r2.json.lockd 2>/dev/null | wc -l | tr -d ' ')|$([ -e "$R/.dagents/sdd/auto-run/r3.json.lock" ] && echo kept)" \
+  "0|1:r3.json r4.json r8.json r9.json |none|0|kept"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

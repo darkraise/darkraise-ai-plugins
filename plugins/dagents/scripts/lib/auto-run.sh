@@ -412,6 +412,7 @@ ar_start() {
 _ar_create_run() {
   local force=$1 iso=$2 blockers rule file
   shift 2
+  ar_sweep_runs || return 1
   _ar_own_run "$(ar_primary_root)" "$force" || return
   blockers=$(ar_blockers "$(ar_here)" "$iso") || return 1
   while IFS=$'\t' read -r rule file; do
@@ -423,6 +424,37 @@ _ar_create_run() {
     ar_stop_file "$file" "replaced by session ${AR_SESSION:0:8}'s start" || return 1
   done <<<"$blockers"
   ar_create "$@"
+}
+
+# ar_sweep_runs — retention (spec §1): delete, with its lock, the file of a
+# run that finished more than a day ago or stopped with a reason more than 30
+# days ago (by stoppedAt, else the file's modification time), and of an active
+# run whose owner is gone and which was last modified more than 30 days ago.
+# The caller holds the run directory's lock.
+ar_sweep_runs() {
+  local primary json now file kind age sid mtime
+  primary=${AR_LOCK_PRIMARY:-}
+  [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
+  json=$(ar_runs_json "$primary") || return 1
+  [ "$json" != '[]' ] || return 0
+  now=$(date +%s)
+  while IFS=$'\x1f' read -r file kind age sid; do
+    [ -n "$file" ] && [ -f "$file" ] || continue
+    if [ -z "$age" ] || [ "$kind" = active ]; then
+      mtime=$(stat -c %Y -- "$file" 2>/dev/null || stat -f %m -- "$file" 2>/dev/null) || continue
+      [[ $mtime =~ ^[0-9]+$ ]] || continue
+      age=$((now - mtime))
+    fi
+    case $kind in
+      finished) [ "$age" -gt 86400 ] ;;
+      stopped) [ "$age" -gt 2592000 ] ;;
+      *) [ "$age" -gt 2592000 ] && session_gone "$sid" ;;
+    esac || continue
+    rm -f -- "$file" && rm -rf -- "$file.lock" "$file.lockd"
+  done < <(ar_jq -r --argjson now "$now" '.[]
+    | ((.stoppedAt // "") | try fromdateiso8601 catch null) as $t
+    | [.file, (if .active then "active" elif (.stopped // "") == "" then "finished" else "stopped" end),
+       (if .active or $t == null then "" else ($now - $t | floor | tostring) end), .session // ""] | join("\u001f")' <<<"$json")
 }
 
 # _ar_set_covers REGISTER SPEC — under the register's lock, an empty Covers
@@ -467,21 +499,70 @@ ar_version_check() {
 # ar_resume — reactivate the stopped run for AR_SESSION (reference/auto-run.md
 # §Resuming). Return 2 without a live cockpit, 4 with the reason on stderr
 # when the run cannot resume.
-ar_resume() {
-  local path age
-  ar_primary_root >/dev/null || { echo "auto-run: not inside a git repository" >&2; return 2; }
+ar_resume() { # ar_resume [RUN ID]
+  local want=${1:-} primary path age cands here file occ n=0
+  primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
-  # The session's active run, which says it cannot resume; else a stopped run
-  # here, the session's own first; else the run started last here.
-  path=$(ar_runs_json | ar_jq -r --arg s "$AR_SESSION" 'sort_by(.startedAt // "")
-    | (map(select(.active and .session == $s)) | last)
-      // (map(select((.active | not) and (.stopped // "") != "")) | (map(select(.session == $s)) | last) // last)
-      // last | .file // empty')
-  [ -n "$path" ] && [ -f "$path" ] || { echo "auto-run: there is no auto run to resume" >&2; return 4; }
+  unset AR_RUN_FILE AR_RUN_FILE_SESSION
+  cands=$(ar_runs_json "$primary" | ar_jq -c 'map(select((.stopped // "") != ""))') || return 1
+  [ "$cands" != '[]' ] || { echo "auto-run: there is no auto run to resume" >&2; return 4; }
+  path=""
+  if [ -n "$want" ]; then
+    path=$(ar_jq -r --arg id "$want" 'map(select(.id == $id)) | first | .file // empty' <<<"$cands")
+  else
+    # The stopped run whose workspace, or home while it has none, is here.
+    here=$(ar_here)
+    while IFS=$'\x1f' read -r file occ; do
+      [ -n "$file" ] && ar_same_checkout "$occ" "$here" || continue
+      path=$file n=$((n + 1))
+    done < <(ar_jq -r '.[] | [.file, (.workspace // .home // "")] | join("\u001f")' <<<"$cands")
+    [ "$n" -eq 1 ] || path=""
+  fi
+  if [ -z "$path" ] || [ ! -f "$path" ]; then
+    echo "auto-run: pass --run <id> to choose the run to resume:" >&2
+    _ar_list_lines <<<"$cands" >&2
+    return 4
+  fi
   _ar_use_file "$path"
-  dr_locked "$path" _ar_resume_locked "$path" || return $?
+  ar_dir_locked _ar_resume_checked "$path" || return $?
   ar_status
+}
+
+# _ar_resume_checked PATH — under the run directory's lock: refusal a, then b
+# or c for the run's workspace (its home while it has none) and isolation,
+# then the resume under the run file's lock.
+_ar_resume_checked() {
+  local path=$1 occ iso blockers rule file
+  _ar_own_run "$(ar_primary_root)" 0 || return
+  IFS=$'\x1f' read -r occ iso < <(ar_runs_json | ar_jq -r --arg f "$path" \
+    'map(select(.file == $f)) | first | [(.workspace // .home // ""), (.isolation // "worktree")] | join("\u001f")')
+  blockers=$(ar_blockers "$occ" "$iso" "$path") || return 1
+  while IFS=$'\t' read -r rule file; do
+    [ -n "$file" ] || continue
+    ar_refusal "$rule" "$file" >&2
+    return 4
+  done <<<"$blockers"
+  dr_locked "$path" _ar_resume_locked "$path"
+}
+
+# ar_list — one line per run of the repository, oldest first.
+ar_list() {
+  local json
+  json=$(ar_runs_json) || return 1
+  _ar_list_lines <<<"$json"
+}
+
+_ar_list_lines() { # _ar_list_lines — the list line of each run in the JSON array on stdin
+  local id state phase iso sid ws spec live
+  while IFS=$'\x1f' read -r id state phase iso sid ws spec; do
+    [ -n "$id" ] || continue
+    if ar_run_live "$sid"; then live=live; else live=gone; fi
+    printf '%s — %s — phase %s — isolation %s — session %s %s — workspace %s — spec %s\n' \
+      "$id" "$state" "$phase" "$iso" "${sid:0:8}" "$live" "${ws:-none}" "$spec"
+  done < <(ar_jq -r 'sort_by(.startedAt // "")[]
+    | [.id, (if .active then "active" elif (.stopped // "") == "" then "finished" else "stopped" end),
+       .phase // "none", .isolation // "none", .session // "", .workspace // "", .spec // "none"] | join("\u001f")')
 }
 
 _ar_resume_locked() {
@@ -722,44 +803,25 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
     --arg r "${1:-}" --arg k "${2:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
-# ar_stop_stale — stop, from any session, an active run whose owner is gone
-# (ar_is_stale), with reason `owner session <id> is gone`, then print what it
-# leaves undecided. A replaced or crashed session can never bind again, so the
-# binding check is skipped. Return 3 when no run is active or its owner lives.
-ar_stop_stale() {
-  local path sid file
-  # An active run here whose owner is gone, else the active run started last.
-  path=""
-  while IFS=$'\t' read -r file sid; do
-    [ -n "$file" ] || continue
-    [ -n "$path" ] || path=$file
-    if session_gone "$sid"; then path=$file; break; fi
-  done < <(ar_runs_json | ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "") | reverse[] | "\(.file)\t\(.session // "")"')
-  [ -z "$path" ] || _ar_use_file "$path"
-  ar_state | ar_jq -e '.active == true' >/dev/null 2>&1 \
-    || { echo "auto-run: no auto run is active" >&2; return 3; }
-  sid=$(ar_get session)
-  ar_is_stale || { echo "auto-run: the run's owner session $sid is still live; stop it from that session" >&2; return 3; }
-  path=$(ar_path) || return 1
-  local status=0
-  dr_locked "$path" _ar_stop_if_stale "$path" "$sid" || status=$?
-  case $status in
-    0) ;;
-    3) echo "auto-run: the run changed while it was being stopped (a new run, or its owner came back); nothing was stopped" >&2; return 3 ;;
-    *) return 1 ;;
-  esac
-  echo "auto-run: stopped — owner session $sid is gone"
-  ar_decision_list | sed 's/^/pending decision: /'
-  ar_ruling_list | sed 's/^/ruling: /'
-}
+# ar_stop_stale — stop, from any session, every active run here whose owner
+# is gone (session_gone), with reason `owner session <id> is gone`, and print
+# what each leaves undecided. A replaced or crashed session can never bind
+# again, so no binding check applies. Return 3 when no owner is gone.
+ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 
-# _ar_stop_if_stale PATH SID — under the state's lock, so a run started with
-# --force since the check outside it is never stopped: stop the run only while
-# SID still owns it, it is active, and SID is gone. Return 3 otherwise.
-_ar_stop_if_stale() {
-  ar_jq -e --arg s "$2" '.active == true and .session == $s' < "$1" >/dev/null 2>&1 && ar_is_stale || return 3
-  ar_put "$1" '.active = false | .stopped = $r | .pending = null | .stoppedAt = $now | .stoppedKind = null' \
-    --arg r "owner session $2 is gone" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+_ar_stop_stale_locked() {
+  local file sid id spec n=0 json
+  json=$(ar_runs_json) || return 1
+  while IFS=$'\x1f' read -r file sid id spec; do
+    [ -n "$file" ] && session_gone "$sid" || continue
+    ar_stop_file "$file" "owner session $sid is gone" || return 1
+    n=$((n + 1))
+    echo "auto-run: stopped $id ($spec) — owner session $sid is gone"
+    ar_jq -c '(.decisions // [])[]' < "$file" | sed 's/^/pending decision: /'
+    ar_jq -r '(.rulings // [])[]' < "$file" | sed 's/^/ruling: /'
+  done < <(ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "")[]
+    | [.file, .session // "", .id, .spec // "none"] | join("\u001f")' <<<"$json")
+  [ "$n" -gt 0 ] || { echo "auto-run: no auto run has a gone owner" >&2; return 3; }
 }
 
 # ar_set_phase PHASE — refuses (return 4) execute where ar_guard does, since
@@ -1049,17 +1111,12 @@ ar_clear() {
 
 # The cockpit rebinds from the session that replaced the cleared one, so no
 # session check applies: the waiting clear is what authorises the rebind.
-ar_rebind() { # ar_rebind ID
+ar_rebind() { # ar_rebind ID RUN
   local path
-  # The cleared session rebinds a run it does not own yet: the run here
-  # waiting for its session.
-  if ! ar_state | ar_jq -e '.active == true and .rebind == true' >/dev/null 2>&1; then
-    path=$(ar_runs_json | ar_jq -r 'map(select(.active and .rebind == true)) | sort_by(.startedAt // "") | last | .file // empty')
-    [ -z "$path" ] || _ar_use_file "$path"
-  fi
-  ar_state | ar_jq -e '.active == true and .rebind == true' >/dev/null 2>&1 \
-    || { echo "auto-run: no clear is waiting for its session" >&2; return 4; }
-  path=$(ar_path) || return 1
+  # The run RUN, here, waiting for its session.
+  path=$(ar_runs_json | ar_jq -r --arg r "$2" 'map(select(.id == $r and .active and .rebind == true)) | first | .file // empty')
+  [ -n "$path" ] || { echo "auto-run: no clear is waiting for its session" >&2; return 4; }
+  _ar_use_file "$path"
   dr_locked "$path" ar_rebind_locked "$path" "$1"
 }
 
