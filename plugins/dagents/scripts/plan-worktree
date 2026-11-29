@@ -122,9 +122,11 @@ held_by() {
 first_line() { tr -d '\r' | sed -n '1p'; }
 # drop_branch — delete BRANCH from the primary; prints the line's suffix when
 # git refuses.
+# `branch -d` judges against the primary's HEAD, which a finish may have moved
+# off BASE, so a branch already proven merged into BASE is deleted with -D.
 drop_branch() {
   local flag=-d msg
-  [ "$discard" -eq 0 ] || flag=-D
+  if [ "$discard" -eq 1 ] || git -C "$primary" merge-base --is-ancestor "refs/heads/$branch" "$base" 2>/dev/null; then flag=-D; fi
   git -C "$primary" show-ref --verify --quiet "refs/heads/$branch" || return 0
   msg=$(git -C "$primary" branch "$flag" "$branch" 2>&1 >/dev/null) && return 0
   printf '; branch %s kept: %s' "$branch" "$(first_line <<<"$msg")"
