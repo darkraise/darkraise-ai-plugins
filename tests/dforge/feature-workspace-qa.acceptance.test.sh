@@ -15,7 +15,8 @@ WS="$SCRIPTS/workspace" PW="$SCRIPTS/plan-worktree" NS="$SCRIPTS/next-step" FC="
 FL="$SCRIPTS/finish-lock" HO="$SCRIPTS/handoff" AR="$SCRIPTS/auto-run" TS="$SCRIPTS/task-step"
 TB="$SCRIPTS/task-brief" REG="$SCRIPTS/register" RM="$SCRIPTS/roadmap" AUDIT="$SCRIPTS/repo-audit"
 SSTART="$SCRIPTS/session-start.sh" TSTART="$SCRIPTS/turn-start.sh" TEND="$SCRIPTS/turn-end.sh"
-if [ "$PLUGIN" = dforge ]; then STORE_ENV=DFORGE_DOCUMENT_STORE; else STORE_ENV=DAGENTS_DOCUMENT_STORE; fi
+# The command that starts a task: dforge opens it with task-brief --open, dagents with task-step start.
+if [ "$PLUGIN" = dforge ]; then START_CMD=(bash "$TB" --open) START_NAME="task-brief --open"; else START_CMD=(bash "$TS" start) START_NAME="task-step start"; fi
 
 pass=0 fail=0
 check() { # check <name> <got> <want>
@@ -99,8 +100,14 @@ fxfw() { # fxfw <name> — fx as the framework repository: roadmap.md with media
     "| M1 | Media MVP | every epic resolved | $DOCS/registers/media-m1.md | open | - |" > "$R/$DOCS/roadmap.md"
   git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "roadmap"
 }
-mkrmws() { # mkrmws <name>: fx plus a roadmap workspace "media" (milestone M1, one epic, one plan); sets W and RM1 (the roadmap)
+mkrmws() { # mkrmws <name> [inherit]: fx plus a roadmap workspace "media" (milestone M1, one epic, one plan); sets W and RM1 (the roadmap). With "inherit" the primary also holds a roadmap.md of its own.
   fx "$1"
+  if [ "${2:-}" = inherit ]; then
+    printf '%s\n' '# Inherited — roadmap' '' '**Product:** inherited' "**Spec:** $DOCS/specs/data-gates-design.md" '**Non-goals:** none' '' \
+      '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+      "| M1 | Inherited MVP | every epic resolved | $DOCS/registers/data-gates.md | open | - |" > "$R/$DOCS/roadmap.md"
+    git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "an inherited roadmap"
+  fi
   once "$R" bash "$WS" create --new media --kind roadmap
   W="$FX/proj-media" RM1="$DOCS/roadmaps/media.md"
   mkdir -p "$W/$DOCS/roadmaps"
@@ -803,8 +810,7 @@ if selected A21; then
     nonzero "A21: $name in the primary exits non-zero" "$RC"
     has "A21: $name in the primary names the workspace" "$ALL" "$W"
   }
-  refuses "task-step start" bash "$TS" start "$P1" 1
-  refuses "task-brief --open" bash "$TB" --open "$P1" 1
+  refuses "$START_NAME" "${START_CMD[@]}" "$P1" 1
   once "$R" bash "$NS" --kept "$P1"
   check "A21: the primary holds the plan's handoff" "$([ -f "$R/$STATE/handoff/$G.md" ] && echo yes || echo no)" yes
   refuses "handoff claim" env CLAUDE_CODE_SESSION_ID=s-a21 bash "$HO" claim "$STATE/handoff/$G.md"
@@ -816,10 +822,8 @@ if selected A21; then
   # from a lane of the workspace they pass
   w "$W" lane open --plan "$P1"
   L=$(lane_of data-gates)
-  once "$L" bash "$TB" --open "$P1" 1
-  check "A21: task-brief --open in a lane exits 0" "$RC" 0
-  once "$L" bash "$TS" start "$P1" 1
-  check "A21: task-step start in a lane exits 0" "$RC" 0
+  once "$L" "${START_CMD[@]}" "$P1" 1
+  check "A21: $START_NAME in a lane exits 0" "$RC" 0
   once "$L" env CLAUDE_CODE_SESSION_ID=s-a21 bash "$HO" claim "$STATE/handoff/$G.md"
   check "A21: handoff claim in a lane exits 0" "$RC" 0
   once "$L" bash "$AR" --session s-a21 start --spec "$SPEC1" --isolation in-place
@@ -855,6 +859,373 @@ if selected A21; then
   check "A21: the refused roadmap writes changed nothing" "$(cat "$R/$RM2")" "$rtext"
   once "$W" bash "$RM" add --file "$RM2" "Second" --exit "more" --register "$DOCS/registers/media-x.md"
   check "A21: roadmap add in the workspace exits 0" "$RC" 0
+fi
+
+# ================================================================= A22
+if selected A22; then
+  mkws a22
+  P3="$DOCS/plans/$X.md"
+  w "$W" lane open --plan "$P3"
+  L=$(lane_of data-export)
+  section() { awk -v h="## $1" '$0 == h { on = 1; next } /^## / && on { exit } on' <<<"$2"; }
+  # in the workspace: its programme and its lanes only
+  once "$W" bash "$AUDIT"
+  check "A22: repo-audit in the workspace exits 0" "$RC" 0
+  regs=$(section "Item registers" "$OUT")
+  has "A22: the workspace audit reports the programme register" "$regs" "registers/2026-11-28-data-programme.md"
+  has "A22: the workspace audit reports a register covering the programme's specs" "$regs" "registers/data-gates.md"
+  lacks "A22: the workspace audit reports no register of another programme" "$regs" "media"
+  has "A22: the workspace audit reports its lane" "$(section Workspaces "$OUT")" "$L"
+  # in the primary: each workspace, with its rows left out of the counts
+  once "$R" bash "$AUDIT"
+  check "A22: repo-audit in the primary exits 0" "$RC" 0
+  regs=$(section "Item registers" "$OUT")
+  has "A22: the primary audit lists the workspace" "$(section Workspaces "$OUT")" "$W"
+  lacks "A22: the primary's counts leave out the programme register" "$regs" "data-programme"
+  lacks "A22: the primary's counts leave out the registers of the programme's specs" "$regs" "data-gates"
+  has "A22: the primary's counts keep a register of another programme" "$regs" "media-x.md"
+  # project-status's text names the rule
+  ps=$(cat "$PLUGIN_ROOT/skills/project-status/SKILL.md" "$PLUGIN_ROOT"/skills/project-status/references/*.md 2>/dev/null)
+  has "A22: project-status reports only the workspace's programme and lanes" "$ps" "report only its programme and its lanes"
+  has "A22: project-status takes the workspace's lanes from workspace list" "$ps" "scripts/workspace list"
+  has "A22: project-status lists each workspace in the primary" "$ps" "list each workspace"
+  has "A22: project-status leaves a workspace's rows out of the counts" "$ps" "leave its rows out of the counts"
+fi
+
+# ================================================================= A23
+if selected A23; then
+  # a roadmap workspace beside an inherited roadmap.md
+  mkrmws a23a inherit
+  inherited=$(digest "$R/$DOCS/roadmap.md")
+  gates_reg=$(digest "$W/$DOCS/registers/data-gates.md")
+  check "A23: the roadmap workspace holds its own roadmap" "$([ -f "$W/$RM1" ] && echo yes || echo no)" yes
+  # session-start
+  jq -n --arg cwd "$W" '{hook_event_name:"SessionStart",session_id:"s-a23",transcript_path:"",cwd:$cwd,source:"startup"}' > "$TMP/a23-start.json"
+  ctx=$(cd "$W" && timeout 60 bash "$SSTART" < "$TMP/a23-start.json" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:' || true)
+  has "A23: session-start's roadmap line is the workspace roadmap's" "$ctx" "Media MVP"
+  lacks "A23: session-start's roadmap line is not the inherited roadmap's" "$ctx" "Inherited"
+  once "$W" bash "$RM" status
+  has "A23: roadmap status reads the workspace roadmap" "$OUT" "Media MVP"
+  lacks "A23: roadmap status does not read the inherited roadmap" "$OUT" "Inherited"
+  once "$W" bash "$NS" --print --project
+  has "A23: next-step --project reads the workspace roadmap's milestone" "$OUT" "Media MVP"
+  lacks "A23: next-step --project does not read the inherited roadmap" "$OUT" "Inherited"
+  has "A23: next-step --project lists the workspace roadmap's epic row" "$OUT" "media-m1.md"
+  once "$W" bash "$AUDIT"
+  road=$(awk '$0 == "## Roadmap" { on = 1; next } /^## / && on { exit } on' <<<"$OUT")
+  has "A23: repo-audit reads the workspace roadmap" "$road" "Media MVP"
+  lacks "A23: repo-audit does not read the inherited roadmap" "$road" "Inherited"
+  # settle and close take the workspace roadmap by default
+  (cd "$W" && bash "$REG" set "$DOCS/registers/media-x.md" 1 done >/dev/null)
+  once "$W" bash "$RM" settle --spec "$DOCS/specs/media-x-design.md"
+  check "A23: roadmap settle exits 0" "$RC" 0
+  has "A23: roadmap settle moves the workspace roadmap's epic row to the owner's check" "$(grep -F 'media x epic' "$W/$DOCS/registers/media-m1.md")" "| verify |"
+  (cd "$W" && bash "$REG" set "$DOCS/registers/media-m1.md" 1 done >/dev/null)
+  git -C "$W" commit -qam "settled and confirmed"
+  # turn-start and turn-end: closing the workspace roadmap's milestone ends the turn on next-step --project
+  jq -n --arg cwd "$W" '{hook_event_name:"UserPromptSubmit",session_id:"s-a23t",cwd:$cwd,prompt:"go"}' | (cd "$W" && bash "$TSTART") >/dev/null 2>&1
+  sleep 1
+  once "$W" bash "$RM" close M1 --note "audit: 1 MET"
+  check "A23: roadmap close takes the workspace roadmap by default" "$RC" 0
+  has "A23: the workspace roadmap's milestone is closed" "$(grep -F 'Media MVP' "$W/$RM1")" "| closed |"
+  check "A23: the inherited roadmap is untouched" "$(digest "$R/$DOCS/roadmap.md")" "$inherited"
+  check "A23: the inherited roadmap's register is untouched" "$(digest "$W/$DOCS/registers/data-gates.md")" "$gates_reg"
+  stopout=$(jq -n --arg cwd "$W" '{hook_event_name:"Stop",session_id:"s-a23t",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"M1 closed."}' | (cd "$W" && bash "$TEND" 2>/dev/null))
+  check "A23: turn-end holds a turn that closed the workspace roadmap's milestone" "$(jq -r '.decision // "none"' <<<"${stopout:-{\}}" 2>/dev/null)" block
+  has "A23: the hold names next-step --project" "$(jq -r '.reason // ""' <<<"${stopout:-{\}}" 2>/dev/null)" "next-step\" --project"
+
+  # a data workspace beside an inherited roadmap.md (the framework fixture)
+  fxfw a23b
+  (cd "$R" && bash "$REG" set "$DOCS/registers/media-m1.md" 1 done >/dev/null && bash "$REG" set "$DOCS/registers/media-x.md" 1 done >/dev/null)
+  git -C "$R" commit -qam "the media milestone is ready to close"
+  once "$R" bash "$WS" create --programme "$DP"
+  W="$FX/proj-data-programme"
+  check "A23: the data workspace exists" "$([ -d "$W" ] && echo yes || echo no)" yes
+  road_before=$(digest "$W/$DOCS/roadmap.md"); mreg_before=$(digest "$W/$DOCS/registers/media-m1.md")
+  once "$W" bash "$NS" --print --complete "$DOCS/plans/$G.md"
+  check "A23: next-step in the data workspace exits 0" "$RC" 0
+  lacks "A23: next-step in the data workspace prints no milestone prompt" "$OUT" "closing-a-milestone"
+  lacks "A23: next-step in the data workspace does not name the roadmap" "$OUT" "roadmap.md"
+  lacks "A23: next-step in the data workspace names no milestone" "$OUT" "M1"
+  once "$W" bash "$RM" settle --spec "$DOCS/specs/data-gates-design.md"
+  check "A23: finishing's settle step exits 0 in the data workspace" "$RC" 0
+  check "A23: settle leaves roadmap.md untouched" "$(digest "$W/$DOCS/roadmap.md")" "$road_before"
+  check "A23: settle leaves the roadmap's milestone register untouched" "$(digest "$W/$DOCS/registers/media-m1.md")" "$mreg_before"
+  once "$W" bash "$RM" status
+  nonzero "A23: roadmap status in the data workspace finds no roadmap" "$RC"
+  ctx=$(jq -n --arg cwd "$W" '{hook_event_name:"SessionStart",session_id:"s-a23b",transcript_path:"",cwd:$cwd,source:"startup"}' | (cd "$W" && bash "$SSTART" 2>/dev/null) | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:' || true)
+  check "A23: session-start in the data workspace prints no roadmap line" "$ctx" ""
+fi
+
+# ================================================================= A25
+# The suites as they stood at the branch's base, run against the branch's
+# code: with no workspace.json anywhere nothing they pin may change. The two
+# cases a spec statement itself changes are named: A9 turns a worktree ledger's
+# "Resume" into "Resume … in <checkout> (no live session)", and A7 stops the
+# completion block of a plan outside the current milestone from reading the
+# roadmap (the next-step-print "marker complete" fixture relied on it).
+if selected A25; then
+  BASE_SHA=22730412
+  if [ -n "${DR_TEST_ALL:-}" ]; then
+    printf 'skip - A25: every suite runs as its own job under test-all\n'
+  elif ! git -C "$ROOT" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+    printf 'skip - A25: the base commit %s is not in this clone\n' "$BASE_SHA"
+  else
+    base_tree="$TMP/base-tree"
+    mkdir -p "$base_tree/plugins"
+    git -C "$ROOT" archive "$BASE_SHA" "tests/$PLUGIN" | tar -x -C "$base_tree"
+    ln -s "$(cd "$PLUGIN_ROOT" && pwd)" "$base_tree/plugins/$PLUGIN"
+    [ ! -d "$ROOT/tests/fixtures" ] || ln -s "$(cd "$ROOT/tests/fixtures" && pwd)" "$base_tree/tests/fixtures"
+    for suite in next-step next-step-print route auto-run finish-choice; do
+      [ -f "$base_tree/tests/$PLUGIN/$suite.test.sh" ] || { printf 'FAIL - A25: the base has no %s suite\n' "$suite"; fail=$((fail + 1)); continue; }
+      out=$(cd "$base_tree/tests/$PLUGIN" && env -u DR_TEST_ALL -u DFORGE_NO_SETTINGS -u DAGENTS_NO_SETTINGS -u AR_NO_BUDGET_LINE timeout 900 bash "$suite.test.sh" 2>&1); rc=$?
+      failed=$(grep '^FAIL - ' <<<"$out" | sed 's/^FAIL - //')
+      case $suite in
+        route) allowed='^worktree ledger: the plan row resumes$' ;;
+        next-step-print) allowed='^marker complete' ;;
+        *) allowed='^$' ;;
+      esac
+      unexpected=$(grep -Ev "$allowed" <<<"$failed" | grep -v '^$' || true)
+      check "A25: the base's $suite suite fails in no case but the ones A7 and A9 change" "$unexpected" ""
+      if [ -z "$failed" ]; then check "A25: the base's $suite suite exits 0" "$rc" 0; fi
+    done
+  fi
+fi
+
+# ================================================================= A26
+if selected A26; then
+  mkws a26
+  # a plan outside any programme, in a repository where another programme has a workspace
+  mkspec solo "$R"
+  mkplan "$R" 2026-11-29-solo solo
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "a solo plan"
+  SOLO="$DOCS/plans/2026-11-29-solo.md"
+  once "$R" bash "$WS" find --plan "$SOLO"
+  check "A26: workspace find --plan for a plan outside any programme exits 3" "$RC" 3
+  once "$R" bash "$WS" status
+  check "A26: workspace status in the primary exits 3, so no workspace rule applies" "$RC" 3
+  once "$R" "${START_CMD[@]}" "$SOLO" 1
+  check "A26: $START_NAME for the plan in the primary is not refused" "$RC" 0
+  once "$R" bash "$WS" find --plan "$DOCS/plans/$G.md"
+  check "A26: a plan of the workspace's programme is found" "$RC" 0
+  skill=$(cat "$PLUGIN_ROOT/skills/using-git-worktrees/SKILL.md" "$PLUGIN_ROOT"/skills/using-git-worktrees/references/*.md 2>/dev/null)
+  has "A26: using-git-worktrees still reads the worktree setting" "$skill" "the \`worktree\` setting decides"
+  has "A26: worktree=always still creates the worktree without asking" "$skill" "worktree=always"
+  has "A26: worktree=never still works in place" "$skill" "worktree=never"
+  has "A26: the workspace rule is gated on workspace status" "$skill" "scripts/workspace status\` exits 0"
+fi
+
+# ================================================================= A28
+if selected A28; then
+  mkws a28
+  P1="$DOCS/plans/$G.md"
+  git -C "$R" merge -q --ff-only feat/data-programme   # the workspace branch is merged into the base: nothing but the rule keeps it
+  wsbranch_exists() { git -C "$R" for-each-ref --format='%(refname:short)' refs/heads/feat/data-programme; }
+  # an unrecorded close of the workspace
+  once "$R" bash "$PW" close "$W" --branch feat/data-programme --base main --plan "$P1"
+  nonzero "A28: closing the workspace with no record exits non-zero" "$RC"
+  check "A28: the unrecorded close keeps the workspace checkout" "$([ -d "$W" ] && echo yes || echo no)" yes
+  check "A28: the unrecorded close keeps the workspace branch" "$(wsbranch_exists)" feat/data-programme
+  check "A28: the unrecorded close keeps workspace.json" "$([ -f "$(wsrec)" ] && echo yes || echo no)" yes
+  # a made record in the workspace checkout
+  once "$W" bash "$PW" mark --plan "$P1"
+  once "$R" bash "$PW" close "$W" --branch feat/data-programme --base main --plan "$P1"
+  nonzero "A28: closing the workspace as a made worktree exits non-zero" "$RC"
+  check "A28: the made close keeps the workspace checkout" "$([ -d "$W" ] && echo yes || echo no)" yes
+  check "A28: the made close keeps the workspace branch" "$(wsbranch_exists)" feat/data-programme
+  once "$R" bash "$PW" close "$W" --branch plan/other --base main --plan "$P1"
+  nonzero "A28: a made close naming another branch still leaves the workspace in place" "$RC"
+  check "A28: the made close of another branch keeps the workspace checkout" "$([ -d "$W" ] && echo yes || echo no)" yes
+  rm -f "$W/$STATE/sdd/worktree.json"
+  # a borrowed record: the plan closes as today, the workspace branch never
+  once "$W" bash "$PW" cut plan/data-gates --plan "$P1"
+  once "$W" bash "$PW" close "$W" --branch feat/data-programme --base main --plan "$P1"
+  nonzero "A28: --branch <workspace branch> with a borrowed record exits non-zero" "$RC"
+  check "A28: --branch <workspace branch> keeps the workspace branch" "$(wsbranch_exists)" feat/data-programme
+  check "A28: --branch <workspace branch> keeps the workspace checkout" "$([ -d "$W" ] && echo yes || echo no)" yes
+  once "$W" bash "$PW" close "$W" --branch plan/data-gates --base feat/data-programme --plan "$P1"
+  check "A28: a borrowed plan record closes as today" "$RC" 0
+  check "A28: the borrowed close returns the checkout to the workspace branch" "$(git -C "$W" branch --show-current)" feat/data-programme
+  check "A28: the borrowed close deletes the plan branch" "$(git -C "$R" for-each-ref refs/heads/plan/data-gates | wc -l | tr -d ' ')" 0
+  check "A28: the borrowed close keeps workspace.json" "$([ -f "$(wsrec)" ] && echo yes || echo no)" yes
+  # --discard names no way round the rule
+  once "$R" bash "$PW" close "$W" --branch feat/data-programme --base main --discard
+  nonzero "A28: --discard of the workspace branch exits non-zero" "$RC"
+  check "A28: --discard keeps the workspace checkout" "$([ -d "$W" ] && echo yes || echo no)" yes
+  check "A28: --discard keeps the workspace branch" "$(wsbranch_exists)" feat/data-programme
+fi
+
+# ================================================================= A27
+if selected A27; then
+  check "A27: $PLUGIN has its own scripts/workspace, a regular file" "$([ -f "$WS" ] && [ ! -L "$WS" ] && echo yes || echo no)" yes
+  usage_text=$(cd "$TMP" && bash "$WS" 2>&1 || true)
+  for op in create status find list sync "lane open" check-finish remove; do
+    has "A27: $PLUGIN's workspace lists $op" "$usage_text" "$op"
+  done
+  check "A27: $PLUGIN has its own workspace suite" "$([ -f "$HERE/workspace.test.sh" ] && echo yes || echo no)" yes
+  mkws a27
+  w "$W" status
+  check "A27: $PLUGIN's workspace status runs in its own workspace" "$RC" 0
+  check "A27: $PLUGIN's record lives in its own state directory" "$([ -f "$W/$STATE/sdd/workspace.json" ] && echo yes || echo no)" yes
+fi
+
+# ================================================================= A29
+if selected A29; then
+  mkws a29
+  P2="$DOCS/plans/$I.md"
+  cm "$W" ws.txt advance "the workspace moves on"
+  w "$W" lane open --plan "$P2"
+  L=$(lane_of data-imports)
+  cm "$L" lane.txt "lane work" "the lane's work"
+  ledger "$L" "$I"
+  # the workspace is busy: another plan has an unfinished ledger there
+  ledger "$W" "$G"
+  w "$W" merge --plan "$P2"
+  check "A29: finishing a lane while the workspace is busy is refused with exit 6" "$RC" 6
+  has "A29: the refusal names the busy plan" "$ALL" "data-gates"
+  check "A29: the lane branch is kept" "$(git -C "$R" for-each-ref --format='%(refname:short)' refs/heads/feat/data-programme--data-imports)" feat/data-programme--data-imports
+  check "A29: the lane worktree is kept" "$([ -d "$L" ] && echo yes || echo no)" yes
+  check "A29: nothing was merged into the workspace" "$([ -e "$W/lane.txt" ] && echo yes || echo no)" no
+  once "$L" bash "$FC" set merge --plan "$P2"
+  once "$L" bash "$FC" answer merge --blocked workspace-busy "the workspace is busy" --plan "$P2"
+  check "A29: finishing records the blocked case workspace-busy" "$RC" 0
+  once "$L" bash "$FC" next --plan "$P2"
+  has "A29: the kept lane resumes as blocked workspace-busy" "$OUT" "blocked workspace-busy"
+  # the workspace is idle again; the lane's own session is still live
+  rm -rf "$W/$STATE/sdd/$G"
+  claim "$L" "$I" s-lane-live
+  once "$W" bash "$NS" --print --complete "$DOCS/plans/$G.md"
+  check "A29: next-step --complete in the idle workspace exits 0" "$RC" 0
+  has "A29: it routes the lane's merge" "$OUT" "$P2"
+  has "A29: it names the kept case" "$OUT" "workspace-busy"
+  has "A29: it names the finishing skill" "$OUT" "dforge:finishing-a-development-branch"
+  lacks "A29: it routes the merge ahead of every open row: no plan is continued" "$OUT" "Continue \`$DOCS/plans/"
+  has "A29: it launches in the workspace" "$OUT" "Launch in \`$W\`"
+  # the next finishing merges it
+  w "$W" merge --plan "$P2"
+  check "A29: the next finishing merges the lane" "$RC" 0
+  check "A29: the lane's work is on the workspace branch" "$(cat "$W/lane.txt" 2>/dev/null)" "lane work"
+
+  # a register conflict at that merge
+  mkws a29b
+  w "$W" lane open --plan "$P2"
+  L=$(lane_of data-imports)
+  (cd "$L" && bash "$REG" set "$DP" 2 doing --note "from the lane" >/dev/null) && git -C "$L" commit -qam "the lane edits row 2"
+  (cd "$W" && bash "$REG" set "$DP" 2 doing --note "from the workspace" >/dev/null) && git -C "$W" commit -qam "the workspace edits row 2"
+  wh=$(git -C "$W" rev-parse HEAD); lh=$(git -C "$L" rev-parse HEAD)
+  w "$W" merge --plan "$P2"
+  check "A29: a register conflict at the merge exits 4" "$RC" 4
+  has "A29: the conflict names the register's path" "$ALL" "registers/2026-11-28-data-programme.md"
+  check "A29: the workspace branch is unchanged" "$(git -C "$W" rev-parse HEAD)" "$wh"
+  check "A29: the lane branch is unchanged" "$(git -C "$L" rev-parse HEAD)" "$lh"
+  check "A29: the merge was aborted" "$([ -e "$(git -C "$W" rev-parse --git-dir)/MERGE_HEAD" ] && echo yes || echo no)" no
+  check "A29: the workspace tree is clean" "$(git -C "$W" status --porcelain | wc -l | tr -d ' ')" 0
+fi
+
+# ================================================================= A30
+if selected A30; then
+  mkws a30
+  P1="$DOCS/plans/$G.md" SPEC1="$DOCS/specs/data-gates-design.md"
+  w "$W" lane open --plan "$P1"
+  L=$(lane_of data-gates)
+  beat s-a30 0
+  once "$L" bash "$AR" --session s-a30 start --spec "$SPEC1" --isolation in-place
+  check "A30: auto-run start in a lane exits 0" "$RC" 0
+  runfile=$(ls -t "$R/$STATE/sdd/auto-run/"*.json 2>/dev/null | head -1)
+  check "A30: the run records the workspace branch as base" "$(jqf "${runfile:-/dev/null}" .base)" feat/data-programme
+  once "$L" bash "$NS" --complete "$P1"
+  check "A30: next-step --complete in the lane exits 0" "$RC" 0
+  has "A30: the block launches in the workspace" "$OUT" "Launch in \`$W\`"
+  lacks "A30: the block does not launch in the primary" "$OUT" "Launch in \`$R\`"
+  check "A30: the handoff is written in the workspace" "$([ -f "$W/$STATE/handoff/$G.md" ] && echo yes || echo no)" yes
+  check "A30: no handoff is written in the primary" "$([ -f "$R/$STATE/handoff/$G.md" ] && echo yes || echo no)" no
+fi
+
+# ================================================================= A31
+if selected A31; then
+  mkws a31
+  P1="$DOCS/plans/$G.md" P2="$DOCS/plans/$I.md"
+  w "$W" lane open --plan "$P1"
+  LG=$(lane_of data-gates)
+  # the workspace is busy: another plan has an unfinished ledger there
+  ledger "$W" "$X"
+  once "$LG" bash "$NS" --print --complete "$P1"
+  check "A31: next-step in the lane exits 0 with the workspace busy" "$RC" 0
+  has "A31: a busy workspace routes the next plan to workspace lane open" "$OUT" "workspace lane open --plan $P2"
+  lacks "A31: a busy workspace is not told to continue the plan in it" "$OUT" "Continue \`$P2\`"
+  lacks "A31: the primary is never the launch folder" "$OUT" "Launch in \`$R\`"
+  # the workspace is idle
+  rm -rf "$W/$STATE/sdd/$X"
+  once "$LG" bash "$NS" --print --complete "$P1"
+  has "A31: an idle workspace routes the next plan into it" "$OUT" "Continue \`$P2\`"
+  has "A31: an idle workspace is the launch folder" "$OUT" "Launch in \`$W\`"
+  lacks "A31: an idle workspace needs no lane" "$OUT" "workspace lane open"
+  lacks "A31: the primary is never the launch folder when idle" "$OUT" "Launch in \`$R\`"
+fi
+
+# ================================================================= A32
+if selected A32; then
+  mkws a32
+  beat s-fl-1 0; beat s-fl-2 0
+  w "$W" lane open --plan "$DOCS/plans/$I.md"
+  L=$(lane_of data-imports)
+  once "$W" bash "$FL" --session s-fl-1 take --checkout "$W"
+  check "A32: a take from the workspace exits 0" "$RC" 0
+  once "$W" bash "$FL" --session s-fl-1 status
+  has "A32: the lock is held by the first finishing's session" "$OUT" "held"
+  for where in "$R" "$L"; do
+    once "$where" bash "$FL" --session s-fl-2 take
+    check "A32: a second take from $(basename "$where") is refused with exit 4" "$RC" 4
+  done
+  once "$R" bash "$FL" --session s-fl-2 take --checkout "$R"
+  check "A32: a second take naming the primary is refused" "$RC" 4
+  once "$W" bash "$FL" --session s-fl-1 release
+  once "$W" bash "$FL" --session s-fl-1 status
+  has "A32: the holder releases the lock" "$OUT" "free"
+  once "$R" bash "$FL" --session s-fl-2 take
+  check "A32: after the release another checkout may take" "$RC" 0
+  once "$R" bash "$FL" --session s-fl-2 release
+
+  # the tree rules are read in the named checkout: a live auto run whose workspace is the primary
+  # bars a take in the primary, not one in the workspace
+  mkws a32b
+  mkspec solo "$R"; mkplan "$R" 2026-11-29-solo solo
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "a solo plan"
+  beat s-run-32 0; beat s-fl-3 0
+  once "$R" bash "$AR" --session s-run-32 start --spec "$DOCS/specs/solo-design.md" --isolation in-place
+  check "A32: an auto run starts in the primary" "$RC" 0
+  once "$R" bash "$FL" --session s-fl-3 take
+  check "A32: a take in the primary is refused by the run whose workspace it is" "$RC" 4
+  once "$W" bash "$FL" --session s-fl-3 take --checkout "$W"
+  check "A32: a take naming the workspace is not refused by that run" "$RC" 0
+  once "$W" bash "$FL" --session s-fl-3 release
+fi
+
+# ================================================================= A33
+if selected A33; then
+  # a repository with no commit
+  FX="$TMP/a33a"; R="$FX/proj"
+  mkdir -p "$FX"; git init -q -b main "$R"
+  once "$R" bash "$WS" create --new media --kind roadmap
+  check "A33: create --new in a repository with no commit exits 0" "$RC" 0
+  check "A33: main now holds one commit" "$(git -C "$R" rev-list --count main 2>/dev/null)" 1
+  check "A33: the initial commit holds the completed.md merge=union line" "$(git -C "$R" show main:.gitattributes 2>/dev/null)" "$DOCS/plans/completed.md merge=union"
+  check "A33: the workspace was created" "$([ -d "$FX/proj-media" ] && echo yes || echo no)" yes
+  check "A33: the workspace is on feat/media" "$(git -C "$FX/proj-media" branch --show-current 2>/dev/null)" feat/media
+  check "A33: the workspace record names the feature base main" "$(jqf "$FX/proj-media/$STATE/sdd/workspace.json" .featureBase)" main
+  # a primary holding a legacy roadmap.md does not turn a new product away
+  fx a33b
+  printf '%s\n' '# Legacy — roadmap' '' '**Product:** legacy' "**Spec:** $DOCS/specs/data-gates-design.md" '**Non-goals:** none' '' \
+    '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | Legacy MVP | every epic resolved | $DOCS/registers/data-gates.md | open | - |" > "$R/$DOCS/roadmap.md"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "a legacy roadmap"
+  once "$R" bash "$WS" create --new newproduct --kind roadmap
+  check "A33: a new product's workspace is created beside a legacy roadmap.md" "$RC" 0
+  check "A33: the new product has its own workspace" "$([ -d "$FX/proj-newproduct" ] && echo yes || echo no)" yes
+  check "A33: the legacy roadmap.md is untouched" "$(git -C "$R" status --porcelain | wc -l | tr -d ' ')" 0
+  pap=$(cat "$PLUGIN_ROOT/skills/planning-a-product/SKILL.md" "$PLUGIN_ROOT"/skills/planning-a-product/references/*.md 2>/dev/null)
+  has "A33: planning-a-product turns a product away only inside a workspace that has a programme" "$pap" "A feature workspace that already has a programme does not come here"
+  has "A33: planning-a-product accepts a repository with a legacy roadmap.md" "$pap" "A repository with a legacy \`<docs>/roadmap.md\` still can"
 fi
 
 echo
