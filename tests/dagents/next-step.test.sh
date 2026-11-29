@@ -1432,5 +1432,11 @@ lacks "launch-in after a borrowed merge: the block leaves out the assigned row" 
 lacks "launch-in after a borrowed merge: the block leaves out the cited row" "$hand" "Cited row"
 has "launch-in after a borrowed merge: the block names the other open row" "$hand" "Other open row"
 has "launch-in after a borrowed merge: the marker holds base=main" "$(grep '^<!-- next-step: ' <<<"$hand")" " base=main key=b "
+git -C "$BR" switch -q -c away
+run "$BW" --print --handoff "$BH"
+check "launch-in after a borrowed merge: with no checkout on main, the stored block and a note" \
+  "$status:$([ "$out" = "$(awk '/^## Next session/{f=1} f' "$BH")" ] && echo same || echo differs):$(cat "$TMP/stderr")" \
+  "0:same:next-step: kept as stored: no checkout is on main"
+git -C "$BR" switch -q main
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

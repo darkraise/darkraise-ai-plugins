@@ -186,6 +186,12 @@ has "handoff: a failed recompute prints the stored Next" "$SECTION" "- **Next:**
 # A marker next-step cannot read is no finished handoff: it is kept and listed.
 hstored "<!-- next-step: kind=plan done=1x closed=0 subject=docs/dagents/plans/2026-11-01-p.md at=1 -->"
 has "handoff: a malformed marker is listed as stored" "$(handoff_section)" "- stored, not recomputed: next-step: malformed marker counts"
+hstored "<!-- next-step: kind=complete base=gone done=0 closed=0 subject=docs/dagents/plans/2026-11-01-p.md at=1 -->"
+SECTION=$(handoff_section)
+has "handoff: a block with no checkout on its base is labelled stored" "$SECTION" "- stored, not recomputed: no checkout is on gone"
+check "handoff: and not labelled recomputed" "$(grep -c 'recomputed from the repository' <<<"$SECTION")" "0"
+has "handoff: it prints the stored Next" "$SECTION" "- **Next:** Resume at Task 2 (Two)."
+hstored "<!-- next-step: kind=plan done=1x closed=0 subject=docs/dagents/plans/2026-11-01-p.md at=1 -->"
 check "handoff: a malformed marker's handoff is kept" "$([ -f "$H/.dagents/handoff/2026-11-01-p.md" ] && echo kept || echo removed)" "kept"
 
 # --- every checkout's handoff (spec A10) ---
