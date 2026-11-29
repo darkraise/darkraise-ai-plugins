@@ -216,6 +216,14 @@ export function drawSettings(table: Elements, model: SettingsModel, act: Setting
           press(`settings-tab-${tab}`, tab === model.tab && !isNative ? `▸ ${tab}` : tab, () => act.openTab(tab), { hotkey: index < 9 ? String(index + 1) : undefined, isMain: tab === model.tab, isOff: tab !== model.tab }),
         )}
       </Box>
+      {/* Above the rows: a group taller than the pane would push these below its edge. */}
+      <Box key="settings-actions" flexDirection="row" flexWrap="wrap" columnGap={isNative ? 'sm' : 1} rowGap={isNative ? 'sm' : undefined}>
+        {press('settings-back', 'Back', act.back, { hotkey: 'b' })}
+        {press('settings-help', model.isHelpShown ? 'Hide help' : 'Show help', act.toggleHelp, { hotkey: 'i' })}
+        {model.isConfirmingReset
+          ? [press('settings-reset-confirm', 'Confirm reset', act.resetGroup, { hotkey: 'r', isMain: true }), press('settings-reset-cancel', 'Cancel', act.cancelReset)]
+          : changed > 0 && press('settings-reset', 'Reset group', act.askResetGroup, { hotkey: 'r' })}
+      </Box>
       <Box
         key={`set-group-${model.tab}`}
         flexDirection="column"
@@ -260,13 +268,6 @@ export function drawSettings(table: Elements, model: SettingsModel, act: Setting
           ⚠ {problem}
         </Text>
       ))}
-      <Box key="settings-actions" flexDirection="row" flexWrap="wrap" columnGap={isNative ? 'sm' : 1} rowGap={isNative ? 'sm' : undefined}>
-        {press('settings-back', 'Back', act.back, { hotkey: 'b' })}
-        {press('settings-help', model.isHelpShown ? 'Hide help' : 'Show help', act.toggleHelp, { hotkey: 'i' })}
-        {model.isConfirmingReset
-          ? [press('settings-reset-confirm', 'Confirm reset', act.resetGroup, { hotkey: 'r', isMain: true }), press('settings-reset-cancel', 'Cancel', act.cancelReset)]
-          : changed > 0 && press('settings-reset', 'Reset group', act.askResetGroup, { hotkey: 'r' })}
-      </Box>
       <Text dimColor>
         Saved to ~/.dforge/config.json
         {model.tab === 'Context' ? "; the auto-compact rows save to Claude's settings file" : model.tab === 'Notifications' ? "; the webhook and mention rows are kept in the cockpit's own store" : ''}.
