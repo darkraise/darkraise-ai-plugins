@@ -211,5 +211,34 @@ else
   check "A25: suites without a workspace pass unchanged" "$unnamed" ""
 fi
 
+# --- final review: the primary's audit, scope and guards ---
+framework_fixture f9
+out=$(run_in "$R" bash "$SCRIPTS/repo-audit")
+has "repo-audit: with no workspace the primary lists a register outside the current milestone" "$out" "registers/2026-11-28-data-programme.md\` —"
+fw_create
+out=$(run_in "$R" bash "$SCRIPTS/repo-audit")
+check "repo-audit: in the primary a register a workspace owns is left out, the others stay" \
+  "$(grep -c 'registers/2026-11-28-data-programme.md` —' <<<"$out"):$(grep -c 'registers/media-m1.md` —' <<<"$out")" "0:1"
+mkdir -p "$R/.dagents/handoff"
+printf '# Handoff\n<!-- next-step: kind=draft key=imports-draft session=- done=0 closed=0 subject=%s at=1 -->\n' "$IMPORTS" > "$R/.dagents/handoff/imports-draft.md"
+run_in "$R" env CLAUDE_CODE_SESSION_ID=s-claim-000009 bash "$SCRIPTS/handoff" claim "$R/.dagents/handoff/imports-draft.md" >/dev/null; rc=$?
+check "handoff claim: a draft whose spec a workspace owns is refused in the primary" \
+  "$rc:$(grep -c 'belongs to the programme of workspace' "$TMP/err"):$([ -e "$R/.dagents/handoff/claims/imports-draft" ] && echo claim || echo none)" "4:1:none"
+run_in "$R" bash "$WSS" --session "$SID" create --new media --kind roadmap >/dev/null
+MWS=$(ws_native "$(top "$R-media")")
+mkdir -p "$MWS/docs/dagents/roadmaps"
+{ printf '# Media — roadmap\n\n**Product:** media\n**Spec:** docs/dagents/specs/shop.md\n\n'
+  printf '| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| M1 | MVP | every epic resolved | docs/dagents/registers/media-m1.md | open | - |\n'
+} > "$MWS/docs/dagents/roadmaps/media.md"
+git -C "$MWS" add docs/dagents/roadmaps/media.md && git -C "$MWS" commit -q -m 'media roadmap'
+scope=$(cd "$R" && . "$SCRIPTS/lib/plan.sh" && . "$SCRIPTS/lib/roadmap.sh" && programme_scope "$R")
+check "programme scope: a register the workspace's roadmap names on its own branch is left out of the primary's" \
+  "$(grep -c 'registers/media-m1.md$' <<<"$scope")" "0"
+cp "$MWS/docs/dagents/roadmaps/media.md" "$TMP/media-before.md"
+run_in "$R" bash "$SCRIPTS/roadmap" settle --file "$MWS/docs/dagents/roadmaps/media.md" --spec "$AOT" >/dev/null; rc=$?
+check "roadmap settle: refused in the primary for a workspace's roadmap, the file unchanged" \
+  "$rc:$(cmp -s "$TMP/media-before.md" "$MWS/docs/dagents/roadmaps/media.md" && echo same || echo changed)" "4:same"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
