@@ -5,8 +5,11 @@
 # dr_* and session_* functions used here.
 #
 # The lock: {state: held|failed, holder: {kind: run|session, id}, session,
-# plan, base, baseHead, primaryBranch, at, failedHead, with: {pid, host,
-# start}}. Every write runs under the run directory's lock (ar_dir_locked).
+# plan, base, baseHead, primaryBranch, checkout, checkoutBranch, at,
+# failedHead, with: {pid, host, start}}. checkout is the native path of the
+# checkout the finish merges in (absent in older locks: the primary), and
+# checkoutBranch its branch at the take. Every write runs under the run
+# directory's lock (ar_dir_locked).
 
 # _fl_primary [PRIMARY] — the primary the lock belongs to.
 _fl_primary() {
@@ -118,21 +121,23 @@ _fl_holder_live() {
 }
 
 # fl_frees JSON — the freeing rule for a held lock its holder did not release:
-# status 0 when it is freed (the primary has no merge in progress, the base's
-# head is still baseHead and the primary is on primaryBranch; or the lock has
-# no base, as one `with` took), else 1. Sets FL_FAILED_HEAD to the base's
-# current head, the head a lock that is not freed fails at. Writes nothing.
+# status 0 when it is freed (the lock's checkout has no merge in progress and
+# is on its recorded branch, and the base's head is still baseHead; or the
+# lock has no base, as one `with` took), else 1. Sets FL_FAILED_HEAD to the
+# base's current head, the head a lock that is not freed fails at. Writes
+# nothing.
 fl_frees() {
-  local primary w base basehead pbranch gd
+  local primary w base basehead pbranch checkout cbranch
   FL_FAILED_HEAD=""
   primary=$(_fl_primary) || return 1
-  IFS=$'\x1f' read -r w base basehead pbranch < <(ar_jq -r '[(has("with") | tostring), .base // "",
-    .baseHead // "", .primaryBranch // ""] | join("\u001f")' <<<"$1")
+  IFS=$'\x1f' read -r w base basehead pbranch checkout cbranch < <(ar_jq -r '[(has("with") | tostring), .base // "",
+    .baseHead // "", .primaryBranch // "", .checkout // "", .checkoutBranch // ""] | join("\u001f")' <<<"$1")
   if [ "$w" = true ] || [ -z "$base" ]; then return 0; fi
+  [ -n "$checkout" ] || { checkout=$primary cbranch=$pbranch; }
   FL_FAILED_HEAD=$(_fl_rev "$primary" "$base")
-  gd=$(git -C "$primary" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')
-  [ -n "$gd" ] && [ ! -e "$gd/MERGE_HEAD" ] && [ "$FL_FAILED_HEAD" = "$basehead" ] \
-    && [ "$(_fl_branch "$primary")" = "$pbranch" ]
+  git -C "$checkout" rev-parse --git-dir >/dev/null 2>&1 || return 1
+  ! git -C "$checkout" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && [ "$FL_FAILED_HEAD" = "$basehead" ] \
+    && [ "$(_fl_branch "$checkout")" = "$cbranch" ]
 }
 
 # _fl_free_or_fail JSON — fl_frees applied: the lock is removed, or failed at
@@ -218,16 +223,17 @@ _fl_failed_line() { # _fl_failed_line JSON — JSON empty: the lock file cannot 
   ar_jq -r '"finish-lock: the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$1"
 }
 
-# _fl_take_once MODE PLAN BASE — one look at the lock for `take` (MODE take)
+# _fl_take_once MODE PLAN BASE [CHECKOUT] — one look at the lock for `take` (MODE take)
 # or `with` (MODE with), under the run directory's lock. Status 0: the lock
 # was granted, or with no session id would be, and nothing was written; 3
 # (with): run the command without taking the lock; 4: refused, printing the
 # holder text and then the refusal line; 5 (take): the lock is failed,
 # printing its line.
 _fl_take_once() {
-  local mode=$1 plan=$2 base=$3 primary file runs caller json ws basehead pbranch kind id pid host start \
+  local mode=$1 plan=$2 base=$3 checkout=${4:-} primary file runs caller json ws basehead pbranch kind id pid host start \
     rid rsid rws rspec
   primary=$(_fl_primary) || return 1
+  [ -n "$checkout" ] || checkout=$(dr_native_path "$primary")
   file=$(fl_file "$primary") || return 1
   if ! runs=$(ar_runs_json "$primary"); then
     echo "finish-lock: could not read the run files of $primary" >&2
@@ -260,7 +266,7 @@ _fl_take_once() {
       return 4
     fi
   fi
-  if [ "$mode" = take ]; then
+  if [ "$mode" = take ] && ar_same_checkout "$checkout" "$primary"; then
     # A live run other than the caller's whose workspace is the primary: its
     # HEAD and commits are in the tree the merge would switch.
     ws=$(ar_jq -r --arg c "$caller" --arg s "${AR_SESSION:-}" \
@@ -289,11 +295,11 @@ _fl_take_once() {
   pid="" host="" start=""
   if [ "$mode" = with ]; then pid=$$ host=$(uname -n) start=$(dr_proc_start "$$"); fi
   ar_create "$file" --arg kind "$kind" --arg id "$id" --arg s "$AR_SESSION" --arg plan "$plan" --arg base "$base" \
-    --arg bh "$basehead" --arg pb "$pbranch" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    --arg pid "$pid" --arg host "$host" --arg start "$start" \
+    --arg bh "$basehead" --arg pb "$pbranch" --arg co "$checkout" --arg cb "$(_fl_branch "$checkout")" \
+    --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg pid "$pid" --arg host "$host" --arg start "$start" \
     'def n: if . == "" then null else . end;
      {state: "held", holder: {kind: $kind, id: $id}, session: $s, plan: ($plan | n), base: ($base | n),
-      baseHead: ($bh | n), primaryBranch: ($pb | n), at: $at}
+      baseHead: ($bh | n), primaryBranch: ($pb | n), checkout: $co, checkoutBranch: ($cb | n), at: $at}
      + (if $pid == "" then {} else {with: {pid: ($pid | tonumber), host: $host, start: ($start | n)}} end)'
 }
 
@@ -330,7 +336,7 @@ _fl_release_with() {
 # _fl_fail [HEAD] — mark the caller's held lock failed at HEAD (default the
 # primary's HEAD), printing the head. Under the run directory's lock.
 _fl_fail() {
-  local head=${1:-} primary file json
+  local head=${1:-} primary file json checkout
   primary=$(_fl_primary) || return 1
   file=$(fl_file "$primary") || return 1
   json=$(fl_json "$primary")
@@ -340,9 +346,12 @@ _fl_fail() {
     return 4
   fi
   [ -n "$head" ] || head=$(git -C "$primary" rev-parse HEAD 2>/dev/null | tr -d '\r')
+  checkout=$(ar_jq -r '.checkout // ""' <<<"$json")
+  [ -n "$checkout" ] || checkout=$primary
   ar_put "$file" 'def n: if . == "" then null else . end;
-    .state = "failed" | .failedHead = ($h | n) | .primaryBranch = ($b | n)' \
-    --arg h "$head" --arg b "$(_fl_branch "$primary")" || return 1
+    .state = "failed" | .failedHead = ($h | n) | .primaryBranch = ($b | n)
+    | if has("checkout") then .checkoutBranch = ($cb | n) else . end' \
+    --arg h "$head" --arg b "$(_fl_branch "$primary")" --arg cb "$(_fl_branch "$checkout")" || return 1
   printf '%s\n' "$head"
 }
 
