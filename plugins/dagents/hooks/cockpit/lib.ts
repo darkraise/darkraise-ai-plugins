@@ -2019,6 +2019,42 @@ export function autoRunFor(text: string, sessionId: string): CockpitAutoRun | nu
   }
 }
 
+function runFields(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/** The session's run among run files (scripts/lib/auto-run.sh ar_path): its active one, else the one it started last; null when none names it. */
+export function autoRunPick(files: { path: string; text: string }[], sessionId: string): { path: string; text: string } | null {
+  let latest: { file: { path: string; text: string }; startedAt: string } | null = null
+  for (const file of files) {
+    const s = runFields(file.text)
+    if (s === null || s.session !== sessionId) continue
+    if (s.active === true) return file
+    const startedAt = typeof s.startedAt === 'string' ? s.startedAt : ''
+    if (latest === null || startedAt >= latest.startedAt) latest = { file, startedAt }
+  }
+  return latest?.file ?? null
+}
+
+/** The texts of the active runs whose owner `isAlive` judges gone (false); an unknown liveness (null) is not gone. */
+export function goneRuns(texts: string[], isAlive: (session: string) => boolean | null): string[] {
+  return texts.filter(text => {
+    const owner = activeRunOwner(text)
+    return owner !== null && isAlive(owner) === false
+  })
+}
+
+/** A run file's id: its runId, `legacy` without one. */
+export function runIdOf(text: string): string {
+  const runId = runFields(text)?.runId
+  return typeof runId === 'string' && runId !== '' ? runId : 'legacy'
+}
+
 /** The session that owns an active run in an auto-run state file; null when no run is active or the file does not parse. */
 export function activeRunOwner(text: string): string | null {
   let parsed: unknown

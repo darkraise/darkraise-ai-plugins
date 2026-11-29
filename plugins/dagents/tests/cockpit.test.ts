@@ -8,6 +8,9 @@ import {
   agentGroups,
   autoLimitFor,
   autoRunFor,
+  autoRunPick,
+  goneRuns,
+  runIdOf,
   isAbsolutePath,
   isDagents,
   gitMessageTexts,
@@ -7339,7 +7342,7 @@ describe('auto run', () => {
     await $.turn.complete({ answer: 'Handed off.\n\nAuto run: clearing', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await settle(clock)
     expect(w.commands).toEqual(['/clear'])
-    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2')
+    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2 --run legacy')
     expect(w.autoRuns).toContain('--session sess-2 resumed')
     expect(w.prompts).toEqual(['Execute docs/plan.md.'])
     expect(pendingOf(files)).toBeNull()
@@ -7816,7 +7819,7 @@ describe('auto run', () => {
     expect(w.compacts).toEqual([])
     expect(w.autoRuns?.filter(call => call.includes(' compacted'))).toEqual([])
     expect(w.autoRuns).toContain('--session sess-1 clear --phase')
-    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2')
+    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2 --run legacy')
     expect(w.commands).toEqual(['/clear'])
     expect(w.prompts).toEqual(['Continue `docs/plan.md` with dagents:subagent-driven-development.'])
     expect(pendingOf(files)).toBeNull()
@@ -8752,6 +8755,181 @@ describe('auto run in the pane', () => {
       if (isNamed) expect(line).toBeDefined()
       else expect(line).toBeUndefined()
     })
+
+  describe('several runs in one repository', () => {
+    const RUNS = '/home/me/code/shop/.dagents/sdd/auto-run'
+    const BEATS = '/home/me/.claude/dagents/sessions/cockpit'
+    const runFile = (id: string, fields: Record<string, unknown>, mtimeMs = 1): NonNullable<World['files']> => ({
+      [`${RUNS}/${id}.json`]: { text: autoFiles({ pending: null, runId: id, startedAt: '2026-11-29T10:00:00Z', ...fields })[AUTO]!.text, mtimeMs },
+    })
+    const runReads = (reads: string[]) => reads.filter(path => path.startsWith(`${RUNS}/`))
+
+    test("autoRunPick takes the session's active run, else its latest", () => {
+      const at = (name: string, fields: Record<string, unknown>) => ({ path: `${RUNS}/${name}.json`, text: JSON.stringify(fields) })
+      const first = at('a', { session: 'sess-1', active: true, startedAt: '2026-11-29T10:00:00Z' })
+      const stopped = at('b', { session: 'sess-1', active: false, startedAt: '2026-11-29T11:00:00Z' })
+      const third = at('c', { session: 'sess-2', active: true, startedAt: '2026-11-29T09:00:00Z' })
+      const older = at('d', { session: 'sess-1', active: false, startedAt: '2026-11-29T08:00:00Z' })
+      const broken = { path: `${RUNS}/e.json`, text: 'not json' }
+      expect(autoRunPick([broken, stopped, first, third], 'sess-1')).toEqual(first)
+      expect(autoRunPick([first, stopped, third], 'sess-2')).toEqual(third)
+      expect(autoRunPick([first, stopped, third], 'sess-3')).toBeNull()
+      expect(autoRunPick([broken, stopped], 'sess-1')).toEqual(stopped)
+      expect(autoRunPick([stopped, older], 'sess-1')).toEqual(stopped)
+      expect(autoRunPick([older, stopped], 'sess-1')).toEqual(stopped)
+    })
+
+    test('goneRuns keeps the active runs whose owner is gone', () => {
+      const texts = [
+        JSON.stringify({ session: 'sess-9', active: true }),
+        JSON.stringify({ session: 'sess-8', active: true }),
+        JSON.stringify({ session: 'sess-7', active: false }),
+        JSON.stringify({ session: 'sess-6', active: true }),
+        'not json',
+      ]
+      const alive: Record<string, boolean | null> = { 'sess-9': false, 'sess-8': true, 'sess-7': false, 'sess-6': null }
+      expect(goneRuns(texts, session => alive[session] ?? null)).toEqual([texts[0]])
+    })
+
+    test('runIdOf names the run, legacy without a runId', () => {
+      expect(runIdOf(JSON.stringify({ runId: '100-1-1' }))).toBe('100-1-1')
+      expect(runIdOf(JSON.stringify({ session: 'sess-1' }))).toBe('legacy')
+      expect(runIdOf('not json')).toBe('legacy')
+    })
+
+    for (const [session, shown, hidden] of [
+      ['sess-1', /Auto run · execute · normal · 1 compaction · 0 resumes/, /Auto run · plan /],
+      ['sess-2', /Auto run · plan · normal · 2 compactions · 0 resumes/, /Auto run · execute /],
+    ] as const)
+      test(`A17: each session's pane shows its own run among two (${session})`, async ($, on) => {
+        const files: NonNullable<World['files']> = {
+          ...runFile('100-1-1', { session: 'sess-1', phase: 'execute', plan: 'docs/plan-a.md', compactions: 1 }),
+          ...runFile('200-2-2', { session: 'sess-2', phase: 'plan', plan: 'docs/plan-b.md', compactions: 2 }),
+          [`${BEATS}/sess-1`]: { text: '990\n' },
+          [`${BEATS}/sess-2`]: { text: '990\n' },
+        }
+        const clock = world(on, { ...SIGNED_IN, files, sessionId: session })
+        signedIn(on, files)
+        await $.session.start(START)
+        await settle(clock)
+        const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+        expect(await ui.find({ type: 'Text', text: shown })).toBeDefined()
+        expect(await ui.find({ type: 'Text', text: hidden })).toBeUndefined()
+      })
+
+    test('A17: a legacy file is still found', async ($, on) => {
+      const files = autoFiles({ pending: null, compactions: 4 })
+      const clock = world(on, { ...SIGNED_IN, files })
+      signedIn(on, files)
+      await $.session.start(START)
+      await settle(clock)
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 4 compactions · 0 resumes/ })).toBeDefined()
+    })
+
+    for (const [name, beat, own, isNamed] of [
+      ['shown for a gone owner and no run of its own', '700\n', null, true],
+      ['not shown while the owner beats', '990\n', null, false],
+      ['not shown beside an active run of its own', '700\n', { active: true }, false],
+      ['shown beside a stopped run of its own', '700\n', { active: false, stopped: 'done' }, true],
+    ] as const)
+      test(`A17: the closed-session notice needs a gone owner and no run of one's own: ${name}`, async ($, on) => {
+        const files: NonNullable<World['files']> = {
+          ...runFile('300-3-3', { session: 'sess-9' }),
+          [`${BEATS}/sess-9`]: { text: beat },
+          ...(own === null ? {} : runFile('100-1-1', { session: 'sess-1', ...own })),
+        }
+        world(on, { ...SIGNED_IN, files })
+        signedIn(on, files)
+        await $.session.start(START)
+        const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+        const line = await ui.find({ type: 'Text', text: /auto run left by a closed session — run scripts\/auto-run stop --stale/ })
+        if (isNamed) expect(line).toBeDefined()
+        else expect(line).toBeUndefined()
+      })
+
+    test('A18: the rebind after a clear names the run the cleared session owned', async ($, on) => {
+      const OWN = `${RUNS}/100-1-1.json`
+      const OTHER = `${RUNS}/200-2-2.json`
+      const files: NonNullable<World['files']> = {
+        ...runFile('100-1-1', { session: 'sess-1', pending: 'clear', resumePrompt: 'Execute docs/plan.md.' }),
+        ...runFile('200-2-2', { session: 'sess-3', pending: 'clear', resumePrompt: 'Execute docs/plan-b.md.' }),
+        [`${BEATS}/sess-3`]: { text: '990\n' },
+      }
+      const w: World = { ...SIGNED_IN, files, commands: [], autoRuns: [], prompts: [], autoFile: files[OWN] }
+      const clock = world(on, w)
+      signedIn(on, files)
+      await $.session.start(START)
+      await $.turn.complete({ answer: 'Handed off.\n\nAuto run: clearing', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+      await settle(clock)
+      expect(w.commands).toEqual(['/clear'])
+      expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2 --run 100-1-1')
+      expect(w.autoRuns!.filter(call => call.includes('200-2-2'))).toEqual([])
+      expect((JSON.parse(files[OTHER]!.text) as { session: string }).session).toBe('sess-3')
+      expect(w.prompts).toEqual(['Execute docs/plan.md.'])
+    })
+
+    test('a start --force moves the pane to the new run', async ($, on) => {
+      const OLD = `${RUNS}/100-1-1.json`
+      const files: NonNullable<World['files']> = runFile('100-1-1', { session: 'sess-1', phase: 'execute', compactions: 1 })
+      const clock = world(on, { ...SIGNED_IN, files })
+      signedIn(on, files)
+      await $.session.start(START)
+      await settle(clock)
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 1 compaction/ })).toBeDefined()
+      files[OLD] = { text: JSON.stringify({ ...(JSON.parse(files[OLD]!.text) as object), active: false, stopped: 'replaced by a new start' }), mtimeMs: 5 }
+      Object.assign(files, runFile('400-4-4', { session: 'sess-1', phase: 'plan', plan: 'docs/plan-new.md', compactions: 0, startedAt: '2026-11-29T12:00:00Z' }, 6))
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      await settle(clock)
+      expect(await ui.find({ type: 'Text', text: /Auto run · plan · normal · 0 compactions/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute / })).toBeUndefined()
+    })
+
+    test("a cockpit with a run reads only that run's file", async ($, on) => {
+      const reads: string[] = []
+      const files: NonNullable<World['files']> = {
+        ...runFile('100-1-1', { session: 'sess-1' }),
+        ...runFile('200-2-2', { session: 'sess-3' }),
+        [`${BEATS}/sess-3`]: { text: '990\n' },
+      }
+      let lists = 0
+      world(on, { ...SIGNED_IN, files })
+      on('fs.list', { path: RUNS } as never, ((_$: unknown, e: unknown, next: (e: unknown) => unknown) => {
+        lists += 1
+        return next(e)
+      }) as never)
+      signedIn(on, files, reads)
+      await $.session.start(START)
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      reads.length = 0
+      lists = 0
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      expect(runReads(reads)).toEqual([`${RUNS}/100-1-1.json`, `${RUNS}/100-1-1.json`])
+      expect(reads.filter(path => path === AUTO)).toEqual([])
+      expect(lists).toBe(0)
+    })
+
+    test('a cockpit with no run of its own reads a run file again only when it is new or changed', async ($, on) => {
+      const reads: string[] = []
+      const THEIRS = `${RUNS}/200-2-2.json`
+      const files: NonNullable<World['files']> = { ...runFile('200-2-2', { session: 'sess-3' }), [`${BEATS}/sess-3`]: { text: '990\n' } }
+      world(on, { ...SIGNED_IN, files })
+      signedIn(on, files, reads)
+      await $.session.start(START)
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      reads.length = 0
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      expect(runReads(reads)).toEqual([])
+      files[THEIRS] = { ...files[THEIRS]!, mtimeMs: 2 }
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      expect(runReads(reads)).toEqual([THEIRS])
+      Object.assign(files, runFile('500-5-5', { session: 'sess-4' }))
+      await $.tool.call({ tool: 'Bash', command: 'ls' })
+      expect(runReads(reads)).toEqual([THEIRS, `${RUNS}/500-5-5.json`])
+    })
+  })
 
   test('measures against the high regime', async ($, on) => {
     world(on, { ...SIGNED_IN, tokens: 470_000 })

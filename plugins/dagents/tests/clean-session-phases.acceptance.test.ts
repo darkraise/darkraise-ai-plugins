@@ -182,7 +182,7 @@ describe('clean-session-phases: the switch clears the session', () => {
     for await (const _ of $.turn.step({ turnId: 't2', index: 0, model: 'claude-opus-5-5', effort: 'max', messageCount: 1 })) void _
     expect(sent).toEqual([{ model: 'sonnet', effort: 'high' }])
     expect(w.autoRuns).toContain('--session sess-1 clear --phase')
-    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2')
+    expect(w.autoRuns).toContain('--session sess-2 rebind --to sess-2 --run legacy')
     expect(w.prompts).toEqual([FIRST_PROMPT])
     expect(stateOf(w).session).toBe('sess-2')
     expect(stateOf(w).pending).toBeNull()
