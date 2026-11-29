@@ -250,6 +250,16 @@ _ws_lock() { bash "$HERE/finish-lock" ${WS_SESSION:+--session "$WS_SESSION"} "$@
 # workspace $ws, for its operation $opline.
 _ws_fail() { echo "workspace: $2" >&2; ws_log "$ws" "$opline" "exit $1: workspace: $2"; return "$1"; }
 
+# _ws_take [ARGS…] — take the finish lock for the workspace $ws; on a refusal
+# print take's message, log it and return 4.
+_ws_take() {
+  local err
+  err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" "$@" 2>&1 >/dev/null) && return 0
+  printf '%s\n' "$err" >&2
+  ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
+  return 4
+}
+
 # _ws_plan_branch TOP NAME — the branch of NAME's lane of workspace TOP, else
 # of TOP's borrowed record made for NAME.
 _ws_plan_branch() {
@@ -265,7 +275,7 @@ _ws_plan_branch() {
 # ws_merge --plan P [--branch B] — merge P's branch into the workspace branch
 # under the finish lock, which stays held on success for the finishing skill.
 ws_merge() {
-  local plan="" branch="" ws here wb orig reason out err sha
+  local plan="" branch="" ws here wb orig reason out sha
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
     case $1 in --plan) plan=$2 ;; --branch) branch=$2 ;; *) usage ;; esac
@@ -284,11 +294,7 @@ ws_merge() {
   if reason=$(ws_busy "$ws" "$plan"); then _ws_fail 6 "$ws is busy: $reason"; return; fi
   git diff --quiet && git diff --cached --quiet ||
     { _ws_fail 4 "$ws has uncommitted tracked changes; commit or stash them, then run merge again"; return; }
-  if ! err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" --plan "$plan" --base "$wb" 2>&1 >/dev/null); then
-    printf '%s\n' "$err" >&2
-    ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
-    return 4
-  fi
+  _ws_take --plan "$plan" --base "$wb" || return
   trap '_ws_lock release >/dev/null 2>&1' EXIT
   trap 'exit 130' INT TERM
   orig=$(git branch --show-current | tr -d '\r')
@@ -403,11 +409,7 @@ ws_lane_open() {
     branch="$wb--$(ws_slug "$plan")"
     lockf="$(dforge_dir state "$primary")/sdd/finish-lock.json"
     at=$( { _ws_jq -r 'select(.state == "held") | .at // empty' < "$lockf"; } 2>/dev/null)
-    if ! err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" 2>&1 >/dev/null); then
-      printf '%s\n' "$err" >&2
-      ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
-      return 4
-    fi
+    _ws_take || return
     git -C "$ws" worktree add -q -b "$branch" "$lane" "$wb"
     rc=$?
     # A lock the caller already held keeps its time and stays held.
@@ -453,12 +455,50 @@ ws_lane_open() {
   ws_log "$ws" "$opline" ok
 }
 
+# ws_sync — merge the local feature base into the branch of an idle workspace
+# with no busy lane, under the finish lock, released on every path.
+ws_sync() {
+  local ws here fb wb reason lane lp lb out sha
+  [ $# -eq 0 ] || usage
+  opline=sync
+  ws=$(ws_top .) || { echo "workspace: $(dr_native_path "$PWD") is not in a workspace" >&2; return 3; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$ws" || { _ws_fail 4 "run sync in the workspace $ws, not in $(dr_native_path "$here")"; return; }
+  cd "$ws" || return 1
+  fb=$(ws_get featureBase "$ws") wb=$(ws_get branch "$ws")
+  if reason=$(ws_busy "$ws"); then _ws_fail 6 "sync refused: $reason"; return; fi
+  while IFS=$'\t' read -r lane lp lb; do
+    if reason=$(ws_busy "$lane"); then _ws_fail 6 "sync refused: lane $lane: $reason"; return; fi
+  done < <(ws_lanes "$ws")
+  git diff --quiet && git diff --cached --quiet ||
+    { _ws_fail 4 "$ws has uncommitted tracked changes; commit or stash them, then run sync again"; return; }
+  git rev-parse -q --verify "refs/heads/$fb" >/dev/null || { _ws_fail 4 "no local branch $fb, the feature base of $ws"; return; }
+  if git merge-base --is-ancestor "refs/heads/$fb" HEAD; then
+    ws_log "$ws" "$opline" ok
+    echo "already up to date"
+    return 0
+  fi
+  _ws_take || return
+  trap '_ws_lock release >/dev/null 2>&1' EXIT
+  trap 'exit 130' INT TERM
+  out=$(ws_merge_or_abort "$fb" "workspace: merging $fb into $wb conflicts in:" 2>&1)
+  if [ $? -ne 0 ]; then
+    printf '%s\n' "$out" >&2
+    ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$out")"
+    return 4
+  fi
+  sha=$(git rev-parse --short=7 HEAD | tr -d '\r')
+  ws_log "$ws" "$opline" ok
+  printf 'synced %s into %s at %s\n' "$fb" "$wb" "$sha"
+}
+
 case $op in
   create) ws_create "$@" ;;
   status) ws_status "$@" ;;
   find) ws_find "$@" ;;
   list) ws_list "$@" ;;
   merge) ws_merge "$@" ;;
+  sync) ws_sync "$@" ;;
   lane) [ "${1:-}" = open ] || usage; shift; ws_lane_open "$@" ;;
   *) usage ;;
 esac
