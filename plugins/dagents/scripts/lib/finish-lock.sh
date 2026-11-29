@@ -258,14 +258,22 @@ _fl_take_once() {
 }
 
 # _fl_release — remove the caller's held lock, printing "released" when it
-# did. Under the run directory's lock.
+# did; any other lock is left and said on stderr. Under the run directory's
+# lock.
 _fl_release() {
   local file json
   file=$(fl_file) || return 1
+  [ -f "$file" ] || return 0
   json=$(fl_json)
-  [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 || return 0
-  _fl_is_caller "$json" "$(fl_caller)" || return 0
-  rm -f "$file" && echo released
+  if [ -z "$json" ]; then
+    printf 'finish-lock: nothing released: %s cannot be read\n' "$file" >&2
+    return 0
+  fi
+  if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 && _fl_is_caller "$json" "$(fl_caller)"; then
+    rm -f "$file" && echo released
+    return
+  fi
+  printf 'finish-lock: nothing released: the lock is %s by %s\n' "$(fl_state)" "$(fl_holder_text "$json")" >&2
 }
 
 # _fl_release_with — remove the lock this `with` process took. Under the run
