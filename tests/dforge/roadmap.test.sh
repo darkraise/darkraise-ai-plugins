@@ -417,5 +417,67 @@ check "built rows: the roadmap reads M5 closed" "$(roadmap_row "$BD/roadmap.md" 
 run bash "$RM" status --root "$B"
 check "built rows: status reads M5 closed" "$(grep -c '^M5 Tailscale — closed — x$' <<<"$OUT")" "1"
 
+# --- programme scope and the workspace roadmap ---
+. "$HERE/fixtures/workspace.sh"
+export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+FW="$TMP/fw"
+git init -q -b main "$FW"
+FD="$FW/docs/dforge"
+mkdir -p "$FD/registers" "$FD/specs" "$FD/plans" "$FD/roadmaps"
+printf '# AOT\n' > "$FD/specs/aot-matrix-design.md"
+printf '# Gates\n' > "$FD/specs/data-gates-design.md"
+fw_roadmap() { # fw_roadmap FILE STATE
+  printf '%s\n' '# Roadmap' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | Media | every epic resolved | docs/dforge/registers/media-m1.md | $2 | - |" > "$1"
+}
+fw_roadmap "$FD/roadmap.md" open
+fw_roadmap "$FD/roadmaps/media.md" closed
+register "$FD/registers/media-m1.md" - '| 1 | aot matrix | docs/dforge/specs/aot-matrix-design.md | - | open | - |'
+register "$FD/registers/aot.md" docs/dforge/specs/aot-matrix-design.md '| 1 | a matrix row | - | - | open | - |'
+register "$FD/registers/2026-11-28-data-programme.md" - '| 1 | data gates | docs/dforge/specs/data-gates-design.md | - | open | - |'
+register "$FD/registers/data-gates.md" docs/dforge/specs/data-gates-design.md '| 1 | a gate | - | - | open | - |'
+printf '%s\n' '# Data gates plan' '' '**Spec:** docs/dforge/specs/data-gates-design.md' '' '### Task 1: gates' > "$FD/plans/2026-11-29-data-gates.md"
+printf '%s\n' '# AOT plan' '' '**Spec:** docs/dforge/specs/aot-matrix-design.md' '' '### Task 1: aot' > "$FD/plans/2026-11-29-aot.md"
+git -C "$FW" add -A && git -C "$FW" commit -q -m init
+git -C "$FW" worktree add -q ../fw-media -b feat/media
+git -C "$FW" worktree add -q ../fw-data -b feat/data
+MW=$(git -C "$TMP/fw-media" rev-parse --show-toplevel)
+DW=$(git -C "$TMP/fw-data" rev-parse --show-toplevel)
+ws_hand "$MW" docs/dforge/roadmaps/media.md
+ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
+
+check "roadmap_file: workspace programmes — a roadmap workspace" "$(roadmap_file "$MW")" "$MW/docs/dforge/roadmaps/media.md"
+check "roadmap_file: workspace programmes — an epic-register workspace" "$(roadmap_file "$DW")" ""
+check "roadmap_file: workspace programmes — the primary" "$(roadmap_file "$FW")" "$FW/docs/dforge/roadmap.md"
+
+check "programme_scope: epic-register workspace" "$(programme_scope "$DW")" \
+  "$(printf 'programme\tdocs/dforge/registers/2026-11-28-data-programme.md\nregister\t%s\nregister\t%s' \
+    "$DW/docs/dforge/registers/2026-11-28-data-programme.md" "$DW/docs/dforge/registers/data-gates.md")"
+
+OUT=$(cd "$FW" && programme_scope "$FW" docs/dforge/plans/2026-11-29-data-gates.md)
+check "programme_scope: outside, a plan of the epic register" \
+  "$(grep -c "data-gates.md$" <<<"$OUT"):$(grep -c "2026-11-28-data-programme.md$" <<<"$OUT"):$(grep -cE 'media-m1|aot.md' <<<"$OUT")" "1:2:0"
+
+OUT=$(cd "$FW" && programme_scope "$FW" docs/dforge/plans/2026-11-29-aot.md)
+check "programme_scope: outside, a plan of a milestone epic" \
+  "$(grep -c "^register	$FW/docs/dforge/registers/media-m1.md$" <<<"$OUT"):$(grep -c "^register	$FW/docs/dforge/registers/aot.md$" <<<"$OUT")" "1:1"
+
+# Only the data workspace: the media one would own media-m1.md and aot.md.
+mv "$MW/.dforge/sdd/workspace.json" "$TMP/media-workspace.json"
+OUT=$(cd "$FW" && programme_scope "$FW")
+mv "$TMP/media-workspace.json" "$MW/.dforge/sdd/workspace.json"
+check "programme_scope: no plan in the primary leaves owned programmes out" \
+  "$(grep -cE 'media-m1.md$|aot.md$' <<<"$OUT"):$(grep -cE 'data-programme.md$|data-gates.md$' <<<"$OUT")" "2:0"
+
+check "roadmap_line: names the workspace roadmap when closed" "$(roadmap_line "$MW")" \
+  "Roadmap: every milestone is closed (docs/dforge/roadmaps/media.md)."
+
+check "programme_registers: roadmap and epic register — a roadmap" \
+  "$(programme_registers "$FW" docs/dforge/roadmap.md)" \
+  "$(printf '%s\n' "$FD/registers/media-m1.md" "$FD/registers/aot.md")"
+check "programme_registers: roadmap and epic register — an epic register" \
+  "$(programme_registers "$FW" docs/dforge/registers/2026-11-28-data-programme.md)" \
+  "$(printf '%s\n' "$FD/registers/2026-11-28-data-programme.md" "$FD/registers/data-gates.md")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
