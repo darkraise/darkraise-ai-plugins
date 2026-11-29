@@ -18,6 +18,8 @@
 #             a value with a line break or other control character
 #       add   0 written, 1 locked, 2 usage, a missing mandatory note, or a
 #             value with a control character
+#       set and add exit 4 when a feature workspace's programme owns FILE
+#             and this checkout is neither that workspace nor one of its lanes
 #       plan-rows 0 (also with no rows), 2 usage or a missing plan: the rows
 #             the plan carries (register_plan_rows), one per line
 set -uo pipefail
@@ -55,6 +57,17 @@ need_cells() {
   for v in "$@"; do
     case $v in *[[:cntrl:]]*) echo "a cell value cannot hold a line break or a control character: $v" >&2; exit 2 ;; esac
   done
+}
+
+# outside_guard FILE — exit 4 when a feature workspace's programme owns the
+# register FILE and this checkout is neither that workspace nor a lane of it.
+outside_guard() {
+  local line
+  declare -F ws_outside >/dev/null || . "$HERE/lib/workspace.sh"
+  if line=$(ws_outside register "$1" 2>/dev/null); then
+    echo "register: $line" >&2
+    exit 4
+  fi
 }
 
 locked() { # locked FILE COMMAND [ARGS…] — COMMAND under FILE's lock, or exit 2
@@ -169,6 +182,7 @@ cmd_set() {
   need_file "$file"
   state_known "$state" || { echo "unknown state: $state; one of $REGISTER_STATES" >&2; exit 2; }
   need_cells "$note" "$assigned" "$acceptance"
+  outside_guard "$file"
   locked "$file" set_row
 }
 
@@ -223,6 +237,7 @@ cmd_add() {
   fi
 
   need_cells "$item" "$assigned" "$acceptance" "$note"
+  outside_guard "$file"
   locked "$file" add_row
 }
 

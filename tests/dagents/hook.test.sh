@@ -289,5 +289,36 @@ check "session-start.sh parses" \
 check "entry point is at most 5,500 bytes" \
   "$([ "$(wc -c < "$HERE/../../plugins/dagents/skills/using-dagents/SKILL.md")" -le 5500 ] && echo yes || echo no)" "yes"
 
+# --- a feature workspace: its session start reads its own roadmap ---
+. "$HERE/fixtures/workspace.sh"
+WR="$TMP/wsroad"
+ws_repo "$WR"
+mkdir -p "$WR/docs/dagents/roadmaps"
+ws_roadmap() { # ws_roadmap NAME STATE
+  printf '%s\n' '# Roadmap' '' '**Product:** p' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | $1 | every epic resolved | docs/dagents/registers/data-gates.md | $2 | - |"
+}
+ws_roadmap Inherited open > "$WR/docs/dagents/roadmap.md"
+ws_roadmap Media closed > "$WR/docs/dagents/roadmaps/media.md"
+git -C "$WR" add -A && git -C "$WR" commit -qm roadmaps
+git -C "$WR" worktree add -q ../wsroad-media -b feat/media
+git -C "$WR" worktree add -q ../wsroad-data -b feat/data
+WMW=$(git -C "$TMP/wsroad-media" rev-parse --show-toplevel | tr -d '\r')
+WDW=$(git -C "$TMP/wsroad-data" rev-parse --show-toplevel | tr -d '\r')
+ws_hand "$WMW" docs/dagents/roadmaps/media.md
+ws_hand "$WDW" docs/dagents/registers/2026-11-28-data-programme.md
+ws_start() { # ws_start CWD — the Roadmap: lines session-start injects there
+  MSYS_NO_PATHCONV=1 jq -n --arg tp "$TR" --arg cwd "$1" \
+    '{hook_event_name:"SessionStart",session_id:"s-ws",transcript_path:$tp,cwd:$cwd,source:"startup"}' \
+    | HOME="$HOME_D" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:'
+}
+# A roadmap workspace need not hold the primary's roadmap.md.
+rm -f "$WMW/docs/dagents/roadmap.md"
+check "hooks: session-start uses the workspace roadmap — a roadmap workspace" "$(ws_start "$WMW")" \
+  "Roadmap: every milestone is closed (docs/dagents/roadmaps/media.md)."
+git -C "$WMW" checkout -q -- docs/dagents/roadmap.md
+check "hooks: session-start uses the workspace roadmap — an epic-register workspace" "$(ws_start "$WDW")" ""
+check "hooks: session-start uses the workspace roadmap — the primary" "$(ws_start "$WR" | grep -c '^Roadmap: M1 Inherited')" "1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
