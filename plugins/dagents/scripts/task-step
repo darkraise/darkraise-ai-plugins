@@ -653,6 +653,15 @@ first=${ids[0]}
 idlist=$(IFS=,; echo "${ids[*]}")
 
 plan=$(plan_locate "$plan_arg")
+# A plan the programme of a workspace owns may exist only on its branch: start
+# refuses before the file is looked for and before any amendment is folded in.
+if [ "$sub" = start ]; then
+  declare -F ws_outside >/dev/null || . "$HERE/lib/workspace.sh"
+  if outside=$(ws_outside plan "$plan_arg" 2>/dev/null); then
+    echo "task-step: $outside" >&2
+    exit 4
+  fi
+fi
 [ -f "$plan" ] || die "no such plan file: $plan"
 plan_require_same_project "$plan"
 ctx=$(_plan_ctx "$plan")
@@ -833,13 +842,8 @@ group_round_tasks() {
 do_start() {
   local base base7 out rc n a agent="" best=-1 rank unknown=0 exec_id="" suffix=")" label titles kept=0
   local template="$plugin_root/skills/subagent-driven-development/references/implementer-prompt.md"
-  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene outside
+  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene
 
-  declare -F ws_outside >/dev/null || . "$HERE/lib/workspace.sh"
-  if outside=$(ws_outside plan "$plan_arg" 2>/dev/null); then
-    echo "task-step: $outside" >&2
-    exit 4
-  fi
   if [ -f "$state" ] && [ "$reset" -eq 0 ]; then
     kept=1
     base=$(jq -r '.base' "$state" | tr -d '\r')

@@ -3864,7 +3864,9 @@ async function roadmapNameOf($: EngineInterface, dir: string): Promise<string | 
 }
 
 // A JSON record, read again only when its modification time changed; a
-// missing or unparsable file reads as null.
+// missing file reads as null. A file that exists but does not parse, such as
+// one caught mid-write, keeps the last value read, else reads as an empty
+// record: it is still a record, never the absence of one.
 async function recordAt($: EngineInterface, path: string): Promise<Record<string, unknown> | null> {
   const mtimeMs = (await $.fs.stat(path).catch(() => null))?.mtimeMs ?? null
   if (mtimeMs === null) {
@@ -3874,6 +3876,7 @@ async function recordAt($: EngineInterface, path: string): Promise<Record<string
   const known = S.recordsSeen.get(path)
   if (known !== undefined && known.mtimeMs === mtimeMs) return known.value
   const value = await readJson($, path)
+  if (value === null) return known?.value ?? {}
   S.recordsSeen.set(path, { mtimeMs, value })
   return value
 }

@@ -124,11 +124,12 @@ fw_lane
 mkdir -p "$L/.dagents/sdd/other" "$L/.dagents/sdd/2026-11-29-data-exports"
 printf 'x\n' > "$L/.dagents/sdd/other/x"
 printf '{}\n' > "$L/.dagents/sdd/2026-11-29-data-exports/review.json"
+lane_tip=$(git -C "$R" rev-parse "$WB--data-exports")
 out=$(run_in "$W" bash "$WSS" --session "$SID" merge --plan "$PE"); r1=$?
 run_in "$W" bash "$PW" close "$L" --branch "$WB--data-exports" --base "$WB" --plan "$PE" >/dev/null; r2=$?
 run_in "$W" bash "$FL" --session "$SID" release >/dev/null; r3=$?
 check "A15: a workspace's finishes never touch the feature base — the lane" \
-  "$r1:$r2:$r3:$(git -C "$W" merge-base --is-ancestor "$WB--data-exports" "$WB" 2>/dev/null; git -C "$W" log --format=%s "$WB" | grep -c '^exports$')" "0:0:0:1"
+  "$r1:$r2:$r3:$(git -C "$W" merge-base --is-ancestor "$lane_tip" "$WB" 2>/dev/null && echo merged || echo not-merged):$(git -C "$W" log --format=%s "$WB" | grep -c '^exports$')" "0:0:0:merged:1"
 check "A15: a workspace's finishes never touch the feature base — main is untouched" \
   "$(git -C "$R" rev-parse main):$(git -C "$R" merge-base --is-ancestor "$H" "$WB" && echo contains || echo lacks)" "$H:lacks"
 PARKED="$R/.dagents/removed-worktrees/$(basename "$L")"
@@ -160,6 +161,17 @@ rm -rf "$W/.dagents/sdd/2026-11-29-data-imports"
 OUT=$(run_in "$W" timeout 60 bash "$NS" --print --project)
 has "A29: a lane kept workspace-busy merges at the next idle finishing — routed first" \
   "$(grep '^\*\*Next:\*\*' <<<"$OUT")" "Merge the lane of \`$PE\` (kept workspace-busy) into $WB with dagents:finishing-a-development-branch."
+# At an auto run's own finish its run is still active: the finished plan's run
+# does not keep the workspace busy.
+mkdir -p "$R/.dagents/sdd/auto-run"
+jq -n --arg ws "$W" --arg plan "$PI" --arg sid "$SID" '{runId: "r-fin", active: true, session: $sid, isolation: "in-place",
+  startCheckout: $ws, workspace: $ws, plan: $plan, phase: "final"}' > "$R/.dagents/sdd/auto-run/r-fin.json"
+printf -- '- 2026-11-30 — `%s` — merged\n' "$PI" >> "$W/docs/dagents/plans/completed.md"
+OUT=$(run_in "$W" timeout 60 bash "$NS" --print --complete "$PI")
+has "A29: a lane kept workspace-busy merges at the next idle finishing — routed first at an auto run's own finish" \
+  "$(grep '^\*\*Next:\*\*' <<<"$OUT")" "Merge the lane of \`$PE\` (kept workspace-busy) into $WB with dagents:finishing-a-development-branch."
+rm -f "$R/.dagents/sdd/auto-run/r-fin.json"
+git -C "$W" checkout -q -- docs/dagents/plans/completed.md
 run_in "$W" bash "$WSS" --session "$SID" merge --plan "$PE" >/dev/null; r1=$?
 run_in "$W" bash "$FL" --session "$SID" release >/dev/null; r2=$?
 check "A29: a lane kept workspace-busy merges at the next idle finishing — merged" \

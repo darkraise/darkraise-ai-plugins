@@ -89,14 +89,16 @@ ws_ledger() {
 
 # stub_tmux DIR — a tmux on DIR/bin that appends its argv, one per line, to
 # DIR/tmux.argv; has-session answers from DIR/tmux.sessions, one name per
-# line, and new-session adds its name there.
+# line (an exact =NAME target too), new-session adds its name there and
+# kill-session removes it.
 stub_tmux() {
   mkdir -p "$1/bin"
   cat > "$1/bin/tmux" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$@" >> '$1/tmux.argv'
 case \${1:-} in
-  has-session) [ "\${2:-}" = -t ] && grep -qxF -- "\${3:-}" '$1/tmux.sessions' 2>/dev/null ;;
+  has-session) [ "\${2:-}" = -t ] && grep -qxF -- "\${3#=}" '$1/tmux.sessions' 2>/dev/null ;;
+  kill-session) [ "\${2:-}" = -t ] && grep -vxF -- "\${3#=}" '$1/tmux.sessions' > '$1/tmux.sessions.new'; mv -f '$1/tmux.sessions.new' '$1/tmux.sessions' ;;
   new-session) while [ \$# -gt 0 ]; do [ "\$1" != -s ] || { printf '%s\n' "\$2" >> '$1/tmux.sessions'; break; }; shift; done ;;
 esac
 EOF

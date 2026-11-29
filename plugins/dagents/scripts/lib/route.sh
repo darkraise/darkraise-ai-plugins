@@ -193,7 +193,9 @@ route_rows() {
   # workspace a lane kept because the workspace was busy goes ahead of every
   # row: its merge is what the busy workspace held up.
   declare -F ws_top >/dev/null || . "$_ROUTE_LIB_DIR/workspace.sh"
-  if here_ws=$(ws_top "$ROUTE_ROOT") && ! ws_busy "$here_ws" >/dev/null; then
+  # The finishing plan's own ledger, branch and still-active run are not work
+  # that keeps the workspace busy.
+  if here_ws=$(ws_top "$ROUTE_ROOT") && ! ws_busy "$here_ws" "${ROUTE_FINISHED:-}" >/dev/null; then
     while IFS=$'\t' read -r ltop lplan _; do
       [ -n "$ltop" ] && [ -n "$lplan" ] || continue
       # Read directly: finish-choice records a choice as a side effect.
@@ -288,7 +290,7 @@ route_rows() {
       fi
       # Never into a busy checkout: a busy workspace takes the plan in a lane.
       if [ -n "$route_ws" ]; then
-        if ws_busy "$route_ws" "$ROUTE_TARGET" >/dev/null; then
+        if ws_busy "$route_ws" "$ROUTE_TARGET" "${ROUTE_FINISHED:-}" >/dev/null; then
           ROUTE_ACTION="Open a lane for \`$ROUTE_TARGET\`: run \`scripts/workspace lane open --plan $ROUTE_TARGET --launch\` in $route_ws."
           ROUTE_LAUNCH_DIR=$route_ws
         else
