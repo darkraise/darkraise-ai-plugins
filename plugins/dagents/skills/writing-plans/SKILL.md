@@ -121,8 +121,8 @@ Constraints and Contracts.
 `<program spec path>` — sub-project <k> of <n> — next: <title of sub-project
 k+1, copied from the program's decomposition>. On the final sub-project,
 end with `— last` instead of `— next: …`. Omit the line otherwise, and
-always when the spec is an epic on `<docs>/roadmap.md`: the roadmap
-computes what comes next.]
+always when the spec is an epic on the roadmap `scripts/roadmap status`
+reads: the roadmap computes what comes next.]
 
 ## Global Constraints
 
