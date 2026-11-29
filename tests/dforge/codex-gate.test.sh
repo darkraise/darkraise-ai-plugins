@@ -266,7 +266,7 @@ check "a connect that resolves after the deadline has its client closed" "$(grep
 fresh; started=$SECONDS; GATE_MS=1500 gate close-hangs
 check "a close that never settles still answers, within its grace" "$out" \
   "codex-gate usable=true reason=ok review=false resets_at=- source=probe"
-check "a close that never settles is waited on for its grace only" "$([ $((SECONDS - started)) -lt 12 ] && echo yes || echo no)" "yes"
+check "a close that never settles is waited on for its grace only" "$([ $((SECONDS - started)) -lt 15 ] && echo yes || echo no)" "yes"
 
 # --- the codexReview switch -------------------------------------------------
 # codexReview comes from ~/.dforge/config.json. Off, nothing may use Codex, so

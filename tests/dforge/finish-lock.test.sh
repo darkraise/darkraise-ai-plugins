@@ -103,7 +103,8 @@ state=$(lk '[.state, .failedHead, .primaryBranch]')
 t0=$SECONDS
 err=$(fl_in "$REPO" --session s-lock-0002 take --wait 8 2>&1 >/dev/null); t1=$?
 took=$((SECONDS - t0))
-quick=no; [ "$took" -lt 2 ] && quick=yes
+# A refused take that waited would use its 8 s; a Windows runner needs over 2 s for the call alone.
+quick=no; [ "$took" -lt 7 ] && quick=yes
 err2=$(fl_in "$REPO" --session s-lock-0002 fail 2>&1 >/dev/null); f1=$?
 fl_in "$REPO" --session s-lock-0003 clear; c1=$?
 [ -f "$LOCK" ]; e1=$?
@@ -299,7 +300,8 @@ fl_in "$REPO" --session s-lock-0005 take --wait 8; w1=$?
 wait "$bg"
 fl_in "$REPO" --session s-lock-0005 release
 fl_in "$REPO" --session s-lock-0001 take --base main
-fl_in "$REPO" --session s-lock-0005 take --wait 2 2>/dev/null; w2=$?
+# The wait must outlast the first attempt, or the loop ends before it logs a wait: 2 s did not on a Windows runner.
+fl_in "$REPO" --session s-lock-0005 take --wait 6 2>/dev/null; w2=$?
 fl_in "$REPO" --session s-lock-0001 release
 rows=$(tail -n +"$((rows0 + 1))" "$LOG" | tr -d '\r' | awk -F'\t' '$2 == "finish-lock" { printf "%s;%s;%s|", $3, $5, $6 }')
 r="s-lock-0005;" rid=";$ID5|"
