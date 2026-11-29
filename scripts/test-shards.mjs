@@ -36,13 +36,13 @@ export const windowsSeconds = {
   'tests/dforge/auto-run-binding.test.sh': 269,
   'tests/dforge/auto-run-budget.test.sh': 263,
   'tests/dforge/auto-run-cleanup-and-long-runs.acceptance.test.sh': 1200,
-  'tests/dforge/auto-run-per-workspace.acceptance.test.sh': 480,
+  'tests/dforge/auto-run-per-workspace.acceptance.test.sh': 1750,
   'tests/dforge/auto-run-preflight.test.sh': 10,
   'tests/dforge/auto-run-runs.test.sh': 320,
   'tests/dforge/auto-run-skills.test.sh': 10,
   'tests/dforge/auto-run-worktree-setting-qa.acceptance.test.sh': 760,
   'tests/dforge/auto-run-worktree-setting.acceptance.test.sh': 240,
-  'tests/dforge/auto-run.test.sh': 1650,
+  'tests/dforge/auto-run.test.sh': 2380,
   'tests/dforge/bash32.test.sh': 10,
   'tests/dforge/budget-line.test.sh': 491,
   'tests/dforge/ci-mirror.test.sh': 60,
@@ -64,7 +64,7 @@ export const windowsSeconds = {
   'tests/dforge/executors.test.sh': 10,
   'tests/dforge/faster-plans.acceptance.test.sh': 900,
   'tests/dforge/finish-choice.test.sh': 93,
-  'tests/dforge/finish-lock.test.sh': 320,
+  'tests/dforge/finish-lock.test.sh': 700,
   'tests/dforge/fleet.test.sh': 10,
   'tests/dforge/gates-manifest.test.sh': 10,
   'tests/dforge/hook.test.sh': 100,
@@ -79,7 +79,7 @@ export const windowsSeconds = {
   'tests/dforge/lock.test.sh': 10,
   'tests/dforge/measured-proposals.acceptance.test.sh': 535,
   'tests/dforge/next-session-routing.acceptance.test.sh': 495,
-  'tests/dforge/next-step.test.sh': 1000,
+  'tests/dforge/next-step.test.sh': 1560,
   'tests/dforge/next-step-print.test.sh': 210,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dforge/plan-amend.test.sh': 390,
@@ -147,7 +147,7 @@ export const windowsSeconds = {
   'tests/dagents/ask.test.sh': 105,
   'tests/dagents/phase-0-verification.acceptance.test.sh': 159,
   'tests/dagents/auto-default.test.sh': 10,
-  'tests/dagents/auto-run-per-workspace.acceptance.test.sh': 420,
+  'tests/dagents/auto-run-per-workspace.acceptance.test.sh': 1350,
   'tests/dagents/auto-run-runs.test.sh': 320,
   'tests/dagents/auto-run-skills.test.sh': 10,
   'tests/dagents/auto-run-worktree-setting-qa.acceptance.test.sh': 493,
@@ -175,7 +175,7 @@ export const windowsSeconds = {
   'tests/dagents/executors.test.sh': 10,
   'tests/dagents/faster-plans.acceptance.test.sh': { 'a2 a3 a4 a5 a6 a7': 300, 'a8 a9 a10 a11 a12 a13': 340, 'a17 a18 a19 a20 a21 a22 a23': 470 },
   'tests/dagents/finish-choice.test.sh': 78,
-  'tests/dagents/finish-lock.test.sh': 320,
+  'tests/dagents/finish-lock.test.sh': 520,
   'tests/dagents/fleet.test.sh': 10,
   'tests/dagents/gates-manifest.test.sh': 10,
   'tests/dagents/hook.test.sh': 100,
@@ -192,7 +192,7 @@ export const windowsSeconds = {
   'tests/dagents/lock.test.sh': 10,
   'tests/dagents/native-routing.test.sh': 10,
   'tests/dagents/next-session-routing.acceptance.test.sh': 400,
-  'tests/dagents/next-step.test.sh': 931,
+  'tests/dagents/next-step.test.sh': 1300,
   'tests/dagents/next-step-print.test.sh': 230,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dagents/plan-amend.test.sh': 390,
@@ -271,6 +271,11 @@ export const windowsSeconds = {
 // Both parallel-session-handoff-qa suites took 560 s to over 600 s there, and
 // dforge's passed 900 s in run 46102284217, as next-step passed 1000 s and
 // auto-run-cleanup-and-long-runs 1200 s; their limits and weights follow.
+// Run 46256339524 killed auto-run at 2150 s with 265 of its 291 checks, dforge's
+// next-step at 1500 s with 326 of 337 and dagents' at 1200 s with 323 of 345,
+// dforge's finish-lock at 600 s with 35 of 40 (dagents' took 512 s), and the
+// auto-run-per-workspace suites at 600 s with 46 of 131 and 51 of 112 checks.
+// auto-run's 3000 s is why the Windows step runs for 52 minutes.
 export const suiteSeconds = {
   'tests/dforge/efficiency-measurement.acceptance.test.sh': 1400,
   'tests/dagents/efficiency-measurement.acceptance.test.sh': 900,
@@ -281,8 +286,8 @@ export const suiteSeconds = {
   'tests/dforge/task-loop-steps.acceptance.test.sh': 1200,
   'tests/dforge/task-step-base.test.sh': 1200,
   'tests/dforge/task-step.test.sh': 900,
-  'tests/dforge/next-step.test.sh': 1500,
-  'tests/dforge/auto-run.test.sh': 2150,
+  'tests/dforge/next-step.test.sh': 1950,
+  'tests/dforge/auto-run.test.sh': 3000,
   'tests/dforge/measured-proposals.acceptance.test.sh': 900,
   'tests/dforge/next-session-routing.acceptance.test.sh': 650,
   'tests/dforge/turn-end.test.sh': 1200,
@@ -291,7 +296,7 @@ export const suiteSeconds = {
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 1000,
   'tests/dagents/auto-run.test.sh': 1600,
   'tests/dagents/faster-plans.acceptance.test.sh': 1125,
-  'tests/dagents/next-step.test.sh': 1200,
+  'tests/dagents/next-step.test.sh': 1650,
   'tests/dagents/plan-lint.test.sh': 1200,
   'tests/dagents/speed-and-cost-followups.acceptance.test.sh': 1200,
   'tests/dagents/plan-revise.test.sh': 900,
@@ -303,6 +308,10 @@ export const suiteSeconds = {
   'tests/dagents/auto-run-worktree-setting-qa.acceptance.test.sh': 900,
   'tests/dforge/auto-run-worktree-setting-qa.acceptance.test.sh': 1000,
   'tests/dforge/auto-run-cleanup-and-long-runs.acceptance.test.sh': 1600,
+  'tests/dforge/finish-lock.test.sh': 900,
+  'tests/dagents/finish-lock.test.sh': 700,
+  'tests/dforge/auto-run-per-workspace.acceptance.test.sh': 2200,
+  'tests/dagents/auto-run-per-workspace.acceptance.test.sh': 1700,
 };
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.
