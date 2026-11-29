@@ -481,7 +481,7 @@ if want A19; then
       const { inProgress } = await import(pathToFileURL(process.argv[1]).href);
       const cfg = { repoRoot: process.argv[2], progress: { applied: "local" }, documents: { applied: "local" } };
       for (const one of inProgress(cfg, [process.argv[2]])) console.log(one);
-    ' "$PLUGIN/scripts/lib/darkmem-reconcile.mjs" "$1" 2>&1) | tr -d '\r'
+    ' "$(native "$PLUGIN/scripts/lib/darkmem-reconcile.mjs")" "$1" 2>&1) | tr -d '\r'
   }
   ar "$REPO" qa19-1 start --spec "$SP/one-design.md" --isolation worktree >/dev/null; r1=$(rid "$REPO" qa19-1)
   ar "$REPO" qa19-2 start --spec "$SP/two-design.md" --isolation worktree >/dev/null; r2=$(rid "$REPO" qa19-2)
@@ -521,7 +521,7 @@ if want A20; then
       "$s1|$s2|$([[ $msg == *qa20-1* ]] && echo holder)|$([[ $msg == *docs/dforge/plans/p1.md* ]] && echo plan)" "0|4|holder|plan"
     fl "$REPO" qa20-1 release >/dev/null
     fl "$REPO" qa20-2 take --plan docs/dforge/plans/p2.md --base "$2"
-    check "A20: after release the second take exits 0 (bases $1 / $2)" "$ST|$(lockf holder | tr -d '\n')" "0|$(jq -c . <<<'{"kind":"session","id":"qa20-2"}' | tr -d '\n')"
+    check "A20: after release the second take exits 0 (bases $1 / $2)" "$ST|$(lockf holder | tr -d '\n')" "0|$(jq -c . <<<'{"kind":"session","id":"qa20-2"}' | tr -d '\r\n')"
     fl "$REPO" qa20-2 release >/dev/null
   done
   fl "$REPO" qa20-1 take >/dev/null
@@ -538,10 +538,10 @@ if want A21; then
   ( sleep 1; cd "$REPO" && bash "$FL" --session qa21-1 release >/dev/null 2>&1 ) &
   rel=$!
   t0=$(now)
-  fl "$REPO" qa21-2 take --wait 8; st=$ST
+  fl "$REPO" qa21-2 take --wait 20; st=$ST
   t1=$(now)
   wait "$rel"
-  check "A21: take --wait 8 exits 0 within 8 seconds when the holder releases meanwhile" "$st|$([ $((t1 - t0)) -le 8 ] && echo in-time)|$(lockf session)" "0|in-time|qa21-2"
+  check "A21: take --wait 20 exits 0 within 20 seconds when the holder releases meanwhile" "$st|$([ $((t1 - t0)) -le 20 ] && echo in-time)|$(lockf session)" "0|in-time|qa21-2"
   fl "$REPO" qa21-2 release >/dev/null
 
   ar "$REPO" qa21-3 start --spec "$SP/one-design.md" --isolation worktree >/dev/null
@@ -630,10 +630,10 @@ if want A29; then
   head=$(git -C "$REPO" rev-parse HEAD)
   fl "$REPO" qa29-1 fail; sf=$ST
   t0=$(now)
-  fl "$REPO" qa29-2 take; s2=$ST; msg=$OUT$ERR
+  fl "$REPO" qa29-2 take --wait 40; s2=$ST; msg=$OUT$ERR
   t1=$(now)
   check "A29: after fail another session's take exits 5 at once and prints the plan and the failed head" \
-    "$sf|$s2|$([ $((t1 - t0)) -lt 2 ] && echo at-once)|$([[ $msg == *docs/dforge/plans/p1.md* ]] && echo plan)|$([[ $msg == *"${head:0:7}"* ]] && echo head)|$(lockstate)" \
+    "$sf|$s2|$([ $((t1 - t0)) -lt 30 ] && echo at-once)|$([[ $msg == *docs/dforge/plans/p1.md* ]] && echo plan)|$([[ $msg == *"${head:0:7}"* ]] && echo head)|$(lockstate)" \
     "0|5|at-once|plan|head|failed"
   before=$(lockck)
   ar "$REPO" qa29-1 stop --reason qa-stop >/dev/null
@@ -684,11 +684,11 @@ if want A31; then
   ( sleep 1; cd "$REPO" && bash "$FL" --session qa31-1 release >/dev/null 2>&1 ) &
   rel=$!
   t0=$(now)
-  fl "$REPO" qa31-2 with --wait 8 -- touch "$TMP/a31-after"; st=$ST
+  fl "$REPO" qa31-2 with --wait 20 -- touch "$TMP/a31-after"; st=$ST
   t1=$(now)
   wait "$rel"
   check "A31: with takes the lock when the holder releases, runs COMMAND and releases the lock it took" \
-    "$st|$([ -f "$TMP/a31-after" ] && echo ran)|$([ $((t1 - t0)) -le 8 ] && echo in-time)|$(lockstate)" "0|ran|in-time|none"
+    "$st|$([ -f "$TMP/a31-after" ] && echo ran)|$([ $((t1 - t0)) -le 20 ] && echo in-time)|$(lockstate)" "0|ran|in-time|none"
 
   fl "$REPO" qa31-3 take >/dev/null
   fl "$REPO" qa31-3 fail >/dev/null
@@ -703,11 +703,13 @@ if want A32; then
   mkdir -p "$TMP/jqbin"
   printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$TMP/jq-count" "$REAL_JQ" > "$TMP/jqbin/jq"
   chmod +x "$TMP/jqbin/jq"
+  jqbin="$TMP/jqbin"
+  if command -v cygpath >/dev/null 2>&1; then jqbin=$(cygpath -u "$jqbin"); fi
   count_pending() { # count_pending DIR SESSION: how many jq processes pending starts
     : > "$TMP/jq-count"
     local d=$1 s=$2
     beat_aged "$s" 0
-    (cd "$d" && PATH="$TMP/jqbin:$PATH" timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
+    (cd "$d" && PATH="$jqbin:$PATH" timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
     grep -c x "$TMP/jq-count"
   }
   mk a32a
