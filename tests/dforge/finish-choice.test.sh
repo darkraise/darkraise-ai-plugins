@@ -176,5 +176,105 @@ check "clear: an extra argument is a usage error" \
   "$clear_rc:$([ -e "$file" ] && echo kept || echo deleted):$get_rc:$([ -e .dforge/sdd/finish.json ] && echo created || echo none)" "2:kept:2:none"
 rm -f "$HOME/.dforge/config.json"
 
+# --- next: what finishing does now ---
+rm -f "$HOME/.dforge/config.json"
+np() { printf '# Plan\n' > "docs/plans/$1.md"; }
+nx() { fc next --plan "docs/plans/$1.md"; }
+rcs=""
+np nt-none
+out=$(nx nt-none); rcs+=$?
+check "next table: nothing recorded is menu" "$out" "menu"
+np nt-wait; fc set wait --plan docs/plans/nt-wait.md >/dev/null
+out=$(nx nt-wait); rcs+=$?
+check "next table: wait is menu" "$out" "menu"
+np nt-merge; fc set merge --base main --plan docs/plans/nt-merge.md >/dev/null
+out=$(nx nt-merge); rcs+=$?
+check "next table: merge, then its base" "$out" $'merge\nbase main'
+np nt-pr; fc set pr --plan docs/plans/nt-pr.md >/dev/null
+out=$(nx nt-pr); rcs+=$?
+check "next table: pr with no base line" "$out" "pr"
+np nt-keep; fc set keep --plan docs/plans/nt-keep.md >/dev/null
+out=$(nx nt-keep); rcs+=$?
+check "next table: keep" "$out" "keep"
+np nt-am; fc set merge --plan docs/plans/nt-am.md >/dev/null; fc answer merge --plan docs/plans/nt-am.md
+out=$(nx nt-am); rcs+=$?
+check "next table: an answered merge is menu" "$out" "menu"
+np nt-ak; fc set keep --plan docs/plans/nt-ak.md >/dev/null; fc answer keep --plan docs/plans/nt-ak.md
+out=$(nx nt-ak); rcs+=$?
+check "next table: an answered keep is menu" "$out" "menu"
+np nt-fired; mkdir -p .dforge/sdd/nt-fired
+printf '{"action":"merge","base":"main","chosenAt":%d,"firedAt":%d}\n' "$T0" "$T0" > .dforge/sdd/nt-fired/finish.json
+out=$(nx nt-fired); rcs+=$?
+check "next table: a fired record is menu" "$out" "menu"
+spec_plan nt-spec $'# S\n\n## Decisions\n\nFinish: pr\n'
+out=$(nx nt-spec); rcs+=$?
+check "next table: the spec's Finish line" "$out" "pr"
+np nt-setting; printf '{"finishAction":"merge"}\n' > "$HOME/.dforge/config.json"
+out=$(nx nt-setting); rcs+=$?
+check "next table: the finishAction setting" "$out" "merge"
+rm -f "$HOME/.dforge/config.json"
+check "next table: every call exits 0" "$rcs" "0000000000"
+
+# --- a blocker kept the choice from running ---
+np nb; fc set merge --base main --plan docs/plans/nb.md >/dev/null
+fc answer keep --blocked lock "the primary was held by run 1" --plan docs/plans/nb.md
+check "next blocked: resumes the choice" "$(nx nb)" $'merge\nbase main\nblocked lock the primary was held by run 1'
+fc answer keep --blocked staged "index" --plan docs/plans/nb.md
+check "next blocked: a second blocker replaces the first" "$(nx nb)" $'merge\nbase main\nblocked staged index'
+fc answer merge --plan docs/plans/nb.md
+check "next blocked: a plain answer ends it" "$(nx nb):$(jq -r 'has("blocked")' .dforge/sdd/nb/finish.json)" "menu:false"
+
+np br; fc set keep --plan docs/plans/br.md >/dev/null
+cp .dforge/sdd/br/finish.json "$TMP/br-before"
+fc answer keep --blocked lock "x" --plan docs/plans/br.md >/dev/null 2>&1; r1=$?
+fc set merge --plan docs/plans/br.md >/dev/null
+cp .dforge/sdd/br/finish.json "$TMP/br-merge"
+fc answer keep --blocked nope "x" --plan docs/plans/br.md >/dev/null 2>&1; r2=$?
+cmp -s .dforge/sdd/br/finish.json "$TMP/br-merge"; s2=$?
+fc answer keep --blocked lock $'two\nlines' --plan docs/plans/br.md >/dev/null 2>&1; r3=$?
+cmp -s .dforge/sdd/br/finish.json "$TMP/br-merge"; s3=$?
+fc set keep --plan docs/plans/br.md >/dev/null
+check "blocked refusals: a recorded keep, an unknown case, a line break" "$r1:$r2:$s2:$r3:$s3" "2:2:0:2:0"
+fc answer keep --blocked lock "x" --plan docs/plans/br.md >/dev/null 2>&1
+check "blocked refusals: the keep record is unchanged" "$(jq -r '[.action, (.answer | tostring), has("blocked")] | join(" ")' .dforge/sdd/br/finish.json)" "keep null false"
+
+# --- the no-plan record of a blocked choice ---
+git init -q -b w1 "$TMP/np"
+git -C "$TMP/np" commit -q --allow-empty -m init
+(
+  cd "$TMP/np"
+  fc set merge >/dev/null
+  fc answer keep --blocked git "refused"
+  err=$(fc clear 2>&1 >/dev/null); rc=$?
+  check "no-plan blocked record: clear keeps it" "$rc:$err:$([ -s .dforge/sdd/finish.json ] && echo kept || echo gone)" \
+    "0:finish-choice: kept the blocked record (git):kept"
+  check "no-plan blocked record: next resumes it on its branch" "$(fc next)" $'merge\nblocked git refused'
+  git switch -q -c w2
+  check "no-plan blocked record: another branch is menu" "$(fc next)" "menu"
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np-counts"
+)
+read -r np_pass np_fail < "$TMP/np-counts"; pass=$np_pass fail=$np_fail
+
+# --- the plan's checkout ---
+R="$TMP/pc"
+git init -q -b main "$R"
+mkdir -p "$R/docs/plans" && printf '# Plan\n' > "$R/docs/plans/p.md"
+git -C "$R" add docs && git -C "$R" commit -q -m plan
+git -C "$R" worktree add -q ../pc-wt -b wt
+W=$(git -C "$TMP/pc-wt" rev-parse --show-toplevel)
+mkdir -p "$W/.dforge/sdd/p" && printf '# SDD ledger — plan: docs/plans/p.md\n' > "$W/.dforge/sdd/p/progress.md"
+(cd "$R" && fc set merge --base main --plan docs/plans/p.md >/dev/null && fc answer keep --blocked git "refused" --plan docs/plans/p.md)
+check "plan's checkout: the ledger's worktree holds the record" \
+  "$(jq -r .action "$W/.dforge/sdd/p/finish.json" 2>/dev/null):$([ -e "$R/.dforge/sdd/p/finish.json" ] && echo primary || echo none)" "merge:none"
+check "plan's checkout: next reads it there" "$(cd "$W" && fc next --plan docs/plans/p.md | head -1)" "merge"
+rm -rf "$W/.dforge/sdd/p"
+(cd "$W" && bash "$HERE/../../plugins/dforge/scripts/plan-worktree" mark --plan p >/dev/null)
+(cd "$R" && fc set pr --plan docs/plans/p.md >/dev/null)
+check "plan's checkout: a worktree made for the plan holds it" \
+  "$(jq -r .action "$W/.dforge/sdd/p/finish.json" 2>/dev/null):$([ -e "$R/.dforge/sdd/p/finish.json" ] && echo primary || echo none)" "pr:none"
+rm -f "$W/.dforge/sdd/worktree.json"
+(cd "$R" && fc set keep --plan docs/plans/p.md >/dev/null)
+check "plan's checkout: otherwise the primary holds it" "$(jq -r .action "$R/.dforge/sdd/p/finish.json" 2>/dev/null)" "keep"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

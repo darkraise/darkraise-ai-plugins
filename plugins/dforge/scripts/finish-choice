@@ -15,11 +15,26 @@
 #                               spec's `Finish:` line in ## Decisions (with
 #                               --plan), else the finishAction setting when it
 #                               is anything but ask.
-#   answer ACTION               record that finishing acted on the choice, or
+#   next                        what finishing does now, after get's fallbacks:
+#                               merge | pr | keep | menu, then `base <branch>`
+#                               when one is recorded, then `blocked <case>
+#                               <reason>` when it resumes a blocked choice.
+#                               Always exit 0 but for usage errors.
+#   answer ACTION [--blocked CASE REASON]
+#                               record that finishing acted on the choice, or
 #                               that the menu was answered (merge | pr | keep |
 #                               discard); an answered choice is never re-run.
 #                               With nothing recorded, it creates the record.
-#   clear                       forget the choice
+#                               --blocked records that a blocker kept a
+#                               recorded merge or pr from running: CASE is
+#                               deferred-task, cannot-test, deferred-rows,
+#                               ui-proof, lock, no-base, staged, merged-red or
+#                               git, and next resumes the choice.
+#   clear                       forget the choice; without --plan a blocked
+#                               record is kept
+#
+# With --plan the record lives in the plan's checkout (plan_checkout), which
+# may be another worktree than this one.
 #
 # FINISH_CHOICE_NOW (epoch seconds) stands in for the clock in tests.
 set -euo pipefail
@@ -35,19 +50,31 @@ command -v jq >/dev/null 2>&1 || { echo "finish-choice needs jq" >&2; exit 2; }
 cmd=$1; shift
 
 plan=""
+blocked_case="" blocked_reason="" blocked_given=0
 args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
+    --blocked) [ $# -ge 3 ] || usage; blocked_case=$2; blocked_reason=$3; blocked_given=1; shift 3 ;;
     *) args+=("$1"); shift ;;
   esac
 done
 set -- "${args[@]+"${args[@]}"}"
+[ "$blocked_given" -eq 0 ] || [ "$cmd" = answer ] || usage
 
+root=$(git rev-parse --show-toplevel 2>/dev/null | tr -d '\r') || root=""
+[ -n "$root" ] || { echo "not inside a git repository" >&2; exit 2; }
+checkout=$root
 if [ -n "$plan" ]; then
-  dir=$(bash "$HERE/sdd-workspace" "$plan")
+  checkout=$(plan_checkout "$root" "$(plan_locate "$plan")")
+  if [ "$checkout" -ef "$root" ]; then
+    dir=$(bash "$HERE/sdd-workspace" "$plan")
+  else
+    dir=$(dforge_workspace "$(basename "$plan" .md)" "$checkout")
+    mkdir -p "$dir"
+    dforge_self_ignore "$(dirname "$dir")"
+  fi
 else
-  root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not inside a git repository" >&2; exit 2; }
   dir="$(dforge_dir state "$root")/sdd"
   mkdir -p "$dir"
   dforge_self_ignore "$dir"
@@ -133,11 +160,52 @@ show() {
 }
 record_answer() { # record_answer ACTION
   if [ -s "$file" ]; then
-    write '.answer = $answer | .answeredAt = $now' --arg answer "$1" --argjson now "$now"
+    write '.answer = $answer | .answeredAt = $now | del(.blocked)' --arg answer "$1" --argjson now "$now"
   else
     write '{action: $answer, base: null, chosenAt: $now, source: "answer", answer: $answer, answeredAt: $now}' \
       -n --arg answer "$1" --argjson now "$now"
   fi
+}
+# A blocker kept a recorded merge or pr from running: the answer is recorded
+# with the case, so next resumes the choice once the blocker is gone. The
+# branch is the plan checkout's, so a no-plan record left on one branch never
+# resumes on another.
+record_blocked() { # record_blocked ACTION CASE REASON
+  local action branch
+  action=$([ -s "$file" ] && jq -r '.action // empty' < "$file" 2>/dev/null | tr -d '\r') || action=""
+  case $action in merge|pr) ;; *) echo "--blocked needs a recorded merge or pr" >&2; return 2 ;; esac
+  branch=$(git -C "$checkout" branch --show-current 2>/dev/null | tr -d '\r') || branch=""
+  write '.answer = $answer | .answeredAt = $now
+         | .blocked = {case: $case, reason: $reason, branch: (if $branch == "" then null else $branch end)}' \
+    --arg answer "$1" --argjson now "$now" --arg case "$2" --arg reason "$3" --arg branch "$branch"
+}
+# next — line 1 one of merge, pr, keep, menu; a resumed blocked choice repeats
+# its action. An answered choice (or one an older version fired) is menu.
+next_action() {
+  local here_branch=""
+  from_spec || return
+  from_setting || return
+  [ -s "$file" ] || { echo menu; return 0; }
+  [ -n "$plan" ] || here_branch=$(git branch --show-current 2>/dev/null | tr -d '\r') || here_branch=""
+  jq -r --arg noplan "$([ -n "$plan" ] || echo 1)" --arg here "$here_branch" '
+    def base_line: if (.base | type) == "string" and .base != "" then "base " + .base else empty end;
+    if (.blocked | type) == "object" and (.action == "merge" or .action == "pr") then
+      if $noplan == "1" and (.blocked.branch // "") != $here then "menu"
+      else .action, base_line, "blocked \(.blocked.case) \(.blocked.reason)" end
+    elif .answer != null or .firedAt != null then "menu"
+    elif .action == "merge" or .action == "pr" or .action == "keep" then .action, base_line
+    else "menu" end' < "$file" 2>/dev/null | tr -d '\r' || echo menu
+}
+forget() {
+  local kept
+  if [ -z "$plan" ] && [ -s "$file" ]; then
+    kept=$(jq -r 'if (.blocked | type) == "object" then .blocked.case else empty end' < "$file" 2>/dev/null | tr -d '\r') || kept=""
+    if [ -n "$kept" ]; then
+      echo "finish-choice: kept the blocked record ($kept)" >&2
+      return 0
+    fi
+  fi
+  rm -f "$file"
 }
 
 # The arguments are checked first; then the command runs under the record's
@@ -155,14 +223,30 @@ case $cmd in
     [ $# -eq 0 ] || usage
     body=(show)
     ;;
+  next)
+    [ $# -eq 0 ] || usage
+    body=(next_action)
+    ;;
   answer)
     [ $# -eq 1 ] || usage
     case $1 in merge|pr|keep|discard) ;; *) echo "answer takes one of: merge pr keep discard" >&2; exit 2 ;; esac
-    body=(record_answer "$1")
+    if [ "$blocked_given" -eq 1 ]; then
+      case $1 in keep|merge|pr) ;; *) echo "answer takes one of: keep merge pr with --blocked" >&2; exit 2 ;; esac
+      case $blocked_case in
+        deferred-task|cannot-test|deferred-rows|ui-proof|lock|no-base|staged|merged-red|git) ;;
+        *) echo "unknown blocked case: $blocked_case" >&2; exit 2 ;;
+      esac
+      case $blocked_reason in
+        *[[:cntrl:]]*) echo "a reason cannot hold a line break or a control character" >&2; exit 2 ;;
+      esac
+      body=(record_blocked "$1" "$blocked_case" "$blocked_reason")
+    else
+      body=(record_answer "$1")
+    fi
     ;;
   clear)
     [ $# -eq 0 ] || usage
-    body=(rm -f "$file")
+    body=(forget)
     ;;
   *) usage ;;
 esac

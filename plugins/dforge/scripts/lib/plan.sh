@@ -311,6 +311,29 @@ plan_ledger_any() {
   return 1
 }
 
+# plan_checkout ROOT PLAN — the absolute top level of the checkout PLAN's work
+# lives in: the spec's one rule for it, which every reader of a plan's finish
+# record and handoff shares. The checkout holding the plan's ledger, else the
+# first linked worktree whose record says it was made for the plan, else ROOT.
+# Never fails; reads one record per worktree that has one.
+plan_checkout() {
+  local root=$1 hit name wt rec primary=1
+  if hit=$(plan_ledger_any "$root" "$2" 2>/dev/null) && [ -n "$hit" ]; then
+    printf '%s\n' "${hit#*$'\t'}"
+    return 0
+  fi
+  name=$(basename "$2" .md)
+  while IFS= read -r wt; do
+    if [ "$primary" -eq 1 ]; then primary=0; continue; fi
+    rec="$(dforge_dir state "$wt")/sdd/worktree.json"
+    [ -s "$rec" ] || continue
+    [ "$(jq -r '.madeFor // empty' < "$rec" 2>/dev/null | tr -d '\r')" = "$name" ] || continue
+    printf '%s\n' "$wt"
+    return 0
+  done < <(git -C "$root" worktree list --porcelain 2>/dev/null | tr -d '\r' | sed -n 's/^worktree //p')
+  printf '%s\n' "$root"
+}
+
 # _plan_ledger_names LEDGER CHECKOUT KEY — true when LEDGER's identity line
 # names the plan whose name key is KEY. An absolute path in another checkout is
 # named from that checkout's top by prefix: naming it through the store roots
