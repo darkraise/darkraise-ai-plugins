@@ -349,6 +349,19 @@ out=$(cd "$R" && pw close "$R" --branch feat-p --base main 2>&1); rc=$?
 case $out in "in place: branch feat-p kept: "?*) shape=kept ;; *) shape="$out" ;; esac
 check "close in place: a checked-out branch is kept" "$rc:$shape:$(ref "$R" feat-p)" "0:kept:kept"
 
+# a --plan that is no single path component is refused before anything goes
+R=$(newrepo badplan)
+git -C "$R" switch -q -c feat-b
+commit_in "$R" b.txt
+git -C "$R" switch -q main
+merge_in "$R" feat-b
+mkdir -p "$R/.dagents/sdd/other"
+for bad in / . ..; do
+  out=$(cd "$R" && pw close "$R" --branch feat-b --base main --plan "$bad" 2>&1); rc=$?
+  check "close: --plan $bad exits 2 and removes nothing" \
+    "$rc:$out:$(ref "$R" feat-b):$(gone "$R/.dagents/sdd/other")" "2:plan-worktree: --plan names no plan: $bad:kept:present"
+done
+
 # outside
 mkdir -p "$TMP/outside"
 (cd "$R" && pw close "$TMP/outside" --branch feat-p --base main >/dev/null 2>&1)
