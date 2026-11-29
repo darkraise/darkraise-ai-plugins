@@ -462,5 +462,14 @@ err=$(fl_in "$REPO" --session s-fin-0007 release 2>&1 >/dev/null); r1=$?
 check "release: another holder's lock is left and said" "$r1|$err|$(lk .state)" \
   "0|finish-lock: nothing released: the lock is held by session s-fin-00|\"held\""
 
+# --- a holder whose run file cannot be parsed is not judged gone ---
+fin_repo fin-unparsed
+run_in s-fin-0008
+fl_in "$REPO" --session s-fin-0008 take
+printf 'not json\n' > "$REPO/.dagents/sdd/auto-run/$RID.json"
+fl_in "$REPO" --session s-fin-0009 take --wait 0 >/dev/null 2>&1; t1=$?
+check "take: a holder whose run file cannot be parsed keeps the lock" "$t1|$(lk '[.state, .holder.kind, .holder.id]')" \
+  "4|[\"held\",\"run\",\"$RID\"]"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
