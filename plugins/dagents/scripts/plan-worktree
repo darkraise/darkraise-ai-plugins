@@ -33,6 +33,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/native-path.sh"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/workspace.sh"
+. "$HERE/lib/worktree-park.sh"
 
 usage() { sed -n '/^# Usage:/,/^# PLAN_WORKTREE_NOW/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "plan-worktree needs jq" >&2; exit 2; }
@@ -144,27 +146,8 @@ where_is() { # where_is TOP — its branch, or `detached <sha7>`
   if [ -n "$b" ]; then printf '%s' "$b"; else printf 'detached %s' "$(git -C "$1" rev-parse --short=7 HEAD | tr -d '\r')"; fi
 }
 
-# State files a removal would lose, relative to the state directory: every
-# file but the plan's workspace, the record, the self-ignore files and locks.
-state_files() { # state_files STATE_DIR
-  local skip=""
-  [ -d "$1" ] || return 0
-  [ -z "$plan" ] || skip="sdd/$(pw_plan_name)"
-  (cd "$1" && find . -mindepth 1 \( -type f -o -type l \) -print) | sed 's#^\./##' | while IFS= read -r rel; do
-    case $rel in
-      sdd/worktree.json|.gitignore|*/.gitignore|*.lock|*.lock/*|*/*.lock/*) continue ;;
-    esac
-    [ -z "$skip" ] || case $rel in "$skip"/*) continue ;; esac
-    printf '%s\n' "$rel"
-  done
-}
-move_file() { # move_file FROM TO
-  mkdir -p -- "$(dirname "$2")" || return 1
-  mv -f -- "$1" "$2" 2>/dev/null || { cp -pR -- "$1" "$2" && rm -rf -- "$1"; }
-}
-
 close_made() {
-  local state dirty ignored moved="" done_list="" n=0 parked="" name rel msg="" kept i stuck=""
+  local dirty ignored park parked="" n=0 msg="" kept
   dirty=$(git -C "$top" status --porcelain -uall | tr -d '\r')
   if [ -n "$dirty" ]; then
     printf 'uncommitted files in %s:\n%s\n' "$top" "$dirty"
@@ -177,36 +160,13 @@ close_made() {
     printf "run later from %s: git worktree remove '%s' && git worktree prune && git branch -d %s\n" "$primary" "$top" "$branch"
     exit 6
   fi
-  state=$(dagents_dir state "$top")
-  moved=$(state_files "$state")
-  if [ -n "$moved" ]; then
-    mkdir -p -- "$(dagents_dir state "$primary")/removed-worktrees"
-    dagents_self_ignore "$(dagents_dir state "$primary")/removed-worktrees"
-    name=$(basename "$top")
-    parked="$(dagents_dir state "$primary")/removed-worktrees/$name"
-    i=2
-    while [ -e "$parked" ]; do parked="$(dagents_dir state "$primary")/removed-worktrees/$name-$i"; i=$((i + 1)); done
-    while IFS= read -r rel; do
-      if move_file "$state/$rel" "$parked/$rel"; then
-        n=$((n + 1))
-        done_list+="$rel"$'\n'
-      else
-        msg="cannot move $state/$rel aside"
-        break
-      fi
-    done <<<"$moved"
-  fi
+  if ! park=$(wp_park "$top" "$primary" "$plan"); then msg=${park#*$'\t'*$'\t'}; fi
+  parked=${park%%$'\t'*}
+  n=${park#*$'\t'}; n=${n%%$'\t'*}
   # A file that could not be moved aside would go with the worktree, so its
-  # failure ends the close as a failed removal does. Only the files that moved
-  # go back: a failed copy's partial file must never replace its original.
+  # failure ends the close as a failed removal does.
   if [ -n "$msg" ] || ! msg=$(git -C "$primary" worktree remove "$top" 2>&1); then
-    if [ -n "$moved" ]; then
-      while IFS= read -r rel; do
-        [ -z "$rel" ] || move_file "$parked/$rel" "$state/$rel" || stuck=1
-      done <<<"$done_list"
-      if [ -z "$stuck" ]; then rm -rf -- "$parked"
-      else printf 'state left in %s: not every file moved back\n' "$parked"; fi
-    fi
+    wp_restore "$top" "$parked" || printf 'state left in %s: not every file moved back\n' "$parked"
     printf 'removal failed: %s\n' "$(first_line <<<"$msg")"
     printf "run later from %s: git worktree remove '%s' && git worktree prune && git branch -d %s\n" "$primary" "$top" "$branch"
     exit 6
@@ -250,6 +210,21 @@ close_in_place() {
     printf 'in place: branch %s kept: %s\n' "$branch" "$(first_line <<<"$msg")"
   fi
   drop_workspace "$top"
+}
+
+# refuse_workspace — exit 4 for a close that would remove a feature workspace
+# or delete its branch; a borrowed record in one closes as any other.
+refuse_workspace() {
+  local ws
+  if [ "$kind" != borrowed ] && [ -f "$(dagents_dir state "$top")/sdd/workspace.json" ]; then
+    printf '%s is the feature workspace of %s; remove it with workspace remove\n' "$top" "$(ws_get programme "$top")"
+    exit 4
+  fi
+  while IFS= read -r ws; do
+    [ -n "$ws" ] && [ "$(ws_get branch "$ws")" = "$branch" ] || continue
+    printf '%s is the branch of feature workspace %s; remove it with workspace remove\n' "$branch" "$ws"
+    exit 4
+  done < <(ws_all "$primary")
 }
 
 case $cmd in
@@ -298,6 +273,7 @@ case $cmd in
     top=$(pw_top "$path")
     record=$(pw_record "$top")
     kind=$(plan_worktree_kind "$top" "$primary") || { printf '%s holds no readable record\n' "$record"; exit 2; }
+    refuse_workspace
     if [ "$discard" -eq 0 ]; then
       subject=$branch
       [ "$kind" != made ] || [ "$(pw_branch "$top")" = "$branch" ] || subject=HEAD
