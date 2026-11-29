@@ -2886,7 +2886,7 @@ describe('dense pane', () => {
     expect((await ui.find({ key: 'dense-guard' }))?.text).toMatch(/^grd +✗ 1 refused$/)
     expect((await ui.find({ key: 'pane-short' }))?.text).toBe('Dense: pane has 34 rows, Detailed needs 44')
     expect(await ui.find({ key: 'pane-density' })).toBeUndefined()
-    for (const key of ['pane-settings', 'pane-minimize', 'pane-compact']) expect(await ui.find({ key })).toBeDefined()
+    for (const [key, hotkey] of [['pane-settings', 's'], ['pane-minimize', 'm'], ['pane-compact', 'c']]) expect((await ui.find({ key }))?.props.hotkey).toBe(hotkey)
     expect(JSON.parse(written[CONFIG] ?? '{}').density).toBeUndefined()
   })
 
