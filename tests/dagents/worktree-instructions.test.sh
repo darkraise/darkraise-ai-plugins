@@ -46,5 +46,29 @@ check 'node setup example runs the declared bun version' "$(node_setup 'bun@1.1.
 check 'node setup example uses an installed npm at the declared version' "$(node_setup 'npm@10.9.0' 10.9.0)" 'npm install'
 check 'node setup example without npx uses the installed bun' "$(node_setup 'bun@1.1.30' 1.1.31 nonpx)" 'bun install'
 
+
+# Every finish-choice, plan-worktree and register subcommand the skills and
+# references name is one the script's usage lists; no subcommand is run.
+D=${WI_SKILLS_DIR:-$P}
+git init -q "$TMP/usage"
+listed() { # listed <script> — the first word of each usage line, its name stripped
+  (cd "$TMP/usage" && bash "$P/scripts/$1" nosuchcommand 2>&1) | tr -d '\r' \
+    | sed -E 's/^[[:space:]]+//; s/^[Uu]sage:[[:space:]]*//; s/^(finish-choice|plan-worktree|register)[[:space:]]+//' \
+    | awk 'NF { print $1 }' | sort -u
+}
+for s in finish-choice plan-worktree register; do listed "$s" > "$TMP/listed-$s"; done
+bad=""
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  while IFS= read -r hit; do
+    s=${hit%% *} w=${hit#* }; s=${s#scripts/}
+    grep -qxF -- "$w" "$TMP/listed-$s" || bad="$bad${f#"$D"/}: scripts/$s $w; "
+  done < <(grep -oE 'scripts/(finish-choice|plan-worktree|register) [a-z][a-z-]*' "$f" || true)
+  while IFS= read -r line; do
+    case $line in *--complete*|*--kept*) ;; *) bad="$bad${f#"$D"/}: $line; " ;; esac
+  done < <(grep -E 'scripts/next-step.*--launch-in|--launch-in.*scripts/next-step' "$f" || true)
+done < <({ ls "$D"/skills/*/SKILL.md; find "$D/skills" -path '*/references/*' -name '*.md'; find "$D/reference" -name '*.md'; } 2>/dev/null | sort -u)
+check 'named script commands exist' "$bad" ''
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

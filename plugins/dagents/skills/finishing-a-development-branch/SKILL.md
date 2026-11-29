@@ -27,38 +27,11 @@ In phase `finish`, follow this skill with these changes:
 
 - **Step 3** asks nothing: the base branch is
   the base `scripts/auto-run status` names.
-- **Step 4 shows no menu.** Read `scripts/finish-choice get --plan PLAN_FILE`:
-  with nothing recorded in this checkout's plan workspace it reads the spec's
-  `Finish:` line itself and records it with `"source": "spec"`, so the spec
-  review's answer reaches an execution worktree too; else the `finishAction`
-  setting; exit 3 means `ask`. Carry out the matching option as if your human
-  partner had chosen it, by name, since the detached-HEAD menu renumbers them:
-  `merge` is Merge Locally into that base, `pr` is Push and Create PR, and
-  `keep`, `ask` and `wait` are Keep As-Is. Never discard. In an auto run this
-  mapping replaces Step 4's recorded-choice block. Three cases override this:
-  on a detached HEAD (Step 2) there is no merge, so `merge` keeps and `pr`
-  pushes a new branch (`git push origin HEAD:refs/heads/<new-branch>`); when
-  the base is `none`, `merge` keeps and `pr` opens its request against the
-  code host's default branch; and `merge` keeps when the ledger holds a
-  `Task <N>: complete (deferred by the auto run)` line, so a deferred task's
-  partial commits never reach the base unreviewed.
-  `merge` also keeps when the `Acceptance QA: complete` line reports a nonzero count of
-  `cannot-test`, or when the run added a deferred register
-  row whose Item begins `A<n>:` or whose Note is `critic Blocker unresolved`
-  or `final review residual`. A row deferred at the spec review, before the
-  run started, counts as one the run added.
-  An `Acceptance QA: skipped (depth light)` line carries no counts, so the
-  `cannot-test` case does not apply to it; Step 7's final message lists what
-  went unchecked.
-  `merge` and `pr` also keep when Step 1b's `ui-proof check` exited 1
-  after the Prove re-run.
-  `merge` also keeps on Option 1's finish-lock timeout or exit 5.
-  The mapping
-  keeps the recorded-choice block's first call: once these cases settle the
-  option (`merge`, `pr` or `keep`), run
-  `scripts/finish-choice answer <action> --plan PLAN_FILE` with it before
-  carrying it out, so the cockpit's Run card drops its finish row and the
-  record reads as acted on.
+- **Step 4 shows no menu.** Read `scripts/finish-choice next --plan PLAN_FILE`
+  and carry it out as Step 4 says; `menu` is carried out as Keep As-Is. Never
+  discard. A blocked case of finish-preference.md is recorded with
+  `--blocked` and ends as [auto-run.md](../../reference/auto-run.md)
+  §Finishing says.
 - **Where an unattended finish stops** (failing tests at Step 1, a merged
   result failing its tests, a rejected push, a refused worktree removal,
   a refused checkout, pull or merge of the base, a staged primary index), run
@@ -143,9 +116,9 @@ The base branch is whatever this work forked from — usually named in the
 plan, the conversation, or the branch's upstream.
 An upstream names the base only as Step 4 qualifies it: a local branch other
 than this one. A finish preference
-recorded before the run (`scripts/finish-choice get [--plan PLAN_FILE]`) names
+recorded before the run (the `base` line of `scripts/finish-choice next`) names
 the base your human partner confirmed then; use it. When Step 4 carries out
-a recorded choice, never ask here: Step 4 says where its base comes from.
+a recorded choice, never ask here: Step 5 says where its base comes from.
 Otherwise, if it is not already known, ask: "This branch split from <your
 best guess> - is that correct?" Confirm before merging: merging into the
 wrong base is expensive to undo.
@@ -183,35 +156,18 @@ dagents:handoff step 0 says, and run it again. Go on only on exit 0, or on
 exit 3 after checking by hand.
 
 **A choice recorded before the run.** Then run
-`scripts/finish-choice get [--plan PLAN_FILE]`
+`scripts/finish-choice next [--plan PLAN_FILE]`
 ([finish-preference.md](../../reference/finish-preference.md)):
 
-- It prints `merge`, `pr` or `keep` with no `answer` or `firedAt` field: show
-  no menu.
-  When Step 1b's `ui-proof check` exited 1, `merge` and `pr` become `keep`:
-  say so, and that the UI is unproven.
-  Run `scripts/finish-choice answer <action> [--plan PLAN_FILE]`, then carry
-  the option out from Step 5 by name, exactly as if your human partner had
-  chosen it; never discard. The base is the recorded `base`. When that is
-  null or `none`, take it from the plan, the conversation or the branch's
-  upstream, as Step 3 does, without asking or confirming. A name counts only
-  when it is a local branch other than this one, checked with
-  `git show-ref --verify --quiet refs/heads/<name>`. Drop a remote prefix
-  (`origin/main` is `main`) only
-  when no local branch has the whole name and its first segment is a configured remote
-  (`git remote`), so a local `feature/x` stays `feature/x`. When none of those
-  names one, `merge` keeps the branch and `pr` opens its request against the
-  repository's default branch. On a detached HEAD, `merge` keeps the branch
-  and `pr` pushes a new branch (`git push origin HEAD:refs/heads/<new-branch>`).
+- `merge`, `pr` or `keep`: show no menu. With a `blocked` line, that case's
+  rule in finish-preference.md §Blocked cases comes first. Run
+  `scripts/finish-choice answer <action> [--plan PLAN_FILE]`, then carry the
+  option out from Step 5 by name, exactly as if your human partner had chosen
+  it, into the base Step 5 names; never discard.
   Write no "After integration" line: Step 7's block says what follows. Open
   the final message with `Finished with <the option, as worded in the menu
   below>, as chosen before the run.`
-- A record whose `answer` field is set has been used: an earlier immediate
-  finish stopped, or the menu was answered. So has one with `firedAt` set,
-  which an older version's timer wrote when it carried the choice out. Show
-  the menu and wait; never re-run the action unattended.
-- It prints `wait`, exits 3 (nothing recorded), or fails any other way (no
-  jq, outside a repository): show the menu below and wait.
+- `menu`, or a non-zero exit: show the menu below and wait.
 
 **Normal repo and named-branch worktree — present exactly these 3 options:**
 
@@ -240,8 +196,8 @@ Directly above the menu, write one line saying what follows the plan. Run
 `scripts/register open --spec <the plan's Spec path>` first, and again with the
 spec its `**Program:**` line names when that differs, because a programme's
 register covers the programme design rather than each child's. Ignore every row
-whose `assigned` value is this plan's repository-relative path: Step 5b resolves
-those, so they are not open after integration. While any other row remains,
+`scripts/register plan-rows PLAN_FILE` lists: Step 5b resolves those, so they
+are not open after integration. While any other row remains,
 the line is `After integration: <n> register rows are still open — #<id>
 <item>`, whatever the Program line says.
 
@@ -313,9 +269,7 @@ left open, and Step 6 deletes it.
 When a register covers this plan's spec, it is where open work lives, and the
 prose note is not written. In the same commit as the index line:
 
-- resolve every row this plan covered — one its tasks cite (a `<register>#<id>`
-  citation names its register; a bare id is the one covering register's row),
-  or one whose `Assigned` cell is this plan's path — with
+- resolve every row `scripts/register plan-rows PLAN_FILE` lists — with
   `scripts/register set <register> <id> done`, or `verify --note <what is owed>`
   when the row's acceptance names a check only your human partner can perform;
   a row any task cites whose complete line reads
