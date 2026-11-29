@@ -159,7 +159,7 @@ move_file() { # move_file FROM TO
 }
 
 close_made() {
-  local state dirty ignored moved="" n=0 parked="" name rel msg="" kept i
+  local state dirty ignored moved="" done_list="" n=0 parked="" name rel msg="" kept i
   dirty=$(git -C "$top" status --porcelain -uall | tr -d '\r')
   if [ -n "$dirty" ]; then
     printf 'uncommitted files in %s:\n%s\n' "$top" "$dirty"
@@ -182,16 +182,23 @@ close_made() {
     i=2
     while [ -e "$parked" ]; do parked="$(dforge_dir state "$primary")/removed-worktrees/$name-$i"; i=$((i + 1)); done
     while IFS= read -r rel; do
-      if move_file "$state/$rel" "$parked/$rel"; then n=$((n + 1)); else msg="cannot move $state/$rel aside"; break; fi
+      if move_file "$state/$rel" "$parked/$rel"; then
+        n=$((n + 1))
+        done_list+="$rel"$'\n'
+      else
+        msg="cannot move $state/$rel aside"
+        break
+      fi
     done <<<"$moved"
   fi
   # A file that could not be moved aside would go with the worktree, so its
-  # failure ends the close as a failed removal does.
+  # failure ends the close as a failed removal does. Only the files that moved
+  # go back: a failed copy's partial file must never replace its original.
   if [ -n "$msg" ] || ! msg=$(git -C "$primary" worktree remove "$top" 2>&1); then
     if [ -n "$moved" ]; then
       while IFS= read -r rel; do
-        [ ! -e "$parked/$rel" ] && [ ! -L "$parked/$rel" ] || move_file "$parked/$rel" "$state/$rel"
-      done <<<"$moved"
+        [ -z "$rel" ] || move_file "$parked/$rel" "$state/$rel"
+      done <<<"$done_list"
       rm -rf -- "$parked"
     fi
     printf 'removal failed: %s\n' "$(first_line <<<"$msg")"
