@@ -607,5 +607,75 @@ err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
 check "A14: sync is refused while the workspace or a lane is busy — a lane" \
   "$rc:$err:$(git -C "$SW" rev-parse feat/data-programme)" "6:workspace: sync refused: lane $SL: plan $MQ has an unfinished ledger:$head_before"
 
+# --- check-finish and remove ---
+# fr_group NAME — a primary FP at $TMP/NAME and its created data workspace FW.
+fr_group() {
+  FP=$(ws_native "$(mkdir -p "$TMP/$1" && cd "$TMP/$1" && pwd)")
+  ws_repo "$FP"
+  (cd "$FP" && ws --session s-f-00000001 create --programme "$DATA" >/dev/null)
+  FW=$(ws_native "$(top "$FP-data-programme")")
+}
+# kept DIR — the workspace's worktree, branch and record are all still there.
+kept() {
+  printf '%s %s %s' "$([ -d "$1" ] && echo tree || echo no-tree)" \
+    "$(git -C "$FP" show-ref -q --verify refs/heads/feat/data-programme && echo branch || echo no-branch)" \
+    "$([ -f "$1/.dforge/sdd/workspace.json" ] && echo record || echo no-record)"
+}
+ws_beat s-f-00000001 0
+
+fr_group f1
+out=$(cd "$FW" && ws --session s-f-00000001 check-finish); rc=$?
+check "A12: check-finish prints branch and base when idle" "$rc:$out" "0:branch feat/data-programme
+base main"
+
+FL=$(ws_lane_hand "$FW" "$MQ")
+err=$(cd "$FW" && ws --session s-f-00000001 check-finish 2>&1 >/dev/null); rc=$?
+check "A12: check-finish names its blocker — a lane" "$rc:$err" "4:workspace: check-finish: lane $FL is open (plan $MQ)"
+fr_group f2
+git -C "$FW" switch -q -c plan/p
+err=$(cd "$FW" && ws --session s-f-00000001 check-finish 2>&1 >/dev/null); rc=$?
+check "A12: check-finish names its blocker — busy" "$rc:$err" \
+  "4:workspace: check-finish: busy — off the workspace branch (on plan/p)"
+
+fr_group f3
+printf 'w\n' > "$FW/w.txt" && git -C "$FW" add w.txt && git -C "$FW" commit -q -m w
+git -C "$FP" merge -q --no-edit feat/data-programme
+mkdir -p "$FW/.dforge/sdd/notes" && printf 'x\n' > "$FW/.dforge/sdd/notes/x"
+PARKED="$FP/.dforge/removed-worktrees/$(basename "$FW")"
+out=$(cd "$FP" && ws --session s-f-00000001 remove); rc=$?
+check "A12: remove after the merge deletes the workspace and parks its state — output" "$rc:$out" \
+  "0:removed $FW
+state moved to $PARKED (3 files)"
+check "A12: remove after the merge deletes the workspace and parks its state — gone" \
+  "$(kept "$FW"):$(git -C "$FP" worktree list --porcelain | grep -c '^worktree ')" "no-tree no-branch no-record:1"
+check "A12: remove after the merge deletes the workspace and parks its state — parked" \
+  "$(cd "$PARKED" && find . -type f | sort | tr '\n' ' '):$(jq -r .branch < "$PARKED/sdd/workspace.json"):$(tail -n 1 "$PARKED/workspace.log" | cut -f 2,4)" \
+  "./sdd/notes/x ./sdd/workspace.json ./workspace.log :feat/data-programme:remove	ok"
+
+fr_group f4
+printf 'w\n' > "$FW/w.txt" && git -C "$FW" add w.txt && git -C "$FW" commit -q -m w
+err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
+check "A12: remove is refused until the branch is merged" \
+  "$rc:$err:$(kept "$FW"):$([ -e "$FP/.dforge/removed-worktrees" ] && echo parked || echo none)" \
+  "4:workspace: feat/data-programme is not merged into main; finish the feature first, or pass --discard:tree branch record:none"
+
+out=$(cd "$FP" && ws --session s-f-00000001 remove --discard "$FW"); rc=$?
+check "A12: --discard removes and parks an unmerged workspace" \
+  "$rc:$out:$(kept "$FW"):$(jq -r .programme < "$FP/.dforge/removed-worktrees/$(basename "$FW")/sdd/workspace.json")" \
+  "0:removed $FW
+state moved to $FP/.dforge/removed-worktrees/$(basename "$FW") (2 files):no-tree no-branch no-record:$DATA"
+
+fr_group f5
+FL=$(ws_lane_hand "$FW" "$MQ")
+err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
+check "remove: refused with a lane open or uncommitted files — a lane" "$rc:$err:$(kept "$FW"):$([ -d "$FL" ] && echo lane)" \
+  "4:workspace: lane $FL of $FW is open (plan $MQ); finish its plan first, then run remove again:tree branch record:lane"
+fr_group f6
+printf 'u\n' > "$FW/u.txt"
+err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
+check "remove: refused with a lane open or uncommitted files — uncommitted" "$rc:$err:$(kept "$FW"):$([ -f "$FW/u.txt" ] && echo file)" \
+  "4:workspace: uncommitted files in $FW; commit or delete them, then run remove again:
+?? u.txt:tree branch record:file"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

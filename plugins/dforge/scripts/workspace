@@ -492,6 +492,93 @@ ws_sync() {
   printf 'synced %s into %s at %s\n' "$fb" "$wb" "$sha"
 }
 
+# _ws_lane_plan_path TOP NAME — the plan path a lane's madeFor NAME stands for.
+_ws_lane_plan_path() { printf '%s/plans/%s.md\n' "$(dforge_dir_rel docs "$1")" "$2"; }
+
+# ws_check_finish — the branch and base the feature's finish merges, once no
+# lane is open and the workspace is idle.
+ws_check_finish() {
+  local ws here lane lp lb reason
+  [ $# -eq 0 ] || usage
+  opline=check-finish
+  ws=$(ws_top .) || { echo "workspace: $(dr_native_path "$PWD") is not in a workspace" >&2; return 3; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$ws" || { _ws_fail 4 "run check-finish in the workspace $ws, not in $(dr_native_path "$here")"; return; }
+  while IFS=$'\t' read -r lane lp lb; do
+    [ -n "$lane" ] || continue
+    _ws_fail 4 "check-finish: lane $lane is open (plan $(_ws_lane_plan_path "$ws" "$lp"))"
+    return
+  done < <(ws_lanes "$ws")
+  if reason=$(ws_busy "$ws"); then _ws_fail 4 "check-finish: busy — $reason"; return; fi
+  ws_log "$ws" "$opline" ok
+  printf 'branch %s\nbase %s\n' "$(ws_get branch "$ws")" "$(ws_get featureBase "$ws")"
+}
+
+# ws_remove [--discard] [PATH] — from the primary, park the state of a merged
+# (or discarded) workspace, then remove its worktree and delete its branch.
+ws_remove() {
+  local discard=0 path="" primary here ws="" w all n=0 branch fb lane lp lb dirty park parked msg
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --discard) discard=1; shift ;;
+      -*) usage ;;
+      *) [ -z "$path" ] || usage; path=$1; shift ;;
+    esac
+  done
+  opline="remove"
+  [ "$discard" -eq 0 ] || opline+=" --discard"
+  [ -z "$path" ] || opline+=" $path"
+  primary=$(plan_primary_root) || { echo "workspace: not inside a git repository" >&2; return 2; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$primary" || { refuse "run remove in the primary checkout $(dr_native_path "$primary")"; return; }
+  cd "$primary" || return 1
+  all=$(ws_all "$primary")
+  if [ -n "$path" ]; then
+    here=$(_ws_checkout "$path")
+    while IFS= read -r w; do
+      [ -n "$w" ] && [ -n "$here" ] && _ws_same "$w" "$here" && ws=$w
+    done <<<"$all"
+    [ -n "$ws" ] || { echo "workspace: $path is not a workspace of $(dr_native_path "$primary")" >&2; return 3; }
+  else
+    n=$(grep -c . <<<"$all")
+    [ "$n" -gt 0 ] || { echo "workspace: no workspace in $(dr_native_path "$primary")" >&2; return 3; }
+    [ "$n" -eq 1 ] || { printf 'workspace: %s workspaces; pass the one to remove:\n%s\n' "$n" "$all" >&2; return 2; }
+    ws=$all
+  fi
+  branch=$(ws_get branch "$ws") fb=$(ws_get featureBase "$ws")
+  [ "$discard" -eq 1 ] || git merge-base --is-ancestor "refs/heads/$branch" "refs/heads/$fb" 2>/dev/null ||
+    { _ws_fail 4 "$branch is not merged into $fb; finish the feature first, or pass --discard"; return; }
+  while IFS=$'\t' read -r lane lp lb; do
+    [ -n "$lane" ] || continue
+    _ws_fail 4 "lane $lane of $ws is open (plan $(_ws_lane_plan_path "$ws" "$lp")); finish its plan first, then run remove again"
+    return
+  done < <(ws_lanes "$ws")
+  dirty=$(git -C "$ws" status --porcelain -uall | tr -d '\r')
+  if [ -n "$dirty" ]; then
+    printf 'workspace: uncommitted files in %s; commit or delete them, then run remove again:\n%s\n' "$ws" "$dirty" >&2
+    ws_log "$ws" "$opline" "exit 4: workspace: uncommitted files in $ws"
+    return 4
+  fi
+  ws_log "$ws" "$opline" ok
+  declare -F wp_park >/dev/null || . "$HERE/lib/worktree-park.sh"
+  msg=""
+  park=$(wp_park "$ws" "$primary") || msg=${park#*$'\t'*$'\t'}
+  parked=${park%%$'\t'*}
+  n=${park#*$'\t'}; n=${n%%$'\t'*}
+  # A file that could not be moved aside would go with the worktree.
+  if [ -n "$msg" ] || ! msg=$(git worktree remove "$ws" 2>&1); then
+    wp_restore "$ws" "$parked" || echo "workspace: state left in $parked: not every file moved back" >&2
+    _ws_fail 4 "cannot remove $ws: $(head -n 1 <<<"$msg" | tr -d '\r'); clear that, then run remove again"
+    return
+  fi
+  git worktree prune 2>/dev/null || true
+  if git show-ref -q --verify "refs/heads/$branch" && ! msg=$(git branch -q -D "$branch" 2>&1); then
+    echo "workspace: removed $ws but kept branch $branch: $(head -n 1 <<<"$msg" | tr -d '\r')" >&2
+  fi
+  printf 'removed %s\n' "$ws"
+  [ "$n" -eq 0 ] || printf 'state moved to %s (%d files)\n' "$parked" "$n"
+}
+
 case $op in
   create) ws_create "$@" ;;
   status) ws_status "$@" ;;
@@ -500,5 +587,7 @@ case $op in
   merge) ws_merge "$@" ;;
   sync) ws_sync "$@" ;;
   lane) [ "${1:-}" = open ] || usage; shift; ws_lane_open "$@" ;;
+  check-finish) ws_check_finish "$@" ;;
+  remove) ws_remove "$@" ;;
   *) usage ;;
 esac
