@@ -176,6 +176,7 @@ export const windowsSeconds = {
   'tests/dagents/executor-session.test.sh': 85,
   'tests/dagents/executors.test.sh': 10,
   'tests/dagents/faster-plans.acceptance.test.sh': { 'a2 a3 a4 a5 a6 a7': 385, 'a8 a9 a10 a11 a12 a13': 340, 'a17 a18 a19 a20 a21 a22 a23': 470 },
+  'tests/dagents/feature-workspace.acceptance.test.sh': 600,
   'tests/dagents/finish-choice.test.sh': 230,
   'tests/dagents/finish-lock.test.sh': 540,
   'tests/dagents/fleet.test.sh': 10,
@@ -255,6 +256,7 @@ export const windowsSeconds = {
   'tests/dagents/with-timeout.test.sh': 20,
   'tests/dagents/wording-pin-deletion.acceptance.test.sh': 20,
   'tests/dagents/working-directory.test.sh': 82,
+  'tests/dagents/workspace.test.sh': 300,
   'tests/dagents/worktree-instructions.test.sh': 10,
 };
 
@@ -328,6 +330,7 @@ export const suiteSeconds = {
   'tests/dagents/finish-and-worktree-fixes.acceptance.test.sh': 800,
   'tests/dforge/api-decisions-keep-warm-hydrogen.acceptance.test.sh': 700,
   'tests/dforge/feature-workspace.acceptance.test.sh': 900,
+  'tests/dagents/feature-workspace.acceptance.test.sh': 900,
 };
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.
