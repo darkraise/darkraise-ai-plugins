@@ -131,3 +131,59 @@ register_for_spec() {
   done < <(register_files "$root")
   return 0
 }
+
+# register_plan_rows ROOT PLAN — the rows PLAN carries, one
+# "<register file>\t<id>" line each, in register order, any state, no
+# duplicates: rows of the registers covering its Spec (and Program spec) that
+# an **Items:** line cites or whose Assigned cell is the plan, then rows of
+# the roadmap's milestone registers whose Assigned cell is the plan's Spec. A
+# bare cited id is the first covering register's that holds it. The one
+# definition of a plan's own rows, so finishing, next-step and the register
+# agree.
+register_plan_rows() {
+  declare -F roadmap_rows >/dev/null || . "$_REGISTER_LIB_DIR/roadmap.sh"
+  _register_plan_rows "$@" | awk '!seen[$0]++'
+}
+_register_plan_rows() {
+  local root=$1 plan=$2 line spec="" ppath="" plan_key spec_key cited reg rname resolved="" ids
+  local id item assigned _rest roadmap m name exit mreg state note specs
+  dagents_stores_init "$root"
+  line=$(plan_header_line "$plan" Spec)
+  [ -z "$line" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$line")
+  line=$(plan_header_line "$plan" Program)
+  [[ $line =~ ^\*\*Program:\*\*\ \`?([^\`\ ]+) ]] && ppath=${BASH_REMATCH[1]}
+  [ -n "$spec$ppath" ] || return 0
+  specs=()
+  [ -z "$spec" ] || specs+=("$spec")
+  [ -z "$ppath" ] || [ "$ppath" = "$spec" ] || specs+=("$ppath")
+  plan_key=$(dagents_name_key "$(dagents_name "$plan" "$root")")
+  cited=$(plan_item_citations "$plan" || true)
+  while IFS= read -r reg; do
+    [ -n "$reg" ] || continue
+    rname=$(basename "$reg" .md)
+    ids=""
+    while IFS=$'\037' read -r id item assigned _rest; do
+      ids+=" $id "
+      assigned=${assigned#\`}; assigned=${assigned%\`}
+      if [ "$(dagents_name_key "$assigned")" = "$plan_key" ] \
+        || grep -qxF "$rname"$'\037'"$id" <<<"$cited" \
+        || { case $resolved in *" $id "*) false ;; *) grep -qxF $'\037'"$id" <<<"$cited" ;; esac; }; then
+        printf '%s\t%s\n' "$reg" "$id"
+      fi
+    done < <(register_rows "$reg" | register_cells)
+    resolved+=$ids
+  done < <(register_for_spec "$root" "${specs[@]}")
+  [ -n "$spec" ] || return 0
+  spec_key=$(dagents_name_key "$spec")
+  roadmap=$(roadmap_file "$root")
+  [ -n "$roadmap" ] || return 0
+  while IFS=$'\t' read -r m name exit mreg state note; do
+    reg=$(dagents_resolve "$mreg" "$root") || continue
+    [ -f "$reg" ] || continue
+    while IFS=$'\037' read -r id item assigned _rest; do
+      assigned=${assigned#\`}; assigned=${assigned%\`}
+      [ "$(dagents_name_key "$assigned")" != "$spec_key" ] || printf '%s\t%s\n' "$reg" "$id"
+    done < <(register_rows "$reg" | register_cells)
+  done < <(roadmap_rows "$roadmap")
+  return 0
+}

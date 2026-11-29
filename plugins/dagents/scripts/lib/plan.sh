@@ -364,6 +364,29 @@ plan_ledger_any() {
   return 1
 }
 
+# plan_item_citations PLAN_FILE — one "<register>\037<id>" line per **Items:**
+# citation outside fences, sorted and unique: a `<name>#<id>` citation (a
+# `.md#` folded to `#`) names its register, a bare id leaves the field empty.
+# plan-lint's item checks and register_plan_rows read citations only here.
+plan_item_citations() {
+  awk "$_PLAN_AWK"'
+    in_fence($0) { next }
+    index($0, "**Items:**") == 1 {
+      line = substr($0, 11)
+      while (match(line, /[A-Za-z0-9._-]*[A-Za-z._-][A-Za-z0-9._-]*#[0-9]+/)) {
+        q = substr(line, RSTART, RLENGTH)
+        line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
+        sub(/\.md#/, "#", q)
+        sub(/#/, "\037", q)
+        print q
+      }
+      gsub(/[^0-9]+/, " ", line)
+      n = split(line, ids, " ")
+      for (i = 1; i <= n; i++) print "\037" ids[i]
+    }
+  ' "$1" | sort -u
+}
+
 # plan_checkout ROOT PLAN — the absolute top level of the checkout PLAN's work
 # lives in: the spec's one rule for it, which every reader of a plan's finish
 # record and handoff shares. The checkout holding the plan's ledger, else the

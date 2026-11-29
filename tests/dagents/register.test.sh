@@ -332,5 +332,40 @@ check "register check: Covers names resolve in the docs root" "$(tail -n 1 <<<"$
 out=$(cd "$SR" && HOME=$SH bash "$HERE/../../plugins/dagents/scripts/register" open --spec docs/superpowers/specs/a-design.md 2>&1)
 check "register open: the register is named, not pathed" "$out" "docs/dagents/registers/r.md: #1 One — planned, assigned -"
 
+# --- plan-rows: the rows a plan carries ---
+PR="$TMP/plan-rows"
+git init -q -b main "$PR"
+mkdir -p "$PR/docs/dagents/specs" "$PR/docs/dagents/plans" "$PR/docs/dagents/registers"
+printf '# S\n' > "$PR/docs/dagents/specs/s.md"
+printf '# T\n' > "$PR/docs/dagents/specs/t.md"
+printf '# Plan\n\n**Spec:** `docs/dagents/specs/s.md`\n\n### Task 1: One\n\n**Items:** 2\n\n### Task 2: Two\n\n**Items:** reg2#1\n' > "$PR/docs/dagents/plans/p.md"
+printf '# Plan\n\n**Spec:** `docs/dagents/specs/t.md`\n\n### Task 1: One\n' > "$PR/docs/dagents/plans/q.md"
+prreg() { # prreg <name> <covers> <rows...>
+  local f="$PR/docs/dagents/registers/$1.md" c=$2; shift 2
+  { printf '# R\n\n**Covers:** %s\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n' "$c"; printf '%s\n' "$@"; } > "$f"
+}
+prreg reg docs/dagents/specs/s.md \
+  '| 1 | Assigned row | docs/dagents/plans/p.md | - | planned | - |' \
+  '| 2 | Cited row | - | - | open | - |' \
+  '| 3 | Neither | - | - | open | - |' \
+  '| 4 | Other plan | docs/dagents/plans/other.md | - | planned | - |'
+prreg reg2 docs/dagents/specs/s.md \
+  '| 1 | Cited by name | - | - | doing | - |' \
+  '| 2 | Not cited | - | - | open | - |'
+prreg m1 - \
+  '| 1 | Epic of s | `docs/dagents/specs/s.md` | - | doing | - |' \
+  '| 2 | Epic of another | docs/dagents/specs/u.md | - | open | - |'
+printf '# Roadmap\n\n| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n| M1 | One | all | `docs/dagents/registers/m1.md` | open | - |\n' > "$PR/docs/dagents/roadmap.md"
+out=$(cd "$PR" && bash "$REG" plan-rows docs/dagents/plans/p.md); rc=$?
+check "plan-rows: the plan's own rows, in register order" "$rc:$out" \
+  "0:docs/dagents/registers/reg.md: #1 Assigned row — planned
+docs/dagents/registers/reg.md: #2 Cited row — open
+docs/dagents/registers/reg2.md: #1 Cited by name — doing
+docs/dagents/registers/m1.md: #1 Epic of s — doing"
+out=$(cd "$PR" && bash "$REG" plan-rows docs/dagents/plans/q.md); rc=$?
+check "plan-rows: a spec no register covers prints nothing" "$rc:$out" "0:"
+(cd "$PR" && bash "$REG" plan-rows docs/dagents/plans/missing.md >/dev/null 2>&1)
+check "plan-rows: a missing plan exits 2" "$?" "2"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
