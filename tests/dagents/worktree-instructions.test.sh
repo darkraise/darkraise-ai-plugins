@@ -70,5 +70,20 @@ while IFS= read -r f; do
 done < <({ ls "$D"/skills/*/SKILL.md; find "$D/skills" -path '*/references/*' -name '*.md'; find "$D/reference" -name '*.md'; } 2>/dev/null | sort -u)
 check 'named script commands exist' "$bad" ''
 
+# The skills still call the scripts that replaced their prose rules.
+missing=""
+while IFS='|' read -r file call; do
+  grep -qF -- "$call" "$D/skills/$file" 2>/dev/null || missing="$missing$file: $call; "
+done <<'CALLS'
+finishing-a-development-branch/SKILL.md|scripts/finish-choice next
+finishing-a-development-branch/SKILL.md|scripts/register plan-rows
+finishing-a-development-branch/references/cleanup.md|scripts/plan-worktree close
+using-git-worktrees/SKILL.md|scripts/plan-worktree check
+using-git-worktrees/SKILL.md|scripts/plan-worktree mark
+using-git-worktrees/SKILL.md|scripts/plan-worktree cut
+resume-execution/SKILL.md|scripts/plan-worktree mark
+CALLS
+check 'the skills call the worktree and finish scripts' "$missing" ''
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
