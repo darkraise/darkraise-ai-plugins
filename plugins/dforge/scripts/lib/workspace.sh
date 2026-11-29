@@ -2,8 +2,11 @@
 # an epic register) owns for its whole life, and the lanes cut from it.
 # Defines functions only.
 
-# shellcheck source=auto-run.sh
-. "$(dirname "${BASH_SOURCE[0]}")/auto-run.sh"
+_WS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=plan.sh
+. "$_WS_LIB_DIR/plan.sh"
+# shellcheck source=session-live.sh
+. "$_WS_LIB_DIR/session-live.sh"
 
 # ws_slug NAME — the basename without .md and without a leading YYYY-MM-DD-.
 ws_slug() {
@@ -29,6 +32,7 @@ ws_launch() {
 
 _ws_jq() { "${DFORGE_JQ:-jq}" "$@" | tr -d '\r'; }
 _ws_checkout() { git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null | tr -d '\r'; }
+_ws_same() { [ -n "$1" ] && [ -n "$2" ] && { [ "$(dr_native_path "$1")" = "$(dr_native_path "$2")" ] || [ "$1" -ef "$2" ]; }; }
 _ws_record() { printf '%s/sdd/workspace.json\n' "$(dforge_dir state "$1")"; }
 _ws_lane_record() { printf '%s/sdd/worktree.json\n' "$(dforge_dir state "$1")"; }
 
@@ -142,11 +146,13 @@ ws_busy() {
     [ "$pkey" != "$ekey" ] || continue
     if _ws_ledger_open "$f" "$top"; then printf 'plan %s has an unfinished ledger\n' "$plan"; return 0; fi
   done
+  # The run library is loaded only here: roadmap readers source this file for ws_top.
+  declare -F ar_runs_json >/dev/null || . "$_WS_LIB_DIR/auto-run.sh"
   json=$(ar_runs_json "$(plan_primary_root "$top")" 2>/dev/null) || json='[]'
   while IFS=$'\x1f' read -r id sid ws plan; do
-    [ -n "$id" ] && ar_same_checkout "$ws" "$top" || continue
+    [ -n "$id" ] && _ws_same "$ws" "$top" || continue
     if [ -n "$ekey" ] && [ -n "$plan" ] && [ "$(_ws_plan_key "$plan" "$top" || printf '%s' "$plan")" = "$ekey" ]; then continue; fi
-    ar_run_live "$sid" || continue
+    ! session_gone "$sid" || continue
     printf 'auto run %s is active here\n' "$id"
     return 0
   done < <(_ws_jq -r '.[] | select(.active) | [.id, (.session // ""), (.workspace // ""), (.plan // "")] | join("\u001f")' <<<"$json")
@@ -158,7 +164,7 @@ ws_lanes() {
   local wt
   while IFS= read -r -d '' wt; do
     case $wt in worktree\ *) wt=${wt#worktree } ;; *) continue ;; esac
-    ar_same_checkout "$(_ws_lane_field "$wt" workspace)" "$1" || continue
+    _ws_same "$(_ws_lane_field "$wt" workspace)" "$1" || continue
     printf '%s\t%s\t%s\n' "$(dr_native_path "$wt")" "$(_ws_lane_field "$wt" madeFor)" "$(_ws_lane_field "$wt" branch)"
   done < <(dr_worktree_list git -C "$1")
 }
