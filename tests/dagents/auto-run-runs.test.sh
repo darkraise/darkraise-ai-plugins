@@ -156,8 +156,8 @@ check "A32: pending starts as many jq processes with twenty run files as with on
   "some|same|same|1"
 
 printf 'not json\n' > "$J/.dagents/sdd/auto-run/broken.json"
-ar_in "$J" --session s-runs-0006 status >/dev/null 2>&1; st=$?
-check "resolver: a run file jq cannot parse hides no other run" "$st" "0"
+o=$(ar_in "$J" --session s-runs-0006 status 2>&1); st=$?
+check "resolver: a run file jq cannot parse hides no other run" "$st|$(grep -c "spec $SP/six-design.md" <<<"$o")" "0|1"
 
 # --- workspace rules: a start is refused only by the run whose workspace it would share ---
 fresh() { # fresh NAME — a repository with linked worktrees W1 and W2; sets R, W1, W2 and their native tops
