@@ -46,7 +46,6 @@ shift
 export AR_RESOLVE=local
 
 . "$HERE/lib/auto-run.sh"
-. "$HERE/lib/finish-lock.sh"
 
 AR_LOCK_PRIMARY=$(ar_primary_root) || { echo "finish-lock: not inside a git repository" >&2; exit 2; }
 export AR_LOCK_PRIMARY

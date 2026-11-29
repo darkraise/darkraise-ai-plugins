@@ -186,7 +186,7 @@ check "a run whose heartbeat is a few seconds ahead is live" "$(gone_of s-4)" "l
 stamp s-4 -3600
 check "a run whose heartbeat is an hour ahead is stale" "$(gone_of s-4)" "gone"
 at_now --session s-3 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
-check "a run whose heartbeat is an hour ahead blocks no start" "$status:$(field session)" "0:s-3"
+check "a forced start beside a run whose heartbeat is an hour ahead" "$status:$(field session)" "0:s-3"
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with its own heartbeat an hour ahead: no live cockpit" "$status:$(field session)" "2:s-3"
 ar --session s.7 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
@@ -541,7 +541,7 @@ check "under the lock: an update whose run was replaced while it waited is refus
 
 # s-9's own active run refuses it: refusal a.
 ar --session s-9 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-9 _ar_start_bound docs/dforge/specs/2026-10-14-gadget-design.md "" 0 worktree "$(run_state_file "$STATE_REPO")" >/dev/null 2>&1; echo $? )
+rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-9 _ar_start_bound docs/dforge/specs/2026-10-14-gadget-design.md "" 0 worktree >/dev/null 2>&1; echo $? )
 check "start: a start refused under the lock leaves no register" \
   "$rc:$([ -e "$REPO/docs/dforge/registers/$(date +%Y-%m-%d)-gadget-auto.md" ] && echo kept || echo none)" "4:none"
 
