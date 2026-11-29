@@ -253,7 +253,7 @@ wm=$(top "$TMP/back/wt-m")
 commit_in "$wm" m.txt
 git -C "$R" branch -f main auto/m
 out=$(cd "$R" && pw close ../wt-m --branch auto/m --base main 2>&1); rc=$?
-check "close never removes borrowed: returns to main" "$rc:${out%%;*}:$(git -C "$wm" branch --show-current)" "0:kept $wm on main:main"
+check "close never removes borrowed: returns to main" "$rc:$out:$(git -C "$wm" branch --show-current):$(ref "$R" auto/m)" "0:kept $wm on main:main:deleted"
 
 # refuses unmerged
 R=$(newrepo unmerged)
