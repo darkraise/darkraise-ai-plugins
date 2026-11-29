@@ -11,6 +11,10 @@ check() { # check <name> <got> <want>
   if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
   else printf 'FAIL - %s\n       want: [%s]\n       got:  [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
 }
+has() { # has <name> <haystack> <needle>
+  if grep -qF -- "$3" <<<"$2"; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
+  else printf 'FAIL - %s\n       missing: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
+}
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -80,6 +84,193 @@ check "cut: a detached worktree returns to its commit" \
 (cd "$TMP/wt-c" && pw owned >/dev/null 2>&1); owned_rc=$?
 check "cut: a failed switch exits 1, stays put and records nothing" \
   "$rc:$(git -C "$TMP/wt-c" branch --show-current):$owned_rc" "1:c1:3"
+
+# --- close ---
+newrepo() { # newrepo NAME — a primary on main with one commit; prints its top level
+  git init -q -b main "$TMP/$1/p"
+  git -C "$TMP/$1/p" commit -q --allow-empty -m init
+  top "$TMP/$1/p"
+}
+commit_in() { # commit_in DIR FILE
+  printf '%s\n' "$2" > "$1/$2"
+  git -C "$1" add "$2"
+  git -C "$1" commit -q -m "$2"
+}
+merge_in() { git -C "$1" merge -q --no-ff -m merge "$2"; }
+gone() { [ -e "$1" ] && echo present || echo gone; }
+ref() { git -C "$1" show-ref --verify --quiet "refs/heads/$2" && echo kept || echo deleted; }
+
+# made sibling and nested
+R=$(newrepo made)
+git -C "$R" worktree add -q ../wt-a -b feat-a
+wa=$(top "$TMP/made/wt-a")
+commit_in "$wa" a.txt
+(cd "$wa" && pw mark --plan p >/dev/null)
+merge_in "$R" feat-a
+out=$(cd "$R" && pw close ../wt-a --branch feat-a --base main --plan p 2>&1); rc=$?
+check "close made sibling: exits 0 and says so" "$rc:$out" "0:removed $wa"
+check "close made sibling: worktree and branch gone" \
+  "$(git -C "$R" worktree list --porcelain | grep -c 'wt-a'):$(ref "$R" feat-a):$(gone "$wa")" "0:deleted:gone"
+check "close made sibling: no state, no removed-worktrees" "$(gone "$R/.dagents/removed-worktrees")" "gone"
+git -C "$R" worktree add -q .claude/worktrees/n2 -b feat-n
+wn=$(top "$R/.claude/worktrees/n2")
+commit_in "$wn" n.txt
+(cd "$wn" && pw mark --plan p >/dev/null)
+merge_in "$R" feat-n
+out=$(cd "$R" && pw close .claude/worktrees/n2 --branch feat-n --base main --plan p 2>&1); rc=$?
+check "close made sibling: a nested one too" "$rc:$out:$(ref "$R" feat-n):$(gone "$wn")" "0:removed $wn:deleted:gone"
+
+# refuses dirty
+R=$(newrepo dirty)
+git -C "$R" worktree add -q ../wt-d -b feat-d
+wd=$(top "$TMP/dirty/wt-d")
+commit_in "$wd" f.txt
+(cd "$wd" && pw mark >/dev/null)
+merge_in "$R" feat-d
+printf 'changed\n' > "$wd/f.txt"
+printf 'new\n' > "$wd/u.txt"
+out=$(cd "$R" && pw close "$wd" --branch feat-d --base main 2>&1); rc=$?
+check "close refuses dirty: exits 5" "$rc" "5"
+has "close refuses dirty: names the modified file" "$out" "f.txt"
+has "close refuses dirty: names the untracked file" "$out" "u.txt"
+check "close refuses dirty: nothing changes" "$(gone "$wd"):$(ref "$R" feat-d):$(cat "$wd/f.txt"):$(cat "$wd/u.txt")" "present:kept:changed:new"
+
+# moves state
+R=$(newrepo state)
+git -C "$R" worktree add -q ../wt-s -b feat-s
+ws=$(top "$TMP/state/wt-s")
+printf 'node_modules/\n.dagents/\n' > "$ws/.gitignore"
+git -C "$ws" add .gitignore && git -C "$ws" commit -q -m ignore
+(cd "$ws" && pw mark --plan p >/dev/null)
+mkdir -p "$ws/.dagents/sdd/p" "$ws/.dagents/sdd/other" "$ws/.dagents/handoff" "$ws/.dagents/ui-proof" "$ws/node_modules"
+printf 'progress\n' > "$ws/.dagents/sdd/p/progress.md"
+printf 'brief\n' > "$ws/.dagents/sdd/other/brief.md"
+printf 'handoff\n' > "$ws/.dagents/handoff/h.md"
+printf '\211PNG\r\n' > "$ws/.dagents/ui-proof/shot.png"
+printf '' > "$ws/.dagents/sdd/x.lock"
+printf 'a\n' > "$ws/node_modules/a.js"
+cp -R "$ws/.dagents" "$TMP/state/expect"
+merge_in "$R" feat-s
+out=$(cd "$R" && pw close ../wt-s --branch feat-s --base main --plan p 2>&1); rc=$?
+dest="$R/.dagents/removed-worktrees/wt-s"
+check "close moves state: exits 0" "$rc" "0"
+check "close moves state: the files arrive byte-identical" \
+  "$(for f in sdd/other/brief.md handoff/h.md ui-proof/shot.png; do cmp -s "$TMP/state/expect/$f" "$dest/$f" && printf '%s ' same || printf '%s ' differs; done)" "same same same "
+check "close moves state: not the plan's workspace, the record, locks or ignore files" \
+  "$(gone "$dest/sdd/p"):$(gone "$dest/sdd/worktree.json"):$(gone "$dest/sdd/x.lock"):$(find "$dest" -name .gitignore | wc -l | tr -d ' ')" "gone:gone:gone:0"
+check "close moves state: the primary shows nothing new" "$(git -C "$R" status --porcelain --untracked-files=all | grep -c dagents)" "0"
+has "close moves state: says where, and how many" "$out" "state moved to $dest (3 files)"
+has "close moves state: names the ignored paths" "$out" "ignored paths removed with it: node_modules"
+mkdir -p "$TMP/state/again"
+git -C "$R" worktree add -q "$TMP/state/again/wt-s" -b feat-s2
+ws2=$(top "$TMP/state/again/wt-s")
+(cd "$ws2" && pw mark >/dev/null)
+mkdir -p "$ws2/.dagents/handoff" && printf 'h2\n' > "$ws2/.dagents/handoff/h.md"
+commit_in "$ws2" s2.txt
+merge_in "$R" feat-s2
+out=$(cd "$R" && pw close "$ws2" --branch feat-s2 --base main 2>&1)
+has "close moves state: a second folder of that name lands beside it" "$out" "state moved to $dest-2 (1 files)"
+
+# removal fails
+R=$(newrepo fails)
+git -C "$R" worktree add -q ../wt-f -b feat-f
+wf=$(top "$TMP/fails/wt-f")
+printf '.dagents/\n' > "$wf/.gitignore"
+git -C "$wf" add .gitignore && git -C "$wf" commit -q -m ignore
+(cd "$wf" && pw mark --plan p >/dev/null)
+mkdir -p "$wf/.dagents/handoff" && printf 'keep me\n' > "$wf/.dagents/handoff/h.md"
+merge_in "$R" feat-f
+mkdir -p "$TMP/bin"
+real_git=$(command -v git)
+cat > "$TMP/bin/git" <<WRAP
+#!/usr/bin/env bash
+prev=""
+for a in "\$@"; do
+  if [ "\$prev" = worktree ] && [ "\$a" = remove ]; then echo "fatal: cannot remove" >&2; exit 1; fi
+  prev=\$a
+done
+exec "$real_git" "\$@"
+WRAP
+chmod +x "$TMP/bin/git"
+out=$(cd "$R" && PATH="$TMP/bin:$PATH" pw close ../wt-f --branch feat-f --base main --plan p 2>&1); rc=$?
+check "close removal fails: exits 6" "$rc" "6"
+has "close removal fails: names git's message" "$out" "removal failed: fatal: cannot remove"
+has "close removal fails: says how to finish later" "$out" "run later from $R"
+check "close removal fails: everything back in place" \
+  "$(gone "$wf"):$(ref "$R" feat-f):$(cd "$wf" && pw owned | jq -r .kind):$(cat "$wf/.dagents/handoff/h.md")" "present:kept:made:keep me"
+check "close removal fails: nothing left aside" "$(find "$R/.dagents/removed-worktrees/wt-f" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+# never removes borrowed or unrecorded
+R=$(newrepo borrowed)
+git -C "$R" branch base2
+git -C "$R" worktree add -q ../wt-b base2
+wb=$(top "$TMP/borrowed/wt-b")
+(cd "$wb" && pw cut auto/b >/dev/null)
+commit_in "$wb" b.txt
+merge_in "$R" auto/b
+out=$(cd "$R" && pw close ../wt-b --branch auto/b --base main 2>&1); rc=$?
+check "close never removes borrowed: kept on its branch" "$rc:$out" "0:kept $wb on base2"
+(cd "$wb" && pw owned >/dev/null 2>&1); owned_rc=$?
+check "close never removes borrowed: back on base2, branch and record gone" \
+  "$(gone "$wb"):$(git -C "$wb" branch --show-current):$(ref "$R" auto/b):$owned_rc" "present:base2:deleted:3"
+git -C "$R" worktree add -q ../wt-n -b feat-n
+wu=$(top "$TMP/borrowed/wt-n")
+commit_in "$wu" n.txt
+merge_in "$R" feat-n
+out=$(cd "$R" && pw close ../wt-n --branch feat-n --base main 2>&1); rc=$?
+check "close never removes unrecorded: kept as it is" \
+  "$rc:$out:$(ref "$R" feat-n):$(cat "$wu/n.txt")" "0:kept $wu on feat-n:kept:n.txt"
+R=$(newrepo back)
+git -C "$R" switch -q -c other
+git -C "$R" worktree add -q ../wt-m main
+wm=$(top "$TMP/back/wt-m")
+(cd "$wm" && pw cut auto/m >/dev/null)
+commit_in "$wm" m.txt
+git -C "$R" branch -f main auto/m
+out=$(cd "$R" && pw close ../wt-m --branch auto/m --base main 2>&1); rc=$?
+check "close never removes borrowed: returns to main" "$rc:${out%%;*}:$(git -C "$wm" branch --show-current)" "0:kept $wm on main:main"
+
+# refuses unmerged
+R=$(newrepo unmerged)
+git -C "$R" worktree add -q ../wt-u -b feat-u
+wu=$(top "$TMP/unmerged/wt-u")
+commit_in "$wu" u.txt
+(cd "$wu" && pw mark >/dev/null)
+out=$(cd "$R" && pw close ../wt-u --branch feat-u --base main 2>&1); rc=$?
+check "close refuses unmerged: a linked worktree" "$rc:$out:$(gone "$wu"):$(ref "$R" feat-u)" "4:feat-u is not merged into main:present:kept"
+out=$(cd "$R" && pw close "$R" --branch feat-u --base main 2>&1); rc=$?
+check "close refuses unmerged: the primary" "$rc:$out:$(ref "$R" feat-u)" "4:feat-u is not merged into main:kept"
+out=$(cd "$R" && pw close ../wt-u --branch feat-u --base main --discard 2>&1); rc=$?
+check "close refuses unmerged: --discard removes it" "$rc:$out:$(gone "$wu"):$(ref "$R" feat-u)" "0:removed $wu:gone:deleted"
+
+# legacy .worktrees
+R=$(newrepo legacy)
+git -C "$R" worktree add -q .worktrees/w1 -b w1
+wl=$(top "$R/.worktrees/w1")
+commit_in "$wl" l.txt
+merge_in "$R" w1
+out=$(cd "$R" && pw close .worktrees/w1 --branch w1 --base main 2>&1); rc=$?
+check "close legacy .worktrees: removed with no record" "$rc:$out:$(gone "$wl")" "0:removed $wl:gone"
+
+# in place
+R=$(newrepo inplace)
+git -C "$R" switch -q -c feat-p
+commit_in "$R" p.txt
+git -C "$R" switch -q main
+merge_in "$R" feat-p
+mkdir -p "$R/.dagents/sdd/p"
+out=$(cd "$R" && pw close "$R" --branch feat-p --base main --plan p 2>&1); rc=$?
+check "close in place: removes the branch and the workspace" \
+  "$rc:$out:$(ref "$R" feat-p):$(gone "$R/.dagents/sdd/p")" "0:in place: removed branch feat-p:deleted:gone"
+git -C "$R" switch -q -c feat-p
+out=$(cd "$R" && pw close "$R" --branch feat-p --base main 2>&1); rc=$?
+case $out in "in place: branch feat-p kept: "?*) shape=kept ;; *) shape="$out" ;; esac
+check "close in place: a checked-out branch is kept" "$rc:$shape:$(ref "$R" feat-p)" "0:kept:kept"
+
+# outside
+mkdir -p "$TMP/outside"
+(cd "$R" && pw close "$TMP/outside" --branch feat-p --base main >/dev/null 2>&1)
+check "close outside: exits 2" "$?" "2"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

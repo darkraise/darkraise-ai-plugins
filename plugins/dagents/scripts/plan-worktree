@@ -17,6 +17,14 @@
 #                             to its current branch (or commit) afterwards
 #   owned [PATH]              print the record of PATH's checkout (default
 #                             this one); exit 3 when it has none
+#   close PATH --branch BRANCH --base BASE [--plan PLAN] [--discard]
+#                             once BRANCH is merged into BASE: remove a made
+#                             worktree (its other state moved to the
+#                             primary's removed-worktrees/), return a borrowed
+#                             one to its branch, keep any other, and delete
+#                             BRANCH. Exit 4 unmerged, 5 uncommitted files,
+#                             6 a removal or switch git refused, 2 a PATH
+#                             outside this repository
 #
 # PLAN_WORKTREE_NOW (epoch seconds) stands in for the clock in tests.
 set -euo pipefail
@@ -70,7 +78,7 @@ write_record() {
 }
 already() { # already FILE — refuse when FILE holds a record
   [ -s "$1" ] || return 0
-  echo "already recorded: $(jq -r '.kind // "unknown"' "$1" 2>/dev/null || echo unknown)" >&2
+  echo "already recorded: $(jq -r '.kind // "unknown"' < "$1" 2>/dev/null || echo unknown)" >&2
   return 4
 }
 do_mark() { # do_mark FILE TOP
@@ -105,6 +113,132 @@ locked_record() {
   exit "$status"
 }
 
+# held_by BRANCH — the top level of each checkout that has BRANCH checked out.
+held_by() {
+  dr_worktree_list git -C "$primary" | tr '\000' '\n' | REF="branch refs/heads/$1" awk '
+    /^worktree / { wt = substr($0, 10) }
+    $0 == ENVIRON["REF"] { print wt }'
+}
+first_line() { tr -d '\r' | sed -n '1p'; }
+# drop_branch — delete BRANCH from the primary; prints the line's suffix when
+# git refuses.
+drop_branch() {
+  local flag=-d msg
+  [ "$discard" -eq 0 ] || flag=-D
+  git -C "$primary" show-ref --verify --quiet "refs/heads/$branch" || return 0
+  msg=$(git -C "$primary" branch "$flag" "$branch" 2>&1 >/dev/null) && return 0
+  printf '; branch %s kept: %s' "$branch" "$(first_line <<<"$msg")"
+}
+drop_branch_if_free() { [ -n "$(held_by "$branch")" ] || drop_branch; }
+drop_workspace() { # drop_workspace TOP
+  [ -z "$plan" ] || rm -rf -- "$(dagents_dir state "$1")/sdd/$(pw_plan_name)"
+}
+where_is() { # where_is TOP — its branch, or `detached <sha7>`
+  local b
+  b=$(pw_branch "$1")
+  if [ -n "$b" ]; then printf '%s' "$b"; else printf 'detached %s' "$(git -C "$1" rev-parse --short=7 HEAD | tr -d '\r')"; fi
+}
+
+# State files a removal would lose, relative to the state directory: every
+# file but the plan's workspace, the record, the self-ignore files and locks.
+state_files() { # state_files STATE_DIR
+  local skip=""
+  [ -d "$1" ] || return 0
+  [ -z "$plan" ] || skip="sdd/$(pw_plan_name)"
+  (cd "$1" && find . -mindepth 1 \( -type f -o -type l \) -print) | sed 's#^\./##' | while IFS= read -r rel; do
+    case $rel in
+      sdd/worktree.json|.gitignore|*/.gitignore|*.lock|*.lock/*|*/*.lock/*) continue ;;
+    esac
+    [ -z "$skip" ] || case $rel in "$skip"/*) continue ;; esac
+    printf '%s\n' "$rel"
+  done
+}
+move_file() { # move_file FROM TO
+  mkdir -p -- "$(dirname "$2")" || return 1
+  mv -f -- "$1" "$2" 2>/dev/null || { cp -pR -- "$1" "$2" && rm -rf -- "$1"; }
+}
+
+close_made() {
+  local state dirty ignored moved="" n=0 parked="" name rel msg="" kept i
+  dirty=$(git -C "$top" status --porcelain -uall | tr -d '\r')
+  if [ -n "$dirty" ]; then
+    printf 'uncommitted files in %s:\n%s\n' "$top" "$dirty"
+    exit 5
+  fi
+  ignored=$(git -C "$top" status --porcelain --ignored | tr -d '\r' | sed -n 's/^!! //p' | sed 's#/.*##' | sort -u \
+    | STATE="$(basename "$(dagents_dir state "$top")")" awk '$0 != ENVIRON["STATE"] { printf "%s%s", (n++ ? ", " : ""), $0 }')
+  if [ "$(pw_top .)" = "$top" ]; then
+    printf 'removal failed: close runs inside %s\n' "$top"
+    printf "run later from %s: git worktree remove '%s' && git worktree prune && git branch -d %s\n" "$primary" "$top" "$branch"
+    exit 6
+  fi
+  state=$(dagents_dir state "$top")
+  moved=$(state_files "$state")
+  if [ -n "$moved" ]; then
+    mkdir -p -- "$(dagents_dir state "$primary")/removed-worktrees"
+    dagents_self_ignore "$(dagents_dir state "$primary")/removed-worktrees"
+    name=$(basename "$top")
+    parked="$(dagents_dir state "$primary")/removed-worktrees/$name"
+    i=2
+    while [ -e "$parked" ]; do parked="$(dagents_dir state "$primary")/removed-worktrees/$name-$i"; i=$((i + 1)); done
+    while IFS= read -r rel; do
+      if move_file "$state/$rel" "$parked/$rel"; then n=$((n + 1)); else msg="cannot move $state/$rel aside"; break; fi
+    done <<<"$moved"
+  fi
+  # A file that could not be moved aside would go with the worktree, so its
+  # failure ends the close as a failed removal does.
+  if [ -n "$msg" ] || ! msg=$(git -C "$primary" worktree remove "$top" 2>&1); then
+    if [ -n "$moved" ]; then
+      while IFS= read -r rel; do
+        [ ! -e "$parked/$rel" ] && [ ! -L "$parked/$rel" ] || move_file "$parked/$rel" "$state/$rel"
+      done <<<"$moved"
+      rm -rf -- "$parked"
+    fi
+    printf 'removal failed: %s\n' "$(first_line <<<"$msg")"
+    printf "run later from %s: git worktree remove '%s' && git worktree prune && git branch -d %s\n" "$primary" "$top" "$branch"
+    exit 6
+  fi
+  git -C "$primary" worktree prune 2>/dev/null || true
+  kept=$(drop_branch)
+  printf 'removed %s%s\n' "$top" "$kept"
+  [ "$n" -eq 0 ] || printf 'state moved to %s (%d files)\n' "$parked" "$n"
+  [ -z "$ignored" ] || printf 'ignored paths removed with it: %s\n' "$ignored"
+}
+
+close_borrowed() { # close_borrowed RECORD
+  local back target msg kept
+  if [ "$(pw_branch "$top")" = "$branch" ]; then
+    back=$(jq -r '.returnTo // empty' < "$1" | tr -d '\r')
+    if [ -n "$back" ] && git -C "$primary" show-ref --verify --quiet "refs/heads/$back" && [ -z "$(held_by "$back")" ]; then
+      msg=$(git -C "$top" switch -q "$back" 2>&1) || { printf 'switch failed: %s\n' "$(first_line <<<"$msg")"; exit 6; }
+    else
+      target=$back
+      { [ -n "$target" ] && git -C "$top" rev-parse --verify -q "$target^{commit}" >/dev/null; } || target=$branch
+      msg=$(git -C "$top" switch -q --detach "$target" 2>&1) || { printf 'switch failed: %s\n' "$(first_line <<<"$msg")"; exit 6; }
+    fi
+    kept=$(drop_branch)
+  else
+    kept=$(drop_branch_if_free)
+  fi
+  rm -f -- "$1"
+  printf 'kept %s on %s%s\n' "$top" "$(where_is "$top")" "$kept"
+  drop_workspace "$top"
+}
+close_unrecorded() {
+  printf 'kept %s on %s%s\n' "$top" "$(where_is "$top")" "$(drop_branch_if_free)"
+  drop_workspace "$top"
+}
+close_in_place() {
+  local flag=-d msg
+  [ "$discard" -eq 0 ] || flag=-D
+  if msg=$(git -C "$primary" branch "$flag" "$branch" 2>&1 >/dev/null); then
+    printf 'in place: removed branch %s\n' "$branch"
+  else
+    printf 'in place: branch %s kept: %s\n' "$branch" "$(first_line <<<"$msg")"
+  fi
+  drop_workspace "$top"
+}
+
 case $cmd in
   check)
     [ $# -eq 0 ] || usage
@@ -130,6 +264,45 @@ case $cmd in
     file=$(pw_record "$top")
     [ -s "$file" ] || exit 3
     cat "$file"
+    ;;
+  close)
+    [ $# -ge 1 ] || usage
+    path=$1; shift
+    branch="" base="" discard=0
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --branch) [ $# -ge 2 ] || usage; branch=$2; shift 2 ;;
+        --base) [ $# -ge 2 ] || usage; base=$2; shift 2 ;;
+        --discard) discard=1; shift ;;
+        *) usage ;;
+      esac
+    done
+    [ -n "$branch" ] && [ -n "$base" ] || usage
+    primary=$(plan_primary_root .) || { echo "not inside a git repository" >&2; exit 2; }
+    here_common=$(git rev-parse --path-format=absolute --git-common-dir | tr -d '\r')
+    there_common=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r') || there_common=""
+    { [ -n "$there_common" ] && [ "$there_common" -ef "$here_common" ]; } || { printf '%s is not a checkout of this repository\n' "$path"; exit 2; }
+    top=$(pw_top "$path")
+    record=$(pw_record "$top")
+    kind=none
+    [ ! -s "$record" ] || kind=$(jq -r '.kind // "none"' < "$record" | tr -d '\r')
+    if [ "$kind" = none ] && pw_linked "$top"; then
+      case $top/ in "$primary"/.worktrees/*|"$primary"/worktrees/*) kind=made ;; esac
+    fi
+    if [ "$discard" -eq 0 ]; then
+      subject=$branch
+      [ "$kind" != made ] || [ "$(pw_branch "$top")" = "$branch" ] || subject=HEAD
+      if [ "$subject" = HEAD ]; then rev=$(git -C "$top" rev-parse HEAD | tr -d '\r'); else rev=$branch; fi
+      git -C "$primary" merge-base --is-ancestor "$rev" "$base" 2>/dev/null || { printf '%s is not merged into %s\n' "$subject" "$base"; exit 4; }
+    fi
+    if [ "$top" -ef "$primary" ]; then close_in_place
+    else
+      case $kind in
+        made) close_made ;;
+        borrowed) close_borrowed "$record" ;;
+        *) close_unrecorded ;;
+      esac
+    fi
     ;;
   *) usage ;;
 esac
