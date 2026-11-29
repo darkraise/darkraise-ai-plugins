@@ -1257,5 +1257,90 @@ CLAUDE_CODE_SESSION_ID=s-term run "$TR" --complete "$PLAN_REL"
 check "terminal: claims under other keys are released, their handoffs kept" \
   "$status:$([ -e "$HDT/claims/other" ] && echo held || echo released):$([ -e "$HDT/other.md" ] && echo kept || echo gone):$(grep -cF "next-step: kept $HDT/other.md (released)" "$TMP/stderr")" \
   "0:released:kept:1"
+
+# --- --kept reads the finish record in the plan's checkout ---
+FC="$HERE/../../plugins/dforge/scripts/finish-choice"
+PW="$HERE/../../plugins/dforge/scripts/plan-worktree"
+KR="$TMP/kr"
+git init -q -b main "$KR"
+KTOP=$(git -C "$KR" rev-parse --show-toplevel)
+KP=docs/dforge/plans/k.md
+mkdir -p "$KR/docs/dforge/specs" "$KR/docs/dforge/plans" "$KR/docs/dforge/registers"
+printf '# K\n' > "$KR/docs/dforge/specs/k.md"
+printf '# K Plan\n\n**Spec:** `docs/dforge/specs/k.md`\n\n**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 1\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Items:** 2\n\nBody.\n' > "$KR/$KP"
+{ printf '# R\n\n**Covers:** docs/dforge/specs/k.md\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| 1 | Assigned row | docs/dforge/plans/k.md | - | planned | - |\n| 2 | Cited row | - | - | open | - |\n| 3 | Other open row | - | - | open | - |\n| 4 | Another plan row | docs/dforge/plans/z.md | - | planned | - |\n'; } > "$KR/docs/dforge/registers/k.md"
+{ printf '# M1\n\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| 1 | Epic of k | `docs/dforge/specs/k.md` | - | doing | - |\n| 2 | Later epic | - | - | open | - |\n'; } > "$KR/docs/dforge/registers/m1.md"
+printf '# Roadmap\n\n| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n| M1 | One | all | `docs/dforge/registers/m1.md` | open | - |\n' > "$KR/docs/dforge/roadmap.md"
+git -C "$KR" add -A && git -C "$KR" commit -qm init
+git -C "$KR" switch -q -c auto/p
+fck() { (cd "$KR" && bash "$FC" "$@" >/dev/null); }
+fck set keep --base main --plan "$KP"; fck answer keep --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept chosen keep: Status names the branch, folder and base" "$out" "**Status:** Plan \`$KP\` is finished; its branch auto/p is kept in $KTOP, as chosen, and is not in main."
+lacks "kept chosen keep: no finishing prompt" "$out" "dforge:finishing-a-development-branch"
+next=$(grep '^\*\*Next:\*\*' <<<"$out")
+lacks "kept chosen keep: Next leaves out the assigned row" "$next" "Assigned row"
+lacks "kept chosen keep: Next leaves out the cited row" "$next" "Cited row"
+lacks "kept chosen keep: Next leaves out the plan's epic" "$next" "Epic of k"
+has "kept chosen keep: Next names the other open row" "$next" "Other open row"
+rm -f "$KR/.dforge/sdd/k/finish.json"; fck set keep --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept chosen keep: no base, no clause" "$out" "is kept in $KTOP, as chosen."
+cp "$KR/docs/dforge/registers/k.md" "$KR/docs/dforge/registers/m1.md" "$KR/docs/dforge/roadmap.md" "$TMP/"
+run "$KR" --kept "$KP"
+check "kept chosen keep: a write run changes no register or roadmap" \
+  "$status:$(cmp -s "$TMP/k.md" "$KR/docs/dforge/registers/k.md" && cmp -s "$TMP/m1.md" "$KR/docs/dforge/registers/m1.md" && cmp -s "$TMP/roadmap.md" "$KR/docs/dforge/roadmap.md" && echo same)" "0:same"
+has "kept chosen keep: the marker says choice=keep" "$(cat "$KR/.dforge/handoff/k.md" 2>/dev/null)" "kind=kept branch=auto/p choice=keep key="
+
+rm -f "$KR/.dforge/sdd/k/finish.json"; fck set wait --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept unchosen keep: wait starts finishing" "$out" "dforge:finishing-a-development-branch"
+rm -f "$KR/.dforge/sdd/k/finish.json"
+run "$KR" --print --kept "$KP"
+has "kept unchosen keep: no record starts finishing" "$out" "dforge:finishing-a-development-branch"
+
+fck set merge --base main --plan "$KP"; fck answer keep --blocked deferred-rows "row A3 is deferred" --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept blocked: the prompt carries out the recorded merge" "$out" "carry out the recorded merge into main; the run kept the branch because row A3 is deferred."
+line=$(grep 'carry out the recorded' <<<"$out" | tail -n 1)
+case $line in *"I have looked at: row A3 is deferred.") w=ends ;; *) w="$line" ;; esac
+check "kept blocked: a waivable case ends with I have looked at" "$w" "ends"
+fck answer keep --blocked lock "held" --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept blocked: a rechecked case names its reason" "$out" "because held."
+lacks "kept blocked: a rechecked case has no I have looked at" "$out" "I have looked at:"
+
+# A blocked no-plan record survives the write runs that clear one.
+rm -f "$KR/.dforge/sdd/k/finish.json"
+for args in "--adhoc --phase build --next x" "--kept $KP" "--complete $KP"; do
+  rm -f "$KR/.dforge/sdd/finish.json"; fck set merge; fck answer keep --blocked git "refused"
+  CLAUDE_CODE_SESSION_ID=$S0 run "$KR" $args
+  check "no-plan blocked record survives: $args" "$([ -s "$KR/.dforge/sdd/finish.json" ] && echo kept || echo gone)" "kept"
+  rm -f "$KR/.dforge/sdd/finish.json"; fck set merge
+  CLAUDE_CODE_SESSION_ID=$S0 run "$KR" $args
+  check "no-plan blocked record survives: an unblocked one is still cleared by $args" "$([ -e "$KR/.dforge/sdd/finish.json" ] && echo kept || echo gone)" "gone"
+done
+
+# T of a plan with no ledger is the worktree made for it.
+git -C "$KR" worktree add -q ../kr-made -b feat-made
+KMADE=$(git -C "$TMP/kr-made" rev-parse --show-toplevel)
+(cd "$KMADE" && bash "$PW" mark --plan "$KP" >/dev/null)
+run "$KR" --print "$KP"
+has "T of a plan with no ledger: launches in its worktree" "$out" "Launch in \`$KMADE\`:"
+has "T of a plan with no ledger: starts in its worktree" "$out" "Start in \`$KMADE\`"
+rm -f "$KMADE/.dforge/sdd/worktree.json"
+run "$KR" --print "$KP"
+has "T of a plan with no ledger: with no record, the primary" "$out" "Launch in \`$KTOP\`:"
+
+# A blocked keep run from the primary names the ledger's worktree.
+git -C "$KR" worktree add -q ../kr-led -b auto/q
+KLED=$(git -C "$TMP/kr-led" rev-parse --show-toplevel)
+mkdir -p "$KLED/.dforge/sdd/k" && printf '# SDD ledger — plan: %s\n' "$KP" > "$KLED/.dforge/sdd/k/progress.md"
+fck set merge --base main --plan "$KP"; fck answer keep --blocked git "refused" --plan "$KP"
+run "$KR" --print --kept "$KP"
+has "kept from the primary: Status names the worktree's branch and folder" "$(grep '^\*\*Status:\*\*' <<<"$out")" "\`auto/q\` in \`$KLED\`"
+has "kept from the primary: starts in the worktree" "$out" "Start in \`$KLED\`"
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
