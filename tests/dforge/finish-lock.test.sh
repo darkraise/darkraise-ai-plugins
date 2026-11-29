@@ -397,6 +397,12 @@ check "A28: an in-place start in the primary is refused while a finish holds the
   "4|$REFUSE_D|4|$REFUSE_D|0"
 ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
 
+fin_repo fin-a28h
+fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
+ar_in "$REPO" --session s-fin-0003 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1; st=$?
+check "A28: the lock's own holder starts an in-place run in the primary" "$st|$(lk .state)" "0|\"held\""
+ar_in "$REPO" --session s-fin-0003 stop --reason test >/dev/null 2>&1
+
 fin_repo fin-a28f
 fl_in "$REPO" --session s-fin-0003 take --plan docs/p.md --base main
 ar_in "$REPO" --session s-fin-0005 start --spec "$SPEC" --isolation worktree >/dev/null 2>&1

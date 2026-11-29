@@ -203,6 +203,9 @@ ar_in "$R" --session s-work-0003 start --spec "$SP/three-design.md" --isolation 
 f3=$(run_state_file "$R" s-work-0003)
 ar_in "$W1" --session s-work-0003 phase execute >/dev/null 2>&1; st=$?
 check "A8: phase execute records the workspace" "$st|$(field "$f3" '.workspace, .phase' | paste -sd'|' -)" "0|$NW1|execute"
+err=$(ar_in "$REPO" --session s-work-0003 task-complete 2>&1 >/dev/null); st=$?
+check "workspace: a command from another repository names the recorded workspace" "$st|$err" \
+  "7|auto-run: run this from the run's checkout: cd '$NW1' && …"
 err=$(ar_in "$W1" --session s-work-0004 start --spec "$SP/four-design.md" 2>&1 >/dev/null); st=$?
 check "A3: a start in a worktree run's execution worktree is refused" "$st|$err" "4|$(refusal_b "$f3")"
 ar_in "$R" --session s-work-0005 start --spec "$SP/five-design.md" --isolation worktree >/dev/null 2>&1
@@ -227,10 +230,12 @@ set_field "$f9" '.phase = "execute" | .workspace = null'
 b9=$(cksum < "$f9")
 AR_NO_BUDGET_LINE=1 ar_in "$W2" --session s-work-0008 task-complete >/dev/null 2>&1; st1=$?
 a9=$(cksum < "$f9")
+b8=$(cksum < "$f8")
 AR_NO_BUDGET_LINE=1 ar_in "$W1" --session s-work-0009 phase final >/dev/null 2>&1; st2=$?
 check "workspace: task-complete and phase final record a missing workspace" \
   "$st1|$(field "$f8" .workspace)|$st2|$(field "$f9" '.workspace, .phase' | paste -sd'|' -)" "0|$NW2|0|$NW1|final"
 check "A2: task-complete leaves the other run files unchanged" "$a9" "$b9"
+check "A2: phase final leaves the other run files unchanged" "$(cksum < "$f8")" "$b8"
 ar_in "$R" --session s-work-0016 start --spec "$SP/sixteen-design.md" --isolation worktree >/dev/null 2>&1
 f16=$(run_state_file "$R" s-work-0016)
 set_field "$f16" '.phase = "execute" | .workspace = null'
