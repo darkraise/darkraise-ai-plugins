@@ -143,6 +143,7 @@ export const windowsSeconds = {
   'tests/dforge/worktree-snapshot.test.sh': 20,
   'tests/dforge/workspace.test.sh': 870,
   'tests/dforge/feature-workspace.acceptance.test.sh': 600,
+  'tests/dforge/feature-workspace-qa.acceptance.test.sh': 2800,
   'tests/dagents/agy-gate.test.sh': 65,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 145,
   'tests/dagents/antigravity-executor-lane.acceptance.test.sh': 255,
@@ -177,6 +178,7 @@ export const windowsSeconds = {
   'tests/dagents/executors.test.sh': 10,
   'tests/dagents/faster-plans.acceptance.test.sh': { 'a2 a3 a4 a5 a6 a7': 385, 'a8 a9 a10 a11 a12 a13': 340, 'a17 a18 a19 a20 a21 a22 a23': 470 },
   'tests/dagents/feature-workspace.acceptance.test.sh': 600,
+  'tests/dagents/feature-workspace-qa.acceptance.test.sh': 2600,
   'tests/dagents/finish-choice.test.sh': 230,
   'tests/dagents/finish-lock.test.sh': 540,
   'tests/dagents/fleet.test.sh': 10,
@@ -286,10 +288,13 @@ export const windowsSeconds = {
 // the suites that passed above 75% of theirs in that run went up with them.
 // auto-run's 3000 s is why both Windows steps run for 52 minutes.
 // Both workspace suites are weighted 870 s from their local time, so their
-// limit is 1100 s.
+// limit is 1100 s. The feature-workspace QA suites run 52 s and 49 s here,
+// the workspace suite's 16 s scaled the same way, so theirs is 3600 s.
 export const suiteSeconds = {
   'tests/dforge/workspace.test.sh': 1100,
   'tests/dagents/workspace.test.sh': 1100,
+  'tests/dforge/feature-workspace-qa.acceptance.test.sh': 3600,
+  'tests/dagents/feature-workspace-qa.acceptance.test.sh': 3600,
   'tests/dforge/efficiency-measurement.acceptance.test.sh': 1400,
   'tests/dagents/efficiency-measurement.acceptance.test.sh': 900,
   'tests/dforge/parallel-session-handoff-qa.acceptance.test.sh': 1500,
