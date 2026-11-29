@@ -150,22 +150,7 @@ if [ ${#reg_specs[@]} -gt 0 ]; then
   if [ -s "$TMP/reg-ids" ]; then
     # One "<register>\037<id>" line per citation; a bare id has an empty
     # register field.
-    cited=$(awk "$_PLAN_AWK"'
-      in_fence($0) { next }
-      index($0, "**Items:**") == 1 {
-        line = substr($0, 11)
-        while (match(line, /[A-Za-z0-9._-]*[A-Za-z._-][A-Za-z0-9._-]*#[0-9]+/)) {
-          q = substr(line, RSTART, RLENGTH)
-          line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
-          sub(/\.md#/, "#", q)
-          sub(/#/, "\037", q)
-          print q
-        }
-        gsub(/[^0-9]+/, " ", line)
-        n = split(line, ids, " ")
-        for (i = 1; i <= n; i++) print "\037" ids[i]
-      }
-    ' "$src" | sort -u || true)
+    cited=$(plan_item_citations "$src" || true)
 
     [ -n "$cited" ] \
       || say WARN header "a register covers this plan's spec but no task carries an **Items:** line"

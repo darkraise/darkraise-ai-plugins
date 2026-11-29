@@ -344,5 +344,40 @@ reg "$BR/r.md" '| 1 | One | - | - | planned | - |'
 (cd "$BR" && HOME=$BH bash "$HERE/../../plugins/dforge/scripts/register" check "$BR/r.md" >/dev/null 2>&1)
 check "register check: a ConfigError exits 2" "$?" "2"
 
+# --- plan-rows: the rows a plan carries ---
+PR="$TMP/plan-rows"
+git init -q -b main "$PR"
+mkdir -p "$PR/docs/dforge/specs" "$PR/docs/dforge/plans" "$PR/docs/dforge/registers"
+printf '# S\n' > "$PR/docs/dforge/specs/s.md"
+printf '# T\n' > "$PR/docs/dforge/specs/t.md"
+printf '# Plan\n\n**Spec:** `docs/dforge/specs/s.md`\n\n### Task 1: One\n\n**Items:** 2\n\n### Task 2: Two\n\n**Items:** reg2#1\n' > "$PR/docs/dforge/plans/p.md"
+printf '# Plan\n\n**Spec:** `docs/dforge/specs/t.md`\n\n### Task 1: One\n' > "$PR/docs/dforge/plans/q.md"
+prreg() { # prreg <name> <covers> <rows...>
+  local f="$PR/docs/dforge/registers/$1.md" c=$2; shift 2
+  { printf '# R\n\n**Covers:** %s\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n' "$c"; printf '%s\n' "$@"; } > "$f"
+}
+prreg reg docs/dforge/specs/s.md \
+  '| 1 | Assigned row | docs/dforge/plans/p.md | - | planned | - |' \
+  '| 2 | Cited row | - | - | open | - |' \
+  '| 3 | Neither | - | - | open | - |' \
+  '| 4 | Other plan | docs/dforge/plans/other.md | - | planned | - |'
+prreg reg2 docs/dforge/specs/s.md \
+  '| 1 | Cited by name | - | - | doing | - |' \
+  '| 2 | Not cited | - | - | open | - |'
+prreg m1 - \
+  '| 1 | Epic of s | `docs/dforge/specs/s.md` | - | doing | - |' \
+  '| 2 | Epic of another | docs/dforge/specs/u.md | - | open | - |'
+printf '# Roadmap\n\n| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n| M1 | One | all | `docs/dforge/registers/m1.md` | open | - |\n' > "$PR/docs/dforge/roadmap.md"
+out=$(cd "$PR" && bash "$REG" plan-rows docs/dforge/plans/p.md); rc=$?
+check "plan-rows: the plan's own rows, in register order" "$rc:$out" \
+  "0:docs/dforge/registers/reg.md: #1 Assigned row — planned
+docs/dforge/registers/reg.md: #2 Cited row — open
+docs/dforge/registers/reg2.md: #1 Cited by name — doing
+docs/dforge/registers/m1.md: #1 Epic of s — doing"
+out=$(cd "$PR" && bash "$REG" plan-rows docs/dforge/plans/q.md); rc=$?
+check "plan-rows: a spec no register covers prints nothing" "$rc:$out" "0:"
+(cd "$PR" && bash "$REG" plan-rows docs/dforge/plans/missing.md >/dev/null 2>&1)
+check "plan-rows: a missing plan exits 2" "$?" "2"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
