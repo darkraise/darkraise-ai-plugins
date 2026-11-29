@@ -21,6 +21,7 @@ usage: workspace [--session ID] OPERATION [ARGS…]
 Exit: 0 done; 2 usage; 3 not in a workspace, or nothing found; 4 refused or
 blocked; 5 lane open --launch with no tmux on PATH; 6 merge or sync refused
 because the workspace or a lane is busy.
+merge waits up to WORKSPACE_LOCK_WAIT seconds (default 60) for the finish lock.
 EOF
   exit 2
 }
@@ -232,10 +233,88 @@ ws_create() {
   printf 'workspace %s\nbranch %s\nbase %s\n' "$top" "$branch" "$base"
 }
 
+# ws_merge_or_abort REF HEADER — merge REF here; on a conflict list the
+# conflicted paths under HEADER on stderr, abort the merge and return 4.
+ws_merge_or_abort() {
+  local paths
+  git merge -q --no-edit "$1" >/dev/null && return 0
+  paths=$(git diff --name-only --diff-filter=U | tr -d '\r')
+  git rev-parse -q --verify MERGE_HEAD >/dev/null && git merge --abort
+  if [ -n "$paths" ]; then printf '%s\n%s\n' "$2" "$paths" >&2; else echo "workspace: git merge $1 failed" >&2; fi
+  return 4
+}
+
+_ws_lock() { bash "$HERE/finish-lock" ${WS_SESSION:+--session "$WS_SESSION"} "$@"; }
+
+# _ws_plan_branch TOP NAME — the branch of NAME's lane of workspace TOP, else
+# of TOP's borrowed record made for NAME.
+_ws_plan_branch() {
+  local lane plan branch rec
+  while IFS=$'\t' read -r lane plan branch; do
+    [ "$plan" = "$2" ] && [ -n "$branch" ] && { printf '%s\n' "$branch"; return 0; }
+  done < <(ws_lanes "$1")
+  rec="$(dforge_dir state "$1")/sdd/worktree.json"
+  [ -f "$rec" ] || return 1
+  _ws_jq -er --arg p "$2" 'select(.kind == "borrowed" and .madeFor == $p) | .branch // empty' < "$rec" 2>/dev/null
+}
+
+# ws_merge --plan P [--branch B] — merge P's branch into the workspace branch
+# under the finish lock, which stays held on success for the finishing skill.
+ws_merge() {
+  local plan="" branch="" ws here wb orig opline reason out err sha
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case $1 in --plan) plan=$2 ;; --branch) branch=$2 ;; *) usage ;; esac
+    shift 2
+  done
+  [ -n "$plan" ] || usage
+  opline="merge --plan $plan${branch:+ --branch $branch}"
+  ws=$(ws_top .) || { echo "workspace: $(dr_native_path "$PWD") is not in a workspace" >&2; return 3; }
+  # fail CODE MESSAGE — the refusal on stderr and in the workspace log.
+  fail() { echo "workspace: $2" >&2; ws_log "$ws" "$opline" "exit $1: workspace: $2"; return "$1"; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$ws" || { fail 4 "run merge in the workspace $ws, not in $(dr_native_path "$here")"; return; }
+  cd "$ws" || return 1
+  wb=$(ws_get branch "$ws")
+  [ -n "$branch" ] || branch=$(_ws_plan_branch "$ws" "$(basename "$plan" .md)") ||
+    { fail 4 "no lane or cut branch of plan $plan in $ws; pass --branch"; return; }
+  git rev-parse -q --verify "refs/heads/$branch" >/dev/null || { fail 4 "no branch $branch; pass --branch"; return; }
+  if reason=$(ws_busy "$ws" "$plan"); then fail 6 "$ws is busy: $reason"; return; fi
+  git diff --quiet && git diff --cached --quiet ||
+    { fail 4 "$ws has uncommitted tracked changes; commit or stash them, then run merge again"; return; }
+  if ! err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" --plan "$plan" --base "$wb" 2>&1 >/dev/null); then
+    printf '%s\n' "$err" >&2
+    ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
+    return 4
+  fi
+  trap '_ws_lock release >/dev/null 2>&1' EXIT
+  trap 'exit 130' INT TERM
+  orig=$(git branch --show-current | tr -d '\r')
+  [ -n "$orig" ] || orig=$(git rev-parse HEAD | tr -d '\r')
+  # back — return the workspace to the branch, or commit, it was on.
+  back() { git switch -q "$orig" 2>/dev/null || git switch -q --detach "$orig"; }
+  git switch -q "$wb" || { fail 4 "cannot switch $ws to $wb"; return; }
+  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    git pull -q --ff-only || { back; fail 4 "git pull --ff-only of $wb failed; bring $wb up to date with its upstream, then run merge again"; return; }
+  fi
+  out=$(ws_merge_or_abort "$branch" "workspace: merging $branch into $wb conflicts in:" 2>&1)
+  if [ $? -ne 0 ]; then
+    printf '%s\n' "$out" >&2
+    back
+    ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$out")"
+    return 4
+  fi
+  trap - EXIT INT TERM
+  sha=$(git rev-parse --short=7 HEAD | tr -d '\r')
+  ws_log "$ws" "$opline" ok
+  printf 'merged %s into %s at %s\n' "$branch" "$wb" "$sha"
+}
+
 case $op in
   create) ws_create "$@" ;;
   status) ws_status "$@" ;;
   find) ws_find "$@" ;;
   list) ws_list "$@" ;;
+  merge) ws_merge "$@" ;;
   *) usage ;;
 esac
