@@ -60,12 +60,16 @@ preflight_run() {
 
   # What a start here would refuse or report, judged without writing: a gone
   # holder's finish lock reads as fl_settle would leave it.
-  local here rule file lock
+  local here rule file lock blockers
   if here=$(ar_here 2>/dev/null); then
-    while IFS=$'\t' read -r rule file; do
-      [ -n "$file" ] || continue
-      line=$(ar_refusal "$rule" "$file") && lines+=("preflight: a start here would be refused: ${line#auto-run: }")
-    done < <(ar_blockers "$here" "$iso" 2>/dev/null)
+    if blockers=$(ar_blockers "$here" "$iso" 2>/dev/null); then
+      while IFS=$'\t' read -r rule file; do
+        [ -n "$file" ] || continue
+        line=$(ar_refusal "$rule" "$file") && lines+=("preflight: a start here would be refused: ${line#auto-run: }")
+      done <<<"$blockers"
+    else
+      lines+=("preflight: could not read the auto runs of this repository to judge a start here")
+    fi
     lock=$(fl_settled_json 2>/dev/null)
     if [ -n "$lock" ]; then
       line=$(ar_lock_refusal "$here" "$iso" "$lock") && lines+=("preflight: a start here would be refused: ${line#auto-run: }")
