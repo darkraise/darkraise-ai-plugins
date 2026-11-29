@@ -177,7 +177,7 @@ check "a run whose heartbeat is a few seconds ahead is live" "$(gone_of s-4)" "l
 stamp s-4 -3600
 check "a run whose heartbeat is an hour ahead is stale" "$(gone_of s-4)" "gone"
 at_now --session s-3 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
-check "a run whose heartbeat is an hour ahead blocks no start" "$status:$(field session)" "0:s-3"
+check "a forced start beside a run whose heartbeat is an hour ahead" "$status:$(field session)" "0:s-3"
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with its own heartbeat an hour ahead: no live cockpit" "$status:$(field session)" "2:s-3"
 ar --session s.7 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
