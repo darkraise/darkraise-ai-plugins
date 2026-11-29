@@ -554,5 +554,58 @@ if windows; then skip_tmux "$name"; else
   check "$name" "$rc:$(wtcount "$LP"):$(grep -cx new-session "$TMP/lt4/tmux.argv")" "0:$n:2"
 fi
 
+# --- sync ---
+# sy_group NAME — a primary at $TMP/NAME and its created data workspace SW;
+# main then gains one commit, MAINC.
+sy_group() {
+  SP="$TMP/$1"
+  ws_repo "$SP"
+  (cd "$SP" && ws --session s-s-00000001 create --programme "$DATA" >/dev/null)
+  SW=$(ws_native "$(top "$SP-data-programme")")
+  printf 'main\n' > "$SP/main.txt" && git -C "$SP" add main.txt && git -C "$SP" commit -q -m 'main moves'
+  MAINC=$(git -C "$SP" rev-parse main)
+}
+ws_beat s-s-00000001 0
+mkdir -p "$TMP/sg"
+printf '#!/usr/bin/env bash\ncase ${1:-} in fetch|pull) echo "$1" >> %q ;; esac\nexec %q "$@"\n' "$TMP/sg/calls" "$(command -v git)" > "$TMP/sg/git"
+chmod +x "$TMP/sg/git"
+
+sy_group s1
+out=$(cd "$SW" && PATH="$TMP/sg:$PATH" ws --session s-s-00000001 sync); rc=$?
+check "A13: sync merges the local feature base without fetching — merged" \
+  "$rc:$out:$(git -C "$SW" merge-base --is-ancestor "$MAINC" feat/data-programme && echo contains):$(cat "$TMP/sg/calls" 2>/dev/null | grep -c .)" \
+  "0:synced main into feat/data-programme at $(git -C "$SW" rev-parse --short=7 HEAD):contains:0"
+out=$(cd "$SW" && ws --session s-s-00000001 sync); rc=$?
+check "A13: sync merges the local feature base without fetching — again" "$rc:$out:$(cd "$SP" && bash "$LOCKFL" status)" \
+  "0:already up to date:finish-lock: free"
+
+sy_group s2
+sed -i 's/| data gates | \(.*\) | open | - |/| data gates | \1 | open | main |/' "$SP/$DATA" && git -C "$SP" commit -q -am 'main edit'
+sed -i 's/| data gates | \(.*\) | open | - |/| data gates | \1 | open | workspace |/' "$SW/$DATA" && git -C "$SW" commit -q -am 'workspace edit'
+head_before=$(git -C "$SW" rev-parse HEAD)
+err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
+check "A13: a conflicting sync is aborted" \
+  "$rc:$err:$(git -C "$SW" rev-parse HEAD):$(git -C "$SW" rev-parse -q --verify MERGE_HEAD || echo none):$(cd "$SP" && bash "$LOCKFL" status)" \
+  "4:workspace: merging main into feat/data-programme conflicts in:
+$DATA:$head_before:none:finish-lock: free"
+
+sy_group s3
+head_before=$(git -C "$SW" rev-parse feat/data-programme)
+git -C "$SW" switch -q -c plan/p
+err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
+check "A14: sync is refused while the workspace or a lane is busy — off the branch" \
+  "$rc:$err:$(git -C "$SW" rev-parse feat/data-programme)" "6:workspace: sync refused: off the workspace branch (on plan/p):$head_before"
+git -C "$SW" switch -q feat/data-programme
+ws_ledger "$SW" "$MPLAN"
+err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
+check "A14: sync is refused while the workspace or a lane is busy — a ledger" \
+  "$rc:$err:$(git -C "$SW" rev-parse feat/data-programme)" "6:workspace: sync refused: plan $MPLAN has an unfinished ledger:$head_before"
+rm -rf "$SW/.dforge/sdd/2026-11-29-p"
+SL=$(ws_lane_hand "$SW" "$MQ")
+ws_ledger "$SL" "$MQ"
+err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
+check "A14: sync is refused while the workspace or a lane is busy — a lane" \
+  "$rc:$err:$(git -C "$SW" rev-parse feat/data-programme)" "6:workspace: sync refused: lane $SL: plan $MQ has an unfinished ledger:$head_before"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
