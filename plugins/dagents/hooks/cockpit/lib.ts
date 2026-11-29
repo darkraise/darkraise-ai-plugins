@@ -218,10 +218,9 @@ function addsWorktree(words: readonly string[]): boolean {
     if (end >= 0) at = end + 1
   }
   if (!isProgram(words[at] ?? '', 'git')) return false
-  at++
-  while ((words[at] === '-C' || words[at] === '-c') && at + 1 < words.length) at += 2
-  if (words[at] !== 'worktree' || words[at + 1] !== 'add') return false
-  return !words.slice(at + 2).some(word => word === '--detach' || word === '-d')
+  const sub = gitSubcommand(words, at)
+  if (sub < 0 || words[sub] !== 'worktree' || words[sub + 1] !== 'add') return false
+  return !words.slice(sub + 2).some(word => word === '--detach' || word === '-d')
 }
 
 // The shells whose -c operand is a command, and how deep commands nested in
