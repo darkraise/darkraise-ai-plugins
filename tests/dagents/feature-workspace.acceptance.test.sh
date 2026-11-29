@@ -198,13 +198,15 @@ else
   mkdir -p "$A/plugins"
   cp -R "$REPO/plugins/dagents" "$A/plugins/dagents"
   git -C "$REPO" archive "$FW_BASE" tests/dagents | tar -x -C "$A"
-  bodies=$(git -C "$REPO" log "$FW_BASE..HEAD" --format=%b)
+  # The one base check the spec's own behaviour changes: A9 resumes a plan
+  # row whose ledger is in another checkout there. Every other failure counts.
+  allowed="tests/dagents/route.test.sh: worktree ledger: the plan row resumes"
   unnamed=""
   for suite in $(git -C "$REPO" ls-tree --name-only "$FW_BASE" tests/dagents/ |
     grep -E '/(next-step|route|finish-choice|auto-run[^/]*)\.test\.sh$' | grep -v acceptance); do
     (cd "$A" && env -u CLAUDE_CONFIG_DIR timeout 3000 bash "$suite" > "$TMP/a25.out" 2>&1)
     while IFS= read -r name; do
-      grep -qF -- "$name" <<<"$bodies" || unnamed+="$suite: $name"$'\n'
+      grep -qxF -- "$suite: $name" <<<"$allowed" || unnamed+="$suite: $name"$'\n'
     done < <(sed -n 's/^FAIL - //p' "$TMP/a25.out" | sed 's/: got \[.*$//')
     grep -q '^[0-9]* passed, [0-9]* failed$' "$TMP/a25.out" || unnamed+="$suite: no summary line"$'\n'
   done
