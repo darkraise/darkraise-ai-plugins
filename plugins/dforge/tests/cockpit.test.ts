@@ -3128,6 +3128,18 @@ describe('buttons', () => {
     expect(await ui.find({ key: 'settings-back-box' })).toBeUndefined()
   })
 
+  test('the settings view draws Back above its rows, where a short pane still shows it', async ($, on) => {
+    world(on, SIGNED_IN)
+    signedIn(on)
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await ui.press({ key: 'pane-settings' })
+    const drawn = JSON.stringify(await ui.drawn())
+    const at = (key: string) => drawn.indexOf(`"key":"${key}"`)
+    expect(at('settings-actions')).toBeGreaterThan(at('settings-tabs'))
+    expect(at('settings-actions')).toBeLessThan(at('set-group-Cockpit'))
+  })
+
   test('read as on, chosen or off in the settings', async ($, on) => {
     world(on, { tokens: 50_000 })
     await $.session.start(START)
