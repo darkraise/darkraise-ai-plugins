@@ -128,6 +128,7 @@ jobs:
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
           if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
@@ -239,6 +240,7 @@ jobs:
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
           if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
