@@ -124,11 +124,12 @@ fw_lane
 mkdir -p "$L/.dforge/sdd/other" "$L/.dforge/sdd/2026-11-29-data-exports"
 printf 'x\n' > "$L/.dforge/sdd/other/x"
 printf '{}\n' > "$L/.dforge/sdd/2026-11-29-data-exports/review.json"
+lane_tip=$(git -C "$R" rev-parse "$WB--data-exports")
 out=$(run_in "$W" bash "$WSS" --session "$SID" merge --plan "$PE"); r1=$?
 run_in "$W" bash "$PW" close "$L" --branch "$WB--data-exports" --base "$WB" --plan "$PE" >/dev/null; r2=$?
 run_in "$W" bash "$FL" --session "$SID" release >/dev/null; r3=$?
 check "A15: a workspace's finishes never touch the feature base — the lane" \
-  "$r1:$r2:$r3:$(git -C "$W" merge-base --is-ancestor "$WB--data-exports" "$WB" 2>/dev/null; git -C "$W" log --format=%s "$WB" | grep -c '^exports$')" "0:0:0:1"
+  "$r1:$r2:$r3:$(git -C "$W" merge-base --is-ancestor "$lane_tip" "$WB" 2>/dev/null && echo merged || echo not-merged):$(git -C "$W" log --format=%s "$WB" | grep -c '^exports$')" "0:0:0:merged:1"
 check "A15: a workspace's finishes never touch the feature base — main is untouched" \
   "$(git -C "$R" rev-parse main):$(git -C "$R" merge-base --is-ancestor "$H" "$WB" && echo contains || echo lacks)" "$H:lacks"
 PARKED="$R/.dforge/removed-worktrees/$(basename "$L")"

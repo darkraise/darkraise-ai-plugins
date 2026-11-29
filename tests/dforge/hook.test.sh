@@ -371,12 +371,19 @@ ws_start() { # ws_start CWD — the Roadmap: lines session-start injects there
     '{hook_event_name:"SessionStart",session_id:"s-ws",transcript_path:$tp,cwd:$cwd,source:"startup"}' \
     | HOME="$HOME_D" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:'
 }
+ws_ctx() { # ws_ctx CWD — the whole context session-start injects there
+  MSYS_NO_PATHCONV=1 jq -n --arg tp "$TR" --arg cwd "$1" \
+    '{hook_event_name:"SessionStart",session_id:"s-ws",transcript_path:$tp,cwd:$cwd,source:"startup"}' \
+    | HOME="$HOME_D" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""'
+}
 # A roadmap workspace need not hold the primary's roadmap.md.
 rm -f "$WMW/docs/dforge/roadmap.md"
 check "hooks: session-start uses the workspace roadmap — a roadmap workspace" "$(ws_start "$WMW")" \
   "Roadmap: every milestone is closed (docs/dforge/roadmaps/media.md)."
 git -C "$WMW" checkout -q -- docs/dforge/roadmap.md
 check "hooks: session-start uses the workspace roadmap — an epic-register workspace" "$(ws_start "$WDW")" ""
+check "hooks: session-start uses the workspace roadmap — an epic-register workspace still gets its context" \
+  "$([ -n "$(ws_ctx "$WDW")" ] && echo context || echo none)" "context"
 check "hooks: session-start uses the workspace roadmap — the primary" "$(ws_start "$WR" | grep -c '^Roadmap: M1 Inherited')" "1"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

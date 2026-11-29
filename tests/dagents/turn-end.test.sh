@@ -733,8 +733,9 @@ check "hooks: turn-end and the ask marker read the workspace roadmap — the wor
 handoff_due s-wsa ''; handoff_due s-wsb ''
 sleep 1; prompt s-wsc "$WDW"
 sleep 1; close_m1 "$WDW/docs/dagents/roadmap.md"
+out=$(stop_at s-wsc "$WDW" 'M1 closed.'); rc=$?
 check "hooks: turn-end and the ask marker read the workspace roadmap — an inherited close is no transition" \
-  "$(stop_at s-wsc "$WDW" 'M1 closed.')" ""
+  "$rc:$out" "0:"
 git -C "$WDW" checkout -q -- docs/dagents/roadmap.md
 sleep 1; prompt s-wsd "$WMW"
 sleep 1; close_m1 "$WMW/docs/dagents/roadmaps/media.md"
