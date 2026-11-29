@@ -1021,6 +1021,8 @@ printf '# Demo — item register\n\n**Source:** test\n**Covers:** -\n\n| # | Ite
 git -C "$REPO" add "$PLAN_REL" "$OTHER_REL" docs/dforge/registers/demo.md && git -C "$REPO" commit -qm "two plans"
 WA="$TMP/wa"; WB="$TMP/wb"
 git -C "$REPO" worktree add -q -b wa "$WA"; git -C "$REPO" worktree add -q -b wb "$WB"
+# WA is made for the demo plan, so its --complete T is the primary (spec §5).
+(cd "$WA" && bash "$HERE/../../plugins/dforge/scripts/plan-worktree" mark --plan "$PLAN_REL" >/dev/null)
 WA_ROOT=$(git -C "$WA" rev-parse --show-toplevel); WB_ROOT=$(git -C "$WB" rev-parse --show-toplevel)
 WA_H="$WA_ROOT/.dforge/handoff/2026-01-01-demo.md"; WB_H="$WB_ROOT/.dforge/handoff/2026-01-02-other.md"
 # The primary holds both plans' workspaces, as a plan review leaves them.
@@ -1342,5 +1344,68 @@ fck set merge --base main --plan "$KP"; fck answer keep --blocked git "refused" 
 run "$KR" --print --kept "$KP"
 has "kept from the primary: Status names the worktree's branch and folder" "$(grep '^\*\*Status:\*\*' <<<"$out")" "\`auto/q\` in \`$KLED\`"
 has "kept from the primary: starts in the worktree" "$out" "Start in \`$KLED\`"
+
+# --- --launch-in and T of a finished plan (spec §5) ---
+LR="$TMP/lr"
+git init -q -b main "$LR"
+LTOP=$(git -C "$LR" rev-parse --show-toplevel)
+mkdir -p "$LR/docs/plans"
+write_plan "$LR/$PLAN_REL" "$EXEC_SUB" "$PROG_NEXT"
+git -C "$LR" add -A && git -C "$LR" commit -qm init
+git -C "$LR" worktree add -q -b lw "$TMP/lr-w"
+LW=$(git -C "$TMP/lr-w" rev-parse --show-toplevel)
+run "$LR" --print --complete "$PLAN_REL" --launch-in "$LW"
+has "launch-in: Launch in names the folder" "$out" "Launch in \`$LW\`:"
+has "launch-in: Start in names the folder" "$out" "Start in \`$LW\`"
+run "$LR" --print --complete "$PLAN_REL"
+has "launch-in: without the flag, in the primary, the primary" "$out" "Launch in \`$LTOP\`:"
+(cd "$LW" && bash "$PW" mark --plan "$PLAN_REL" >/dev/null)
+run "$LW" --print --complete "$PLAN_REL"
+has "launch-in: without the flag, in a made worktree, the primary" "$out" "Launch in \`$LTOP\`:"
+rm -f "$LW/.dforge/sdd/worktree.json"
+run "$LW" --print --complete "$PLAN_REL"
+has "launch-in: without the flag, in an unrecorded worktree, that worktree" "$out" "Launch in \`$LW\`:"
+(cd "$LW" && bash "$PW" cut lw-cut >/dev/null)
+run "$LW" --print --complete "$PLAN_REL"
+has "launch-in: without the flag, in a borrowed worktree, that worktree" "$out" "Launch in \`$LW\`:"
+CLAUDE_CODE_SESSION_ID=$S0 run "$LR" --print --adhoc --phase build --next x --launch-in "$LW"
+check "launch-in: with --adhoc is a usage error" "$status" "2"
+git init -q "$TMP/lr-other"; mkdir -p "$TMP/lr-plain"
+run "$LR" --print --complete "$PLAN_REL" --launch-in "$TMP/lr-other"; s1=$status
+run "$LR" --print --complete "$PLAN_REL" --launch-in "$TMP/lr-plain"
+check "launch-in: a folder outside the repository is a usage error" "$s1:$status" "2:2"
+
+# --- --launch-in after a merge finished from a borrowed worktree (A26) ---
+BR="$TMP/br"
+git init -q -b main "$BR"
+BTOP=$(git -C "$BR" rev-parse --show-toplevel)
+BP=docs/dforge/plans/b.md
+mkdir -p "$BR/docs/dforge/specs" "$BR/docs/dforge/plans" "$BR/docs/dforge/registers"
+printf '# B\n' > "$BR/docs/dforge/specs/b.md"
+printf '# B Plan\n\n**Spec:** `docs/dforge/specs/b.md`\n\n**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 1\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Items:** 2\n\nBody.\n' > "$BR/$BP"
+{ printf '# R\n\n**Covers:** docs/dforge/specs/b.md\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| 1 | Assigned row | docs/dforge/plans/b.md | - | planned | - |\n| 2 | Cited row | - | - | open | - |\n| 3 | Other open row | - | - | open | - |\n'; } > "$BR/docs/dforge/registers/b.md"
+git -C "$BR" add -A && git -C "$BR" commit -qm init
+git -C "$BR" branch base2
+git -C "$BR" worktree add -q "$TMP/br-w" base2
+BW=$(git -C "$TMP/br-w" rev-parse --show-toplevel)
+(cd "$BW" && bash "$PW" cut feat-b --plan "$BP" >/dev/null)
+printf 'work\n' > "$BW/work.txt"
+git -C "$BW" add work.txt && git -C "$BW" commit -qm work
+git -C "$BR" merge -q --no-ff -m "merge feat-b" feat-b
+sed -e 's/| Assigned row | docs\/dforge\/plans\/b.md | - | planned |/| Assigned row | docs\/dforge\/plans\/b.md | - | done |/' \
+  -e 's/| Cited row | - | - | open |/| Cited row | - | - | done |/' "$BR/docs/dforge/registers/b.md" > "$TMP/b-reg.md" && mv "$TMP/b-reg.md" "$BR/docs/dforge/registers/b.md"
+git -C "$BR" commit -qam "register: b rows done"
+(cd "$BR" && bash "$PW" close "$BW" --branch feat-b --base main --plan "$BP" >/dev/null)
+check "launch-in after a borrowed merge: close returned the worktree to base2" "$(git -C "$BW" branch --show-current)" "base2"
+run "$BR" --complete "$BP" --launch-in "$BW"
+BH="$BW/.dforge/handoff/b.md"
+check "launch-in after a borrowed merge: exits 0 and writes the handoff into the worktree" \
+  "$status:$([ -f "$BH" ] && echo yes || echo no):$([ -f "$BTOP/.dforge/handoff/b.md" ] && echo yes || echo no)" "0:yes:no"
+hand=$(cat "$BH" 2>/dev/null)
+lacks "launch-in after a borrowed merge: the block leaves out the assigned row" "$hand" "Assigned row"
+lacks "launch-in after a borrowed merge: the block leaves out the cited row" "$hand" "Cited row"
+has "launch-in after a borrowed merge: the block names the other open row" "$hand" "Other open row"
+has "launch-in after a borrowed merge: the marker holds base=main" "$(grep '^<!-- next-step: ' <<<"$hand")" " base=main key=b "
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
