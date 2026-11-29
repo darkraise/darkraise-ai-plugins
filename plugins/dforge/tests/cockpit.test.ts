@@ -84,6 +84,7 @@ import {
   turnsToBudget,
   windowElapsed,
   writesGitText,
+  nestedWorktreeCall,
   runDirFor,
 } from '../hooks/cockpit/lib'
 import type { ActivityInput, DenseInput, Run } from '../hooks/cockpit/lib'
@@ -374,6 +375,14 @@ type World = {
   gitRuns?: string[]
   /** What `git rev-parse --git-common-dir` answers; `<primary>/.git` unless said. */
   commonDir?: string
+  /** The session's git dir the worktree probe reads; `commonDir` unless said. */
+  gitDir?: string
+  /** The session's top level the worktree probe reads; the primary unless said. */
+  gitTop?: string
+  /** What `git rev-parse --show-superproject-working-tree` prints; empty unless said. */
+  superproject?: string
+  /** The worktree probe's exit code; 0 unless said. */
+  probeExit?: number
   /** What `git worktree list --porcelain` names. */
   worktrees?: string[]
   /** What `git rev-parse --show-toplevel` answers in the session's directory: the work tree it is in; the session repository's unless said. */
@@ -651,6 +660,14 @@ function world(on: On, w: World) {
     }
     if (argv.startsWith('git ')) w.gitRuns?.push(argv)
     const common = w.commonDir ?? `${w.primary ?? '/home/me/code/shop'}/.git`
+    if (argv === 'git rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel') {
+      const exitCode = w.probeExit ?? 0
+      const stdout = exitCode === 0 ? `${w.gitDir ?? common}\n${common}\n${w.gitTop ?? w.primary ?? '/home/me/code/shop'}\n` : ''
+      return { value: { exitCode, stdout, stderr: exitCode === 0 ? '' : 'fatal: not a git repository\n', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (argv === 'git rev-parse --show-superproject-working-tree') {
+      return { value: { exitCode: 0, stdout: w.superproject === undefined ? '' : `${w.superproject}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     // A directory is a work tree when the common directory is its .git: a
     // primary checkout is; a submodule's modules directory is not.
     const toplevel = /^git -C (.+) rev-parse --show-toplevel$/.exec(argv)
@@ -10690,5 +10707,83 @@ describe('the workflow guard', () => {
     const from = runs.length
     await clock.advance(130_000)
     expect(runs.slice(from).filter(run => !GUARD.test(run))).toEqual([])
+  })
+})
+
+describe('nested worktree guard', () => {
+  const LINKED: World = { tokens: 10_000, gitDir: '/home/me/code/shop/.git/worktrees/wt', gitTop: '/home/me/code/shop-wt' }
+  const DENY = 'dforge: this session is already in a linked worktree (/home/me/code/shop-wt). Work here, on a new branch if the work needs one. Set guardNestedWorktree off to lift this.'
+  const ADD = { tool: 'Bash', command: 'git worktree add ../x -b y' }
+  const ENTER = { tool: 'EnterWorktree' }
+  const PASSING = [
+    { tool: 'Bash', command: 'git worktree add --detach /tmp/r abc1234' },
+    { tool: 'EnterWorktree', path: '/home/me/code/shop-wt2' },
+    { tool: 'Bash', command: "rg 'git worktree add' ." },
+    { tool: 'Bash', command: 'git commit -m "docs: say git worktree add is refused"' },
+  ]
+  const denials = async ($: Parameters<TestBody>[0], calls: object[]) => {
+    const out: (string | undefined)[] = []
+    for (const call of calls) out.push((await $.tool.call(call as never)).deny)
+    return out
+  }
+
+  test('nested worktree guard denies', async ($, on) => {
+    world(on, { ...LINKED })
+    await $.session.start(START)
+    expect(await denials($, [ADD, ENTER])).toEqual([DENY, DENY])
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /✗ Bash: nested worktree: \/home\/me\/code\/shop-wt$/ })).toBeDefined()
+  })
+
+  test('nested worktree guard passes', async ($, on) => {
+    world(on, { ...LINKED })
+    await $.session.start(START)
+    expect(await denials($, PASSING)).toEqual([undefined, undefined, undefined, undefined])
+  })
+
+  test('nested worktree guard passes in a primary checkout', async ($, on) => {
+    world(on, { tokens: 10_000 })
+    await $.session.start(START)
+    expect(await denials($, [ADD, ENTER, ...PASSING])).toEqual(Array(6).fill(undefined))
+  })
+
+  test('nested worktree guard passes when set off', async ($, on) => {
+    world(on, { ...LINKED, config: { guardNestedWorktree: false } })
+    await $.session.start(START)
+    expect(await denials($, [ADD, ENTER, ...PASSING])).toEqual(Array(6).fill(undefined))
+  })
+
+  test('nested worktree guard passes in a submodule', async ($, on) => {
+    world(on, { ...LINKED, superproject: '/home/me/code/outer' })
+    await $.session.start(START)
+    expect(await denials($, [ADD])).toEqual([undefined])
+  })
+
+  test('nested worktree guard passes when the probe exits 128', async ($, on) => {
+    world(on, { ...LINKED, probeExit: 128 })
+    await $.session.start(START)
+    expect(await denials($, [ADD, ENTER])).toEqual([undefined, undefined])
+  })
+
+  test('nestedWorktreeCall', () => {
+    const cases: [string, boolean][] = [
+      ['git worktree add ../x -b y', true],
+      ['cd .. && git worktree add x', true],
+      ['bash scripts/finish-lock with --wait 540 -- git worktree add "$p" -b b main', true],
+      ['git -C ../r worktree add x', true],
+      ['git -c core.x=y worktree add x', true],
+      ['echo ok; git worktree add x', true],
+      ['out=$(git worktree add x)', true],
+      ['echo "git worktree add"', false],
+      ['git worktree add -d x', false],
+      ['git worktree add --detach x', false],
+      ['git worktree list', false],
+      ["rg 'git worktree add' .", false],
+    ]
+    expect(cases.filter(([command, want]) => nestedWorktreeCall('Bash', { command }) !== want).map(([command]) => command)).toEqual([])
+    expect(nestedWorktreeCall('EnterWorktree', {})).toBe(true)
+    expect(nestedWorktreeCall('EnterWorktree', { path: ' ' })).toBe(true)
+    expect(nestedWorktreeCall('EnterWorktree', { path: '/x' })).toBe(false)
+    expect(nestedWorktreeCall('Read', { command: 'git worktree add x' })).toBe(false)
   })
 })

@@ -25,6 +25,7 @@ import {
   ASCII_GLYPHS,
   asciiTree,
   attributionIn,
+  nestedWorktreeCall,
   autoLimitFor,
   activeRunOwner,
   autoRunFor,
@@ -335,6 +336,7 @@ type Options = {
   handoffMode: string
   nudgeModel: boolean
   guardAttribution: boolean
+  guardNestedWorktree: boolean
   layout: string
   density: string
   paneGlyphs: string
@@ -373,6 +375,7 @@ function liveFrom(values: Partial<Options>): Live {
     handoffMode = 'strict',
     nudgeModel = true,
     guardAttribution = true,
+    guardNestedWorktree = true,
     layout: layoutSetting = 'auto',
     density: densitySetting = 'detailed',
     paneGlyphs = 'unicode',
@@ -396,6 +399,7 @@ function liveFrom(values: Partial<Options>): Live {
     handoffMode,
     nudgeModel,
     guardAttribution,
+    guardNestedWorktree,
     layout,
     density: densitySetting === 'dense' ? 'dense' : 'detailed',
     paneGlyphs: paneGlyphs === 'ascii' ? 'ascii' : 'unicode',
@@ -1004,6 +1008,19 @@ export const register: Register = on => {
       const refusal: CockpitRefusal = { at: await $.clock.now(), tool, line: found.line }
       await update($, refusals, list => [...list, refusal].slice(-20))
       return { deny: found.deny }
+    }
+    if (options.guardNestedWorktree && nestedWorktreeCall(tool, e)) {
+      const top = await linkedWorktreeTop($)
+      if (top !== null) {
+        try {
+          const refusal: CockpitRefusal = { at: await $.clock.now(), tool, line: `nested worktree: ${top}` }
+          await update($, refusals, list => [...list, refusal].slice(-20))
+        } catch {
+          // The refusal stands unlisted: the .catch below would let a
+          // worktree add through, since it judges only git writes.
+        }
+        return { deny: `dforge: this session is already in a linked worktree (${top}). Work here, on a new branch if the work needs one. Set guardNestedWorktree off to lift this.` }
+      }
     }
     const id = e.tool_use_id
     // The guards have judged. What follows before next() only feeds the pane,
@@ -5711,6 +5728,22 @@ function messageTexts(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(messageTexts)
   if (typeof value !== 'object' || value === null) return []
   return Object.entries(value).flatMap(([name, inner]) => (MESSAGE_FIELD.test(name) ? stringsIn(inner) : messageTexts(inner)))
+}
+
+// The top level of the linked worktree the session's folder is in; null in a
+// primary checkout or a submodule, and when a probe throws, times out or
+// exits non-zero, so a probe that cannot answer never refuses a call.
+async function linkedWorktreeTop($: EngineInterface): Promise<string | null> {
+  try {
+    const dirs = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { timeoutMs: 2000 })
+    if (dirs.exitCode !== 0) return null
+    const [gitDir = '', common = '', top = ''] = dirs.stdout.replace(/\r/g, '').split('\n')
+    if (gitDir === '' || top === '' || gitDir === common) return null
+    const superproject = await $.process.run(['git', 'rev-parse', '--show-superproject-working-tree'], { timeoutMs: 2000 })
+    return superproject.exitCode === 0 && superproject.stdout.trim() === '' ? top : null
+  } catch {
+    return null
+  }
 }
 
 // The refusal for an attribution line: the deny text, and the line the
