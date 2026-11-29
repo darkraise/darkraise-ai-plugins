@@ -91,7 +91,7 @@ export const windowsSeconds = {
   'tests/dforge/process-roles.test.sh': 10,
   'tests/dforge/qa-files.test.sh': 20,
   'tests/dforge/register.test.sh': 45,
-  'tests/dforge/repo-audit.test.sh': 277,
+  'tests/dforge/repo-audit.test.sh': 350,
   'tests/dforge/retained-review-data.acceptance.test.sh': 50,
   'tests/dforge/review-3c81c7d6-fixes.acceptance.test.sh': 60,
   'tests/dforge/review-depth-qa.acceptance.test.sh': 288,
