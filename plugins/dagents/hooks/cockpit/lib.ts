@@ -193,6 +193,37 @@ export function writesGitText(command: string): boolean {
   return judgedCommands(command).some(one => isGitWriteCommand(one.words))
 }
 
+/**
+ * Whether a tool call would make a worktree: EnterWorktree with no path, or a
+ * Bash command that runs `git [-C <dir> | -c <name>=<value>]… worktree add` at
+ * a command position (a simple command's start, or after a `finish-lock with
+ * … --` prefix) with no `--detach` or `-d` among its words. A detached add is
+ * a review tree, which never holds the work.
+ */
+export function nestedWorktreeCall(tool: string, input: unknown): boolean {
+  const field = (name: string) => {
+    const value = typeof input === 'object' && input !== null ? (input as Record<string, unknown>)[name] : undefined
+    return typeof value === 'string' ? value : ''
+  }
+  if (tool === 'EnterWorktree') return field('path').trim() === ''
+  if (tool !== 'Bash') return false
+  return judgedCommands(field('command')).some(one => addsWorktree(one.words))
+}
+
+function addsWorktree(words: readonly string[]): boolean {
+  let at = 0
+  const lock = words.findIndex((word, index) => isProgram(word, 'finish-lock') && words[index + 1] === 'with')
+  if (lock >= 0) {
+    const end = words.indexOf('--', lock + 2)
+    if (end >= 0) at = end + 1
+  }
+  if (!isProgram(words[at] ?? '', 'git')) return false
+  at++
+  while ((words[at] === '-C' || words[at] === '-c') && at + 1 < words.length) at += 2
+  if (words[at] !== 'worktree' || words[at + 1] !== 'add') return false
+  return !words.slice(at + 2).some(word => word === '--detach' || word === '-d')
+}
+
 // The shells whose -c operand is a command, and how deep commands nested in
 // commands are read.
 const SHELLS = ['sh', 'bash', 'zsh', 'dash', 'ksh']
