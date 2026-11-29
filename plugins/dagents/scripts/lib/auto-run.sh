@@ -406,12 +406,31 @@ _ar_own_run() {
   ar_stop_file "$file" "replaced by a new start"
 }
 
+# _ar_ws_load — the workspace library, loaded on first use (it loads this one
+# lazily as well).
+_ar_ws_load() { declare -F ws_top >/dev/null || . "$AR_LIB_DIR/workspace.sh"; }
+
+# ar_ws_isolation ISOLATION [DIR] — the isolation a run in DIR's checkout
+# (default .) takes: a feature workspace or one of its lanes is already the
+# run's own checkout, so worktree becomes in-place, said once on stderr.
+ar_ws_isolation() {
+  local ws
+  _ar_ws_load
+  if [ "$1" = worktree ] && ws=$(ws_top "${2:-.}" 2>/dev/null) && [ -n "$ws" ]; then
+    printf 'auto-run: %s is a feature workspace; isolation in-place\n' "$ws" >&2
+    echo in-place
+    return 0
+  fi
+  printf '%s\n' "$1"
+}
+
 # ar_start SPEC REGISTER FORCE [ISOLATION] — prints the register path. A
 # register it creates goes in the checkout the run starts from, where its path
 # resolves. ISOLATION is worktree (the default) or in-place.
 ar_start() {
-  local spec=$1 register=$2 force=$3 iso=${4:-worktree} top slug base regfile="" age made="" rc primary rdir runid workspace=""
+  local spec=$1 register=$2 force=$3 iso=${4:-worktree} top slug base regfile="" age made="" rc primary rdir runid workspace="" lws
   primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
+  iso=$(ar_ws_isolation "$iso")
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
@@ -432,6 +451,11 @@ ar_start() {
     fi
   fi
   base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+  # A lane's work merges into its workspace branch, so that is the run's base.
+  _ar_ws_load
+  if ws_lane_plan "$top" >/dev/null 2>&1 && lws=$(ws_top "$top" 2>/dev/null); then
+    base=$(ws_get branch "$lws" 2>/dev/null) || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+  fi
   # A start from a linked worktree is recorded: its plan may exist only there.
   local started=""
   ar_same_checkout "$top" "$primary" || started=$(dr_native_path "$top")

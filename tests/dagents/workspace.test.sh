@@ -88,5 +88,58 @@ ws_log "$WT" "sync" ok
 log=$(cat "$WT/.dagents/workspace.log")
 check "log: ws_log appends one tab-separated line" \
   "$(wc -l <<<"$log" | tr -d ' '):$(awk -F'\t' 'NF != 4 || $4 != "ok"' <<<"$log" | wc -l | tr -d ' ')" "2:0"
+# --- outside guards: plans, specs and handoffs ---
+SCRIPTS="$HERE/../../plugins/dagents/scripts"
+GP="$TMP/gd"
+GUARD=docs/dagents/plans/2026-11-29-guard.md
+GSPEC=docs/dagents/specs/data-gates-design.md
+DATA=docs/dagents/registers/2026-11-28-data-programme.md
+ws_repo "$GP"
+mkdir -p "$GP/docs/dagents/plans"
+printf '%s\n' '# Guard' '' "**Spec:** $GSPEC" '' '### Task 1: guard' '' '- [ ] **Step 1: guard**' > "$GP/$GUARD"
+git -C "$GP" add "$GUARD" && git -C "$GP" commit -q -m plan
+git -C "$GP" worktree add -q ../gd-data-programme -b feat/data-programme
+ws_hand "$TMP/gd-data-programme" "$DATA"
+GWS=$(ws_native "$(top "$TMP/gd-data-programme")")
+GL=$(ws_lane_hand "$GWS" "$GUARD")
+gline="$GUARD belongs to the programme of workspace $GWS ($DATA); run this there"
+# run_in DIR CMD… — CMD in DIR as no session; stderr goes to $TMP/err.
+run_in() { local dir=$1; shift; (cd "$dir" && env -u CLAUDE_CODE_SESSION_ID -u AR_SESSION "$@" 2>"$TMP/err"); }
+
+# dagents opens a task with task-step start (it has no task-brief --open).
+run_in "$GP" bash "$SCRIPTS/task-step" start "$GUARD" 1 --inline >/dev/null; rc=$?
+check "A21: task-step start is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$([ -e "$GP/.dagents/sdd/2026-11-29-guard/task-1-step.json" ] && echo state || echo none)" \
+  "4:task-step: $gline:none"
+run_in "$GL" bash "$SCRIPTS/task-step" start "$GUARD" 1 --inline >/dev/null; rc=$?
+check "A21: task-step start is refused outside the workspace — the lane" \
+  "$rc:$([ -e "$GL/.dagents/sdd/2026-11-29-guard/task-1-step.json" ] && echo state || echo none)" "0:state"
+
+hmark="<!-- next-step: kind=plan key=2026-11-29-guard session=- done=0 closed=0 subject=$GUARD at=1 -->"
+mkdir -p "$GP/.dagents/handoff" "$GWS/.dagents/handoff"
+printf '# Handoff\n%s\n' "$hmark" > "$GP/.dagents/handoff/2026-11-29-guard.md"
+printf '# Handoff\n%s\n' "$hmark" > "$GWS/.dagents/handoff/2026-11-29-guard.md"
+run_in "$GP" env CLAUDE_CODE_SESSION_ID=s-claim-000001 bash "$SCRIPTS/handoff" claim "$GP/.dagents/handoff/2026-11-29-guard.md" >/dev/null; rc=$?
+check "A21: handoff claim is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$([ -e "$GP/.dagents/handoff/claims/2026-11-29-guard" ] && echo claim || echo none)" \
+  "4:handoff: $gline:none"
+out=$(run_in "$GWS" env CLAUDE_CODE_SESSION_ID=s-claim-000001 bash "$SCRIPTS/handoff" claim "$GWS/.dagents/handoff/2026-11-29-guard.md"); rc=$?
+check "A21: handoff claim is refused outside the workspace — the workspace" \
+  "$rc:$out:$(sed -n 1p "$GP/.dagents/handoff/claims/2026-11-29-guard" 2>/dev/null)" "0:claimed 2026-11-29-guard:session=s-claim-000001"
+
+ws_beat s-guard-000001 0
+run_in "$GP" bash "$SCRIPTS/auto-run" --session s-guard-000001 start --spec "$GSPEC" --isolation in-place >/dev/null; rc=$?
+check "A21: auto-run start is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$(find "$GP/.dagents/sdd/auto-run" -name '*.json' 2>/dev/null | grep -c .)" \
+  "4:auto-run: $GSPEC belongs to the programme of workspace $GWS ($DATA); run this there:0"
+run_in "$GWS" bash "$SCRIPTS/auto-run" --session s-guard-000001 start --spec "$GSPEC" --isolation in-place >/dev/null; rc=$?
+check "A21: auto-run start is refused outside the workspace — the workspace" \
+  "$rc:$(find "$GP/.dagents/sdd/auto-run" -name '*.json' 2>/dev/null | grep -c .)" "0:1"
+
+rm "$GWS/.dagents/sdd/workspace.json"
+run_in "$GP" bash "$SCRIPTS/task-step" start "$GUARD" 1 --inline >/dev/null; rc=$?
+check "A21: the refusal lifts once the record is gone" \
+  "$rc:$([ -e "$GP/.dagents/sdd/2026-11-29-guard/task-1-step.json" ] && echo state || echo none)" "0:state"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
