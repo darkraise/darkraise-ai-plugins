@@ -817,5 +817,72 @@ own_lock
 err=$(cd "$MW" && WORKSPACE_LOCK_WAIT=1 ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1 >/dev/null); rc=$?
 check "merge: a held lock is waited for aloud, then refused" "$rc:$(grep -c '^workspace: waiting up to 1s for the finish lock' <<<"$err")" "4:1"
 
+# --- final review: lane open, create and sync refusals; parking and finish records ---
+name="lane open --launch: a relaunch stops the stuck session it recorded and names the trust prompt"
+if windows; then skip_tmux "$name"; else
+  ln_group l7
+  stub_tmux "$TMP/lt7"
+  (cd "$LW" && PATH="$TMP/lt7/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch >/dev/null)
+  out=$(cd "$LW" && PATH="$TMP/lt7/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch); rc=$?
+  check "$name" "$rc:$(grep -c -x kill-session "$TMP/lt7/tmux.argv"):$(grep -c '^launch: Claude Code asks whether to trust a new folder' <<<"$out"):$(grep -c . "$TMP/lt7/tmux.sessions")" \
+    "0:1:1:1"
+fi
+name="lane open --launch: a tmux that cannot start the session refuses it"
+if windows; then skip_tmux "$name"; else
+  ln_group l8
+  mkdir -p "$TMP/lt8/bin"
+  printf '#!/usr/bin/env bash\n[ "${1:-}" != new-session ] || exit 3\nexit 1\n' > "$TMP/lt8/bin/tmux"
+  chmod +x "$TMP/lt8/bin/tmux"
+  err=$(cd "$LW" && PATH="$TMP/lt8/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1 >/dev/null); rc=$?
+  check "$name" "$rc:$(grep -c 'tmux could not start session l8-data-programme--q (exit 3)' <<<"$err")" "4:1"
+fi
+name="lane open --launch: a codex Execution line launches"
+if windows; then skip_tmux "$name"; else
+  ln_group l9
+  sed -i 's/`claude --model opus --effort high`/codex gpt-5.5 \/ high/' "$LW/$LQ"
+  git -C "$LW" commit -q -am 'codex execution line'
+  stub_tmux "$TMP/lt9"
+  out=$(cd "$LW" && PATH="$TMP/lt9/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1); rc=$?
+  check "$name" "$rc:$(tail -n 1 "$TMP/lt9/tmux.argv" | cut -d' ' -f1-4)" "0:codex -m gpt-5.5 -c"
+fi
+ln_group l10
+err=$(cd "$LW" && ws --session s-l-00000001 lane open --plan docs/dforge/plans/2026-11-29-none.md 2>&1 >/dev/null); rc=$?
+check "lane open: a plan not committed on the workspace branch is refused" "$rc:$err" \
+  "4:workspace: no plan docs/dforge/plans/2026-11-29-none.md in $LW; commit it on feat/data-programme first"
+LN=$(ws_lane_hand "$LW" "$LQ")
+for verb in "merge --plan $LQ" sync "lane open --plan $LQ" check-finish; do
+  err=$(cd "$LN" && ws --session s-l-00000001 $verb 2>&1 >/dev/null); rc=$?
+  check "${verb%% *} from a lane is refused, naming the workspace" "$rc:$err" \
+    "4:workspace: run ${verb%% --*} in the workspace $LW, not in $LN"
+done
+
+ws_repo "$TMP/z12"
+out=$(cd "$TMP/z12" && ws --session s-z-00000012 create --programme "$DATA" --branch feat/given --path "$TMP/z12-given"); rc=$?
+check "create: --branch and --path are the workspace's branch and folder" \
+  "$rc:$(git -C "$TMP/z12-given" branch --show-current 2>/dev/null):$(jq -r .branch < "$TMP/z12-given/.dforge/sdd/workspace.json" 2>/dev/null)" "0:feat/given:feat/given"
+ws_repo "$TMP/z13"
+printf 'other\n' > "$TMP/z13/.gitattributes" && git -C "$TMP/z13" commit -q -am 'no union line'
+git -C "$TMP/z13" switch -q -c side
+err=$(cd "$TMP/z13" && ws --session s-z-00000013 create --new p13 --kind roadmap --base main 2>&1); rc=$?
+check "create --new: a base without the union line that is not checked out is refused" "$rc:$(grep -c 'is not checked out here' <<<"$err"):$(created "$TMP/z13")" "4:1:1 0"
+sy_group s9
+jq '.featureBase = "gone"' < "$SW/.dforge/sdd/workspace.json" > "$TMP/s9.json" && mv "$TMP/s9.json" "$SW/.dforge/sdd/workspace.json"
+err=$(cd "$SW" && ws --session s-s-00000001 sync 2>&1 >/dev/null); rc=$?
+check "sync: a feature base with no local branch is refused" "$rc:$err" "4:workspace: no local branch gone, the feature base of $SW"
+
+fr_group p1
+mkdir -p "$FW/.dforge/sdd/notes" && printf 'x\n' > "$FW/.dforge/sdd/notes/x"
+mkdir -p "$TMP/nofind"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/nofind/find" && chmod +x "$TMP/nofind/find"
+out=$(. "$HERE/../../plugins/dforge/scripts/lib/worktree-park.sh"; PATH="$TMP/nofind:$PATH" wp_park "$FW" "$FP"); rc=$?
+check "wp_park: a find that fails parks nothing and says so" "$rc:$(grep -c 'cannot list the state files' <<<"$out"):$([ -f "$FW/.dforge/sdd/notes/x" ] && echo kept)" "1:1:kept"
+
+mg_group m12
+fdir="$MW/.dforge/sdd/2026-11-29-p"
+mkdir -p "$fdir" && printf '{"action": "merge", "answer": "ke' > "$fdir/finish.json"
+(cd "$MW" && bash "$SCRIPTS/finish-choice" next --plan "$MPLAN" >/dev/null 2>&1)
+check "finish-choice: a finish record it cannot read is kept, not replaced by the workspace merge" \
+  "$(cat "$fdir/finish.json")" '{"action": "merge", "answer": "ke'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
