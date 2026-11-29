@@ -791,6 +791,72 @@ if selected A20; then
   has "A20: a launched lane shows its tmux session name" "$line" "tmux $(basename "$L3")"
 fi
 
+# ================================================================= A21
+if selected A21; then
+  mkws a21
+  P1="$DOCS/plans/$G.md" SPEC1="$DOCS/specs/data-gates-design.md"
+  beat s-a21 0
+  # in the primary every one of them is refused, naming the workspace
+  refuses() { # refuses <name> <cmd…>: run in the primary; non-zero, names the workspace, changes nothing in git
+    local name=$1; shift
+    once "$R" "$@"
+    nonzero "A21: $name in the primary exits non-zero" "$RC"
+    has "A21: $name in the primary names the workspace" "$ALL" "$W"
+  }
+  refuses "task-step start" bash "$TS" start "$P1" 1
+  refuses "task-brief --open" bash "$TB" --open "$P1" 1
+  once "$R" bash "$NS" --kept "$P1"
+  check "A21: the primary holds the plan's handoff" "$([ -f "$R/$STATE/handoff/$G.md" ] && echo yes || echo no)" yes
+  refuses "handoff claim" env CLAUDE_CODE_SESSION_ID=s-a21 bash "$HO" claim "$STATE/handoff/$G.md"
+  check "A21: the refused claim wrote no claim" "$([ -e "$R/$STATE/handoff/claims/$G" ] && echo yes || echo no)" no
+  refuses "auto-run start" bash "$AR" --session s-a21 start --spec "$SPEC1" --isolation in-place
+  ptext=$(cat "$R/$DP")
+  refuses "register set" bash "$REG" set "$DP" 1 doing
+  check "A21: the refused register set changed nothing" "$(cat "$R/$DP")" "$ptext"
+  # from a lane of the workspace they pass
+  w "$W" lane open --plan "$P1"
+  L=$(lane_of data-gates)
+  once "$L" bash "$TB" --open "$P1" 1
+  check "A21: task-brief --open in a lane exits 0" "$RC" 0
+  once "$L" bash "$TS" start "$P1" 1
+  check "A21: task-step start in a lane exits 0" "$RC" 0
+  once "$L" env CLAUDE_CODE_SESSION_ID=s-a21 bash "$HO" claim "$STATE/handoff/$G.md"
+  check "A21: handoff claim in a lane exits 0" "$RC" 0
+  once "$L" bash "$AR" --session s-a21 start --spec "$SPEC1" --isolation in-place
+  check "A21: auto-run start in a lane exits 0" "$RC" 0
+  once "$L" bash "$REG" set "$DP" 1 doing
+  check "A21: register set in a lane exits 0" "$RC" 0
+  # the workspace itself may write its programme
+  once "$W" bash "$REG" set "$DP" 2 doing
+  check "A21: register set in the workspace exits 0" "$RC" 0
+
+  # a roadmap programme: adopt a committed roadmap, then write it from outside
+  fx a21b
+  mkdir -p "$R/$DOCS/roadmaps"
+  printf '# Media product design\n' > "$R/$DOCS/specs/media-product-design.md"
+  printf '%s\n' '# media M1' '' '**Source:** roadmap' "**Covers:** $DOCS/specs/media-product-design.md" '' \
+    '| # | Item | Assigned | Acceptance | State | Note |' '|---|---|---|---|---|---|' \
+    "| 1 | media x epic | $DOCS/specs/media-x-design.md | - | open | - |" > "$R/$DOCS/registers/media-m1.md"
+  RM2=$DOCS/roadmaps/media.md
+  printf '%s\n' '# Media — roadmap' '' '**Product:** media' "**Spec:** $DOCS/specs/media-product-design.md" '**Non-goals:** none' '' \
+    '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | Media MVP | every epic resolved | $DOCS/registers/media-m1.md | open | - |" > "$R/$RM2"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm "a roadmap"
+  once "$R" bash "$WS" create --programme "$RM2"
+  W="$FX/proj-media"
+  check "A21: the roadmap workspace exists" "$([ -d "$W" ] && echo yes || echo no)" yes
+  rtext=$(cat "$R/$RM2")
+  once "$R" bash "$RM" add --file "$RM2" "Second" --exit "more" --register "$DOCS/registers/media-x.md"
+  nonzero "A21: roadmap add in the primary exits non-zero" "$RC"
+  has "A21: roadmap add in the primary names the workspace" "$ALL" "$W"
+  once "$R" bash "$RM" close M1 --file "$RM2" --note "audit"
+  nonzero "A21: roadmap close in the primary exits non-zero" "$RC"
+  has "A21: roadmap close in the primary names the workspace" "$ALL" "$W"
+  check "A21: the refused roadmap writes changed nothing" "$(cat "$R/$RM2")" "$rtext"
+  once "$W" bash "$RM" add --file "$RM2" "Second" --exit "more" --register "$DOCS/registers/media-x.md"
+  check "A21: roadmap add in the workspace exits 0" "$RC" 0
+fi
+
 echo
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
