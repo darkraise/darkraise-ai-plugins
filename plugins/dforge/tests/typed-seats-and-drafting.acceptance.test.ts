@@ -15,7 +15,7 @@ const PANE = {
   component: 'Pane',
   requestId: 'dforge',
   surface: 'terminal',
-  props: { title: 'Cockpit', isFocused: false, bodyColumns: 200, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Cockpit', isFocused: false, bodyColumns: 200, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 
 function world(on: On) {

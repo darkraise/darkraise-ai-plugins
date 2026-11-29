@@ -19,7 +19,7 @@ const PANE = {
   plugin: 'dforge',
   component: 'Pane',
   requestId: 'dforge',
-  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
   surface: 'terminal',
 } as never
 const PROMPT = 'Execute docs/dforge/plans/p1.md with dforge:executing-plans.'
