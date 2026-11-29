@@ -137,7 +137,7 @@ const PANE = {
   plugin: 'dagents',
   component: 'Pane',
   requestId: 'dagents',
-  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 // Where a minimized cockpit draws: above the prompt.
 const minimized = (surface: (typeof SURFACES)[number], viewport = { columns: 120, rows: 40, isFullscreen: false }) => ({ ...BAND, surface, viewport })
@@ -2903,6 +2903,49 @@ describe('dense pane', () => {
     expect((await ui.find({ key: 'pane-density' }))?.props).toMatchObject({ label: '≡ Dense', plain: true })
     expect(await ui.find({ key: 'pane-density-box' })).toBeDefined()
   })
+
+  const rowsOf = (bodyRows: number) => ({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows } } })
+
+  test('a docked terminal pane too short for the cards draws the dense rows and says why', async ($, on) => {
+    const written: Record<string, string> = {}
+    world(on, { ...SIGNED_IN, written })
+    signedIn(on)
+    await $.session.start(START)
+    await $.tool.call({ tool: 'Bash', command: 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"' })
+    const ui = await $.ui.mount({ ...rowsOf(34), surface: 'terminal' })
+    expect(await ui.find({ type: 'Button', text: '▾ Context' })).toBeUndefined()
+    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
+    expect((await ui.find({ key: 'dense-guard' }))?.text).toMatch(/^grd +✗ 1 refused$/)
+    expect((await ui.find({ key: 'pane-short' }))?.text).toBe('Dense: pane has 34 rows, Detailed needs 44')
+    expect(await ui.find({ key: 'pane-density' })).toBeUndefined()
+    for (const key of ['pane-settings', 'pane-minimize', 'pane-compact']) expect(await ui.find({ key })).toBeDefined()
+    expect(JSON.parse(written[CONFIG] ?? '{}').density).toBeUndefined()
+  })
+
+  test('a short pane with dense saved keeps the Detailed button and no note', async ($, on) => {
+    world(on, SIGNED_IN)
+    signedIn(on, configured({ density: 'dense' }))
+    await $.session.start(START)
+    const ui = await $.ui.mount({ ...rowsOf(34), surface: 'terminal' })
+    expect(await ui.find({ key: 'dense-context' })).toBeDefined()
+    expect((await ui.find({ key: 'pane-density' }))?.props.label).toBe('☰ Detailed')
+    expect(await ui.find({ key: 'pane-short' })).toBeUndefined()
+  })
+
+  for (const [name, mount, isDense] of [
+    ['one row under the cards\' height', { ...rowsOf(43), surface: 'terminal' }, true],
+    ['at the cards\' height', { ...rowsOf(44), surface: 'terminal' }, false],
+    ['on the desktop', { ...rowsOf(34), surface: 'desktop' }, false],
+    ['inline above the prompt', { ...INLINE, props: { ...INLINE.props, scroll: { offset: 0, bodyRows: 34 } }, surface: 'terminal' }, false],
+  ] as const)
+    test(`a detailed pane ${name} ${isDense ? 'draws the dense rows' : 'keeps its layout'}`, async ($, on) => {
+      world(on, SIGNED_IN)
+      signedIn(on)
+      await $.session.start(START)
+      const ui = await $.ui.mount(mount)
+      expect((await ui.find({ key: 'dense-context' })) !== undefined).toBe(isDense)
+      expect((await ui.find({ key: 'pane-short' })) !== undefined).toBe(isDense)
+    })
 
   for (const surface of SURFACES) {
     test(`the pane's own buttons sit in a row below the account on ${surface}`, async ($, on) => {
