@@ -354,6 +354,17 @@ render_rows() {
   fi
 }
 
+# check_finish WS — the Next line and prompt once workspace WS's programme has
+# nothing open: check the workspace can finish, then finish its branch.
+check_finish() {
+  local prog branch base
+  prog=$(ws_get programme "$1") branch=$(ws_get branch "$1") base=$(ws_get featureBase "$1")
+  next_line="Nothing is open in the programme \`$prog\`: run \`scripts/workspace check-finish\` in $1, then finish $branch into $base with dforge:finishing-a-development-branch."
+  prompt="Finish the feature workspace $1 ($branch into $base): run \`scripts/workspace check-finish\` there, then dforge:finishing-a-development-branch."
+  launch_cmd=$(launch_for design)
+  launch=1
+}
+
 status_line="" next_line="" prompt="" launch=1 launch_cmd="" launch_plan="" ROUTE_LAUNCH_DIR="" ROUTE_HELD=""
 
 if [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ] || [ "$latest_mode" -eq 1 ]; then
@@ -426,12 +437,16 @@ handoff_target() {
 }
 
 # finished_target — T of a --complete or chosen-keep block: the folder
-# --launch-in names; else this checkout when it is a linked worktree that
+# --launch-in names; else a lane's workspace for a lane checkout; else this
+# checkout when it is a linked worktree that
 # plan-worktree close keeps (borrowed, or unrecorded outside the legacy
 # folders); else the primary. A record it cannot read counts as not made.
 finished_target() {
-  local kind
+  local kind ws
   if [ -n "$launch_in" ]; then printf '%s\n' "$launch_in"; return 0; fi
+  # A lane's plan hands back to its workspace, where the lane is merged.
+  _roadmap_ws_load
+  if ws_lane_plan "$root" >/dev/null 2>&1 && ws=$(ws_top "$root"); then printf '%s\n' "$ws"; return 0; fi
   if [ ! "$root" -ef "$primary" ]; then
     kind=$(plan_worktree_kind "$root" "$primary") || kind=none
     if [ "$kind" != made ]; then printf '%s\n' "$root"; return 0; fi
@@ -726,6 +741,8 @@ else
     # not an amended copy, names it in Assigned cells.
     scope=$(programme_scope "$root" "$plan")
     roadmap=$(scope_roadmap "$scope")
+    _roadmap_ws_load
+    in_ws=$(ws_top "$root") || in_ws=""
     current_ms=""
     [ -z "$roadmap" ] || current_ms=$(roadmap_current "$roadmap")
     ms_regs=""
@@ -759,9 +776,15 @@ else
         launch_cmd=$(launch_for design)
         prompt="Close milestone $ms_id ($ms_name) of \`$(dforge_name "$roadmap" "$root")\` with dforge:closing-a-milestone."
         launch=1
+      elif [ -n "$in_ws" ]; then
+        check_finish "$in_ws"
       else
         next_line="Nothing — every milestone in \`$(dforge_name "$roadmap" "$root")\` is closed."
       fi
+    elif [ -n "$in_ws" ]; then
+      # An epic-register programme with nothing open: its workspace is done.
+      status_line="Plan \`$rel\` is complete."
+      check_finish "$in_ws"
     elif [ -z "$program" ]; then
       status_line="Plan \`$rel\` is complete."
       next_line="Nothing — the plan records no follow-on work."
