@@ -768,6 +768,21 @@ if command -v jq >/dev/null 2>&1; then
   out=$(migrate "$FM" "$H6" 2>&1); code=$?
   check "unreadable auto run: refused" "$code$(printf '%s' "$out" | grep -c 'jq could not read')" "11"
 fi
+H7="$TMP/r-run-file"; fixture "$H7"
+mkdir -p "$H7/.dforge/sdd/auto-run"
+printf '{"runId":"100-1-1","active":true,"session":"s:1"}\n' > "$H7/.dforge/sdd/auto-run/100-1-1.json"
+date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-1"
+out=$(migrate "$FM" "$H7" 2>&1); code=$?
+check "bound auto run file: refused" "$code$(printf '%s' "$out" | grep -c 'a dforge run still holds .*auto run of session s:1')" "11"
+check "bound auto run file: nothing moved" "$(exists "$H7/docs/dagents")$(exists "$H7/.dagents")" "nono"
+echo $(( $(date +%s) - 600 )) > "$HOME/.claude/dforge/sessions/cockpit/s-1"
+migrate "$FM" "$H7" > /dev/null 2>&1; check "stale auto run file: migrates" "$?$(exists "$H7/.dagents/sdd/auto-run/100-1-1.json")" "0yes"
+H8="$TMP/r-run-file-unreadable"; fixture "$H8"
+mkdir -p "$H8/.dforge/sdd/auto-run"; printf 'not json\n' > "$H8/.dforge/sdd/auto-run/100-1-1.json"
+if command -v jq >/dev/null 2>&1; then
+  out=$(migrate "$FM" "$H8" 2>&1); code=$?
+  check "unreadable auto run file: refused" "$code$(printf '%s' "$out" | grep -c 'jq could not read')" "11"
+fi
 rm -rf "$HOME/.claude/dforge"
 
 # --- detection: only an unmigrated 4.x project is named ---

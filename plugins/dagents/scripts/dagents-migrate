@@ -426,18 +426,29 @@ stage() {
 
 # dforge_live CHECKOUT — what of a dforge run still holds the project: a lock
 # directory under the common git dir's dforge/locks/ whose host is this one
-# and whose pid runs, or the checkout's auto run, bound to a session whose
-# cockpit beat within three minutes or, with no beat, whose transcript was
-# written within the hour (dforge 4.x's own stale rules). Status 1 when none.
+# and whose pid runs, or one of the checkout's auto runs (the legacy
+# auto-run.json and each auto-run/*.json), bound to a session whose cockpit
+# beat within three minutes or, with no beat, whose transcript was written
+# within the hour (dforge 4.x's own stale rules). Status 1 when none.
 dforge_live() {
-  local lock pid host state sid beat file
+  local lock pid host state
   for lock in "$common"/dforge/locks/*/; do
     [ -d "$lock" ] || continue
     pid=$(tr -dc '0-9' 2>/dev/null < "$lock/pid") host=$(tr -d '\r\n' 2>/dev/null < "$lock/host")
     [ -n "$pid" ] && [ "$host" = "$(uname -n)" ] || continue
     if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then printf 'the lock %s\n' "${lock%/}"; return 0; fi
   done
-  state="$1/.dforge/sdd/auto-run.json"
+  for state in "$1/.dforge/sdd/auto-run.json" "$1"/.dforge/sdd/auto-run/*.json; do
+    dforge_run_live "$state" && return 0
+  done
+  return 1
+}
+
+# dforge_run_live STATE — the holder line of the auto run in STATE when it
+# is active and its session is live, or STATE cannot be read. Status 1 when
+# STATE is absent or holds no live run.
+dforge_run_live() {
+  local state="$1" sid beat file
   [ -f "$state" ] || return 1
   if ! command -v jq >/dev/null 2>&1; then
     grep -qE '"active"[[:space:]]*:[[:space:]]*true' "$state" || return 1
