@@ -295,5 +295,49 @@ mkdir -p "$second/.dagents/sdd/p" && printf '# SDD ledger — plan: docs/plans/p
 check "plan's checkout: the ledger wins over an earlier worktree's record" \
   "$(jq -r .action "$second/.dagents/sdd/p/finish.json" 2>/dev/null):$([ -e "$first/.dagents/sdd/p/finish.json" ] && echo first || echo none)" "pr:none"
 
+# --- in a feature workspace or lane, off the workspace branch: merge into it ---
+. "$HERE/fixtures/workspace.sh"
+mkdir -p "$TMP/fw"
+ws_repo "$TMP/fw/p"
+FWP=$(git -C "$TMP/fw/p" rev-parse --show-toplevel)
+FP=docs/dagents/plans/2026-11-29-data-gates.md
+mkdir -p "$FWP/docs/dagents/plans"
+printf '# Gates\n\n**Spec:** docs/dagents/specs/data-gates-design.md\n\n### Task 1: One\n\nBody.\n' > "$FWP/$FP"
+printf '# Data gates\n\n## Decisions\n\nFinish: pr\n' > "$FWP/docs/dagents/specs/data-gates-design.md"
+printf '.dagents/\n' > "$FWP/.gitignore"
+git -C "$FWP" add -A && git -C "$FWP" commit -qm plan
+git -C "$FWP" worktree add -q -b feat/data ../p-data
+FWS=$(git -C "$TMP/fw/p-data" rev-parse --show-toplevel)
+ws_hand "$FWS" docs/dagents/registers/2026-11-28-data-programme.md
+git -C "$FWS" switch -q -c plan/x
+FREC="$FWS/.dagents/sdd/2026-11-29-data-gates/finish.json"
+wfc() { (cd "$1" && shift && bash "$SCRIPT" "$@"); }
+WANT=$'merge\nbase feat/data'
+rm -f "$FREC"; wfc "$FWS" set pr --plan "$FP" >/dev/null
+check "A5: off the workspace branch prints merge and the workspace base — an unanswered pr" "$(wfc "$FWS" next --plan "$FP")" "$WANT"
+check "A5: off the workspace branch prints merge and the workspace base — the record is rewritten" \
+  "$(jq -r '[.action, .base, .source] | join(" ")' "$FREC")" "merge feat/data workspace"
+rm -f "$FREC"; wfc "$FWS" set keep --plan "$FP" >/dev/null
+check "A5: off the workspace branch prints merge and the workspace base — an unanswered keep" "$(wfc "$FWS" next --plan "$FP")" "$WANT"
+rm -f "$FREC"; mkdir -p "$HOME/.dagents"; printf '{"finishAction":"pr"}\n' > "$HOME/.dagents/config.json"
+check "A5: off the workspace branch prints merge and the workspace base — no record, Finish: pr and finishAction=pr" \
+  "$(env -u DAGENTS_NO_SETTINGS bash -c 'cd "$1" && shift && bash "$@"' _ "$FWS" "$SCRIPT" next --plan "$FP")" "$WANT"
+rm -f "$HOME/.dagents/config.json"
+rm -f "$FREC"; wfc "$FWS" set pr --plan "$FP" >/dev/null; wfc "$FWS" answer pr --plan "$FP" >/dev/null
+check "A5: answered and blocked records keep today's output — answered" "$(wfc "$FWS" next --plan "$FP")" "menu"
+rm -f "$FREC"; wfc "$FWS" set merge --base feat/data --plan "$FP" >/dev/null
+wfc "$FWS" answer merge --blocked lock "held" --plan "$FP" >/dev/null
+check "A5: answered and blocked records keep today's output — blocked" "$(wfc "$FWS" next --plan "$FP")" $'merge\nbase feat/data\nblocked lock held'
+git -C "$FWS" switch -q feat/data
+rm -f "$FREC"; wfc "$FWS" set pr --plan "$FP" >/dev/null
+check "A5: on the workspace branch the output is today's" "$(wfc "$FWS" next --plan "$FP")" "pr"
+
+FLANE=$(ws_lane_hand "$FWS" "$FP")
+wfc "$FLANE" set pr --plan "$FP" >/dev/null
+check "A5: off the workspace branch prints merge and the workspace base — a lane with a recorded pr" "$(wfc "$FLANE" next --plan "$FP")" "$WANT"
+wfc "$FLANE" answer keep --blocked workspace-busy "workspace busy: plan Q has an unfinished ledger" --plan "$FP" >/dev/null 2>&1
+check "workspace-busy: a lane keeps its branch with the new case" \
+  "$?:$(jq -r '.blocked.case // empty' "$FLANE/.dagents/sdd/2026-11-29-data-gates/finish.json" 2>/dev/null)" "0:workspace-busy"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
