@@ -143,6 +143,9 @@ const BUTTON_MAIN = 'permission'
 const BUTTON_REST = 'inactive'
 // The rows the band asks for: its frame, two lines and a warning.
 const COMPACT_ROWS = 5
+// What the detailed cards take in a quiet session. A docked terminal pane
+// with fewer rows would hide its last cards below the edge.
+const DETAILED_ROWS = 44
 // The most /context categories the pane lists (breakdownRows caps it lower).
 const MAX_BREAKDOWN_ROWS = 12
 // Below this the band drops its frame.
@@ -1213,7 +1216,9 @@ export const register: Register = on => {
     )
     const autoNow = await read($, autoRun)
     const isRunLeft = !autoNow?.active && (await read($, autoRunLeft))
-    const isDense = o.density === 'dense'
+    const isShort = e.surface === 'terminal' && e.props.placement === 'dock' && e.props.scroll.bodyRows < DETAILED_ROWS
+    const isForcedDense = isShort && o.density !== 'dense'
+    const isDense = o.density === 'dense' || isShort
     const actions = (
       <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {isRunLeft && (
@@ -1240,9 +1245,15 @@ export const register: Register = on => {
     // The pane's own buttons, in a row below the account: they act on the pane, not the context.
     const controls = (
       <Box key="pane-controls" flexDirection="row" flexWrap="wrap" columnGap={1}>
-        {button('pane-density', isDense ? '☰ Detailed' : '≡ Dense', () => setOption($, 'density', isDense ? 'detailed' : 'dense'), { hotkey: 'd', isCompact: isDense })}
+        {!isForcedDense && button('pane-density', isDense ? '☰ Detailed' : '≡ Dense', () => setOption($, 'density', isDense ? 'detailed' : 'dense'), { hotkey: 'd', isCompact: isDense })}
         {button('pane-settings', '⚙ Settings', () => showSettings($), { hotkey: 's', isCompact: isDense })}
         {canMinimize && (isDesktop || !isCompact) && button('pane-minimize', '▁ Minimize', minimize, { hotkey: 'm', isCompact: isDense })}
+      </Box>
+    )
+    // The density button would save a setting the short pane cannot show.
+    const shortNote = isForcedDense && (
+      <Box key="pane-short">
+        <Text dimColor wrap="truncate-end">{`Dense: pane has ${e.props.scroll.bodyRows} rows, Detailed needs ${DETAILED_ROWS}`}</Text>
       </Box>
     )
 
@@ -1579,12 +1590,12 @@ export const register: Register = on => {
               </Text>
             </Box>
           </Box>
-          {!rows.some(row => row.key === 'dense-account') && controls}
+          {!rows.some(row => row.key === 'dense-account') && [controls, shortNote]}
           {rows.map(row => [
             <Box key={row.key}>
               <Text wrap="truncate-end">{drawRuns(row.key, row.runs)}</Text>
             </Box>,
-            row.key === 'dense-account' && controls,
+            row.key === 'dense-account' && [controls, shortNote],
           ])}
           {actions}
         </Box>

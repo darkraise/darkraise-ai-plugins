@@ -833,6 +833,12 @@ nothing to show is left out; the buttons shrink to one line, and
 **Detailed** (`d`) brings the cards back. Each press saves the `density`
 setting. In the desktop app the dense rows are text, without the gauges.
 
+In the terminal, a docked pane with fewer than 44 rows (a terminal under 50
+rows) draws the dense rows whatever `density` says: the cards would run below
+its edge. The setting is not changed. A dim line under the buttons gives the
+row count in place of the density button, and the cards return once the
+terminal is tall enough.
+
 **Live readings.** While a turn runs under a drawn pane or band, the cockpit
 checks `~/.dforge/config.json` and the dforge keys in Claude's settings every
 two seconds, and every ten seconds otherwise, and puts a change in force, so an
@@ -990,7 +996,7 @@ The same settings can be set with
 | --- | --- | --- | --- |
 | Cockpit | `openAtStart` | `true` | Open the pane when a session starts. Claude Code shows it once the terminal is 144 columns wide (110 once you have opened it before); `/dforge:cockpit` opens it at any width. No effect while `layout` is `compact`: the settings view locks the row then. |
 | Cockpit | `layout` | `auto` | `auto`: the full layout docked beside the transcript, the band in a pane above the prompt. `full`: always the full layout. `compact`: minimized, no pane, and the band above the prompt. **Minimize** sets `compact`, **Expand** sets `auto` (`full` where the pane does not dock). |
-| Cockpit | `density` | `detailed` | `detailed`: cards, charts and lists. `dense`: one line per section. **Dense** and **Detailed** in the pane set it. |
+| Cockpit | `density` | `detailed` | `detailed`: cards, charts and lists. `dense`: one line per section. **Dense** and **Detailed** in the pane set it. A docked terminal pane under 44 rows draws dense either way. |
 | Cockpit | `paneGlyphs` | `unicode` | `unicode`: meters, dots and borders drawn in Unicode. `ascii`: the pane draws only ASCII, for a terminal or font that lacks those glyphs; a row too long for the pane wraps rather than ending in an ellipsis. |
 | Cockpit | `sections` | empty | The pane's sections and their order, comma-separated: `account`, `context`, `usage`, `shells`, `agents`, `plan`, `repo`, `guard`. Empty shows all eight. The band draws the lines the Minimized tab picks instead. |
 | Cockpit | `collapsed` | empty | Sections drawn as their title row and headline only, comma-separated, from the same eight names. Pressing a section's title collapses or expands it and saves this setting. Empty expands all eight. |
