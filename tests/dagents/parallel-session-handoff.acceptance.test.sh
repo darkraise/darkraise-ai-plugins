@@ -103,6 +103,7 @@ A="$HD/adhoc-${S1:0:8}.md"
 a1=$(digest "$A")
 git -C "$R" worktree add -q -b p "$TMP/w$n" >/dev/null 2>&1
 W=$(git -C "$TMP/w$n" rev-parse --show-toplevel)
+(cd "$W" && bash "$SCRIPTS/plan-worktree" mark >/dev/null)
 mkdir -p "$W/$STATE/sdd/$P"
 printf '# SDD ledger — plan: %s/plans/%s.md\nTask 1: complete (commits a..b, review clean)\nTask 2: complete (commits b..c, review clean)\n' "$DOCS" "$P" > "$W/$STATE/sdd/$P/progress.md"
 # A next sub-project keeps the --complete block from being terminal (printed, not written).
@@ -150,6 +151,7 @@ exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 worktree() { # worktree — a linked worktree in $W on branch p whose ledger has Task 1 complete
   git -C "$R" worktree add -q -b p "$TMP/w$n" >/dev/null 2>&1
   W=$(git -C "$TMP/w$n" rev-parse --show-toplevel)
+(cd "$W" && bash "$SCRIPTS/plan-worktree" mark >/dev/null)
   mkdir -p "$W/$STATE/sdd/$P"
   printf '# SDD ledger — plan: %s/plans/%s.md\nTask 1: complete (commits a..b, review clean)\n' "$DOCS" "$P" > "$W/$STATE/sdd/$P/progress.md"
 }
