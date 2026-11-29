@@ -33,6 +33,8 @@ export type SettingsModel = {
   custom: Readonly<Record<string, RenderChildren>>
   /** Drawn above the open group's rows. */
   top: RenderChildren
+  /** Drawn under a row, by its key: a row of the caller's that belongs to that setting. */
+  after: Readonly<Record<string, RenderChildren>>
 }
 
 /** What each press does. */
@@ -149,6 +151,7 @@ export function drawSettings(table: Elements, model: SettingsModel, act: Setting
       )}
       {help(row)}
       {defaultLine(row)}
+      {model.after[row.key]}
     </Box>
   )
 
@@ -203,6 +206,7 @@ export function drawSettings(table: Elements, model: SettingsModel, act: Setting
         </Box>
       )}
       {defaultLine(row)}
+      {model.after[row.key]}
     </Box>
   )
 
@@ -270,7 +274,7 @@ export function drawSettings(table: Elements, model: SettingsModel, act: Setting
       ))}
       <Text dimColor>
         Saved to ~/.dforge/config.json
-        {model.tab === 'Context' ? "; the auto-compact rows save to Claude's settings file" : model.tab === 'Notifications' ? "; the webhook and mention rows are kept in the cockpit's own store" : ''}.
+        {model.tab === 'Context' ? "; the auto-compact rows save to Claude's settings file" : model.tab === 'Notifications' ? "; the webhook and mention rows are kept in the cockpit's own store" : model.tab === 'Workflow' ? '; API keys to ~/.dforge/api-keys.json' : ''}.
       </Text>
     </Box>
   )

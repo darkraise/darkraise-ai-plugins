@@ -631,6 +631,13 @@ subscription seat. dforge reads three key variables of its own,
 vendors' own names: an exported `ANTHROPIC_API_KEY` would move the whole
 Claude Code session onto API billing.
 
+Instead of the shell profile, a key can be typed into the cockpit's settings:
+the Workflow tab has an **API key** row under each cap, with **Set**,
+**Change** and **Remove**. It saves to `~/.dforge/api-keys.json`, which only
+you can read (on Windows, the file's folder permissions apply), and the row
+shows only the key's last four characters. A variable exported in the
+environment wins over a saved key, and its row then says so.
+
 Everything is off until you set a cap: `apiBudgetAnthropic`,
 `apiBudgetOpenai` and `apiBudgetAgentRouter`, in US dollars, default 0. The
 Decisions API also needs `decisionApi` set to `shadow` or `on`. A planning
@@ -997,11 +1004,11 @@ The same settings can be set with
 | Context | `keepWarm` | `50` | Minutes, outside an auto run, that the session may wait on background work with no turn before the cockpit submits a one-line keep-warm prompt, so the prompt cache does not expire; at most six in a row, and none while the prompt box holds a draft. `0` turns it off. Set `4` on the five-minute cache. See [API budgets](#api-budgets). |
 | Workflow | `codexReview` | `false` | `true` lets Codex take review seats when its gate passes. `false`, the default, makes `scripts/codex-gate` report `review=false reason=setting` without probing, and keeps every review on Claude; `/codex:review` runs a Codex review on demand. |
 | Workflow | `agyReview` | `false` | `true` lets the Antigravity CLI (`agy`) take review seats when its gate passes and the policy's `trust.review` is `pass`. `false`, the default, makes `scripts/agy-gate` report `review=false reason=setting` without probing, and keeps agy out of every review. |
-| Workflow | `decisionApi` | `off` | In an auto run, a planning choice with listed options goes first to OpenAI's Decisions API. `off` never calls it; `shadow` calls it and logs the answer without ruling; `on` lets a confident answer stand. Needs `DFORGE_OPENAI_API_KEY` and `apiBudgetOpenai` above 0. See [API budgets](#api-budgets). |
+| Workflow | `decisionApi` | `off` | In an auto run, a planning choice with listed options goes first to OpenAI's Decisions API. `off` never calls it; `shadow` calls it and logs the answer without ruling; `on` lets a confident answer stand. Needs the OpenAI API key and `apiBudgetOpenai` above 0. See [API budgets](#api-budgets). |
 | Workflow | `decisionConfidence` | `85` | The confidence, in percent (50 to 99), a Decisions API answer needs in both option orders to rule. |
-| Workflow | `apiBudgetAnthropic` | `0` | US dollars auto runs may spend on rulings through `DFORGE_ANTHROPIC_API_KEY`, up to 1000. `0` never uses the key. |
-| Workflow | `apiBudgetOpenai` | `0` | US dollars auto runs may spend on rulings and Decisions API requests through `DFORGE_OPENAI_API_KEY`, up to 1000. `0` never uses the key. |
-| Workflow | `apiBudgetAgentRouter` | `0` | US dollars auto runs may spend on rulings through `DFORGE_AGENTROUTER_API_KEY`, up to 1000. `0` never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party; setting it is the consent. |
+| Workflow | `apiBudgetAnthropic` | `0` | US dollars auto runs may spend on rulings through the Anthropic API key (`DFORGE_ANTHROPIC_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. |
+| Workflow | `apiBudgetOpenai` | `0` | US dollars auto runs may spend on rulings and Decisions API requests through the OpenAI API key (`DFORGE_OPENAI_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. |
+| Workflow | `apiBudgetAgentRouter` | `0` | US dollars auto runs may spend on rulings through the AgentRouter API key (`DFORGE_AGENTROUTER_API_KEY`, or the **API key** row below the cap), up to 1000. `0` never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party; setting it is the consent. |
 | Workflow | `lensCap` | `5` | How many specialist review lenses (security, ui-ux, silent failures, test quality, and code quality: the language lenses, type design and docs grouped by the change's stack) the final review runs at most, in that priority order. At standard depth it runs at most 2 plus test quality and code quality. `0` turns them off. `DFORGE_LENS_CAP` overrides it. |
 | Workflow | `lensMinorFrom` | `20` | The plan size, in tasks, from which the final review's lenses also report Minor findings. A smaller plan's lenses report Critical and Important findings only, so the fix wave does not triage a long Minor tail. `0` always asks for Minor findings. `DFORGE_LENS_MINOR_FROM` overrides it. |
 | Workflow | `worktree` | `ask` | `always` isolates work in a git worktree without asking, `never` works in place, `ask` keeps the consent question. |

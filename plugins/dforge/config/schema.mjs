@@ -154,7 +154,7 @@ export default {
   decisionApi: {
     type: 'enum', values: ['off', 'shadow', 'on'], default: 'off', enforcedBy: 'script', group: 'Workflow', target: 'dforge',
     label: 'Decisions API', title: 'Auto run: OpenAI Decisions API',
-    description: 'In an auto run, a planning choice with listed options goes first to OpenAI\'s Decisions API. off, the default, never calls it. shadow calls it and logs the answer but never rules. on lets a confident answer stand. Needs DFORGE_OPENAI_API_KEY and an OpenAI cap above 0.',
+    description: 'In an auto run, a planning choice with listed options goes first to OpenAI\'s Decisions API. off, the default, never calls it. shadow calls it and logs the answer but never rules. on lets a confident answer stand. Needs the OpenAI API key and an OpenAI cap above 0.',
   },
   decisionConfidence: {
     type: 'number', default: 85, min: 50, max: 99, step: 1, unit: '%', enforcedBy: 'script', group: 'Workflow', target: 'dforge',
@@ -164,17 +164,17 @@ export default {
   apiBudgetAnthropic: {
     type: 'number', default: 0, min: 0, max: 1000, step: 5, zero: 'off', enforcedBy: 'script', group: 'Workflow', target: 'dforge',
     label: 'Anthropic cap', title: 'API budget: Anthropic key (USD)',
-    description: 'What auto runs may spend on rulings through DFORGE_ANTHROPIC_API_KEY, in US dollars. 0, the default, never uses the key. The count covers only what dforge spent: the vendor console is the authority.',
+    description: 'What auto runs may spend on rulings through the Anthropic API key (the row below, or DFORGE_ANTHROPIC_API_KEY, which wins), in US dollars. 0, the default, never uses the key. The count covers only what dforge spent: the vendor console is the authority.',
   },
   apiBudgetOpenai: {
     type: 'number', default: 0, min: 0, max: 1000, step: 5, zero: 'off', enforcedBy: 'script', group: 'Workflow', target: 'dforge',
     label: 'OpenAI cap', title: 'API budget: OpenAI key (USD)',
-    description: 'What auto runs may spend on rulings and Decisions API requests through DFORGE_OPENAI_API_KEY, in US dollars. 0, the default, never uses the key. The count covers only what dforge spent: the vendor console is the authority.',
+    description: 'What auto runs may spend on rulings and Decisions API requests through the OpenAI API key (the row below, or DFORGE_OPENAI_API_KEY, which wins), in US dollars. 0, the default, never uses the key. The count covers only what dforge spent: the vendor console is the authority.',
   },
   apiBudgetAgentRouter: {
     type: 'number', default: 0, min: 0, max: 1000, step: 5, zero: 'off', enforcedBy: 'script', group: 'Workflow', target: 'dforge',
     label: 'AgentRouter cap', title: 'API budget: AgentRouter (USD)',
-    description: 'What auto runs may spend on rulings through DFORGE_AGENTROUTER_API_KEY, in US dollars. 0, the default, never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party. Its judge can read any file this user can read, and setting a cap above 0 is the consent to that.',
+    description: 'What auto runs may spend on rulings through the AgentRouter API key (the row below, or DFORGE_AGENTROUTER_API_KEY, which wins), in US dollars. 0, the default, never uses the key. A cap above 0 sends ruling prompts, and any file its judge reads, to AgentRouter, a third party. Its judge can read any file this user can read, and setting a cap above 0 is the consent to that.',
   },
   lensCap: {
     type: 'number', default: 5, min: 0, max: 9, step: 1, zero: 'off', env: 'DFORGE_LENS_CAP', enforcedBy: 'script', group: 'Workflow', target: 'dforge',

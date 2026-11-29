@@ -12,7 +12,7 @@ import { acquireLock } from "./darkmem-mirror.mjs";
 
 export class SettingError extends Error {}
 
-const USAGE = "usage: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex]";
+const USAGE = "usage: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | key-status | key-set BUDGET < KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex]";
 
 function homeOf(env) {
   return env.HOME || os.homedir();
@@ -80,13 +80,13 @@ export function readFile(file) {
 // file may be private, and a temporary file would otherwise take the umask's.
 // Run as root (sudo, a container), it keeps the owner and group too, or the
 // rename would hand the user's file to root.
-function writeFile(file, data) {
+function writeFile(file, data, forcedMode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  let mode;
+  let mode = forcedMode;
   let owner;
   try {
     const stat = fs.statSync(file);
-    mode = stat.mode & 0o777;
+    if (forcedMode === undefined) mode = stat.mode & 0o777;
     owner = { uid: stat.uid, gid: stat.gid };
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
@@ -316,6 +316,40 @@ export function unsetValue(key, env = process.env) {
   });
 }
 
+// The API keys the cockpit's settings take, by budget, in a file of their own
+// that only its owner can read. scripts/lib/api-budget.sh reads it, and an
+// exported DFORGE_*_API_KEY wins over it. No command here prints a key.
+export const KEY_BUDGETS = ["anthropic", "openai", "agentrouter"];
+
+export function keysPath(env = process.env) {
+  return path.join(homeOf(env), ".dforge", "api-keys.json");
+}
+
+function maskKey(value) {
+  return value.length >= 12 ? `…${value.slice(-4)}` : "set";
+}
+
+// Each budget's key as the settings view shows it: its last four characters, or null.
+export function keyStatus(env = process.env) {
+  const data = readFile(keysPath(env)) ?? {};
+  return Object.fromEntries(KEY_BUDGETS.map(id => [id, typeof data[id] === "string" && data[id] !== "" ? maskKey(data[id]) : null]));
+}
+
+// Saves a budget's key, or removes it when the text is empty.
+export function setKey(id, text, env = process.env) {
+  if (!KEY_BUDGETS.includes(id)) throw new SettingError(`unknown API budget ${id}; one of ${KEY_BUDGETS.join(", ")}`);
+  const value = text.trim();
+  // The message never repeats the text: it may be a key pasted into the wrong field.
+  if (/[\s\u0000-\u001f\u007f]/.test(value) || value.length > 4096) throw new SettingError("not an API key: it holds spaces or control characters, or runs past 4096 characters");
+  const file = keysPath(env);
+  withHomeLock(env, () => {
+    const data = readFile(file) ?? {};
+    if (value === "") delete data[id];
+    else data[id] = value;
+    writeFile(file, data, 0o600);
+  });
+}
+
 export function main(argv, env = process.env, out = process.stdout) {
   const [command, ...rest] = argv;
   try {
@@ -330,6 +364,9 @@ export function main(argv, env = process.env, out = process.stdout) {
     }
     if (command === "set" && rest.length === 2) { setValue(rest[0], rest[1], env); return 0; }
     if (command === "unset" && rest.length === 1) { unsetValue(rest[0], env); return 0; }
+    if (command === "key-status" && rest.length === 0) { out.write(`${JSON.stringify(keyStatus(env))}\n`); return 0; }
+    // The key comes on standard input, so no process listing ever shows it.
+    if (command === "key-set" && rest.length === 1) { setKey(rest[0], fs.readFileSync(0, "utf8"), env); return 0; }
     if (command === "claude-restore" && rest.length === 1) { restoreClaude(rest[0], env); return 0; }
     if (command === "drop-snapshot" && rest.length === 1) { dropSnapshot(rest[0], env); return 0; }
     const host = rest.length === 2 && rest[0] === "--host" && ["claude", "codex"].includes(rest[1]) ? rest[1] : null;

@@ -169,6 +169,13 @@ const RESTORE_WRITES = 3
 const CONSENTS: Readonly<Record<string, string>> = {
   apiBudgetAgentRouter: 'ruling prompts, and any file its judge reads, then go to AgentRouter, a third party',
 }
+type ApiBudget = 'anthropic' | 'openai' | 'agentrouter'
+// Each API budget's cap setting, the variable its key may come from, and its vendor.
+const API_KEYS: readonly { budget: ApiBudget; cap: string; env: string; vendor: string }[] = [
+  { budget: 'anthropic', cap: 'apiBudgetAnthropic', env: 'DFORGE_ANTHROPIC_API_KEY', vendor: 'Anthropic' },
+  { budget: 'openai', cap: 'apiBudgetOpenai', env: 'DFORGE_OPENAI_API_KEY', vendor: 'OpenAI' },
+  { budget: 'agentrouter', cap: 'apiBudgetAgentRouter', env: 'DFORGE_AGENTROUTER_API_KEY', vendor: 'AgentRouter' },
+]
 const RESTORE_WAIT_MS = 3_000
 const RESTORE_POLL_MS = 500
 type AutoStage = 'compact' | 'continue' | 'clear' | 'resume' | 'switch'
@@ -1385,6 +1392,52 @@ export const register: Register = on => {
           </Box>
         )
       }
+      if (S.apiKeys === null && tab === 'Workflow') void loadApiKeys($)
+      // Under each API budget's cap: its key, shown by its last four characters.
+      const keyRow = (one: (typeof API_KEYS)[number]): RenderChildren => {
+        const id = `set-key-${one.budget}`
+        const editing = `apiKey:${one.budget}`
+        if (state.editing === editing && Input !== undefined) {
+          return row(
+            id,
+            'API key',
+            <Box key={`${id}-field`} flexDirection="column" flexGrow={1}>
+              <Input
+                key={`${id}-input`}
+                placeholder={`${one.vendor} API key`}
+                submitLabel="save"
+                autoFocus
+                onSubmit={async (value: string) => {
+                  const problem = value.trim() === '' ? 'paste a key, or press Cancel' : await saveApiKey($, one.budget, value)
+                  await update($, settingsView, now => ({ ...now, editing: problem === null ? null : editing, error: problem, isConfirmingReset: false }))
+                }}
+              />
+              {state.error !== null && <Text color="red">✗ {state.error}</Text>}
+              <Box key={`${id}-cancel`}>{compact(`${id}-cancel-button`, 'Cancel', () => show({}))}</Box>
+            </Box>,
+          )
+        }
+        const keys = S.apiKeys
+        const saved = keys?.saved?.[one.budget] ?? null
+        const isFromEnv = keys?.fromEnv[one.budget] === true
+        const canChange = !isFromEnv && keys !== null && keys.saved !== null
+        return row(
+          id,
+          'API key',
+          isFromEnv ? <Text key={`${id}-env`} wrap="truncate-end"><Text color="green">✓ </Text>{`from ${one.env} `}</Text>
+          : keys === null ? <Text key={`${id}-reading`} dimColor>reading… </Text>
+          : keys.saved === null ? <Text key={`${id}-unread`} color="yellow">~/.dforge/api-keys.json could not be read </Text>
+          : saved === null ? <Text key={`${id}-none`} dimColor>not set </Text>
+          : <Text key={`${id}-set`}><Text color="green">✓ </Text>{`${saved} `}</Text>,
+          canChange && canType && compact(`${id}-edit`, saved === null ? 'Set' : 'Change', () => openField($, `${id}-input`, () => show({ editing })), { isMain: saved === null && Number(values[one.cap] ?? 0) > 0 }),
+          canChange && saved !== null && compact(`${id}-remove`, 'Remove', async () => {
+            const problem = await saveApiKey($, one.budget, '')
+            if (problem !== null) $.ui.toast(`dforge: API key not removed: ${problem}`)
+          }),
+          canChange && !canType && saved === null && <Text key={`${id}-cli`} dimColor>{`set it in a terminal, or export ${one.env}`}</Text>,
+        )
+      }
+      const after: Record<string, RenderChildren> = Object.fromEntries(API_KEYS.map(one => [one.cap, keyRow(one)]))
       const consent = S.consentPending
       const consentSpec = consent === null ? undefined : SCHEMA[consent.key]
       const custom: Record<string, RenderChildren> = {
@@ -1448,6 +1501,7 @@ export const register: Register = on => {
           problems: S.settingProblems,
           custom,
           top: tab === 'Notifications' ? webhookRows : null,
+          after,
         },
         {
           openTab: next => show({ tab: next }),
@@ -2778,6 +2832,11 @@ const S = {
   brokenConfig: null as string | null,
   // Keys something outside the settings file forces, with the words their rows show.
   locks: {} as Record<string, string>,
+  // Each API key as the settings view shows it: saved holds the last four
+  // characters (null when the file could not be read), fromEnv which the
+  // environment sets. Null until read; the mod never holds a whole key.
+  apiKeys: null as { saved: Record<ApiBudget, string | null> | null; fromEnv: Record<ApiBudget, boolean> } | null,
+  isReadingApiKeys: false,
   // Skill-enforced settings changed since the model was last told, with their new values.
   changed: {} as Record<string, SettingValue>,
   // Claude keys this session saved: the engine's settings snapshot may not show another process's write at once.
@@ -4787,9 +4846,54 @@ async function expand($: EngineInterface, isDocking: boolean) {
 /** Opens the settings afresh: no half-typed value, pending consent or pending reset survives a close. */
 async function showSettings($: EngineInterface) {
   S.consentPending = null
+  // Read again when the Workflow tab next draws, so a key saved elsewhere shows.
+  S.apiKeys = null
   if ((await read($, notifier)).editing !== null) await update($, notifier, now => ({ ...now, editing: null, error: null }))
   await update($, settingsView, now => ({ ...now, editing: null, error: null, isConfirmingReset: false }))
   await update($, view, () => 'settings')
+}
+
+/** Reads which API keys are saved, by their last four characters, and which the environment sets. */
+async function loadApiKeys($: EngineInterface) {
+  if (S.isReadingApiKeys) return
+  S.isReadingApiKeys = true
+  try {
+    // $.env.get takes only a literal name.
+    const fromEnv = {
+      anthropic: Boolean(await $.env.get('DFORGE_ANTHROPIC_API_KEY')),
+      openai: Boolean(await $.env.get('DFORGE_OPENAI_API_KEY')),
+      agentrouter: Boolean(await $.env.get('DFORGE_AGENTROUTER_API_KEY')),
+    }
+    const ran = await $.process.run(['node', `${$.plugin.root}/scripts/lib/dforge-config.mjs`, 'key-status'], { timeoutMs: 15_000 }).catch(() => null)
+    let saved: Record<ApiBudget, string | null> | null = null
+    try {
+      const data: unknown = ran?.exitCode === 0 ? JSON.parse(ran.stdout) : null
+      if (data !== null && typeof data === 'object') {
+        const tail = (value: unknown) => (typeof value === 'string' ? value : null)
+        const one = data as Record<string, unknown>
+        saved = { anthropic: tail(one.anthropic), openai: tail(one.openai), agentrouter: tail(one.agentrouter) }
+      }
+    } catch {
+      // Unparsed output reads as a file that could not be read.
+    }
+    S.apiKeys = { saved, fromEnv }
+  } finally {
+    S.isReadingApiKeys = false
+  }
+  $.ui.invalidate('ui.render')
+}
+
+/** Saves a budget's API key, or removes it when the text is empty; resolves why not, or null once saved. */
+async function saveApiKey($: EngineInterface, budget: ApiBudget, text: string): Promise<string | null> {
+  try {
+    // The key goes on standard input, so it never shows in a process listing.
+    const ran = await $.process.run(['node', `${$.plugin.root}/scripts/lib/dforge-config.mjs`, 'key-set', budget], { stdin: text, timeoutMs: 15_000 })
+    if (ran.exitCode !== 0) return ran.stderr.trim().replace(/^dforge-config: /, '') || `dforge-config exited ${ran.exitCode}`
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  await loadApiKeys($)
+  return null
 }
 
 /** ~/.dforge/config.json, or null when no home directory is set. */
