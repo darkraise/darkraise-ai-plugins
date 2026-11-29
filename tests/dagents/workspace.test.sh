@@ -34,6 +34,7 @@ skip_tmux() { printf 'skip - %s (no tmux on Windows)\n' "$1"; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 cd "$TMP" || exit 1
@@ -70,14 +71,17 @@ if windows; then skip_tmux "$name"; else
   check "$name" "$rc:$(grep -c -x -- -e <<<"$argv"):$(sed -n 6p <<<"$argv"):$(sed -n 7p <<<"$argv" | cut -c1-7)" "0:0:$TMP/l:claude "
 fi
 
-name="ws_launch: a link planted at the prompt file is replaced, never written through"
+name="ws_launch: the prompt file is private, outside the folder, and gone once the command reads it"
 if windows; then skip_tmux "$name"; else
   stub_tmux "$TMP/t4"
-  mkdir -p "$TMP/l4/.dagents"
-  ln -s "$TMP/l4-target" "$TMP/l4/.dagents/lane-prompt.txt"
-  PATH="$TMP/t4/bin:$PATH" ws_launch lane-a "$TMP/l4" "claude" "$prompt" >/dev/null; rc=$?
-  check "$name" "$rc:$([ -e "$TMP/l4-target" ] && echo written || echo untouched):$([ -L "$TMP/l4/.dagents/lane-prompt.txt" ] && echo link || echo file)" \
-    "0:untouched:file"
+  mkdir -p "$TMP/l4"
+  PATH="$TMP/t4/bin:$PATH" ws_launch lane-a "$TMP/l4" "printf %s" "$prompt" >/dev/null; rc=$?
+  cmd=$(sed -n '7,$p' "$TMP/t4/tmux.argv")
+  pf=$(sed -E 's/.*\$\(cat ([^ ]+) &&.*/\1/' <<<"$cmd")
+  mode=$(stat -c %a "$pf" 2>/dev/null || stat -f %Lp "$pf")
+  got=$(cd "$TMP/l4" && sh -c "$cmd")
+  check "$name" "$rc:$mode:$(case $pf in "$TMP/l4"/*) echo inside ;; *) echo outside ;; esac):$([ "$got" = "$prompt" ] && echo read):$([ -e "$pf" ] && echo kept || echo gone)" \
+    "0:600:outside:read:gone"
 fi
 
 name="ws_launch: no tmux returns 5 and starts nothing"
@@ -515,11 +519,12 @@ if windows; then skip_tmux "$name"; else
   out=$(cd "$LW" && PATH="$TMP/lt/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch); rc=$?
   argv=$(cat "$TMP/lt/tmux.argv")
   lprompt=$(tr -d '\r' < "$LH" | awk 'f == 0 && /^Paste as the first prompt:/ { f = 1; next } f == 1 && /^```/ { f = 2; next } f == 2 && /^```/ { exit } f == 2')
+  pf=$(tail -n 1 <<<"$argv" | sed -E 's/.*\$\(cat ([^ ]+) &&.*/\1/')
   check "$name — attach line and record" "$rc:$(tail -n 1 <<<"$out"):$(lrec "$LLANE")" \
     "0:attach: tmux attach -t l1-data-programme--q:made 2026-11-29-q $LW l1-data-programme--q"
   check "$name — argv" "$(grep -A1 -x -- -s <<<"$argv" | tail -n 1):$(grep -A1 -x -- -c <<<"$argv" | tail -n 1):$(tail -n 1 <<<"$argv")" \
-    "l1-data-programme--q:$LLANE:claude --model opus --effort high \"\$(cat $(printf %q "$LLANE/.dagents/lane-prompt.txt"))\""
-  check "$name — the prompt file holds the handoff's first prompt" "$(cat "$LLANE/.dagents/lane-prompt.txt")" "$lprompt"
+    "l1-data-programme--q:$LLANE:claude --model opus --effort high \"\$(cat $pf && rm -f $pf)\""
+  check "$name — the prompt file holds the handoff's first prompt" "$(cat "$pf")" "$lprompt"
 fi
 
 name="A18: --launch without tmux exits 5 and prints the launch block"
