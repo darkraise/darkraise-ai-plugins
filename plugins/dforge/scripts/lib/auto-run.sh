@@ -569,13 +569,16 @@ _ar_log_to() { # _ar_log_to FILE EVENT [DETAIL] — the row names FILE's phase a
 
 # ar_stop_file FILE REASON [KIND] — stop the run in FILE whoever owns it,
 # under the file's lock, and settle a held finish lock of the run. The caller
-# holds the run directory's lock.
+# holds the run directory's lock. A failed settle is said and does not fail
+# the stop.
 ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
     --arg r "${2:-}" --arg k "${3:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
   _ar_log_to "$1" stop "${2:-}"
-  AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")"
+  AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")" \
+    || echo "auto-run: could not settle the finish lock of run $(_ar_run_id "$1"); see finish-lock status" >&2
+  return 0
 }
 
 # _ar_settle_run_lock FILE — a held finish lock of the run in FILE settled,
