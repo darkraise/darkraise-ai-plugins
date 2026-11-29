@@ -200,6 +200,31 @@ check "close removal fails: everything back in place" \
   "$(gone "$wf"):$(ref "$R" feat-f):$(cd "$wf" && pw owned | jq -r .kind):$(cat "$wf/.dforge/handoff/h.md")" "present:kept:made:keep me"
 check "close removal fails: nothing left aside" "$(find "$R/.dforge/removed-worktrees/wt-f" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
+R=$(newrepo movefails)
+git -C "$R" worktree add -q ../wt-g -b feat-g
+wg=$(top "$TMP/movefails/wt-g")
+printf '.dforge/\n' > "$wg/.gitignore"
+git -C "$wg" add .gitignore && git -C "$wg" commit -q -m ignore
+(cd "$wg" && pw mark >/dev/null)
+mkdir -p "$wg/.dforge/handoff" && printf 'intact original\n' > "$wg/.dforge/handoff/bad.md" && printf 'other\n' > "$wg/.dforge/handoff/ok.md"
+merge_in "$R" feat-g
+mkdir -p "$TMP/bin2"
+for tool in mv cp; do
+  real=$(command -v "$tool")
+  cat > "$TMP/bin2/$tool" <<WRAP
+#!/usr/bin/env bash
+case "\$*" in
+  *bad.md*) [ "$tool" = cp ] && printf 'partial' > "\${@: -1}"; exit 1 ;;
+esac
+exec "$real" "\$@"
+WRAP
+  chmod +x "$TMP/bin2/$tool"
+done
+out=$(cd "$R" && PATH="$TMP/bin2:$PATH" pw close ../wt-g --branch feat-g --base main 2>&1); rc=$?
+check "close removal fails: a file that cannot move aside ends it" "$rc:$(grep -c 'removal failed: cannot move' <<<"$out")" "6:1"
+check "close removal fails: the original is never replaced by a partial copy" \
+  "$(cat "$wg/.dforge/handoff/bad.md"):$(cat "$wg/.dforge/handoff/ok.md"):$(gone "$wg")" "intact original:other:present"
+
 # never removes borrowed or unrecorded
 R=$(newrepo borrowed)
 git -C "$R" branch base2
