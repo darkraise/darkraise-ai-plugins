@@ -505,6 +505,11 @@ elif [ -z "$(header_value 'Integration check' "$integration_check")" ]; then
   say ERROR header "**Integration check:** names no command"
 fi
 
+# The setup runs in every fresh worktree, so one that adds a worktree nests one.
+if [[ $(plan_header_line "$src" 'Worktree setup') =~ worktree[[:space:]]+add ]]; then
+  say ERROR header '**Worktree setup:** runs `worktree add`; the line is what a fresh worktree runs before its tests, never a command that creates one'
+fi
+
 ci_line=$(first_label 'CI' "$unfenced_header")
 if [ -z "$ci_line" ]; then
   say WARN header "no **CI:** line yet"

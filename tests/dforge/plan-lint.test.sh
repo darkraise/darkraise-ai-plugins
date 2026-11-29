@@ -196,6 +196,14 @@ variant v1.md '/^## Contracts$/d'
 lint v1.md
 check "missing section: exit 1" "$status" "1"
 has "missing section: named" "$out" "ERROR header: missing '## Contracts' section"
+variant wt-setup.md 's/^(\*\*Integration check:\*\* .*)$/\1\n\n**Worktree setup:** `git worktree add ..\/x -b y \&\& npm ci`/'
+lint wt-setup.md
+check "worktree setup creates a worktree: the fixture holds the line, exit 1" "$(grep -cxF '**Worktree setup:** `git worktree add ../x -b y && npm ci`' wt-setup.md):$status" "1:1"
+has "worktree setup creates a worktree: named" "$out" 'ERROR header: **Worktree setup:** runs `worktree add`; the line is what a fresh worktree runs before its tests, never a command that creates one'
+variant wt-setup-ok.md 's/^(\*\*Integration check:\*\* .*)$/\1\n\n**Worktree setup:** `npm ci`/'
+lint wt-setup-ok.md
+check "worktree setup creates a worktree: the npm ci fixture holds its line" "$(grep -cxF '**Worktree setup:** `npm ci`' wt-setup-ok.md)" "1"
+lacks "worktree setup creates a worktree: npm ci is not refused" "$out" "**Worktree setup:** runs"
 variant spec-in-task.md '/^\*\*Spec:\*\* `docs\/spec.md`$/d; s/^(### Task 1: First thing)$/\1\n\n**Spec:** `docs\/spec.md`/'
 lint spec-in-task.md
 has "a Spec line inside a task does not stand in for the header's" "$out" "ERROR header: missing **Spec:** line"
