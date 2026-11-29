@@ -145,6 +145,7 @@ export const windowsSeconds = {
   'tests/dagents/ask.test.sh': 105,
   'tests/dagents/phase-0-verification.acceptance.test.sh': 159,
   'tests/dagents/auto-default.test.sh': 10,
+  'tests/dagents/auto-run-per-workspace.acceptance.test.sh': 420,
   'tests/dagents/auto-run-runs.test.sh': 320,
   'tests/dagents/auto-run-skills.test.sh': 10,
   'tests/dagents/auto-run-worktree-setting-qa.acceptance.test.sh': 493,
