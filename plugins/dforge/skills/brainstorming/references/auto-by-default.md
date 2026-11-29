@@ -103,8 +103,10 @@ Then:
    `## Review rulings` line with
    `scripts/auto-run ruling add "Fable, spec: <line>"` (none at depth light).
    Invoke dforge:writing-plans in this session: `scripts/context-size --plan`
-   does not run. On exit 2 or 4 from `start`, say why in one line and continue
-   as **Approve, keep the normal stops**.
+   does not run. On exit 2 or 4 from `start`, show the refusal as printed
+   and ask: **Try the start again** (run the same `start` once more) or
+   **Continue with the normal stops** (continue as **Approve, keep the
+   normal stops**).
 7. **Approve, keep the normal stops** commits the spec and the register the
    same way, under the finish lock (attended: say what holds the lock at the
    first exit 4 and ask at the bound), and continues at Implementation

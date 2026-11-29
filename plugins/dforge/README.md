@@ -615,6 +615,13 @@ event, kept across runs. Before the spec review, brainstorming runs
 write or scratch worktree, and each review family's gate, so a blocker is met
 while you are there.
 
+Several runs can work in one repository, each in its own execution workspace:
+each run keeps its own file under `.dforge/sdd/auto-run/`, a checkout takes one
+live run, and `scripts/auto-run list` prints every run with its phase, owner
+and workspace. Local merges, and the spec and plan commits in the primary
+checkout, run one at a time under the finish lock; `scripts/finish-lock status`
+says who holds it.
+
 ### API budgets
 
 An auto run can spend developer API credit on its rulings instead of the

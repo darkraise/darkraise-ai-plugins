@@ -94,7 +94,10 @@ follows the execution skill's After compaction steps.
 
 A run whose owner session is gone (crashed, or replaced outside the cockpit)
 is bound to no live session, so `scripts/auto-run status` exits 3 here while
-`<state>/sdd/auto-run.json` still reads `"active": true`. Run
-`scripts/auto-run stop --stale` before resuming: it stops that run and prints
-its pending decisions and rulings, which you read before going on. It exits 3
-and changes nothing while the owner still lives.
+its file in the run directory, `<state>/sdd/auto-run/<run id>.json` (or the
+old `<state>/sdd/auto-run.json`), still reads `"active": true`. Run
+`scripts/auto-run stop --stale` before resuming: it stops every such run and
+prints their pending decisions and rulings, which you read before going on.
+It exits 3 and changes nothing while every owner still lives. Then
+`scripts/auto-run resume --run <id>` resumes the one you name; `scripts/auto-run list`
+prints the ids.
