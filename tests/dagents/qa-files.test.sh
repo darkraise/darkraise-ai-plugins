@@ -60,6 +60,15 @@ printf 'gone.txt\n' >> "$WS/qa-touched.txt"; printf 'x\n' > gone.txt
 out=$(CLAUDE_CODE_SESSION_ID=s-qa bash "$QA" clean "$WS")
 check "clean: a stopped run's state file does not block a cleanup" "$([ -e gone.txt ] && echo kept || echo gone)" "gone"
 rm -f "$TMP/repo/.dagents/sdd/auto-run.json"  # legacy file
+# A run file jq cannot parse could be an active run's: nothing is cleaned.
+bash "$QA" begin "$WS"
+mkdir -p "$TMP/repo/.dagents/sdd/auto-run"
+printf '{"active":true,"session":"s-other","carried":["corrupt.txt"]\n' > "$TMP/repo/.dagents/sdd/auto-run/1-1-1.json"
+printf 'corrupt.txt\n' >> "$WS/qa-touched.txt"; printf 'mine\n' > corrupt.txt
+out=$(CLAUDE_CODE_SESSION_ID=s-qa bash "$QA" clean "$WS" 2>"$TMP/qa-err"); rc=$?
+check "clean: an unparseable run file cleans nothing" \
+  "$rc:$(cat corrupt.txt):$(grep -c 'could not read the auto run' "$TMP/qa-err")" "0:mine:1"
+rm -rf "$TMP/repo/.dagents/sdd/auto-run" corrupt.txt
 
 # A path dirty before QA that QA also listed: never undone, and named.
 printf 'mine\n' > pre-listed.txt; printf 'two\n' >> kept.txt

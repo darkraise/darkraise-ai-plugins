@@ -60,6 +60,8 @@ export AR_SESSION
 [ $# -ge 1 ] || usage
 cmd=$1
 shift
+# The session's run file, resolved once for every call below.
+ar_path_cache
 
 case $cmd in start | stop | resume) ;; *) ar_version_check ;; esac
 

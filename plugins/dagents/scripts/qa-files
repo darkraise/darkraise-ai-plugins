@@ -121,14 +121,19 @@ if out=$(bash "$HERE/auto-run" carried 2>/dev/null); then
     [ -n "$line" ] && carried+=("$line")
   done <<<"$out"
 else
-  # A failed read means nothing is carried only when no active run exists: a
-  # stopped run keeps its state file with active false. An active run bound to
-  # another session, an unparseable file or a missing jq could hide carried
-  # paths, so nothing is cleaned then.
+  # A failed read means nothing is carried only when no run here is active: a
+  # stopped run keeps its file with active false. An active run bound to
+  # another session, an unparseable run file or a missing jq could hide
+  # carried paths, so nothing is cleaned then. ar_runs_json leaves an
+  # unparseable file out, so each file is read here as well.
   . "$HERE/lib/auto-run.sh"
-  state=$(ar_path 2>/dev/null) || state=""
-  if [ -z "$state" ] || { [ -f "$state" ] \
-    && ! "${DAGENTS_JQ:-jq}" -e 'type == "object" and .active != true' < "$state" >/dev/null 2>&1; }; then
+  runs=$(ar_runs_json 2>/dev/null) || runs=""
+  unreadable=""
+  for f in "$(ar_run_dir 2>/dev/null)"/*.json "$(ar_state_dir 2>/dev/null)/auto-run.json"; do
+    [ ! -f "$f" ] || "${DAGENTS_JQ:-jq}" -e 'type == "object"' < "$f" >/dev/null 2>&1 || unreadable=1
+  done
+  if [ -z "$runs" ] || [ -n "$unreadable" ] \
+     || ! "${DAGENTS_JQ:-jq}" -e 'type == "array" and all(.[]; .active != true)' <<<"$runs" >/dev/null 2>&1; then
     blocked=1
     echo "qa-files: could not read the auto run's carried paths; nothing was cleaned" >&2
   fi
