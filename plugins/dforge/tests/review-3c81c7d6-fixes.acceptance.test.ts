@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 
@@ -73,7 +74,7 @@ const FORMS: Form[] = [
 
 const CLEAN = 'a plain message with no attribution'
 
-async function run(on: On, $: Parameters<Parameters<typeof test>[1]>[0], form: Form, message: string) {
+async function run(on: On, $: Parameters<TestBody>[0], form: Form, message: string) {
   engine(on, form.files?.(message) ?? {})
   await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true } as never)
   return $.tool.call({ tool: 'Bash', command: form.command(message) })
