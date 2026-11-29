@@ -296,7 +296,12 @@ if [ -e "\$T/beat" ] || [ -e "\$T/finish-then-exit" ]; then
 fi
 if [ -e "\$T/finish-then-exit" ]; then
   sleep 1
-  printf '{"active":false,"phase":"finish"}\\n' > .dforge/sdd/auto-run.json  # legacy file
+  if [ -e "\$T/run-file" ]; then
+    mkdir -p .dforge/sdd/auto-run
+    printf '{"active":false,"phase":"finish","runId":"1-1-1"}\\n' > .dforge/sdd/auto-run/1-1-1.json
+  else
+    printf '{"active":false,"phase":"finish"}\\n' > .dforge/sdd/auto-run.json  # legacy file
+  fi
   exit 0
 fi
 [ -e "\$T/hang" ] && exec sleep 300
@@ -405,7 +410,11 @@ touch "$TMP/finish-then-exit"
 prep dforge finish
 MAXS=20 launch dforge finish
 check "launch_finish_then_exit: recorded finished, not stopped" "$(cat "$WAB_ROOT/dforge-finish/state")" "finished"
-rm -f "$TMP/finish-then-exit"
+touch "$TMP/run-file"
+prep dforge finish-run-file
+MAXS=20 launch dforge finish-run-file
+check "launch_finish_then_exit: a run file is read as the run's state" "$(cat "$WAB_ROOT/dforge-finish-run-file/state")" "finished"
+rm -f "$TMP/finish-then-exit" "$TMP/run-file"
 
 # --- a launch stopped by a signal ---
 : > "$TMP/auto-run.log"
