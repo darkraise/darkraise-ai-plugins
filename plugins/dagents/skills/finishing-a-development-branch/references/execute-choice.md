@@ -48,12 +48,16 @@ of its result:
    lock's holder needs no `with`), run Step 6 and `git branch -d`, and run
    Step 7's `next-step --complete`. Then, when the lock's `primaryBranch` is
    neither the base nor the branch just merged, put the primary back on it.
-   Then run `bash <plugin-root>/scripts/finish-lock release`.
+   Then run `bash <plugin-root>/scripts/finish-lock release`, before Step 7's
+   `scripts/auto-run stop`: a stop after the merge finds the base moved and
+   leaves the run's lock `failed`, and the release then finds no lock of the
+   caller's to free.
 5. **On a red result,** when the lock's `primaryBranch` is neither the base
    nor the branch just merged, put the primary back on it; the merge stays on
    the base's ref for a person to look at. Then run
    `bash <plugin-root>/scripts/finish-lock fail`, and only then stop as
-   below (`scripts/auto-run stop --reason …` in a run).
+   below (`scripts/auto-run stop --reason …` in a run, after the `fail`
+   whatever order the skill's list of stops gives).
 
 A pull request, a kept branch, base `none` and a detached HEAD take no lock.
 
@@ -115,7 +119,7 @@ git branch -d <feature-branch>
 
 Then Step 7's `next-step --complete`, and step 4 of the finish lock above:
 the primary back on its `primaryBranch` when that is neither the base nor the
-merged branch, then `finish-lock release`.
+merged branch, then `finish-lock release`, before Step 7's `auto-run stop`.
 
 After a local merge, nothing was pushed, so do not wait: print `gh run list --commit <merge sha>` and `gh run watch <id>` for your human partner to run after pushing, and never call the branch CI-green.
 
