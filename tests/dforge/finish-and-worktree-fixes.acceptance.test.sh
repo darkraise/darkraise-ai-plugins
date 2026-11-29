@@ -666,9 +666,11 @@ fi
 if want A18; then
   n_skills=$(ls "$SKILLS"/*/SKILL.md | wc -l | tr -d ' ')
   check "A18: the plugin has SKILL.md files" "$([ "$n_skills" -gt 0 ] && echo yes || echo no)" "yes"
-  out=$(bash "$HERE/skill-size.test.sh" 2>&1); rc=$?
+  out=$(env -u MSYS_NO_PATHCONV bash "$HERE/skill-size.test.sh" 2>&1); rc=$?
   check "A18: the plugin's own skill-size suite passes" "$rc" "0"
   if [ "$PLUGIN" = dforge ]; then
+    skills_dir=$SKILLS
+    if command -v cygpath >/dev/null 2>&1; then skills_dir=$(cygpath -m "$SKILLS"); fi
     over=$(node -e '
 const fs = require("fs"), path = require("path");
 const dir = process.argv[1];
@@ -682,7 +684,7 @@ for (const d of fs.readdirSync(dir)) {
   if (len > 19500) bad.push(d + " " + len);
 }
 console.log(bad.join("\n"));
-' "$SKILLS" | tr -d '\r')
+' "$skills_dir" 2>&1 | tr -d '\r')
     check "A18: no SKILL.md body is over 19,500 characters" "$over" ""
   else
     over=""
