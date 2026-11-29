@@ -491,27 +491,41 @@ for lock in flock no-such-flock; do
 done
 
 # --- a start that is not forced re-checks for a live run under the lock ---
-# s-1's run is stopped, so s-2's first look finds none. While s-2's start waits
-# for the lock, the holder makes s-1's run live again, as a start that got the
-# lock first would: s-2 must see it, not replace it.
+# s-1's worktree run is stopped, so s-9's first look finds nothing in the way
+# of an in-place start in the primary. While s-9's start waits for the run
+# directory's lock, the holder makes s-1's run live again, as a start that got
+# the lock first would: s-9 must see it (rule c), not start beside it.
+# It runs in a repository of its own; the shared one is left as the checks
+# after it expect: s-1's run started, stopped and made live again.
+ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+ar --session s-1 stop >/dev/null
+jq '.active = true' "$(run_state_file "$STATE_REPO" s-1)" > "$TMP/s1.json" && mv -f "$TMP/s1.json" "$(run_state_file "$STATE_REPO" s-1)"
+SHARED_REPO=$REPO
+REPO="$TMP/recheck"
+git init -q -b main "$REPO"
+git -C "$REPO" commit -q --allow-empty -m init
+RDIR="$REPO/.dforge/sdd/auto-run"
 for lock in flock no-such-flock; do
   [ "$lock" = no-such-flock ] || command -v flock >/dev/null 2>&1 || continue
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+  S1=$(run_state_file "$REPO" s-1)
   ar --session s-1 stop >/dev/null
-  rm -f "$(run_state_file "$STATE_REPO").ready"
+  rm -f "$TMP/dir.ready"
   if [ "$lock" = flock ]; then
-    flock "$(run_state_file "$STATE_REPO").lock" bash -c 'touch "$1.ready"; sleep 2; jq ".active = true" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$(run_state_file "$STATE_REPO")" &
+    flock "$RDIR/.dir.lock" bash -c 'touch "$2"; sleep 2; jq ".active = true" "$1" > "$1.held" && mv -f "$1.held" "$1"' _ "$S1" "$TMP/dir.ready" &
   else
-    mkdir "$(run_state_file "$STATE_REPO").lockd"
-    touch "$(run_state_file "$STATE_REPO").ready"
-    (sleep 2; jq '.active = true' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").held" && mv -f "$(run_state_file "$STATE_REPO").held" "$(run_state_file "$STATE_REPO")"; rmdir "$(run_state_file "$STATE_REPO").lockd") &
+    mkdir "$RDIR/.dir.lockd"
+    touch "$TMP/dir.ready"
+    (sleep 2; jq '.active = true' "$S1" > "$S1.held" && mv -f "$S1.held" "$S1"; rmdir "$RDIR/.dir.lockd") &
   fi
   holder=$!
-  held "$lock: a start that waited for the lock finds the run made live meanwhile" || continue
-  DFORGE_FLOCK=$lock ar --session s-2 start --spec "$SPEC" --register docs/r.md >/dev/null 2>&1; status=$?
+  for _ in $(seq 100); do [ -e "$TMP/dir.ready" ] && break; sleep 0.1; done
+  DFORGE_FLOCK=$lock ar --session s-9 start --spec "$SPEC" --register docs/r.md --isolation in-place >/dev/null 2>&1; status=$?
   wait
-  check "$lock: a start that waited for the lock finds the run made live meanwhile" "$status:$(field session):$(field active)" "4:s-1:true"
+  check "$lock: a start that waited for the lock finds the run made live meanwhile" \
+    "$status:$(jq -r '"\(.session) \(.active)"' "$S1"):$(grep -l '"session": *"s-9"' "$RDIR"/*.json 2>/dev/null | wc -l | tr -d ' ')" "4:s-1 true:0"
 done
+REPO=$SHARED_REPO
 
 # --- a run's identity: an update and a start refused under the lock ---
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null

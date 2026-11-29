@@ -437,8 +437,11 @@ put_run r6 '{active: false, stopped: null}'
 put_run r7 '{active: true, stopped: null}'
 put_run r8 '{active: true, stopped: null}'
 put_run r9 '{active: true, stopped: null, session: "s-live-0009"}'
+put_run r10 '{active: true, stopped: null, session: "s-live-0010"}'
 beat_aged s-live-0009 0
-touch -t 202001010000 "$R/.dforge/sdd/auto-run/r5.json" "$R/.dforge/sdd/auto-run/r6.json" "$R/.dforge/sdd/auto-run/r7.json"
+beat_aged s-live-0010 0
+touch -t 202001010000 "$R/.dforge/sdd/auto-run/r5.json" "$R/.dforge/sdd/auto-run/r6.json" "$R/.dforge/sdd/auto-run/r7.json" \
+  "$R/.dforge/sdd/auto-run/r10.json"
 jq -n --arg t "$(ago 172800)" '{active: false, stopped: null, stoppedAt: $t, session: "s-old-leg", spec: "docs/old.md"}' \
   > "$R/.dforge/sdd/auto-run.json"  # legacy file
 : > "$R/.dforge/sdd/auto-run/r1.json.lock"; mkdir -p "$R/.dforge/sdd/auto-run/r2.json.lockd"; : > "$R/.dforge/sdd/auto-run/r3.json.lock"
@@ -446,7 +449,7 @@ ar_in "$R" --session s-list-0050 start --spec "$SP/l50-design.md" --isolation wo
 left=$(cd "$R/.dforge/sdd/auto-run" && ls *.json | grep -v -e '^r' | wc -l | tr -d ' '):$(cd "$R/.dforge/sdd/auto-run" && ls r*.json | tr '\n' ' ')
 check "A16: a start sweeps the run files past their retention" \
   "$st|$left|$(no_legacy "$R")|$(ls -d "$R"/.dforge/sdd/auto-run/r1.json.lock "$R"/.dforge/sdd/auto-run/r2.json.lockd 2>/dev/null | wc -l | tr -d ' ')|$([ -e "$R/.dforge/sdd/auto-run/r3.json.lock" ] && echo kept)" \
-  "0|1:r3.json r4.json r8.json r9.json |none|0|kept"
+  "0|1:r10.json r3.json r4.json r8.json r9.json |none|0|kept"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
