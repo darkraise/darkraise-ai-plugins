@@ -101,6 +101,11 @@ export default {
     label: 'AI attribution', title: 'Keep AI attribution out of git',
     description: 'Drop the commit trailer and pull request footer Claude Code asks for, and refuse commits and pull requests that still carry AI attribution.',
   },
+  guardNestedWorktree: {
+    type: 'boolean', default: true, group: 'Cockpit', target: 'dforge',
+    label: 'Nested worktrees', title: 'Refuse a worktree inside a worktree',
+    description: 'Refuse git worktree add and EnterWorktree with no path while the session is in a linked worktree; dforge review trees (--detach) pass.',
+  },
   bandLine1: {
     type: 'string', values: ['dir', 'git', 'model', 'effort', 'style', 'turn', 'run', 'agents', 'shells', 'ctx', 'cache', 'cost', '5h', '7d', 'time', 'none'], default: '', group: 'Minimized', target: 'dforge',
     label: 'Line 1', title: 'Minimized band: line 1',
