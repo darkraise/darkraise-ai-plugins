@@ -19,6 +19,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib/roadmap.sh"
 . "$here/lib/lock.sh"
 . "$here/lib/session-live.sh"
+. "$here/lib/workspace.sh"
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) \
   || { echo "repo-audit: not inside a git repository" >&2; exit 2; }
@@ -66,11 +67,26 @@ echo
 echo "## Dirty files ($count)"
 [ "$count" -eq 0 ] || printf '%s\n' "$dirty" | head -n 20 | sed 's/^/    /'
 
+# In a workspace or lane, only the ledgers of the workspace and its lanes.
+ws_here=$(ws_top "$root") || ws_here=""
+ws_checkouts=""
+if [ -n "$ws_here" ]; then
+  ws_checkouts=$(printf '%s\n' "$ws_here"; ws_lanes "$ws_here" | cut -f1)
+fi
+in_ws() { # in_ws CHECKOUT — status 0 when CHECKOUT is the workspace or a lane of it
+  local c
+  while IFS= read -r c; do
+    [ -z "$c" ] || ! _ws_same "$c" "$1" || return 0
+  done <<<"$ws_checkouts"
+  return 1
+}
+
 echo
 echo "## Plans in flight"
 found=0
 while IFS=$'\t' read -r ledger wt; do
   [ -n "$ledger" ] || continue
+  [ -z "$ws_here" ] || [ "$wt" = mirror ] || in_ws "$wt" || continue
   found=1
   plan_rel=$(ledger_plan "$ledger")
   if [ "$wt" = mirror ]; then place="the darkmem mirror" base=$root; else place="\`$wt\`" base=$wt; fi
@@ -100,8 +116,21 @@ while IFS= read -r reg_file; do
   reg_open=$(register_open "$reg_file" | grep -c . || true)
   reg_verify=$(register_open "$reg_file" | awk -F'\t' '$5 == "verify"' | grep -c . || true)
   echo "- \`$reg_rel\` — $reg_open open ($reg_verify awaiting your check) of $reg_total rows"
-done < <(register_files "$root")
+done < <(programme_scope "$root" | awk -F'\t' '$1 == "register" { print $2 }')
 [ "$reg_found" -eq 1 ] || echo "- none"
+
+echo
+echo "## Workspaces"
+# Run from the primary, so list logs nothing; in a workspace, only its block.
+ws_listing=$(cd "$primary" && bash "$here/workspace" list 2>/dev/null | tr -d '\r')
+if [ -n "$ws_here" ]; then
+  ws_listing=$(W="workspace $ws_here — " awk 'index($0, "workspace ") == 1 { keep = (index($0, ENVIRON["W"]) == 1) } keep' <<<"$ws_listing")
+fi
+if [ -n "$ws_listing" ]; then
+  sed 's/^  /  - /; t; s/^/- /' <<<"$ws_listing"
+else
+  echo "- none"
+fi
 
 echo
 echo "## Roadmap"

@@ -158,6 +158,67 @@ out=$(cd "$REPO" && bash "$SCRIPT")
 has "lettered: the task total is unknown" "$out" "- \`docs/lettered.md\` in \`$ROOT\`: 0 of ? tasks complete"
 rm -rf "$REPO/docs/lettered.md" "$REPO/.dforge/sdd/lettered"
 
+# --- feature workspaces: the framework fixture ---
+# A primary whose roadmap's M1 register is media-m1.md (row: the aot spec,
+# covered by aot.md), the data epic register with data-gates.md covering its
+# spec, a data workspace DW with a lane DL, and one ledger in each checkout.
+. "$HERE/fixtures/workspace.sh"
+lacks() { # lacks <name> <haystack> <needle>
+  if ! grep -qF -- "$3" <<<"$2"; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
+  else printf 'FAIL - %s\n       unexpected: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
+}
+section() { sed -n "/^## $1\$/,/^\$/p" <<<"$2"; }
+areg() { # areg FILE COVERS ROW
+  printf '# %s — item register\n\n**Source:** roadmap\n**Covers:** %s\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n%s\n' \
+    "$(basename "$1" .md)" "$2" "$3" > "$1"
+}
+AF="$TMP/afw"
+git init -q -b main "$AF"
+AD="$AF/docs/dforge"
+mkdir -p "$AD/registers" "$AD/specs" "$AD/plans"
+printf '.dforge/\n' > "$AF/.gitignore"
+printf '# AOT\n' > "$AD/specs/aot-matrix-design.md"
+printf '# Gates\n' > "$AD/specs/data-gates-design.md"
+printf '%s\n' '# Roadmap' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+  '| M1 | Media | every epic resolved | docs/dforge/registers/media-m1.md | open | - |' > "$AD/roadmap.md"
+areg "$AD/registers/media-m1.md" - '| 1 | aot matrix | docs/dforge/specs/aot-matrix-design.md | - | open | - |'
+areg "$AD/registers/aot.md" docs/dforge/specs/aot-matrix-design.md '| 1 | a matrix row | - | - | open | - |'
+areg "$AD/registers/2026-11-28-data-programme.md" - '| 1 | data gates | docs/dforge/specs/data-gates-design.md | - | open | - |'
+areg "$AD/registers/data-gates.md" docs/dforge/specs/data-gates-design.md '| 1 | a gate | - | - | open | - |'
+git -C "$AF" add -A && git -C "$AF" commit -q -m init
+git -C "$AF" worktree add -q ../afw-data -b feat/data
+DW=$(ws_native "$(git -C "$TMP/afw-data" rev-parse --show-toplevel)")
+ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
+DL=$(ws_lane_hand "$DW" docs/dforge/plans/2026-11-29-imports.md)
+ws_ledger "$AF" docs/dforge/plans/2026-11-29-aot.md
+ws_ledger "$DW" docs/dforge/plans/2026-11-29-gates.md
+ws_ledger "$DL" docs/dforge/plans/2026-11-29-imports.md
+
+out=$(cd "$DW" && bash "$SCRIPT" 2>/dev/null)
+regs=$(section "Item registers" "$out") plans=$(section "Plans in flight" "$out") wss=$(section Workspaces "$out")
+has "A22: in a workspace only its programme and lanes — the epic register" "$regs" "docs/dforge/registers/2026-11-28-data-programme.md"
+has "A22: in a workspace only its programme and lanes — its covering register" "$regs" "docs/dforge/registers/data-gates.md"
+lacks "A22: in a workspace only its programme and lanes — no milestone register" "$regs" "media-m1.md"
+check "A22: in a workspace only its programme and lanes — ledgers" \
+  "$(grep -c '2026-11-29-gates.md\|2026-11-29-imports.md' <<<"$plans"):$(grep -c '2026-11-29-aot.md' <<<"$plans")" "2:0"
+check "A22: in a workspace only its programme and lanes — workspaces" \
+  "$(grep -c "^- workspace $DW — programme docs/dforge/registers/2026-11-28-data-programme.md — branch feat/data — " <<<"$wss"):$(grep -c "^  - lane $DL — plan docs/dforge/plans/2026-11-29-imports.md — " <<<"$wss")" "1:1"
+check "A22: in a workspace only its programme and lanes — the log is untouched" \
+  "$([ -e "$DW/.dforge/workspace.log" ] && echo logged || echo none)" "none"
+
+out=$(cd "$AF" && bash "$SCRIPT" 2>/dev/null)
+regs=$(section "Item registers" "$out") wss=$(section Workspaces "$out")
+check "A22: in the primary each workspace is listed and its rows left out — workspaces" \
+  "$(grep -c '^- workspace ' <<<"$wss"):$(grep -c "^- workspace $DW — " <<<"$wss")" "1:1"
+check "A22: in the primary each workspace is listed and its rows left out — registers" \
+  "$(grep -c 'data-programme.md\|data-gates.md' <<<"$regs"):$(grep -c 'media-m1.md' <<<"$regs")" "0:1"
+check "A22: project-status names the same rule" \
+  "$(grep -cxF 'In a feature workspace, report only its programme and its lanes (`scripts/workspace list`); in the primary, list each workspace and leave its rows out of the counts.' \
+    "$HERE/../../plugins/dforge/skills/project-status/SKILL.md")" "1"
+git -C "$AF" worktree remove --force "$DL" && git -C "$AF" worktree remove --force "$DW"
+out=$(cd "$AF" && bash "$SCRIPT" 2>/dev/null)
+check "A22: in the primary each workspace is listed and its rows left out — none" "$(section Workspaces "$out" | sed -n 2p)" "- none"
+
 # --- an older directory is named with the skill that moves it ---
 check "4.0 layout: no migration line" "$(grep -c 'older layout' <<<"$out")" "0"
 W2="$TMP/wt2"

@@ -76,6 +76,7 @@ calls `scripts/next-step` only with `--print`, which writes nothing. See
    open work whatever the plans say, and a register whose `**Covers:**` is `-`
    is a list that arrived before anything was designed, which is open work too.
    Never report work complete while a covering register has an unresolved row.
+In a feature workspace, report only its programme and its lanes (`scripts/workspace list`); in the primary, list each workspace and leave its rows out of the counts.
 8. **Read the roadmap.** When `<docs>/roadmap.md` exists, run
    `scripts/roadmap status`. It is read-only. A milestone is finished only when
    it reads `closed`; never infer it from merged plans.
