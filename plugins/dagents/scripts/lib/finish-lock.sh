@@ -173,7 +173,11 @@ _fl_held_line() { # _fl_held_line JSON
     "$(ar_jq -r '.plan // "none"' <<<"$1")" "$(ar_jq -r '.base // "none"' <<<"$1")" "$(ar_jq -r '.at // "unknown"' <<<"$1")"
 }
 
-_fl_failed_line() { # _fl_failed_line JSON
+_fl_failed_line() { # _fl_failed_line JSON — JSON empty: the lock file cannot be read
+  if [ -z "$1" ]; then
+    printf 'finish-lock: %s cannot be read; finish-lock clear removes it\n' "$(fl_file)"
+    return 0
+  fi
   ar_jq -r '"finish-lock: the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$1"
 }
 

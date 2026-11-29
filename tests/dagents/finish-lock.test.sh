@@ -418,6 +418,11 @@ err=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-pla
 check "start: an unreadable lock gives the failed-merge notice, not rule e" "$s1|$err" \
   "0|auto-run: the base none holds a failed merge of none at unknown"
 ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+err=$(fl_in "$REPO" --session s-fin-0002 take --wait 0 2>&1 >/dev/null); t1=$?
+fl_in "$REPO" --session s-fin-0002 clear >/dev/null 2>&1; c1=$?
+[ -f "$LOCK" ]; e1=$?
+check "take: an unreadable lock exits 5 naming the file, and clear removes it" "$t1|$err|$c1|$e1" \
+  "5|finish-lock: $LOCK cannot be read; finish-lock clear removes it|0|1"
 
 # --- A21 (A11): a cap stop settles the run's lock ---
 cap_stop() { # cap_stop SESSION — auto-run failure until it stops the run; prints its last status
