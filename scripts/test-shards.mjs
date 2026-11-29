@@ -141,7 +141,7 @@ export const windowsSeconds = {
   'tests/dforge/wording-pin-deletion.acceptance.test.sh': 20,
   'tests/dforge/workflow-ab.test.sh': 10,
   'tests/dforge/worktree-snapshot.test.sh': 20,
-  'tests/dforge/workspace.test.sh': 610,
+  'tests/dforge/workspace.test.sh': 870,
   'tests/dforge/feature-workspace.acceptance.test.sh': 600,
   'tests/dagents/agy-gate.test.sh': 65,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 145,
