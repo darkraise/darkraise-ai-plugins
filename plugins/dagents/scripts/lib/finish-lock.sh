@@ -92,6 +92,13 @@ _fl_proc_live() {
 # _fl_holder_live JSON RUNS — the lock's holder is live: the `with` process
 # of a lock `with` took; else the run, active with a live owner session; else
 # the session.
+_fl_run_file_present() { # _fl_run_file_present RUNID — a file of the run exists, parsed or not
+  local primary
+  primary=$(_fl_primary) || return 1
+  if [ "$1" = legacy ]; then [ -f "$(ar_state_dir "$primary")/auto-run.json" ]; return; fi
+  [ -f "$(ar_run_dir "$primary")/$1.json" ]
+}
+
 _fl_holder_live() {
   local kind id w pid host start sid
   IFS=$'\x1f' read -r kind id w pid host start < <(ar_jq -r '[.holder.kind // "", .holder.id // "",
@@ -100,6 +107,10 @@ _fl_holder_live() {
   if [ "$w" = true ]; then _fl_proc_live "$pid" "$host" "$start"; return; fi
   if [ "$kind" = run ]; then
     sid=$(ar_jq -r --arg id "$id" 'map(select(.id == $id and .active)) | first | .session // empty' <<<"$2")
+    if [ -z "$sid" ] && ! ar_jq -e --arg id "$id" 'any(.[]; .id == $id)' <<<"$2" >/dev/null 2>&1 \
+        && _fl_run_file_present "$id"; then
+      return 0
+    fi
     [ -n "$sid" ] && ar_run_live "$sid"
   else
     ar_run_live "$id"
@@ -142,7 +153,11 @@ fl_settle() {
   local json runs
   json=$(fl_json)
   [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 || return 0
-  if [ $# -ge 1 ]; then runs=$1; else runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'; fi
+  if [ $# -ge 1 ]; then runs=$1
+  elif ! runs=$(ar_runs_json "$(_fl_primary)"); then
+    echo "finish-lock: could not read the run files; the lock is left as it is" >&2
+    return 1
+  fi
   _fl_holder_live "$json" "$runs" && return 0
   _fl_free_or_fail "$json"
 }
@@ -192,7 +207,10 @@ _fl_take_once() {
     rid rsid rws rspec
   primary=$(_fl_primary) || return 1
   file=$(fl_file "$primary") || return 1
-  runs=$(ar_runs_json "$primary") || runs='[]'
+  if ! runs=$(ar_runs_json "$primary"); then
+    echo "finish-lock: could not read the run files of $primary" >&2
+    return 1
+  fi
   caller=$(fl_caller "$runs")
   if [ -f "$file" ]; then
     json=$(fl_json "$primary")
@@ -330,8 +348,9 @@ fl_status() {
   json=$(fl_json)
   if [ "$(fl_state)" = free ]; then echo "finish-lock: free"; return 0; fi
   [ -n "$json" ] || json='{}'
-  runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'
-  _fl_holder_live "$json" "$runs" && live=live
+  if ! runs=$(ar_runs_json "$(_fl_primary)"); then live=unknown
+  elif _fl_holder_live "$json" "$runs"; then live=live
+  fi
   ar_jq -r --arg holder "$(fl_holder_text "$json")" --arg live "$live" --argjson now "$(date +%s)" \
     '"finish-lock: \(.state // "failed") — holder \($holder) \($live) — plan \(.plan // "none") — base \(.base // "none") — primary branch \(.primaryBranch // "none") — since \(.at // "unknown") (\(((.at // "") | try fromdateiso8601 catch null) as $t | if $t == null then "?" else $now - $t end) s)"' \
     <<<"$json"
