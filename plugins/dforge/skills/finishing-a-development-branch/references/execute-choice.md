@@ -7,7 +7,32 @@ choice, it is theirs, made before the run. An immediate finish never asks:
 where a step would ask (a refused worktree removal, a failing merged result,
 a rejected push), it stops, leaves everything in place, reports what stopped
 it and shows the menu; never pick a destructive answer for your human
-partner.
+partner. Where it meets a blocked case
+([finish-preference.md](../../../reference/finish-preference.md) §Blocked
+cases), it records the case there, ends as that section says and shows no
+menu.
+
+**The base of a recorded choice** is the `base` line `finish-choice next`
+printed. With none, or `none`, take it from the plan, the conversation or the
+branch's upstream, as Step 3 does, without asking or confirming. A name counts
+only when it is a local branch other than this one, checked with
+`git show-ref --verify --quiet refs/heads/<name>`. Drop a remote prefix
+(`origin/main` is `main`) only when no local branch has the whole name and its
+first segment is a configured remote (`git remote`), so a local `feature/x`
+stays `feature/x`. When none of those names one, `merge` records `no-base` and
+`pr` opens its request against the repository's default branch. On a detached
+HEAD, `merge` records `no-base` and `pr` pushes a new branch
+(`git push origin HEAD:refs/heads/<new-branch>`).
+
+**The primary's commands.** The merge runs in the primary checkout. A session
+whose start folder is elsewhere runs those commands as `cd '<primary>' && …`
+in one Bash call. A session that entered its worktree with the platform's
+entry tool first leaves it with the platform's exit tool, keeping the
+worktree, because the harness refuses its git commands outside the worktree.
+Where the exit does not lift the refusal, or there is no exit tool, record
+`scripts/finish-choice answer <action> --blocked git "this session entered its worktree with the platform tool" [--plan PLAN_FILE]`;
+the blocked prompt's launch line starts the next session in the worktree,
+which it must not enter with the tool.
 
 ### Option 1: Merge Locally
 
@@ -21,42 +46,40 @@ of its result:
    `bash <plugin-root>/scripts/finish-lock take --wait 540 --plan PLAN_FILE --base <base-branch>`.
    - In an auto run the take comes before `finish-choice answer`. Exit 4
      repeats the call until `DFORGE_FINISH_WAIT` seconds (default 3600) have
-     passed since the first. A wait that ran out, and exit 5, keep the branch:
-     carry it out as Keep As-Is (`finish-choice answer keep`, Step 7 with
-     `--kept`), with the ruling
-     `bash <plugin-root>/scripts/auto-run ruling add "finish: kept the branch — the primary was held by <holder>"`
-     or `… "finish: kept the branch — the base holds a failed merge of <plan>"`,
-     the final message naming the holder, and the run ending as finished,
-     not stopped.
-   - Attended, say what holds the lock (the exit 4 line names it), wait the
-     same way and ask at the bound; on exit 5, say so and ask.
+     passed since the first. A wait that ran out, and exit 5, record
+     `lock`: `finish-choice answer merge --blocked lock "the primary was held by <holder>"`
+     or `… "the base holds a failed merge of <plan>"`, with the ruling
+     `bash <plugin-root>/scripts/auto-run ruling add "finish: kept the branch — <the same reason>"`,
+     Step 7 with `--kept`, the final message naming the holder, and the run
+     ending as finished, not stopped.
+   - Attended, say what holds the lock (the exit 4 line names it) and wait
+     the same way; at the bound, or on exit 5, record `lock` the same way and
+     end on Step 7's `--kept` block.
 2. **A clean index.** When the primary's index differs from HEAD
    (`git diff --cached --quiet` fails), look again every 30 seconds for up to
-   5 minutes, then run `bash <plugin-root>/scripts/finish-lock release` and
-   stop with the reason `the primary's index holds staged changes: <paths>`
-   (`git diff --cached --name-only`).
+   5 minutes, then run `bash <plugin-root>/scripts/finish-lock release`,
+   record `staged` with the reason `the primary's index holds staged changes: <paths>`
+   (`git diff --cached --name-only`), and stop with that reason.
 3. **Merge and verify** as below. When the checkout, the pull or the merge is
    refused or conflicts: run `git merge --abort` when a merge is in progress
    (`git rev-parse -q --verify MERGE_HEAD`), put the primary back on the
    lock's `primaryBranch` (`bash <plugin-root>/scripts/finish-lock status`
    prints it) with `git checkout <primaryBranch>`, run
-   `bash <plugin-root>/scripts/finish-lock release`, then stop as Step 5's
-   "Whose choice it is" says. When HEAD is no longer the merged head after the
+   `bash <plugin-root>/scripts/finish-lock release`, record `git` with git's
+   first line as the reason, then stop as Step 5's "Whose choice it is" says. When HEAD is no longer the merged head after the
    suite, the final message names the commits that landed in between
    (`git log --oneline <merged head>..HEAD`).
 4. **On a green result** make the finish's commits to the base (Step 5b; the
-   lock's holder needs no `with`), run Step 6 and `git branch -d`, and run
-   Step 7's `next-step --complete`. Then, when the lock's `primaryBranch` is
-   neither the base nor the branch just merged, put the primary back on it.
-   Then run `bash <plugin-root>/scripts/finish-lock release`, before Step 7's
-   `scripts/auto-run stop`: a stop after the merge finds the base moved and
-   leaves the run's lock `failed`, and the release then finds no lock of the
-   caller's to free.
+   lock's holder needs no `with`), then follow the Order in a local merge
+   below. Then run `bash <plugin-root>/scripts/finish-lock release`, before
+   Step 7's `scripts/auto-run stop`: a stop after the merge finds the base
+   moved and leaves the run's lock `failed`, and the release then finds no
+   lock of the caller's to free.
 5. **On a red result,** when the lock's `primaryBranch` is neither the base
    nor the branch just merged, put the primary back on it; the merge stays on
    the base's ref for a person to look at. Then run
-   `bash <plugin-root>/scripts/finish-lock fail`, and only then stop as
-   below (`scripts/auto-run stop --reason …` in a run, after the `fail`
+   `bash <plugin-root>/scripts/finish-lock fail`, record `merged-red`, and
+   only then stop as below (`scripts/auto-run stop --reason …` in a run, after the `fail`
    whatever order the skill's list of stops gives).
 
 A pull request, a kept branch, base `none` and a detached HEAD take no lock.
@@ -109,17 +132,23 @@ been pushed, so the merge is local and recoverable.
 Step 5b also writes the plan's review record before its commit (The review
 record, below).
 
-Once the merged result is green: record the plan (Step 5b), clean up the
-worktree (Step 6), then
-delete the branch:
+**Order in a local merge.** `next-step --complete` reads registers, the
+roadmap and `completed.md` from the tree it runs in, so it runs in a checkout
+that is on the base and holds Step 5b's commits. After those commits:
 
-```bash
-git branch -d <feature-branch>
-```
+- Unless a borrowed worktree's `returnTo` is the base
+  (`scripts/plan-worktree owned "$WORKTREE_PATH"`): with the primary still on
+  the base, run Step 6 (`plan-worktree close`, which also deletes the merged
+  branch), then Step 7 in the primary, as
+  `scripts/next-step --complete --launch-in "$WORKTREE_PATH" PLAN_FILE` when
+  `close` printed `kept`; then put the primary back on the lock's
+  `primaryBranch` when that is neither the base nor the merged branch.
+- When a borrowed worktree's `returnTo` is the base: put the primary back on
+  its `primaryBranch` first, run Step 6, which returns the worktree to the
+  base, and run Step 7's `scripts/next-step --complete PLAN_FILE` inside the
+  worktree.
 
-Then Step 7's `next-step --complete`, and step 4 of the finish lock above:
-the primary back on its `primaryBranch` when that is neither the base nor the
-merged branch, then `finish-lock release`, before Step 7's `auto-run stop`.
+Then `finish-lock release`, before Step 7's `auto-run stop`.
 
 After a local merge, nothing was pushed, so do not wait: print `gh run list --commit <merge sha>` and `gh run watch <id>` for your human partner to run after pushing, and never call the branch CI-green.
 
