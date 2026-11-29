@@ -355,6 +355,7 @@ DW=$(git -C "$R-data" rev-parse --show-toplevel)
 ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
 OUT=$(cd "$DW" && timeout 60 bash "$SCRIPT" --print --complete docs/dforge/plans/2026-11-29-data-gates.md 2>&1)
 lacks "milestone prompts name the roadmap file — an epic-register workspace" "$OUT" "Close milestone"
+has "milestone prompts name the roadmap file — an epic-register workspace still names its next step" "$OUT" "**Next:**"
 
 # --- a plan a live session holds is skipped; an orphaned one resumes where its ledger is ---
 PA=docs/dforge/plans/2026-10-01-a.md
