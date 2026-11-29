@@ -143,7 +143,9 @@ the first, then stop the run with
 ## Step 2: Project Setup
 
 A plan's `**Worktree setup:**` command, or the setup the repository's README,
-`CLAUDE.md` or `AGENTS.md` names, wins over detection. Otherwise detect from
+`CLAUDE.md` or `AGENTS.md` names, wins over detection. A `**Worktree setup:**`
+command that runs `git worktree add` is not run: report it as a failed setup
+naming the line. Otherwise detect from
 the lockfile, which names the tool the project actually uses; a manifest alone
 does not:
 

@@ -150,7 +150,9 @@ after-snapshot is taken, since those reviews need no concurrent writer; steps
       its `test` statements verbatim, MERGE_BASE, HEAD, the test command
       `gates.md` declares or `none`, the workspace, and `[MODE]` `first`.
       When the plan has a `**Worktree setup:**` line, give QA that command
-      too, for its mutation worktree. Before every dispatch, the `rerun`
+      too, for its mutation worktree. A `**Worktree setup:**` command that
+      runs `git worktree add` is not run: report it as a failed setup naming
+      the line. Before every dispatch, the `rerun`
       and `reword` re-dispatches included and after any cut-off cleanup
       above, run `bash <plugin-root>/scripts/qa-files begin <workspace>`:
       it saves `git status` to `<workspace>/qa-status-before.txt` and
@@ -253,6 +255,8 @@ after-snapshot is taken, since those reviews need no concurrent writer; steps
    (`git worktree add --detach <workspace>/integration <sha>`, then the
    header's `**Worktree setup:**` command), and remove the worktree with
    `git worktree remove --force` once step 3 has read the run's log.
+   A `**Worktree setup:**` command that runs `git worktree add` is not run:
+   report it as a failed setup naming the line.
    A failing line that does not also fail at MERGE_BASE is a finding: run the
    command once at MERGE_BASE in a temporary worktree and compare the failing
    lines, as [parallel-waves.md](parallel-waves.md) §1 does. A run cut short

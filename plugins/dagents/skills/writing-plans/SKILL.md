@@ -113,7 +113,7 @@ Constraints and Contracts.
 
 **CI:** [none, or the line ci-line.md builds from the CI configuration]
 
-**Worktree setup:** [waves only: what a fresh worktree runs before its tests, or `none`]
+**Worktree setup:** [waves only: what a fresh worktree runs before its tests, or `none`; never a command that creates a worktree]
 
 **Wave check:** [waves only, optional: a faster command — a build and the fast unit suite, say — run after the waves the full check skips; omit the line when there is none]
 
