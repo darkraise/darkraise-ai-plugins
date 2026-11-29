@@ -78,8 +78,9 @@ calls `scripts/next-step` only with `--print`, which writes nothing. See
    is a list that arrived before anything was designed, which is open work too.
    Never report work complete while a covering register has an unresolved row.
 In a feature workspace, report only its programme and its lanes (`scripts/workspace list`); in the primary, list each workspace and leave its rows out of the counts.
-8. **Read the roadmap.** When `<docs>/roadmap.md` exists, run
-   `scripts/roadmap status`. It is read-only. A milestone is finished only when
+8. **Read the roadmap.** Run `scripts/roadmap status`: it reads the
+   checkout's roadmap (a roadmap workspace's programme, else
+   `<docs>/roadmap.md`), and exit 2 means there is none. It is read-only. A milestone is finished only when
    it reads `closed`; never infer it from merged plans.
 9. **Report** the shape below, then stop. There is no memory-store step: every
    line comes from the audit or the tree.
