@@ -836,5 +836,58 @@ rm -f "$REPO/.dforge/sdd/usage-markers.tsv"; um_row s-a
 check "this session's plan: its ledger still holds" "$(decision "$(stop s-a 'Done.')")" "block"
 rm -f "$REPO/.dforge/sdd/usage-markers.tsv"
 
+# --- a feature workspace: the stop hooks read its own roadmap ---
+. "$HERE/fixtures/workspace.sh"
+WR="$TMP/wsroad"
+ws_repo "$WR"
+mkdir -p "$WR/docs/dforge/roadmaps"
+{ printf '# Roadmap\n\n| M | Name | Exit | Register | State | Note |\n|---|---|---|---|---|---|\n'; milestone M1 One open; } > "$WR/docs/dforge/roadmap.md"
+cp "$WR/docs/dforge/roadmap.md" "$WR/docs/dforge/roadmaps/media.md"
+commit_all "$WR" roadmaps
+git -C "$WR" worktree add -q "$TMP/wsroad-media" -b feat/media
+git -C "$WR" worktree add -q "$TMP/wsroad-data" -b feat/data
+WMW=$(git -C "$TMP/wsroad-media" rev-parse --show-toplevel | tr -d '\r')
+WDW=$(git -C "$TMP/wsroad-data" rev-parse --show-toplevel | tr -d '\r')
+ws_hand "$WMW" docs/dforge/roadmaps/media.md
+ws_hand "$WDW" docs/dforge/registers/2026-11-28-data-programme.md
+close_m1() { sed 's/| M1 | One | \(.*\) | open |/| M1 | One | \1 | closed |/' "$1" > "$TMP/roadmap.md" && mv "$TMP/roadmap.md" "$1"; }
+# ask_after SESSION CWD FILE — a held turn in CWD whose question was asked, then FILE touched
+ask_after() {
+  sleep 1; prompt "$1" "$2"
+  handoff_due "$1" due
+  sleep 1; : > "$HOME/.claude/dforge/sessions/turns/$1.asked"
+  sleep 1; touch "$3"
+  stop_at "$1" "$2" 'Should I hand off now?'
+}
+check "hooks: turn-end and the ask marker read the workspace roadmap — inherited roadmap.md leaves the answer" \
+  "$(decision "$(ask_after s-wsa "$WDW" "$WDW/docs/dforge/roadmap.md")")" "none"
+check "hooks: turn-end and the ask marker read the workspace roadmap — the workspace roadmap holds" \
+  "$(decision "$(ask_after s-wsb "$WMW" "$WMW/docs/dforge/roadmaps/media.md")")" "block"
+handoff_due s-wsa ''; handoff_due s-wsb ''
+sleep 1; prompt s-wsc "$WDW"
+sleep 1; close_m1 "$WDW/docs/dforge/roadmap.md"
+check "hooks: turn-end and the ask marker read the workspace roadmap — an inherited close is no transition" \
+  "$(stop_at s-wsc "$WDW" 'M1 closed.')" ""
+git -C "$WDW" checkout -q -- docs/dforge/roadmap.md
+sleep 1; prompt s-wsd "$WMW"
+sleep 1; close_m1 "$WMW/docs/dforge/roadmaps/media.md"
+out=$(stop_at s-wsd "$WMW" 'M1 closed.')
+check "hooks: turn-end and the ask marker read the workspace roadmap — a workspace close is a transition" \
+  "$(decision "$out")|$(jq -r .reason <<<"$out" | grep -c 'next-step" --project')" "block|1"
+git -C "$WMW" checkout -q -- docs/dforge/roadmaps/media.md
+
+# turn-start records the closed count of a darkmem roadmap: the workspace's own.
+DMW=$(stores_home "$HOME" "$WR" projws darkmem local)
+mkdir -p "$DMW/dforge/roadmaps"
+{ printf '# Roadmap\n\n| M | Name | Exit | Register | State | Note |\n|---|---|---|---|---|---|\n'; milestone M1 One open; } > "$DMW/dforge/roadmap.md"
+{ printf '# Roadmap\n\n| M | Name | Exit | Register | State | Note |\n|---|---|---|---|---|---|\n'; milestone M1 One closed; } > "$DMW/dforge/roadmaps/media.md"
+rm -f "$HOME/.claude/dforge/sessions/turns/s-wse.closed" "$HOME/.claude/dforge/sessions/turns/s-wsf.closed"
+prompt s-wse "$WMW"; prompt s-wsf "$WDW"
+check "hooks: turn-start reads the workspace roadmap — a roadmap workspace" \
+  "$(cat "$HOME/.claude/dforge/sessions/turns/s-wse.closed" 2>/dev/null)" "$(printf '1\t%s' "$DMW/dforge")"
+check "hooks: turn-start reads the workspace roadmap — an epic-register workspace" \
+  "$([ -e "$HOME/.claude/dforge/sessions/turns/s-wsf.closed" ] && echo recorded || echo none)" "none"
+rm -f "$HOME/.dforge/config.json" "$HOME/.dforge/stores.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

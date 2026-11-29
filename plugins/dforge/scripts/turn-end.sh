@@ -92,11 +92,17 @@ sdd=$(dforge_ledger_root "$root") || sdd=""
 # not by a pull (with documents in the
 # checkout: still uncommitted, or committed since the stamp); the roadmap only
 # when it now closes more milestones than at the turn's start.
-transition="" docs=""
+transition="" docs="" rmap=""
 if [ -f "$stamp" ]; then
   stamp_at=$(stat -c %Y "$stamp" 2>/dev/null || stat -f %m "$stamp" 2>/dev/null || echo 0)
   docs_store="" docs=""
   read -r docs_store docs < <(dforge_stores_init "$root" && printf '%s %s\n' "$_DFORGE_DOCS_STORE" "$_DFORGE_DOCS_ROOT")
+  # The roadmap this checkout reads: a roadmap workspace's programme, none in
+  # an epic-register workspace, else <docs>/roadmap.md.
+  if [ -n "$docs" ]; then
+    . "${SCRIPT_DIR}/lib/roadmap.sh"
+    rmap=$(roadmap_file "$root")
+  fi
   turn_head=$(tr -d '\r' < "$stamp.refs" 2>/dev/null | TOP=$root awk -F'\t' 'NR > 2 && $2 == ENVIRON["TOP"] { print $1; exit }')
   at_start() { [ -n "$turn_head" ] && git -C "$root" show "$turn_head:${1#"$root"/}" 2>/dev/null | tr -d '\r'; }
   # FILE changed this turn after next-step last printed a block for this
@@ -106,11 +112,10 @@ if [ -f "$stamp" ]; then
   # turn-start.sh recorded stands in for it, when it was read from this
   # roadmap.
   closed_last="" closed_mirror="" closed_docs=""
-  if [ "$docs_store" != local ] && [ -n "$docs" ] && [ -f "$docs/roadmap.md" ]; then
-    . "${SCRIPT_DIR}/lib/roadmap.sh"
+  if [ "$docs_store" != local ] && [ -n "$rmap" ]; then
     IFS=$'\t' read -r closed_last closed_docs < <(tr -d '\r' 2>/dev/null < "$stamp.closed") || :
     [ "$closed_docs" = "$docs" ] || closed_last=""
-    closed_mirror=$(roadmap_rows "$docs/roadmap.md" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
+    closed_mirror=$(roadmap_rows "$rmap" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
   fi
   changed_here() { # FILE
     local commit_at
@@ -129,11 +134,10 @@ if [ -f "$stamp" ]; then
     # The name goes into a command the model runs: only a plain path stays.
     [[ "$plan" =~ ^[A-Za-z0-9._/-]+\.md$ ]] || plan=PLAN_FILE
     transition="complete $plan"
-  elif [ -n "$docs" ] && changed_here "$docs/roadmap.md"; then
+  elif [ -n "$rmap" ] && changed_here "$rmap"; then
     if [ "$docs_store" = local ]; then
-      . "${SCRIPT_DIR}/lib/roadmap.sh"
-      closed_now=$(roadmap_rows "$docs/roadmap.md" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
-      closed_then=$(roadmap_rows <(at_start "$docs/roadmap.md") | awk -F'\t' '$5 == "closed"' | grep -c . || true)
+      closed_now=$(roadmap_rows "$rmap" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
+      closed_then=$(roadmap_rows <(at_start "$rmap") | awk -F'\t' '$5 == "closed"' | grep -c . || true)
       [ "$closed_now" -le "$closed_then" ] || transition=project
     else
       case $closed_last in '' | *[!0-9]*) ;; *) [ "$closed_mirror" -le "$closed_last" ] || transition=project ;; esac
@@ -147,7 +151,7 @@ handoff_due=""
 [ -f "$stamp" ] && [ "$(tr -d '\r\n' 2>/dev/null < "$stamp.handoff")" = due ] && handoff_due=1
 [ -d "$sdd" ] || [ -n "$auto_pending" ] || [ -n "$transition" ] || [ -n "$handoff_due" ] || exit 0
 asked=0
-[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" && asked=1
+[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" "$rmap" && asked=1
 . "${SCRIPT_DIR}/lib/last-message.sh"
 last=$(last_message "$stdin_json" "$transcript_path")
 
