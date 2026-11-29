@@ -25,6 +25,8 @@ preflight_run() {
   [ -n "$top" ] || top=$PWD
   primary=$(ar_primary_root 2>/dev/null | tr -d '\r')
   [ -n "$primary" ] || primary=$top
+  # A feature workspace runs in place, so no scratch worktree is probed.
+  iso=$(ar_ws_isolation "$iso" "$top")
 
   for dir in "$top" "${TMPDIR:-/tmp}"; do
     line=$(_preflight_space "$dir" "$threshold") && lines+=("$line")

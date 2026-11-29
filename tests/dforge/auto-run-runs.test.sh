@@ -456,5 +456,54 @@ check "A16: a start sweeps the run files past their retention" \
   "$st|$left|$(no_legacy "$R")|$(ls -d "$R"/.dforge/sdd/auto-run/r1.json.lock "$R"/.dforge/sdd/auto-run/r2.json.lockd 2>/dev/null | wc -l | tr -d ' ')|$([ -e "$R/.dforge/sdd/auto-run/r3.json.lock" ] && echo kept)" \
   "0|1:r10.json r3.json r4.json r8.json r9.json |none|0|kept"
 
+# --- auto-run in a feature workspace or lane ---
+. "$HERE/fixtures/workspace.sh"
+ARLIB="$HERE/../../plugins/dforge/scripts/lib/auto-run.sh"
+PWT="$HERE/../../plugins/dforge/scripts/plan-worktree"
+FR="$TMP/fwr"
+git init -q -b main "$FR"
+mkdir -p "$FR/docs/dforge/plans"
+FXP=docs/dforge/plans/2026-11-29-x.md
+printf '# X\n\n**Spec:** %s\n\n### Task 1: One\n\nBody.\n' "$SP/data-design.md" > "$FR/$FXP"
+printf '.dforge/\n' > "$FR/.gitignore"
+git -C "$FR" add -A && git -C "$FR" commit -qm init
+git -C "$FR" worktree add -q -b feat/data "$TMP/fwr-data"
+FWS=$(native "$(git -C "$TMP/fwr-data" rev-parse --show-toplevel)")
+ws_hand "$FWS" docs/dforge/registers/data.md
+ar_in "$FWS" --session s-fws-0001 start --spec "$SP/data-design.md" --isolation in-place >/dev/null 2>&1; st=$?
+ff=$(run_state_file "$FR" s-fws-0001)
+check "A4: a start in a workspace records the workspace branch as base — the run" \
+  "$st|$(jq -r '[.base, .isolation] | join(" ")' < "$ff" | tr -d '\r')" "0|feat/data in-place"
+(cd "$FWS" && bash "$PWT" cut auto/x --plan "$FXP" >/dev/null 2>&1)
+ar_in "$FWS" --session s-fws-0001 setup-branch auto/x >/dev/null 2>&1; st=$?
+(cd "$FWS" && AR_SESSION=s-fws-0001 bash -c '. "$1"; ar_guard' _ "$ARLIB") >/dev/null 2>&1; gst=$?
+ar_in "$FWS" --session s-fws-0001 phase execute >/dev/null 2>&1; pst=$?
+check "A4: a start in a workspace records the workspace branch as base — setup-branch, the guard and phase execute" \
+  "$st|$gst|$pst" "0|1|0"
+ar_in "$FWS" --session s-fws-0001 stop --reason "test stop" >/dev/null 2>&1
+
+ar_in "$FWS" --session s-fws-0002 start --spec "$SP/data2-design.md" --isolation worktree >/dev/null 2>"$TMP/fws.err"; st=$?
+ff=$(run_state_file "$FR" s-fws-0002)
+check "isolation: --isolation worktree in a workspace records in-place — the run" \
+  "$st|$(jq -r .isolation < "$ff" | tr -d '\r')" "0|in-place"
+check "isolation: --isolation worktree in a workspace records in-place — the notice" \
+  "$(tr -d '\r' < "$TMP/fws.err")" "auto-run: $FWS is a feature workspace; isolation in-place"
+ar_in "$FWS" --session s-fws-0002 stop --reason "test stop" >/dev/null 2>&1
+: > "$FR/.worktrees"
+pout=$(cd "$FWS" && bash "$AR" preflight --isolation worktree 2>&1)
+rm -f "$FR/.worktrees"
+check "isolation: --isolation worktree in a workspace records in-place — preflight's notice" \
+  "$(grep -c "^auto-run: $FWS is a feature workspace; isolation in-place\$" <<<"$pout")" "1"
+check "isolation: --isolation worktree in a workspace records in-place — no worktree probe" \
+  "$(grep -c 'scratch worktree' <<<"$pout")" "0"
+
+FL=$(ws_lane_hand "$FWS" "$FXP")
+ar_in "$FL" --session s-fws-0003 start --spec "$SP/data3-design.md" --isolation in-place >/dev/null 2>&1; st=$?
+ff=$(run_state_file "$FR" s-fws-0003)
+ar_in "$FL" --session s-fws-0003 setup-branch feat/data--x >/dev/null 2>&1; sst=$?
+check "A30: a start in a lane records the workspace branch as base" \
+  "$st|$(jq -r .base < "$ff" | tr -d '\r')|$sst" "0|feat/data|0"
+ar_in "$FL" --session s-fws-0003 stop --reason "test stop" >/dev/null 2>&1
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
