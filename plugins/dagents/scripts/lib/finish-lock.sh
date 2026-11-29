@@ -1,0 +1,326 @@
+# Sourced. The finish lock: one per repository, <primary>/<state>/sdd/
+# finish-lock.json, held while a finish merges and tests in the primary's
+# working tree. Defines functions only and sources nothing, so lib/auto-run.sh
+# can source it; its callers source lib/auto-run.sh, which brings the ar_*,
+# dr_* and session_* functions used here.
+#
+# The lock: {state: held|failed, holder: {kind: run|session, id}, session,
+# plan, base, baseHead, primaryBranch, at, failedHead, with: {pid, host,
+# start}}. Every write runs under the run directory's lock (ar_dir_locked).
+
+# _fl_primary [PRIMARY] — the primary the lock belongs to.
+_fl_primary() {
+  if [ -n "${1:-}" ]; then printf '%s\n' "$1"
+  elif [ -n "${AR_LOCK_PRIMARY:-}" ]; then printf '%s\n' "$AR_LOCK_PRIMARY"
+  else ar_primary_root
+  fi
+}
+
+fl_file() { # fl_file [PRIMARY]
+  local primary sdir
+  primary=$(_fl_primary "${1:-}") || return 1
+  sdir=$(ar_state_dir "$primary") || return 1
+  printf '%s/finish-lock.json\n' "$sdir"
+}
+
+# fl_json [PRIMARY] — the lock's JSON, or nothing when it is free or unreadable.
+fl_json() {
+  local file
+  file=$(fl_file "${1:-}") || return 1
+  [ -f "$file" ] || return 0
+  ar_jq -c 'objects' < "$file" 2>/dev/null || true
+}
+
+# fl_state [PRIMARY] — free, held or failed. A lock that cannot be read
+# counts as failed: it has no holder to wait for, and clear removes it.
+fl_state() {
+  local file json
+  file=$(fl_file "${1:-}") || return 1
+  [ -f "$file" ] || { echo free; return 0; }
+  json=$(fl_json "${1:-}")
+  case $(ar_jq -r '.state // empty' <<<"$json" 2>/dev/null) in
+    held) echo held ;;
+    *) echo failed ;;
+  esac
+}
+
+# fl_holder_text [JSON] — "run <id>" or "session <id8>" for the lock in JSON,
+# else for the lock on disk.
+fl_holder_text() {
+  local json
+  if [ $# -ge 1 ]; then json=$1; else json=$(fl_json); fi
+  ar_jq -r 'if .holder.kind == "run" then "run \(.holder.id // "")"
+    else "session \((.holder.id // "")[0:8])" end' <<<"$json" 2>/dev/null
+}
+
+# fl_caller [RUNS] — "run <id>" when AR_SESSION owns an active run of the
+# lock's primary (RUNS is its ar_runs_json), else "session <AR_SESSION>";
+# nothing with no session id.
+fl_caller() {
+  local runs id
+  [ -n "${AR_SESSION:-}" ] || return 0
+  if [ $# -ge 1 ]; then runs=$1; else runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'; fi
+  id=$(ar_jq -r --arg s "$AR_SESSION" 'map(select(.active and .session == $s)) | first | .id // empty' <<<"$runs")
+  if [ -n "$id" ]; then printf 'run %s\n' "$id"; else printf 'session %s\n' "$AR_SESSION"; fi
+}
+
+# _fl_is_caller JSON CALLER — the lock in JSON is held by CALLER (fl_caller).
+# A lock `with` took belongs to that process alone: another process of the
+# same session or run is another holder.
+_fl_is_caller() {
+  [ -n "$2" ] || return 1
+  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(uname -n)" \
+    '.holder.kind == $k and .holder.id == $i and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
+    <<<"$1" >/dev/null 2>&1
+}
+
+_fl_branch() { git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null | tr -d '\r'; } # _fl_branch PRIMARY
+_fl_rev() { git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null | tr -d '\r'; } # _fl_rev PRIMARY REF
+
+# _fl_proc_live PID HOST START — the process that took a lock with `with` is
+# running, judged as dr_lock_reclaim judges a lock's owner: on another host it
+# cannot be judged and counts as running.
+_fl_proc_live() {
+  local pid=$1 host=$2 start=$3 now
+  [ "$host" = "$(uname -n)" ] || return 0
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then return 1; fi
+  now=$(dr_proc_start "$pid")
+  ! { [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]; }
+}
+
+# _fl_holder_live JSON RUNS — the lock's holder is live: the `with` process
+# of a lock `with` took; else the run, active with a live owner session; else
+# the session.
+_fl_holder_live() {
+  local kind id w pid host start sid
+  IFS=$'\x1f' read -r kind id w pid host start < <(ar_jq -r '[.holder.kind // "", .holder.id // "",
+    (has("with") | tostring), (.with.pid // "" | tostring), .with.host // "", (.with.start // "" | tostring)]
+    | join("\u001f")' <<<"$1")
+  if [ "$w" = true ]; then _fl_proc_live "$pid" "$host" "$start"; return; fi
+  if [ "$kind" = run ]; then
+    sid=$(ar_jq -r --arg id "$id" 'map(select(.id == $id and .active)) | first | .session // empty' <<<"$2")
+    [ -n "$sid" ] && ar_run_live "$sid"
+  else
+    ar_run_live "$id"
+  fi
+}
+
+# fl_frees JSON — the freeing rule for a held lock its holder did not release:
+# status 0 when it is freed (the primary has no merge in progress, the base's
+# head is still baseHead and the primary is on primaryBranch; or the lock has
+# no base, as one `with` took), else 1. Sets FL_FAILED_HEAD to the base's
+# current head, the head a lock that is not freed fails at. Writes nothing.
+fl_frees() {
+  local primary w base basehead pbranch gd
+  FL_FAILED_HEAD=""
+  primary=$(_fl_primary) || return 1
+  IFS=$'\x1f' read -r w base basehead pbranch < <(ar_jq -r '[(has("with") | tostring), .base // "",
+    .baseHead // "", .primaryBranch // ""] | join("\u001f")' <<<"$1")
+  if [ "$w" = true ] || [ -z "$base" ]; then return 0; fi
+  FL_FAILED_HEAD=$(_fl_rev "$primary" "$base")
+  gd=$(git -C "$primary" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')
+  [ -n "$gd" ] && [ ! -e "$gd/MERGE_HEAD" ] && [ "$FL_FAILED_HEAD" = "$basehead" ] \
+    && [ "$(_fl_branch "$primary")" = "$pbranch" ]
+}
+
+# _fl_free_or_fail JSON — fl_frees applied: the lock is removed, or failed at
+# the base's current head. Under the run directory's lock.
+_fl_free_or_fail() {
+  local file
+  file=$(fl_file) || return 1
+  if fl_frees "$1"; then
+    rm -f "$file"
+  else
+    ar_put "$file" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' --arg h "$FL_FAILED_HEAD"
+  fi
+}
+
+# fl_settle [RUNS] — the freeing rule for a held lock whose holder is gone.
+# Under the run directory's lock.
+fl_settle() {
+  local json runs
+  json=$(fl_json)
+  [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 || return 0
+  if [ $# -ge 1 ]; then runs=$1; else runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'; fi
+  _fl_holder_live "$json" "$runs" && return 0
+  _fl_free_or_fail "$json"
+}
+
+# fl_settle_for_run RUNID — the freeing rule for a held lock of that run,
+# whatever its liveness (auto-run stop). Under the run directory's lock.
+fl_settle_for_run() {
+  local json
+  json=$(fl_json)
+  [ -n "$json" ] && ar_jq -e --arg id "$1" '.state == "held" and .holder.kind == "run" and .holder.id == $id' \
+    <<<"$json" >/dev/null 2>&1 || return 0
+  _fl_free_or_fail "$json"
+}
+
+# fl_stranded — the lock is failed and records a primaryBranch other than the
+# branch the primary is on: an abandoned finish left the primary there.
+fl_stranded() { _fl_stranded_json "$(fl_json)"; }
+
+_fl_stranded_json() { # _fl_stranded_json JSON — fl_stranded for the lock in JSON
+  local pbranch
+  [ -n "$1" ] && ar_jq -e '.state == "failed"' <<<"$1" >/dev/null 2>&1 || return 1
+  pbranch=$(ar_jq -r '.primaryBranch // ""' <<<"$1")
+  [ "$(_fl_branch "$(_fl_primary)")" != "$pbranch" ]
+}
+
+_fl_held_line() { # _fl_held_line JSON
+  printf 'finish-lock: held by %s (plan %s, base %s) since %s\n' "$(fl_holder_text "$1")" \
+    "$(ar_jq -r '.plan // "none"' <<<"$1")" "$(ar_jq -r '.base // "none"' <<<"$1")" "$(ar_jq -r '.at // "unknown"' <<<"$1")"
+}
+
+_fl_failed_line() { # _fl_failed_line JSON
+  ar_jq -r '"finish-lock: the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$1"
+}
+
+# _fl_take_once MODE PLAN BASE — one look at the lock for `take` (MODE take)
+# or `with` (MODE with), under the run directory's lock. Status 0: the lock
+# was granted, or with no session id would be, and nothing was written; 3
+# (with): run the command without taking the lock; 4: refused, printing the
+# holder text and then the refusal line; 5 (take): the lock is failed,
+# printing its line.
+_fl_take_once() {
+  local mode=$1 plan=$2 base=$3 primary file runs caller json ws basehead pbranch kind id pid host start \
+    rid rsid rws rspec
+  primary=$(_fl_primary) || return 1
+  file=$(fl_file "$primary") || return 1
+  runs=$(ar_runs_json "$primary") || runs='[]'
+  caller=$(fl_caller "$runs")
+  if [ -f "$file" ]; then
+    json=$(fl_json "$primary")
+    if [ "$(fl_state "$primary")" = held ]; then
+      if _fl_is_caller "$json" "$caller"; then
+        [ "$mode" = with ] && return 3
+        ar_put "$file" '.session = $s' --arg s "$AR_SESSION"
+        return
+      fi
+      if ! _fl_holder_live "$json" "$runs"; then
+        _fl_free_or_fail "$json" || return 1
+        json=$(fl_json "$primary")
+      else
+        fl_holder_text "$json"
+        _fl_held_line "$json"
+        return 4
+      fi
+    fi
+    if [ -f "$file" ]; then
+      # failed
+      if [ "$mode" = take ]; then _fl_failed_line "$json"; return 5; fi
+      fl_stranded || return 3
+      fl_holder_text "$json"
+      echo "finish-lock: held by $(fl_holder_text "$json")"
+      return 4
+    fi
+  fi
+  if [ "$mode" = take ]; then
+    # A live run other than the caller's whose workspace is the primary: its
+    # HEAD and commits are in the tree the merge would switch.
+    ws=$(ar_jq -r --arg c "$caller" --arg s "${AR_SESSION:-}" \
+      '.[] | select(.active and .workspace != null and .session != $s and ("run " + .id) != $c)
+       | [.id, .session // "", .workspace, .spec // "none"] | join("\u001f")' <<<"$runs")
+    while IFS=$'\x1f' read -r rid rsid rws rspec; do
+      [ -n "$rid" ] && ar_same_checkout "$rws" "$primary" && ar_run_live "$rsid" || continue
+      printf 'run %s\n' "$rid"
+      printf 'finish-lock: the primary is the workspace of auto run %s (%s)\n' "$rid" "$rspec"
+      return 4
+    done <<<"$ws"
+  fi
+  if [ -z "$caller" ]; then
+    [ "$mode" = with ] && return 3
+    return 0
+  fi
+  kind=${caller%% *} id=${caller#* }
+  if [ "$mode" = take ] && [ "$kind" = run ]; then
+    [ -n "$plan" ] || plan=$(ar_jq -r --arg id "$id" 'map(select(.id == $id)) | first | .plan // empty' <<<"$runs")
+    [ -n "$base" ] || base=$(ar_jq -r --arg id "$id" 'map(select(.id == $id)) | first | .base // empty' <<<"$runs")
+  fi
+  if [ "$mode" = with ]; then plan="" base=""; fi
+  basehead=""
+  [ -z "$base" ] || basehead=$(_fl_rev "$primary" "$base")
+  pbranch=$(_fl_branch "$primary")
+  pid="" host="" start=""
+  if [ "$mode" = with ]; then pid=$$ host=$(uname -n) start=$(dr_proc_start "$$"); fi
+  ar_create "$file" --arg kind "$kind" --arg id "$id" --arg s "$AR_SESSION" --arg plan "$plan" --arg base "$base" \
+    --arg bh "$basehead" --arg pb "$pbranch" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg pid "$pid" --arg host "$host" --arg start "$start" \
+    'def n: if . == "" then null else . end;
+     {state: "held", holder: {kind: $kind, id: $id}, session: $s, plan: ($plan | n), base: ($base | n),
+      baseHead: ($bh | n), primaryBranch: ($pb | n), at: $at}
+     + (if $pid == "" then {} else {with: {pid: ($pid | tonumber), host: $host, start: ($start | n)}} end)'
+}
+
+# _fl_release — remove the caller's held lock, printing "released" when it
+# did. Under the run directory's lock.
+_fl_release() {
+  local file json
+  file=$(fl_file) || return 1
+  json=$(fl_json)
+  [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 || return 0
+  _fl_is_caller "$json" "$(fl_caller)" || return 0
+  rm -f "$file" && echo released
+}
+
+# _fl_release_with — remove the lock this `with` process took. Under the run
+# directory's lock.
+_fl_release_with() {
+  local file json
+  file=$(fl_file) || return 1
+  json=$(fl_json)
+  [ -n "$json" ] && ar_jq -e --argjson p "$$" --arg h "$(uname -n)" '.with.pid == $p and .with.host == $h' \
+    <<<"$json" >/dev/null 2>&1 || return 0
+  rm -f "$file"
+}
+
+# _fl_fail [HEAD] — mark the caller's held lock failed at HEAD (default the
+# primary's HEAD), printing the head. Under the run directory's lock.
+_fl_fail() {
+  local head=${1:-} primary file json
+  primary=$(_fl_primary) || return 1
+  file=$(fl_file "$primary") || return 1
+  json=$(fl_json "$primary")
+  if ! { [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 \
+      && _fl_is_caller "$json" "$(fl_caller)"; }; then
+    echo "finish-lock: this session holds no held lock" >&2
+    return 4
+  fi
+  [ -n "$head" ] || head=$(git -C "$primary" rev-parse HEAD 2>/dev/null | tr -d '\r')
+  ar_put "$file" 'def n: if . == "" then null else . end;
+    .state = "failed" | .failedHead = ($h | n) | .primaryBranch = ($b | n)' \
+    --arg h "$head" --arg b "$(_fl_branch "$primary")" || return 1
+  printf '%s\n' "$head"
+}
+
+# _fl_clear — remove a failed lock. Under the run directory's lock.
+_fl_clear() {
+  local file json branch
+  file=$(fl_file) || return 1
+  [ -f "$file" ] || return 0
+  json=$(fl_json)
+  if [ "$(fl_state)" = held ]; then
+    echo "finish-lock: the lock is held by $(fl_holder_text "$json"); only a failed lock can be cleared" >&2
+    return 4
+  fi
+  if fl_stranded; then
+    branch=$(_fl_branch "$(_fl_primary)")
+    printf 'finish-lock: the primary is still on %s; it was on %s\n' "${branch:-a detached HEAD}" \
+      "$(ar_jq -r '.primaryBranch // "a detached HEAD"' <<<"$json")"
+  fi
+  rm -f "$file"
+}
+
+# fl_status — the lock's status line.
+fl_status() {
+  local json live=gone runs
+  json=$(fl_json)
+  if [ "$(fl_state)" = free ]; then echo "finish-lock: free"; return 0; fi
+  [ -n "$json" ] || json='{}'
+  runs=$(ar_runs_json "$(_fl_primary)") || runs='[]'
+  _fl_holder_live "$json" "$runs" && live=live
+  ar_jq -r --arg holder "$(fl_holder_text "$json")" --arg live "$live" --argjson now "$(date +%s)" \
+    '"finish-lock: \(.state // "failed") — holder \($holder) \($live) — plan \(.plan // "none") — base \(.base // "none") — primary branch \(.primaryBranch // "none") — since \(.at // "unknown") (\(((.at // "") | try fromdateiso8601 catch null) as $t | if $t == null then "?" else $now - $t end) s)"' \
+    <<<"$json"
+}

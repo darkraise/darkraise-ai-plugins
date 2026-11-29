@@ -50,5 +50,231 @@ beat_aged s-fixture-a 0
 ( . "$HERE/../../plugins/dagents/scripts/lib/session-live.sh"; session_gone s-fixture-a ); live=$?
 check "beat_aged: a 200-second-old beat reads as gone" "$gone|$live" "0|1"
 
+LOCK="$REPO/.dagents/sdd/finish-lock.json"
+lk() { jq -c "$1" < "$LOCK" | tr -d '\r'; }
+sum() { cksum < "$LOCK" 2>/dev/null; }
+head_of() { git -C "$REPO" rev-parse "$1"; }
+free_lock() { rm -f "$LOCK"; }
+
+# --- A20: take, refusal, release, a gone holder ---
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main; st=$?
+check "A20: the first take is granted" "$st|$(lk '[.state, .holder, .plan, .base, .baseHead, .primaryBranch]')" \
+  "0|[\"held\",{\"kind\":\"session\",\"id\":\"s-lock-0001\"},\"docs/p1.md\",\"main\",\"$(head_of main)\",\"main\"]"
+before=$(sum)
+err=$(fl_in "$REPO" --session s-lock-0002 take --wait 0 --base other 2>&1 >/dev/null); st=$?
+re='^finish-lock: held by session s-lock-0 \(plan docs/p1\.md, base main\) since [0-9T:Z-]+$'
+m=no; [[ $err =~ $re ]] && m=yes
+check "A20: a second session's take is refused whatever base it names" "$st|$m|$(sum)" "4|yes|$before"
+fl_in "$REPO" --session s-lock-0001 release; r1=$?
+[ -f "$LOCK" ]; e1=$?
+fl_in "$REPO" --session s-lock-0001 release; r2=$?
+fl_in "$REPO" --session s-lock-0002 take; t1=$?
+fl_in "$REPO" --session s-lock-0002 release
+fl_in "$REPO" --session s-lock-0001 take --base main
+beat_aged s-lock-0001 200
+fl_in "$REPO" --session s-lock-0002 take; t2=$?
+check "A20: the second take is granted after a release, and over a gone holder" \
+  "$r1|$e1|$r2|$t1|$t2|$(lk .holder.id)" "0|1|0|0|0|\"s-lock-0002\""
+fl_in "$REPO" --session s-lock-0002 release
+
+# --- A21: a wait ends when the holder releases ---
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --base main
+( sleep 2; cd "$REPO" && bash "$FL" --session s-lock-0001 release ) &
+bg=$!
+t0=$SECONDS
+fl_in "$REPO" --session s-lock-0002 take --wait 8; st=$?
+took=$((SECONDS - t0))
+wait "$bg"
+in_time=no; [ "$took" -le 8 ] && in_time=yes
+check "A21: take --wait is granted when the holder releases meanwhile" "$st|$in_time|$(lk .holder.id)" "0|yes|\"s-lock-0002\""
+fl_in "$REPO" --session s-lock-0002 release
+
+# --- A29: a failed lock ---
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+sha=$(head_of main)
+fl_in "$REPO" --session s-lock-0001 fail --head "$sha"; f0=$?
+state=$(lk '[.state, .failedHead, .primaryBranch]')
+t0=$SECONDS
+err=$(fl_in "$REPO" --session s-lock-0002 take --wait 8 2>&1 >/dev/null); t1=$?
+took=$((SECONDS - t0))
+quick=no; [ "$took" -lt 2 ] && quick=yes
+err2=$(fl_in "$REPO" --session s-lock-0002 fail 2>&1 >/dev/null); f1=$?
+fl_in "$REPO" --session s-lock-0003 clear; c1=$?
+[ -f "$LOCK" ]; e1=$?
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+err3=$(fl_in "$REPO" --session s-lock-0002 clear 2>&1 >/dev/null); c2=$?
+check "A29: a failed lock refuses every take until it is cleared" \
+  "$f0|$state|$t1|$quick|$err|$f1|$err2|$c1|$e1|$c2|$err3" \
+  "0|[\"failed\",\"$sha\",\"main\"]|5|yes|finish-lock: the base main holds a failed merge of docs/p1.md at $sha|4|finish-lock: this session holds no held lock|0|1|4|finish-lock: the lock is held by session s-lock-0; only a failed lock can be cleared"
+fl_in "$REPO" --session s-lock-0001 release
+
+# --- A31: with ---
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --base main
+before=$(sum)
+fl_in "$TMP/wt" --session s-lock-0002 with -- touch "$TMP/ran-wt"; w1=$?
+[ -f "$TMP/ran-wt" ]; e1=$?
+s1=$(sum)
+fl_in "$REPO" --session s-lock-0001 with -- touch "$TMP/ran-holder"; w2=$?
+[ -f "$TMP/ran-holder" ]; e2=$?
+held=$(lk .state)
+fl_in "$REPO" --session s-lock-0001 fail
+fl_in "$REPO" --session s-lock-0002 with -- touch "$TMP/ran-failed"; w3=$?
+[ -f "$TMP/ran-failed" ]; e3=$?
+check "A31: with runs at once in a linked worktree, on a failed lock and for the holder" \
+  "$w1|$e1|$s1|$w2|$e2|$held|$w3|$e3" "0|0|$before|0|0|\"held\"|0|0"
+fl_in "$REPO" --session s-lock-0002 clear
+
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --base main
+err=$(fl_in "$REPO" --session s-lock-0002 with --wait 2 -- touch "$TMP/ran-late" 2>&1 >/dev/null); st=$?
+[ -f "$TMP/ran-late" ]; e1=$?
+check "A31: with waits in the primary and gives up without running" "$st|$err|$e1" \
+  "4|finish-lock: held by session s-lock-0; COMMAND was not run|1"
+fl_in "$REPO" --session s-lock-0001 release
+
+free_lock
+fl_in "$REPO" --session s-lock-0002 with -- sh -c 'cat "$1" > "$2"' _ "$LOCK" "$TMP/lock-copy"; w1=$?
+copy=$(jq -c '[.plan, .base, (.with.pid | type)]' < "$TMP/lock-copy" | tr -d '\r')
+[ -f "$LOCK" ]; e1=$?
+fl_in "$REPO" --session s-lock-0002 with -- sh -c 'exit 7'; w2=$?
+[ -f "$LOCK" ]; e2=$?
+beat_aged s-lock-0002 0
+rm -f "$TMP/sleep.pid"
+(cd "$REPO" && exec bash "$FL" --session s-lock-0002 with -- sh -c 'echo $$ > "$1"; exec sleep 30' _ "$TMP/sleep.pid") &
+flp=$!
+for _ in $(seq 50); do [ -f "$LOCK" ] && [ -s "$TMP/sleep.pid" ] && break; sleep 0.1; done
+sp=$(cat "$TMP/sleep.pid" 2>/dev/null)
+kill -TERM "$flp"
+lock_left=yes child_left=yes
+for _ in $(seq 30); do
+  [ -f "$LOCK" ] || lock_left=no
+  { [ -n "$sp" ] && kill -0 "$sp" 2>/dev/null; } || child_left=no
+  [ "$lock_left$child_left" = nono ] && break
+  sleep 0.1
+done
+wait "$flp" 2>/dev/null
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"%s","start":null}}\n' \
+  "$dead" "$(uname -n)" > "$LOCK"
+beat_aged s-lock-0001 0
+fl_in "$REPO" --session s-lock-0002 take; t1=$?
+check "A31: with releases the lock it took and returns the command's status" \
+  "$w1|$copy|$e1|$w2|$e2|$lock_left|$child_left|$t1|$(lk .holder.id)" \
+  "0|[null,null,\"number\"]|1|7|1|no|no|0|\"s-lock-0002\""
+fl_in "$REPO" --session s-lock-0002 release
+
+free_lock
+out=$(printf 'piped\n' | fl_in "$REPO" --session s-lock-0002 with -- cat); st=$?
+check "A31: with passes its stdin to the command when it takes the lock" "$st|$out" "0|piped"
+
+free_lock
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0002"},"session":"s-lock-0002","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"%s","start":null}}\n' \
+  "$$" "$(uname -n)" > "$LOCK"
+before=$(sum)
+fl_in "$REPO" --session s-lock-0002 take --wait 0 2>/dev/null; t1=$?
+fl_in "$REPO" --session s-lock-0002 with -- touch "$TMP/ran-same" 2>/dev/null; w1=$?
+[ -f "$TMP/ran-same" ]; e1=$?
+fl_in "$REPO" --session s-lock-0002 release
+check "A31: a live with lock of the caller's own session is another holder's" "$t1|$w1|$e1|$(sum)" "4|4|1|$before"
+free_lock
+
+# --- A33: status ---
+free_lock
+s0=$(fl_in "$REPO" --session s-lock-0002 status)
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+s1=$(fl_in "$REPO" --session s-lock-0002 status)
+re='^finish-lock: held — holder session s-lock-0 live — plan docs/p1\.md — base main — primary branch main — since [0-9T:Z-]+ \([0-9]+ s\)$'
+m1=no; [[ $s1 =~ $re ]] && m1=yes
+beat_aged s-lock-0001 200
+s2=$(fl_in "$REPO" --session s-lock-0002 status)
+re='^finish-lock: held — holder session s-lock-0 gone — '
+m2=no; [[ $s2 =~ $re ]] && m2=yes
+fl_in "$REPO" --session s-lock-0001 fail
+s3=$(fl_in "$REPO" --session s-lock-0002 status)
+re='^finish-lock: failed — holder session s-lock-0 live — '
+m3=no; [[ $s3 =~ $re ]] && m3=yes
+check "A33: status prints the holder, plan, base, branch, age and liveness" "$s0|$m1|$m2|$m3" "finish-lock: free|yes|yes|yes"
+fl_in "$REPO" --session s-lock-0001 clear
+
+# --- A36: a take over a gone holder whose base moved, merged or left its branch ---
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+git -C "$REPO" commit -q --allow-empty -m a36-moved
+moved=$(head_of main)
+beat_aged s-lock-0001 200
+fl_in "$REPO" --session s-lock-0002 take 2>/dev/null; t1=$?
+r1="$t1|$(lk '[.state, .failedHead]')"
+fl_in "$REPO" --session s-lock-0002 clear
+
+free_lock
+git -C "$REPO" switch -q -c a36-conflict
+printf 'b\n' > "$REPO/f.txt"; git -C "$REPO" add f.txt; git -C "$REPO" commit -q -m a36-b
+git -C "$REPO" switch -q main
+printf 'a\n' > "$REPO/f.txt"; git -C "$REPO" add f.txt; git -C "$REPO" commit -q -m a36-a
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+beat_aged s-lock-0001 200
+git -C "$REPO" merge -q a36-conflict >/dev/null 2>&1
+[ -f "$REPO/.git/MERGE_HEAD" ]; mh=$?
+fl_in "$REPO" --session s-lock-0002 take 2>/dev/null; t2=$?
+r2="$mh|$t2|$(lk .state)"
+git -C "$REPO" merge --abort
+fl_in "$REPO" --session s-lock-0002 clear
+
+free_lock
+fl_in "$REPO" --session s-lock-0001 take --plan docs/p1.md --base main
+git -C "$REPO" switch -q -c a36-other
+beat_aged s-lock-0001 200
+fl_in "$REPO" --session s-lock-0002 take 2>/dev/null; t3=$?
+r3="$t3|$(lk .state)"
+git -C "$REPO" switch -q main
+fl_in "$REPO" --session s-lock-0002 clear >/dev/null
+check "A36: a take over a gone holder whose base moved fails the lock" "$r1/$r2/$r3" \
+  "5|[\"failed\",\"$moved\"]/0|5|\"failed\"/5|\"failed\""
+
+# --- no session id ---
+free_lock
+(cd "$REPO" && bash "$FL" take); n1=$?
+[ -f "$LOCK" ]; e1=$?
+fl_in "$REPO" --session s-lock-0001 take --base main
+(cd "$REPO" && bash "$FL" take 2>/dev/null); n2=$?
+check "no session: another holder's lock is honoured and none is recorded" "$n1|$e1|$n2" "0|1|4"
+fl_in "$REPO" --session s-lock-0001 release
+
+# --- usage ---
+err=$(fl_in "$REPO" bogus 2>&1); st=$?
+has "usage: an unknown command exits 2" "$st|$err" \
+  "2|usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | with [--wait S] -- COMMAND…"
+
+# --- A28, A30: a live in-place run in the primary ---
+free_lock
+ar_in "$REPO" --session s-lock-0003 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1
+ar_in "$REPO" --session s-lock-0003 attach --plan docs/p3.md
+RUN3=$(run_state_file "$REPO" s-lock-0003)
+ID3=$(run_state_id "$REPO" s-lock-0003)
+base3=$(jq -r .base < "$RUN3" | tr -d '\r')
+err=$(fl_in "$REPO" --session s-lock-0002 take --wait 0 2>&1 >/dev/null); st=$?
+fl_in "$REPO" --session s-lock-0003 take; t1=$?
+check "A28: take is refused while the primary is another live run's workspace" \
+  "$st|$err|$t1|$(lk '[.holder, .plan, .base]')" \
+  "4|finish-lock: the primary is the workspace of auto run $ID3 ($SPEC)|0|[{\"kind\":\"run\",\"id\":\"$ID3\"},\"docs/p3.md\",\"$base3\"]"
+
+first=$(lk '[.baseHead, .primaryBranch]')
+git -C "$REPO" commit -q --allow-empty -m a30-moved
+git -C "$REPO" switch -q -c a30-side
+jq '.session = "s-lock-0004"' < "$RUN3" > "$RUN3.tmp" && mv -f "$RUN3.tmp" "$RUN3"
+fl_in "$REPO" --session s-lock-0004 take; t1=$?
+after=$(lk '[.session, .baseHead, .primaryBranch]')
+fl_in "$REPO" --session s-lock-0004 release
+[ -f "$LOCK" ]; e1=$?
+check "A30: a run that was rebound still holds its lock" "$t1|$after|$e1" \
+  "0|[\"s-lock-0004\",${first#[}|1"
+git -C "$REPO" switch -q main
+ar_in "$REPO" --session s-lock-0004 stop --reason "test done" >/dev/null 2>&1
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# One finish at a time in the primary checkout: the finish lock serialises
+# local merges, spec and plan commits there, and the creation of a run's
+# worktree (reference/auto-run.md).
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | with [--wait S] -- COMMAND…
+take records the caller (its active run, else its session) as the holder:
+      at once when the lock is free, already the caller's, or held by a
+      holder that is gone and can be freed. It polls every 2 seconds for up
+      to S seconds (default 0) while another holder has the lock or the
+      primary is another live run's workspace, then exits 4; it exits 5 at
+      once on a failed lock. --plan and --base default to the caller's run.
+release removes the caller's held lock. fail marks it failed at --head (the
+      primary's HEAD by default). clear removes a failed lock, from any
+      session. status prints the lock.
+with runs COMMAND at once in a linked worktree, when the caller holds the
+      lock, or on a failed lock the primary's branch has not left; otherwise
+      it takes the lock as take does, runs COMMAND and releases it, on
+      EXIT, INT and TERM too. Its exit is COMMAND's, or 4 when the lock
+      stayed held.
+With no session id (no --session, CLAUDE_CODE_SESSION_ID unset) another
+      holder's lock is honoured and none is recorded.
+Exit: 0 done; 1 failed (jq, git or the run directory's lock); 2 usage; 4 refused; 5 the lock is failed.
+EOF
+  exit 2
+}
+
+command -v "${DAGENTS_JQ:-jq}" >/dev/null 2>&1 || { echo "finish-lock: jq is required" >&2; exit 2; }
+
+AR_SESSION=${CLAUDE_CODE_SESSION_ID:-}
+if [ "${1:-}" = --session ]; then
+  [ $# -ge 2 ] && [ -n "$2" ] || usage
+  AR_SESSION=$2
+  shift 2
+fi
+export AR_SESSION
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+. "$HERE/lib/context.sh"
+. "$HERE/lib/auto-run.sh"
+. "$HERE/lib/finish-lock.sh"
+
+AR_LOCK_PRIMARY=$(ar_primary_root) || { echo "finish-lock: not inside a git repository" >&2; exit 2; }
+export AR_LOCK_PRIMARY
+
+wait_arg() { # wait_arg S — sets wait
+  [[ ${1:-} =~ ^[0-9]+$ ]] || { echo "finish-lock: --wait takes a number of seconds" >&2; exit 2; }
+  wait=$1
+}
+
+# take_loop MODE WAIT PLAN BASE — _fl_take_once until it is not refused or
+# WAIT seconds have passed, sleeping outside the run directory's lock. Sets
+# FL_OUT to its output; returns its status.
+take_loop() {
+  local mode=$1 wait=$2 plan=$3 base=$4 deadline left rc
+  deadline=$((SECONDS + wait))
+  while :; do
+    FL_OUT=$(ar_dir_locked _fl_take_once "$mode" "$plan" "$base")
+    rc=$?
+    [ "$rc" -eq 4 ] || break
+    left=$((deadline - SECONDS))
+    [ "$left" -gt 0 ] || break
+    sleep $((left < 2 ? left : 2))
+  done
+  return "$rc"
+}
+
+case $cmd in
+  take)
+    wait=0 plan="" base=""
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --wait) [ $# -ge 2 ] || usage; wait_arg "$2"; shift 2 ;;
+        --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
+        --base) [ $# -ge 2 ] || usage; base=$2; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    take_loop take "$wait" "$plan" "$base"
+    rc=$?
+    case $rc in
+      4 | 5) printf '%s\n' "${FL_OUT#*$'\n'}" >&2 ;;
+    esac
+    [ "$rc" -eq 4 ] || [ "$rc" -eq 5 ] || [ "$rc" -eq 0 ] || rc=1
+    exit "$rc"
+    ;;
+  release)
+    [ $# -eq 0 ] || usage
+    ar_dir_locked _fl_release >/dev/null || exit 1
+    exit 0
+    ;;
+  fail)
+    head=""
+    if [ $# -gt 0 ]; then
+      [ $# -eq 2 ] && [ "$1" = --head ] && [ -n "$2" ] || usage
+      head=$2
+    fi
+    ar_dir_locked _fl_fail "$head" >/dev/null
+    ;;
+  clear)
+    [ $# -eq 0 ] || usage
+    ar_dir_locked _fl_clear
+    ;;
+  status)
+    [ $# -eq 0 ] || usage
+    fl_status
+    ;;
+  with)
+    wait=0
+    if [ "${1:-}" = --wait ]; then
+      [ $# -ge 2 ] || usage
+      wait_arg "$2"
+      shift 2
+    fi
+    [ "${1:-}" = -- ] && [ $# -ge 2 ] || usage
+    shift
+    if ! ar_in_primary; then "$@"; exit; fi
+    take_loop with "$wait" "" ""
+    rc=$?
+    case $rc in
+      3) "$@"; exit ;;
+      4) echo "finish-lock: held by ${FL_OUT%%$'\n'*}; COMMAND was not run" >&2; exit 4 ;;
+      0) ;;
+      *) exit 1 ;;
+    esac
+    # COMMAND runs as a background child that the shell waits for: bash runs a
+    # trap only after a foreground child exits, so a TERM would wait for it.
+    # Without job control a background command reads /dev/null unless its
+    # stdin is redirected, so the caller's stdin is passed on explicitly.
+    child=""
+    give_back() {
+      if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; child=""; fi
+      ar_dir_locked _fl_release_with || true
+    }
+    trap give_back EXIT
+    trap 'give_back; trap - EXIT; exit 130' INT
+    trap 'give_back; trap - EXIT; exit 143' TERM
+    "$@" <&0 &
+    child=$!
+    wait "$child"
+    rc=$?
+    child=""
+    exit "$rc"
+    ;;
+  *) usage ;;
+esac
