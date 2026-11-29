@@ -297,5 +297,20 @@ mkdir -p "$TMP/outside"
 (cd "$R" && pw close "$TMP/outside" --branch feat-p --base main >/dev/null 2>&1)
 check "close outside: exits 2" "$?" "2"
 
+# close refuses a corrupt record and a run from inside the worktree it removes
+R=$(newrepo corrupt)
+git -C "$R" worktree add -q ../wt-k -b feat-k
+wk=$(top "$TMP/corrupt/wt-k")
+(cd "$wk" && pw mark >/dev/null)
+printf 'not json\n' > "$wk/.dagents/sdd/worktree.json"
+out=$(cd "$R" && pw close ../wt-k --branch feat-k --base main 2>&1); rc=$?
+check "close: a corrupt record exits 2 naming it" "$rc:$out:$(gone "$wk")" "2:$wk/.dagents/sdd/worktree.json holds no readable record:present"
+R=$(newrepo inside)
+git -C "$R" worktree add -q ../wt-i -b feat-i
+wi=$(top "$TMP/inside/wt-i")
+(cd "$wi" && pw mark >/dev/null)
+out=$(cd "$wi" && pw close . --branch feat-i --base main 2>&1); rc=$?
+check "close: run inside the worktree it removes exits 6 and keeps it" "$rc:$(sed -n 1p <<<"$out"):$(gone "$wi")" "6:removal failed: close runs inside $wi:present"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
