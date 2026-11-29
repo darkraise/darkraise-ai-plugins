@@ -742,9 +742,12 @@ if selected A18; then
   has "A18: tmux was asked for a new session" "$argv" "new-session"
   has "A18: the session is detached" "$argv" "-d"
   has "A18: the session is named after the lane" "$(grep -- 'data-imports' "$TMP/a18stub/tmux.argv" | head -3)" "data-imports"
-  has "A18: its command line carries the handoff prompt (the plan)" "$argv" "$DOCS/plans/$I.md"
-  has "A18: its command line carries the handoff prompt (the first instruction)" "$argv" "scripts/handoff"
-  has "A18: the prompt names the plan's handoff" "$argv" "$L/$STATE/handoff/$I.md"
+  # The command line reads the prompt from the lane's prompt file.
+  has "A18: its command line reads the lane's prompt file" "$argv" "$L/$STATE/lane-prompt.txt"
+  lprompt=$(cat "$L/$STATE/lane-prompt.txt" 2>/dev/null)
+  has "A18: its command line carries the handoff prompt (the plan)" "$lprompt" "$DOCS/plans/$I.md"
+  has "A18: its command line carries the handoff prompt (the first instruction)" "$lprompt" "scripts/handoff"
+  has "A18: the prompt names the plan's handoff" "$lprompt" "$L/$STATE/handoff/$I.md"
   has "A18: the attach command is printed" "$OUT" "tmux attach"
   nt=$(no_tmux_path "$TMP/a18shim")
   check "A18: the fixture PATH really has no tmux" "$(PATH="$nt" command -v tmux >/dev/null 2>&1 && echo yes || echo no)" no
@@ -769,7 +772,7 @@ if selected A20; then
   has "A20: the lane line names the plan" "$line" "$DOCS/plans/$I.md"
   has "A20: a lane with no claim shows its owner state" "$line" "owner none"
   has "A20: a lane without tmux shows - for the tmux name" "$line" "tmux -"
-  has "A20: a lane before its first task shows no ledger" "$line" "no ledger"
+  has "A20: a lane before its first task shows no ledger" "$line" "ledger none"
   lacks "A20: a lane before its first task is not waiting" "$line" "waiting"
   # a live owner and a ledger line
   claim "$L" "$I" s-lane-1

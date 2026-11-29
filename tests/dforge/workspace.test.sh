@@ -23,7 +23,12 @@ lacks() { # lacks <name> <haystack> <needle>
   else printf 'FAIL - %s\n       unexpected: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
 }
 ws() { bash "$WS" "$@"; }
-top() { git -C "$1" rev-parse --show-toplevel | tr -d '\r'; }
+# A checkout or lane a failed create never made names a path under $TMP that
+# does not exist: an empty one sends `git -C ""` to the caller's repository
+# and "$X/file" to the filesystem root.
+top() { git -C "$1" rev-parse --show-toplevel 2>/dev/null | tr -d '\r' | grep . || printf '%s/missing\n' "$TMP"; }
+eval "_fixture_$(declare -f ws_lane_hand)"
+ws_lane_hand() { _fixture_ws_lane_hand "$@" || printf '%s/missing\n' "$TMP"; }
 windows() { case $(uname -s) in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 skip_tmux() { printf 'skip - %s (no tmux on Windows)\n' "$1"; }
 
@@ -31,6 +36,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+cd "$TMP" || exit 1
 export GIT_CONFIG_NOSYSTEM=1 TZ=UTC
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 # shellcheck source=../../plugins/dforge/scripts/lib/workspace.sh
@@ -42,22 +48,26 @@ check "ws_slug: strips .md and the date prefix" \
   "data-programme aot-matrix"
 
 # --- ws_launch ---
-prompt="Start in \`$TMP/l\`; it's P"
-name="ws_launch: tmux argv carries name, folder, config dir and the quoted prompt"
+prompt="Start in \`$TMP/l\`; it's P"$'\n'"and \$HOME stays literal"
+name="ws_launch: tmux argv carries name and folder; a POSIX sh gets the config dir and the whole prompt"
 if windows; then skip_tmux "$name"; else
   stub_tmux "$TMP/t"
-  out=$(PATH="$TMP/t/bin:$PATH" CLAUDE_CONFIG_DIR=/x/cfg ws_launch lane-a "$TMP/l" "claude --model opus --effort high" "$prompt"); rc=$?
-  want=$(printf '%s\n' new-session -d -s lane-a -c "$TMP/l" -e CLAUDE_CONFIG_DIR=/x/cfg \
-    "claude --model opus --effort high $(printf %q "$prompt")")
-  check "$name" "$rc:$out:$(cat "$TMP/t/tmux.argv")" "0:attach: tmux attach -t lane-a:$want"
+  mkdir -p "$TMP/l"
+  out=$(PATH="$TMP/t/bin:$PATH" CLAUDE_CONFIG_DIR=/x/cfg ws_launch lane-a "$TMP/l" "printf %s" "$prompt"); rc=$?
+  argv=$(cat "$TMP/t/tmux.argv")
+  cmd=$(sed -n '7,$p' <<<"$argv")
+  check "$name — argv" "$rc:$out:$(sed -n 1,6p <<<"$argv" | tr '\n' ' ')" \
+    "0:attach: tmux attach -t lane-a:new-session -d -s lane-a -c $TMP/l "
+  check "$name — env" "${cmd%% printf *}" "env CLAUDE_CONFIG_DIR=/x/cfg"
+  check "$name — prompt through sh" "$(cd "$TMP/l" && sh -c "${cmd#env CLAUDE_CONFIG_DIR=/x/cfg }")" "$prompt"
 fi
 
-name="ws_launch: no -e pair without CLAUDE_CONFIG_DIR"
+name="ws_launch: no env prefix without CLAUDE_CONFIG_DIR"
 if windows; then skip_tmux "$name"; else
   stub_tmux "$TMP/t2"
   out=$(unset CLAUDE_CONFIG_DIR; PATH="$TMP/t2/bin:$PATH" ws_launch lane-a "$TMP/l" "claude" "$prompt"); rc=$?
   argv=$(cat "$TMP/t2/tmux.argv")
-  check "$name" "$rc:$(grep -c -x -- -e <<<"$argv"):$(sed -n 6p <<<"$argv")" "0:0:$TMP/l"
+  check "$name" "$rc:$(grep -c -x -- -e <<<"$argv"):$(sed -n 6p <<<"$argv"):$(sed -n 7p <<<"$argv" | cut -c1-7)" "0:0:$TMP/l:claude "
 fi
 
 name="ws_launch: no tmux returns 5 and starts nothing"
@@ -153,7 +163,10 @@ check "find: spec, register, plan and programme name the workspace (no owner)" "
 
 out=$(cd "$FDP" && ws list); rc=$?
 check "list: workspace and lane lines" "$rc:$out" "0:workspace $WT — programme $DATA — branch feat/data-programme — busy no — open 3
-  lane $LANE — plan $GATES — owner none — tmux - — ledger no ledger"
+  lane $LANE — plan $GATES — owner none — tmux - — ledger none — waiting"
+out=$(cd "$FDP" && WORKSPACE_NOW=1760000060 ws list); rc=$?
+check "list: a lane with no ledger waits only from half an hour after it was made" "$rc:$(tail -n 1 <<<"$out")" \
+  "0:  lane $LANE — plan $GATES — owner none — tmux - — ledger none"
 
 ws_claim "$FDP" 2026-11-29-data-gates s-lane-000001
 ws_beat s-lane-000001 0
@@ -509,7 +522,8 @@ if windows; then skip_tmux "$name"; else
   check "$name — attach line and record" "$rc:$(tail -n 1 <<<"$out"):$(lrec "$LLANE")" \
     "0:attach: tmux attach -t l1-data-programme--q:made 2026-11-29-q $LW l1-data-programme--q"
   check "$name — argv" "$(grep -A1 -x -- -s <<<"$argv" | tail -n 1):$(grep -A1 -x -- -c <<<"$argv" | tail -n 1):$(tail -n 1 <<<"$argv")" \
-    "l1-data-programme--q:$LLANE:claude --model opus --effort high $(printf %q "$lprompt")"
+    "l1-data-programme--q:$LLANE:claude --model opus --effort high \"\$(cat $(printf %q "$LLANE/.dforge/lane-prompt.txt"))\""
+  check "$name — the prompt file holds the handoff's first prompt" "$(cat "$LLANE/.dforge/lane-prompt.txt")" "$lprompt"
 fi
 
 name="A18: --launch without tmux exits 5 and prints the launch block"
@@ -657,7 +671,7 @@ printf 'w\n' > "$FW/w.txt" && git -C "$FW" add w.txt && git -C "$FW" commit -q -
 err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
 check "A12: remove is refused until the branch is merged" \
   "$rc:$err:$(kept "$FW"):$([ -e "$FP/.dforge/removed-worktrees" ] && echo parked || echo none)" \
-  "4:workspace: feat/data-programme is not merged into main; finish the feature first, or pass --discard:tree branch record:none"
+  "4:workspace: feat/data-programme is not merged into main; finish the feature first, or pass --discard to delete feat/data-programme and its 1 unmerged commits:tree branch record:none"
 
 out=$(cd "$FP" && ws --session s-f-00000001 remove --discard "$FW"); rc=$?
 check "A12: --discard removes and parks an unmerged workspace" \
@@ -676,6 +690,117 @@ err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
 check "remove: refused with a lane open or uncommitted files — uncommitted" "$rc:$err:$(kept "$FW"):$([ -f "$FW/u.txt" ] && echo file)" \
   "4:workspace: uncommitted files in $FW; commit or delete them, then run remove again:
 ?? u.txt:tree branch record:file"
+
+# --- final review: refusals, failure paths and guards ---
+fr_group r1
+(cd "$FP" && ws --session s-f-00000001 create --new other --kind register >/dev/null)
+err=$(cd "$FP" && ws remove 2>&1 >/dev/null); rc=$?
+check "remove: two workspaces and no path — exit 2, both kept" "$rc:$(head -n 1 <<<"$err"):$(kept "$FW")" \
+  "2:workspace: 2 workspaces; pass the one to remove::tree branch record"
+err=$(cd "$FP" && ws remove "$TMP" 2>&1 >/dev/null); rc=$?
+check "remove: a path that is not a workspace — exit 3, kept" "$rc:$err:$(kept "$FW")" \
+  "3:workspace: $TMP is not a workspace of $FP:tree branch record"
+err=$(cd "$FW" && ws remove 2>&1 >/dev/null); rc=$?
+check "remove: run from a workspace — exit 4, kept" "$rc:$err:$(kept "$FW")" \
+  "4:workspace: run remove in the primary checkout $FP:tree branch record"
+ws_repo "$TMP/z0"
+err=$(cd "$TMP/z0" && ws remove 2>&1 >/dev/null); rc=$?
+check "remove: no workspace — exit 3" "$rc:$err" "3:workspace: no workspace in $(ws_native "$TMP/z0")"
+
+fr_group r2
+mkdir -p "$FP/.dforge/sdd/auto-run"
+jq -n --arg ws "$FW" '{runId: "r-busy", active: true, session: "s-ar-00000002", isolation: "in-place",
+  startCheckout: $ws, workspace: $ws, plan: "docs/dforge/plans/x.md", phase: "execute"}' > "$FP/.dforge/sdd/auto-run/r-busy.json"
+ws_beat s-ar-00000002 0
+err=$(cd "$FP" && ws remove --discard 2>&1 >/dev/null); rc=$?
+check "remove --discard: refused while a live auto run uses the workspace" "$rc:$err:$(kept "$FW")" \
+  "4:workspace: $FW is busy: auto run r-busy is active here; let that work end, then run remove again:tree branch record"
+check "ws_busy: the plans it is told to except do not count" \
+  "$(ws_busy "$FW" docs/dforge/plans/y.md docs/dforge/plans/x.md >/dev/null && echo busy || echo idle):$(ws_busy "$FW" docs/dforge/plans/y.md)" \
+  "idle:auto run r-busy is active here"
+rm -f "$FP/.dforge/sdd/auto-run/r-busy.json"
+
+mg_group m9
+git init -q --bare "$TMP/m9.git"
+git -C "$MW" remote add origin "$TMP/m9.git"
+git -C "$MW" push -q -u origin feat/data-programme 2>/dev/null
+git clone -q -b feat/data-programme "$TMP/m9.git" "$TMP/m9-other" 2>/dev/null
+commit_r() { printf '%s\n' "$2" > "$1/$2.txt" && git -C "$1" add "$2.txt" && git -C "$1" commit -q -m "$2"; }
+commit_r "$TMP/m9-other" remote && git -C "$TMP/m9-other" push -q 2>/dev/null
+git -C "$MW" update-ref refs/heads/feat/data-programme \
+  "$(git -C "$MW" commit-tree -p feat/data-programme -m local 'feat/data-programme^{tree}')"
+err=$(cd "$MW" && ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1 >/dev/null); rc=$?
+check "merge: a diverged upstream refuses the pull, returns to the branch and frees the lock" \
+  "$rc:$(grep -c 'git pull --ff-only of feat/data-programme failed' <<<"$err"):$(git -C "$MW" branch --show-current):$(lock_status)" \
+  "4:1:plan/p:finish-lock: free"
+
+fr_group m10
+git -C "$FW" branch b10
+printf 'dirty\n' >> "$FW/$DATA"
+before=$(git -C "$FW" rev-parse HEAD)
+err=$(cd "$FW" && ws --session s-f-00000001 merge --plan docs/dforge/plans/2026-11-29-p.md --branch b10 2>&1 >/dev/null); rc=$?
+check "merge: uncommitted tracked changes refuse it, head unchanged" "$rc:$err:$(git -C "$FW" rev-parse HEAD)" \
+  "4:workspace: $FW has uncommitted tracked changes; commit or stash them, then run merge again:$before"
+err=$(cd "$FW" && ws --session s-f-00000001 sync 2>&1 >/dev/null); rc=$?
+check "sync: uncommitted tracked changes refuse it, head unchanged" "$rc:$(grep -c 'has uncommitted tracked changes' <<<"$err"):$(git -C "$FW" rev-parse HEAD)" \
+  "4:1:$before"
+git -C "$FW" checkout -q -- "$DATA"
+
+fr_group g1
+out=$(cd "$FP" && ws_outside register "$FW/$DATA"); rc=$?
+check "ws_outside: an absolute path into the workspace is still owned" "$rc:$(grep -c "belongs to the programme of workspace $FW" <<<"$out")" "0:1"
+cp "$FW/.dforge/sdd/workspace.json" "$TMP/g1.json"
+printf '{not json' > "$FW/.dforge/sdd/workspace.json"
+out=$(cd "$FP" && ws_outside register "$DATA"); rc=$?
+check "ws_outside: an unreadable workspace record refuses, naming it" "$rc:$(grep -c "cannot read the record of workspace $FW" <<<"$out")" "0:1"
+cp "$TMP/g1.json" "$FW/.dforge/sdd/workspace.json"
+rm "$FP/$DATA"
+err=$(cd "$FP" && bash "$SCRIPTS/register" set "$DATA" 1 done --note x 2>&1 >/dev/null); rc=$?
+check "register set: the workspace refusal comes before the file check" "$rc:$(grep -c 'belongs to the programme' <<<"$err")" "4:1"
+git -C "$FP" checkout -q -- "$DATA"
+out=$(cd "$FW" && bash "$SCRIPTS/roadmap" status --line); rc=$?
+check "roadmap status --line: no roadmap in an epic-register workspace prints nothing" "$rc:$out" "0:"
+
+ws_repo "$TMP/g2"
+mkdir -p "$TMP/g2/.dforge/sdd"
+printf '{"programme":"x","branch":"evil"}\n' > "$TMP/g2/.dforge/sdd/workspace.json"
+git -C "$TMP/g2" add -f .dforge/sdd/workspace.json && git -C "$TMP/g2" commit -q -m tracked
+check "ws_top: a workspace record the repository tracks is no workspace" "$(ws_top "$TMP/g2" && echo ws || echo none)" "none"
+
+ws_repo "$TMP/z9"
+err=$(cd "$TMP/z9" && ws create --new ../x --kind roadmap 2>&1); rc=$?
+check "create --new: a NAME with a path separator is refused, nothing created" "$rc:$(grep -c 'takes letters, digits' <<<"$err"):$(created "$TMP/z9")" "2:1:1 0"
+printf 'docs/dforge/plans/completed.md merge=union -text\n' > "$TMP/z9/.gitattributes"
+git -C "$TMP/z9" commit -q -am 'attribute with another flag'
+out=$(cd "$TMP/z9" && ws --session s-z-00000009 create --programme "$DATA" 2>&1); rc=$?
+check "create: an equivalent merge=union line is accepted and not appended again" \
+  "$rc:$(grep -c merge=union "$TMP/z9/.gitattributes"):$(created "$TMP/z9")" "0:1:2 1"
+ws_repo "$TMP/z10"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --arg programme "*) exit 1 ;; esac\nexec jq "$@"\n' > "$TMP/jq-fail"
+chmod +x "$TMP/jq-fail"
+err=$(cd "$TMP/z10" && DFORGE_JQ="$TMP/jq-fail" ws --session s-z-00000010 create --programme "$DATA" 2>&1); rc=$?
+check "create: a record it cannot write removes the worktree and branch it made" \
+  "$rc:$(grep -c 'cannot write' <<<"$err"):$(created "$TMP/z10")" "1:1:1 0"
+
+(
+  export HOME="$TMP/home-dm2"
+  mkdir -p "$HOME"
+  mkdir -p "$TMP/z11" && git init -q -b main "$TMP/z11"
+  . "$HERE/fixtures/darkmem-stores.sh"
+  stores_home "$HOME" "$TMP/z11" fx darkmem local >/dev/null
+  err=$(cd "$TMP/z11" && ws create --new p --kind roadmap 2>&1); rc=$?
+  check "create --new: under darkmem an empty repository stays empty" \
+    "$rc:$(grep -c 'documents live in darkmem' <<<"$err"):$(git -C "$TMP/z11" rev-parse -q --verify HEAD || echo no-commit)" "4:1:no-commit"
+  printf '%s\n%s\n' "$pass" "$fail" > "$TMP/z11.counts"
+)
+{ read -r pass; read -r fail; } < "$TMP/z11.counts"
+
+mg_group m11
+own_lock() { (cd "$MP" && bash "$LOCKFL" --session s-hold-0000001 take >/dev/null 2>&1); }
+ws_beat s-hold-0000001 0
+own_lock
+err=$(cd "$MW" && WORKSPACE_LOCK_WAIT=1 ws --session s-m-00000001 merge --plan "$MPLAN" 2>&1 >/dev/null); rc=$?
+check "merge: a held lock is waited for aloud, then refused" "$rc:$(grep -c '^workspace: waiting up to 1s for the finish lock' <<<"$err")" "4:1"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

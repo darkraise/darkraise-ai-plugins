@@ -26,6 +26,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+cd "$TMP" || exit 1
 export GIT_CONFIG_NOSYSTEM=1 TZ=UTC
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
@@ -40,7 +41,10 @@ IMPORTS=docs/dforge/specs/data-imports-design.md EXPORTS=docs/dforge/specs/data-
 PG=docs/dforge/plans/2026-11-29-data-gates.md PI=docs/dforge/plans/2026-11-29-data-imports.md
 PE=docs/dforge/plans/2026-11-29-data-exports.md
 WB=feat/data-programme
-top() { git -C "$1" rev-parse --show-toplevel | tr -d '\r'; }
+# A checkout a failed step never made names a path under $TMP that does not
+# exist: an empty one sends `git -C ""` to the caller's repository and
+# "$X/file" to the filesystem root.
+top() { git -C "$1" rev-parse --show-toplevel 2>/dev/null | tr -d '\r' | grep . || printf '%s/missing\n' "$TMP"; }
 # run_in DIR CMD… — CMD in DIR with stderr in $TMP/err.
 run_in() { local dir=$1; shift; (cd "$dir" && "$@" 2>"$TMP/err"); }
 commit_file() { printf '%s\n' "$2" > "$1/$2.txt" && git -C "$1" add "$2.txt" && git -C "$1" commit -q -m "$2"; }
@@ -156,6 +160,17 @@ rm -rf "$W/.dforge/sdd/2026-11-29-data-imports"
 OUT=$(run_in "$W" timeout 60 bash "$NS" --print --project)
 has "A29: a lane kept workspace-busy merges at the next idle finishing — routed first" \
   "$(grep '^\*\*Next:\*\*' <<<"$OUT")" "Merge the lane of \`$PE\` (kept workspace-busy) into $WB with dforge:finishing-a-development-branch."
+# At an auto run's own finish its run is still active: the finished plan's run
+# does not keep the workspace busy.
+mkdir -p "$R/.dforge/sdd/auto-run"
+jq -n --arg ws "$W" --arg plan "$PI" --arg sid "$SID" '{runId: "r-fin", active: true, session: $sid, isolation: "in-place",
+  startCheckout: $ws, workspace: $ws, plan: $plan, phase: "final"}' > "$R/.dforge/sdd/auto-run/r-fin.json"
+printf -- '- 2026-11-30 — `%s` — merged\n' "$PI" >> "$W/docs/dforge/plans/completed.md"
+OUT=$(run_in "$W" timeout 60 bash "$NS" --print --complete "$PI")
+has "A29: a lane kept workspace-busy merges at the next idle finishing — routed first at an auto run's own finish" \
+  "$(grep '^\*\*Next:\*\*' <<<"$OUT")" "Merge the lane of \`$PE\` (kept workspace-busy) into $WB with dforge:finishing-a-development-branch."
+rm -f "$R/.dforge/sdd/auto-run/r-fin.json"
+git -C "$W" checkout -q -- docs/dforge/plans/completed.md
 run_in "$W" bash "$WSS" --session "$SID" merge --plan "$PE" >/dev/null; r1=$?
 run_in "$W" bash "$FL" --session "$SID" release >/dev/null; r2=$?
 check "A29: a lane kept workspace-busy merges at the next idle finishing — merged" \

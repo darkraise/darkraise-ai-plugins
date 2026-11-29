@@ -10,10 +10,13 @@ _WP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # file but PLAN's workspace, the worktree record, the self-ignore files and
 # locks.
 _wp_files() {
-  local skip=""
+  local skip="" list
   [ -d "$1" ] || return 0
   [ -z "${2:-}" ] || skip="sdd/$(basename "$2" .md)"
-  (cd "$1" && find . -mindepth 1 \( -type f -o -type l \) -print) | sed 's#^\./##' | while IFS= read -r rel; do
+  # A find that failed listed only part of the state: nothing may be parked from it.
+  list=$(cd "$1" && find . -mindepth 1 \( -type f -o -type l \) -print) || return 1
+  sed 's#^\./##' <<<"$list" | while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
     case $rel in
       sdd/worktree.json|.gitignore|*/.gitignore|*.lock|*.lock/*|*/*.lock/*) continue ;;
     esac
@@ -35,7 +38,7 @@ _wp_move() { # _wp_move FROM TO
 wp_park() {
   local state files home parked name i=2 rel n=0
   state=$(dforge_dir state "$1")
-  files=$(_wp_files "$state" "${3:-}")
+  files=$(_wp_files "$state" "${3:-}") || { printf '\t0\tcannot list the state files in %s\n' "$state"; return 1; }
   if [ -z "$files" ]; then printf '\t0\n'; return 0; fi
   home="$(dforge_dir state "$2")/removed-worktrees"
   mkdir -p -- "$home"

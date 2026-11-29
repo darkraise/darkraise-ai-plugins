@@ -148,11 +148,12 @@ roadmap_epic_counts() {
   return 0
 }
 
-# roadmap_line ROOT — the one-line summary the SessionStart hook injects.
+# roadmap_line ROOT [FILE] — the one-line summary the SessionStart hook
+# injects, of FILE when given, else of the checkout's roadmap.
 roadmap_line() {
-  local root=$1 file cur m name reg counts resolved total open_list
-  file=$(roadmap_file "$root")
-  [ -n "$file" ] || return 0
+  local root=$1 file=${2:-} cur m name reg counts resolved total open_list
+  [ -n "$file" ] || file=$(roadmap_file "$root")
+  [ -n "$file" ] && [ -f "$file" ] || return 0
   cur=$(roadmap_current "$file")
   if [ -z "$cur" ]; then
     printf 'Roadmap: every milestone is closed (%s).\n' "$(dforge_name "$file" "$root")"
@@ -279,7 +280,7 @@ _programme_scope_plan() {
 # current milestone's registers, else every register, less each register a
 # workspace's programme owns.
 _programme_scope_all() {
-  local root=$1 map cur primary ws owned=""
+  local root=$1 map cur primary ws owned="" reg
   map=$(roadmap_file "$root")
   cur=""
   [ -z "$map" ] || cur=$(roadmap_current "$map")
@@ -287,7 +288,11 @@ _programme_scope_all() {
   if primary=$(plan_primary_root "$root"); then
     while IFS= read -r ws; do
       [ -n "$ws" ] || continue
-      owned+=$(programme_registers "$root" "$(ws_get programme "$ws")")$'\n'
+      # The programme is read on the workspace branch, where it may name
+      # registers this checkout's copy does not; each maps back to ROOT.
+      while IFS= read -r reg; do
+        [ -z "$reg" ] || owned+=$(dforge_resolve "$(_ws_plan_key "$reg" "$ws")" "$root")$'\n'
+      done < <(programme_registers "$ws" "$(ws_get programme "$ws")")
     done < <(ws_all "$primary")
   fi
   {
