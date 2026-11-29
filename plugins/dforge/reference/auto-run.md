@@ -26,6 +26,11 @@ from the checkout the design was made in:
 `--isolation` is the spec review's `Worktree:` answer, or the offer's choice,
 under `worktree=ask`; `worktree` under `always`; `in-place` under `never`. A
 preference your human partner's instructions name outranks the setting.
+In a feature workspace or lane (`scripts/workspace status` exits 0), the
+workspace is the isolation: `start` and `preflight` record or report
+`in-place` whatever `--isolation` says, printing `auto-run: <top> is a feature
+workspace; isolation in-place` once on stderr, and in a lane `start` records
+the workspace branch as the run's base.
 
 `--register` names the item register when one is open; without it the script
 creates `<docs>/registers/<date>-<slug>-auto.md` in this checkout and prints
