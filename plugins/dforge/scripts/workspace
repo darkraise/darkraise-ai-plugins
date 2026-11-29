@@ -357,6 +357,18 @@ _ws_owner_live() {
   return 1
 }
 
+# _ws_safe_launch CMD — CMD rebuilt with each word quoted, when it is one of
+# the two launch shapes next-step builds from a plan's Execution line; status
+# 1 for anything else, which tmux would otherwise hand to a shell.
+_ws_safe_launch() {
+  local w='[]A-Za-z0-9._:@/+=[-]+' claude codex words word out=""
+  claude="^claude --model $w --effort $w\$" codex="^codex -m $w -c $w\$"
+  [[ $1 =~ $claude ]] || [[ $1 =~ $codex ]] || return 1
+  read -ra words <<<"$1"
+  for word in "${words[@]}"; do out+="${out:+ }$(printf %q "$word")"; done
+  printf '%s\n' "$out"
+}
+
 # ws_lane_open --plan P [--launch] — make the lane of P beside the workspace,
 # or reuse one with no live owner, write its handoff with next-step, and print
 # its launch block or start it in tmux.
@@ -421,6 +433,8 @@ ws_lane_open() {
     cmd=$(_ws_fence "$hfile" "Launch in ")
     prompt=$(_ws_fence "$hfile" "Paste as the first prompt:")
     [[ $cmd != "cd '"* ]] || cmd=${cmd#*"' && "}
+    cmd=$(_ws_safe_launch "$cmd") ||
+      { _ws_fail 4 "the launch command in $hfile is not a plain claude or codex launch; start the lane by hand"; return; }
     tname=$(printf '%s' "$(basename "$lane")" | tr -c 'A-Za-z0-9_-' '-')
     ws_launch "$tname" "$lane" "$cmd" "$prompt"
     rc=$?

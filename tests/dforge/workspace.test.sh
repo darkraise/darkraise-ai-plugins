@@ -524,6 +524,16 @@ if windows; then skip_tmux "$name"; else
     "5:1:1:made 2026-11-29-q $LW null"
 fi
 
+name="A18: --launch refuses a launch command that is not a plain claude or codex launch"
+if windows; then skip_tmux "$name"; else
+  ln_group l5
+  sed -i 's/`claude --model opus --effort high`/`claude --model opus;touch${IFS}INJECTED --effort high`/' "$LW/$LQ"
+  git -C "$LW" commit -q -am 'odd execution line'
+  stub_tmux "$TMP/lt5"
+  err=$(cd "$LW" && PATH="$TMP/lt5/bin:$PATH" ws --session s-l-00000001 lane open --plan "$LQ" --launch 2>&1 >/dev/null); rc=$?
+  check "$name" "$rc:$(grep -c 'is not a plain claude or codex launch' <<<"$err"):$([ -e "$TMP/lt5/tmux.argv" ] && echo argv || echo none)" "4:1:none"
+fi
+
 ln_group l3
 ws_claim "$LP" 2026-11-29-q s-own-0000001
 ws_beat s-own-0000001 0
