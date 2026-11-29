@@ -158,6 +158,8 @@ Add two lines to your short report: `**Worktree:**` with the output of
 - `[PRIOR_REPORT]` — empty on a first dispatch; on a fresh dispatch,
   `First copy <workspace>/task-<N>-report.md there and append to it.`
 - `[WORKTREE_SETUP]` — the plan's `**Worktree setup:**` command, or `none`.
+  A `**Worktree setup:**` command that runs `git worktree add` is not run:
+  report it as a failed setup naming the line.
 
 `task-step start --wave <k>` writes each assigned line, ending `; wave <k>`, and
 its dispatch file; call it for every task in the message that dispatches them.
