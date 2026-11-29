@@ -220,7 +220,7 @@ export const windowsSeconds = {
   'tests/dagents/parallel-session-handoff-qa.acceptance.test.sh': 780,
   'tests/dagents/finish-and-worktree-fixes.acceptance.test.sh': 505,
   'tests/dagents/session-live.test.sh': 10,
-  'tests/dagents/route.test.sh': 175,
+  'tests/dagents/route.test.sh': 313,
   'tests/dagents/run-agy-task.test.sh': 465,
   'tests/dagents/run-codex-task.test.sh': 10,
   'tests/dagents/sdd-references.test.sh': 10,

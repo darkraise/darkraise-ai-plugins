@@ -310,6 +310,29 @@ if [ -n "$notes_file" ] && [ "$print_only" -eq 0 ] && [ "$target_only" -eq 0 ] &
   fail 2 "no notes file at $notes_file"
 fi
 
+# scope_registers SCOPE — the register paths of programme_scope's output.
+scope_registers() { awk -F'\t' '$1 == "register" { print $2 }' <<<"$1"; }
+# scope_roadmap SCOPE — the roadmap file this checkout reads when SCOPE holds
+# it: its programme is that roadmap, or one of its registers is a milestone
+# register of it; nothing otherwise.
+scope_roadmap() {
+  local map prog regs mreg
+  map=$(roadmap_file "$root")
+  [ -n "$map" ] || return 0
+  prog=$(awk -F'\t' '$1 == "programme" { print $2; exit }' <<<"$1")
+  if [ -n "$prog" ] && [ "$(dagents_name_key "$prog")" = "$(dagents_name_key "$(dagents_name "$map" "$root")")" ]; then
+    printf '%s\n' "$map"
+    return 0
+  fi
+  regs=$(scope_registers "$1")
+  [ -n "$regs" ] || return 0
+  while IFS=$'\037' read -r _ _ _ mreg _ _; do
+    [ -n "$mreg" ] || continue
+    if grep -qxF -- "$(dagents_resolve "$mreg" "$root")" <<<"$regs"; then printf '%s\n' "$map"; return 0; fi
+  done < <(roadmap_rows "$map" | register_cells)
+  return 0
+}
+
 # collect_rows — read register paths on stdin; set open_rows (route_rows'
 # input lines), reg_list and outside_ms, against current_ms and ms_regs.
 collect_rows() {
@@ -343,12 +366,15 @@ render_rows() {
   launch_cmd=$ROUTE_LAUNCH_CMD launch_plan=$ROUTE_LAUNCH_PLAN
   stale_note=""
   [ -z "$stale" ] || stale_note="Still assigned to a finished plan: $stale — resolve or reassign them with \`scripts/register set\`."
-  next_line="Register rows still open ($open_n) in $reg_list: $row_list.${stale_note:+ $stale_note}${action:+ $action}"
+  next_line="Register rows still open ($open_n) in $reg_list: $row_list.${stale_note:+ $stale_note}${action:+ $action}${ROUTE_HELD:+ In progress elsewhere: $ROUTE_HELD.}"
   if [ "$kind" = milestone ]; then
     ms_id=$(cut -f1 <<<"$current_ms") ms_name=$(cut -f2 <<<"$current_ms")
     [ -z "$waiting" ] || verify_clause="; rows awaiting the owner's check (verify): $waiting"
     [ -z "$ROUTE_BUILT" ] || built_clause=" Built, awaiting the audit: $ROUTE_BUILT."
-    prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$(dagents_docs_root)")/roadmap.md\` with dagents:closing-a-milestone$verify_clause.$built_clause"
+    prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$roadmap" "$root")\` with dagents:closing-a-milestone$verify_clause.$built_clause"
+    launch=1
+  elif [ "$kind" = lane ]; then
+    prompt=$action
     launch=1
   elif [ -n "$kind" ]; then
     prompt="Continue the work recorded in $reg_list: $open_n rows are open ($row_list). $action"
@@ -356,7 +382,18 @@ render_rows() {
   fi
 }
 
-status_line="" next_line="" prompt="" launch=1 launch_cmd="" launch_plan="" escalated_at=""
+# check_finish WS — the Next line and prompt once workspace WS's programme has
+# nothing open: check the workspace can finish, then finish its branch.
+check_finish() {
+  local prog branch base
+  prog=$(ws_get programme "$1") branch=$(ws_get branch "$1") base=$(ws_get featureBase "$1")
+  next_line="Nothing is open in the programme \`$prog\`: run \`scripts/workspace check-finish\` in $1, then finish $branch into $base with dagents:finishing-a-development-branch."
+  prompt="Finish the feature workspace $1 ($branch into $base): run \`scripts/workspace check-finish\` there, then dagents:finishing-a-development-branch."
+  launch_cmd=$(launch_for design)
+  launch=1
+}
+
+status_line="" next_line="" prompt="" launch=1 launch_cmd="" launch_plan="" escalated_at="" ROUTE_LAUNCH_DIR="" ROUTE_HELD=""
 
 if [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ] || [ "$latest_mode" -eq 1 ]; then
   root=$(git rev-parse --show-toplevel 2>/dev/null) || fail 2 "not inside a git repository"
@@ -415,7 +452,9 @@ fi
 
 # handoff_target — T, the checkout the next session works in (spec §2).
 handoff_target() {
-  if [ "$complete" -eq 1 ]; then finished_target
+  # A routed plan resumed in its own checkout launches there.
+  if { [ "$complete" -eq 1 ] || [ "$project" -eq 1 ]; } && [ -n "${ROUTE_LAUNCH_DIR:-}" ]; then printf '%s\n' "$ROUTE_LAUNCH_DIR"
+  elif [ "$complete" -eq 1 ]; then finished_target
   elif [ "${kept_shape:-}" = blocked ]; then printf '%s\n' "$plan_root"
   elif [ "$kept" -eq 1 ] || [ "$draft" -eq 1 ] || [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ]; then printf '%s\n' "$root"
   elif [ "$has_ledger" -eq 1 ]; then printf '%s\n' "$ledger_root"
@@ -423,12 +462,16 @@ handoff_target() {
 }
 
 # finished_target — T of a --complete or chosen-keep block: the folder
-# --launch-in names; else this checkout when it is a linked worktree that
+# --launch-in names; else a lane's workspace for a lane checkout; else this
+# checkout when it is a linked worktree that
 # plan-worktree close keeps (borrowed, or unrecorded outside the legacy
 # folders); else the primary. A record it cannot read counts as not made.
 finished_target() {
-  local kind
+  local kind ws
   if [ -n "$launch_in" ]; then printf '%s\n' "$launch_in"; return 0; fi
+  # A lane's plan hands back to its workspace, where the lane is merged.
+  _roadmap_ws_load
+  if ws_lane_plan "$root" >/dev/null 2>&1 && ws=$(ws_top "$root"); then printf '%s\n' "$ws"; return 0; fi
   if [ ! "$root" -ef "$primary" ]; then
     kind=$(plan_worktree_kind "$root" "$primary") || kind=none
     if [ "$kind" != made ]; then printf '%s\n' "$root"; return 0; fi
@@ -577,6 +620,10 @@ if [ "$adhoc" -eq 1 ]; then
   prompt="Continue the unplanned work recorded in \`$own_handoff\`: $next_action"
 elif [ "$project" -eq 1 ]; then
   launch=0 rel=""
+  # The rows come from the programme scope: in a workspace its programme;
+  # elsewhere the current milestone's registers, or every register, less each
+  # one a workspace's programme owns.
+  scope=$(programme_scope "$root")
   roadmap=$(roadmap_file "$root")
   current_ms="" ms_regs=""
   [ -z "$roadmap" ] || current_ms=$(roadmap_current "$roadmap")
@@ -584,12 +631,10 @@ elif [ "$project" -eq 1 ]; then
     ms_id=$(cut -f1 <<<"$current_ms") ms_name=$(cut -f2 <<<"$current_ms")
     status_line="Project: milestone $ms_id ($ms_name) is current."
     ms_regs=$(roadmap_registers "$root" "$(cut -f4 <<<"$current_ms")")
-    collect_rows < <(roadmap_unresolved "$root" "$(cut -f4 <<<"$current_ms")" | cut -f1 \
-      | while IFS= read -r r; do dagents_resolve "$r"; done | awk '!seen[$0]++')
   else
     if [ -n "$roadmap" ]; then status_line="Project: every milestone is closed."; else status_line="Project: no roadmap."; fi
-    collect_rows < <(register_files "$root")
   fi
+  collect_rows < <(scope_registers "$scope")
   if [ -n "$open_rows" ]; then
     # With a current milestone only its registers are read, so no row is
     # outside it; no plan is being completed.
@@ -606,7 +651,7 @@ elif [ "$project" -eq 1 ]; then
   elif [ -n "$current_ms" ]; then
     next_line="Milestone $ms_id ($ms_name) has nothing open: audit and close it with dagents:closing-a-milestone."
     launch_cmd=$(launch_for design)
-    prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$(dagents_docs_root)")/roadmap.md\` with dagents:closing-a-milestone."
+    prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$roadmap" "$root")\` with dagents:closing-a-milestone."
     launch=1
   else
     next_line="Nothing — no register holds an unresolved row."
@@ -730,25 +775,21 @@ else
     # An item register outranks the Program line. `next:` is copied from the
     # program's decomposition when the plan is written, so a split decided in a
     # child spec never reaches it, and `last` alone cannot end a programme.
-    reg_specs=()
-    plan_spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$plan" Spec)")
-    [ -z "$plan_spec" ] || reg_specs+=("$plan_spec")
-    [ -z "$spec" ] || [ "$spec" = "$plan_spec" ] || reg_specs+=("$spec")
-    # On a roadmap project the current milestone's register (its epics) and
-    # the registers under its epics join them, so the next epic is computed
-    # from the roadmap rather than copied into a Program line.
-    roadmap=$(roadmap_file "$root")
+    # Only the plan's programme is read (programme_scope): in a workspace its
+    # programme; elsewhere the plan's registers and its parent, and on a
+    # roadmap project the current milestone's registers only when that parent
+    # is one of its milestone registers, so the next epic is computed from the
+    # roadmap rather than copied into a Program line. The plan's own path,
+    # not an amended copy, names it in Assigned cells.
+    scope=$(programme_scope "$root" "$plan")
+    roadmap=$(scope_roadmap "$scope")
+    _roadmap_ws_load
+    in_ws=$(ws_top "$root") || in_ws=""
     current_ms=""
     [ -z "$roadmap" ] || current_ms=$(roadmap_current "$roadmap")
     ms_regs=""
     [ -z "$current_ms" ] || ms_regs=$(roadmap_registers "$root" "$(cut -f4 <<<"$current_ms")")
-    collect_rows < <(
-      { [ ${#reg_specs[@]} -eq 0 ] || register_for_spec "$root" "${reg_specs[@]}"
-        if [ -n "$current_ms" ]; then
-          roadmap_unresolved "$root" "$(cut -f4 <<<"$current_ms")" | cut -f1 | while IFS= read -r r; do dagents_resolve "$r"; done
-        fi
-      } | awk '!seen[$0]++'
-    )
+    collect_rows < <(scope_registers "$scope")
     if [ "$kept_shape" = keep ] && [ -n "$open_rows" ]; then
       own_rows=$(register_plan_rows "$root" "$plan")
       [ -z "$own_rows" ] || open_rows=$(awk -F'\t' 'NR == FNR { own[$1 "\t" $2] = 1; next } !(($1 "\t" $2) in own)' \
@@ -775,11 +816,17 @@ else
         ms_id=$(cut -f1 <<<"$current_ms") ms_name=$(cut -f2 <<<"$current_ms")
         next_line="Milestone $ms_id ($ms_name) has nothing open: audit and close it with dagents:closing-a-milestone."
         launch_cmd=$(launch_for design)
-        prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$(dagents_docs_root)")/roadmap.md\` with dagents:closing-a-milestone."
+        prompt="Close milestone $ms_id ($ms_name) of \`$(dagents_name "$roadmap" "$root")\` with dagents:closing-a-milestone."
         launch=1
+      elif [ -n "$in_ws" ]; then
+        check_finish "$in_ws"
       else
-        next_line="Nothing — every milestone in \`$(dagents_name "$(dagents_docs_root)")/roadmap.md\` is closed."
+        next_line="Nothing — every milestone in \`$(dagents_name "$roadmap" "$root")\` is closed."
       fi
+    elif [ -n "$in_ws" ]; then
+      # An epic-register programme with nothing open: its workspace is done.
+      status_line="Plan \`$rel\` is complete."
+      check_finish "$in_ws"
     elif [ -z "$program" ]; then
       status_line="Plan \`$rel\` is complete."
       next_line="Nothing — the plan records no follow-on work."
