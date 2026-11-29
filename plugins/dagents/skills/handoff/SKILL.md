@@ -94,7 +94,7 @@ cleanly."
    under the finish lock, in a Bash call whose `timeout` is 600000:
    `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <paths> && git commit -m "<message>" -- <paths>'`.
    The `git commit` and its message stay in the text of the Bash call, where
-   the attribution guard reads them; an apostrophe in the message is written
+   the attribution guard reads them; the message holds no backtick, `$`, `"` or `\`, which the inner shell would expand, and an apostrophe in it is written
    `'\''` inside the single-quoted script, never moved to a `-F` file. In a
    linked worktree `with` runs it at once. On exit 4 repeat the call until
    `DAGENTS_FINISH_WAIT` seconds (default 3600) have passed since the first;

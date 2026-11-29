@@ -495,7 +495,9 @@ reason marks the run as stopped and sends a `blocked` notice.
 checkout. Every commit of a spec, register, plan or `.gitignore` names its
 paths and stages and commits them in one command under
 `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <paths> && git commit -m "<message>" -- <paths>'`,
-in a Bash call whose `timeout` is 600000, repeated on exit 4 until
+its message holding no backtick, `$`, `"` or `\` (the inner shell expands
+them) and each apostrophe written `'\''`, in a Bash call whose `timeout`
+is 600000, repeated on exit 4 until
 `DAGENTS_FINISH_WAIT` seconds (default 3600) have passed. A local merge (Option
 1 of finishing) takes the lock before the checkout of the base and releases
 it once the merged result is green and the primary is back on its branch, or
