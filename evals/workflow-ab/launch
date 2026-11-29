@@ -38,7 +38,14 @@ max_seconds=${WAB_MAX_SECONDS:-$((max_minutes * 60))}
 name="wab-$arm-$run"
 # Session commands take =NAME; pane commands need =NAME: (its active pane).
 pane="=$name:"
-state_file="$clone/.$arm/sdd/auto-run.json"
+# The run's state: its run file (the newest under auto-run/), else the
+# auto-run.json an arm from before per-run files writes.
+state_now() {
+  local f
+  f=$(ls -t "$clone/.$arm/sdd/auto-run/"*.json 2>/dev/null | head -n 1)
+  state_file=${f:-$clone/.$arm/sdd/auto-run.json}
+}
+state_now
 
 # --- exactly the arm's plugin: nothing the clone's project settings enable ---
 settings_files=()
@@ -97,6 +104,7 @@ cleanup() {
 end_run() { # end_run OUTCOME
   local bound=$sid
   if [ "$1" != finished ]; then
+    state_now
     [ -f "$state_file" ] && bound=$(jq -r --arg s "$sid" '.session // $s' < "$state_file" 2>/dev/null)
     ar "${bound:-$sid}" stop --reason "workflow-ab: $1" >> "$dir/out/seed.log" 2>&1
   fi
@@ -141,7 +149,8 @@ seed() {
   } >> "$dir/out/seed.log" 2>&1
 }
 
-run_state() { # run_state — finished, stopped or nothing, from the arm's auto-run.json
+run_state() { # run_state — finished, stopped or nothing, from the arm's run state
+  state_now
   [ -f "$state_file" ] || return 0
   if [ -n "$(jq -r '.stopped // empty' < "$state_file" 2>/dev/null)" ]; then echo stopped
   elif [ "$(jq -r '[.active, .phase] | map(tostring) | join(" ")' < "$state_file" 2>/dev/null)" = "false finish" ]; then echo finished
@@ -185,6 +194,7 @@ while :; do
       wait_for=2
       ;;
     watch)
+      state_now
       if [ -f "$state_file" ]; then
         current=$(jq -r '.session // empty' < "$state_file" 2>/dev/null)
         # The nested session writes this file: only a plain session id is kept.

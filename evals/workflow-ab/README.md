@@ -81,7 +81,8 @@ It accepts the folder-trust prompt, waits for the cockpit's heartbeat, then
 seeds the run through the arm's own switch path (`auto-run start`, `phase
 plan`, `attach --plan`, `next-step`, `switch`, and a first prompt answered
 `Auto run: switching`). Every session id the run binds is appended to
-`sessions`. Every 30 seconds it reads the run's `auto-run.json`: `finished`
+`sessions`. Every 30 seconds it reads the run's state (its run file under
+`sdd/auto-run/`, else an older arm's `auto-run.json`): `finished`
 once the run is inactive in its finish phase with no stop reason, `stopped`
 when it has one or when the session ends before the run finishes. At `--max-minutes` (default 720; `WAB_MAX_SECONDS` overrides
 it) it stops the bound run, kills its tmux session and the session's process
