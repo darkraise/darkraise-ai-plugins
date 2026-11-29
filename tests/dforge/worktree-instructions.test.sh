@@ -107,5 +107,16 @@ for touch in \
     "$(grep -cF 'scripts/workspace status' <<<"${touch#*|}" | sed 's/^[1-9][0-9]*$/yes/')" 'yes'
 done
 
+# --- where workspaces start ---
+PP="$P/skills/planning-a-product/SKILL.md" BS="$P/skills/brainstorming/SKILL.md"
+check 'A33: a legacy roadmap no longer turns a product away' \
+  "$(grep -cF 'A project that already has `<docs>/roadmap.md` does not come here' "$PP"):$(grep -c '^A feature workspace that already has a programme does not come here' "$PP")" '0:1'
+check 'A24: M0 and the epic register create the workspace first — planning-a-product' \
+  "$(grep -cF 'scripts/workspace create --new <slug> --kind roadmap' "$PP")" '1'
+check 'A24: M0 and the epic register create the workspace first — brainstorming' \
+  "$(awk '/^\*\*Opening an item register:\*\*/ { on = 1 } on && /^\*\*Self-reviewing/ { exit } on' "$BS" | grep -cF 'scripts/workspace create --new <slug> --kind register')" '1'
+check 'A24: no other skill suggests a worktree for a programme' \
+  "$(cd "$P/skills" && grep -rl 'workspace create' . | sort | tr '\n' ' ')" './brainstorming/SKILL.md ./planning-a-product/SKILL.md '
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
