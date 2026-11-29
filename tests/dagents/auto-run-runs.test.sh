@@ -222,10 +222,12 @@ set_field "$f9" '.phase = "execute" | .workspace = null'
 b9=$(cksum < "$f9")
 ar_in "$W2" --session s-work-0008 task-complete >/dev/null 2>&1; st1=$?
 a9=$(cksum < "$f9")
+b8=$(cksum < "$f8")
 ar_in "$W1" --session s-work-0009 phase final >/dev/null 2>&1; st2=$?
 check "workspace: task-complete and phase final record a missing workspace" \
   "$st1|$(field "$f8" .workspace)|$st2|$(field "$f9" '.workspace, .phase' | paste -sd'|' -)" "0|$NW2|0|$NW1|final"
 check "A2: task-complete leaves the other run files unchanged" "$a9" "$b9"
+check "A2: phase final leaves the other run files unchanged" "$(cksum < "$f8")" "$b8"
 ar_in "$R" --session s-work-0016 start --spec "$SP/sixteen-design.md" --isolation worktree >/dev/null 2>&1
 f16=$(run_state_file "$R" s-work-0016)
 set_field "$f16" '.phase = "execute" | .workspace = null'
