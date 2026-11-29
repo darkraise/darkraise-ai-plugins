@@ -151,6 +151,7 @@ rm -f "$TMP/sleep.pid"
 flp=$!
 for _ in $(seq 50); do [ -f "$LOCK" ] && [ -s "$TMP/sleep.pid" ] && break; sleep 0.1; done
 sp=$(cat "$TMP/sleep.pid" 2>/dev/null)
+started=$([ -f "$LOCK" ] && [ -n "$sp" ] && echo taken)
 kill -TERM "$flp"
 lock_left=yes child_left=yes
 for _ in $(seq 30); do
@@ -166,6 +167,7 @@ printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session"
   "$dead" "$(uname -n)" > "$LOCK"
 beat_aged s-lock-0001 0
 fl_in "$REPO" --session s-lock-0002 take; t1=$?
+check "A31: the TERM case took the lock and started its command" "$started" "taken"
 check "A31: with releases the lock it took and returns the command's status" \
   "$w1|$copy|$e1|$w2|$e2|$lock_left|$child_left|$t1|$(lk .holder.id)" \
   "0|[null,null,\"number\"]|1|7|1|no|no|0|\"s-lock-0002\""
@@ -522,6 +524,26 @@ out=$(fl_in "$REPO" --session s-fin-0012 clear 2>&1); c1=$?
 check "clear: a stranded primary is named before the lock goes" "$c1|$out|$e1" \
   "0|finish-lock: the primary is still on off; it was on main|1"
 git -C "$REPO" checkout -q main
+
+# --- a TERM to with stops the children of a command that forks ---
+if ! command -v pgrep >/dev/null 2>&1; then
+  printf 'skip - with: a TERM stops the command'"'"'s own children: no pgrep on this host\n'
+else
+fin_repo fin-term-kids
+rm -f "$TMP/kid.pid"
+(cd "$REPO" && beat_aged s-fin-0013 0 && exec bash "$FL" --session s-fin-0013 with -- bash -c 'sleep 30 & echo $! > "$1"; wait' _ "$TMP/kid.pid") &
+flp=$!
+for _ in $(seq 50); do [ -f "$LOCK" ] && [ -s "$TMP/kid.pid" ] && break; sleep 0.1; done
+kp=$(cat "$TMP/kid.pid" 2>/dev/null)
+started=$([ -f "$LOCK" ] && [ -n "$kp" ] && echo taken)
+kill -TERM "$flp"
+wait "$flp" 2>/dev/null
+kid_left=no
+[ -n "$kp" ] && kill -0 "$kp" 2>/dev/null && kid_left=yes
+[ -f "$LOCK" ]; e1=$?
+check "with: a TERM stops the command's own children before the lock is given back" "$started|$kid_left|$e1" "taken|no|1"
+[ "$kid_left" = no ] || kill "$kp" 2>/dev/null
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
