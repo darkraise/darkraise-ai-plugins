@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# The record of a worktree dagents made, or borrowed, for a plan: finishing
+# removes a worktree it made, or returns a borrowed one to its branch, once the
+# plan's work is merged. The record lives in the worktree's own state, at
+# `<worktree top>/.dagents/sdd/worktree.json`, git-ignored, and goes with it.
+#
+# A linked worktree is a checkout whose git directory differs from the common
+# one and which is no submodule.
+#
+# Usage: plan-worktree <command> [args]
+#   check                     exit 4 in a linked worktree, naming it and its
+#                             branch; exit 0 in a primary checkout or submodule
+#   mark [--plan PLAN]        record this linked worktree as made for PLAN
+#   cut BRANCH [START] [--plan PLAN]
+#                             in a linked worktree with no record, switch to a
+#                             new BRANCH and record that the worktree returns
+#                             to its current branch (or commit) afterwards
+#   owned [PATH]              print the record of PATH's checkout (default
+#                             this one); exit 3 when it has none
+#
+# PLAN_WORKTREE_NOW (epoch seconds) stands in for the clock in tests.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/dagents-dir.sh"
+. "$HERE/lib/native-path.sh"
+. "$HERE/lib/plan.sh"
+. "$HERE/lib/lock.sh"
+
+usage() { sed -n '/^# Usage:/,/^# PLAN_WORKTREE_NOW/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || { echo "plan-worktree needs jq" >&2; exit 2; }
+[ $# -ge 1 ] || usage
+cmd=$1; shift
+
+plan=""
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]+"${args[@]}"}"
+now=${PLAN_WORKTREE_NOW:-$(date +%s)}
+
+pw_linked() { # pw_linked DIR — DIR is inside a linked worktree
+  local dirs
+  dirs=$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null | tr -d '\r') || return 1
+  [ "$(sed -n 1p <<<"$dirs")" != "$(sed -n 2p <<<"$dirs")" ] || return 1
+  [ -z "$(git -C "$1" rev-parse --show-superproject-working-tree 2>/dev/null | tr -d '\r')" ]
+}
+pw_top() { git -C "$1" rev-parse --show-toplevel 2>/dev/null | tr -d '\r'; }
+pw_branch() { git -C "$1" branch --show-current 2>/dev/null | tr -d '\r'; }
+pw_record() { printf '%s/sdd/worktree.json\n' "$(dagents_dir state "$1")"; }
+pw_plan_name() { [ -z "$plan" ] || basename "$plan" .md; }
+
+# write_record FILE TOP KIND BRANCH RETURN_TO — through a temporary file and a
+# rename, so a reader never sees it half-written. Called under FILE's lock.
+write_record() {
+  local file=$1 tmp primary
+  primary=$(dr_native_path "$(plan_primary_root "$2")")
+  tmp=$(mktemp "$file.XXXXXX") || return 1
+  if jq -n --arg kind "$3" --arg madeFor "$(pw_plan_name)" --arg branch "$4" --arg returnTo "$5" \
+       --arg primary "$primary" --argjson at "$now" \
+       '{kind: $kind, madeFor: (if $madeFor == "" then null else $madeFor end),
+         branch: (if $branch == "" then null else $branch end),
+         returnTo: (if $returnTo == "" then null else $returnTo end),
+         primary: $primary, at: $at}' > "$tmp" && mv -f "$tmp" "$file"; then return 0; fi
+  rm -f "$tmp"
+  return 1
+}
+already() { # already FILE — refuse when FILE holds a record
+  [ -s "$1" ] || return 0
+  echo "already recorded: $(jq -r '.kind // "unknown"' "$1" 2>/dev/null || echo unknown)" >&2
+  return 4
+}
+do_mark() { # do_mark FILE TOP
+  local name
+  already "$1" || return
+  write_record "$1" "$2" made "$(pw_branch "$2")" "" || return 1
+  name=$(pw_plan_name)
+  printf 'marked %s made for %s\n' "$2" "${name:--}"
+}
+do_cut() { # do_cut FILE TOP BRANCH [START]
+  local file=$1 top=$2 branch=$3 back
+  shift 3
+  already "$file" || return
+  back=$(pw_branch "$top")
+  [ -n "$back" ] || back=$(git -C "$top" rev-parse HEAD | tr -d '\r')
+  git -C "$top" switch -q -c "$branch" "$@" || return 1
+  write_record "$file" "$top" borrowed "$branch" "$back" || return 1
+  printf 'cut %s in %s; returns to %s\n' "$branch" "$top" "$back"
+}
+
+# locked_record CMD ARGS… — run CMD FILE TOP ARGS… under the record's lock in
+# this linked worktree; exit 4 anywhere else.
+locked_record() {
+  local top file lock status=0
+  pw_linked . || { echo "not a linked worktree" >&2; exit 4; }
+  top=$(pw_top .)
+  file=$(pw_record "$top")
+  mkdir -p "$(dirname "$file")"
+  dagents_self_ignore "$(dirname "$file")"
+  lock=$(dr_lock_base "$file") || { echo "plan-worktree: cannot name the lock for $file" >&2; exit 1; }
+  dr_locked "$lock" "$1" "$file" "$top" "${@:2}" || status=$?
+  exit "$status"
+}
+
+case $cmd in
+  check)
+    [ $# -eq 0 ] || usage
+    pw_linked . || exit 0
+    branch=$(pw_branch .)
+    where="on $branch"
+    [ -n "$branch" ] || where="on detached $(git rev-parse --short=7 HEAD | tr -d '\r')"
+    printf 'linked worktree %s %s\n' "$(pw_top .)" "$where"
+    exit 4
+    ;;
+  mark)
+    [ $# -eq 0 ] || usage
+    locked_record do_mark
+    ;;
+  cut)
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    locked_record do_cut "$@"
+    ;;
+  owned)
+    [ $# -le 1 ] || usage
+    top=$(pw_top "${1:-.}") || { echo "${1:-.} is not inside a git repository" >&2; exit 2; }
+    [ -n "$top" ] || { echo "${1:-.} is not inside a git repository" >&2; exit 2; }
+    file=$(pw_record "$top")
+    [ -s "$file" ] || exit 3
+    cat "$file"
+    ;;
+  *) usage ;;
+esac
