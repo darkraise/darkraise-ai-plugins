@@ -784,7 +784,7 @@ desktop window joins the session, unless you closed it.
   for all sessions" is on in `/config`, and `not connected` otherwise; a session
   started with `/remote-control` reads `not connected` until a device joins. Its frame takes one of eight colors picked from the config
   directory, so each account keeps its own. Below it a row holds the pane's own
-  buttons: **≡ Dense** (`d`), **⚙ Settings** (`s`) and **▁ Minimize** (`m`);
+  buttons: **⚙ Settings** (`s`) and **▁ Minimize** (`m`);
   with Account hidden the row leads the pane.
 - **Context** is the main session against its handoff budget, the window and
   where auto-compaction runs, and the largest `/context` categories, estimated
@@ -843,21 +843,6 @@ collapsed Context section keeps its buttons, and the resumable-work card never
 collapses. The Run card is the `plan` section during a dagents run, so collapsing
 either one collapses the other.
 
-**Dense** (`d`) turns the pane into one line per section, in the `sections`
-order: the Now row, then `ctx` with a bar, the share of the handoff budget and
-the turns left, `lim` with the 5-hour and 7-day limits, the background shells
-with the newest command, the running subagents, the plan or run's progress
-and its task in flight, the branch and changes, and refusals. A section with
-nothing to show is left out; the buttons shrink to one line, and
-**Detailed** (`d`) brings the cards back. Each press saves the `density`
-setting. In the desktop app the dense rows are text, without the gauges.
-
-In the terminal, a docked pane with fewer than 44 rows (a terminal under 50
-rows) draws the dense rows whatever `density` says: the cards would run below
-its edge. The setting is not changed. A dim line under the buttons gives the
-row count in place of the density button, and the cards return once the
-terminal is tall enough.
-
 **Live readings.** While the pane is up or the cockpit minimized, it checks
 `~/.dagents/config.json` and the dagents keys in Claude's settings every two
 seconds and puts a change in force, so an edit from `dagents-config`, by hand or
@@ -908,7 +893,7 @@ one card with slim meters whose ticks mark how far each window has run.
 
 Each button sits in a rounded box, the letter of its hotkey underlined in the
 label as a desktop app marks one; the hotkey presses it while the pane has the
-keyboard: `h` **Hand off**, `r` **Resume**, `c` **Compact**, `d` **Dense** or **Detailed**, `s` **Settings**, `m` **Minimize**,
+keyboard: `h` **Hand off**, `r` **Resume**, `c` **Compact**, `s` **Settings**, `m` **Minimize**,
 and `b` **Back** in the settings view. Before Claude Code 2.1.295, which first
 draws a styled label, the hotkey leads the label instead (`c: Compact`). The box is gray at rest and takes the accent color on the one
 that matters: **Hand off** once the context passes `warnAt`, **Resume**
@@ -1010,7 +995,6 @@ The same settings can be set with
 | --- | --- | --- | --- |
 | Cockpit | `openAtStart` | `true` | Open the pane when a session starts. Claude Code shows it once the terminal is 144 columns wide (110 once you have opened it before); `/dagents:cockpit` opens it at any width. |
 | Cockpit | `layout` | `auto` | `auto`: the full layout docked beside the transcript, the band in a pane above the prompt. `full`: always the full layout. `compact`: minimized, no pane, and the band above the prompt. **Minimize** sets `compact`, **Expand** sets `auto` (`full` where the pane does not dock). |
-| Cockpit | `density` | `detailed` | `detailed`: cards, charts and lists. `dense`: one line per section. **Dense** and **Detailed** in the pane set it. A docked terminal pane under 44 rows draws dense either way. |
 | Cockpit | `sections` | empty | The pane's sections and their order, comma-separated: `account`, `context`, `usage`, `shells`, `agents`, `plan`, `repo`, `guard`. Empty shows all eight. The band draws the lines the Minimized tab picks instead. |
 | Cockpit | `collapsed` | empty | Sections drawn as their title row and headline only, comma-separated, from the same eight names. Pressing a section's title collapses or expands it and saves this setting. Empty expands all eight. |
 | Cockpit | `breakdownRows` | `6` | How many `/context` categories the Context section lists, largest first, up to 12. `0` hides them. |
