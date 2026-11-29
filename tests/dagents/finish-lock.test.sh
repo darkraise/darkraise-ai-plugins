@@ -410,6 +410,15 @@ case $err in *"auto-run: the base main holds a failed merge of docs/p.md at $mov
 check "start: a gone holder's lock is settled first" "$s1|$e1|$s2|$notice|$(lk .state)" "0|1|0|yes|\"failed\""
 ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
 
+# --- an unreadable lock is failed, not stranded ---
+fin_repo fin-unreadable
+mkdir -p "$(dirname "$LOCK")"
+printf '{\n' > "$LOCK"
+err=$(ar_in "$REPO" --session s-fin-0002 start --spec "$SPEC" --isolation in-place 2>&1 >/dev/null); s1=$?
+check "start: an unreadable lock gives the failed-merge notice, not rule e" "$s1|$err" \
+  "0|auto-run: the base none holds a failed merge of none at unknown"
+ar_in "$REPO" --session s-fin-0002 stop --reason test >/dev/null 2>&1
+
 # --- A21 (A11): a cap stop settles the run's lock ---
 cap_stop() { # cap_stop SESSION — auto-run failure until it stops the run; prints its last status
   local st=0
