@@ -605,5 +605,13 @@ check "checkout: the primary-workspace refusal ignores a workspace checkout" \
   "$t1|$t2|${err:0:53}" "0|4|finish-lock: the primary is the workspace of auto run"
 ar_in "$R2" --session s-fl-r0000001 stop --reason "test done" >/dev/null 2>&1
 
+printf 'e\n' > "$W/e.txt" && git -C "$W" add e.txt && git -C "$W" commit -q -m 'e on feat/w'
+fl_in "$W" --session s-fl-w0000001 take --checkout "$W" --plan P --base feat/w
+fl_in "$W" --session s-fl-w0000001 fail; st=$?
+whead=$(git -C "$W" rev-parse HEAD)
+check "checkout: fail defaults to the checkout's head" \
+  "$st|$(lk2 .failedHead)|$([ "$whead" != "$(git -C "$R2" rev-parse HEAD)" ] && echo differs)" "0|\"$whead\"|differs"
+rm -f "$L2"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
