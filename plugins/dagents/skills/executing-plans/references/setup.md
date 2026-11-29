@@ -5,6 +5,12 @@ dagents:using-git-worktrees to create one or verify the existing one.
 Never start implementation on a main/master branch without your human partner's
 explicit consent.
 
+**In a feature workspace or lane** (`scripts/workspace status` exits 0), the
+workspace is the isolation: skip the worktree step (dagents:using-git-worktrees
+Step 0 cuts the plan's branch in the workspace, or keeps the lane's) and skip
+the finish question below, because `scripts/finish-choice next` decides the
+finish there: a plan merges into the workspace branch.
+
 **An in-place auto run** (`scripts/auto-run status` prints `isolation in-place`)
 works beside the user's uncommitted changes, the carried paths
 (`scripts/auto-run carried`). Every task, fix round and QA commit must
@@ -19,7 +25,8 @@ ask what finishing should do once the final review is clean, record the
 answer, and start work in the same turn. Skip it when
 `scripts/finish-choice get --plan PLAN_FILE` already prints a choice (it does
 so unasked when the `finishAction` setting names an action), or when this
-plan's ledger already exists: a resumed run does not stop to ask. When
+plan's ledger already exists (a resumed run does not stop to ask), or in a
+feature workspace or lane (above). When
 the spec's `## Decisions` holds a `Finish: <action>` line, run
 `scripts/finish-choice set <action> --plan PLAN_FILE` instead of asking. It is
 the run's one question; nothing else waits on your human partner.

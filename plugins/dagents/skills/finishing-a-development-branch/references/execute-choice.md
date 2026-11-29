@@ -84,6 +84,45 @@ of its result:
 
 A pull request, a kept branch, base `none` and a detached HEAD take no lock.
 
+#### In a feature workspace or lane
+
+When `scripts/finish-choice next` printed `base <workspace branch>` (a plan's
+branch in a feature workspace or one of its lanes), the merge runs in the
+workspace checkout (the `workspace` line of `scripts/workspace status`), never
+in the primary, and `scripts/workspace merge` takes the place of steps 1 to 3
+above and the git block below:
+
+- Run `bash <plugin-root>/scripts/workspace merge --plan PLAN_FILE` in the
+  workspace, in a Bash call whose `timeout` is 600000.
+- **Exit 6** (the workspace is busy; a lane's plan): run
+  `scripts/finish-choice answer keep --blocked workspace-busy "<its message>" --plan PLAN_FILE`,
+  then end on Step 7's `--kept` block. The lane stays until the workspace is
+  idle, and routing then names its merge.
+- **Exit 4** (a conflict, uncommitted changes or a lock held elsewhere):
+  report its message and every path it lists, and stop with both branches as
+  they are (`merge` aborted any merge and released the lock).
+- **Exit 0:** the finish lock `merge` took stays held. In the workspace run
+  the merged-result suite (as below), make Step 5b's commits there, run Step
+  6's `plan-worktree close` (a plan cut in place returns the workspace to its
+  branch; a lane is removed, from the workspace), then
+  `scripts/next-step --complete PLAN_FILE` in the workspace, and only then
+  `bash <plugin-root>/scripts/finish-lock release`. On a red suite run
+  `bash <plugin-root>/scripts/finish-lock fail`, record `merged-red`, and
+  stop as step 5 says.
+
+**The feature's own finish.** On the workspace branch itself, take the branch
+and base from `bash <plugin-root>/scripts/workspace check-finish` (`branch` and
+`base` lines; exit 4 names an open lane or the busy reason: report it and
+stop), then merge, open the PR or keep it as Options 1 to 3 describe for any
+branch. That finish names no PLAN_FILE: it writes no `completed.md` line, no
+register row and no roadmap settle (Step 5b and its settle step are skipped,
+because every plan resolved its rows inside the workspace, and the outside
+guards refuse those writes in the primary while the workspace record exists).
+After a local merge, run `bash <plugin-root>/scripts/workspace remove` from
+the primary, which parks the workspace's state and deletes its worktree and
+branch; after a PR, the workspace stays until the PR is merged, then run
+`remove`.
+
 ```bash
 # Get main repo root for CWD safety
 MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)

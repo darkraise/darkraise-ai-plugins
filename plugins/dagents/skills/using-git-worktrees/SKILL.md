@@ -17,6 +17,13 @@ Ensure work happens in an isolated workspace. Prefer your platform's native work
 
 **Before creating anything, check if you are already in an isolated workspace.**
 
+**In a feature workspace or lane** (`bash <plugin-root>/scripts/workspace status` exits 0): create no worktree and ask no worktree question, whatever the `worktree` setting, a plan line or a handoff note says; the workspace is the isolation, and an auto run there is `in-place`.
+In the workspace, a plan gets its own branch with `bash <plugin-root>/scripts/plan-worktree cut plan/<plan slug> --plan PLAN_FILE` (`auto/<plan slug>` in an auto run, through the auto-run bullets below), the slug being the plan filename without `.md` and its `YYYY-MM-DD-` prefix; in a lane, work on the lane's branch; cut nothing. Then go to Step 2.
+
+**A plan of a workspace's programme, met elsewhere:** when `bash <plugin-root>/scripts/workspace find --plan PLAN_FILE` exits 0 outside that workspace and its lanes, stop and name the workspace it prints: the plan runs there (`task-step start`, `handoff claim` and `auto-run start` refuse here). In an auto run, run `scripts/auto-run stop --reason "PLAN_FILE belongs to the feature workspace <top>"` and end as auto-run.md §Stopping says.
+
+Otherwise:
+
 ```bash
 bash <plugin-root>/scripts/plan-worktree check
 ```
