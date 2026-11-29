@@ -223,6 +223,8 @@ a5 "plan (start, no ledger yet, run in the worktree)" "$W1" "branch w1" "$W1" "$
 a5 "draft" "$W1" "branch w1" "$W1" --draft "$DOCS/specs/S.md" --next write_plan
 a5 "adhoc" "$W1" "branch w1" "$W1" --adhoc --phase build --next go
 a5 "project" "$W1" "branch w1" "$W1" --project
+# A plain `git worktree add` has no record; marked made, its T is the primary.
+(cd "$W1" && bash "$SCRIPTS/plan-worktree" mark --plan "$DOCS/plans/$PA.md" >/dev/null)
 a5 "complete" "$TOP" "branch main" "$W1" --complete "$DOCS/plans/$PA.md"
 a5 "kept" "$W1" "branch w1" "$W1" --kept "$DOCS/plans/$PA.md"
 a5 "adhoc in a detached checkout" "$DETT" "detached at \`$SHA7\`" "$DETT" --adhoc --phase build --next go
@@ -232,6 +234,7 @@ lacks "A5: no prompt contains the retired sentence" "$every" "First enter the ex
 fixture
 W1=$(wt w1)
 ledger "$W1" "$PA" 'Task 1: complete (commits a..b, review clean)' 'Task 2: complete (commits b..c, review clean)'
+(cd "$W1" && bash "$SCRIPTS/plan-worktree" mark --plan "$DOCS/plans/$PA.md" >/dev/null)
 ns "$W1" --complete "$DOCS/plans/$PA.md"
 check "A6: --complete in a worktree exits 0" "$RC" 0
 has "A6: --complete launches in the primary" "$OUT" "Launch in \`$TOP\`:"
@@ -313,6 +316,7 @@ before=$(digest "$TOP/$STATE/handoff/$PB.md")
 ns "$TOP" --adhoc --phase build --next go
 notes "$TOP/$STATE/handoff/adhoc-${S_NS:0:8}.md"
 before_adhoc=$(digest "$TOP/$STATE/handoff/adhoc-${S_NS:0:8}.md")
+(cd "$W1" && bash "$SCRIPTS/plan-worktree" mark --plan "$DOCS/plans/$PA.md" >/dev/null)
 ns "$W1" --complete "$DOCS/plans/$PA.md"
 check "A15: --complete exits 0 beside other live blocks" "$RC" 0
 has "A15: --complete writes its plan's own handoff" "$(cat "$TOP/$STATE/handoff/$PA.md")" "Plan \`$DOCS/plans/$PA.md\` is complete."

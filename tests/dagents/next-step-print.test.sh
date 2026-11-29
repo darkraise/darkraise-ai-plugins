@@ -472,5 +472,44 @@ check "chosen keep recomputed: merged, it is the --complete block" "$status:$(gr
 sed -i.bak 's/ choice=keep//' "$CKH" && rm -f "$CKH.bak"
 out=$(cd "$CK" && timeout 120 bash "$SCRIPT" --print --handoff "$CKH" 2>/dev/null); status=$?
 check "chosen keep recomputed: a kept marker without the word keeps the stored-or-gone rule" "$status" "6"
+
+# --- a handoff written under --launch-in is recomputed on the base (A27) ---
+PW="$HERE/../../plugins/dagents/scripts/plan-worktree"
+borrowed_merge() { # borrowed_merge DIR — sets BR BW BP: a worktree on base2 borrowed for feat-b, feat-b merged into main, the plan's rows done on main, the worktree closed back to base2
+  BR=$1 BP=docs/dagents/plans/b.md
+  git init -q -b main "$BR"
+  mkdir -p "$BR/docs/dagents/specs" "$BR/docs/dagents/plans" "$BR/docs/dagents/registers"
+  printf '# B\n' > "$BR/docs/dagents/specs/b.md"
+  printf '# B Plan\n\n**Spec:** `docs/dagents/specs/b.md`\n\n**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 1\n\n## Task index\n\n1. One\n\n### Task 1: One\n\n**Items:** 2\n\nBody.\n' > "$BR/$BP"
+  { printf '# R\n\n**Covers:** docs/dagents/specs/b.md\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'
+    printf '| 1 | Assigned row | docs/dagents/plans/b.md | - | planned | - |\n| 2 | Cited row | - | - | open | - |\n| 3 | Other open row | - | - | open | - |\n'; } > "$BR/docs/dagents/registers/b.md"
+  git -C "$BR" add -A && git -C "$BR" commit -qm init
+  git -C "$BR" branch base2
+  git -C "$BR" worktree add -q "$BR-w" base2
+  BW=$(git -C "$BR-w" rev-parse --show-toplevel)
+  (cd "$BW" && bash "$PW" cut feat-b --plan "$BP" >/dev/null)
+  printf 'work\n' > "$BW/work.txt"
+  git -C "$BW" add work.txt && git -C "$BW" commit -qm work
+  git -C "$BR" merge -q --no-ff -m "merge feat-b" feat-b
+  sed -e 's/| Assigned row | docs\/dagents\/plans\/b.md | - | planned |/| Assigned row | docs\/dagents\/plans\/b.md | - | done |/' \
+    -e 's/| Cited row | - | - | open |/| Cited row | - | - | done |/' "$BR/docs/dagents/registers/b.md" > "$BR.reg" && mv "$BR.reg" "$BR/docs/dagents/registers/b.md"
+  git -C "$BR" commit -qam "register: b rows done"
+  (cd "$BR" && bash "$PW" close "$BW" --branch feat-b --base main --plan "$BP" >/dev/null)
+}
+borrowed_merge "$TMP/rb"
+(cd "$BR" && timeout 120 bash "$SCRIPT" --complete "$BP" --launch-in "$BW" >/dev/null 2>&1)
+BH="$BW/.dagents/handoff/b.md"
+in_primary=$(cd "$BR" && timeout 120 bash "$SCRIPT" --print --complete "$BP" --launch-in "$BW" 2>/dev/null)
+check "recompute on the base: the worktree is on base2 and its handoff exists" \
+  "$(git -C "$BW" branch --show-current):$([ -f "$BH" ] && echo yes || echo no)" "base2:yes"
+out=$(cd "$BW" && timeout 120 bash "$SCRIPT" --print --handoff "$BH" 2>/dev/null); status=$?
+check "recompute on the base: exits 0" "$status" "0"
+lacks "recompute on the base: leaves out the assigned row" "$out" "Assigned row"
+lacks "recompute on the base: leaves out the cited row" "$out" "Cited row"
+check "recompute on the base: equals the block computed in the primary" "$(sed '$d' <<<"$out")" "$in_primary"
+stored=$(sed -n '/^## Next session/,$p' "$BH")
+git -C "$BR" switch -q -c elsewhere
+out=$(cd "$BW" && timeout 120 bash "$SCRIPT" --print --handoff "$BH" 2>/dev/null); status=$?
+check "recompute on the base: with no checkout on main, the stored block unchanged" "$status:$out" "0:$stored"
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
