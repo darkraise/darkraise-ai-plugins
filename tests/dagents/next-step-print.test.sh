@@ -444,5 +444,33 @@ if [ "$(uname -s)" = Linux ]; then
   check "timing: under 10 s on Linux" "$([ "$ms" -lt 10000 ] && echo fast || echo "slow ($ms ms)")" fast
 fi
 
+
+# --- a chosen keep's handoff is recomputed ---
+FC="$HERE/../../plugins/dagents/scripts/finish-choice"
+CK="$TMP/ck"
+git init -q -b main "$CK"
+CKP=docs/dagents/plans/k.md
+mkdir -p "$CK/docs/dagents/specs" "$CK/docs/dagents/plans" "$CK/docs/dagents/registers"
+printf '# K\n' > "$CK/docs/dagents/specs/k.md"
+printf '# K Plan\n\n**Spec:** `docs/dagents/specs/k.md`\n\n**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 1\n\n## Task index\n\n1. One\n\n### Task 1: One\n\nBody.\n' > "$CK/$CKP"
+ckreg() { { printf '# R\n\n**Covers:** docs/dagents/specs/k.md\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'; printf '%s\n' "$@"; } > "$CK/docs/dagents/registers/k.md"; }
+ckreg '| 1 | Own row | docs/dagents/plans/k.md | - | doing | - |' '| 2 | First open | - | - | open | - |'
+git -C "$CK" add -A && git -C "$CK" commit -qm init
+git -C "$CK" switch -q -c auto/k
+(cd "$CK" && bash "$FC" set keep --base main --plan "$CKP" >/dev/null && bash "$FC" answer keep --plan "$CKP")
+(cd "$CK" && timeout 120 bash "$SCRIPT" --kept "$CKP" >/dev/null 2>&1)
+CKH="$CK/.dagents/handoff/k.md"
+ckreg '| 1 | Own row | docs/dagents/plans/k.md | - | doing | - |' '| 2 | First open | - | - | open | - |' '| 3 | Opened later | - | - | open | - |'
+out=$(cd "$CK" && timeout 120 bash "$SCRIPT" --print --handoff "$CKH" 2>/dev/null); status=$?
+check "chosen keep recomputed: exits 0" "$status" "0"
+has "chosen keep recomputed: still the chosen-keep block" "$out" "as chosen, and is not in main."
+lacks "chosen keep recomputed: no finishing prompt" "$out" "dagents:finishing-a-development-branch"
+has "chosen keep recomputed: reads the register as it is now" "$(grep '^\*\*Next:\*\*' <<<"$out")" "Opened later"
+git -C "$CK" switch -q main && git -C "$CK" merge -q --no-ff -m merge auto/k
+out=$(cd "$CK" && timeout 120 bash "$SCRIPT" --print --handoff "$CKH" 2>/dev/null); status=$?
+check "chosen keep recomputed: merged, it is the --complete block" "$status:$(grep -c 'is complete' <<<"$out")" "0:1"
+sed -i.bak 's/ choice=keep//' "$CKH" && rm -f "$CKH.bak"
+out=$(cd "$CK" && timeout 120 bash "$SCRIPT" --print --handoff "$CKH" 2>/dev/null); status=$?
+check "chosen keep recomputed: a kept marker without the word keeps the stored-or-gone rule" "$status" "6"
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
