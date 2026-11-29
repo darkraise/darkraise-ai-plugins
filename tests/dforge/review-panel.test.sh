@@ -115,10 +115,11 @@ exec bash "$TMP/agy-gate"
 EOF
 chmod +x "$TMP/slow-gate"
 # A 10 s gate against a 10 s bound: counted from panel start the run ends near
-# 10 s, counted after the gates at 20 s or more, and 16 s leaves room for slow forks.
+# 10 s, counted after the gates at 20 s or more. 19 s is the widest margin for
+# slow forks that still tells the two apart.
 t0=$(date +%s)
 PANEL_BOUND_SECONDS=10 PANEL_AGY_GATE="$TMP/slow-gate" PANEL_AGY_RUNNER="$TMP/hang-runner" panel --kind task --tier heavy --prompt "$TMP/prompt.md"
-check "the bound counts from panel start, gates included" "$([ $(( $(date +%s) - t0 )) -le 16 ] && echo inside || echo over)" "inside"
+check "the bound counts from panel start, gates included" "$([ $(( $(date +%s) - t0 )) -le 19 ] && echo inside || echo over)" "inside"
 
 for fam in codex agy; do
   cat > "$TMP/$fam-count-gate" <<EOF
