@@ -10,6 +10,7 @@
 #        register open [--root DIR] (--spec SPEC | FILE)
 #        register set FILE ID STATE [--note TEXT] [--assigned TEXT] [--acceptance TEXT]
 #        register add FILE "ITEM" [--assigned TEXT] [--acceptance TEXT] [--state STATE] [--note TEXT]
+#        register plan-rows PLAN_FILE
 # Exit: check 0 clean, 1 errors, 2 usage or missing file
 #       open  0 nothing open, 1 rows are open, 2 usage
 #       set   0 written, 1 the register is locked by another writer, 2 usage,
@@ -17,6 +18,8 @@
 #             a value with a line break or other control character
 #       add   0 written, 1 locked, 2 usage, a missing mandatory note, or a
 #             value with a control character
+#       plan-rows 0 (also with no rows), 2 usage or a missing plan: the rows
+#             the plan carries (register_plan_rows), one per line
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,6 +32,7 @@ usage: register check FILE
        register open [--root DIR] (--spec SPEC | FILE)
        register set FILE ID STATE [--note TEXT] [--assigned TEXT] [--acceptance TEXT]
        register add FILE "ITEM" [--assigned TEXT] [--acceptance TEXT] [--state STATE] [--note TEXT]
+       register plan-rows PLAN_FILE
 USAGE
   exit 2
 }
@@ -250,6 +254,19 @@ add_row() {
   rm -f "$tmp"
 }
 
+cmd_plan_rows() {
+  local plan root reg id item state
+  [ $# -eq 1 ] || usage
+  plan=$(plan_locate "$1")
+  [ -f "$plan" ] || { echo "no such plan file: $1" >&2; exit 2; }
+  root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  dforge_stores_init "$root"
+  while IFS=$'\t' read -r reg id; do
+    IFS=$'\t' read -r item state < <(register_rows "$reg" | awk -F'\t' -v id="$id" '$1 == id { print $2 "\t" $5; exit }')
+    printf '%s: #%s %s — %s\n' "$(dforge_name "$reg" "$root")" "$id" "$item" "$state"
+  done < <(register_plan_rows "$root" "$plan")
+}
+
 [ $# -ge 1 ] || usage
 verb=$1
 shift
@@ -258,5 +275,6 @@ case $verb in
   open) cmd_open "$@" ;;
   set) cmd_set "$@" ;;
   add) cmd_add "$@" ;;
+  plan-rows) cmd_plan_rows "$@" ;;
   *) usage ;;
 esac
