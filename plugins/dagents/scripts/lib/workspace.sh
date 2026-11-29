@@ -21,16 +21,17 @@ ws_slug() {
 # keeps its own environment, so CLAUDE_CONFIG_DIR is passed explicitly. With
 # no tmux on PATH nothing starts and the status is 5.
 ws_launch() {
-  local name=$1 dir=$2 launch=$3 prompt=$4 file cmd status
+  local name=$1 dir=$2 launch=$3 prompt=$4 file q cmd status
   command -v tmux >/dev/null 2>&1 || return 5
   # tmux runs the command in its default shell, which may be a POSIX sh with
   # no $'…' quoting, so the prompt is read from a file; and env in the
   # command, not new-session -e, carries the config dir on a tmux before 3.2.
-  file="$(dagents_dir state "$dir")/lane-prompt.txt"
-  # A path a checkout could plant (a link) is removed, and the write is
-  # exclusive, so it never lands outside the lane.
-  mkdir -p "$(dirname "$file")" && rm -f -- "$file" && ( set -C; printf '%s' "$prompt" > "$file" ) || return 1
-  cmd="$launch \"\$(cat $(printf %q "$file"))\""
+  # The file is a private one outside the checkout, whose content (a link
+  # included) is the repository's, and the command deletes it once read.
+  file=$(mktemp "${TMPDIR:-/tmp}/dagents-lane-prompt.XXXXXX") || return 1
+  printf '%s' "$prompt" > "$file" || { rm -f -- "$file"; return 1; }
+  q=$(printf %q "$file")
+  cmd="$launch \"\$(cat $q && rm -f $q)\""
   if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then cmd="env CLAUDE_CONFIG_DIR=$(printf %q "$CLAUDE_CONFIG_DIR") $cmd"; fi
   tmux new-session -d -s "$name" -c "$dir" "$cmd"
   status=$?

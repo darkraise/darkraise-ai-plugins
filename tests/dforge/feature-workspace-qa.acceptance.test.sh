@@ -38,6 +38,7 @@ nonzero() { # nonzero <name> <exit code>
 selected() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
 
 TMP="$(mktemp -d)"
+export TMPDIR="$TMP"
 trap 'cd / && rm -rf "$TMP"' EXIT
 cd "$TMP" || exit 1
 export HOME="$TMP/home"
@@ -743,8 +744,8 @@ if selected A18; then
   has "A18: the session is detached" "$argv" "-d"
   has "A18: the session is named after the lane" "$(grep -- 'data-imports' "$TMP/a18stub/tmux.argv" | head -3)" "data-imports"
   # The command line reads the prompt from the lane's prompt file.
-  has "A18: its command line reads the lane's prompt file" "$argv" "$L/$STATE/lane-prompt.txt"
-  lprompt=$(cat "$L/$STATE/lane-prompt.txt" 2>/dev/null)
+  has "A18: its command line reads the lane's prompt file" "$argv" "lane-prompt."
+  lprompt=$(cat "$(grep -o 'cat [^ ]*lane-prompt\.[^ ]*' <<<"$argv" | head -n 1 | cut -c5-)" 2>/dev/null)
   has "A18: its command line carries the handoff prompt (the plan)" "$lprompt" "$DOCS/plans/$I.md"
   has "A18: its command line carries the handoff prompt (the first instruction)" "$lprompt" "scripts/handoff"
   has "A18: the prompt names the plan's handoff" "$lprompt" "$L/$STATE/handoff/$I.md"
