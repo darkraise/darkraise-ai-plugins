@@ -292,5 +292,60 @@ out=$(cd "$TMP/c14" && ws create --new data --kind register); rc=$?
 check "create --new leaves staged files out of the attribute commit" \
   "$rc:$(git -C "$TMP/c14" show --name-only --format= main):$(git -C "$TMP/c14" diff --cached --name-only)" "0:.gitattributes:x.txt"
 
+# --- outside guards: plans, specs and handoffs ---
+SCRIPTS="$HERE/../../plugins/dforge/scripts"
+GP="$TMP/gd"
+GUARD=docs/dforge/plans/2026-11-29-guard.md
+GSPEC=docs/dforge/specs/data-gates-design.md
+ws_repo "$GP"
+mkdir -p "$GP/docs/dforge/plans"
+printf '%s\n' '# Guard' '' "**Spec:** $GSPEC" '' '### Task 1: guard' '' '- [ ] **Step 1: guard**' > "$GP/$GUARD"
+git -C "$GP" add "$GUARD" && git -C "$GP" commit -q -m plan
+git -C "$GP" worktree add -q ../gd-data-programme -b feat/data-programme
+ws_hand "$TMP/gd-data-programme" "$DATA"
+GWS=$(ws_native "$(top "$TMP/gd-data-programme")")
+GL=$(ws_lane_hand "$GWS" "$GUARD")
+gline="$GUARD belongs to the programme of workspace $GWS ($DATA); run this there"
+# run_in DIR CMD… — CMD in DIR as no session; stderr goes to $TMP/err.
+run_in() { local dir=$1; shift; (cd "$dir" && env -u CLAUDE_CODE_SESSION_ID -u AR_SESSION "$@" 2>"$TMP/err"); }
+
+run_in "$GP" bash "$SCRIPTS/task-brief" --open "$GUARD" 1 >/dev/null; rc=$?
+check "A21: task-brief --open is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$([ -e "$GP/.dforge/sdd/2026-11-29-guard/progress.md" ] && echo ledger || echo none)" \
+  "4:task-brief: $gline:none"
+run_in "$GL" bash "$SCRIPTS/task-brief" --open "$GUARD" 1 >/dev/null; rc=$?
+check "A21: task-brief --open is refused outside the workspace — the lane" \
+  "$rc:$(grep -c "^Task 1: implementer inline (assigned; base " "$GL/.dforge/sdd/2026-11-29-guard/progress.md" 2>/dev/null)" \
+  "0:1"
+
+hmark="<!-- next-step: kind=plan key=2026-11-29-guard session=- done=0 closed=0 subject=$GUARD at=1 -->"
+mkdir -p "$GP/.dforge/handoff" "$GWS/.dforge/handoff"
+printf '# Handoff\n%s\n' "$hmark" > "$GP/.dforge/handoff/2026-11-29-guard.md"
+printf '# Handoff\n%s\n' "$hmark" > "$GWS/.dforge/handoff/2026-11-29-guard.md"
+run_in "$GP" env CLAUDE_CODE_SESSION_ID=s-claim-000001 bash "$SCRIPTS/handoff" claim "$GP/.dforge/handoff/2026-11-29-guard.md" >/dev/null; rc=$?
+check "A21: handoff claim is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$([ -e "$GP/.dforge/handoff/claims/2026-11-29-guard" ] && echo claim || echo none)" \
+  "4:handoff: $gline:none"
+out=$(run_in "$GWS" env CLAUDE_CODE_SESSION_ID=s-claim-000001 bash "$SCRIPTS/handoff" claim "$GWS/.dforge/handoff/2026-11-29-guard.md"); rc=$?
+check "A21: handoff claim is refused outside the workspace — the workspace" \
+  "$rc:$out:$(sed -n 1p "$GP/.dforge/handoff/claims/2026-11-29-guard" 2>/dev/null)" "0:claimed 2026-11-29-guard:session=s-claim-000001"
+
+. "$HERE/fixtures/cockpit-ack.sh"
+cockpit_ack_start "$HOME"
+ws_beat s-guard-000001 0
+run_in "$GP" bash "$SCRIPTS/auto-run" --session s-guard-000001 start --spec "$GSPEC" --isolation in-place >/dev/null; rc=$?
+check "A21: auto-run start is refused outside the workspace — the primary" \
+  "$rc:$(cat "$TMP/err"):$(find "$GP/.dforge/sdd/auto-run" -name '*.json' 2>/dev/null | grep -c .)" \
+  "4:auto-run: $GSPEC belongs to the programme of workspace $GWS ($DATA); run this there:0"
+run_in "$GWS" bash "$SCRIPTS/auto-run" --session s-guard-000001 start --spec "$GSPEC" --isolation in-place >/dev/null; rc=$?
+check "A21: auto-run start is refused outside the workspace — the workspace" \
+  "$rc:$(find "$GP/.dforge/sdd/auto-run" -name '*.json' 2>/dev/null | grep -c .)" "0:1"
+
+rm "$GWS/.dforge/sdd/workspace.json"
+run_in "$GP" bash "$SCRIPTS/task-brief" --open "$GUARD" 1 >/dev/null; rc=$?
+check "A21: the refusal lifts once the record is gone" \
+  "$rc:$(grep -c "^Task 1: implementer inline (assigned; base " "$GP/.dforge/sdd/2026-11-29-guard/progress.md" 2>/dev/null)" \
+  "0:1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -9,7 +9,9 @@
 # the claim of <id8> (gone: <reason>)"), or not claimed because FILE is
 # missing or no session id is set; exit 3 when a live session holds it ("held
 # by <id8> (live, claimed <age> ago)"), after stopping this session's auto run;
-# exit 2 for an invalid key or usage.
+# exit 4 when the plan or spec the handoff names belongs to a feature
+# workspace this checkout is neither in nor a lane of; exit 2 for an invalid
+# key or usage.
 #
 # list: one tab-separated line per handoff file of every checkout and the
 # mirror (with --checkout, DIR's checkout only, plus the mirror for the
@@ -36,6 +38,20 @@ claims_dir() {
 claim_field() { tr -d '\r' < "$1" | sed -n "s/^$2=//p" | head -n 1; }
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
+# claim_outside FILE — ws_outside's line when the plan or spec FILE's marker
+# names belongs to a workspace this checkout is not in.
+claim_outside() {
+  local m subject kind="" word
+  m=$(tr -d '\r' < "$1" | grep -E '^<!-- next-step: .* -->$' | tail -n 1)
+  [ -n "$m" ] || return 1
+  m=${m#<!-- next-step: }; m=${m% -->}; m=${m% at=*}
+  subject=${m#* subject=}
+  case $subject in *.md) ;; *) return 1 ;; esac
+  for word in ${m%% subject=*}; do case $word in kind=*) kind=${word#kind=} ;; esac; done
+  declare -F ws_outside >/dev/null || . "$HERE/lib/workspace.sh"
+  if [ "$kind" = draft ]; then ws_outside spec "$subject" 2>/dev/null; else ws_outside plan "$subject" 2>/dev/null; fi
+}
 
 # take_claim CLAIM KEY SESSION — run under the claims lock.
 take_claim() {
@@ -72,6 +88,10 @@ cmd_claim() {
     exit 2
   fi
   if [ ! -f "$file" ]; then echo "no handoff file at $file"; exit 0; fi
+  if outside=$(claim_outside "$file"); then
+    echo "handoff: $outside" >&2
+    exit 4
+  fi
   if [ -z "$sid" ]; then echo "claims are Claude Code only; not claimed"; exit 0; fi
   # A mirror file is the working directory's repository's, even when the
   # mirror sits inside some other repository (a HOME kept in git).

@@ -18,7 +18,9 @@
 # plan in the same working tree share it).
 # Exit: 0 ok; 2 usage, a TASK_NUMBER that is not digits (01 reads as 1), or
 # --open given a plan whose ledger (same basename) names another plan or whose
-# ledger lock it cannot take; 3 no such task; 4 an amendment does not apply.
+# ledger lock it cannot take; 3 no such task; 4 an amendment does not apply,
+# or --open given a plan a feature workspace's programme owns, outside that
+# workspace and its lanes.
 # Last output line: the session budget line from scripts/context-size.
 set -euo pipefail
 
@@ -51,6 +53,11 @@ fi
 # Two plans with one basename share a ledger directory, so --open checks the
 # ledger's identity line before it writes anything.
 if [ "$open" -eq 1 ]; then
+  . "$HERE/lib/workspace.sh"
+  if outside=$(ws_outside plan "$plan" 2>/dev/null); then
+    echo "task-brief: $outside" >&2
+    exit 4
+  fi
   ledger="$(dforge_ledger_dir "$(basename "$plan" .md)" "$ctx")/progress.md"
   named=""
   [ ! -f "$ledger" ] || named=$(ledger_plan "$ledger")
