@@ -35,6 +35,7 @@ ws_launch() {
   if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then cmd="env CLAUDE_CONFIG_DIR=$(printf %q "$CLAUDE_CONFIG_DIR") $cmd"; fi
   tmux new-session -d -s "$name" -c "$dir" "$cmd"
   status=$?
+  [ "$status" -eq 0 ] || rm -f -- "$file"
   [ "$status" -ne 0 ] || printf 'attach: tmux attach -t %s\n' "$name"
   return "$status"
 }

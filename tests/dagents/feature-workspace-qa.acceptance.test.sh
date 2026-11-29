@@ -957,7 +957,10 @@ if selected A23; then
   check "A23: settle leaves the roadmap's milestone register untouched" "$(digest "$W/$DOCS/registers/media-m1.md")" "$mreg_before"
   once "$W" bash "$RM" status
   nonzero "A23: roadmap status in the data workspace finds no roadmap" "$RC"
-  ctx=$(jq -n --arg cwd "$W" '{hook_event_name:"SessionStart",session_id:"s-a23b",transcript_path:"",cwd:$cwd,source:"startup"}' | (cd "$W" && bash "$SSTART" 2>/dev/null) | jq -r '.hookSpecificOutput.additionalContext // ""' | grep '^Roadmap:' || true)
+  hook=$(jq -n --arg cwd "$W" '{hook_event_name:"SessionStart",session_id:"s-a23b",transcript_path:"",cwd:$cwd,source:"startup"}' | (cd "$W" && bash "$SSTART" 2>/dev/null)); hrc=$?
+  check "A23: session-start in the data workspace exits 0 with its context" \
+    "$hrc:$([ -n "$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$hook" 2>/dev/null)" ] && echo ctx || echo none)" "0:ctx"
+  ctx=$(jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$hook" 2>/dev/null | grep '^Roadmap:' || true)
   check "A23: session-start in the data workspace prints no roadmap line" "$ctx" ""
 fi
 
