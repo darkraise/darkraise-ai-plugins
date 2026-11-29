@@ -19,7 +19,7 @@ const PANE = {
   plugin: 'dagents',
   component: 'Pane',
   requestId: 'dagents',
-  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Cockpit', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
   surface: 'terminal',
 } as never
 const PROMPT = 'Execute docs/dagents/plans/p1.md with dagents:executing-plans.'
