@@ -486,5 +486,12 @@ ar_in "$REPO" --session s-fin-0005 stop --stale >/dev/null 2>&1; s1=$?
 [ -f "$LOCK" ]; e1=$?
 check "stop --stale: a gone run's held lock with its base unmoved is freed" "$s1|$e1" "0|1"
 
+# --- release leaves another holder's lock and says so ---
+fin_repo fin-release
+fl_in "$REPO" --session s-fin-0006 take
+err=$(fl_in "$REPO" --session s-fin-0007 release 2>&1 >/dev/null); r1=$?
+check "release: another holder's lock is left and said" "$r1|$err|$(lk .state)" \
+  "0|finish-lock: nothing released: the lock is held by session s-fin-00|\"held\""
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
