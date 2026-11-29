@@ -85,5 +85,27 @@ resume-execution/SKILL.md|scripts/plan-worktree mark
 CALLS
 check 'the skills call the worktree and finish scripts' "$missing" ''
 
+# --- isolation in a feature workspace ---
+step0=$(awk '/^## Step 0:/ { on = 1 } /^## Step 1:/ { exit } on' "$P/skills/using-git-worktrees/SKILL.md")
+ws_rule='**In a feature workspace or lane** (`bash <plugin-root>/scripts/workspace status` exits 0): create no worktree and ask no worktree question'
+rule_at=$(grep -nF -- "$ws_rule" <<<"$step0" | cut -d: -f1)
+cut_at=$(grep -nF -- 'plan-worktree cut plan/<plan slug> --plan PLAN_FILE' <<<"$step0" | grep -F -- '`auto/<plan slug>` in an auto run' | grep -F -- "in a lane, work on the lane's branch; cut nothing" | cut -d: -f1)
+check 'A3: Step 0 tells a workspace session to make no worktree' \
+  "$(grep -cF -- "$ws_rule" <<<"$step0"):$(R=$ws_rule awk 'index($0, ENVIRON["R"]) == 1 { n++ } END { print n + 0 }' <<<"$step0"):$([ -n "$rule_at" ] && [ -n "$cut_at" ] && [ "$cut_at" -gt "$rule_at" ] && echo below)" \
+  '1:1:below'
+pref_at=$(grep -n '^Has the user already indicated their worktree preference' <<<"$step0" | grep -F 'the `worktree` setting decides' | cut -d: -f1)
+check 'A26: outside a programme the worktree setting still decides' \
+  "$([ -n "$pref_at" ] && { [ -z "$rule_at" ] || [ "$pref_at" -gt "$rule_at" ]; } && echo held)" 'held'
+for touch in \
+  "setup.md|$(cat "$P/skills/executing-plans/references/setup.md")" \
+  "auto-by-default.md|$(cat "$P/skills/brainstorming/references/auto-by-default.md")" \
+  "auto-run-offer.md|$(cat "$P/skills/brainstorming/references/auto-run-offer.md")" \
+  "resume-execution|$(cat "$P/skills/resume-execution/SKILL.md")" \
+  "project-status rule 5|$(awk '/^5\. / { on = 1 } /^6\. / { exit } on' "$P/skills/project-status/SKILL.md")" \
+  "auto-run.md Starting|$(awk '/^## Starting$/ { on = 1; next } /^## / { on = 0 } on' "$P/reference/auto-run.md")"; do
+  check "A3: the other touch points defer to the workspace — ${touch%%|*}" \
+    "$(grep -cF 'scripts/workspace status' <<<"${touch#*|}" | sed 's/^[1-9][0-9]*$/yes/')" 'yes'
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

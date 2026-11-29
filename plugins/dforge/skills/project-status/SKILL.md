@@ -68,7 +68,9 @@ calls `scripts/next-step` only with `--print`, which writes nothing. See
    `base <sha7>`, which is one task's starting commit and would make both this
    check and rule 3 call every branch unmerged. Say which you used, since unlike
    finishing-a-development-branch you have no plan, conversation or upstream to
-   derive it from.
+   derive it from. Inside a feature workspace or lane
+   (`scripts/workspace status` exits 0), `<base>` is the workspace branch its
+   `branch` line prints.
 6. **Read the open constraints.** When `<docs>/distilled/constraints.md`
    exists, take the entries whose scope covers the current work.
 7. **Read the item registers.** Every `<docs>/registers/*.md` the

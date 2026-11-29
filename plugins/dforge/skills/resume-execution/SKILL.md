@@ -31,6 +31,9 @@ session from memory or from a summary.
    `git worktree list --porcelain`. Normalise both paths before comparing:
    forward slashes, lowercase drive letter, no trailing slash
    (`D:\Repos\x`, `D:/Repos/x` and `/d/Repos/x` are one path).
+   A feature workspace or lane (`bash <plugin-root>/scripts/workspace status`
+   exits 0 in it) is the worktree: resume in it, and never re-add it or
+   create another with `git worktree add`.
    - Listed: continue.
    - Missing, but its branch still exists (`git branch --list <branch>`):
      re-add it only from the primary checkout
