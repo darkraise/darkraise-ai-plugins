@@ -328,6 +328,7 @@ else
   dforge_stores_init "$root"
   rel=$(dforge_name "$plan")
   slug=$(basename "$plan" .md)
+  plan_root=$(plan_checkout "$root" "$plan")
 fi
 
 dforge_stores_init "$root"
@@ -361,10 +362,11 @@ fi
 # stands in (_plan_ledger_tree).
 handoff_target() {
   if [ "$complete" -eq 1 ]; then printf '%s\n' "$primary"
+  elif [ "${kept_shape:-}" = blocked ]; then printf '%s\n' "$plan_root"
   elif [ "$kept" -eq 1 ] || [ "$draft" -eq 1 ] || [ "$adhoc" -eq 1 ] || [ "$project" -eq 1 ]; then printf '%s\n' "$root"
   elif [ "$has_ledger" -eq 1 ] && [ "$(dforge_progress_store)" = darkmem ]; then _plan_ledger_tree "$root" "$slug"
   elif [ "$has_ledger" -eq 1 ]; then printf '%s\n' "$ledger_root"
-  else printf '%s\n' "$root"; fi
+  else printf '%s\n' "${plan_root:-$root}"; fi
 }
 
 # draft_planned ROOT DRAFT — a plan's Spec line names DRAFT; a Program line
@@ -405,11 +407,12 @@ if [ "$latest_mode" -eq 1 ]; then
   m=${marker#<!-- next-step: }; m=${m% -->}
   m=${m% at=*}
   m_subject=${m#* subject=}
-  m_kind="" m_branch="" m_done=0 m_closed=0
+  m_kind="" m_branch="" m_choice="" m_done=0 m_closed=0
   for word in ${m%% subject=*}; do
     case $word in
       kind=*) m_kind=${word#kind=} ;;
       branch=*) m_branch=${word#branch=} ;;
+      choice=*) m_choice=${word#choice=} ;;
       done=*) m_done=${word#done=} ;;
       closed=*) m_closed=${word#closed=} ;;
       host=codex) [ "$host_given" -eq 1 ] || host=codex ;;
@@ -450,6 +453,14 @@ if [ "$latest_mode" -eq 1 ]; then
         *) kept_ref="refs/heads/$m_branch" ;;
       esac
       case $m_branch in -*|detached:-*) unreadable "malformed marker branch: $m_branch" ;; esac
+      # A chosen keep is recomputed: as --kept while its branch stands, as
+      # --complete once it is merged or gone.
+      if [ "$m_choice" = keep ]; then
+        git -C "$primary" rev-parse --verify --quiet "$kept_ref" >/dev/null || recompute --complete "$m_subject"
+        git -C "$primary" merge-base --is-ancestor "$kept_ref" "$(git -C "$primary" rev-parse --abbrev-ref HEAD 2>/dev/null | tr -d '\r')" 2>/dev/null \
+          && [ "$(git -C "$primary" symbolic-ref --short -q HEAD 2>/dev/null | tr -d '\r')" != "$m_branch" ] && recompute --complete "$m_subject"
+        recompute --kept "$m_subject"
+      fi
       git -C "$primary" rev-parse --verify --quiet "$kept_ref" >/dev/null || gone "the kept branch $m_branch is gone"
       # An in-place run keeps its branch checked out in the primary, whose HEAD
       # then contains it with no merge.
@@ -548,6 +559,28 @@ else
   # complete whatever ledger is left behind or missing.
   if [ "$complete" -eq 0 ] && [ "$kept" -eq 0 ] && plan_finished "$root" "$rel"; then complete=1; fi
 
+  # --kept reads the finish record in the plan's checkout: a blocked merge or
+  # pr, a keep that was chosen, or a keep nobody chose (wait, or no record).
+  # A chosen keep is answered as --complete is, with the plan's own rows left
+  # out of its Next line.
+  kept_shape=unchosen kept_action="" kept_base="" kept_case="" kept_reason=""
+  if [ "$kept" -eq 1 ]; then
+    finish_record="$(dforge_dir state "$plan_root")/sdd/$slug/finish.json"
+    if [ -s "$finish_record" ]; then
+      IFS=$'\037' read -r kept_shape kept_action kept_base kept_case kept_reason < <(jq -r '
+        [ (if (.blocked | type) == "object" and (.action == "merge" or .action == "pr") then "blocked"
+           elif .action == "keep" or (.answer == "keep" and .blocked == null) then "keep"
+           else "unchosen" end),
+          (.action // ""), (.base // ""), (.blocked.case // ""), (.blocked.reason // "") ]
+        | map(tostring) | join("\u001f")' < "$finish_record" 2>/dev/null | tr -d '\r') || kept_shape=unchosen
+    fi
+    if [ "$kept_shape" != unchosen ]; then
+      branch=$(git -C "$plan_root" branch --show-current 2>/dev/null | tr -d '\r')
+      [ -n "$branch" ] || branch="detached HEAD $(git -C "$plan_root" rev-parse --short HEAD 2>/dev/null | tr -d '\r')"
+    fi
+    if [ "$kept_shape" = keep ]; then kept=0 complete=1; fi
+  fi
+
   ledger_file="$(dforge_ledger_dir "$slug")/progress.md"
   ledger_root=$root
   ledger_note="no ledger at \`$ledger_file\`"
@@ -571,7 +604,13 @@ else
     fi
   fi
 
-  if [ "$kept" -eq 1 ]; then
+  if [ "$kept_shape" = blocked ]; then
+    kept_into=${kept_base:-its base branch}
+    status_line="Plan \`$rel\`: its branch \`$branch\` in \`$plan_root\` is kept; the recorded $kept_action into $kept_into is blocked ($kept_case: $kept_reason)."
+    next_line="Carry out the recorded $kept_action into $kept_into with dforge:finishing-a-development-branch once that is resolved."
+    prompt="Finish \`$rel\` with dforge:finishing-a-development-branch: carry out the recorded $kept_action into $kept_into; the run kept the branch because $kept_reason."
+    case $kept_case in deferred-task|cannot-test|deferred-rows) prompt="$prompt I have looked at: $kept_reason." ;; esac
+  elif [ "$kept" -eq 1 ]; then
     branch=$(git -C "$root" branch --show-current 2>/dev/null | tr -d '\r')
     [ -n "$branch" ] || branch="detached HEAD $(git -C "$root" rev-parse --short HEAD 2>/dev/null | tr -d '\r')"
     status_line="Plan \`$rel\`: its branch \`$branch\` is kept unintegrated."
@@ -606,6 +645,11 @@ else
         fi
       } | awk '!seen[$0]++'
     )
+    if [ "$kept_shape" = keep ] && [ -n "$open_rows" ]; then
+      own_rows=$(register_plan_rows "$root" "$plan")
+      [ -z "$own_rows" ] || open_rows=$(awk -F'\t' 'NR == FNR { own[$1 "\t" $2] = 1; next } !(($1 "\t" $2) in own)' \
+        <(printf '%s\n' "$own_rows") - <<<"$open_rows" || true)
+    fi
     if [ -n "$open_rows" ]; then
       ROUTE_ROOT=$root ROUTE_FINISHED=$rel ROUTE_MS=$current_ms ROUTE_OUTSIDE_MS=$outside_ms
       route_rows <<<"$open_rows"
@@ -715,6 +759,10 @@ else
   fi
 fi
 
+if [ "${kept_shape:-}" = keep ]; then
+  status_line="Plan \`$rel\` is finished; its branch $branch is kept in $plan_root, as chosen${kept_base:+, and is not in $kept_base}."
+fi
+
 # T's handoff is resolved in a subshell, so the cached roots stay this
 # checkout's.
 dir=$(handoff_target)
@@ -813,8 +861,9 @@ today=$(date -u +%Y-%m-%d)
 if [ "$adhoc" -eq 1 ]; then marker_kind=adhoc marker_subject=-
 elif [ "$project" -eq 1 ]; then marker_kind=project marker_subject=-
 elif [ "$draft" -eq 1 ]; then marker_kind=draft marker_subject=$rel
-elif [ "$kept" -eq 1 ]; then
+elif [ "$kept" -eq 1 ] || [ "${kept_shape:-}" = keep ]; then
   case $branch in "detached HEAD "*) marker_kind="kept branch=detached:${branch##* }" ;; *) marker_kind="kept branch=$branch" ;; esac
+  [ "${kept_shape:-}" != keep ] || marker_kind="$marker_kind choice=keep"
   marker_subject=$rel
 elif [ "$complete" -eq 1 ]; then marker_kind=complete marker_subject=$rel
 else marker_kind=plan marker_subject=$rel
@@ -921,7 +970,7 @@ consume_claims() { # consume_claims [keep]
 
 # A terminal block (C11) has nothing to resume: it is printed, never written.
 terminal=0
-case $next_line in "Nothing — "*) if [ "$complete" -eq 1 ] || [ "$project" -eq 1 ]; then terminal=1; fi ;; esac
+case $next_line in "Nothing — "*) if { [ "$complete" -eq 1 ] && [ "${kept_shape:-}" != keep ]; } || [ "$project" -eq 1 ]; then terminal=1; fi ;; esac
 
 # hand_off — run under the claims lock (spec §3), from the claim check through
 # the write, supersede, release and consume; the handoff's own lock nests
@@ -940,7 +989,11 @@ hand_off() {
   # finish-choice writes it under the checkout it runs in, a linked worktree
   # included, so both that checkout's and the primary's are cleared.
   if [ "$complete" -eq 1 ] || [ "$kept" -eq 1 ] || [ "$adhoc" -eq 1 ]; then
-    rm -f "$(dforge_dir state "$root")/sdd/finish.json" "$(dforge_dir state "$primary")/sdd/finish.json"
+    # A blocked record is kept: finishing resumes it on its branch.
+    for f in "$(dforge_dir state "$root")/sdd/finish.json" "$(dforge_dir state "$primary")/sdd/finish.json"; do
+      [ -f "$f" ] || continue
+      jq -e '(.blocked // null) != null' < "$f" >/dev/null 2>&1 || rm -f "$f"
+    done
   fi
   if [ "$terminal" -eq 1 ]; then
     # A finished plan's handoffs go everywhere; a terminal --project leaves the
