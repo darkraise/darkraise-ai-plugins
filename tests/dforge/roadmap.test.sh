@@ -513,5 +513,27 @@ check "roadmap: outside a workspace a missing roadmap reads as today — status"
 run bash "$RM" settle --root "$NR" --spec x.md
 check "roadmap: outside a workspace a missing roadmap reads as today — settle" "$RC:$OUT" "0:no roadmap; nothing to settle"
 
+# --- outside guards: roadmap writes ---
+GR="$TMP/gr"
+git init -q -b main "$GR"
+mkdir -p "$GR/docs/dforge/roadmaps" "$GR/docs/dforge/registers"
+printf '%s\n' '# Film' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+  '| M1 | Film | every epic resolved | docs/dforge/registers/film-m1.md | open | - |' > "$GR/docs/dforge/roadmaps/film.md"
+register "$GR/docs/dforge/registers/film-m1.md" - '| 1 | a done epic | - | - | done | - |'
+git -C "$GR" add -A && git -C "$GR" commit -q -m init
+git -C "$GR" worktree add -q ../gr-film -b feat/film
+ws_hand "$TMP/gr-film" docs/dforge/roadmaps/film.md
+GRW=$(ws_native "$(git -C "$TMP/gr-film" rev-parse --show-toplevel)")
+FILM=docs/dforge/roadmaps/film.md
+sum=$(cksum < "$GR/$FILM")
+ERR=$(cd "$GR" && bash "$RM" close M1 --note x --file "$FILM" 2>&1 >/dev/null); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — close in the primary" \
+  "$RC:$ERR:$(cksum < "$GR/$FILM")" "4:roadmap: $FILM belongs to the programme of workspace $GRW ($FILM); run this there:$sum"
+OUT=$(cd "$GR" && bash "$RM" status --file "$FILM" 2>&1); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — status in the primary" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Film — open — 1 of 1 epics resolved"
+(cd "$GRW" && bash "$RM" close M1 --note x --file "$FILM" >/dev/null 2>&1); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — close in the workspace" \
+  "$RC:$(roadmap_rows "$GRW/$FILM" | awk -F'\t' '{ print $5 }')" "0:closed"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
