@@ -159,6 +159,163 @@ printf 'not json\n' > "$J/.dagents/sdd/auto-run/broken.json"
 ar_in "$J" --session s-runs-0006 status >/dev/null 2>&1; st=$?
 check "resolver: a run file jq cannot parse hides no other run" "$st" "0"
 
+# --- workspace rules: a start is refused only by the run whose workspace it would share ---
+fresh() { # fresh NAME — a repository with linked worktrees W1 and W2; sets R, W1, W2 and their native tops
+  R="$TMP/$1" W1="$TMP/$1-w1" W2="$TMP/$1-w2"
+  git init -q -b main "$R"
+  git -C "$R" commit -q --allow-empty -m init
+  git -C "$R" worktree add -q -b w1 "$W1"
+  git -C "$R" worktree add -q -b w2 "$W2"
+  NW1=$(native "$(git -C "$W1" rev-parse --show-toplevel)") NW2=$(native "$(git -C "$W2" rev-parse --show-toplevel)")
+}
+field() { jq -r "$2" < "$1" | tr -d '\r'; }
+refusal_b() { # refusal_b FILE — refusal b for the run in FILE
+  printf 'auto-run: this checkout is the workspace of auto run %s (%s, phase %s, session %s); stop it with auto-run stop, or pass --force' \
+    "$(field "$1" '.runId // "legacy"')" "$(field "$1" .spec)" "$(field "$1" .phase)" "$(field "$1" .session | cut -c1-8)"
+}
+refusal_c() { # refusal_c FILE — refusal c for the run in FILE
+  printf 'auto-run: auto run %s (%s, phase %s, session %s) is writing its spec or plan in the primary checkout; an in-place run here would move it onto another branch' \
+    "$(field "$1" .runId)" "$(field "$1" .spec)" "$(field "$1" .phase)" "$(field "$1" .session | cut -c1-8)"
+}
+set_field() { # set_field FILE FILTER — edit a run file by hand
+  jq "$2" < "$1" > "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+
+# (1) an in-place run's checkout, from its start
+fresh ws1
+ar_in "$R" --session s-work-0001 start --spec "$SP/one-design.md" --isolation in-place >/dev/null 2>&1
+f1=$(run_state_file "$R" s-work-0001)
+err=$(ar_in "$R" --session s-work-0002 start --spec "$SP/two-design.md" --isolation worktree 2>&1 >/dev/null); st=$?
+check "A3: a start in an in-place run's checkout is refused" "$st|$err|$(nfiles "$R")" "4|$(refusal_b "$f1")|1"
+ar_in "$R" --session s-work-0001 stop >/dev/null 2>&1
+ar_in "$R" --session s-work-0002 start --spec "$SP/two-design.md" --isolation worktree >/dev/null 2>&1; st=$?
+check "A5: a refused start goes through once the run in the way has stopped or its owner is gone — stopped" \
+  "$st|$(field "$(run_state_file "$R" s-work-0002)" .active)" "0|true"
+
+# (2) a worktree run's execution worktree, from its phase execute
+fresh ws2
+ar_in "$R" --session s-work-0003 start --spec "$SP/three-design.md" --isolation worktree >/dev/null 2>&1
+f3=$(run_state_file "$R" s-work-0003)
+ar_in "$W1" --session s-work-0003 phase execute >/dev/null 2>&1; st=$?
+check "A8: phase execute records the workspace" "$st|$(field "$f3" '.workspace, .phase' | paste -sd'|' -)" "0|$NW1|execute"
+err=$(ar_in "$W1" --session s-work-0004 start --spec "$SP/four-design.md" 2>&1 >/dev/null); st=$?
+check "A3: a start in a worktree run's execution worktree is refused" "$st|$err" "4|$(refusal_b "$f3")"
+ar_in "$R" --session s-work-0005 start --spec "$SP/five-design.md" --isolation worktree >/dev/null 2>&1
+f5=$(run_state_file "$R" s-work-0005)
+err=$(ar_in "$W1" --session s-work-0005 phase execute 2>&1 >/dev/null); st=$?
+check "A8: phase execute in another live run's workspace is refused" \
+  "$st|$err|$(field "$f5" '.workspace, .phase' | paste -sd'|' -)" \
+  "4|auto-run: $NW1 is the workspace of auto run $(field "$f3" .runId) ($SP/three-design.md)|null|spec"
+err=$(ar_in "$W2" --session s-work-0003 phase execute 2>&1 >/dev/null); st1=$?
+git -C "$R" worktree remove --force "$W1"
+ar_in "$W2" --session s-work-0003 phase execute >/dev/null 2>&1; st2=$?
+check "workspace: phase execute from another checkout names the recorded one" \
+  "$st1|$err|$st2|$(field "$f3" .workspace)" "4|auto-run: the run's workspace is $NW1; run phase execute there|0|$NW2"
+
+# (3) task-complete and phase final settle Setup as phase execute does
+fresh ws3
+ar_in "$R" --session s-work-0008 start --spec "$SP/eight-design.md" --isolation worktree >/dev/null 2>&1
+ar_in "$R" --session s-work-0009 start --spec "$SP/nine-design.md" --isolation worktree >/dev/null 2>&1
+f8=$(run_state_file "$R" s-work-0008) f9=$(run_state_file "$R" s-work-0009)
+set_field "$f8" '.phase = "execute" | .workspace = null'
+set_field "$f9" '.phase = "execute" | .workspace = null'
+b9=$(cksum < "$f9")
+ar_in "$W2" --session s-work-0008 task-complete >/dev/null 2>&1; st1=$?
+a9=$(cksum < "$f9")
+ar_in "$W1" --session s-work-0009 phase final >/dev/null 2>&1; st2=$?
+check "workspace: task-complete and phase final record a missing workspace" \
+  "$st1|$(field "$f8" .workspace)|$st2|$(field "$f9" '.workspace, .phase' | paste -sd'|' -)" "0|$NW2|0|$NW1|final"
+check "A2: task-complete leaves the other run files unchanged" "$a9" "$b9"
+ar_in "$R" --session s-work-0016 start --spec "$SP/sixteen-design.md" --isolation worktree >/dev/null 2>&1
+f16=$(run_state_file "$R" s-work-0016)
+set_field "$f16" '.phase = "execute" | .workspace = null'
+ar_in "$R" --session s-work-0016 phase final >/dev/null 2>&1; st=$?
+check "workspace: phase final in the primary records none for a worktree run" \
+  "$st|$(field "$f16" '.workspace, .phase' | paste -sd'|' -)" "0|null|final"
+
+# (4) an in-place start in the primary while a worktree run there has no workspace yet
+fresh ws4
+ar_in "$R" --session s-work-0006 start --spec "$SP/six-design.md" --isolation worktree >/dev/null 2>&1
+f6=$(run_state_file "$R" s-work-0006)
+err=$(ar_in "$R" --session s-work-0007 start --spec "$SP/seven-design.md" --isolation in-place 2>&1 >/dev/null); st=$?
+check "A4: an in-place start in the primary is refused while a worktree run writes its spec there" \
+  "$st|$err|$(nfiles "$R")" "4|$(refusal_c "$f6")|1"
+beat_aged s-work-0006 200
+b6=$(cksum < "$f6")
+ar_in "$R" --session s-work-0007 start --spec "$SP/seven-design.md" --isolation in-place >/dev/null 2>&1; st=$?
+check "A5: a refused start goes through once the run in the way has stopped or its owner is gone — owner gone" \
+  "$st|$([ "$(cksum < "$f6")" = "$b6" ] && echo same)|$(field "$f6" .active)|$(field "$(run_state_file "$R" s-work-0007)" .active)" \
+  "0|same|true|true"
+
+# (5), (6) --force stops the run in the way, in the A3 and the A4 state
+fresh ws5
+ar_in "$R" --session s-work-0021 start --spec "$SP/one-design.md" --isolation in-place >/dev/null 2>&1
+f1=$(run_state_file "$R" s-work-0021)
+ar_in "$R" --session s-work-0022 start --spec "$SP/two-design.md" --isolation worktree --force >/dev/null 2>&1; st=$?
+check "A7: --force stops the run in the way and starts — workspace" \
+  "$st|$([ -f "$f1" ] && echo kept)|$(field "$f1" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(run_state_file "$R" s-work-0022)" '[.active, .spec] | map(tostring) | join(",")')" \
+  "0|kept|false,replaced by session s-work-0's start|true,$SP/two-design.md"
+fresh ws6
+ar_in "$R" --session s-work-0026 start --spec "$SP/six-design.md" --isolation worktree >/dev/null 2>&1
+f6=$(run_state_file "$R" s-work-0026)
+ar_in "$R" --session s-work-0027 start --spec "$SP/seven-design.md" --isolation in-place --force >/dev/null 2>&1; st=$?
+check "A7: --force stops the run in the way and starts — spec in the primary" \
+  "$st|$([ -f "$f6" ] && echo kept)|$(field "$f6" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(run_state_file "$R" s-work-0027)" '[.active, .spec] | map(tostring) | join(",")')" \
+  "0|kept|false,replaced by session s-work-0's start|true,$SP/seven-design.md"
+
+# (7) a run started in a linked worktree occupies it under either isolation
+n=0
+for first in worktree in-place; do
+  for second in worktree in-place; do
+    n=$((n + 1))
+    fresh "ws7-$n"
+    ar_in "$W2" --session "s-work-003$n" start --spec "$SP/ten-design.md" --isolation "$first" >/dev/null 2>&1
+    f10=$(run_state_file "$R" "s-work-003$n")
+    err=$(ar_in "$W2" --session "s-work-004$n" start --spec "$SP/eleven-design.md" --isolation "$second" 2>&1 >/dev/null); st=$?
+    check "A27: a second start in a linked worktree is refused under either isolation — $first, then $second" \
+      "$st|$err" "4|$(refusal_b "$f10")"
+  done
+done
+
+# (8) a legacy run's workspace, read from a file without the field
+fresh ws8
+mkdir -p "$R/.dagents/sdd"
+jq -n --arg w "$NW1" '{active: true, session: "s-legacy-0002", rebind: false, stopped: null, startedAt: "2026-11-01T00:00:00Z",
+  spec: "docs/leg-design.md", plan: null, base: "w1", phase: "execute", isolation: "in-place", branch: "w1", startCheckout: $w}' \
+  > "$R/.dagents/sdd/auto-run.json"  # legacy file
+LEG="$R/.dagents/sdd/auto-run.json"  # legacy file
+beat_aged s-legacy-0002 0
+err=$(ar_in "$W1" --session s-work-0012 start --spec "$SP/twelve-design.md" 2>&1 >/dev/null); st1=$?
+ar_in "$R" --session s-work-0013 start --spec "$SP/thirteen-design.md" --isolation worktree >/dev/null 2>&1; st2=$?
+check "legacy workspace: an in-place legacy run started in a linked worktree occupies that worktree" \
+  "$st1|$err|$st2" "4|$(refusal_b "$LEG")|0"
+
+fresh ws8b
+mkdir -p "$R/.dagents/sdd" "$W1/.dagents/sdd/2026-11-29-leg"
+jq -n '{active: true, session: "s-legacy-0003", rebind: false, stopped: null, startedAt: "2026-11-01T00:00:00Z",
+  spec: "docs/leg-design.md", plan: "docs/plans/2026-11-29-leg.md", base: "main", phase: "execute", isolation: "worktree",
+  branch: null, startCheckout: null}' > "$R/.dagents/sdd/auto-run.json"  # legacy file
+LEG="$R/.dagents/sdd/auto-run.json"  # legacy file
+printf '# SDD ledger — plan: docs/plans/2026-11-29-leg.md\n' > "$W1/.dagents/sdd/2026-11-29-leg/progress.md"
+beat_aged s-legacy-0003 0
+err=$(ar_in "$W1" --session s-work-0017 start --spec "$SP/seventeen-design.md" 2>&1 >/dev/null); st1=$?
+ar_in "$R" --session s-work-0018 start --spec "$SP/eighteen-design.md" --isolation worktree >/dev/null 2>&1; st2=$?
+mkdir -p "$R/.dagents/sdd/2026-11-29-leg"
+mv "$W1/.dagents/sdd/2026-11-29-leg/progress.md" "$R/.dagents/sdd/2026-11-29-leg/progress.md"
+ar_in "$R" --session s-work-0019 start --spec "$SP/nineteen-design.md" --isolation worktree >/dev/null 2>&1; st3=$?
+check "legacy workspace: a legacy worktree run with a plan occupies its ledger's worktree" \
+  "$st1|$err|$st2|$st3" "4|$(refusal_b "$LEG")|0|0"
+
+# (9) a clear keeps the run's workspace until its old session's beat is stale
+fresh ws9
+ar_in "$R" --session s-work-0014 start --spec "$SP/fourteen-design.md" --isolation in-place >/dev/null 2>&1
+f14=$(run_state_file "$R" s-work-0014)
+set_field "$f14" '.rebind = true'
+beat_aged s-work-0014 100
+err=$(ar_in "$R" --session s-work-0015 start --spec "$SP/fifteen-design.md" 2>&1 >/dev/null); st1=$?
+beat_aged s-work-0014 200
+ar_in "$R" --session s-work-0015 start --spec "$SP/fifteen-design.md" >/dev/null 2>&1; st2=$?
+check "clear: a run waiting for its rebind keeps its workspace" "$st1|$err|$st2" "4|$(refusal_b "$f14")|0"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

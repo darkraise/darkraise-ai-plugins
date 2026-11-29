@@ -222,6 +222,8 @@ beat s-6
 (cd "$TMP/loose" && bash "$AR" --session s-6 start --spec "$SPEC" --register docs/r.md --force >/dev/null)
 check "a detached HEAD has no base" "$(field base)" "null"
 check "a detached HEAD: status says none" "$(ar --session s-6 status | grep -c 'base none')" "1"
+# side is the workspace of s-5's in-place run, started there, until it stops.
+side --session s-5 stop >/dev/null 2>&1
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 
 # --- progress ---
