@@ -205,6 +205,10 @@ run_at_base() {
     setup=$(header_command "${line#\*\*Worktree setup:\*\*}")
     [ "$setup" != none ] || setup=""
   fi
+  if [[ $setup =~ worktree[[:space:]]+add ]]; then
+    printf 'task-step: the **Worktree setup:** line runs git worktree add, so it is not run: %s\n' "$line" >&2
+    return 1
+  fi
   # Under BASE_TMP, so a run killed mid-suite (a foreground call past its cap)
   # still loses the checkout to the EXIT trap, which then prunes its entry.
   wt=$(mktemp -d "$BASE_TMP/base.XXXXXX") || return 1
