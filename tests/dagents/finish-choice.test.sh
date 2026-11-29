@@ -22,6 +22,8 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1 TZ=UTC
+# The temporary home holds no identity, and a CI runner's account has no name for git to fall back on.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q "$TMP/repo"
 cd "$TMP/repo"
 mkdir -p docs/plans && printf '# Plan\n' > docs/plans/p.md
