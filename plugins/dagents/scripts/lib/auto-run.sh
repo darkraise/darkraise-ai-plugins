@@ -12,6 +12,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/register.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/session-live.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/finish-lock.sh"
 AR_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 AR_RESUME_CAP=3
@@ -229,6 +230,49 @@ ar_refusal() {
       else "auto-run: auto run \($r) is writing its spec or plan in the primary checkout; an in-place run here would move it onto another branch" end' < "$2"
 }
 
+# _ar_lock_json — the finish lock's JSON, an unreadable one reading as
+# failed; nothing when it is free.
+_ar_lock_json() {
+  local json
+  json=$(fl_json)
+  [ -n "$json" ] || [ ! -f "$(fl_file)" ] || json='{"state":"failed"}'
+  printf '%s\n' "$json"
+}
+
+# ar_lock_refusal CHECKOUT ISOLATION — the start refusal of rule e (CHECKOUT
+# is the primary, which a failed finish left off its branch) or d (an
+# in-place run in the primary while another holder's finish holds the lock);
+# status 1 when neither holds.
+ar_lock_refusal() {
+  local checkout=$1 iso=$2 json primary branch
+  json=$(_ar_lock_json)
+  [ -n "$json" ] || return 1
+  primary=$(_fl_primary) || return 1
+  ar_same_checkout "$checkout" "$primary" || return 1
+  if _fl_stranded_json "$json"; then
+    branch=$(_fl_branch "$primary")
+    ar_jq -r --arg b "${branch:-a detached HEAD}" \
+      '"auto-run: the primary is on \($b), left there by a failed finish of \(.plan // "none"); it was on \(.primaryBranch // "a detached HEAD")"' <<<"$json"
+    return 0
+  fi
+  if [ "$iso" = in-place ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 \
+      && ! _fl_is_caller "$json" "$(fl_caller)"; then
+    printf 'auto-run: a finish is merging in the primary checkout (%s); start again when it is done\n' "$(fl_holder_text "$json")"
+    return 0
+  fi
+  return 1
+}
+
+# ar_lock_notice — on a failed lock that is not stranded, the line a start
+# prints after `auto-run: `; status 1 on any other lock.
+ar_lock_notice() {
+  local json
+  json=$(_ar_lock_json)
+  [ -n "$json" ] && ar_jq -e '.state == "failed"' <<<"$json" >/dev/null 2>&1 || return 1
+  ! _fl_stranded_json "$json" || return 1
+  ar_jq -r '"the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$json"
+}
+
 # ar_state — the state file's JSON; fails when there is none.
 ar_state() {
   local path
@@ -312,11 +356,27 @@ ar_beat_age() { session_beat_age "$@"; }
 ar_is_stale() { session_gone "$(ar_get session)"; }
 
 # ar_stop_file FILE REASON [KIND] — stop the run in FILE whoever owns it,
-# under the file's lock. The caller holds the run directory's lock.
+# under the file's lock, and settle a held finish lock of the run. The caller
+# holds the run directory's lock.
 ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
-    --arg r "${2:-}" --arg k "${3:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    --arg r "${2:-}" --arg k "${3:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+  AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")"
+}
+
+# _ar_settle_run_lock FILE — a held finish lock of the run in FILE settled,
+# under its primary's run directory lock, after the run stopped. A failure is
+# said and does not undo the stop.
+_ar_settle_run_lock() {
+  local id primary
+  [ -n "$1" ] || return 0
+  primary=$(_ar_file_primary "$1")
+  [ -f "$(fl_file "$primary")" ] || return 0
+  id=$(_ar_run_id "$1")
+  AR_LOCK_PRIMARY=$primary ar_dir_locked fl_settle_for_run "$id" \
+    || echo "auto-run: could not settle the finish lock of run $id; see finish-lock status" >&2
+  return 0
 }
 
 # _ar_active_of PRIMARY SID — the file of SID's active run in PRIMARY.
@@ -407,23 +467,45 @@ ar_start() {
 }
 
 # _ar_create_run FORCE ISOLATION FILE [jq options…] FILTER — under the run
-# directory's lock: refusals a, b and c, or with FORCE the stop of each run in
-# the way, then FILE.
+# directory's lock: a gone holder's finish lock settled, refusals a, b and c,
+# then d and e (which FORCE does not override); only then, with FORCE, the
+# stop of each run in the way of a to c, so a start the finish lock refuses
+# stops no run. Then FILE.
 _ar_create_run() {
-  local force=$1 iso=$2 blockers rule file
+  local force=$1 iso=$2 run=$3 blockers rule file primary here line pbranch=""
   shift 2
   ar_sweep_runs || return 1
-  _ar_own_run "$(ar_primary_root)" "$force" || return
-  blockers=$(ar_blockers "$(ar_here)" "$iso") || return 1
-  while IFS=$'\t' read -r rule file; do
-    [ -n "$file" ] || continue
-    if [ "$force" != 1 ]; then
+  fl_settle || return 1
+  primary=$(ar_primary_root) || return 1
+  here=$(ar_here) || return 1
+  [ "$force" = 1 ] || _ar_own_run "$primary" 0 || return
+  blockers=$(ar_blockers "$here" "$iso") || return 1
+  if [ "$force" != 1 ]; then
+    while IFS=$'\t' read -r rule file; do
+      [ -n "$file" ] || continue
       ar_refusal "$rule" "$file" >&2
       return 4
-    fi
-    ar_stop_file "$file" "replaced by session ${AR_SESSION:0:8}'s start" || return 1
-  done <<<"$blockers"
-  ar_create "$@"
+    done <<<"$blockers"
+  fi
+  if line=$(ar_lock_refusal "$here" "$iso"); then
+    printf '%s\n' "$line" >&2
+    return 4
+  fi
+  if [ "$force" = 1 ]; then
+    _ar_own_run "$primary" 1 || return
+    while IFS=$'\t' read -r rule file; do
+      [ -n "$file" ] || continue
+      ar_stop_file "$file" "replaced by session ${AR_SESSION:0:8}'s start" || return 1
+    done <<<"$blockers"
+  fi
+  if line=$(ar_lock_notice); then printf 'auto-run: %s\n' "$line" >&2; fi
+  # A finish of another holder may have switched the primary: its base is the
+  # branch the lock recorded for the primary, not HEAD.
+  if ar_same_checkout "$here" "$primary" && [ "$(fl_state)" = held ] && ! _fl_is_caller "$(fl_json)" "$(fl_caller)"; then
+    pbranch=$(fl_json | ar_jq -r '.primaryBranch // empty')
+  fi
+  ar_create "$@" || return
+  [ -z "$pbranch" ] || ar_put "$run" '.base = $b' --arg b "$pbranch"
 }
 
 # ar_sweep_runs — retention (spec §1): delete, with its lock, the file of a
@@ -529,20 +611,26 @@ ar_resume() { # ar_resume [RUN ID]
   ar_status
 }
 
-# _ar_resume_checked PATH — under the run directory's lock: refusal a, then b
-# or c for the run's workspace (its home while it has none) and isolation,
-# then the resume under the run file's lock.
+# _ar_resume_checked PATH — under the run directory's lock: a gone holder's
+# finish lock settled, refusal a, then b or c for the run's workspace (its
+# home while it has none) and isolation, then d or e for its home, then the
+# resume under the run file's lock.
 _ar_resume_checked() {
-  local path=$1 occ iso blockers rule file
+  local path=$1 occ iso home blockers rule file line
+  fl_settle || return 1
   _ar_own_run "$(ar_primary_root)" 0 || return
-  IFS=$'\x1f' read -r occ iso < <(ar_runs_json | ar_jq -r --arg f "$path" \
-    'map(select(.file == $f)) | first | [(.workspace // .home // ""), (.isolation // "worktree")] | join("\u001f")')
+  IFS=$'\x1f' read -r occ iso home < <(ar_runs_json | ar_jq -r --arg f "$path" \
+    'map(select(.file == $f)) | first | [(.workspace // .home // ""), (.isolation // "worktree"), .home // ""] | join("\u001f")')
   blockers=$(ar_blockers "$occ" "$iso" "$path") || return 1
   while IFS=$'\t' read -r rule file; do
     [ -n "$file" ] || continue
     ar_refusal "$rule" "$file" >&2
     return 4
   done <<<"$blockers"
+  if line=$(ar_lock_refusal "$home" "$iso"); then
+    printf '%s\n' "$line" >&2
+    return 4
+  fi
   dr_locked "$path" _ar_resume_locked "$path"
 }
 
@@ -797,10 +885,15 @@ ar_carried_hit() {
   return 1
 }
 
+# A held finish lock of the run is settled after the stop: freed when nothing
+# moved, else failed; a failed lock is left as it is.
 ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop resume refuses
+  local path
+  path=$(ar_path) || path=""
   ar_update '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
-    --arg r "${1:-}" --arg k "${2:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    --arg r "${1:-}" --arg k "${2:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+  _ar_settle_run_lock "$path"
 }
 
 # ar_stop_stale — stop, from any session, every active run here whose owner
@@ -1144,6 +1237,7 @@ ar_capped() {
       then .active = false | .stopped = $r | .stoppedAt = $at | .stoppedKind = null | .pending = null
       else . end; '"$filter" --arg at "$at" "$@" || return
   ar_state | ar_jq -e --arg at "$at" '.active == false and .stoppedAt == $at' >/dev/null 2>&1 || return 0
+  _ar_settle_run_lock "$(ar_path)"
   return 5
 }
 
