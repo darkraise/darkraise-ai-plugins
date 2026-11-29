@@ -268,6 +268,12 @@ _ar_lock_json() {
   printf '%s\n' "$json"
 }
 
+# _ar_lock_stranded JSON — rule e: an unreadable lock records no
+# primaryBranch, so it cannot have left the primary off it.
+_ar_lock_stranded() {
+  ar_jq -e 'has("primaryBranch")' <<<"$1" >/dev/null 2>&1 && _fl_stranded_json "$1"
+}
+
 # ar_lock_refusal CHECKOUT ISOLATION [JSON] — the start refusal of rule e
 # (CHECKOUT is the primary, which a failed finish left off its branch) or d
 # (an in-place run in the primary while another holder's finish holds the
@@ -278,7 +284,7 @@ ar_lock_refusal() {
   [ -n "$json" ] || return 1
   primary=$(_fl_primary) || return 1
   ar_same_checkout "$checkout" "$primary" || return 1
-  if _fl_stranded_json "$json"; then
+  if _ar_lock_stranded "$json"; then
     branch=$(_fl_branch "$primary")
     ar_jq -r --arg b "${branch:-a detached HEAD}" \
       '"auto-run: the primary is on \($b), left there by a failed finish of \(.plan // "none"); it was on \(.primaryBranch // "a detached HEAD")"' <<<"$json"
@@ -298,7 +304,7 @@ ar_lock_notice() {
   local json
   json=$(_ar_lock_json "$@")
   [ -n "$json" ] && ar_jq -e '.state == "failed"' <<<"$json" >/dev/null 2>&1 || return 1
-  ! _fl_stranded_json "$json" || return 1
+  ! _ar_lock_stranded "$json" || return 1
   ar_jq -r '"the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$json"
 }
 
