@@ -55,7 +55,10 @@ Then:
      settings line never carries this script-enforced key): merge into `<current branch>`, open a pull
      request, or keep the branch, recorded as its own paragraph (no list
      marker, nothing after the value) holding one
-     `Finish: <merge|pr|keep>` line in `## Decisions`;
+     `Finish: <merge|pr|keep>` line in `## Decisions`; when the owner's
+     instructions (the request, `CLAUDE.md`, `AGENTS.md`) already name what to
+     do at the end of a plan, record that as the `Finish:` line instead of
+     asking;
    - when the `worktree` setting is `ask` (read as Settings says), the
      worktree question, in the last call, beside the approval question, with the options
      **Isolated worktree (Recommended)** and

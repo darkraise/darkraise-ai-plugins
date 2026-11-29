@@ -441,33 +441,21 @@ only when a fix wave or a scoped re-review wrote them, and its
 `final-review-report.md`, `final-dedupe-report.md` and `lens-<id>-report.md`.
 Read those that exist for Step 5b's findings and for the review's report.
 
-Finishing carries out at once, into the base `scripts/auto-run status` names,
-the choice `scripts/finish-choice get --plan PLAN_FILE` prints, which the spec
-review recorded, or else the `finishAction` setting: `merge` and `pr` as
-named; `keep`, `ask` and `wait` keep the branch, and so does `merge` when the
-base is `none`. `merge`
-also keeps the branch when the ledger holds a
-`Task <N>: complete (deferred by the auto run)` line, so a deferred task's
-partial commits reach the base only after a person has looked at them.
-`merge` also keeps the branch when the `Acceptance QA: complete` line reports a nonzero count of
-`cannot-test`, or when the run added a deferred register row
-whose Item begins `A<n>:` or whose Note is `critic Blocker unresolved`: an
-acceptance statement that failed or went unverified reaches the base only
-after a person has looked
-at it. The line's `fail` and `flaky` counts are not read: they are taken
-before the fix wave, a failure that survives it is a deferred `A<n>:` row or a
-red test at finishing's first step, and one the fix wave fixed does not keep
-the branch. A row
-deferred at the spec review, before the run started, counts as one the run
-added. `merge` also keeps the branch when the run added a deferred row whose
-Note is `final review residual`. `merge` also keeps the branch when the finish
-lock's wait ran out and when `finish-lock take` exits 5 (the base holds a
-failed merge): the ruling `finish: kept the branch — the primary was held by
-<holder>` or `finish: kept the branch — the base holds a failed merge of
-<plan>`, the final message naming the holder, and the run ending as
-finished, not stopped. On a detached HEAD there is no merge: `merge`
-keeps the branch and `pr` pushes a new branch from the detached HEAD. A `pr`
-with base `none` opens its request against the code host's default branch. No
+Finishing reads `scripts/finish-choice next --plan PLAN_FILE` as its Step 4
+does, into the base `scripts/auto-run status` names, and carries out `merge`,
+`pr` or `keep` by name; `menu` keeps the branch, as `ask` and `wait` do. Where
+a blocked case of [finish-preference.md](finish-preference.md) §Blocked cases
+applies, it records the case with `--blocked` and ends as that table's last
+column says: finished, with its ruling (`deferred-task`, `cannot-test`,
+`deferred-rows`, `ui-proof`, `lock`, `no-base`), or stopped, with the reason
+(`staged`, `merged-red`, `git`). The `lock` case's ruling is `finish: kept the
+branch — the primary was held by <holder>` or `finish: kept the branch — the
+base holds a failed merge of <plan>`, the final message naming the holder.
+The `Acceptance QA` line's `fail` and `flaky` counts are not read: they are
+taken before the fix wave, a failure that survives it is a deferred `A<n>:`
+row or a red test at finishing's first step, and one the fix wave fixed does
+not keep the branch. A `pr` with base `none` opens its request against the
+code host's default branch. No
 menu. Its final message lists every `Ruling:` ledger line, every line of
 `scripts/auto-run ruling list`, every deferred row the run added,
 every `demo` statement of the spec, every lens
