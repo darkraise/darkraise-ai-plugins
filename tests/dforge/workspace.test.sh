@@ -134,5 +134,52 @@ log=$(cat "$WT/.dforge/workspace.log")
 check "log: ws_log appends one tab-separated line" \
   "$(wc -l <<<"$log" | tr -d ' '):$(awk -F'\t' 'NF != 4 || $4 != "ok"' <<<"$log" | wc -l | tr -d ' ')" "3:0"
 
+# --- find and list ---
+ws_group fd
+FDP="$TMP/fd"
+GATES=docs/dforge/plans/2026-11-29-data-gates.md
+DATA=docs/dforge/registers/2026-11-28-data-programme.md
+mkdir -p "$WT/docs/dforge/plans"
+printf '%s\n' '# Gates' '' '**Spec:** docs/dforge/specs/data-gates-design.md' '' '### Task 1: gates' > "$WT/$GATES"
+git -C "$WT" add "$GATES" && git -C "$WT" commit -q -m plan
+LANE=$(ws_lane_hand "$WT" "$GATES")
+for row in "--spec docs/dforge/specs/data-gates-design.md" "--register $DATA" "--plan $GATES" "--programme $DATA"; do
+  # shellcheck disable=SC2086
+  out=$(cd "$FDP" && ws find $row); rc=$?
+  check "find: spec, register, plan and programme name the workspace ($row)" "$rc:$out" "0:$WT"
+done
+out=$(cd "$FDP" && ws find --spec docs/dforge/specs/other.md 2>/dev/null); rc=$?
+check "find: spec, register, plan and programme name the workspace (no owner)" "$rc:$out" "3:"
+
+out=$(cd "$FDP" && ws list); rc=$?
+check "list: workspace and lane lines" "$rc:$out" "0:workspace $WT — programme $DATA — branch feat/data-programme — busy no — open 3
+  lane $LANE — plan $GATES — owner none — tmux - — ledger no ledger"
+
+ws_claim "$FDP" 2026-11-29-data-gates s-lane-000001
+ws_beat s-lane-000001 0
+rec="$LANE/.dforge/sdd/worktree.json"
+jq '.tmux = "p-data-programme--data-gates"' < "$rec" > "$rec.tmp" && mv "$rec.tmp" "$rec"
+ws_ledger "$LANE" "$GATES" "Task 1: assigned"
+mt=$(stat -c %Y "$LANE/.dforge/sdd/2026-11-29-data-gates/progress.md" 2>/dev/null || stat -f %m "$LANE/.dforge/sdd/2026-11-29-data-gates/progress.md")
+out=$(cd "$FDP" && WORKSPACE_NOW=$((mt + 60)) ws list | tail -n 1)
+check "list: owner, tmux, ledger age and waiting — live" "$out" \
+  "  lane $LANE — plan $GATES — owner live — tmux p-data-programme--data-gates — ledger Task 1: assigned (1m)"
+out=$(cd "$FDP" && WORKSPACE_NOW=$((mt + 1800)) ws list | tail -n 1)
+has "list: owner, tmux, ledger age and waiting — waiting" "$out" "ledger Task 1: assigned (30m) — waiting"
+ws_beat s-lane-000001 200
+out=$(cd "$FDP" && WORKSPACE_NOW=$((mt + 60)) ws list | tail -n 1)
+has "list: owner, tmux, ledger age and waiting — gone" "$out" "— owner gone —"
+
+out=$(cd "$FDP" && ws_outside plan "$GATES"); rc=$?
+check "ws_outside: refused outside, silent inside — the primary" "$rc:$out" \
+  "0:$GATES belongs to the programme of workspace $WT ($DATA); run this there"
+out=$(cd "$WT" && ws_outside plan "$GATES"); rc=$?
+out2=$(cd "$LANE" && ws_outside plan "$GATES"); rc2=$?
+check "ws_outside: refused outside, silent inside — the workspace and its lane" "$rc:$out:$rc2:$out2" "1::1:"
+mv "$WT/.dforge/sdd/workspace.json" "$TMP/fd-workspace.json"
+out=$(cd "$FDP" && ws_outside plan "$GATES"); rc=$?
+check "ws_outside: refused outside, silent inside — no record" "$rc:$out" "1:"
+mv "$TMP/fd-workspace.json" "$WT/.dforge/sdd/workspace.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

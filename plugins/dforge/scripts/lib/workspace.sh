@@ -187,3 +187,66 @@ ws_log() {
   printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}" "$3" \
     >> "$dir/workspace.log" 2>/dev/null || true
 }
+
+# _ws_rel TOP PATH — PATH as a document key relative to the checkout TOP.
+_ws_rel() { _ws_plan_key "$2" "$1"; }
+
+# _ws_owned TOP — "<kind>\t<key>" for everything the programme of workspace
+# TOP owns: register, spec (a covered or assigned spec) and plan (an assigned
+# plan), each as a document key.
+_ws_owned() {
+  local top=$1 prog reg cov id item assigned acceptance state note a
+  declare -F programme_registers >/dev/null || . "$_WS_LIB_DIR/roadmap.sh"
+  prog=$(ws_get programme "$top") || return 1
+  printf 'programme\t%s\n' "$(dforge_name_key "$prog")"
+  while IFS= read -r reg; do
+    [ -n "$reg" ] || continue
+    printf 'register\t%s\n' "$(_ws_rel "$top" "$reg")"
+    [ -f "$reg" ] || continue
+    while IFS= read -r cov; do printf 'spec\t%s\n' "$(dforge_name_key "$cov")"; done < <(register_covers "$reg")
+    while IFS=$'\037' read -r id item assigned acceptance state note; do
+      a=$(_programme_cell "$assigned")
+      [ -n "$a" ] || continue
+      a=$(dforge_name_key "$a")
+      if [ -f "$top/$a" ] && [ -n "$(plan_tasks "$top/$a")" ]; then printf 'plan\t%s\n' "$a"; else printf 'spec\t%s\n' "$a"; fi
+    done < <(register_rows "$reg" | register_cells)
+  done < <(programme_registers "$top" "$prog")
+}
+
+# ws_owner KIND PATH [PRIMARY] — the workspace whose programme owns PATH.
+ws_owner() {
+  local kind=$1 path=$2 primary=${3:-} here key ws owned file spec
+  case $kind in spec|register|plan|programme) ;; *) return 2 ;; esac
+  [ -n "$primary" ] || primary=$(plan_primary_root) || return 1
+  here=$(_ws_checkout .)
+  key=$(_ws_plan_key "$path" "${here:-.}")
+  while IFS= read -r ws; do
+    [ -n "$ws" ] || continue
+    owned=$(_ws_owned "$ws") || continue
+    case $kind in
+      programme) grep -qxF "programme	$key" <<<"$owned" ;;
+      register) grep -qxF "register	$key" <<<"$owned" || grep -qxF "programme	$key" <<<"$owned" ;;
+      spec) grep -qxF "spec	$key" <<<"$owned" ;;
+      plan)
+        if ! grep -qxF "plan	$key" <<<"$owned"; then
+          file=$path
+          [ -f "$file" ] || file="$ws/$key"
+          spec=""
+          [ ! -f "$file" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$file" Spec)")
+          [ -n "$spec" ] && grep -qxF "spec	$(dforge_name_key "$spec")" <<<"$owned"
+        fi ;;
+    esac || continue
+    printf '%s\n' "$ws"
+    return 0
+  done < <(ws_all "$primary")
+  return 1
+}
+
+# ws_outside KIND PATH — status 0 and the refusal line when a workspace owns
+# PATH and the caller's checkout is neither it nor one of its lanes.
+ws_outside() {
+  local owner here
+  owner=$(ws_owner "$1" "$2") || return 1
+  here=$(ws_top .) && _ws_same "$here" "$owner" && return 1
+  printf '%s belongs to the programme of workspace %s (%s); run this there\n' "$2" "$owner" "$(ws_get programme "$owner")"
+}

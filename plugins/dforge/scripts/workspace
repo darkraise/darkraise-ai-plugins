@@ -53,7 +53,68 @@ ws_status() {
   ws_log "$top" "status${1:+ $1}" ok
 }
 
+# ws_find --spec S | --register R | --plan P | --programme F
+ws_find() {
+  local kind top here
+  [ $# -eq 2 ] || usage
+  case $1 in --spec|--register|--plan|--programme) kind=${1#--} ;; *) usage ;; esac
+  top=$(ws_owner "$kind" "$2") || return 3
+  printf '%s\n' "$top"
+  ! here=$(ws_top .) || ws_log "$here" "find $1 $2" ok
+}
+
+_ws_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
+# ws_lane_line LANE PLAN — one lane line of list.
+ws_lane_line() {
+  local lane=$1 name=$2 docs plan claim sid owner=none tmux ledger_text="no ledger" found file now age line
+  docs=$(dforge_dir_rel docs "$lane")
+  plan="$docs/plans/$name.md"
+  claim="$(dforge_dir state "$(plan_primary_root "$lane")")/handoff/claims/$name"
+  if [ -f "$claim" ]; then
+    sid=$(tr -d '\r' < "$claim" | sed -n 's/^session=//p' | head -n 1)
+    if session_gone "$sid"; then owner=gone; else owner=live; fi
+  fi
+  tmux=$(_ws_lane_field "$lane" tmux) || tmux=-
+  [ -n "$tmux" ] || tmux=-
+  line="  lane $lane — plan $plan — owner $owner — tmux $tmux — ledger "
+  if found=$(cd "$lane" && plan_ledger_any "$lane" "$plan" 2>/dev/null); then
+    file=${found%%$'\t'*}
+    now=${WORKSPACE_NOW:-$(date +%s)}
+    age=$(( now - $(_ws_mtime "$file") ))
+    [ "$age" -ge 0 ] || age=0
+    ledger_text="$(tail -n 1 "$file" | tr -d '\r') ($(session_age_text "$age"))"
+    [ "$age" -lt 1800 ] || ledger_text+=" — waiting"
+  fi
+  printf '%s%s\n' "$line" "$ledger_text"
+}
+
+# ws_list — every workspace of the repository and its lanes.
+ws_list() {
+  local ws busy open lane name branch here kind reg
+  [ $# -eq 0 ] || usage
+  declare -F programme_scope >/dev/null || . "$HERE/lib/roadmap.sh"
+  while IFS= read -r ws; do
+    [ -n "$ws" ] || continue
+    if ws_busy "$ws" >/dev/null; then busy=yes; else busy=no; fi
+    open=0
+    while IFS=$'\t' read -r kind reg; do
+      [ "$kind" = register ] && [ -f "$reg" ] || continue
+      open=$(( open + $(register_open "$reg" | grep -c .) ))
+    done < <(programme_scope "$ws")
+    printf 'workspace %s — programme %s — branch %s — busy %s — open %s\n' \
+      "$ws" "$(ws_get programme "$ws")" "$(ws_get branch "$ws")" "$busy" "$open"
+    while IFS=$'\t' read -r lane name branch; do
+      [ -n "$lane" ] || continue
+      ws_lane_line "$lane" "$name"
+    done < <(ws_lanes "$ws")
+  done < <(ws_all)
+  ! here=$(ws_top .) || ws_log "$here" list ok
+}
+
 case $op in
   status) ws_status "$@" ;;
+  find) ws_find "$@" ;;
+  list) ws_list "$@" ;;
   *) usage ;;
 esac
