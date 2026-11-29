@@ -86,7 +86,8 @@ Then:
    committing them in one command, in a Bash call whose `timeout` is 600000:
    `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <spec> <register> && git commit -m "<message>" -- <spec> <register>'`.
    The message stays in the call's text, where the attribution guard reads
-   it; an apostrophe is written `'\''`, never moved to a `-F` file. In a
+   it; it holds no backtick, `$`, `"` or `\`, which the inner shell would
+   expand, and an apostrophe is written `'\''`, never moved to a `-F` file. In a
    linked worktree `with` runs at once. On exit 4 repeat the call until
    `DFORGE_FINISH_WAIT` seconds (default 3600) have passed since the first;
    then commit without the lock only while the primary's HEAD is on the

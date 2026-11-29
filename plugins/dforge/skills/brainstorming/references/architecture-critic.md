@@ -42,8 +42,8 @@ new-subsystem trigger gives it, keeps the separate critic round.
 - Commit the spec under the finish lock, naming its path and staging and
   committing it in one command, in a Bash call whose `timeout` is 600000:
   `bash <plugin-root>/scripts/finish-lock with --wait 540 -- bash -c 'git add -- <spec> && git commit -m "<message>" -- <spec>'`
-  (the message stays in the call's text for the attribution guard, an
-  apostrophe written `'\''`, never a `-F` file; in a linked worktree `with`
+  (the message stays in the call's text for the attribution guard, no backtick, `$`, `"` or `\` in it, which the inner shell would
+  expand, an apostrophe written `'\''`, never a `-F` file; in a linked worktree `with`
   runs at once; on exit 4 repeat until `DFORGE_FINISH_WAIT` seconds, default
   3600, have passed since the first, then commit without the lock only while
   the primary's HEAD is on the branch the commit goes to, an auto run
