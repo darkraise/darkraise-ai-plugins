@@ -21,10 +21,18 @@ ws_slug() {
 # keeps its own environment, so CLAUDE_CONFIG_DIR is passed explicitly. With
 # no tmux on PATH nothing starts and the status is 5.
 ws_launch() {
-  local name=$1 dir=$2 launch=$3 prompt=$4 env=() status
+  local name=$1 dir=$2 launch=$3 prompt=$4 file cmd status
   command -v tmux >/dev/null 2>&1 || return 5
-  if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then env=(-e "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"); fi
-  tmux new-session -d -s "$name" -c "$dir" "${env[@]+"${env[@]}"}" "$launch $(printf %q "$prompt")"
+  # tmux runs the command in its default shell, which may be a POSIX sh with
+  # no $'…' quoting, so the prompt is read from a file; and env in the
+  # command, not new-session -e, carries the config dir on a tmux before 3.2.
+  file="$(dagents_dir state "$dir")/lane-prompt.txt"
+  # A path a checkout could plant (a link) is removed, and the write is
+  # exclusive, so it never lands outside the lane.
+  mkdir -p "$(dirname "$file")" && rm -f -- "$file" && ( set -C; printf '%s' "$prompt" > "$file" ) || return 1
+  cmd="$launch \"\$(cat $(printf %q "$file"))\""
+  if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then cmd="env CLAUDE_CONFIG_DIR=$(printf %q "$CLAUDE_CONFIG_DIR") $cmd"; fi
+  tmux new-session -d -s "$name" -c "$dir" "$cmd"
   status=$?
   [ "$status" -ne 0 ] || printf 'attach: tmux attach -t %s\n' "$name"
   return "$status"
@@ -72,10 +80,20 @@ ws_top() {
   local top ws
   top=$(_ws_checkout "${1:-.}") || return 1
   [ -n "$top" ] || return 1
-  if [ -f "$(_ws_record "$top")" ]; then dr_native_path "$top"; echo; return 0; fi
+  if [ -f "$(_ws_record "$top")" ]; then
+    _ws_untracked_record "$top" || return 1
+    dr_native_path "$top"; echo; return 0
+  fi
   ws=$(_ws_lane_field "$top" workspace) && [ -n "$ws" ] || return 1
-  [ -f "$(_ws_record "$ws")" ] || return 1
+  [ -f "$(_ws_record "$ws")" ] && _ws_untracked_record "$ws" || return 1
   printf '%s\n' "$ws"
+}
+
+# _ws_untracked_record TOP — TOP's workspace record is not one the repository
+# tracks: only workspace create writes a record, and a cloned one could name
+# any branch as the target of every finish.
+_ws_untracked_record() {
+  ! git -C "$1" ls-files --error-unmatch -- "$(_ws_record "$1")" >/dev/null 2>&1
 }
 
 # ws_lane_plan [DIR] — the plan a lane checkout was made for.
@@ -121,37 +139,46 @@ _ws_own_branch() {
   [[ $1 =~ ^(plan|auto)/$slug(-[0-9]+)?$ ]]
 }
 
-# ws_busy CHECKOUT [EXCEPT_PLAN] — status 0 and one reason line when
-# CHECKOUT, a workspace or a lane, is busy; status 1 when idle. EXCEPT_PLAN's
-# own ledger, branch and auto run do not count.
+# ws_busy CHECKOUT [EXCEPT_PLAN…] — status 0 and one reason line when
+# CHECKOUT, a workspace or a lane, is busy; status 1 when idle. Each
+# EXCEPT_PLAN's own ledger, branch and auto run do not count.
 ws_busy() {
-  local top except=${2:-} ekey="" want what branch f plan pkey json id sid ws
+  local top e ekeys=$'\n' want what branch f plan pkey json id sid ws own=0 k
   top=$(_ws_checkout "$1") && [ -n "$top" ] || return 1
-  [ -z "$except" ] || ekey=$(_ws_plan_key "$except" "$top") || ekey=$except
+  shift
+  for e in "$@"; do
+    [ -n "$e" ] || continue
+    k=$(_ws_plan_key "$e" "$top") || k=$e
+    ekeys+="$k"$'\n'
+  done
   if [ -f "$(_ws_record "$top")" ]; then
     want=$(ws_get branch "$top") what="workspace branch"
   else
     want=$(_ws_lane_field "$top" branch) what="lane branch"
   fi
   branch=$(git -C "$top" branch --show-current 2>/dev/null | tr -d '\r')
-  if [ "$branch" != "$want" ] && { [ -z "$ekey" ] || ! _ws_own_branch "$branch" "$ekey"; }; then
-    printf 'off the %s (on %s)\n' "$what" "${branch:-detached}"
-    return 0
+  if [ "$branch" != "$want" ]; then
+    while IFS= read -r k; do
+      [ -n "$k" ] && _ws_own_branch "$branch" "$k" && { own=1; break; }
+    done <<<"$ekeys"
+    [ "$own" -eq 1 ] || { printf 'off the %s (on %s)\n' "$what" "${branch:-detached}"; return 0; }
   fi
   for f in "$(dagents_dir state "$top")"/sdd/*/progress.md; do
     [ -f "$f" ] || continue
     plan=$(ledger_plan "$f")
     [ -n "$plan" ] || continue
     pkey=$(_ws_plan_key "$plan" "$top") || pkey=$plan
-    [ "$pkey" != "$ekey" ] || continue
+    [[ $ekeys != *$'\n'"$pkey"$'\n'* ]] || continue
     if _ws_ledger_open "$f" "$top"; then printf 'plan %s has an unfinished ledger\n' "$plan"; return 0; fi
   done
   # The run library is loaded only here: roadmap readers source this file for ws_top.
   declare -F ar_runs_json >/dev/null || . "$_WS_LIB_DIR/auto-run.sh"
-  json=$(ar_runs_json "$(plan_primary_root "$top")" 2>/dev/null) || json='[]'
+  # Runs that cannot be read may hold this checkout: that is busy, not idle.
+  json=$(ar_runs_json "$(plan_primary_root "$top")" 2>/dev/null) ||
+    { printf 'the auto runs of %s cannot be read\n' "$(plan_primary_root "$top")"; return 0; }
   while IFS=$'\x1f' read -r id sid ws plan; do
     [ -n "$id" ] && _ws_same "$ws" "$top" || continue
-    if [ -n "$ekey" ] && [ -n "$plan" ] && [ "$(_ws_plan_key "$plan" "$top" || printf '%s' "$plan")" = "$ekey" ]; then continue; fi
+    if [ -n "$plan" ] && [[ $ekeys == *$'\n'"$(_ws_plan_key "$plan" "$top" || printf '%s' "$plan")"$'\n'* ]]; then continue; fi
     ! session_gone "$sid" || continue
     printf 'auto run %s is active here\n' "$id"
     return 0
@@ -234,10 +261,12 @@ ws_owner() {
   case $kind in spec|register|plan|programme) ;; *) return 2 ;; esac
   [ -n "$primary" ] || primary=$(plan_primary_root) || return 1
   here=$(_ws_checkout .)
-  key=$(_ws_plan_key "$path" "${here:-.}")
   while IFS= read -r ws; do
     [ -n "$ws" ] || continue
-    owned=$(_ws_owned "$ws") || continue
+    # A path into this workspace names its document the same as a key.
+    key=$(_ws_plan_key "$(_ws_plan_key "$path" "$ws")" "${here:-.}")
+    # A record that cannot be read may own PATH: say which, status 3.
+    owned=$(_ws_owned "$ws") || { printf '%s\n' "$ws"; return 3; }
     case $kind in
       programme) grep -qxF "programme	$key" <<<"$owned" ;;
       register) grep -qxF "register	$key" <<<"$owned" || grep -qxF "programme	$key" <<<"$owned" ;;
@@ -256,8 +285,14 @@ ws_owner() {
 # ws_outside KIND PATH — status 0 and the refusal line when a workspace owns
 # PATH and the caller's checkout is neither it nor one of its lanes.
 ws_outside() {
-  local owner here
-  owner=$(ws_owner "$1" "$2") || return 1
+  local owner here rc
+  owner=$(ws_owner "$1" "$2")
+  rc=$?
+  if [ "$rc" -eq 3 ]; then
+    printf 'cannot read the record of workspace %s, which may own %s; repair %s first\n' "$owner" "$2" "$(_ws_record "$owner")"
+    return 0
+  fi
+  [ "$rc" -eq 0 ] || return 1
   here=$(ws_top .) && _ws_same "$here" "$owner" && return 1
   printf '%s belongs to the programme of workspace %s (%s); run this there\n' "$2" "$owner" "$(ws_get programme "$owner")"
 }

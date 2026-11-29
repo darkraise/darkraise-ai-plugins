@@ -68,7 +68,7 @@ _ws_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 
 # ws_lane_line LANE PLAN — one lane line of list.
 ws_lane_line() {
-  local lane=$1 name=$2 docs plan claim sid owner=none tmux ledger_text="no ledger" found file now age line
+  local lane=$1 name=$2 docs plan claim sid owner=none tmux ledger_text="none" found file now age line made last
   docs=$(dagents_dir_rel docs "$lane")
   plan="$docs/plans/$name.md"
   claim="$(dagents_dir state "$(plan_primary_root "$lane")")/handoff/claims/$name"
@@ -79,13 +79,18 @@ ws_lane_line() {
   tmux=$(_ws_lane_field "$lane" tmux) || tmux=-
   [ -n "$tmux" ] || tmux=-
   line="  lane $lane — plan $plan — owner $owner — tmux $tmux — ledger "
+  now=${WORKSPACE_NOW:-$(date +%s)}
   if found=$(cd "$lane" && plan_ledger_any "$lane" "$plan" 2>/dev/null); then
     file=${found%%$'\t'*}
-    now=${WORKSPACE_NOW:-$(date +%s)}
     age=$(( now - $(_ws_mtime "$file") ))
     [ "$age" -ge 0 ] || age=0
-    ledger_text="$(tail -n 1 "$file" | tr -d '\r') ($(session_age_text "$age"))"
+    last=$(tail -n 1 "$file" | tr -d '\r')
+    [ "${#last}" -le 100 ] || last="${last:0:99}…"
+    ledger_text="$last ($(session_age_text "$age"))"
     [ "$age" -lt 1800 ] || ledger_text+=" — waiting"
+  elif made=$(_ws_lane_field "$lane" at) && [[ $made =~ ^[0-9]+$ ]] && [ $((now - made)) -ge 1800 ]; then
+    # A lane with no ledger half an hour after it was made never began its plan.
+    ledger_text+=" — waiting"
   fi
   printf '%s%s\n' "$line" "$ledger_text"
 }
@@ -118,6 +123,17 @@ refuse() { echo "workspace: $1" >&2; return 4; }
 # _ws_attr_line DOCS — the .gitattributes line a workspace needs, so plan
 # finishes merging into the workspace branch keep both completed.md entries.
 _ws_attr_line() { printf '%s/plans/completed.md merge=union\n' "$1"; }
+
+# _ws_union_at REV PATH LINE — PATH is merged with merge=union at REV, in any
+# form git reads; a git without check-attr --source looks for LINE itself.
+_ws_union_at() {
+  local out
+  if out=$(git check-attr --source="$1" merge -- "$2" 2>/dev/null); then
+    [[ $(tr -d '\r' <<<"$out") == *": merge: union" ]]
+  else
+    git show "$1:.gitattributes" 2>/dev/null | tr -d '\r' | grep -qxF "$3"
+  fi
+}
 
 # _ws_attr_commit LINE — append LINE to .gitattributes here and commit only
 # that path, leaving whatever else is staged out.
@@ -180,10 +196,9 @@ ws_create() {
   cd "$primary" || return 1
   docs=$(dagents_dir_rel docs "$primary")
   line=$(_ws_attr_line "$docs")
-  if [ -n "$new" ] && ! git rev-parse -q --verify HEAD >/dev/null; then
-    _ws_attr_commit "$line" || return 1
-  fi
   if [ -n "$new" ]; then
+    [[ $new =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+      { echo "workspace: --new NAME takes letters, digits, '.', '_' and '-', and starts with a letter or digit" >&2; return 2; }
     case $kind in
       roadmap) prog="$docs/roadmaps/$new.md" ;;
       register) prog="$docs/registers/$(date +%Y-%m-%d)-$new.md" ;;
@@ -198,20 +213,24 @@ ws_create() {
     [ -n "$ws" ] || continue
     [ "$(dagents_name_key "$(ws_get programme "$ws")")" != "$(dagents_name_key "$prog")" ] || { refuse "$prog already has workspace $ws"; return; }
   done < <(ws_all "$primary")
+  _ws_blocking_plans "$primary" "$prog" || return
+  # An empty repository gets its first commit only once nothing refuses.
+  if [ -n "$new" ] && ! git rev-parse -q --verify HEAD >/dev/null; then
+    _ws_attr_commit "$line" || return 1
+  fi
   default=$(ws_default_branch) || default=""
   at=${base:-${default:-HEAD}}
   if [ -z "$new" ] && [ -z "$(git ls-tree --name-only "$at" -- "$prog" 2>/dev/null)" ]; then
     refuse "$prog is not tracked at $at; git add -f $prog and commit it on $at"
     return
   fi
-  _ws_blocking_plans "$primary" "$prog" || return
   if [ -z "$base" ]; then
     [ -n "$default" ] || { refuse "no default branch; pass --base"; return; }
     current=$(git branch --show-current | tr -d '\r')
     [ "$current" = "$default" ] || { refuse "the primary is on ${current:-a detached HEAD}, not the default branch $default; pass --base"; return; }
     base=$default
   fi
-  if ! git show "$base:.gitattributes" 2>/dev/null | tr -d '\r' | grep -qxF "$line"; then
+  if ! _ws_union_at "$base" "$docs/plans/completed.md" "$line"; then
     [ -n "$new" ] || { refuse "$docs/plans/completed.md has no merge=union attribute in .gitattributes"; return; }
     [ "$(git branch --show-current | tr -d '\r')" = "$base" ] ||
       { refuse "$base has no completed.md merge=union line and is not checked out here; switch the primary to $base or add the line there, then run create again"; return; }
@@ -222,10 +241,16 @@ ws_create() {
   top=$(_ws_checkout "$path")
   mkdir -p "$(dagents_dir state "$top")/sdd" && dagents_state_ignore "$top"
   rec=$(_ws_record "$top")
-  jq -n --arg programme "$prog" --arg branch "$branch" --arg featureBase "$base" \
-    --arg primary "$(dr_native_path "$primary")" --argjson at "$(date +%s)" \
-    '{programme: $programme, branch: $branch, featureBase: $featureBase, primary: $primary, at: $at}' > "$rec.tmp" &&
-    mv -f "$rec.tmp" "$rec" || return 1
+  if ! { _ws_jq -n --arg programme "$prog" --arg branch "$branch" --arg featureBase "$base" \
+      --arg primary "$(dr_native_path "$primary")" --argjson at "$(date +%s)" \
+      '{programme: $programme, branch: $branch, featureBase: $featureBase, primary: $primary, at: $at}' > "$rec.tmp" &&
+      mv -f "$rec.tmp" "$rec"; }; then
+    # A worktree without its record is no workspace, and would block the next create.
+    git worktree remove --force "$path" >/dev/null 2>&1
+    git branch -q -D "$branch" >/dev/null 2>&1
+    echo "workspace: cannot write $rec; removed $path and $branch" >&2
+    return 1
+  fi
   top=$(dr_native_path "$top")
   if [ -n "$new" ]; then ws_log "$top" "create --new $new --kind $kind" ok; else ws_log "$top" "create --programme $prog" ok; fi
   printf 'workspace %s\nbranch %s\nbase %s\n' "$top" "$branch" "$base"
@@ -237,7 +262,9 @@ ws_merge_or_abort() {
   local paths
   git merge -q --no-edit "$1" >/dev/null && return 0
   paths=$(git diff --name-only --diff-filter=U | tr -d '\r')
-  git rev-parse -q --verify MERGE_HEAD >/dev/null && git merge --abort
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null && ! git merge --abort; then
+    echo "workspace: git merge --abort failed; $(dr_native_path "$PWD") is left mid-merge" >&2
+  fi
   if [ -n "$paths" ]; then printf '%s\n%s\n' "$2" "$paths" >&2; else echo "workspace: git merge $1 failed" >&2; fi
   return 4
 }
@@ -251,8 +278,13 @@ _ws_fail() { echo "workspace: $2" >&2; ws_log "$ws" "$opline" "exit $1: workspac
 # _ws_take [ARGS…] — take the finish lock for the workspace $ws; on a refusal
 # print take's message, log it and return 4.
 _ws_take() {
-  local err
-  err=$(_ws_lock take --checkout "$ws" --wait "${WORKSPACE_LOCK_WAIT:-60}" "$@" 2>&1 >/dev/null) && return 0
+  local err wait=${WORKSPACE_LOCK_WAIT:-60}
+  err=$(_ws_lock take --checkout "$ws" "$@" 2>&1 >/dev/null) && return 0
+  # Only a lock someone holds is worth the wait, and the wait is said aloud.
+  if [ "$?" -eq 4 ] && [ "$wait" != 0 ]; then
+    echo "workspace: waiting up to ${wait}s for the finish lock — $(head -n 1 <<<"$err")" >&2
+    err=$(_ws_lock take --checkout "$ws" --wait "$wait" "$@" 2>&1 >/dev/null) && return 0
+  fi
   printf '%s\n' "$err" >&2
   ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$err")"
   return 4
@@ -298,7 +330,10 @@ ws_merge() {
   orig=$(git branch --show-current | tr -d '\r')
   [ -n "$orig" ] || orig=$(git rev-parse HEAD | tr -d '\r')
   # back — return the workspace to the branch, or commit, it was on.
-  back() { git switch -q "$orig" 2>/dev/null || git switch -q --detach "$orig"; }
+  back() {
+    git switch -q "$orig" 2>/dev/null || git switch -q --detach "$orig" 2>/dev/null ||
+      echo "workspace: cannot switch $ws back to $orig; it is left on $(git branch --show-current | tr -d '\r')" >&2
+  }
   git switch -q "$wb" || { _ws_fail 4 "cannot switch $ws to $wb"; return; }
   if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
     git pull -q --ff-only || { back; _ws_fail 4 "git pull --ff-only of $wb failed; bring $wb up to date with its upstream, then run merge again"; return; }
@@ -344,20 +379,22 @@ _ws_launch_block() {
 # _ws_owner_live PRIMARY NAME KEY — the id of a live session that owns the
 # plan: its handoff claim, or an active run naming it.
 _ws_owner_live() {
-  local claim sid id ws plan
+  local claim sid id ws plan runs
   claim="$(dagents_dir state "$1")/handoff/claims/$2"
   if [ -f "$claim" ]; then
     sid=$(tr -d '\r' < "$claim" | sed -n 's/^session=//p' | head -n 1)
     if [ -n "$sid" ] && ! session_gone "$sid"; then printf '%s\n' "$sid"; return 0; fi
   fi
   declare -F ar_runs_json >/dev/null || . "$HERE/lib/auto-run.sh"
+  # Runs that cannot be read may hold the plan: no lane is cut over them.
+  runs=$(ar_runs_json "$1" 2>/dev/null) || { printf 'unknown (the auto runs cannot be read)\n'; return 0; }
   while IFS=$'\x1f' read -r id sid plan; do
     [ -n "$plan" ] && [ "$(_ws_plan_key "$plan" "$1")" = "$3" ] || continue
     [ -n "$sid" ] && ! session_gone "$sid" || continue
     printf '%s\n' "$sid"
     return 0
   done < <(_ws_jq -r '.[] | select(.active) | [.id, (.session // ""), (.plan // "")] | join("\u001f")' \
-    <<<"$(ar_runs_json "$1" 2>/dev/null || echo '[]')")
+    <<<"$runs")
   return 1
 }
 
@@ -377,7 +414,7 @@ _ws_safe_launch() {
 # or reuse one with no live owner, write its handoff with next-step, and print
 # its launch block or start it in tmux.
 ws_lane_open() {
-  local plan="" launch=0 ws here primary name key sid lane="" branch="" l lp lb wb err at lockf hfile cmd prompt tname rc
+  local plan="" launch=0 ws here primary name key sid lane="" branch="" l lp lb wb err at lockf hfile cmd prompt tname rc old
   while [ $# -gt 0 ]; do
     case $1 in
       --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
@@ -436,6 +473,13 @@ ws_lane_open() {
     cmd=$(_ws_safe_launch "$cmd") ||
       { _ws_fail 4 "the launch command in $hfile is not a plain claude or codex launch; start the lane by hand"; return; }
     tname=$(printf '%s' "$(basename "$lane")" | tr -c 'A-Za-z0-9_-' '-')
+    # No live owner holds a reused lane, so a session it recorded is a stuck
+    # launch, such as one still at the trust prompt: it gives way to this one.
+    old=$(_ws_lane_field "$lane" tmux) || old=""
+    if [ -n "$old" ] && command -v tmux >/dev/null 2>&1 && tmux has-session -t "=$old" 2>/dev/null; then
+      tmux kill-session -t "=$old" 2>/dev/null || { _ws_fail 4 "tmux session $old of $lane still runs and could not be stopped"; return; }
+    fi
+    echo "launch: Claude Code asks whether to trust a new folder before it starts; attach to answer it"
     ws_launch "$tname" "$lane" "$cmd" "$prompt"
     rc=$?
     case $rc in
@@ -479,7 +523,7 @@ ws_sync() {
   _ws_take || return
   trap '_ws_lock release >/dev/null 2>&1' EXIT
   trap 'exit 130' INT TERM
-  out=$(ws_merge_or_abort "$fb" "workspace: merging $fb into $wb conflicts in:" 2>&1)
+  out=$(ws_merge_or_abort "refs/heads/$fb" "workspace: merging $fb into $wb conflicts in:" 2>&1)
   if [ $? -ne 0 ]; then
     printf '%s\n' "$out" >&2
     ws_log "$ws" "$opline" "exit 4: $(head -n 1 <<<"$out")"
@@ -512,10 +556,19 @@ ws_check_finish() {
   printf 'branch %s\nbase %s\n' "$(ws_get branch "$ws")" "$(ws_get featureBase "$ws")"
 }
 
+# _ws_unlog_ok TOP — drop the "ok" line remove wrote last before it parked
+# the log, once the removal failed after all.
+_ws_unlog_ok() {
+  local log
+  log="$(dagents_dir state "$1")/workspace.log"
+  [ -f "$log" ] && [ "$(tail -n 1 "$log" | cut -f 4 | tr -d '\r')" = ok ] || return 0
+  awk -v n="$(wc -l < "$log")" 'NR < n' "$log" > "$log.tmp" && mv -f "$log.tmp" "$log"
+}
+
 # ws_remove [--discard] [PATH] — from the primary, park the state of a merged
 # (or discarded) workspace, then remove its worktree and delete its branch.
 ws_remove() {
-  local discard=0 path="" primary here ws="" w all n=0 branch fb lane lp lb dirty park parked msg
+  local discard=0 path="" primary here ws="" w all n=0 branch fb lane lp lb dirty park parked msg reason
   while [ $# -gt 0 ]; do
     case $1 in
       --discard) discard=1; shift ;;
@@ -544,8 +597,12 @@ ws_remove() {
     ws=$all
   fi
   branch=$(ws_get branch "$ws") fb=$(ws_get featureBase "$ws")
-  [ "$discard" -eq 1 ] || git merge-base --is-ancestor "refs/heads/$branch" "refs/heads/$fb" 2>/dev/null ||
-    { _ws_fail 4 "$branch is not merged into $fb; finish the feature first, or pass --discard"; return; }
+  if [ "$discard" -eq 0 ] && ! git merge-base --is-ancestor "refs/heads/$branch" "refs/heads/$fb" 2>/dev/null; then
+    n=$(git rev-list --count "refs/heads/$fb..refs/heads/$branch" 2>/dev/null | tr -d '\r')
+    _ws_fail 4 "$branch is not merged into $fb; finish the feature first, or pass --discard to delete $branch and its ${n:-unknown number of} unmerged commits"
+    return
+  fi
+  if reason=$(ws_busy "$ws"); then _ws_fail 4 "$ws is busy: $reason; let that work end, then run remove again"; return; fi
   while IFS=$'\t' read -r lane lp lb; do
     [ -n "$lane" ] || continue
     _ws_fail 4 "lane $lane of $ws is open (plan $(_ws_lane_plan_path "$ws" "$lp")); finish its plan first, then run remove again"
@@ -566,6 +623,7 @@ ws_remove() {
   # A file that could not be moved aside would go with the worktree.
   if [ -n "$msg" ] || ! msg=$(git worktree remove "$ws" 2>&1); then
     wp_restore "$ws" "$parked" || echo "workspace: state left in $parked: not every file moved back" >&2
+    _ws_unlog_ok "$ws"
     _ws_fail 4 "cannot remove $ws: $(head -n 1 <<<"$msg" | tr -d '\r'); clear that, then run remove again"
     return
   fi

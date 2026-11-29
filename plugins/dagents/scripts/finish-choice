@@ -194,8 +194,10 @@ from_workspace() {
   here=$(git -C "$checkout" branch --show-current 2>/dev/null | tr -d '\r') || here=""
   [ "$here" != "$wb" ] || return 1
   if [ -s "$file" ]; then
+    # A record jq cannot read may hold an answered choice: leave it to next_action.
     state=$(jq -r 'if (.blocked | type) == "object" and (.action == "merge" or .action == "pr") then "blocked"
-      elif .answer != null or .firedAt != null then "answered" else "open" end' < "$file" 2>/dev/null | tr -d '\r') || state=open
+      elif .answer != null or .firedAt != null then "answered" else "open" end' < "$file" 2>/dev/null) || return 1
+    state=${state//$'\r'/}
   fi
   case $state in
     blocked) return 1 ;;
