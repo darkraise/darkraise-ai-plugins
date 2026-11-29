@@ -99,6 +99,15 @@ An explicit instruction from your human partner in the session (keep it, open
 a pull request instead) replaces the recorded action: record it with a plain
 `scripts/finish-choice answer <action>` and carry it out.
 
+**In a feature workspace or lane** (`scripts/workspace status` exits 0),
+with HEAD off the workspace branch and the record neither answered nor
+blocked, `next` prints `merge` and `base <workspace branch>` over a recorded
+`pr` or `keep`, the spec's `Finish:` line and `finishAction`: a plan of the
+programme always merges into the workspace branch, and `next` records that
+merge (`source: workspace`). An answered record still prints `menu`, a
+blocked one repeats its case, and on the workspace branch itself, the
+feature's own finish, `next` reads the record as anywhere else.
+
 **A chosen keep.** A recorded `keep`, whether from the question, the spec's
 `Finish:` line, the setting or a project rule, is carried out as Keep As-Is
 and answered with a plain `answer keep`. A later finishing run gets `menu`,
@@ -125,6 +134,7 @@ a `merge` only.
 | `staged` | the primary's index holds staged changes | rechecked | stopped, with the reason |
 | `merged-red` | the merged result failed its tests | rechecked | stopped, with the reason |
 | `git` | a checkout, pull, merge or push was refused | rechecked | stopped, with the reason |
+| `workspace-busy` | `scripts/workspace merge` exited 6: the workspace is busy with other work, so a lane's plan waits | rechecked | finished, with its ruling |
 
 The next session reads `finish-choice next` and gets the recorded action.
 

@@ -6,6 +6,14 @@ main repo root — worktree removal must run from outside the worktree —
 and use the `GIT_DIR`/`GIT_COMMON`/`WORKTREE_PATH` values captured in
 Step 2, from before that directory change.
 
+**In a feature workspace or lane** the main repo root above is the workspace
+(the `workspace` line of `scripts/workspace status`): a lane's
+`plan-worktree close` runs from the workspace and removes the lane, and a plan
+cut in place closes in the workspace, returning it to the workspace branch.
+`plan-worktree close` refuses the workspace itself and its branch; only
+`scripts/workspace remove`, run from the primary after the feature's own
+finish, removes them and parks their state.
+
 **Save the usage report first (work from a plan).** In an auto run, or
 whenever the primary checkout's `<state>/sdd/usage-markers.tsv` has a row
 naming the plan, save the plan's usage report before anything below removes
