@@ -974,7 +974,8 @@ if selected A25; then
     base_tree="$TMP/base-tree"
     mkdir -p "$base_tree/plugins"
     git -C "$ROOT" archive "$BASE_SHA" "tests/$PLUGIN" | tar -x -C "$base_tree"
-    ln -s "$(cd "$PLUGIN_ROOT" && pwd)" "$base_tree/plugins/$PLUGIN"
+    # A copy, never a link: the base suites stub scripts inside the plugin tree they are given.
+    cp -R "$PLUGIN_ROOT" "$base_tree/plugins/$PLUGIN"
     [ ! -d "$ROOT/tests/fixtures" ] || ln -s "$(cd "$ROOT/tests/fixtures" && pwd)" "$base_tree/tests/fixtures"
     for suite in next-step next-step-print route auto-run finish-choice; do
       [ -f "$base_tree/tests/$PLUGIN/$suite.test.sh" ] || { printf 'FAIL - A25: the base has no %s suite\n' "$suite"; fail=$((fail + 1)); continue; }
@@ -1098,7 +1099,7 @@ if selected A29; then
   check "A29: next-step --complete in the idle workspace exits 0" "$RC" 0
   has "A29: it routes the lane's merge" "$OUT" "$P2"
   has "A29: it names the kept case" "$OUT" "workspace-busy"
-  has "A29: it names the finishing skill" "$OUT" "dforge:finishing-a-development-branch"
+  has "A29: it names the finishing skill" "$OUT" "$PLUGIN:finishing-a-development-branch"
   lacks "A29: it routes the merge ahead of every open row: no plan is continued" "$OUT" "Continue \`$DOCS/plans/"
   has "A29: it launches in the workspace" "$OUT" "Launch in \`$W\`"
   # the next finishing merges it
