@@ -112,7 +112,128 @@ ws_list() {
   ! here=$(ws_top .) || ws_log "$here" list ok
 }
 
+refuse() { echo "workspace: $1" >&2; return 4; }
+
+# _ws_attr_line DOCS — the .gitattributes line a workspace needs, so plan
+# finishes merging into the workspace branch keep both completed.md entries.
+_ws_attr_line() { printf '%s/plans/completed.md merge=union\n' "$1"; }
+
+# _ws_attr_commit LINE — append LINE to .gitattributes here and commit only
+# that path, leaving whatever else is staged out.
+_ws_attr_commit() {
+  [ ! -s .gitattributes ] || [ -z "$(tail -c 1 .gitattributes)" ] || echo >> .gitattributes
+  printf '%s\n' "$1" >> .gitattributes
+  git add .gitattributes && git commit -q -m 'chore: add the completed.md merge attribute' -- .gitattributes
+}
+
+# _ws_blocking_plans PRIMARY PROGRAMME — refuse while a plan the programme
+# owns is unfinished in any checkout, or claimed by a live session.
+_ws_blocking_plans() {
+  local primary=$1 owned file wt plan key pfile claim sid docs
+  owned=$(_ws_owned_prog "$primary" "$2")
+  while IFS=$'\t' read -r file wt; do
+    [ -n "$file" ] && [ "$wt" != mirror ] || continue
+    plan=$(ledger_plan "$file")
+    [ -n "$plan" ] || continue
+    key=$(_ws_plan_key "$plan" "$wt")
+    pfile="$wt/$key"
+    [ -f "$pfile" ] || pfile="$primary/$key"
+    _ws_owns_plan "$owned" "$key" "$pfile" || continue
+    _ws_ledger_open "$file" "$wt" || continue
+    refuse "plan $plan is unfinished in $(dr_native_path "$wt"); finish it there, then run create again"
+    return
+  done < <(dforge_ledger_files "$primary")
+  docs=$(dforge_dir_rel docs "$primary")
+  for claim in "$(dforge_dir state "$primary")"/handoff/claims/*; do
+    [ -f "$claim" ] || continue
+    key="$docs/plans/${claim##*/}.md"
+    _ws_owns_plan "$owned" "$key" "$primary/$key" || continue
+    sid=$(tr -d '\r' < "$claim" | sed -n 's/^session=//p' | head -n 1)
+    ! session_gone "$sid" || continue
+    refuse "plan $key is claimed by live session ${sid:0:8}; finish it there, then run create again"
+    return
+  done
+  return 0
+}
+
+# ws_create (--programme P | --new SLUG --kind roadmap|register) [--branch B] [--path DIR] [--base BASE]
+ws_create() {
+  local prog="" new="" kind="" branch="" path="" base="" primary here docs slug ws top default current line rec at
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case $1 in
+      --programme) prog=$2 ;; --new) new=$2 ;; --kind) kind=$2 ;;
+      --branch) branch=$2 ;; --path) path=$2 ;; --base) base=$2 ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  if [ -n "$new" ]; then
+    [ -z "$prog" ] && case $kind in roadmap|register) true ;; *) false ;; esac || usage
+  else
+    [ -n "$prog" ] && [ -z "$kind" ] || usage
+  fi
+  primary=$(plan_primary_root) || { echo "workspace: not inside a git repository" >&2; return 2; }
+  here=$(_ws_checkout .)
+  _ws_same "$here" "$primary" || { refuse "run create in the primary checkout $(dr_native_path "$primary")"; return; }
+  cd "$primary" || return 1
+  docs=$(dforge_dir_rel docs "$primary")
+  line=$(_ws_attr_line "$docs")
+  if [ -n "$new" ] && ! git rev-parse -q --verify HEAD >/dev/null; then
+    _ws_attr_commit "$line" || return 1
+  fi
+  if [ -n "$new" ]; then
+    case $kind in
+      roadmap) prog="$docs/roadmaps/$new.md" ;;
+      register) prog="$docs/registers/$(date +%Y-%m-%d)-$new.md" ;;
+    esac
+  else
+    prog=$(_ws_plan_key "$prog" "$primary")
+  fi
+  slug=$(ws_slug "$prog")
+  [ -n "$branch" ] || branch="feat/$slug"
+  [ -n "$path" ] || path="$(dirname "$primary")/$(basename "$primary")-$slug"
+  while IFS= read -r ws; do
+    [ -n "$ws" ] || continue
+    [ "$(dforge_name_key "$(ws_get programme "$ws")")" != "$(dforge_name_key "$prog")" ] || { refuse "$prog already has workspace $ws"; return; }
+  done < <(ws_all "$primary")
+  default=$(ws_default_branch) || default=""
+  at=${base:-${default:-HEAD}}
+  if [ -z "$new" ] && [ -z "$(git ls-tree --name-only "$at" -- "$prog" 2>/dev/null)" ]; then
+    refuse "$prog is not tracked at $at; git add -f $prog and commit it on $at"
+    return
+  fi
+  [ "$(dforge_docs_store "$primary")" != darkmem ] ||
+    { refuse "documents live in darkmem (documentStore=darkmem); a workspace needs local documents"; return; }
+  _ws_blocking_plans "$primary" "$prog" || return
+  if [ -z "$base" ]; then
+    [ -n "$default" ] || { refuse "no default branch; pass --base"; return; }
+    current=$(git branch --show-current | tr -d '\r')
+    [ "$current" = "$default" ] || { refuse "the primary is on ${current:-a detached HEAD}, not the default branch $default; pass --base"; return; }
+    base=$default
+  fi
+  if ! git show "$base:.gitattributes" 2>/dev/null | tr -d '\r' | grep -qxF "$line"; then
+    [ -n "$new" ] || { refuse "$docs/plans/completed.md has no merge=union attribute in .gitattributes"; return; }
+    [ "$(git branch --show-current | tr -d '\r')" = "$base" ] ||
+      { refuse "$base has no completed.md merge=union line and is not checked out here; switch the primary to $base or add the line there, then run create again"; return; }
+    _ws_attr_commit "$line" || return 1
+  fi
+  bash "$HERE/finish-lock" ${WS_SESSION:+--session "$WS_SESSION"} with --wait 60 -- \
+    git worktree add -q -b "$branch" "$path" "$base" || { echo "workspace: git worktree add failed" >&2; return 4; }
+  top=$(_ws_checkout "$path")
+  mkdir -p "$(dforge_dir state "$top")/sdd" && dforge_state_ignore "$top"
+  rec=$(_ws_record "$top")
+  jq -n --arg programme "$prog" --arg branch "$branch" --arg featureBase "$base" \
+    --arg primary "$(dr_native_path "$primary")" --argjson at "$(date +%s)" \
+    '{programme: $programme, branch: $branch, featureBase: $featureBase, primary: $primary, at: $at}' > "$rec.tmp" &&
+    mv -f "$rec.tmp" "$rec" || return 1
+  top=$(dr_native_path "$top")
+  if [ -n "$new" ]; then ws_log "$top" "create --new $new --kind $kind" ok; else ws_log "$top" "create --programme $prog" ok; fi
+  printf 'workspace %s\nbranch %s\nbase %s\n' "$top" "$branch" "$base"
+}
+
 case $op in
+  create) ws_create "$@" ;;
   status) ws_status "$@" ;;
   find) ws_find "$@" ;;
   list) ws_list "$@" ;;
