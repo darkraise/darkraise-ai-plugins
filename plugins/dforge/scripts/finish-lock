@@ -15,6 +15,8 @@ take records the caller (its active run, else its session) as the holder:
       to S seconds (default 0) while another holder has the lock or the
       primary is another live run's workspace, then exits 4; it exits 5 at
       once on a failed lock. --plan and --base default to the caller's run.
+      take --checkout DIR names the checkout the finish merges in (default
+      the primary); only the primary is refused as another run's workspace.
 release removes the caller's held lock. fail marks it failed at --head (the
       primary's HEAD by default). clear removes a failed lock, from any
       session. status prints the lock.
@@ -50,6 +52,19 @@ export AR_RESOLVE=local
 AR_LOCK_PRIMARY=$(ar_primary_root) || { echo "finish-lock: not inside a git repository" >&2; exit 2; }
 export AR_LOCK_PRIMARY
 
+# checkout_arg DIR — sets checkout to DIR's top as a native path; DIR must be
+# a checkout of this repository.
+checkout_arg() {
+  local top common
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null | tr -d '\r')
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r')
+  if [ -z "$top" ] || [ -z "$common" ] || ! [ "$common" -ef "$(git -C "$AR_LOCK_PRIMARY" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r')" ]; then
+    echo "finish-lock: --checkout $1 is not a checkout of $AR_LOCK_PRIMARY" >&2
+    exit 2
+  fi
+  checkout=$(dr_native_path "$top")
+}
+
 wait_arg() { # wait_arg S — sets wait
   [[ ${1:-} =~ ^[0-9]+$ ]] || { echo "finish-lock: --wait takes a number of seconds" >&2; exit 2; }
   wait=$1
@@ -67,10 +82,10 @@ fl_log() {
 # WAIT seconds have passed, sleeping outside the run directory's lock. Sets
 # FL_OUT to its output; returns its status.
 take_loop() {
-  local mode=$1 wait=$2 plan=$3 base=$4 deadline left rc polled=0
+  local mode=$1 wait=$2 plan=$3 base=$4 checkout=${5:-} deadline left rc polled=0
   deadline=$((SECONDS + wait))
   while :; do
-    FL_OUT=$(ar_dir_locked _fl_take_once "$mode" "$plan" "$base")
+    FL_OUT=$(ar_dir_locked _fl_take_once "$mode" "$plan" "$base" "$checkout")
     rc=$?
     [ "$rc" -eq 4 ] || break
     left=$((deadline - SECONDS))
@@ -84,16 +99,17 @@ take_loop() {
 
 case $cmd in
   take)
-    wait=0 plan="" base=""
+    wait=0 plan="" base="" checkout=""
     while [ $# -gt 0 ]; do
       case $1 in
         --wait) [ $# -ge 2 ] || usage; wait_arg "$2"; shift 2 ;;
         --plan) [ $# -ge 2 ] || usage; plan=$2; shift 2 ;;
         --base) [ $# -ge 2 ] || usage; base=$2; shift 2 ;;
+        --checkout) [ $# -ge 2 ] || usage; checkout_arg "$2"; shift 2 ;;
         *) usage ;;
       esac
     done
-    take_loop take "$wait" "$plan" "$base"
+    take_loop take "$wait" "$plan" "$base" "$checkout"
     rc=$?
     case $rc in
       0) [ -z "$AR_SESSION" ] || fl_log take ;;

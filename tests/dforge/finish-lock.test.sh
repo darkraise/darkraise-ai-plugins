@@ -553,5 +553,57 @@ check "with: a TERM stops the command's own children before the lock is given ba
 [ "$kid_left" = no ] || kill "$kp" 2>/dev/null
 fi
 
+# --- A32: the lock taken for a named checkout ---
+# A repository of its own, so no run or lock of the sections above applies.
+. "$HERE/fixtures/workspace.sh"
+R2="$TMP/repo-ws"
+git init -q -b main "$R2"
+git -C "$R2" commit -q --allow-empty -m init
+git -C "$R2" worktree add -q -b feat/w "$TMP/w"
+W="$TMP/w"
+ws_hand "$W" docs/dforge/registers/w.md
+printf 'a\n' > "$W/c.txt" && git -C "$W" add c.txt && git -C "$W" commit -q -m 'c on feat/w'
+git -C "$R2" branch cx main
+git -C "$R2" worktree add -q "$TMP/cx" cx
+printf 'b\n' > "$TMP/cx/c.txt" && git -C "$TMP/cx" add c.txt && git -C "$TMP/cx" commit -q -m 'c on cx'
+git -C "$R2" branch cy main
+git -C "$TMP/cx" switch -q cy
+printf 'b\n' > "$TMP/cx/d.txt" && git -C "$TMP/cx" add d.txt && git -C "$TMP/cx" commit -q -m 'd on cy'
+printf 'a\n' > "$R2/d.txt" && git -C "$R2" add d.txt && git -C "$R2" commit -q -m 'd on main'
+L2="$R2/.dforge/sdd/finish-lock.json"
+lk2() { jq -c "$1" < "$L2" | tr -d '\r'; }
+
+fl_in "$W" --session s-fl-w0000001 take --checkout "$W" --plan P --base feat/w; st=$?
+check "checkout: take records the checkout and its branch" "$st|$(lk2 '[.checkout, .checkoutBranch]')" "0|[\"$W\",\"feat/w\"]"
+
+before=$(cksum < "$L2")
+err=$(fl_in "$R2" --session s-fl-p0000001 take 2>&1 >/dev/null); st=$?
+check "checkout: A32 a second take from another checkout is refused" \
+  "$st|${err:0:36}|$(cksum < "$L2")" "4|finish-lock: held by session s-fl-w0|$before"
+
+beat_aged s-fl-w0000001 200
+git -C "$W" merge -q cx >/dev/null 2>&1
+fl_in "$R2" --session s-fl-p0000001 take >/dev/null 2>&1; st=$?
+check "checkout: a gone holder is judged in its checkout — a merge open there" "$st|$(lk2 .state)" "5|\"failed\""
+git -C "$W" merge --abort
+rm -f "$L2"
+fl_in "$W" --session s-fl-w0000001 take --checkout "$W" --plan P --base feat/w
+beat_aged s-fl-w0000001 200
+git -C "$R2" merge -q cy >/dev/null 2>&1
+held=$(lk2 .session 2>/dev/null)
+fl_in "$R2" --session s-fl-p0000001 take; st=$?
+check "checkout: a gone holder is judged in its checkout — a merge open in the primary" \
+  "$held|$st|$(lk2 '[.state, .session]')" "\"s-fl-w0000001\"|0|[\"held\",\"s-fl-p0000001\"]"
+git -C "$R2" merge --abort
+fl_in "$R2" --session s-fl-p0000001 release >/dev/null
+
+ar_in "$R2" --session s-fl-r0000001 start --spec "$SPEC" --isolation in-place >/dev/null 2>&1
+fl_in "$W" --session s-fl-w0000002 take --checkout "$W"; t1=$?
+fl_in "$W" --session s-fl-w0000002 release >/dev/null
+err=$(fl_in "$R2" --session s-fl-w0000002 take 2>&1 >/dev/null); t2=$?
+check "checkout: the primary-workspace refusal ignores a workspace checkout" \
+  "$t1|$t2|${err:0:53}" "0|4|finish-lock: the primary is the workspace of auto run"
+ar_in "$R2" --session s-fl-r0000001 stop --reason "test done" >/dev/null 2>&1
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
