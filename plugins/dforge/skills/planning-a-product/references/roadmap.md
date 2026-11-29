@@ -1,6 +1,9 @@
 # The roadmap format
 
-`<docs>/roadmap.md` lists a greenfield project's milestones in order.
+A roadmap lists a greenfield project's milestones in order. Its path is the
+one `roadmap_file` gives (`scripts/roadmap status` reads it):
+`<docs>/roadmaps/<slug>.md` in the product's feature workspace, or a legacy
+`<docs>/roadmap.md` outside one.
 `scripts/roadmap` reads and writes it; `scripts/register` writes the registers it
 points at.
 
