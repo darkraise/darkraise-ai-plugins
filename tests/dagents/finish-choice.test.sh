@@ -275,6 +275,23 @@ check "plan's checkout: a worktree made for the plan holds it" \
 rm -f "$W/.dagents/sdd/worktree.json"
 (cd "$R" && fc set keep --plan docs/plans/p.md >/dev/null)
 check "plan's checkout: otherwise the primary holds it" "$(jq -r .action "$R/.dagents/sdd/p/finish.json" 2>/dev/null)" "keep"
+R="$TMP/pc2"
+git init -q -b main "$R"
+mkdir -p "$R/docs/plans" && printf '# Plan\n' > "$R/docs/plans/p.md"
+git -C "$R" add docs && git -C "$R" commit -q -m plan
+git -C "$R" worktree add -q ../pc2-a -b a
+git -C "$R" worktree add -q ../pc2-b -b b
+for w in "$TMP/pc2-a" "$TMP/pc2-b"; do (cd "$w" && bash "$HERE/../../plugins/dagents/scripts/plan-worktree" mark --plan p >/dev/null); done
+listed=$(git -C "$R" worktree list --porcelain | sed -n 's/^worktree //p' | sed -n '2,3p')
+first=$(sed -n 1p <<<"$listed") second=$(sed -n 2p <<<"$listed")
+(cd "$R" && fc set merge --plan docs/plans/p.md >/dev/null)
+check "plan's checkout: of two worktrees made for the plan, the first listed holds it" \
+  "$(jq -r .action "$first/.dagents/sdd/p/finish.json" 2>/dev/null):$([ -e "$second/.dagents/sdd/p/finish.json" ] && echo second || echo none)" "merge:none"
+rm -rf "$first/.dagents/sdd/p"
+mkdir -p "$second/.dagents/sdd/p" && printf '# SDD ledger — plan: docs/plans/p.md\n' > "$second/.dagents/sdd/p/progress.md"
+(cd "$R" && fc set pr --plan docs/plans/p.md >/dev/null)
+check "plan's checkout: the ledger wins over an earlier worktree's record" \
+  "$(jq -r .action "$second/.dagents/sdd/p/finish.json" 2>/dev/null):$([ -e "$first/.dagents/sdd/p/finish.json" ] && echo first || echo none)" "pr:none"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
