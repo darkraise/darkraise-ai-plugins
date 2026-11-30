@@ -721,17 +721,17 @@ else
     next_line="The branch \`$branch\` in \`$root\` still waits for integration; run dagents:finishing-a-development-branch when you choose merge, pr or discard."
     prompt="Finish \`$rel\` with dagents:finishing-a-development-branch: the branch $branch in $root is kept unintegrated."
   elif [ "$complete" -eq 1 ]; then
-    spec=$(sed -E 's/^\*\*Program:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$program")
+    spec=$(sed -E 's/^\*\*Program:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$program")
     k=$(grep -oE 'sub-project [0-9]+ of [0-9]+' <<<"$program" | head -n 1 | awk '{print $2}' || true)
     n=$(grep -oE 'sub-project [0-9]+ of [0-9]+' <<<"$program" | head -n 1 | awk '{print $4}' || true)
-    next_title=$(sed -nE 's/.*( — | – | - | -- )next:[ \t]*(.*[^ \t])[ \t]*$/\2/p' <<<"$program")
+    next_title=$(sed -nE 's/.*( — | – | - | -- )next:[[:blank:]]*(.*[^[:blank:]])[[:blank:]]*$/\2/p' <<<"$program")
     launch=0
 
     # An item register outranks the Program line. `next:` is copied from the
     # program's decomposition when the plan is written, so a split decided in a
     # child spec never reaches it, and `last` alone cannot end a programme.
     reg_specs=()
-    plan_spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$plan" Spec)")
+    plan_spec=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$(plan_header_line "$plan" Spec)")
     [ -z "$plan_spec" ] || reg_specs+=("$plan_spec")
     [ -z "$spec" ] || [ "$spec" = "$plan_spec" ] || reg_specs+=("$spec")
     # On a roadmap project the current milestone's register (its epics) and
