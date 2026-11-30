@@ -83,7 +83,7 @@ fi
 case $verb in
   add | close | reopen | settle)
     _roadmap_ws_load
-    if outside=$(cd "$root" && ws_outside programme "${FILE#"$root"/}" 2>/dev/null); then
+    if outside=$(cd "$root" && ws_outside programme "$(dforge_name "$FILE" "$root")" 2>/dev/null); then
       echo "roadmap: $outside" >&2
       exit 4
     fi
