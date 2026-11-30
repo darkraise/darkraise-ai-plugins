@@ -97,14 +97,14 @@ depth_plan() {
   local src=$1 root=$2 header spec_line spec_path spec_file spec tasks depth
   local codex=0 n t r hi=-1 hi_task="" unscored="" count=0 reasons=()
   header=$(plan_header "$src")
-  grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$header" && codex=1
+  grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header" && codex=1
 
   spec_line=$(awk "$_PLAN_AWK"'
     in_fence($0) { next }
     !done && index($0, "**Spec:**") == 1 { print; done = 1 }' <<<"$header")
   spec=none
   if [ -n "$spec_line" ]; then
-    spec_path=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$spec_line")
+    spec_path=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$spec_line")
     if [ -n "$spec_path" ] && [ "$spec_path" != "$spec_line" ]; then
       dagents_stores_init "$root"
       spec_file=$(dagents_resolve "$spec_path" "$root")

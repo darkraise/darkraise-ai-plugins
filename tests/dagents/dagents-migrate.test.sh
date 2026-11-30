@@ -596,10 +596,39 @@ check "refusing home, dry: not called unfinished" "$(grep -c 'did not finish' <<
 P="$TMP/plugin/scripts"
 mkdir -p "$P/lib"
 cp "$FM" "$P/dagents-migrate"
-for lib in native-path.sh dagents-dir.sh roots.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
+for lib in native-path.sh dagents-dir.sh roots.sh timeout.sh lock.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
 H="$TMP/home-step"
 repo "$H"
 check "no dagents-home-migrate: nothing to do" "$(migrate "$P/dagents-migrate" "$H")" "dagents-migrate: nothing to migrate in $H"
+
+# --- GNU timeout only as gtimeout (Homebrew's coreutils) ---
+# no_timeout_path DIR — fills DIR with a wrapper for every command on PATH
+# (first one wins) except timeout and gtimeout.
+no_timeout_path() {
+  local d f n IFS=:
+  mkdir -p "$1"
+  for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      n=${f##*/}
+      case $n in timeout | gtimeout | timeout.exe | gtimeout.exe) continue ;; esac
+      [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$1/$n" ] || continue
+      printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$f" > "$1/$n"
+    done
+  done
+  chmod +x "$1"/*
+}
+case $(uname -s) in
+  MINGW* | MSYS*) printf 'ok   - %s (skipped: Git Bash ships GNU timeout)\n' "git runs through gtimeout" ;;
+  *)
+    NT="$TMP/no-timeout-bin"; no_timeout_path "$NT"
+    printf '#!/bin/sh\nprintf "called\\n" >> "%s"\nexec "%s" "$@"\n' "$TMP/gtimeout.log" "$(command -v timeout)" > "$NT/gtimeout"
+    chmod +x "$NT/gtimeout"
+    GT="$TMP/gtimeout-repo"; repo "$GT"
+    PATH="$NT" migrate "$P/dagents-migrate" --dry-run "$GT" >/dev/null; code=$?
+    check "git runs through gtimeout" "$code|$(grep -c called "$TMP/gtimeout.log" 2>/dev/null | awk '{ print ($1 > 0) }')" "0|1"
+    ;;
+esac
 printf 'console.log("home migrated");\n' > "$P/lib/dagents-home-migrate.mjs"
 out=$(migrate "$P/dagents-migrate" "$H" 2>&1); code=$?
 check "dagents-home-migrate: exit 0" "$code" "0"
@@ -751,6 +780,19 @@ mkdir -p "$H4G/dforge/locks/run.abc"; uname -n > "$H4G/dforge/locks/run.abc/host
 out=$(migrate "$FM" "$H4" 2>&1); code=$?
 check "live run: refused" "$code" "1"
 check "live run: nothing moved" "$(exists "$H4/docs/dagents")" "no"
+H5="$TMP/r-live-mac"; fixture "$H5"
+H5G=$(git -C "$H5" rev-parse --git-common-dir); case $H5G in /*) ;; *) H5G="$H5/$H5G" ;; esac
+mkdir -p "$H5G/dforge/locks/run.abc"; echo mac-a > "$H5G/dforge/locks/run.abc/host"; echo "$$" > "$H5G/dforge/locks/run.abc/pid"
+# A Mac the network renamed: uname -n follows DHCP or a VPN, LocalHostName stays.
+MAC="$TMP/mac-shim"; mkdir -p "$MAC"
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MAC/uname"
+printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MAC/scutil"
+chmod +x "$MAC/uname" "$MAC/scutil"
+PATH="$MAC:$PATH" migrate "$FM" "$H5" > /dev/null 2>&1; code=$?
+check "live run on a renamed Mac: refused" "$code|$(exists "$H5/docs/dagents")" "1|no"
+echo net-b.local > "$H5G/dforge/locks/run.abc/host"
+PATH="$MAC:$PATH" migrate "$FM" "$H5" > /dev/null 2>&1; code=$?
+check "live run an earlier dforge recorded under uname -n on a Mac: refused" "$code|$(exists "$H5/docs/dagents")" "1|no"
 sleep 0 & dead=$!; wait "$dead"; echo "$dead" > "$H4G/dforge/locks/run.abc/pid"
 migrate "$FM" "$H4" > /dev/null 2>&1; check "dead pid: migrates" "$?$(exists "$H4/docs/dagents/plans/p.md")" "0yes"
 H5="$TMP/r-bound"; fixture "$H5"

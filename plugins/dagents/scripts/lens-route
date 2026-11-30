@@ -51,7 +51,7 @@ plan_amendments_ready "$plan"
 plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null \
   || die "an amendment does not apply; run plan-lint"
 header=$(plan_header "$src")
-if grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$header"; then
+if grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header"; then
   die "a Host: codex plan routes reviews through reference/native-codex.md"
 fi
 
@@ -146,7 +146,7 @@ case $1 in
     [ ! -f "$(uiux_profile "$ui_top")" ] || ui_active=1
     ui_spec_line=$(plan_header_line "$src" Spec)
     if [ "$ui_active" = 0 ] && [ -n "$ui_spec_line" ]; then
-      ui_spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$ui_spec_line")
+      ui_spec=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$ui_spec_line")
       ui_spec=$(dagents_resolve "$ui_spec" "$ui_top")
       [ ! -f "$ui_spec" ] || [ -z "$(uiux_contract_ids "$ui_spec")" ] || ui_active=1
     fi

@@ -405,9 +405,15 @@ double-trigger.
 
 **Bash, jq, Git, and GNU timeout/coreutils.** The scripts need Git 2.31 or
 later: they ask `git rev-parse` for `--path-format=absolute`. GNU timeout is
-found as `timeout` or, as Homebrew's coreutils installs it on macOS, as
-`gtimeout`; without either the Codex and agy gates report
-`reason=no-timeout`. The rest are
+needed by `scripts/suite-run`, `scripts/task-step`'s worktree setup,
+`scripts/repo-audit`'s handoff list, the review runner
+(`scripts/run-codex-review.sh`), the executor runners
+(`scripts/run-codex-task.sh` and `scripts/run-agy-task.sh`), the executor
+probe (`scripts/detect-executors.sh`) and the Codex and agy gates
+(`scripts/codex-gate` and `scripts/agy-gate`, which report
+`reason=no-timeout` without it). It is found as `timeout` or as `gtimeout`,
+the name Homebrew's `coreutils` installs it under on macOS (`brew install
+coreutils`); the SessionStart hook says so when neither is on PATH. The rest are
 requirements of the external executor lane:
 `scripts/detect-executors.sh` builds every field with `jq`, and
 `scripts/run-codex-task.sh` parses Codex's verdict with it. Each exits 2 with a

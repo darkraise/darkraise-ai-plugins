@@ -569,10 +569,39 @@ check "refusing home, dry: not called unfinished" "$(grep -c 'did not finish' <<
 P="$TMP/plugin/scripts"
 mkdir -p "$P/lib"
 cp "$FM" "$P/dforge-migrate"
-for lib in native-path.sh roots.sh dforge-dir.sh; do cp "$HERE/../../plugins/dforge/scripts/lib/$lib" "$P/lib/"; done
+for lib in native-path.sh roots.sh dforge-dir.sh timeout.sh; do cp "$HERE/../../plugins/dforge/scripts/lib/$lib" "$P/lib/"; done
 H="$TMP/home-step"
 repo "$H"
 check "no dforge-home-migrate: nothing to do" "$(migrate "$P/dforge-migrate" "$H")" "dforge-migrate: nothing to migrate in $H"
+
+# --- GNU timeout only as gtimeout (Homebrew's coreutils) ---
+# no_timeout_path DIR — fills DIR with a wrapper for every command on PATH
+# (first one wins) except timeout and gtimeout.
+no_timeout_path() {
+  local d f n IFS=:
+  mkdir -p "$1"
+  for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      n=${f##*/}
+      case $n in timeout | gtimeout | timeout.exe | gtimeout.exe) continue ;; esac
+      [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$1/$n" ] || continue
+      printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$f" > "$1/$n"
+    done
+  done
+  chmod +x "$1"/*
+}
+case $(uname -s) in
+  MINGW* | MSYS*) printf 'ok   - %s (skipped: Git Bash ships GNU timeout)\n' "git runs through gtimeout" ;;
+  *)
+    NT="$TMP/no-timeout-bin"; no_timeout_path "$NT"
+    printf '#!/bin/sh\nprintf "called\\n" >> "%s"\nexec "%s" "$@"\n' "$TMP/gtimeout.log" "$(command -v timeout)" > "$NT/gtimeout"
+    chmod +x "$NT/gtimeout"
+    GT="$TMP/gtimeout-repo"; repo "$GT"
+    PATH="$NT" migrate "$P/dforge-migrate" --dry-run "$GT" >/dev/null; code=$?
+    check "git runs through gtimeout" "$code|$(grep -c called "$TMP/gtimeout.log" 2>/dev/null | awk '{ print ($1 > 0) }')" "0|1"
+    ;;
+esac
 printf 'console.log("home migrated");\n' > "$P/lib/dforge-home-migrate.mjs"
 out=$(migrate "$P/dforge-migrate" "$H" 2>&1); code=$?
 check "dforge-home-migrate: exit 0" "$code" "0"

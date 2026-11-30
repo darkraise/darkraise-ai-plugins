@@ -9,7 +9,7 @@ const needsOf = name => {
   const m = /^ {4}needs: (?:\[([^\]]*)\]|([\w-]+))$/m.exec(job(name));
   return m ? (m[1] ?? m[2]).split(',').map(need => need.trim()).filter(Boolean) : [];
 };
-const JOBS = ['scope', 'homelab', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'release'];
+const JOBS = ['scope', 'homelab', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos', 'release'];
 
 test('every job exists and needs scope', () => {
   for (const name of JOBS) assert.ok(job(name), name);
@@ -61,6 +61,20 @@ test('full-scope Windows jobs upload their timing per shard unless cancelled', (
     assert.match(block, /if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.scope == 'full' \}\}/, name);
     assert.match(block, /retention-days: 14/, name);
   }
+});
+
+test('the macos job runs both smoke suites under bash 3.2 and BSD sed', () => {
+  const block = job('macos');
+  assert.match(block, /^ {4}runs-on: macos-15$/m);
+  assert.match(block, /^ {4}if: needs\.scope\.outputs\.run == 'true'$/m);
+  const steps = block.split(/\n {6}- /).slice(1);
+  const assertStep = steps.findIndex(step => /version 3\\?\.2/.test(step) && /sed --version/.test(step));
+  assert.ok(assertStep >= 0, 'one step asserts bash 3.2 and BSD sed');
+  for (const suite of ['tests/dforge/macos-smoke.test.sh', 'tests/dagents/macos-smoke.test.sh']) {
+    const at = steps.findIndex(step => step.includes(`run: bash ${suite}`));
+    assert.ok(at > assertStep, `${suite} runs after the assertion`);
+  }
+  assert.doesNotMatch(block, /continue-on-error/);
 });
 
 test('the release job needs every job and dispatches through ci-scope', () => {

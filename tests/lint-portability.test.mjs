@@ -155,6 +155,44 @@ test('bash 3.2 forms near the bash 4 constructs pass', () => {
     assert.deepEqual(found('plugins/x/scripts/s', [SHEBANG, line]), [], line);
 });
 
+test('GNU-only sed and grep forms are reported', () => {
+  const rows = [
+    [String.raw`sed 's/a[ \t]b//'`, 'sed-grep-escape'],
+    [String.raw`grep -E 'x\s'`, 'sed-grep-escape'],
+    ["sed 's/a/b/; t; s/c/d/'", 'sed-label'],
+    ["sed -e 's/a/b/;b;s/c/d/'", 'sed-label'],
+    ["sed -n '/x/{s/a/b/;t}'", 'sed-label'],
+    ["sed ':top;s/aa/a/;t top'", 'sed-label'],
+    ['timeout 5 cmd', 'bare-timeout'],
+    ['command -v timeout >/dev/null 2>&1', 'bare-timeout'],
+    [String.raw`x=$(a | sed -E 's/[ \t]//')`, 'sed-grep-escape'],
+    [String.raw`echo x | sed 's/a\tb//'`, 'sed-grep-escape'],
+    [String.raw`sed "s/a\tb/c/" f`, 'sed-grep-escape'],
+    [String.raw`y=$(grep -E 'x\s' f)`, 'sed-grep-escape'],
+    [`echo "$(cat f | sed 's/a/b/; t; s/c/d/')"`, 'sed-label'],
+    ['a && timeout 5 cmd', 'bare-timeout'],
+  ];
+  for (const [line, rule] of rows) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [{ line: 2, rule }], line);
+});
+
+test('byte and tab idioms outside sed and grep are not reported', () => {
+  const lines = [
+    String.raw`tr -d '\r'`,
+    String.raw`awk -F'\t' '{print $1}'`,
+    String.raw`IFS=$'\t' read -r a b`,
+    String.raw`printf 'a\tb\n'`,
+    String.raw`jq -r '.a | "\\(.b)\t\\(.c)"'`,
+    '"$DFORGE_TIMEOUT" 5 cmd',
+    'local floor timeout request',
+    '[ "$reason" = timeout ] || exit 1',
+    'sed "s/^/config${tab}/"',
+    String.raw`sed 's/a\\tb//'`,
+    String.raw`sed "s/a\\\\tb//"`,
+  ];
+  for (const line of lines) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [], line);
+  assert.deepEqual(found('plugins/dforge/scripts/lib/timeout.sh', [SHEBANG, 'timeout 5 cmd']), []);
+});
+
 test('the repository has no portability hit', () => {
   assert.deepEqual(lintTree(root), []);
 });

@@ -354,9 +354,15 @@ double-trigger.
 
 **Bash, jq, Git, and GNU timeout/coreutils.** The scripts need Git 2.31 or
 later: they ask `git rev-parse` for `--path-format=absolute`. GNU timeout is
-found as `timeout` or, as Homebrew's coreutils installs it on macOS, as
-`gtimeout`; without either the Codex and agy gates report
-`reason=no-timeout`. The rest are
+needed by `scripts/suite-run`, `scripts/task-step`'s worktree setup,
+`scripts/repo-audit`'s handoff list, the review runners
+(`scripts/run-codex-review.sh`, `scripts/run-agy-review.sh` and
+`scripts/run-review-panel`), the API judge runner (`scripts/run-api-judge`)
+and the Codex and agy gates
+(`scripts/codex-gate` and `scripts/agy-gate`, which report
+`reason=no-timeout` without it). It is found as `timeout` or as `gtimeout`,
+the name Homebrew's `coreutils` installs it under on macOS (`brew install
+coreutils`); the SessionStart hook says so when neither is on PATH. The rest are
 requirements of the external reviewers: the review runners parse each
 reviewer's answer with `jq`. Each exits 2 with a message naming the dependency rather than degrading,
 because a missing `jq` would otherwise read as "no reviewer usable". The

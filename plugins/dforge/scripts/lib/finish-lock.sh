@@ -72,7 +72,7 @@ fl_caller() {
 # same session or run is another holder.
 _fl_is_caller() {
   [ -n "$2" ] || return 1
-  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(uname -n)" \
+  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(dr_host_id)" \
     '.holder.kind == $k and .holder.id == $i and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
     <<<"$1" >/dev/null 2>&1
 }
@@ -85,7 +85,7 @@ _fl_rev() { git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null | tr -d 
 # cannot be judged and counts as running.
 _fl_proc_live() {
   local pid=$1 host=$2 start=$3 now
-  [ "$host" = "$(uname -n)" ] || return 0
+  dr_host_is_self "$host" || return 0
   [[ $pid =~ ^[0-9]+$ ]] || return 1
   if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then return 1; fi
   now=$(dr_proc_start "$pid")
@@ -293,7 +293,7 @@ _fl_take_once() {
   [ -z "$base" ] || basehead=$(_fl_rev "$primary" "$base")
   pbranch=$(_fl_branch "$primary")
   pid="" host="" start=""
-  if [ "$mode" = with ]; then pid=$$ host=$(uname -n) start=$(dr_proc_start "$$"); fi
+  if [ "$mode" = with ]; then pid=$$ host=$(dr_host_id) start=$(dr_proc_start "$$"); fi
   ar_create "$file" --arg kind "$kind" --arg id "$id" --arg s "$AR_SESSION" --arg plan "$plan" --arg base "$base" \
     --arg bh "$basehead" --arg pb "$pbranch" --arg co "$checkout" --arg cb "$(_fl_branch "$checkout")" \
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg pid "$pid" --arg host "$host" --arg start "$start" \
@@ -328,7 +328,7 @@ _fl_release_with() {
   local file json
   file=$(fl_file) || return 1
   json=$(fl_json)
-  [ -n "$json" ] && ar_jq -e --argjson p "$$" --arg h "$(uname -n)" '.with.pid == $p and .with.host == $h' \
+  [ -n "$json" ] && ar_jq -e --argjson p "$$" --arg h "$(dr_host_id)" '.with.pid == $p and .with.host == $h' \
     <<<"$json" >/dev/null 2>&1 || return 0
   rm -f "$file"
 }

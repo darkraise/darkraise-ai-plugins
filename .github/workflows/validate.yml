@@ -355,11 +355,45 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # The smoke suites run under the /bin/bash 3.2 and BSD sed, grep and tr that
+  # macOS ships. coreutils supplies gtimeout only: its gnubin directory stays
+  # off PATH so GNU sed never stands in for BSD sed.
+  macos:
+    name: macOS smoke
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install shell prerequisites
+        timeout-minutes: 5
+        run: brew install coreutils jq
+      - name: Put /bin/bash first on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+      - name: Assert bash 3.2 and BSD sed
+        run: |
+          bash --version | head -n 1
+          bash --version | grep -q 'version 3\.2'
+          if sed --version >/dev/null 2>&1; then echo "sed is GNU sed" >&2; exit 1; fi
+      - name: dforge smoke suite
+        timeout-minutes: 8
+        run: bash tests/dforge/macos-smoke.test.sh
+      - name: dagents smoke suite
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: bash tests/dagents/macos-smoke.test.sh
+
   # ci-scope.mjs releases only a full run of main in which every job passed
   # (homelab may be skipped, as in the hosted fallback run). The dispatch
   # carries the commit, and release.mjs releases nothing if main moved past it.
   release:
-    needs: [scope, homelab, validate, dagents-changes, validate-dagents, windows, windows-dagents]
+    needs: [scope, homelab, validate, dagents-changes, validate-dagents, windows, windows-dagents, macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

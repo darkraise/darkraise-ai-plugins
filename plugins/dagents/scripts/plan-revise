@@ -33,7 +33,7 @@ usage() { die "usage: plan-revise PLAN_FILE | plan-revise --survey DIR"; }
 is_codex_plan() {
   local header
   header=$(plan_header "$1" | awk "$_PLAN_AWK"'in_fence($0) { next } { print }')
-  grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$header"
+  grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header"
 }
 
 # block NAME — the body of the ```NAME fenced block in the ladder, blank lines

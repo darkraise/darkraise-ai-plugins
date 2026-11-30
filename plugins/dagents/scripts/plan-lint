@@ -17,6 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/register.sh"
 . "$HERE/lib/executor-session.sh"
+. "$HERE/lib/timeout.sh"
 # jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
 # form pwd gives on Git Bash.
 ROUTING="$HERE/../reference/codex-routing.json"
@@ -73,7 +74,7 @@ header_line() { first_label "$1" "$header_labels"; }
 # A fenced Host or Routing policy line is an example, not the plan's own.
 unfenced_header=$(awk "$_PLAN_AWK"'in_fence($0) { next } { print }' <<<"$header")
 codex=0
-grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$unfenced_header" && codex=1
+grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$unfenced_header" && codex=1
 # A Codex plan keeps the old split: its weighted 0-9 routing score assumes
 # reducible <= 3.
 rule_s_limit=6
@@ -93,7 +94,7 @@ if [ "$codex" -eq 1 ]; then
     echo "plan-lint: cannot read the routing policy version from $ROUTING: $cause" >&2
     exit 2
   fi
-  got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[ \t]+`?([^ \t`]+)`?[ \t]*$/\3/p' <<<"$unfenced_header" | head -n 1)
+  got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[[:blank:]]+`?([^[:blank:]`]+)`?[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
   if [ "$got_policy" != "$want_policy" ]; then
     policy_ok=0
     say ERROR header "Routing policy is ${got_policy:-missing}, not $want_policy; convert the plan per reference/native-codex.md §Existing plans"
@@ -112,7 +113,7 @@ done
 
 spec_line=$(header_line Spec)
 if [ -n "$spec_line" ]; then
-  spec_path=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$spec_line")
+  spec_path=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$spec_line")
   [ -f "$(dagents_resolve "$spec_path" "$root")" ] || say ERROR header "Spec path does not exist: $spec_path"
 fi
 
@@ -179,7 +180,7 @@ if [ ${#reg_specs[@]} -gt 0 ]; then
       esac
     done <<<"$cited"
 
-    if grep -qE "$SEP"'last[ \t]*$' <<<"$program"; then
+    if grep -qE "$SEP"'last[[:blank:]]*$' <<<"$program"; then
       others=""
       while IFS=$'\037' read -r rname rid _ rassigned _; do
         [ "$(dagents_name_key "$rassigned")" = "$plan_key" ] || others="${others:+$others, }$(rlabel "$rname" "$rid")"
@@ -214,8 +215,9 @@ awk "$_PLAN_AWK"'
   }
 ' "$src" >> "$findings"
 
+tab=$'\t'
 index_lines=$(awk '{ h = $0; sub(/[ \t]+$/, "", h) } h == "## Task index" { on = 1; next } on && /^## / { exit } on && /^[0-9]+\. / { print }' <<<"$header" \
-  | sed -E 's/^([0-9]+)\. /\1\t/')
+  | sed -E "s/^([0-9]+)\. /\1${tab}/")
 # A missing index is already reported as a missing section.
 if [ -z "$lettered" ] && grep -qxF "## Task index" <<<"$header_headings"; then
   [ "$index_lines" = "$tasks" ] || say ERROR header "Task index does not match the task headings (numbers and titles, in order)"
@@ -378,7 +380,7 @@ for n in $nums; do
     fi
     [ "$t" -eq $((a + b + c + d)) ] || say ERROR "$where" "scores sum to $((a + b + c + d)), not $t"
     if [ -n "$impl" ]; then
-      name=$(sed -E 's/^\*\*Implementer:\*\*[ \t]*`?([^` \t]+)`?.*/\1/' <<<"$impl")
+      name=$(sed -E 's/^\*\*Implementer:\*\*[[:blank:]]*`?([^`[:blank:]]+)`?.*/\1/' <<<"$impl")
       if [[ "$name" != *:* ]]; then
         say ERROR "$where" "Implementer '$name' is not fully qualified"
       else
@@ -483,7 +485,12 @@ if [ -n "$lane" ] && [ "$probe" -eq 1 ] && [ "$mode" != inline ]; then
     executor_session_on "$eid" lane && on_ids="$on_ids $eid "
   done
   if [ -n "$on_ids" ]; then
-    roster=$(timeout 30 bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    # Unbounded without GNU timeout: the warning it feeds is advisory.
+    if dagents_timeout; then
+      roster=$("$DAGENTS_TIMEOUT" 30 bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    else
+      roster=$(bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    fi
     usable_ids=$(jq -r '.[]? | select(.usable == true) | .id' <<<"$roster" 2>/dev/null | tr -d '\r')
     # The rows are in ranked order, so the first one that survives the filters
     # names the executor the task would go to; later rows for it are dropped.
