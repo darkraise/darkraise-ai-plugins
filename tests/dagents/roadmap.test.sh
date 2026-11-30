@@ -416,5 +416,129 @@ check "built rows: the roadmap reads M5 closed" "$(roadmap_row "$BD/roadmap.md" 
 run bash "$RM" status --root "$B"
 check "built rows: status reads M5 closed" "$(grep -c '^M5 Tailscale — closed — x$' <<<"$OUT")" "1"
 
+# --- programme scope and the workspace roadmap ---
+. "$HERE/fixtures/workspace.sh"
+export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+FW="$TMP/fw"
+git init -q -b main "$FW"
+FD="$FW/docs/dagents"
+mkdir -p "$FD/registers" "$FD/specs" "$FD/plans" "$FD/roadmaps"
+printf '# AOT\n' > "$FD/specs/aot-matrix-design.md"
+printf '# Gates\n' > "$FD/specs/data-gates-design.md"
+fw_roadmap() { # fw_roadmap FILE STATE
+  printf '%s\n' '# Roadmap' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+    "| M1 | Media | every epic resolved | docs/dagents/registers/media-m1.md | $2 | - |" > "$1"
+}
+fw_roadmap "$FD/roadmap.md" open
+fw_roadmap "$FD/roadmaps/media.md" closed
+register "$FD/registers/media-m1.md" - '| 1 | aot matrix | docs/dagents/specs/aot-matrix-design.md | - | open | - |'
+register "$FD/registers/aot.md" docs/dagents/specs/aot-matrix-design.md '| 1 | a matrix row | - | - | open | - |'
+register "$FD/registers/2026-11-28-data-programme.md" - '| 1 | data gates | docs/dagents/specs/data-gates-design.md | - | open | - |'
+register "$FD/registers/data-gates.md" docs/dagents/specs/data-gates-design.md '| 1 | a gate | - | - | open | - |'
+printf '%s\n' '# Data gates plan' '' '**Spec:** docs/dagents/specs/data-gates-design.md' '' '### Task 1: gates' > "$FD/plans/2026-11-29-data-gates.md"
+printf '%s\n' '# AOT plan' '' '**Spec:** docs/dagents/specs/aot-matrix-design.md' '' '### Task 1: aot' > "$FD/plans/2026-11-29-aot.md"
+git -C "$FW" add -A && git -C "$FW" commit -q -m init
+git -C "$FW" worktree add -q ../fw-media -b feat/media
+git -C "$FW" worktree add -q ../fw-data -b feat/data
+MW=$(git -C "$TMP/fw-media" rev-parse --show-toplevel)
+DW=$(git -C "$TMP/fw-data" rev-parse --show-toplevel)
+FWT=$(git -C "$FW" rev-parse --show-toplevel)
+ws_hand "$MW" docs/dagents/roadmaps/media.md
+ws_hand "$DW" docs/dagents/registers/2026-11-28-data-programme.md
+
+check "roadmap_file: workspace programmes — a roadmap workspace" "$(roadmap_file "$MW")" "$MW/docs/dagents/roadmaps/media.md"
+check "roadmap_file: workspace programmes — an epic-register workspace" "$(roadmap_file "$DW")" ""
+check "roadmap_file: workspace programmes — the primary" "$(roadmap_file "$FW")" "$FWT/docs/dagents/roadmap.md"
+
+check "programme_scope: epic-register workspace" "$(programme_scope "$DW")" \
+  "$(printf 'programme\tdocs/dagents/registers/2026-11-28-data-programme.md\nregister\t%s\nregister\t%s' \
+    "$DW/docs/dagents/registers/2026-11-28-data-programme.md" "$DW/docs/dagents/registers/data-gates.md")"
+
+OUT=$(cd "$FW" && programme_scope "$FW" docs/dagents/plans/2026-11-29-data-gates.md)
+check "programme_scope: outside, a plan of the epic register" \
+  "$(grep -c "data-gates.md$" <<<"$OUT"):$(grep -c "2026-11-28-data-programme.md$" <<<"$OUT"):$(grep -cE 'media-m1|aot.md' <<<"$OUT")" "1:2:0"
+
+OUT=$(cd "$FW" && programme_scope "$FW" docs/dagents/plans/2026-11-29-aot.md)
+check "programme_scope: outside, a plan of a milestone epic" \
+  "$(grep -c "^register	$FWT/docs/dagents/registers/media-m1.md$" <<<"$OUT"):$(grep -c "^register	$FWT/docs/dagents/registers/aot.md$" <<<"$OUT")" "1:1"
+
+# Only the data workspace: the media one would own media-m1.md and aot.md.
+mv "$MW/.dagents/sdd/workspace.json" "$TMP/media-workspace.json"
+OUT=$(cd "$FW" && programme_scope "$FW")
+mv "$TMP/media-workspace.json" "$MW/.dagents/sdd/workspace.json"
+check "programme_scope: no plan in the primary leaves owned programmes out" \
+  "$(grep -cE 'media-m1.md$|aot.md$' <<<"$OUT"):$(grep -cE 'data-programme.md$|data-gates.md$' <<<"$OUT")" "2:0"
+
+check "roadmap_line: names the workspace roadmap when closed" "$(roadmap_line "$MW")" \
+  "Roadmap: every milestone is closed (docs/dagents/roadmaps/media.md)."
+
+check "programme_registers: roadmap and epic register — a roadmap" \
+  "$(programme_registers "$FW" docs/dagents/roadmap.md)" \
+  "$(printf '%s\n' "$FWT/docs/dagents/registers/media-m1.md" "$FWT/docs/dagents/registers/aot.md")"
+check "programme_registers: roadmap and epic register — an epic register" \
+  "$(programme_registers "$FW" docs/dagents/registers/2026-11-28-data-programme.md)" \
+  "$(printf '%s\n' "$FWT/docs/dagents/registers/2026-11-28-data-programme.md" "$FWT/docs/dagents/registers/data-gates.md")"
+
+# --- scripts/roadmap reads the workspace roadmap ---
+printf '%s\n' '# Tiny' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+  '| M1 | Tiny | every epic resolved | docs/dagents/registers/tiny-m1.md | open | - |' > "$FD/roadmaps/tiny.md"
+register "$FD/registers/tiny-m1.md" - '| 1 | a done epic | - | - | done | - |'
+sum=$(cksum < "$FD/roadmap.md")
+run bash "$RM" status --root "$FW" --file docs/dagents/roadmaps/media.md
+check "roadmap --file: verbs read the named file — status" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Media — closed — -"
+run bash "$RM" close --root "$FW" M1 --note x --file docs/dagents/roadmaps/tiny.md
+check "roadmap --file: verbs read the named file — close" \
+  "$RC:$(roadmap_rows "$FD/roadmaps/tiny.md" | awk -F'\t' '{ print $5 }'):$(cksum < "$FD/roadmap.md")" "0:closed:$sum"
+
+run bash "$RM" status --root "$MW"
+check "roadmap: the default is the workspace roadmap — status" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Media — closed — -"
+sed -i 's/| a matrix row | - | - | open |/| a matrix row | - | - | done |/' "$MW/docs/dagents/registers/aot.md"
+run bash "$RM" settle --root "$MW" --spec docs/dagents/specs/aot-matrix-design.md
+check "roadmap: the default is the workspace roadmap — settle" \
+  "$RC:$OUT:$(register_rows "$MW/docs/dagents/registers/media-m1.md" | register_cells | awk -F'\037' '{ print $5 }')" \
+  "0:M1: #1 aot matrix — verify:verify"
+
+dsum=$(cksum < "$DW/docs/dagents/roadmap.md")
+run bash "$RM" status --root "$DW"
+check "roadmap: an epic-register workspace has no roadmap — status" "$RC:$OUT" "2:no roadmap in this checkout"
+run bash "$RM" settle --root "$DW" --spec docs/dagents/specs/data-gates-design.md
+check "roadmap: an epic-register workspace has no roadmap — settle" \
+  "$RC:$OUT:$(cksum < "$DW/docs/dagents/roadmap.md")" "0:no roadmap in this checkout:$dsum"
+
+NR="$TMP/noroadmap"
+git init -q -b main "$NR"
+NRT=$(git -C "$NR" rev-parse --show-toplevel)
+ERR=$(bash "$RM" status --root "$NR" 2>&1 >/dev/null); RC=$?
+check "roadmap: outside a workspace a missing roadmap reads as today — status" "$RC:$ERR" "2:no roadmap at $NRT/docs/dagents/roadmap.md"
+run bash "$RM" settle --root "$NR" --spec x.md
+check "roadmap: outside a workspace a missing roadmap reads as today — settle" "$RC:$OUT" "0:no roadmap; nothing to settle"
+
+# --- outside guards: roadmap writes ---
+GR="$TMP/gr"
+git init -q -b main "$GR"
+mkdir -p "$GR/docs/dagents/roadmaps" "$GR/docs/dagents/registers"
+printf '%s\n' '# Film' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
+  '| M1 | Film | every epic resolved | docs/dagents/registers/film-m1.md | open | - |' > "$GR/docs/dagents/roadmaps/film.md"
+register "$GR/docs/dagents/registers/film-m1.md" - '| 1 | a done epic | - | - | done | - |'
+git -C "$GR" add -A && git -C "$GR" commit -q -m init
+git -C "$GR" worktree add -q ../gr-film -b feat/film
+ws_hand "$TMP/gr-film" docs/dagents/roadmaps/film.md
+GRW=$(ws_native "$(git -C "$TMP/gr-film" rev-parse --show-toplevel)")
+FILM=docs/dagents/roadmaps/film.md
+sum=$(cksum < "$GR/$FILM")
+ERR=$(cd "$GR" && bash "$RM" close M1 --note x --file "$FILM" 2>&1 >/dev/null); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — close in the primary" \
+  "$RC:$ERR:$(cksum < "$GR/$FILM")" "4:roadmap: $FILM belongs to the programme of workspace $GRW ($FILM); run this there:$sum"
+# A root spelled unlike git's top (a link here, /tmp against C:/ on Git Bash).
+ln -s "$GR" "$TMP/gr-link"
+ERR=$(cd "$TMP/gr-link" && bash "$RM" close --root "$TMP/gr-link" M1 --note x --file "$FILM" 2>&1 >/dev/null); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — the refusal names the roadmap from a root git spells otherwise" \
+  "$RC:$ERR" "4:roadmap: $FILM belongs to the programme of workspace $GRW ($FILM); run this there"
+OUT=$(cd "$GR" && bash "$RM" status --file "$FILM" 2>&1); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — status in the primary" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Film — open — 1 of 1 epics resolved"
+(cd "$GRW" && bash "$RM" close M1 --note x --file "$FILM" >/dev/null 2>&1); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — close in the workspace" \
+  "$RC:$(roadmap_rows "$GRW/$FILM" | awk -F'\t' '{ print $5 }')" "0:closed"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

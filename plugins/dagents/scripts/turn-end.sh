@@ -78,10 +78,16 @@ sdd=$(dagents_ledger_root "$root") || sdd=""
 # still uncommitted or committed since
 # the stamp; the roadmap only
 # when it now closes more milestones than at the turn's start.
-transition="" docs=""
+transition="" docs="" rmap=""
 if [ -f "$stamp" ]; then
   stamp_at=$(stat -c %Y "$stamp" 2>/dev/null || stat -f %m "$stamp" 2>/dev/null || echo 0)
   docs=$(dagents_docs_root "$root")
+  # The roadmap this checkout reads: a roadmap workspace's programme, none in
+  # an epic-register workspace, else <docs>/roadmap.md.
+  if [ -n "$docs" ]; then
+    . "${SCRIPT_DIR}/lib/roadmap.sh"
+    rmap=$(roadmap_file "$root")
+  fi
   turn_head=$(tr -d '\r' < "$stamp.refs" 2>/dev/null | TOP=$root awk -F'\t' 'NR > 2 && $2 == ENVIRON["TOP"] { print $1; exit }')
   at_start() { [ -n "$turn_head" ] && git -C "$root" show "$turn_head:${1#"$root"/}" 2>/dev/null | tr -d '\r'; }
   # FILE changed this turn after next-step last printed a block for this
@@ -103,10 +109,9 @@ if [ -f "$stamp" ]; then
     # The name goes into a command the model runs: only a plain path stays.
     [[ "$plan" =~ ^[A-Za-z0-9._/-]+\.md$ ]] || plan=PLAN_FILE
     transition="complete $plan"
-  elif [ -n "$docs" ] && changed_here "$docs/roadmap.md"; then
-    . "${SCRIPT_DIR}/lib/roadmap.sh"
-    closed_now=$(roadmap_rows "$docs/roadmap.md" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
-    closed_then=$(roadmap_rows <(at_start "$docs/roadmap.md") | awk -F'\t' '$5 == "closed"' | grep -c . || true)
+  elif [ -n "$rmap" ] && changed_here "$rmap"; then
+    closed_now=$(roadmap_rows "$rmap" | awk -F'\t' '$5 == "closed"' | grep -c . || true)
+    closed_then=$(roadmap_rows <(at_start "$rmap") | awk -F'\t' '$5 == "closed"' | grep -c . || true)
     [ "$closed_now" -le "$closed_then" ] || transition=project
   fi
 fi
@@ -117,7 +122,7 @@ handoff_due=""
 [ -f "$stamp" ] && [ "$(tr -d '\r\n' 2>/dev/null < "$stamp.handoff")" = due ] && handoff_due=1
 [ -d "$sdd" ] || [ -n "$auto_pending" ] || [ -n "$transition" ] || [ -n "$handoff_due" ] || exit 0
 asked=0
-[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" && asked=1
+[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" "$rmap" && asked=1
 root_shown=$PLUGIN_ROOT
 if command -v cygpath >/dev/null 2>&1; then root_shown=$(cygpath -m "$PLUGIN_ROOT" 2>/dev/null || printf '%s' "$PLUGIN_ROOT"); fi
 . "${SCRIPT_DIR}/lib/in-flight.sh"

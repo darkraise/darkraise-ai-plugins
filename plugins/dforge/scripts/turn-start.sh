@@ -51,10 +51,12 @@ if [ -n "$cwd" ]; then
       || root=$(turn_primary "$(head -n 1 "$stamp.refs" 2>/dev/null | tr -d '\r')") || exit 0
     . "$lib/roots.sh"
     dforge_stores_init "$root" 2>/dev/null
-    [ "$_DFORGE_DOCS_STORE" != local ] && [ -n "$_DFORGE_DOCS_ROOT" ] && [ -f "$_DFORGE_DOCS_ROOT/roadmap.md" ] || exit 0
+    [ "$_DFORGE_DOCS_STORE" != local ] && [ -n "$_DFORGE_DOCS_ROOT" ] || exit 0
     docs=$_DFORGE_DOCS_ROOT
     . "$lib/roadmap.sh"
-    closed=$(roadmap_rows "$docs/roadmap.md" | awk -F'\t' '$5 == "closed"' | grep -c .)
+    rmap=$(roadmap_file "$root")
+    [ -n "$rmap" ] || exit 0
+    closed=$(roadmap_rows "$rmap" | awk -F'\t' '$5 == "closed"' | grep -c .)
     printf '%s\t%s\n' "$closed" "$docs" > "$stamp.closed"
   ) 2>/dev/null
 fi

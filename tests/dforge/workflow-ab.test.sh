@@ -295,7 +295,12 @@ if [ -e "\$T/beat" ] || [ -e "\$T/finish-then-exit" ]; then
   : > "\$HOME/.claude/dforge/sessions/cockpit/\$sid"
 fi
 if [ -e "\$T/finish-then-exit" ]; then
-  sleep 1
+  # Finish only after the launcher has seeded the run: a fixed sleep could
+  # end the session between two of its 2-second startup polls.
+  for _ in \$(seq 150); do
+    grep -qxF -- "--session \$sid switch" "\$T/auto-run.log" 2>/dev/null && break
+    sleep 0.1
+  done
   if [ -e "\$T/run-file" ]; then
     mkdir -p .dforge/sdd/auto-run
     printf '{"active":false,"phase":"finish","runId":"1-1-1"}\\n' > .dforge/sdd/auto-run/1-1-1.json

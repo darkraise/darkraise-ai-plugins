@@ -8,14 +8,15 @@ description: Use when a roadmap milestone or project phase looks finished, when 
 **Announce at start:** "I'm using the closing-a-milestone skill to audit milestone <M> before it is called done."
 
 The session that built a milestone is the worst judge of whether it is
-finished: it remembers what it did, not what was asked. A milestone on
-`<docs>/roadmap.md` is done only when `scripts/roadmap close` has
+finished: it remembers what it did, not what was asked. A milestone on the
+roadmap `scripts/roadmap status` reads (`<docs>/roadmaps/<slug>.md` in a
+feature workspace, a legacy `<docs>/roadmap.md` outside one) is done only when `scripts/roadmap close` has
 written `closed`, and this skill is the only path to that command. Each
 milestone closes on its own rows: work folded into a later milestone
 (hardening into the release, say) moves its rows explicitly, with a note.
 
 <HARD-GATE>
-When `<docs>/roadmap.md` exists, never tell your human partner a phase or
+When that roadmap exists, never tell your human partner a phase or
 milestone is done, complete or finished unless `scripts/roadmap status` shows it `closed`. Say what
 `scripts/roadmap open` lists instead. With no roadmap there are no milestones
 or phases to close (`scripts/roadmap status` exits 2): report what

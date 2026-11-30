@@ -108,7 +108,8 @@ context="You have dagents. Its entry skill, 'dagents:using-dagents', follows; lo
 roadmap_line=""
 roadmap_root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null || true)
 [ -z "$roadmap_root" ] || dagents_state_ignore "$roadmap_root"
-if [ -n "$roadmap_root" ] && [ -f "$(dagents_docs_root "$roadmap_root")/roadmap.md" ]; then
+if [ -n "$roadmap_root" ] && . "${SCRIPT_DIR}/lib/roadmap.sh" 2>/dev/null \
+   && [ -n "$(roadmap_file "$roadmap_root" 2>/dev/null)" ]; then
   roadmap_line=$(bash "${SCRIPT_DIR}/roadmap" status --root "$roadmap_root" --line 2>/dev/null \
     | head -n 1 | tr -d '\001-\010\013\014\016-\037' || true)
   if [ -n "$roadmap_line" ]; then

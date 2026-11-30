@@ -5961,6 +5961,66 @@ describe('resume offer', () => {
     }
   })
 
+  // The roadmap the offer's cache key stats in a workspace session: the
+  // record's programme, none for an epic register, roadmap.md with no record.
+  const WS = '/home/me/code/shop-media'
+  const LANE = '/home/me/code/shop-media--band'
+  const workspaceRecord = (programme: string) => ({ text: JSON.stringify({ programme, branch: 'feat/media', featureBase: 'main' }), mtimeMs: 1 })
+  const roadmapCases: [string, string, World['files'], string[], string[]][] = [
+    ['a roadmap workspace', WS, { [`${WS}/.dagents/sdd/workspace.json`]: workspaceRecord('docs/dagents/roadmaps/media.md') }, [`${WS}/docs/dagents/roadmaps/media.md`], [`${WS}/docs/dagents/roadmap.md`]],
+    ['an epic-register workspace', WS, { [`${WS}/.dagents/sdd/workspace.json`]: workspaceRecord('docs/dagents/registers/2026-11-28-data-programme.md') }, [], [`${WS}/docs/dagents/roadmap.md`, `${WS}/docs/dagents/roadmaps/media.md`]],
+    ['no record', WS, {}, [`${WS}/docs/dagents/roadmap.md`], [`${WS}/docs/dagents/roadmaps/media.md`]],
+    [
+      'a lane',
+      LANE,
+      {
+        [`${LANE}/.dagents/sdd/worktree.json`]: { text: JSON.stringify({ kind: 'made', madeFor: '2026-10-14-band', workspace: WS }), mtimeMs: 1 },
+        [`${WS}/.dagents/sdd/workspace.json`]: workspaceRecord('docs/dagents/roadmaps/media.md'),
+      },
+      [`${LANE}/docs/dagents/roadmaps/media.md`],
+      [`${LANE}/docs/dagents/roadmap.md`, `${WS}/docs/dagents/roadmaps/media.md`],
+    ],
+  ]
+  for (const [name, checkout, records, watched, unwatched] of roadmapCases) {
+    test(`offer times watch the workspace roadmap: ${name}`, async ($, on) => {
+      const more: World['files'] = { [checkout]: { text: '', kind: 'dir' }, [`${checkout}/.dagents/handoff/stored.md`]: { text: marked(RESUMABLE, 900), mtimeMs: 900_000 }, ...records }
+      for (const path of [...watched, ...unwatched]) more[path] = { text: '# Roadmap\n', mtimeMs: 1 }
+      const w = await begin($, on, RESUMABLE, { w: { checkout }, more })
+      expect(w.nextStepRuns).toEqual([checkout])
+      for (const [index, path] of unwatched.entries()) {
+        w.files[path] = { ...w.files[path]!, mtimeMs: 10 + index }
+        await w.turn()
+        expect(w.nextStepRuns).toHaveLength(1)
+      }
+      for (const [index, path] of watched.entries()) {
+        w.files[path] = { ...w.files[path]!, mtimeMs: 20 + index }
+        await w.turn()
+        expect(w.nextStepRuns).toHaveLength(2 + index)
+      }
+    })
+  }
+
+  test('offer times keep the workspace roadmap while its record does not parse', async ($, on) => {
+    const media = `${WS}/docs/dagents/roadmaps/media.md`
+    const rec = `${WS}/.dagents/sdd/workspace.json`
+    const w = await begin($, on, RESUMABLE, {
+      w: { checkout: WS },
+      more: {
+        [WS]: { text: '', kind: 'dir' },
+        [`${WS}/.dagents/handoff/stored.md`]: { text: marked(RESUMABLE, 900), mtimeMs: 900_000 },
+        [rec]: workspaceRecord('docs/dagents/roadmaps/media.md'),
+        [media]: { text: '# Roadmap\n', mtimeMs: 1 },
+      },
+    })
+    expect(w.nextStepRuns).toHaveLength(1)
+    w.files[rec] = { text: '{"programme": "docs/dagents/road', mtimeMs: 2 }
+    await w.turn()
+    expect(w.nextStepRuns).toHaveLength(1)
+    w.files[media] = { ...w.files[media]!, mtimeMs: 3 }
+    await w.turn()
+    expect(w.nextStepRuns).toHaveLength(2)
+  })
+
   test('runs again once an auto run ends, though no keyed file changed', async ($, on) => {
     const w = await begin($, on, marked(RESUMABLE, 900), {
       w: { nextStepOuts: [{ exitCode: 0, stdout: recomputed('Resume at Task 3', 950) }, { exitCode: 0, stdout: recomputed('Resume at Task 5', 950) }] },

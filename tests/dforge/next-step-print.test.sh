@@ -48,9 +48,10 @@ printf '# Draft\n' > "$D/specs/draft.md"
 } > "$REPO/$PLAN"
 printf '# Completed plans\n\n- 2026-10-01 — `docs/dforge/plans/2026-10-01-a.md` — merged\n- 2026-10-02 — `docs/dforge/plans/2026-10-02-b.md` — merged\n' \
   > "$D/plans/completed.md"
-printf '# M2\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Epic | - | - | done | - |\n' \
-  > "$D/registers/m2.md"
-cp "$D/registers/m2.md" "$D/registers/m1.md"
+printf '# M1\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Epic | - | - | done | - |\n' \
+  > "$D/registers/m1.md"
+# The plan is an epic of the current milestone, so completing it reads the roadmap.
+sed -e 's/^# M1$/# M2/' -e 's#| 1 | Epic | - |#| 1 | Epic | docs/dforge/specs/demo.md |#' "$D/registers/m1.md" > "$D/registers/m2.md"
 {
   printf '# Shop — roadmap\n\n**Product:** a shop\n**Spec:** docs/dforge/specs/demo.md\n\n'
   printf '| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n'
@@ -530,5 +531,30 @@ stored=$(sed -n '/^## Next session/,$p' "$BH")
 git -C "$BR" switch -q -c elsewhere
 out=$(cd "$BW" && timeout 120 bash "$SCRIPT" --print --handoff "$BH" 2>/dev/null); status=$?
 check "recompute on the base: with no checkout on main, the stored block unchanged" "$status:$out" "0:$stored"
+# --- a stored completion handoff recomputes past a held plan (A10) ---
+. "$HERE/fixtures/workspace.sh"
+HR="$TMP/held"
+git init -q -b main "$HR"
+mkdir -p "$HR/docs/dforge/specs" "$HR/docs/dforge/plans" "$HR/docs/dforge/registers"
+printf '.dforge/\n' > "$HR/.gitignore"
+: > "$HR/docs/dforge/specs/x.md"
+for hp in 2026-09-01-p1 2026-10-01-a 2026-10-02-b; do
+  printf '# %s\n\n**Spec:** docs/dforge/specs/x.md\n**Execution:** inline — `claude --model sonnet --effort high` — small\n\n### Task 1: One\n\nBody.\n' "$hp" \
+    > "$HR/docs/dforge/plans/$hp.md"
+done
+printf '# Completed plans\n\n- 2026-10-01 — `docs/dforge/plans/2026-09-01-p1.md` — merged\n' > "$HR/docs/dforge/plans/completed.md"
+{ printf '# R\n\n**Source:** test\n**Covers:** docs/dforge/specs/x.md\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n'
+  printf '| 1 | Do A | docs/dforge/plans/2026-10-01-a.md | - | doing | - |\n| 2 | Do B | docs/dforge/plans/2026-10-02-b.md | - | doing | - |\n'; } > "$HR/docs/dforge/registers/r.md"
+git -C "$HR" add -A && git -C "$HR" commit -qm init
+(cd "$HR" && timeout 120 bash "$SCRIPT" --complete docs/dforge/plans/2026-09-01-p1.md >/dev/null 2>&1)
+HH="$HR/.dforge/handoff/2026-09-01-p1.md"
+ws_claim "$HR" 2026-10-01-a s-held-000002
+ws_beat s-held-000002 0
+out=$(cd "$HR" && timeout 120 bash "$SCRIPT" --print --handoff "$HH" 2>/dev/null); status=$?
+hprompt=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$out")
+check "A10: a stored completion handoff recomputes past a held plan — exits 0" "$status" "0"
+has "A10: a stored completion handoff recomputes past a held plan — the prompt names B" "$hprompt" "Continue \`docs/dforge/plans/2026-10-02-b.md\`"
+lacks "A10: a stored completion handoff recomputes past a held plan — the prompt names no A" "$hprompt" "2026-10-01-a"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

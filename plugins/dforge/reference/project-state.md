@@ -14,7 +14,8 @@ code.
     completed.md         append-only index of merged plans
   registers/             one file per incoming list of source items
   reviews/               one review record per finished plan
-  roadmap.md             greenfield milestones in order, each with a register
+  roadmap.md             greenfield milestones in order (legacy, outside a workspace)
+  roadmaps/<slug>.md     a feature workspace's roadmap, each milestone with a register
   gates.md               what proves a change works here, in order
   distilled/
     constraints.md       owner rulings, do-nots, fixed policy
@@ -33,7 +34,8 @@ it does without it.
 - `<docs>/plans/completed.md`
 - `<docs>/registers/*.md`
 - `<docs>/reviews/*.md`
-- `<docs>/roadmap.md`
+- the roadmap `scripts/roadmap status` reads: `<docs>/roadmaps/<slug>.md` in a
+  feature workspace, `<docs>/roadmap.md` outside one
 - `<docs>/distilled/constraints.md`
 - `<docs>/distilled/gotchas.md`
 - `<docs>/distilled/reference.md`
@@ -47,7 +49,7 @@ it does without it.
 | `plans/completed.md` | dforge:finishing-a-development-branch | dforge:project-status |
 | `registers/*.md` | dforge:brainstorming, dforge:writing-plans, dforge:executing-plans, dforge:finishing-a-development-branch — all through `scripts/register` | `scripts/next-step`, `scripts/plan-lint`, `scripts/repo-audit`, dforge:project-status, dforge:brainstorming |
 | `reviews/*.md` | dforge:finishing-a-development-branch, through `scripts/review-record` | dforge:closing-a-milestone, and a person weighing review depth |
-| `roadmap.md` | dforge:planning-a-product and dforge:closing-a-milestone, through `scripts/roadmap` | `scripts/next-step`, `scripts/repo-audit`, the SessionStart hook, dforge:project-status, dforge:brainstorming, dforge:finishing-a-development-branch |
+| the roadmap (`roadmaps/<slug>.md` in a workspace, `roadmap.md` outside) | dforge:planning-a-product and dforge:closing-a-milestone, through `scripts/roadmap` | `scripts/next-step`, `scripts/repo-audit`, the SessionStart hook, dforge:project-status, dforge:brainstorming, dforge:finishing-a-development-branch |
 | `distilled/*.md` | dforge:distilling-docs, or a human recording an approved spec's owner decision | dforge:project-status, dforge:brainstorming, dforge:resume-execution, dforge:executing-plans; `constraints.md` also dforge:writing-plans |
 
 ## Precedence

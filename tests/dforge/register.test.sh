@@ -379,5 +379,24 @@ check "plan-rows: a spec no register covers prints nothing" "$rc:$out" "0:"
 (cd "$PR" && bash "$REG" plan-rows docs/dforge/plans/missing.md >/dev/null 2>&1)
 check "plan-rows: a missing plan exits 2" "$?" "2"
 
+# --- outside guards: registers ---
+. "$HERE/fixtures/workspace.sh"
+GP="$TMP/gd"
+DATA=docs/dforge/registers/2026-11-28-data-programme.md
+ws_repo "$GP"
+git -C "$GP" worktree add -q ../gd-data-programme -b feat/data-programme
+ws_hand "$TMP/gd-data-programme" "$DATA"
+GWS=$(ws_native "$(git -C "$TMP/gd-data-programme" rev-parse --show-toplevel | tr -d '\r')")
+GL=$(ws_lane_hand "$GWS" docs/dforge/plans/2026-11-29-guard.md)
+gline="register: $DATA belongs to the programme of workspace $GWS ($DATA); run this there"
+sum=$(cksum < "$GP/$DATA")
+ERR=$(cd "$GP" && bash "$REG" set "$DATA" 2 done 2>&1 >/dev/null); RC=$?
+check "A21: register writes to an owned register are refused outside — set" "$RC:$ERR:$(cksum < "$GP/$DATA")" "4:$gline:$sum"
+ERR=$(cd "$GP" && bash "$REG" add "$DATA" "x" 2>&1 >/dev/null); RC=$?
+check "A21: register writes to an owned register are refused outside — add" "$RC:$ERR:$(cksum < "$GP/$DATA")" "4:$gline:$sum"
+(cd "$GL" && bash "$REG" set "$DATA" 2 done >/dev/null 2>&1); RC=$?
+check "A21: register writes to an owned register are refused outside — set in a lane" \
+  "$RC:$(register_rows "$GL/$DATA" | awk -F'\t' '$1 == 2 { print $5 }')" "0:done"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

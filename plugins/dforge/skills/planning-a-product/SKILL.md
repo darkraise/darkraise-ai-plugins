@@ -27,14 +27,20 @@ product spec and `scripts/roadmap check` reports `0 errors`.
   billing and analytics"). dforge:brainstorming's scope check sends
   these here instead of decomposing them in prose.
 
-A project that already has `<docs>/roadmap.md` does not come here:
-the roadmap exists, and new work is an epic row (see Changing the roadmap).
+A feature workspace that already has a programme does not come here:
+the programme exists, and new work is an epic row (see Changing the roadmap).
+A repository with a legacy `<docs>/roadmap.md` still can: the new product gets
+its own workspace and roadmap.
 
 ## Steps
 
 1. **Orient.** Run `scripts/repo-audit`. Read
    `<docs>/distilled/constraints.md` and `rejected.md` when present.
-2. **Discovery interview (M0).** One question per message, multiple choice when
+2. **Discovery interview (M0).** First, in the primary checkout, run
+   `bash <plugin-root>/scripts/workspace create --new <slug> --kind roadmap`
+   (the slug names the product) and work in the workspace it prints from here
+   on: discovery, the spec, `<docs>/roadmaps/<slug>.md` and its milestone
+   registers are written and committed there. One question per message, multiple choice when
    possible, as in brainstorming. Cover, in order: the problem and who has it;
    the users and their top tasks; what success looks like, measurably; the
    non-goals; hard constraints (platform, stack, budget, compliance, data);
@@ -62,7 +68,8 @@ the roadmap exists, and new work is an epic row (see Changing the roadmap).
    discovery deliverables (brief, requirements, non-goals approved) and M1's
    include the walking skeleton, CI and `gates.md`, which make every later
    "done" checkable, so they are never deferred past M1.
-7. **Write `<docs>/roadmap.md`** from the template, one table row per
+7. **Write `<docs>/roadmaps/<slug>.md`**, the roadmap `scripts/roadmap status`
+   reads in the workspace, from the template, one table row per
    milestone, every one `open`. Run `scripts/roadmap check` until it reports
    `0 errors`, and `scripts/roadmap status`.
 8. **Review.** Self-review once, inline: every requirement is in exactly one
