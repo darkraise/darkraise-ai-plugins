@@ -70,6 +70,13 @@ PATH="$MAC:$PATH" dr_lock_claim "$LOCK"
 check "a lock claimed on a Mac records its LocalHostName" "$(cat "$LOCK/host")" "mac-a"
 rm -rf -- "$LOCK" "$LOCK.reclaim"
 
+# A Mac without a LocalHostName (scutil missing, failing or silent).
+NOLHN="$TMP/mac-no-lhn"; mkdir -p "$NOLHN"; cp "$MAC/uname" "$NOLHN/uname"
+printf '#!/bin/sh\nexit 1\n' > "$NOLHN/scutil"; chmod +x "$NOLHN/scutil"
+check "a Mac whose scutil fails names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+printf '#!/bin/sh\nexit 0\n' > "$NOLHN/scutil"
+check "a Mac whose scutil prints nothing names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+
 # Where mkdir is not exclusive (uutils), a second reclaimer's mkdir of the
 # guard answers 0 while another holds it: only the guard's claim decides.
 mkdir "$LOCK"
