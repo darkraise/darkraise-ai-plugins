@@ -165,6 +165,12 @@ test('GNU-only sed and grep forms are reported', () => {
     ["sed ':top;s/aa/a/;t top'", 'sed-label'],
     ['timeout 5 cmd', 'bare-timeout'],
     ['command -v timeout >/dev/null 2>&1', 'bare-timeout'],
+    [String.raw`x=$(a | sed -E 's/[ \t]//')`, 'sed-grep-escape'],
+    [String.raw`echo x | sed 's/a\tb//'`, 'sed-grep-escape'],
+    [String.raw`sed "s/a\tb/c/" f`, 'sed-grep-escape'],
+    [String.raw`y=$(grep -E 'x\s' f)`, 'sed-grep-escape'],
+    [`echo "$(cat f | sed 's/a/b/; t; s/c/d/')"`, 'sed-label'],
+    ['a && timeout 5 cmd', 'bare-timeout'],
   ];
   for (const [line, rule] of rows) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [{ line: 2, rule }], line);
 });
@@ -180,6 +186,8 @@ test('byte and tab idioms outside sed and grep are not reported', () => {
     'local floor timeout request',
     '[ "$reason" = timeout ] || exit 1',
     'sed "s/^/config${tab}/"',
+    String.raw`sed 's/a\\tb//'`,
+    String.raw`sed "s/a\\\\tb//"`,
   ];
   for (const line of lines) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [], line);
   assert.deepEqual(found('plugins/dforge/scripts/lib/timeout.sh', [SHEBANG, 'timeout 5 cmd']), []);

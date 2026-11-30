@@ -209,7 +209,6 @@ lint codex-tab.md
 check "a tab after Host: still reads as a codex plan" "$out" "$codex_out"
 codex_plan | sed 's/^Host: codex$/Host:tcodex/' > codex-t.md
 lint codex-t.md
-check "Host:tcodex does not read as a codex plan: output differs" "$([ "$out" != "$codex_out" ] && echo differs)" "differs"
 lacks "Host:tcodex does not read as a codex plan: not the codex verdict" "$out" "plan-lint: 0 errors, 0 warnings"
 
 # --- usage ---
