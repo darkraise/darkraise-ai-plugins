@@ -1564,8 +1564,10 @@ surface behaves exactly as it did before.
 
 A project built from scratch spans many specs and many sessions, and what goes
 missing there is whole epics: decided once in prose, then forgotten when a later
-session calls the phase done. `planning-a-product` runs discovery first and
-writes `docs/dforge/roadmap.md`, the milestones in order (by default M0
+session calls the phase done. `planning-a-product` creates a feature
+workspace (`scripts/workspace create --new <slug> --kind roadmap`), runs
+discovery there and writes `docs/dforge/roadmaps/<slug>.md` (a repository's
+older `docs/dforge/roadmap.md` is still read), the milestones in order (by default M0
 Discovery, M1 Foundations, the feature milestones, Hardening, Release), each
 with exit criteria and one item register whose rows are its epics. Each epic's
 spec then gets its own register of requirements, which `plan-lint` already ties

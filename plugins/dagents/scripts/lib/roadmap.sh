@@ -12,11 +12,36 @@ _ROADMAP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 ROADMAP_STATES='open closed'
 
-# roadmap_file ROOT — the roadmap path, printed only when it exists.
+# _roadmap_ws_load — the workspace library, loaded on first use. Call it in
+# this shell, not inside $(…), so its functions stay defined.
+_roadmap_ws_load() { declare -F ws_top >/dev/null || . "$_ROADMAP_LIB_DIR/workspace.sh"; }
+
+# _roadmap_is_roadmap NAME — NAME is a roadmap rather than an epic register.
+_roadmap_is_roadmap() {
+  case $(dagents_name_key "$1") in docs/dagents/roadmap.md|docs/dagents/roadmaps/*) return 0 ;; esac
+  return 1
+}
+
+# roadmap_path ROOT — the roadmap this checkout reads, whether or not it
+# exists: a roadmap workspace's programme, nothing in an epic-register
+# workspace, else <docs>/roadmap.md.
+roadmap_path() {
+  local ws prog
+  _roadmap_ws_load
+  if ws=$(ws_top "$1"); then
+    prog=$(ws_get programme "$ws")
+    _roadmap_is_roadmap "$prog" || return 0
+    dagents_resolve "$prog" "$1"
+    return 0
+  fi
+  printf '%s/roadmap.md\n' "$(dagents_docs_root "$1")"
+}
+
+# roadmap_file ROOT — roadmap_path, printed only when it exists.
 roadmap_file() {
   local f
-  f="$(dagents_docs_root "$1")/roadmap.md"
-  [ -f "$f" ] && printf '%s\n' "$f"
+  f=$(roadmap_path "$1")
+  [ -n "$f" ] && [ -f "$f" ] && printf '%s\n' "$f"
   return 0
 }
 
@@ -123,14 +148,15 @@ roadmap_epic_counts() {
   return 0
 }
 
-# roadmap_line ROOT — the one-line summary the SessionStart hook injects.
+# roadmap_line ROOT [FILE] — the one-line summary the SessionStart hook
+# injects, of FILE when given, else of the checkout's roadmap.
 roadmap_line() {
-  local root=$1 file cur m name reg counts resolved total open_list
-  file=$(roadmap_file "$root")
-  [ -n "$file" ] || return 0
+  local root=$1 file=${2:-} cur m name reg counts resolved total open_list
+  [ -n "$file" ] || file=$(roadmap_file "$root")
+  [ -n "$file" ] && [ -f "$file" ] || return 0
   cur=$(roadmap_current "$file")
   if [ -z "$cur" ]; then
-    printf 'Roadmap: every milestone is closed (%s/roadmap.md).\n' "$(dagents_name "$(dagents_docs_root "$root")" "$root")"
+    printf 'Roadmap: every milestone is closed (%s).\n' "$(dagents_name "$file" "$root")"
     return 0
   fi
   IFS=$'\037' read -r m name _ reg _ _ < <(register_cells <<<"$cur")
@@ -147,4 +173,149 @@ roadmap_line() {
     printf 'Roadmap: %s %s is ready to close with dagents:closing-a-milestone.\n' "$m" "$name"
   fi
   return 0
+}
+
+# _programme_cell CELL — an Assigned cell without backticks; nothing for an
+# empty cell.
+_programme_cell() {
+  local a=${1#\`}
+  a=${a%\`}
+  case $a in ''|-) return 0 ;; esac
+  printf '%s\n' "$a"
+}
+
+# _programme_spec FILE — the Spec of the plan FILE.
+_programme_spec() {
+  sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$1" Spec)"
+}
+
+# programme_registers ROOT PROGRAMME — the registers a programme owns,
+# resolved: a roadmap's milestone registers and the registers under their
+# epics; an epic register itself, then the registers covering each spec its
+# rows assign, directly or through an assigned plan's Spec, over every row.
+programme_registers() {
+  local root=$1 path m name exit reg state note id item assigned acceptance a f spec
+  path=$(dagents_resolve "$2" "$root")
+  if _roadmap_is_roadmap "$2"; then
+    [ -f "$path" ] || return 0
+    while IFS=$'\037' read -r m name exit reg state note; do
+      [ -n "$reg" ] && [ "$reg" != - ] || continue
+      roadmap_registers "$root" "$reg"
+    done < <(roadmap_rows "$path" | register_cells) | awk '!seen[$0]++'
+    return 0
+  fi
+  {
+    printf '%s\n' "$path"
+    if [ -f "$path" ]; then
+      while IFS=$'\037' read -r id item assigned acceptance state note; do
+        a=$(_programme_cell "$assigned")
+        [ -n "$a" ] || continue
+        f=$(dagents_resolve "$a" "$root")
+        if [ -f "$f" ] && [ -n "$(plan_tasks "$f")" ]; then
+          spec=$(_programme_spec "$f")
+          [ -z "$spec" ] || register_for_spec "$root" "$spec"
+        else
+          register_for_spec "$root" "$a"
+        fi
+      done < <(register_rows "$path" | register_cells)
+    fi
+  } | awk '!seen[$0]++'
+  return 0
+}
+
+# _programme_parents ROOT KEY… — each register with a row whose Assigned cell
+# is one of the name keys.
+_programme_parents() {
+  local root=$1 f id item assigned acceptance state note a key
+  shift
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    while IFS=$'\037' read -r id item assigned acceptance state note; do
+      a=$(_programme_cell "$assigned")
+      [ -n "$a" ] || continue
+      a=$(dagents_name_key "$a")
+      for key in "$@"; do
+        [ "$a" != "$key" ] || { printf '%s\n' "$f"; continue 3; }
+      done
+    done < <(register_rows "$f" | register_cells)
+  done < <(register_files "$root")
+}
+
+# _programme_scope_plan ROOT PLAN — the scope of a plan outside a workspace.
+_programme_scope_plan() {
+  local root=$1 plan=$2 pfile spec="" ppath="" line keys=() specs=() parents parent map cur mreg
+  pfile=$plan
+  [ -f "$pfile" ] || pfile=$(dagents_resolve "$plan" "$root")
+  if [ -f "$pfile" ]; then
+    spec=$(_programme_spec "$pfile")
+    line=$(plan_header_line "$pfile" Program)
+    [[ $line =~ ^\*\*Program:\*\*\ \`?([^\`\ ]+) ]] && ppath=${BASH_REMATCH[1]}
+  fi
+  [ -z "$spec" ] || specs+=("$spec")
+  [ -z "$ppath" ] || [ "$ppath" = "$spec" ] || specs+=("$ppath")
+  keys+=("$(dagents_name_key "$(dagents_name "$pfile" "$root")")")
+  [ -z "$spec" ] || keys+=("$(dagents_name_key "$spec")")
+  parents=$(_programme_parents "$root" "${keys[@]}")
+  map=$(roadmap_file "$root")
+  cur=""
+  if [ -n "$map" ] && [ -n "$parents" ]; then
+    while IFS=$'\037' read -r _ _ _ mreg _ _; do
+      [ -n "$mreg" ] || continue
+      if grep -qxF "$(dagents_resolve "$mreg" "$root")" <<<"$parents"; then cur=$(roadmap_current "$map"); break; fi
+    done < <(roadmap_rows "$map" | register_cells)
+  fi
+  if [ -n "$cur" ]; then
+    printf 'programme\t%s\n' "$(dagents_name "$map" "$root")"
+  elif [ -n "$parents" ]; then
+    printf 'programme\t%s\n' "$(dagents_name "$(sed -n 1p <<<"$parents")" "$root")"
+  fi
+  {
+    [ -z "$parents" ] || printf '%s\n' "$parents"
+    [ ${#specs[@]} -eq 0 ] || register_for_spec "$root" "${specs[@]}"
+    [ -z "$cur" ] || roadmap_registers "$root" "$(cut -f4 <<<"$cur")"
+  } | sed 's/^/register\t/'
+}
+
+# _programme_scope_all ROOT — the scope with no plan outside a workspace: the
+# current milestone's registers, else every register, less each register a
+# workspace's programme owns.
+_programme_scope_all() {
+  local root=$1 map cur primary ws owned="" reg
+  map=$(roadmap_file "$root")
+  cur=""
+  [ -z "$map" ] || cur=$(roadmap_current "$map")
+  [ -z "$cur" ] || printf 'programme\t%s\n' "$(dagents_name "$map" "$root")"
+  if primary=$(plan_primary_root "$root"); then
+    while IFS= read -r ws; do
+      [ -n "$ws" ] || continue
+      # The programme is read on the workspace branch, where it may name
+      # registers this checkout's copy does not; each maps back to ROOT.
+      while IFS= read -r reg; do
+        [ -z "$reg" ] || owned+=$(dagents_resolve "$(_ws_plan_key "$reg" "$ws")" "$root")$'\n'
+      done < <(programme_registers "$ws" "$(ws_get programme "$ws")")
+    done < <(ws_all "$primary")
+  fi
+  {
+    if [ -n "$cur" ]; then roadmap_registers "$root" "$(cut -f4 <<<"$cur")"; else register_files "$root"; fi
+  } | PROGRAMME_OWNED=$owned awk 'BEGIN { n = split(ENVIRON["PROGRAMME_OWNED"], o, "\n"); for (i = 1; i <= n; i++) if (o[i] != "") skip[o[i]] = 1 }
+    !($0 in skip) { print "register\t" $0 }'
+}
+
+# programme_scope ROOT [PLAN] — "programme<TAB><path>" (at most one line,
+# first) and "register<TAB><resolved path>" lines: the rows a completion
+# handoff may read. In a workspace or lane, its programme; elsewhere a plan's
+# own registers and parent programme, or with no plan today's set less every
+# workspace's programme.
+programme_scope() {
+  local root=$1 ws prog
+  _roadmap_ws_load
+  if ws=$(ws_top "$root"); then
+    prog=$(ws_get programme "$ws")
+    printf 'programme\t%s\n' "$prog"
+    programme_registers "$root" "$prog" | sed 's/^/register\t/'
+  elif [ -n "${2:-}" ]; then
+    _programme_scope_plan "$root" "$2"
+  else
+    _programme_scope_all "$root"
+  fi | awk '!seen[$0]++'
 }

@@ -3,7 +3,9 @@
 Run `ui-proof check --base MERGE_BASE --spec <the plan's Spec>` under
 `bash <plugin-root>/scripts/with-timeout 120 <command>`, where MERGE_BASE is
 `git merge-base HEAD <base branch>` and `<base branch>` is the branch this one was created from (Step 3 explains how
-to find it; determine it now):
+to find it; determine it now). In a feature workspace or lane it is the
+workspace branch (the `base` line of `scripts/finish-choice next`), so
+MERGE_BASE is the workspace branch's merge base, not the primary's:
 
 ```bash
 bash <plugin-root>/scripts/with-timeout 120 bash <plugin-root>/scripts/ui-proof check --base "$(git merge-base HEAD <base branch>)" --spec <the plan's Spec>

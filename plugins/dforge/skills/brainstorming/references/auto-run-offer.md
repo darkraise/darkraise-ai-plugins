@@ -19,8 +19,10 @@ batches, and what neither settles goes on the deferred list.
 Which option?
 ```
 
-When the `worktree` setting is `ask` (read as Settings says), the block's
-options are instead:
+When the `worktree` setting is `ask` (read as Settings says) and this
+checkout is no feature workspace or lane (`scripts/workspace status` exits 0
+in one: ask no worktree question there and pass `--isolation in-place`), the
+block's options are instead:
 
 ```
 1. Yes, in an isolated worktree

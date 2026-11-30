@@ -170,6 +170,11 @@ case $cmd in
       worktree | in-place) ;;
       *) echo "auto-run: --isolation must be worktree or in-place" >&2; exit 2 ;;
     esac
+    _ar_ws_load
+    if outside=$(ws_outside spec "$spec" 2>/dev/null); then
+      echo "auto-run: $outside" >&2
+      exit 4
+    fi
     [ -n "$AR_SESSION" ] || { echo "auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given" >&2; exit 2; }
     ar_start "$spec" "$register" "$force" "$isolation"
     ;;

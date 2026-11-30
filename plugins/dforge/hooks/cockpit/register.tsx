@@ -2996,6 +2996,8 @@ const S = {
   // is active; and each listed run file's text by its modification time.
   autoRunMine: null as { session: string; path: string } | null,
   runFilesSeen: new Map<string, { mtimeMs: number; text: string }>(),
+  // Each workspace or lane record offerTimes read, by its modification time.
+  recordsSeen: new Map<string, { mtimeMs: number; value: Record<string, unknown> | null }>(),
 }
 
 async function endedEvent($: EngineInterface, sessionId: string): Promise<NotifyEvent> {
@@ -4277,7 +4279,18 @@ async function offerTimes(
 ): Promise<string[]> {
   const where = (name: string) => planCandidates(name, docs, places)
   const named = [...new Set(subjects.filter((subject): subject is string => subject !== null))]
-  const paths = [...where('docs/dforge/plans/completed.md'), ...where('docs/dforge/roadmap.md'), ...where('docs/dforge/plans'), ...named.flatMap(where)]
+  const roadmaps =
+    docs?.store === 'darkmem'
+      ? where('docs/dforge/roadmap.md')
+      : (
+          await Promise.all(
+            places.map(async one => {
+              const name = await roadmapNameOf($, one.root)
+              return name === null ? [] : planCandidates(name, docs, [one])
+            }),
+          )
+        ).flat()
+  const paths = [...where('docs/dforge/plans/completed.md'), ...new Set(roadmaps), ...where('docs/dforge/plans'), ...named.flatMap(where)]
   for (const dir of where('docs/dforge/registers')) {
     for (const entry of (await $.fs.list(dir).catch(() => null)) ?? []) {
       if (entry.name.endsWith('.md')) paths.push(`${dir}/${entry.name}`)
@@ -4285,6 +4298,39 @@ async function offerTimes(
   }
   const stats = await Promise.all(paths.map(path => $.fs.stat(path).catch(() => null)))
   return paths.map((path, index) => `${path}=${stats[index]?.mtimeMs ?? '-'}`)
+}
+
+// The roadmap a checkout reads, as a document name: a roadmap workspace's
+// programme (a lane reads its workspace's record), none in an epic-register
+// workspace, else roadmap.md.
+async function roadmapNameOf($: EngineInterface, dir: string): Promise<string | null> {
+  let record = await recordAt($, `${dir}/.dforge/sdd/workspace.json`)
+  if (record === null) {
+    const lane = await recordAt($, `${dir}/.dforge/sdd/worktree.json`)
+    const workspace = lane?.kind === 'made' && typeof lane.workspace === 'string' ? lane.workspace.replace(/\\/g, '/') : null
+    record = workspace === null ? null : await recordAt($, `${workspace}/.dforge/sdd/workspace.json`)
+  }
+  if (record === null) return 'docs/dforge/roadmap.md'
+  const programme = typeof record.programme === 'string' ? record.programme.replace(/\\/g, '/').replace(/^\.\//, '') : ''
+  return programme === 'docs/dforge/roadmap.md' || programme.startsWith('docs/dforge/roadmaps/') ? programme : null
+}
+
+// A JSON record, read again only when its modification time changed; a
+// missing file reads as null. A file that exists but does not parse, such as
+// one caught mid-write, keeps the last value read, else reads as an empty
+// record: it is still a record, never the absence of one.
+async function recordAt($: EngineInterface, path: string): Promise<Record<string, unknown> | null> {
+  const mtimeMs = (await $.fs.stat(path).catch(() => null))?.mtimeMs ?? null
+  if (mtimeMs === null) {
+    S.recordsSeen.delete(path)
+    return null
+  }
+  const known = S.recordsSeen.get(path)
+  if (known !== undefined && known.mtimeMs === mtimeMs) return known.value
+  const value = await readJson($, path)
+  if (value === null) return known?.value ?? {}
+  S.recordsSeen.set(path, { mtimeMs, value })
+  return value
 }
 
 // What a finished run offers: the recomputed block on exit 0, nothing on exit

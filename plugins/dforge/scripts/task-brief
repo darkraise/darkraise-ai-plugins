@@ -18,7 +18,9 @@
 # plan in the same working tree share it).
 # Exit: 0 ok; 2 usage, a TASK_NUMBER that is not digits (01 reads as 1), or
 # --open given a plan whose ledger (same basename) names another plan or whose
-# ledger lock it cannot take; 3 no such task; 4 an amendment does not apply.
+# ledger lock it cannot take; 3 no such task; 4 an amendment does not apply,
+# or --open given a plan a feature workspace's programme owns, outside that
+# workspace and its lanes.
 # Last output line: the session budget line from scripts/context-size.
 set -euo pipefail
 
@@ -39,6 +41,15 @@ if { [ "$header" -eq 1 ] && { [ $# -lt 1 ] || [ $# -gt 2 ]; }; } \
 fi
 
 plan=$(plan_locate "$1")
+# A plan the programme of a workspace owns may exist only on its branch: the
+# refusal comes before the file is looked for here.
+if [ "$open" -eq 1 ]; then
+  . "$HERE/lib/workspace.sh"
+  if outside=$(ws_outside plan "$plan" 2>/dev/null); then
+    echo "task-brief: $outside" >&2
+    exit 4
+  fi
+fi
 [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
 ctx=$(_plan_ctx "$plan")
 dforge_stores_init "$ctx"

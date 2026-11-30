@@ -28,8 +28,9 @@
 #                               --blocked records that a blocker kept a
 #                               recorded merge or pr from running: CASE is
 #                               deferred-task, cannot-test, deferred-rows,
-#                               ui-proof, lock, no-base, staged, merged-red or
-#                               git, and next resumes the choice.
+#                               ui-proof, lock, no-base, staged, merged-red,
+#                               git or workspace-busy, and next resumes the
+#                               choice.
 #   clear                       forget the choice; without --plan a blocked
 #                               record is kept
 #
@@ -43,6 +44,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/dforge-env.sh"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/workspace.sh"
 
 usage() { sed -n '/^# Usage:/,/^# FINISH_CHOICE_NOW/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "finish-choice needs jq" >&2; exit 2; }
@@ -179,10 +181,37 @@ record_blocked() { # record_blocked ACTION CASE REASON
          | .blocked = {case: $case, reason: $reason, branch: (if $branch == "" then null else $branch end)}' \
     --arg answer "$1" --argjson now "$now" --arg case "$2" --arg reason "$3" --arg branch "$branch"
 }
+# from_workspace — in a feature workspace or one of its lanes, off the
+# workspace branch, the work merges into that branch whatever was chosen: an
+# answered record prints menu, a blocked one is left to next_action, and any
+# other record is replaced by the merge, which it prints. Status 1 when the
+# rule does not decide.
+from_workspace() {
+  local ws wb here state=open
+  ws=$(ws_top "$checkout" 2>/dev/null) || return 1
+  wb=$(ws_get branch "$ws" 2>/dev/null) || return 1
+  [ -n "$wb" ] || return 1
+  here=$(git -C "$checkout" branch --show-current 2>/dev/null | tr -d '\r') || here=""
+  [ "$here" != "$wb" ] || return 1
+  if [ -s "$file" ]; then
+    # A record jq cannot read may hold an answered choice: leave it to next_action.
+    state=$(jq -r 'if (.blocked | type) == "object" and (.action == "merge" or .action == "pr") then "blocked"
+      elif .answer != null or .firedAt != null then "answered" else "open" end' < "$file" 2>/dev/null) || return 1
+    state=${state//$'\r'/}
+  fi
+  case $state in
+    blocked) return 1 ;;
+    answered) echo menu; return 0 ;;
+  esac
+  write '{action: "merge", base: $base, chosenAt: $now, source: "workspace"}' -n --arg base "$wb" --argjson now "$now" || return 1
+  printf 'merge\nbase %s\n' "$wb"
+}
+
 # next — line 1 one of merge, pr, keep, menu; a resumed blocked choice repeats
 # its action. An answered choice (or one an older version fired) is menu.
 next_action() {
   local here_branch=""
+  ! from_workspace || return 0
   from_spec || return
   from_setting || return
   [ -s "$file" ] || { echo menu; return 0; }
@@ -233,7 +262,7 @@ case $cmd in
     if [ "$blocked_given" -eq 1 ]; then
       case $1 in keep|merge|pr) ;; *) echo "answer takes one of: keep merge pr with --blocked" >&2; exit 2 ;; esac
       case $blocked_case in
-        deferred-task|cannot-test|deferred-rows|ui-proof|lock|no-base|staged|merged-red|git) ;;
+        deferred-task|cannot-test|deferred-rows|ui-proof|lock|no-base|staged|merged-red|git|workspace-busy) ;;
         *) echo "unknown blocked case: $blocked_case" >&2; exit 2 ;;
       esac
       case $blocked_reason in

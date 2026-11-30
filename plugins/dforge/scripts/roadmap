@@ -8,13 +8,13 @@
 # writer: it refuses while any row below the milestone is unresolved or an
 # earlier milestone is still open.
 #
-# Usage: roadmap check  [--root DIR]
-#        roadmap status [--root DIR] [--line]
-#        roadmap open   [--root DIR] [M<n>]
-#        roadmap add    [--root DIR] NAME --exit TEXT --register PATH
-#        roadmap close  [--root DIR] M<n> --note TEXT
-#        roadmap reopen [--root DIR] M<n> --note TEXT
-#        roadmap settle [--root DIR] --spec SPEC
+# Usage: roadmap check  [--root DIR] [--file F]
+#        roadmap status [--root DIR] [--file F] [--line]
+#        roadmap open   [--root DIR] [--file F] [M<n>]
+#        roadmap add    [--root DIR] [--file F] NAME --exit TEXT --register PATH
+#        roadmap close  [--root DIR] [--file F] M<n> --note TEXT
+#        roadmap reopen [--root DIR] [--file F] M<n> --note TEXT
+#        roadmap settle [--root DIR] [--file F] --spec SPEC
 # Exit: check  0 clean, 1 errors, 2 usage or no roadmap
 #       status 0 ok, 2 usage or no roadmap (--line: 0 and nothing printed)
 #       open   0 the milestone is ready to close, 1 rows are open, 2 usage
@@ -27,6 +27,12 @@
 #              refused (a later milestone is closed), 2 usage, unknown
 #              milestone or a missing note
 #       settle 0 done (whether or not a row changed), 2 usage
+#       add, close, reopen and settle exit 4 when a feature workspace's
+#       programme is the roadmap and this checkout is neither that workspace
+#       nor one of its lanes
+# --file F names the roadmap (default: a roadmap workspace's programme, else
+# <docs>/roadmap.md); in an epic-register workspace there is none, and every
+# verb but settle and status --line exits 2 `no roadmap in this checkout`.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,27 +41,29 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat >&2 <<'USAGE'
-usage: roadmap check  [--root DIR]
-       roadmap status [--root DIR] [--line]
-       roadmap open   [--root DIR] [M<n>]
-       roadmap add    [--root DIR] NAME --exit TEXT --register PATH
-       roadmap close  [--root DIR] M<n> --note TEXT
-       roadmap reopen [--root DIR] M<n> --note TEXT
-       roadmap settle [--root DIR] --spec SPEC
+usage: roadmap check  [--root DIR] [--file F]
+       roadmap status [--root DIR] [--file F] [--line]
+       roadmap open   [--root DIR] [--file F] [M<n>]
+       roadmap add    [--root DIR] [--file F] NAME --exit TEXT --register PATH
+       roadmap close  [--root DIR] [--file F] M<n> --note TEXT
+       roadmap reopen [--root DIR] [--file F] M<n> --note TEXT
+       roadmap settle [--root DIR] [--file F] --spec SPEC
 USAGE
   exit 2
 }
 
 verb=${1:-}
-[ -n "$verb" ] || usage
+case $verb in check|status|open|add|close|reopen|settle) ;; *) usage ;; esac
 shift
 
-# --root is pulled out wherever it sits so each verb keeps a strict contract.
-root=""
+# --root and --file are pulled out wherever they sit so each verb keeps a
+# strict contract.
+root="" file_arg=""
 args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --root) [ $# -ge 2 ] || usage; root=$2; shift 2 ;;
+    --file) [ $# -ge 2 ] && [ -n "$2" ] || usage; file_arg=$2; shift 2 ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -63,7 +71,24 @@ set -- ${args[@]+"${args[@]}"}
 [ -n "$root" ] || root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 root=$(cd "$root" 2>/dev/null && pwd) || { echo "no such directory: $root" >&2; exit 2; }
 dforge_stores_init "$root"
-FILE="$(dforge_docs_root "$root")/roadmap.md"
+if [ -n "$file_arg" ]; then FILE=$(dforge_resolve "$file_arg" "$root")
+else _roadmap_ws_load; FILE=$(roadmap_path "$root"); fi
+if [ -z "$FILE" ]; then
+  # status --line is the session-start line: with no roadmap there is none.
+  [ "$verb" != status ] || [ "${1:-}" != --line ] || exit 0
+  [ "$verb" = settle ] || { echo "no roadmap in this checkout" >&2; exit 2; }
+  echo "no roadmap in this checkout"
+  exit 0
+fi
+case $verb in
+  add | close | reopen | settle)
+    _roadmap_ws_load
+    if outside=$(cd "$root" && ws_outside programme "$(dforge_name "$FILE" "$root")" 2>/dev/null); then
+      echo "roadmap: $outside" >&2
+      exit 4
+    fi
+    ;;
+esac
 
 need_roadmap() {
   [ -f "$FILE" ] || { echo "no roadmap at $FILE" >&2; exit 2; }
@@ -175,7 +200,7 @@ cmd_status() {
     case $1 in --line) line=1; shift ;; *) usage ;; esac
   done
   if [ "$line" -eq 1 ]; then
-    roadmap_line "$root"
+    roadmap_line "$root" "$FILE"
     return 0
   fi
   need_roadmap

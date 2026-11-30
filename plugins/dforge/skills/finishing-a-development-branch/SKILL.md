@@ -169,6 +169,15 @@ exit 3 after checking by hand.
   below>, as chosen before the run.`
 - `menu`, or a non-zero exit: show the menu below and wait.
 
+**In a feature workspace or lane** (`scripts/workspace status` exits 0): off
+the workspace branch, `next` prints `merge` and `base <workspace branch>`, and
+Option 1 runs `scripts/workspace merge` in the workspace. On the workspace
+branch itself the finish is the feature's own: branch and base come from
+`scripts/workspace check-finish`, no PLAN_FILE is named, Step 5b and its
+settle step are skipped, and `scripts/workspace remove` clears the workspace
+from the primary once the branch is merged. execute-choice.md §In a feature
+workspace or lane holds both.
+
 **Normal repo and named-branch worktree — present exactly these 3 options:**
 
 ```
@@ -288,7 +297,8 @@ prose note is not written. In the same commit as the index line:
   `deferred` row is resolved, so `next-step` never routes to it; an open row
   with no assignment routes to a ruling session.
 
-When `<docs>/roadmap.md` exists, run
+When `scripts/roadmap status` exits 0 (it reads this checkout's roadmap: a
+roadmap workspace's own, none in an epic-register workspace), run
 `scripts/roadmap settle --spec <the plan's Spec path>` after resolving those
 rows, and again for its `**Program:**` spec if any; commit the changes with
 them. Settle moves an epic row assigned to the spec to `verify` once every
@@ -304,7 +314,9 @@ Options 1 and 2 only.
 
 ## Step 6: Cleanup Workspace
 
-Read [cleanup.md](references/cleanup.md) before you remove the worktree.
+Read [cleanup.md](references/cleanup.md) before you remove the worktree. A
+lane is closed from its workspace; only `scripts/workspace remove` removes a
+workspace.
 
 ## Step 7: Report the Next Step
 

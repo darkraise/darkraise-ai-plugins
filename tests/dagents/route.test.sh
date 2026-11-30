@@ -9,6 +9,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/../../plugins/dagents/scripts/next-step"
 
 pass=0 fail=0
+check() { # check <name> <got> <want>
+  if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
+  else printf 'FAIL - %s\n       want: [%s]\n       got:  [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
+}
 has() { # has <name> <haystack> <needle>
   if grep -qF -- "$3" <<<"$2"; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
   else printf 'FAIL - %s\n       missing: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
@@ -219,7 +223,7 @@ mkdir -p "$TMP/wt$n/.dagents/sdd/2026-10-05-live"
 printf '# SDD ledger — plan: docs/dagents/plans/2026-10-05-live.md\nTask 1: implementer inline (assigned; base abc1234)\n' \
   > "$TMP/wt$n/.dagents/sdd/2026-10-05-live/progress.md"
 complete 2026-09-01-p1
-has "worktree ledger: the plan row resumes" "$NEXT" "Resume \`docs/dagents/plans/2026-10-05-live.md\` with dagents:resume-execution."
+has "worktree ledger: the plan row resumes" "$NEXT" "Resume \`docs/dagents/plans/2026-10-05-live.md\` in $(git -C "$TMP/wt$n" rev-parse --show-toplevel) (no live session) with dagents:resume-execution."
 
 project() { # project [args...] — run next-step --project in $R; sets OUT, NEXT, STATUS
   git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
@@ -284,6 +288,185 @@ has "project notes: by the given ones" "$(cat "$LATEST")" "new notes"
 check "project notes: the notes file is deleted" "$([ -e "$TMP/notes.md" ] && echo kept || echo gone)" "gone"
 CLAUDE_CODE_SESSION_ID=$S0 project --project --keep-notes
 has "project: --keep-notes is a usage error" "$OUT" "usage: next-step"
+
+# --- completion rows come from the programme scope ---
+. "$HERE/fixtures/workspace.sh"
+AOT=docs/dagents/specs/aot-matrix-design.md
+GATES=docs/dagents/specs/data-gates-design.md
+IMPORTS=docs/dagents/specs/data-imports-design.md
+framework_fixture() { # framework_fixture — roadmap M1 on media-m1.md, the data epic register, an unfinished media plan
+  fixture
+  : > "$R/$AOT"; : > "$R/$GATES"; : > "$R/$IMPORTS"
+  roadmap media-m1
+  register media-m1 docs/dagents/specs/shop.md "1|aot matrix|$AOT|open"
+  register aot "$AOT" "1|a matrix row|-|open"
+  register 2026-11-28-data-programme - "8|data gates|docs/dagents/plans/2026-11-29-data-gates.md|doing" "9|data imports|$IMPORTS|open"
+  register data-gates "$GATES" "1|a gate|-|done"
+  plan 2026-11-29-data-gates "$GATES"
+  plan 2026-11-29-aot-matrix "$AOT"
+  completed 2026-11-29-data-gates
+  mkdir -p "$R/.dagents/sdd/2026-11-29-aot-matrix"
+  printf '%s\n' '# SDD ledger — plan: docs/dagents/plans/2026-11-29-aot-matrix.md' 'Task 1: implementer inline (assigned; base 0000000)' \
+    > "$R/.dagents/sdd/2026-11-29-aot-matrix/progress.md"
+}
+framework_fixture
+complete 2026-11-29-data-gates
+has "A7: completing a data plan outside any workspace — names the data register" "$NEXT" "\`docs/dagents/registers/2026-11-28-data-programme.md\`"
+has "A7: completing a data plan outside any workspace — names #9" "$NEXT" "#9 data imports"
+lacks "A7: completing a data plan outside any workspace — no media-m1 row" "$NEXT" "media-m1.md"
+lacks "A7: completing a data plan outside any workspace — no aot row" "$NEXT" "aot.md"
+lacks "A7: completing a data plan outside any workspace — Next routes no aot-matrix" "$NEXT" "aot-matrix"
+lacks "A7: completing a data plan outside any workspace — the prompt routes no aot-matrix" "$PROMPT" "aot-matrix"
+
+framework_fixture
+rm -f "$D/roadmap.md"
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-data" -b feat/data
+ws_hand "$(git -C "$R-data" rev-parse --show-toplevel)" docs/dagents/registers/2026-11-28-data-programme.md
+project --print --project
+has "--project in the primary leaves owned programmes out — media rows" "$NEXT" "media-m1.md"
+lacks "--project in the primary leaves owned programmes out — no data register" "$NEXT" "2026-11-28-data-programme.md"
+
+fixture
+: > "$R/$AOT"
+mkdir -p "$D/roadmaps"
+roadmap media-m1
+mv "$D/roadmap.md" "$D/roadmaps/media.md"
+register media-m1 docs/dagents/specs/shop.md "1|aot matrix|$AOT|done"
+register aot "$AOT" "1|a matrix row|-|done"
+plan 2026-11-29-aot-matrix "$AOT"
+completed 2026-11-29-aot-matrix
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-media" -b feat/media
+MW=$(git -C "$R-media" rev-parse --show-toplevel)
+ws_hand "$MW" docs/dagents/roadmaps/media.md
+OUT=$(cd "$MW" && timeout 60 bash "$SCRIPT" --print --complete docs/dagents/plans/2026-11-29-aot-matrix.md 2>&1)
+PROMPT=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$OUT")
+has "milestone prompts name the roadmap file — a roadmap workspace" "$PROMPT" \
+  "Close milestone M1 (MVP) of \`docs/dagents/roadmaps/media.md\` with dagents:closing-a-milestone"
+
+fixture
+: > "$R/$GATES"
+roadmap media-m1
+register media-m1 docs/dagents/specs/shop.md "1|aot matrix|-|done"
+register 2026-11-28-data-programme - "8|data gates|docs/dagents/plans/2026-11-29-data-gates.md|done"
+register data-gates "$GATES" "1|a gate|-|done"
+plan 2026-11-29-data-gates "$GATES"
+completed 2026-11-29-data-gates
+git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+git -C "$R" worktree add -q "$R-data" -b feat/data
+DW=$(git -C "$R-data" rev-parse --show-toplevel)
+ws_hand "$DW" docs/dagents/registers/2026-11-28-data-programme.md
+OUT=$(cd "$DW" && timeout 60 bash "$SCRIPT" --print --complete docs/dagents/plans/2026-11-29-data-gates.md 2>&1)
+lacks "milestone prompts name the roadmap file — an epic-register workspace" "$OUT" "Close milestone"
+has "milestone prompts name the roadmap file — an epic-register workspace still names its next step" "$OUT" "**Next:**"
+
+# --- a plan a live session holds is skipped; an orphaned one resumes where its ledger is ---
+PA=docs/dagents/plans/2026-10-01-a.md
+PB=docs/dagents/plans/2026-10-02-b.md
+held_fixture() { # held_fixture — row #1 on plan A, whose ledger is unfinished in worktree $WA, row #2 on plan B
+  fixture
+  plan 2026-09-01-p1 "$X"
+  plan 2026-10-01-a "$X"
+  plan 2026-10-02-b "$X"
+  completed 2026-09-01-p1
+  register r "$X" "1|Do A|$PA|doing" "2|Do B|$PB|doing"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+  git -C "$R" worktree add -q "$TMP/wa$n" -b feat-a
+  WA=$(git -C "$TMP/wa$n" rev-parse --show-toplevel)
+  ws_ledger "$WA" "$PA"
+}
+held_fixture
+ws_claim "$R" 2026-10-01-a s-held-000001
+ws_beat s-held-000001 0
+complete 2026-09-01-p1
+has "A8: a plan a live session claims is skipped — the prompt routes B" "$PROMPT" "Continue \`$PB\` with dagents:executing-plans."
+lacks "A8: a plan a live session claims is skipped — the prompt names no A" "$PROMPT" "2026-10-01-a"
+has "A8: a plan a live session claims is skipped — A is in progress elsewhere" "$NEXT" "In progress elsewhere: \`$PA\` in $WA (session s-held-0)."
+
+held_fixture
+mkdir -p "$R/.dagents/sdd/auto-run"
+jq -n --arg plan "$PA" '{runId: "r-a", active: true, session: "s-run-0000001", plan: $plan, isolation: "in-place", phase: "execute"}' \
+  > "$R/.dagents/sdd/auto-run/r-a.json"
+ws_beat s-run-0000001 0
+complete 2026-09-01-p1
+has "A8: a plan an active auto run names is skipped — the prompt routes B" "$PROMPT" "Continue \`$PB\` with dagents:executing-plans."
+lacks "A8: a plan an active auto run names is skipped — the prompt names no A" "$PROMPT" "2026-10-01-a"
+has "A8: a plan an active auto run names is skipped — A is in progress elsewhere" "$NEXT" "In progress elsewhere: \`$PA\` in $WA (session s-run-00)."
+
+held_fixture
+complete 2026-09-01-p1
+has "A9: an orphaned ledger elsewhere routes Resume in that checkout — the prompt" "$PROMPT" "Resume \`$PA\` in $WA (no live session) with dagents:resume-execution."
+has "A9: an orphaned ledger elsewhere routes Resume in that checkout — the launch folder" "$OUT" "Launch in \`$WA\`:"
+lacks "A9: an orphaned ledger elsewhere routes Resume in that checkout — nothing held" "$NEXT" "In progress elsewhere"
+
+held_fixture
+ws_claim "$R" 2026-10-01-a s-gone-000001
+ws_beat s-gone-000001 200
+complete 2026-09-01-p1
+has "A9: a gone claim does not hold the plan — the prompt" "$PROMPT" "Resume \`$PA\` in $WA (no live session) with dagents:resume-execution."
+has "A9: a gone claim does not hold the plan — the launch folder" "$OUT" "Launch in \`$WA\`:"
+
+# --- programme plans route into their workspace, a lane when it is busy, kept lanes first ---
+P1=docs/dagents/plans/2026-10-01-d1.md
+P2=docs/dagents/plans/2026-10-02-d2.md
+P3=docs/dagents/plans/2026-10-03-d3.md
+DPROG=docs/dagents/registers/2026-11-28-data-programme.md
+ws_fixture() { # ws_fixture — workspace $WS of the data programme: #1 done on P1 (finished), #2 on P2, #3 on P3
+  fixture
+  plan 2026-10-01-d1 "$X"
+  plan 2026-10-02-d2 "$X"
+  plan 2026-10-03-d3 "$X"
+  completed 2026-10-01-d1
+  register 2026-11-28-data-programme - "1|d one|$P1|done" "2|d two|$P2|doing" "3|d three|$P3|doing"
+  git -C "$R" add -A >/dev/null && git -C "$R" commit -qm fixture >/dev/null
+  git -C "$R" worktree add -q "$R-ws" -b feat/data-programme
+  WS=$(git -C "$R-ws" rev-parse --show-toplevel)
+  ws_hand "$WS" "$DPROG"
+}
+in_dir() { # in_dir DIR ARGS... — next-step ARGS in DIR; sets OUT, NEXT, PROMPT
+  OUT=$(cd "$1" && shift && timeout 60 bash "$SCRIPT" "$@" 2>&1)
+  NEXT=$(grep '^\*\*Next:\*\*' <<<"$OUT")
+  PROMPT=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (in_f) exit; in_f = 1; next } in_f' <<<"$OUT")
+}
+ws_fixture
+in_dir "$WS" --print --complete "$P1"
+has "A31: an idle workspace routes its next plan into the workspace — the prompt" "$PROMPT" "Continue \`$P2\` with dagents:executing-plans."
+has "A31: an idle workspace routes its next plan into the workspace — the launch folder" "$OUT" "Launch in \`$WS\`:"
+in_dir "$R" --print --complete "$P1"
+has "A31: an idle workspace routes its next plan into the workspace — from the primary, the prompt" "$PROMPT" "Continue \`$P2\` with dagents:executing-plans."
+has "A31: an idle workspace routes its next plan into the workspace — from the primary, the launch folder" "$OUT" "Launch in \`$WS\`:"
+
+ws_fixture
+ws_ledger "$WS" "$P3"
+L1=$(ws_lane_hand "$WS" "$P1")
+in_dir "$L1" --print --complete "$P1"
+has "A31: a busy workspace routes its next plan to a lane — the prompt" "$PROMPT" \
+  "Open a lane for \`$P2\`: run \`scripts/workspace lane open --plan $P2 --launch\` in $WS."
+has "A31: a busy workspace routes its next plan to a lane — the launch folder" "$OUT" "Launch in \`$WS\`:"
+lacks "A31: a busy workspace routes its next plan to a lane — the launch names no primary" "$OUT" "Launch in \`$R\`"
+lacks "A31: a busy workspace routes its next plan to a lane — the prompt names no primary" "$PROMPT" " in $R."
+
+KEPT="Merge the lane of \`$P2\` (kept workspace-busy) into feat/data-programme with dagents:finishing-a-development-branch."
+ws_fixture
+L2=$(ws_lane_hand "$WS" "$P2")
+mkdir -p "$L2/.dagents/sdd/2026-10-02-d2"
+jq -n '{action: "merge", base: "feat/data-programme", answer: "keep", answeredAt: 1760000000,
+  blocked: {case: "workspace-busy", reason: "plan d3 has an unfinished ledger", branch: "feat/data-programme--d2"}}' \
+  > "$L2/.dagents/sdd/2026-10-02-d2/finish.json"
+ws_claim "$R" 2026-10-02-d2 s-lane-000001
+ws_beat s-lane-000001 0
+in_dir "$WS" --print --project
+has "A29: a kept lane routes first in an idle workspace — lane claim live, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — lane claim live, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
+has "A29: a kept lane routes first in an idle workspace — lane claim live, the Next line" "$NEXT" "$KEPT"
+ws_beat s-lane-000001 200
+in_dir "$WS" --print --project
+has "A29: a kept lane routes first in an idle workspace — lane claim gone, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — lane claim gone, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
+in_dir "$WS" --print --complete "$P1"
+has "A29: a kept lane routes first in an idle workspace — completing P1, the prompt" "$PROMPT" "$KEPT"
+lacks "A29: a kept lane routes first in an idle workspace — completing P1, the prompt routes no row 3" "$PROMPT" "2026-10-03-d3"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

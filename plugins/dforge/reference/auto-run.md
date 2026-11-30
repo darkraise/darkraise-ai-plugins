@@ -26,6 +26,11 @@ from the checkout the design was made in:
 `--isolation` is the spec review's `Worktree:` answer, or the offer's choice,
 under `worktree=ask`; `worktree` under `always`; `in-place` under `never`. A
 preference your human partner's instructions name outranks the setting.
+In a feature workspace or lane (`scripts/workspace status` exits 0), the
+workspace is the isolation: `start` and `preflight` record or report
+`in-place` whatever `--isolation` says, printing `auto-run: <top> is a feature
+workspace; isolation in-place` once on stderr, and in a lane `start` records
+the workspace branch as the run's base.
 
 `--register` names the item register when one is open; without it the script
 creates `<docs>/registers/<date>-<slug>-auto.md` in this checkout and prints
@@ -581,8 +586,12 @@ does, into the base `scripts/auto-run status` names, and carries out `merge`,
 a blocked case of [finish-preference.md](finish-preference.md) §Blocked cases
 applies, it records the case with `--blocked` and ends as that table's last
 column says: finished, with its ruling (`deferred-task`, `cannot-test`,
-`deferred-rows`, `ui-proof`, `lock`, `no-base`), or stopped, with the reason
-(`staged`, `merged-red`, `git`). The `lock` case's ruling is `finish: kept the
+`deferred-rows`, `ui-proof`, `lock`, `no-base`, `workspace-busy`), or stopped,
+with the reason (`staged`, `merged-red`, `git`). In a feature workspace or
+lane the base is the workspace branch and the merge is `scripts/workspace
+merge` in the workspace; a lane's run whose merge exits 6 is kept
+`workspace-busy`, with the ruling `finish: kept the lane — <its message>`,
+and ends finished: routing names the lane's merge once the workspace is idle. The `lock` case's ruling is `finish: kept the
 branch — the primary was held by <holder>` or `finish: kept the branch — the
 base holds a failed merge of <plan>`, the final message naming the holder.
 The `Acceptance QA` line's `fail` and `flaky` counts are not read: they are

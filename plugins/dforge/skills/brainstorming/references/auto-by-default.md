@@ -33,7 +33,8 @@ Then:
 5. **The spec review**, the one stop. First run
    `scripts/auto-run preflight --isolation <worktree|in-place>` (`worktree`
    when the `worktree` setting is `always` or `ask`, `in-place` when it is
-   `never`) and show every line it prints at the top of the message, so a
+   `never` or this checkout is a feature workspace or lane,
+   `scripts/workspace status` exiting 0) and show every line it prints at the top of the message, so a
    blocker is met while your human partner is present. Then one message, its
    questions asked with the multiple-choice prompt, at most four per call:
    - the spec path, `Depth: <d> — <reasons>` (the `depth=` and `reason=` of
@@ -63,8 +64,9 @@ Then:
      instructions (the request, `CLAUDE.md`, `AGENTS.md`) already name what to
      do at the end of a plan, record that as the `Finish:` line instead of
      asking;
-   - when the `worktree` setting is `ask` (read as Settings says), the
-     worktree question, in the last call, beside the approval question, with the options
+   - when the `worktree` setting is `ask` (read as Settings says) and this
+     checkout is no feature workspace or lane (`scripts/workspace status`
+     exits 0 in one, which asks no worktree question), the worktree question, in the last call, beside the approval question, with the options
      **Isolated worktree (Recommended)** and
      **Work in place on a new branch — leave this checkout alone until the run finishes**,
      recorded as the `Finish:` line is: its own paragraph holding one
@@ -101,8 +103,9 @@ Then:
    `--register <path>` when a register is open, and always the register
    step 5's deferrals went to). The command
    passes `--isolation <worktree|in-place>`: the `Worktree:` line's value
-   under `ask`, `worktree` under `always`, `in-place` under `never`; a
-   preference your human partner's instructions name outranks the setting.
+   under `ask`, `worktree` under `always`, `in-place` under `never` and in a
+   feature workspace or lane; a preference your human partner's instructions
+   name outranks the setting, except in a workspace or lane.
    Then import each
    `## Review rulings` line with
    `scripts/auto-run ruling add "Fable, spec: <line>"` (none at depth light).

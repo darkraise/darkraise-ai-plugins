@@ -382,5 +382,64 @@ wi=$(top "$TMP/inside/wt-i")
 out=$(cd "$wi" && pw close . --branch feat-i --base main 2>&1); rc=$?
 check "close: run inside the worktree it removes exits 6 and keeps it" "$rc:$(sed -n 1p <<<"$out"):$(gone "$wi")" "6:removal failed: close runs inside $wi:present"
 
+# --- a feature workspace ---
+. "$HERE/fixtures/workspace.sh"
+mkdir -p "$TMP/wsr"
+ws_repo "$TMP/wsr/p"
+PR=$(top "$TMP/wsr/p")
+PROG=docs/dagents/registers/2026-11-28-data-programme.md
+git -C "$PR" worktree add -q -b feat/data ../p-data
+WS=$(top "$TMP/wsr/p-data")
+ws_hand "$WS" "$PROG"
+listed() { git -C "$PR" worktree list --porcelain | tr -d '\r' | grep -qxF "worktree $1" && echo listed || echo unlisted; }
+sum=$(cksum < "$WS/.dagents/sdd/workspace.json")
+
+XP=docs/dagents/plans/2026-11-29-x.md
+out=$(cd "$WS" && pw cut plan/x --plan "$XP" 2>&1); rc=$?
+check "workspace: cut writes a borrowed record returning to the workspace branch" \
+  "$rc:$(git -C "$WS" branch --show-current):$(cd "$WS" && pw owned | jq -r '[.kind, .returnTo] | join(" ")'):$(cksum < "$WS/.dagents/sdd/workspace.json")" \
+  "0:plan/x:borrowed feat/data:$sum"
+
+commit_in "$WS" x.txt
+git -C "$PR" branch -f feat/data plan/x
+mkdir -p "$WS/.dagents/sdd/2026-11-29-x"
+out=$(cd "$PR" && pw close "$WS" --branch plan/x --base feat/data --plan "$XP" 2>&1); rc=$?
+check "workspace: a borrowed close returns to the workspace branch" \
+  "$rc:$(git -C "$WS" branch --show-current):$(ref "$PR" plan/x):$(gone "$WS/.dagents/sdd/workspace.json")" \
+  "0:feat/data:deleted:present"
+
+LP=docs/dagents/plans/2026-11-29-lane.md
+LANE=$(ws_lane_hand "$WS" "$LP") && [ -d "$LANE" ] || LANE="$TMP/no-lane"
+mkdir -p "$LANE/.dagents/sdd/other" "$LANE/.dagents/sdd/2026-11-29-lane"
+printf 'x\n' > "$LANE/.dagents/sdd/other/x"
+printf '{}\n' > "$LANE/.dagents/sdd/2026-11-29-lane/review.json"
+commit_in "$LANE" lane.txt
+merge_in "$WS" feat/data--lane
+out=$(cd "$WS" && pw close "$LANE" --branch feat/data--lane --base feat/data --plan "$LP" 2>&1); rc=$?
+parked="$PR/.dagents/removed-worktrees/$(basename "$LANE")"
+check "workspace: a lane close parks its state and keeps the plan's record" \
+  "$rc:$(gone "$LANE"):$(ref "$PR" feat/data--lane):$(gone "$parked/sdd/other/x"):$(gone "$parked/sdd/2026-11-29-lane")" \
+  "0:gone:deleted:present:gone"
+has "workspace: a lane close names the parked state" "$out" "state moved to $parked (1 files)"
+
+git -C "$PR" branch plan/y feat/data
+out=$(cd "$PR" && pw close "$WS" --branch plan/y --base feat/data 2>&1); rc=$?
+check "workspace: A28 close never removes a workspace or its branch: unrecorded" \
+  "$rc:$out:$(listed "$WS"):$(ref "$PR" feat/data):$(ref "$PR" plan/y)" \
+  "4:$WS is the feature workspace of $PROG; remove it with workspace remove:listed:kept:kept"
+git -C "$PR" worktree add -q -b o1 ../p-o1 feat/data
+out=$(cd "$PR" && pw close ../p-o1 --branch feat/data --base feat/data 2>&1); rc=$?
+check "workspace: A28 close never removes a workspace or its branch: --branch" \
+  "$rc:$out:$(listed "$WS"):$(ref "$PR" feat/data)" \
+  "4:feat/data is the branch of feature workspace $WS; remove it with workspace remove:listed:kept"
+
+jq -n --arg p "$(ws_native "$PR")" '{kind: "made", madeFor: null, branch: "feat/data", returnTo: null, primary: $p, at: 1760000000}' \
+  > "$WS/.dagents/sdd/worktree.json"
+out=$(cd "$PR" && pw close "$WS" --branch plan/y --base feat/data 2>&1); rc=$?
+check "workspace: A28 close never removes a workspace or its branch: made" \
+  "$rc:$out:$(listed "$WS"):$(ref "$PR" feat/data)" \
+  "4:$WS is the feature workspace of $PROG; remove it with workspace remove:listed:kept"
+rm -f "$WS/.dagents/sdd/worktree.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
