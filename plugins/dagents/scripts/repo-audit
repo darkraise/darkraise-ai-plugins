@@ -150,7 +150,7 @@ elif [ -n "$ws_here" ]; then
   ws_listing=$(W="workspace $ws_here — " awk 'index($0, "workspace ") == 1 { keep = (index($0, ENVIRON["W"]) == 1) } keep' <<<"$ws_listing")
 fi
 if [ -n "$ws_listing" ]; then
-  sed 's/^  /  - /; t; s/^/- /' <<<"$ws_listing"
+  sed -e 's/^  /  - /' -e t -e 's/^/- /' <<<"$ws_listing"
 else
   echo "- none"
 fi

@@ -266,7 +266,7 @@ _ws_owned_prog() {
 _ws_owns_plan() {
   local spec=""
   grep -qxF "plan	$2" <<<"$1" && return 0
-  [ ! -f "$3" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$3" Spec)")
+  [ ! -f "$3" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$(plan_header_line "$3" Spec)")
   [ -n "$spec" ] && grep -qxF "spec	$(dforge_name_key "$spec")" <<<"$1"
 }
 

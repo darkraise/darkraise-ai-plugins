@@ -186,7 +186,7 @@ _programme_cell() {
 
 # _programme_spec FILE — the Spec of the plan FILE.
 _programme_spec() {
-  sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$1" Spec)"
+  sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$(plan_header_line "$1" Spec)"
 }
 
 # programme_registers ROOT PROGRAMME — the registers a programme owns,
@@ -273,7 +273,7 @@ _programme_scope_plan() {
     [ -z "$parents" ] || printf '%s\n' "$parents"
     [ ${#specs[@]} -eq 0 ] || register_for_spec "$root" "${specs[@]}"
     [ -z "$cur" ] || roadmap_registers "$root" "$(cut -f4 <<<"$cur")"
-  } | sed 's/^/register\t/'
+  } | awk '{ print "register\t" $0 }'
 }
 
 # _programme_scope_all ROOT — the scope with no plan outside a workspace: the
@@ -312,7 +312,7 @@ programme_scope() {
   if ws=$(ws_top "$root"); then
     prog=$(ws_get programme "$ws")
     printf 'programme\t%s\n' "$prog"
-    programme_registers "$root" "$prog" | sed 's/^/register\t/'
+    programme_registers "$root" "$prog" | awk '{ print "register\t" $0 }'
   elif [ -n "${2:-}" ]; then
     _programme_scope_plan "$root" "$2"
   else
