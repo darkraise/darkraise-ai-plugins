@@ -637,10 +637,10 @@ ar_ws_isolation() {
 ar_start() {
   local spec=$1 register=$2 force=$3 iso=${4:-worktree} age primary bound_primary
   primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
-  iso=$(ar_ws_isolation "$iso")
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
+  iso=$(ar_ws_isolation "$iso")
   # A forced start that rule d or e refuses here stops no run in the primary
   # the binding names either; _ar_create_run judges them again under the lock.
   if [ "$force" = 1 ]; then ar_dir_locked _ar_lock_precheck "$iso" || return; fi
