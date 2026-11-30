@@ -696,7 +696,7 @@ _ar_start_bound() {
   # A lane's work merges into its workspace branch, so that is the run's base.
   _ar_ws_load
   if ws_lane_plan "$top" >/dev/null 2>&1 && lws=$(ws_top "$top" 2>/dev/null); then
-    base=$(ws_get branch "$lws" 2>/dev/null) || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+    { base=$(ws_get branch "$lws" 2>/dev/null) && [ -n "$base" ]; } || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   fi
   # A start from a linked worktree is recorded: its plan may exist only there.
   local started=""
