@@ -43,7 +43,7 @@ printf '{"enabledPlugins":{"dforge@darkraise":false}}' > "$TMP/claude/settings.j
 mkdir -p "$TMP/nonode"
 # Wrappers, not links: Git Bash's ln copies, and a copied Chocolatey shim such
 # as jq.exe no longer finds the program it stands for.
-for tool in bash sh cat jq git sed awk tr mkdir rm date grep head tail sort uname mktemp dirname basename printf wc cut env ls find cp mv touch stat od cygpath; do
+for tool in bash sh cat jq git sed awk tr mkdir rm date grep head tail sort uname mktemp dirname basename printf wc cut env ls find cp mv touch stat od cygpath timeout; do
   where=$(type -P "$tool" 2>/dev/null) || continue
   printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$where" > "$TMP/nonode/$tool"
   chmod +x "$TMP/nonode/$tool"

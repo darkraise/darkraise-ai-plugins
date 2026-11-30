@@ -5,7 +5,7 @@
 # run darkmem records is the session's, not the per-directory fallback.
 
 . "$(dirname "${BASH_SOURCE[0]}")/roots.sh"
-. "${BASH_SOURCE[0]%/*}/timeout.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/timeout.sh"
 _DARKMEM_HOOK_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # No darkmem section and no applied family means no mapping and nothing in a
