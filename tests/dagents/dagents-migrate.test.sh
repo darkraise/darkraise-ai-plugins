@@ -596,7 +596,7 @@ check "refusing home, dry: not called unfinished" "$(grep -c 'did not finish' <<
 P="$TMP/plugin/scripts"
 mkdir -p "$P/lib"
 cp "$FM" "$P/dagents-migrate"
-for lib in native-path.sh dagents-dir.sh roots.sh timeout.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
+for lib in native-path.sh dagents-dir.sh roots.sh timeout.sh lock.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
 H="$TMP/home-step"
 repo "$H"
 check "no dagents-home-migrate: nothing to do" "$(migrate "$P/dagents-migrate" "$H")" "dagents-migrate: nothing to migrate in $H"
@@ -780,6 +780,16 @@ mkdir -p "$H4G/dforge/locks/run.abc"; uname -n > "$H4G/dforge/locks/run.abc/host
 out=$(migrate "$FM" "$H4" 2>&1); code=$?
 check "live run: refused" "$code" "1"
 check "live run: nothing moved" "$(exists "$H4/docs/dagents")" "no"
+H5="$TMP/r-live-mac"; fixture "$H5"
+H5G=$(git -C "$H5" rev-parse --git-common-dir); case $H5G in /*) ;; *) H5G="$H5/$H5G" ;; esac
+mkdir -p "$H5G/dforge/locks/run.abc"; echo mac-a > "$H5G/dforge/locks/run.abc/host"; echo "$$" > "$H5G/dforge/locks/run.abc/pid"
+# A Mac the network renamed: uname -n follows DHCP or a VPN, LocalHostName stays.
+MAC="$TMP/mac-shim"; mkdir -p "$MAC"
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MAC/uname"
+printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MAC/scutil"
+chmod +x "$MAC/uname" "$MAC/scutil"
+PATH="$MAC:$PATH" migrate "$FM" "$H5" > /dev/null 2>&1; code=$?
+check "live run on a renamed Mac: refused" "$code|$(exists "$H5/docs/dagents")" "1|no"
 sleep 0 & dead=$!; wait "$dead"; echo "$dead" > "$H4G/dforge/locks/run.abc/pid"
 migrate "$FM" "$H4" > /dev/null 2>&1; check "dead pid: migrates" "$?$(exists "$H4/docs/dagents/plans/p.md")" "0yes"
 H5="$TMP/r-bound"; fixture "$H5"
