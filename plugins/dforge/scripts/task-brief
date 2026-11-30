@@ -84,7 +84,7 @@ fi
 dispatch=0
 exec_line=$(plan_header_line "$src" Execution)
 if ! plan_is_codex "$(plan_header "$src")" \
-   && { [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[ \t]*`?(inline|subagent)' <<<"$exec_line"; }; then
+   && { [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[[:blank:]]*`?(inline|subagent)' <<<"$exec_line"; }; then
   dispatch=1
 fi
 heavy=""

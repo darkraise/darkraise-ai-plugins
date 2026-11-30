@@ -175,7 +175,7 @@ if [ ${#reg_specs[@]} -gt 0 ]; then
       esac
     done <<<"$cited"
 
-    if grep -qE "$SEP"'last[ \t]*$' <<<"$program"; then
+    if grep -qE "$SEP"'last[[:blank:]]*$' <<<"$program"; then
       others=""
       while IFS=$'\037' read -r rname rid _ rassigned _; do
         [ "$(dforge_name_key "$rassigned")" = "$plan_key" ] || others="${others:+$others, }$(rlabel "$rname" "$rid")"

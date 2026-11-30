@@ -417,7 +417,7 @@ draft_planned() {
   local want name file sub spec
   want=$(dforge_name_key "$2")
   while IFS=$'\t' read -r name file sub; do
-    spec=$(tr -d '\r' < "$file" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -n 1 | sed 's/^`\([^`]*\)`.*/\1/; t; s/[[:space:]].*//')
+    spec=$(tr -d '\r' < "$file" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -n 1 | sed -e 's/^`\([^`]*\)`.*/\1/' -e t -e 's/[[:space:]].*//')
     [ "$(dforge_name_key "$spec")" = "$want" ] && return 0
   done < <(_spec_plan_files "$1" "$2")
   return 1
@@ -741,7 +741,7 @@ else
     elif [ -z "$program" ]; then
       status_line="Plan \`$rel\` is complete."
       next_line="Nothing — the plan records no follow-on work."
-    elif grep -qE '( — | – | - | -- )last[ \t]*$' <<<"$program" || { [ -n "$k" ] && [ "$k" -ge "$n" ]; }; then
+    elif grep -qE '( — | – | - | -- )last[[:blank:]]*$' <<<"$program" || { [ -n "$k" ] && [ "$k" -ge "$n" ]; }; then
       status_line="Plan \`$rel\` is complete${k:+; sub-project $k of $n is done}."
       next_line="Nothing — every sub-project of \`$spec\` is done."
     elif [ -n "$next_title" ] && [ -n "$k" ]; then

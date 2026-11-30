@@ -73,7 +73,7 @@ header_line() { first_label "$1" "$header_labels"; }
 # A fenced Host or Routing policy line is an example, not the plan's own.
 unfenced_header=$(awk "$_PLAN_AWK"'in_fence($0) { next } { print }' <<<"$header")
 codex=0
-grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$unfenced_header" && codex=1
+grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$unfenced_header" && codex=1
 # A Codex plan keeps the old split: its weighted 0-9 routing score assumes
 # reducible <= 3.
 rule_s_limit=6
@@ -179,7 +179,7 @@ if [ ${#reg_specs[@]} -gt 0 ]; then
       esac
     done <<<"$cited"
 
-    if grep -qE "$SEP"'last[ \t]*$' <<<"$program"; then
+    if grep -qE "$SEP"'last[[:blank:]]*$' <<<"$program"; then
       others=""
       while IFS=$'\037' read -r rname rid _ rassigned _; do
         [ "$(dagents_name_key "$rassigned")" = "$plan_key" ] || others="${others:+$others, }$(rlabel "$rname" "$rid")"
