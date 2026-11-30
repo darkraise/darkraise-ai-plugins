@@ -478,5 +478,9 @@ check "A30: a start in a lane records the workspace branch as base" \
   "$st|$(jq -r .base < "$ff" | tr -d '\r')|$sst" "0|feat/data|0"
 ar_in "$FL" --session s-fws-0003 stop --reason "test stop" >/dev/null 2>&1
 
+err=$(cd "$FWS" && bash "$AR" --session s-fws-0009 start --spec "$SP/data4-design.md" --isolation worktree 2>&1 >/dev/null); st=$?
+check "isolation: a start refused for want of a cockpit prints no isolation notice" \
+  "$st|$(tr -d '\r' <<<"$err")" "2|auto-run: no live cockpit in this session"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

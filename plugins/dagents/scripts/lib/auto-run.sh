@@ -430,10 +430,10 @@ ar_ws_isolation() {
 ar_start() {
   local spec=$1 register=$2 force=$3 iso=${4:-worktree} top slug base regfile="" age made="" rc primary rdir runid workspace="" lws
   primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
-  iso=$(ar_ws_isolation "$iso")
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
+  iso=$(ar_ws_isolation "$iso")
   unset AR_RUN_FILE AR_RUN_FILE_SESSION
   top=$(git rev-parse --show-toplevel)
   dagents_stores_init "$top"
