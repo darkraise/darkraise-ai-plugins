@@ -582,5 +582,19 @@ check "checkout: fail defaults to the checkout's head" \
   "$st|$(lk2 .failedHead)|$([ "$whead" != "$(git -C "$R2" rev-parse HEAD)" ] && echo differs)" "0|\"$whead\"|differs"
 rm -f "$L2"
 
+fl_in "$W" --session s-fl-w0000001 take --checkout "$W" --plan P --base feat/w
+fl_in "$R2" --session s-fl-w0000001 take; st=$?
+check "checkout: a holder's re-take naming no checkout keeps the lock's checkout" \
+  "$st|$(lk2 '[.state, .checkout, .checkoutBranch]')" "0|[\"held\",\"$W\",\"feat/w\"]"
+fl_in "$R2" --session s-fl-w0000001 take --checkout "$R2"; st=$?
+check "checkout: a holder's re-take naming another checkout moves the lock there" \
+  "$st|$(lk2 '[.state, .checkout, .checkoutBranch]')" "0|[\"held\",\"$R2\",\"main\"]"
+rm -f "$L2"
+
+mkdir -p "$TMP/not-a-checkout"
+err=$(fl_in "$W" --session s-fl-w0000001 take --checkout "$TMP/not-a-checkout" 2>&1); st=$?
+has "checkout: take --checkout outside the repository exits 2 and takes nothing" \
+  "$st|$([ -f "$L2" ] && echo taken)|$err" "2||finish-lock: --checkout $TMP/not-a-checkout is not a checkout of"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

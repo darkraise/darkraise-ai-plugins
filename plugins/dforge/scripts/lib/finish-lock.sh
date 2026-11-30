@@ -229,10 +229,11 @@ _fl_failed_line() { # _fl_failed_line JSON — JSON empty: the lock file cannot 
 # 0: the lock was granted, or with no session id would be, and nothing was
 # written; 3 (with): run the command without taking the lock; 4: refused,
 # printing the holder text and then the refusal line; 5 (take): the lock is
-# failed, printing its line.
+# failed, printing its line. A holder's re-take naming another CHECKOUT
+# moves the lock to it.
 _fl_take_once() {
-  local mode=$1 plan=$2 base=$3 checkout=${4:-} primary file runs caller json ws basehead pbranch kind id pid host start \
-    rid rsid rws rspec
+  local mode=$1 plan=$2 base=$3 checkout=${4:-} named=${4:-} primary file runs caller json ws basehead pbranch kind id \
+    pid host start rid rsid rws rspec held_at
   primary=$(_fl_primary) || return 1
   [ -n "$checkout" ] || checkout=$(dr_native_path "$primary")
   file=$(fl_file "$primary") || return 1
@@ -246,7 +247,14 @@ _fl_take_once() {
     if [ "$(fl_state "$primary")" = held ]; then
       if _fl_is_caller "$json" "$caller"; then
         [ "$mode" = with ] && return 3
-        ar_put "$file" '.session = $s' --arg s "$AR_SESSION"
+        held_at=$(ar_jq -r '.checkout // empty' <<<"$json")
+        [ -n "$held_at" ] || held_at=$(dr_native_path "$primary")
+        if [ -n "$named" ] && ! ar_same_checkout "$checkout" "$held_at"; then
+          ar_put "$file" '.session = $s | .checkout = $co | .checkoutBranch = (if $cb == "" then null else $cb end)' \
+            --arg s "$AR_SESSION" --arg co "$checkout" --arg cb "$(_fl_branch "$checkout")"
+        else
+          ar_put "$file" '.session = $s' --arg s "$AR_SESSION"
+        fi
         return
       fi
       if ! _fl_holder_live "$json" "$runs"; then
