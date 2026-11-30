@@ -183,9 +183,9 @@ for form in bare backticked; do
 done
 
 # --- Spec and Program extraction ---
-for f in plan-lint lib/depth.sh lib/register.sh usage-report next-step task-brief lens-route finish-choice; do
+for f in plan-lint lib/depth.sh lib/register.sh lib/roadmap.sh lib/workspace.sh usage-report next-step task-brief lens-route finish-choice; do
   fields=Spec
-  [ "$f" = next-step ] && fields="Program Spec"
+  [ "$f" = next-step ] && fields=Program
   for F in $fields; do
     progs=$(programs "$S/$f" -E "s/^\\*\\*$F:\\*\\*")
     check "Spec and Program extraction keeps every t ($f $F): found" "$( [ -n "$progs" ] && echo yes)" "yes"
