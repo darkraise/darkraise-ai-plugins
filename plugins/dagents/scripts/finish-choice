@@ -137,7 +137,7 @@ from_spec() {
   local located name spec action
   located=$(plan_locate "$plan")
   [ -f "$located" ] || return 0
-  name=$(plan_header_line "$located" Spec | sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/')
+  name=$(plan_header_line "$located" Spec | sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/')
   [ -n "$name" ] || return 0
   spec=$(dagents_resolve "$name") || return 0
   [ -f "$spec" ] || return 0

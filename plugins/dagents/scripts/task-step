@@ -116,7 +116,7 @@ suite_row() {
 # from TAP "not ok" lines so the same test reads the same at two commits.
 suite_failing_lines() {
   [ -f "$1" ] || return 0
-  tr -d '\r' < "$1" | grep -E '^[[:space:]]*(not ok|\(fail\)|FAIL)' | sed -E 's/^([[:space:]]*not ok) [0-9]+/\1/'
+  LC_ALL=C tr -d '\r' < "$1" | LC_ALL=C grep -E '^[[:space:]]*(not ok|\(fail\)|FAIL)' | LC_ALL=C sed -E 's/^([[:space:]]*not ok) [0-9]+/\1/'
 }
 
 # suite_fail_set LOG CODE: the failing lines of a failed run's log, one per
@@ -236,7 +236,7 @@ run_at_base() {
   else
     run=$(cd "$wt" && bash "$HERE/suite-run" --timeout "$secs" -- bash -c "$cmd")
     code=$?
-    log=$(printf '%s\n' "$run" | tr -d '\r' | sed -n 's/^log: //p' | tail -n 1)
+    log=$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -n 's/^log: //p' | tail -n 1)
     if [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
       printf '%s\n' "$code"
       rc=0
@@ -570,7 +570,7 @@ cmd_rereview() (
     exit 4
   fi
   header=$(plan_header "$src")
-  if grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$header"; then
+  if grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header"; then
     echo "task-step: a Host: codex plan runs the Codex loop; task-step does not apply" >&2
     exit 2
   fi
@@ -664,7 +664,7 @@ src="$TMP/plan.md"
 plan_amendments_ready "$plan"
 plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null \
   || die "an amendment does not apply; run plan-lint" 4
-if grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$(plan_header "$src")"; then
+if grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$(plan_header "$src")"; then
   die "a Host: codex plan runs the Codex loop (reference/native-codex.md); task-step is for Claude Code"
 fi
 for n in "${ids[@]}"; do
@@ -739,7 +739,7 @@ agent_rank() {
 
 implementer_of() {
   plan_task_text "$src" "$1" | plan_lines Implementer | head -n 1 \
-    | sed -nE 's/^\*\*Implementer:\*\*[ \t]*`?([^` \t]+)`?.*/\1/p' | sed 's/^.*://' | tr -d '\r'
+    | sed -nE 's/^\*\*Implementer:\*\*[[:blank:]]*`?([^`[:blank:]]+)`?.*/\1/p' | sed 's/^.*://' | tr -d '\r'
 }
 
 strip_excerpt() { awk '/^## Plan header excerpt$/ { skip = 1 } /^## UI\/UX contract items$/ { skip = 0 } !skip { print }' "$1"; }

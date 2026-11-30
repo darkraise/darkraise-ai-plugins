@@ -61,7 +61,7 @@ plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/
 # writer's SIGPIPE would decide the if, not the match.
 header=$(plan_header "$src")
 native=0
-grep -qE '^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$' <<<"$header" && native=1
+grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header" && native=1
 if [ "$native" -eq 1 ] && [ "$1" != --plan-round ] && [ "$1" != --final-fix ]; then
   die "a Host: codex plan routes reviews through reference/native-codex.md"
 fi
@@ -177,7 +177,7 @@ task_agents() {
     END { sub(/^.*:/, "", a); if (a != "") print a }
   ')
   if [ -n "$agent" ]; then printf '%s\n' "$agent"; return; fi
-  plan_task_text "$src" "$1" | sed -nE 's/^\*\*Implementer:\*\*[ \t]*`?([^` \t]+)`?.*/\1/p' | sed 's/^.*://'
+  plan_task_text "$src" "$1" | sed -nE 's/^\*\*Implementer:\*\*[[:blank:]]*`?([^`[:blank:]]+)`?.*/\1/p' | sed 's/^.*://'
 }
 
 # matched_tasks FILE... — the tasks whose Files blocks name one of FILE, comma

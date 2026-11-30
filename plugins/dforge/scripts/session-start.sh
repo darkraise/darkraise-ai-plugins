@@ -9,6 +9,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 . "${SCRIPT_DIR}/lib/roots.sh"
+. "${SCRIPT_DIR}/lib/timeout.sh"
 darkmem_hook=0
 . "${SCRIPT_DIR}/lib/darkmem-hook.sh" 2>/dev/null && darkmem_hook=1
 
@@ -194,6 +195,14 @@ if [ -n "$roadmap_root" ] && ! command -v node >/dev/null 2>&1; then
   esac
 fi
 
+# GNU timeout under neither name (macOS ships none): suite-run, task-step and
+# the review runners refuse to start, so every start says how to install it.
+timeout_line=""
+if ! dforge_timeout; then
+  timeout_line="dforge: GNU timeout is not installed: run brew install coreutils (Homebrew installs it as gtimeout); suite-run, task-step and the review runners need it."
+  context="${context}\n\n$(escape_for_json "$timeout_line")"
+fi
+
 # darkmem's reconcile and pull (darkmem store options spec §5), on every
 # source: a line per moved or refused family and the pull's result, fitted to
 # the room the hook's 10,000-character cap leaves the entry point. A
@@ -203,7 +212,7 @@ fi
 # seconds for the snapshot and the reply, since a killed hook injects nothing.
 darkmem_lines=""
 if [ "$darkmem_hook" = 1 ]; then
-  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} ))
+  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} ))
   if [ "$room" -ge 100 ]; then
     darkmem_lines=$(darkmem_session_lines "${cwd:-$PWD}" "${session_id:-}" "$room" $(( 270 - SECONDS )) \
       | tr -d '\001-\010\013\014\016-\037')
@@ -221,7 +230,7 @@ fi
 # point leaves, with headroom for the wrapper text.
 if grep -qE '"source"[[:space:]]*:[[:space:]]*"compact"' <<<"$stdin_json" \
    && . "${SCRIPT_DIR}/lib/snapshot.sh" 2>/dev/null; then
-  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#darkmem_lines} ))
+  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} - ${#darkmem_lines} ))
   [ "$cap" -le "$SNAPSHOT_CAP" ] || cap=$SNAPSHOT_CAP
   if [ "$cap" -gt 1000 ]; then
     # Transcript text can carry raw C0 controls (pasted terminal output with
