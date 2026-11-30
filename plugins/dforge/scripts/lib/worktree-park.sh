@@ -60,13 +60,18 @@ wp_park() {
 }
 
 # wp_restore TOP PARKED — move every file under PARKED back into TOP's state
-# and remove PARKED; status 1, PARKED kept, when a file cannot move back.
+# and remove PARKED; status 1, PARKED kept, when a file cannot move back or
+# its original is still in place.
 wp_restore() {
   local state rel stuck=""
   [ -n "$2" ] && [ -d "$2" ] || return 0
   state=$(dforge_dir state "$1")
   while IFS= read -r rel; do
-    [ -z "$rel" ] || _wp_move "$2/$rel" "$state/$rel" || stuck=1
+    [ -n "$rel" ] || continue
+    # An original still in place never finished moving aside, so its parked
+    # copy may be partial: it must not replace the original.
+    if [ -e "$state/$rel" ] || [ -L "$state/$rel" ]; then stuck=1; continue; fi
+    _wp_move "$2/$rel" "$state/$rel" || stuck=1
   done < <(cd "$2" && find . -mindepth 1 \( -type f -o -type l \) -print | sed 's#^\./##')
   [ -z "$stuck" ] || return 1
   rm -rf -- "${2:?}"

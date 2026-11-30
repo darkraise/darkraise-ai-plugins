@@ -861,6 +861,12 @@ mkdir -p "$TMP/nofind"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/nofind/find" && chmod +x "$TMP/nofind/find"
 out=$(. "$HERE/../../plugins/dagents/scripts/lib/worktree-park.sh"; PATH="$TMP/nofind:$PATH" wp_park "$FW" "$FP"); rc=$?
 check "wp_park: a find that fails parks nothing and says so" "$rc:$(grep -c 'cannot list the state files' <<<"$out"):$([ -f "$FW/.dagents/sdd/notes/x" ] && echo kept)" "1:1:kept"
+mkdir -p "$TMP/wr-parked/sdd/notes"
+printf 'partial\n' > "$TMP/wr-parked/sdd/notes/x" && printf 'y\n' > "$TMP/wr-parked/sdd/notes/y"
+out=$(. "$HERE/../../plugins/dagents/scripts/lib/worktree-park.sh"; wp_restore "$FW" "$TMP/wr-parked"); rc=$?
+check "wp_restore: a parked copy never replaces an original still in place" \
+  "$rc:$(cat "$FW/.dagents/sdd/notes/x"):$(cat "$FW/.dagents/sdd/notes/y" 2>/dev/null):$(cat "$TMP/wr-parked/sdd/notes/x" 2>/dev/null)" "1:x:y:partial"
+rm -rf "$TMP/wr-parked" "$FW/.dagents/sdd/notes/y"
 
 mg_group m12
 fdir="$MW/.dagents/sdd/2026-11-29-p"
