@@ -185,7 +185,8 @@ record_blocked() { # record_blocked ACTION CASE REASON
 # workspace branch, the work merges into that branch whatever was chosen: an
 # answered record prints menu, a blocked one is left to next_action, and any
 # other record is replaced by the merge, which it prints. Status 1 when the
-# rule does not decide.
+# rule does not decide. A record it cannot write still leaves the merge
+# decided: falling through would carry out the spec's pr or keep.
 from_workspace() {
   local ws wb here state=open
   ws=$(ws_top "$checkout" 2>/dev/null) || return 1
@@ -203,7 +204,8 @@ from_workspace() {
     blocked) return 1 ;;
     answered) echo menu; return 0 ;;
   esac
-  write '{action: "merge", base: $base, chosenAt: $now, source: "workspace"}' -n --arg base "$wb" --argjson now "$now" || return 1
+  write '{action: "merge", base: $base, chosenAt: $now, source: "workspace"}' -n --arg base "$wb" --argjson now "$now" ||
+    echo "finish-choice: cannot record the workspace merge in $file" >&2
   printf 'merge\nbase %s\n' "$wb"
 }
 
