@@ -391,7 +391,7 @@ jobs:
   # (homelab may be skipped, as in the hosted fallback run). The dispatch
   # carries the commit, and release.mjs releases nothing if main moved past it.
   release:
-    needs: [scope, homelab, validate, dagents-changes, validate-dagents, windows, windows-dagents]
+    needs: [scope, homelab, validate, dagents-changes, validate-dagents, windows, windows-dagents, macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
