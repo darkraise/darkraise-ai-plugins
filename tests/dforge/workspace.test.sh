@@ -227,7 +227,7 @@ check "create --programme: worktree, branch and record — output" "$rc:$out" \
 branch feat/data-programme
 base main"
 check "create --programme: worktree, branch and record — listed on its branch" \
-  "$(git -C "$TMP/c1" worktree list --porcelain | grep -A2 "^worktree $TMP/c1-data-programme$" | sed -n 's/^branch //p')" \
+  "$(git -C "$TMP/c1" worktree list --porcelain | grep -A2 "^worktree $C1W$" | sed -n 's/^branch //p')" \
   "refs/heads/feat/data-programme"
 check "create --programme: worktree, branch and record — record" \
   "$(jq -r '[.programme, .branch, .featureBase, .primary] | join(" ")' < "$TMP/c1-data-programme/.dforge/sdd/workspace.json")" \
