@@ -1517,5 +1517,24 @@ wsblock "$MWS" --print --complete docs/dagents/plans/2026-11-29-mp.md
 has "A11: a roadmap programme names the audit, then check-finish — every milestone closed" "$next" "scripts/workspace check-finish"
 lacks "A11: a roadmap programme names the audit, then check-finish — not Nothing" "$next" "Nothing —"
 
+# --- a workspace record caught mid-write is unreadable, not a programme of none ---
+MREC="$MWS/.dagents/sdd/workspace.json"
+sed -i.bak 's/| M2 | Two | done | docs\/dagents\/registers\/m2.md | closed | audit |/| M2 | Two | done | docs\/dagents\/registers\/m2.md | open | - |/' "$MWS/docs/dagents/roadmaps/media.md"
+rm -f "$MWS/docs/dagents/roadmaps/media.md.bak"
+CLAUDE_CODE_SESSION_ID=$S0 run "$MWS" --project
+MPH="$MWS/.dagents/handoff/adhoc-a0000000.md"
+check "UX-4: a truncated workspace record — the project handoff is written first" "$status:$([ -f "$MPH" ] && echo yes)" "0:yes"
+cp "$MREC" "$TMP/mws-record.json"
+printf '{"programme": "docs/dagents/road' > "$MREC"
+run "$MWS" --print --handoff "$MPH"
+check "UX-4: a truncated workspace record — --print --handoff is unreadable (exit 2), never gone" \
+  "$status:$(cat "$TMP/stderr")" "2:next-step: cannot read the workspace record $MREC; repair it first"
+CLAUDE_CODE_SESSION_ID=$S0 run "$MWS" --project
+check "UX-4: a truncated workspace record — --project refuses and keeps the handoff" \
+  "$status:$([ -f "$MPH" ] && echo kept)" "2:kept"
+cp "$TMP/mws-record.json" "$MREC"
+run "$MWS" --print --handoff "$MPH"
+has "UX-4: a truncated workspace record — once it parses, the block is recomputed" "$status:$out" "0:## Next session"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

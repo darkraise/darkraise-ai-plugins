@@ -412,6 +412,10 @@ else
   slug=$(basename "$plan" .md)
   plan_root=$(plan_checkout "$root" "$plan")
 fi
+# Routed as no programme, a record caught mid-write reads as a terminal block
+# that withdraws the offer and deletes handoffs; exit 2 keeps both.
+_roadmap_ws_load
+if ws_rec=$(ws_unreadable "$root"); then fail 2 "cannot read the workspace record $ws_rec; repair it first"; fi
 
 dagents_stores_init "$root"
 
