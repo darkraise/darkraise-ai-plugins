@@ -46,6 +46,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/native-path.sh"
 . "$HERE/lib/roots.sh"
+. "$HERE/lib/timeout.sh"
 
 usage() { echo "usage: dforge-migrate [--dry-run] [DIR] | dforge-migrate --legacy-handoffs" >&2; exit 2; }
 dry=0 legacy_only=0
@@ -56,7 +57,7 @@ esac
 [ $# -le 1 ] || usage
 dir=${1:-$PWD}
 
-if command -v timeout >/dev/null 2>&1; then g() { timeout 60 git "$@"; }; else g() { git "$@"; }; fi
+if dforge_timeout; then g() { "$DFORGE_TIMEOUT" 60 git "$@"; }; else g() { git "$@"; }; fi
 
 root=$(g -C "$dir" rev-parse --show-toplevel 2>/dev/null) \
   || { echo "dforge-migrate: $dir is not inside a git repository" >&2; exit 2; }

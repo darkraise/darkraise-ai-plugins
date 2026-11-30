@@ -76,7 +76,7 @@ const dagentsMatrix = outputs => {
   return key === undefined ? undefined : outputs[key];
 };
 
-const RELEASE_JOBS = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents'];
+const RELEASE_JOBS = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
 const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(['homelab', ...RELEASE_JOBS].map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
 const releaseGate = (env, needs) => spawnSync(process.execPath, [join(ROOT, 'scripts/ci-scope.mjs'), 'release'], {
   encoding: 'utf8', timeout: 60000,

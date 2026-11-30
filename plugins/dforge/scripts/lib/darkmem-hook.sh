@@ -5,6 +5,7 @@
 # run darkmem records is the session's, not the per-directory fallback.
 
 . "$(dirname "${BASH_SOURCE[0]}")/roots.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/timeout.sh"
 _DARKMEM_HOOK_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # No darkmem section and no applied family means no mapping and nothing in a
@@ -43,13 +44,13 @@ _darkmem_watchdog() {
   return "$status"
 }
 
-# _darkmem_bounded SECONDS CMD... — CMD under GNU timeout, else the watchdog;
-# both escalate to SIGKILL after the same grace period. Only GNU timeout will
-# do: it signals CMD's whole process group, where uutils' timeout (0.10.0)
-# signals CMD alone and leaves its children running.
+# _darkmem_bounded SECONDS CMD... — CMD under GNU timeout (timeout or
+# gtimeout), else the watchdog; both escalate to SIGKILL after the same grace
+# period. Only GNU timeout will do: it signals CMD's whole process group, where
+# uutils' timeout (0.10.0) signals CMD alone and leaves its children running.
 _darkmem_bounded() {
-  if timeout --version 2>/dev/null | grep -q 'GNU coreutils'; then
-    timeout -k "${DARKMEM_KILL_GRACE:-5}" "$@"
+  if dforge_timeout && "$DFORGE_TIMEOUT" --version 2>/dev/null | grep -q 'GNU coreutils'; then
+    "$DFORGE_TIMEOUT" -k "${DARKMEM_KILL_GRACE:-5}" "$@"
   else
     _darkmem_watchdog "$@"
   fi

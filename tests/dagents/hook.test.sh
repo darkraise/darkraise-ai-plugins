@@ -289,5 +289,41 @@ check "session-start.sh parses" \
 check "entry point is at most 5,500 bytes" \
   "$([ "$(wc -c < "$HERE/../../plugins/dagents/skills/using-dagents/SKILL.md")" -le 5500 ] && echo yes || echo no)" "yes"
 
+# --- no GNU timeout under either name: the coreutils notice ---
+# no_timeout_path DIR — fills DIR with a wrapper for every command on PATH
+# (first one wins) except timeout and gtimeout.
+no_timeout_path() {
+  local d f n IFS=:
+  mkdir -p "$1"
+  for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      n=${f##*/}
+      case $n in timeout | gtimeout | timeout.exe | gtimeout.exe) continue ;; esac
+      [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$1/$n" ] || continue
+      printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$f" > "$1/$n"
+    done
+  done
+  chmod +x "$1"/*
+}
+case $(uname -s) in
+  MINGW* | MSYS*)
+    printf 'ok   - %s (skipped: Git Bash ships GNU timeout)\n' \
+      "session start names coreutils when no timeout exists" "session start is silent about coreutils with gtimeout" ;;
+  *)
+    NT="$TMP/no-timeout-bin"; no_timeout_path "$NT"
+    HOME_T="$TMP/no-timeout-home"; mkdir -p "$HOME_T"
+    tmo_ctx() { payload | HOME="$HOME_T" PATH="$1" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""'; }
+    ctx=$(tmo_ctx "$NT")
+    check "session start names coreutils when no timeout exists" "$(grep -c 'brew install coreutils' <<<"$ctx")" "1"
+    check "session start: the coreutils notice is the contract line" \
+      "$(grep -cxF 'dagents: GNU timeout is not installed: run brew install coreutils (Homebrew installs it as gtimeout); suite-run, task-step and the review runners need it.' <<<"$ctx")" "1"
+    printf '#!/bin/sh\nprintf "called\\n" >> "%s"\nexec "%s" "$@"\n' "$TMP/gtimeout.log" "$(command -v timeout)" > "$NT/gtimeout"
+    chmod +x "$NT/gtimeout"
+    check "session start is silent about coreutils with gtimeout" \
+      "$(tmo_ctx "$NT" | grep -c 'brew install coreutils')|$(tmo_ctx "$PATH" | grep -c 'brew install coreutils')" "0|0"
+    ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
