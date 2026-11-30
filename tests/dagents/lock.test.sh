@@ -58,6 +58,16 @@ printf '%s\n' "$gone" > "$LOCK/pid"
 echo mac-z > "$LOCK/host"
 PATH="$MAC:$PATH" dr_lock_reclaim "$LOCK"; status=$?
 check "a lock from another host is kept" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "1:left"
+rm -rf -- "$LOCK"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo net-b.local > "$LOCK/host"
+PATH="$MAC:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock an earlier release wrote under uname -n is reclaimed on a Mac" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+mkdir "$LOCK"
+PATH="$MAC:$PATH" dr_lock_claim "$LOCK"
+check "a lock claimed on a Mac records its LocalHostName" "$(cat "$LOCK/host")" "mac-a"
 rm -rf -- "$LOCK" "$LOCK.reclaim"
 
 # Where mkdir is not exclusive (uutils), a second reclaimer's mkdir of the

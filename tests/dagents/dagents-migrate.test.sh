@@ -790,6 +790,9 @@ printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MAC/
 chmod +x "$MAC/uname" "$MAC/scutil"
 PATH="$MAC:$PATH" migrate "$FM" "$H5" > /dev/null 2>&1; code=$?
 check "live run on a renamed Mac: refused" "$code|$(exists "$H5/docs/dagents")" "1|no"
+echo net-b.local > "$H5G/dforge/locks/run.abc/host"
+PATH="$MAC:$PATH" migrate "$FM" "$H5" > /dev/null 2>&1; code=$?
+check "live run an earlier dforge recorded under uname -n on a Mac: refused" "$code|$(exists "$H5/docs/dagents")" "1|no"
 sleep 0 & dead=$!; wait "$dead"; echo "$dead" > "$H4G/dforge/locks/run.abc/pid"
 migrate "$FM" "$H4" > /dev/null 2>&1; check "dead pid: migrates" "$?$(exists "$H4/docs/dagents/plans/p.md")" "0yes"
 H5="$TMP/r-bound"; fixture "$H5"

@@ -189,6 +189,18 @@ beat_aged s-lock-0001 0
 PATH="$MAC:$PATH" fl_in "$REPO" --session s-lock-0002 take; t1=$?
 check "A31: a dead holder on the renamed Mac reads as dead" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
 fl_in "$REPO" --session s-lock-0002 release
+free_lock
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"net-b.local","start":null}}\n' \
+  "$dead" > "$LOCK"
+beat_aged s-lock-0001 0
+PATH="$MAC:$PATH" fl_in "$REPO" --session s-lock-0002 take; t1=$?
+check "A31: a dead holder an earlier release recorded under uname -n reads as dead on a Mac" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
+fl_in "$REPO" --session s-lock-0002 release
+free_lock
+host=$(PATH="$MAC:$PATH" fl_in "$REPO" --session s-lock-0002 with -- jq -r .with.host "$LOCK" | tr -d '\r'); st=$?
+check "A31: with on a Mac records its LocalHostName and releases the lock" "$st|$host|$([ -f "$LOCK" ] && echo left || echo gone)" '0|mac-a|gone'
 
 free_lock
 out=$(printf 'piped\n' | fl_in "$REPO" --session s-lock-0002 with -- cat); st=$?
