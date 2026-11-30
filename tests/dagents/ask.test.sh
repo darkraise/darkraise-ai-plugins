@@ -166,5 +166,18 @@ for dash in '—' '–' '-'; do
   check "ui: a typed waiting line with '$dash': passes" "$(decision "$(stop_with "$UIEND" s-u2 'Which colour?')")" "none"
 done
 
+# A workspace on an epic register reads no roadmap, as turn-end judges it: a
+# docs/dagents/roadmap.md written after the question does not hold the UI change.
+. "$HERE/fixtures/workspace.sh"
+UW="$TMP/ui-ws"; git -C "$REPO" worktree add -q -b feat/ui "$UW"
+ws_hand "$UW" docs/dagents/registers/epics.md
+sleep 1; prompt s-u3 "$UW"
+printf '// ws\n' >> "$UW/src/App.tsx"; git -C "$UW" -c user.name=t -c user.email=t@example.invalid commit -qam 'ui ws'
+uistop() { jq -n --arg cwd "$UW" --arg msg "$1" '{hook_event_name:"Stop",session_id:"s-u3",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | bash "$UIEND"; }
+check "ui: in a workspace, a UI change without proof is held" "$(decision "$(uistop 'Done.')")" "block"
+sleep 1; (cd "$UW" && CLAUDE_CODE_SESSION_ID=s-u3 bash "$ASK" 'Which colour?' >/dev/null)
+sleep 1; mkdir -p "$UW/docs/dagents"; printf '# Roadmap\n' > "$UW/docs/dagents/roadmap.md"
+check "ui: an epic-register workspace's docs roadmap.md holds nothing" "$(decision "$(uistop 'Which colour?')")" "none"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
