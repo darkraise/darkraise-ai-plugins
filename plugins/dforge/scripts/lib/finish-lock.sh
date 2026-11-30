@@ -26,7 +26,8 @@ fl_file() { # fl_file [PRIMARY]
   printf '%s/finish-lock.json\n' "$sdir"
 }
 
-# fl_json [PRIMARY] — the lock's JSON, or nothing when it is free or unreadable.
+# fl_json [PRIMARY] — the lock's JSON, or nothing when it is free or
+# unreadable.
 fl_json() {
   local file
   file=$(fl_file "${1:-}") || return 1
@@ -223,12 +224,12 @@ _fl_failed_line() { # _fl_failed_line JSON — JSON empty: the lock file cannot 
   ar_jq -r '"finish-lock: the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$1"
 }
 
-# _fl_take_once MODE PLAN BASE [CHECKOUT] — one look at the lock for `take` (MODE take)
-# or `with` (MODE with), under the run directory's lock. Status 0: the lock
-# was granted, or with no session id would be, and nothing was written; 3
-# (with): run the command without taking the lock; 4: refused, printing the
-# holder text and then the refusal line; 5 (take): the lock is failed,
-# printing its line.
+# _fl_take_once MODE PLAN BASE [CHECKOUT] — one look at the lock for `take`
+# (MODE take) or `with` (MODE with), under the run directory's lock. Status
+# 0: the lock was granted, or with no session id would be, and nothing was
+# written; 3 (with): run the command without taking the lock; 4: refused,
+# printing the holder text and then the refusal line; 5 (take): the lock is
+# failed, printing its line.
 _fl_take_once() {
   local mode=$1 plan=$2 base=$3 checkout=${4:-} primary file runs caller json ws basehead pbranch kind id pid host start \
     rid rsid rws rspec
@@ -334,7 +335,8 @@ _fl_release_with() {
 }
 
 # _fl_fail [HEAD] — mark the caller's held lock failed at HEAD (default the
-# HEAD of the lock's checkout, the primary for older locks), printing the head. Under the run directory's lock.
+# HEAD of the lock's checkout, the primary for older locks), printing the
+# head. Under the run directory's lock.
 _fl_fail() {
   local head=${1:-} primary file json checkout
   primary=$(_fl_primary) || return 1

@@ -251,7 +251,8 @@ fl_in "$REPO" --session s-lock-0001 release
 # --- usage ---
 err=$(fl_in "$REPO" bogus 2>&1); st=$?
 has "usage: an unknown command exits 2" "$st|$err" \
-  "2|usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | with [--wait S] -- COMMAND…"
+  "2|usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B]
+         [--checkout DIR] | release"
 
 # --- A28, A30: a live in-place run in the primary ---
 free_lock
