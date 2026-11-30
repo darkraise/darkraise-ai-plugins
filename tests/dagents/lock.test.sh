@@ -43,6 +43,23 @@ uname -n > "$LOCK/host"
 dr_lock_reclaim "$LOCK"; status=$?
 check "a dead owner's lock: reclaimed" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
 
+# A Mac the network renamed: uname -n follows DHCP or a VPN, LocalHostName stays.
+MAC="$TMP/mac-shim"; mkdir -p "$MAC"
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MAC/uname"
+printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MAC/scutil"
+chmod +x "$MAC/uname" "$MAC/scutil"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-a > "$LOCK/host"
+PATH="$MAC:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock is reclaimed after a network rename" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-z > "$LOCK/host"
+PATH="$MAC:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a lock from another host is kept" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "1:left"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+
 # Where mkdir is not exclusive (uutils), a second reclaimer's mkdir of the
 # guard answers 0 while another holds it: only the guard's claim decides.
 mkdir "$LOCK"

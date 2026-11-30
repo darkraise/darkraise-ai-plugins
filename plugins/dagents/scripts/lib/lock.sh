@@ -14,11 +14,23 @@ dr_proc_start() {
   fi
 }
 
+# dr_host_id — this machine's name in a lock's owner record. On macOS uname -n
+# follows the network (DHCP, a VPN), so a lock taken before a change would read
+# as another machine's; LocalHostName stays put.
+dr_host_id() {
+  local name
+  if [ "$(uname -s)" = Darwin ] && name=$(scutil --get LocalHostName 2>/dev/null) && [ -n "$name" ]; then
+    printf '%s\n' "$name"
+  else
+    uname -n
+  fi
+}
+
 # dr_lock_claim DIR — record this shell as the owner of the lock directory DIR
 # it just created. The pid is written last: a lock without one is unowned.
 dr_lock_claim() {
   dr_proc_start "$$" > "$1/start" || true
-  if ! { uname -n > "$1/host" && printf '%s\n' "$$" > "$1/pid"; }; then
+  if ! { dr_host_id > "$1/host" && printf '%s\n' "$$" > "$1/pid"; }; then
     rm -f -- "$1/start" "$1/host" "$1/pid" "$1/claim"; rmdir -- "$1" 2>/dev/null
     return 1
   fi
@@ -87,7 +99,7 @@ dr_lock_reclaim() {
   start="$(cat "$lock/start" 2>/dev/null)"
   if [ -d "$lock" ] && [ -z "$pid" ]; then
     dr_lock_old "$lock" && stale=0
-  elif [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$host" ] && [ "$host" = "$(uname -n)" ]; then
+  elif [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$host" ] && [ "$host" = "$(dr_host_id)" ]; then
     if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then
       stale=0
     else
