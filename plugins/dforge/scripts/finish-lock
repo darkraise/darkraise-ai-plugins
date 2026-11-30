@@ -19,6 +19,7 @@ take records the caller (its active run, else its session) as the holder:
       once on a failed lock. --plan and --base default to the caller's run.
       take --checkout DIR names the checkout the finish merges in (default
       the primary); only the primary is refused as another run's workspace.
+      A re-take naming another checkout moves the caller's lock to it.
 release removes the caller's held lock. fail marks it failed at --head
       (the HEAD of the lock's checkout by default). clear removes a failed
       lock, from any session. status prints the lock.
