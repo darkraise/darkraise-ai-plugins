@@ -599,6 +599,33 @@ has "usable codex: an eligible task without Executor warns" "$out" "WARN Task 1:
 check "usable codex: the warning does not fail the lint" "$status" "0"
 lacks "usable codex: a risk-2 task is not named" "$out" "WARN Task 2: lane-eligible"
 check "usable codex: the probe runs once" "$(calls)" "1"
+# no_timeout_path DIR — fills DIR with a wrapper for every command on PATH
+# (first one wins) except timeout and gtimeout.
+no_timeout_path() {
+  local d f n IFS=:
+  mkdir -p "$1"
+  for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      n=${f##*/}
+      case $n in timeout | gtimeout | timeout.exe | gtimeout.exe) continue ;; esac
+      [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$1/$n" ] || continue
+      printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$f" > "$1/$n"
+    done
+  done
+  chmod +x "$1"/*
+}
+case $(uname -s) in
+  MINGW* | MSYS*) printf 'ok   - %s (skipped: Git Bash ships GNU timeout)\n' "the roster probe runs through gtimeout" ;;
+  *)
+    NT="$TMP/no-timeout-bin"; no_timeout_path "$NT"
+    printf '#!/bin/sh\nprintf "called\\n" >> "%s"\nexec "%s" "$@"\n' "$TMP/gtimeout.log" "$(command -v timeout)" > "$NT/gtimeout"
+    chmod +x "$NT/gtimeout"
+    rm -f probe-calls gtimeout.log; PATH="$NT" lint p1.md
+    check "the roster probe runs through gtimeout" \
+      "$(grep -c called "$TMP/gtimeout.log" 2>/dev/null)|$(grep -cF 'WARN Task 1: lane-eligible with no **Executor:** line (codex gpt-6.2-sol / low)' <<<"$out")" "1|1"
+    ;;
+esac
 rm -f probe-calls; lint p1.md --no-probe
 lacks "--no-probe: no lane warning" "$out" "lane-eligible"
 check "--no-probe: the roster never runs" "$(calls)" "0"
