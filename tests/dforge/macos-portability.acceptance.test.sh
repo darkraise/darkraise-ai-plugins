@@ -133,7 +133,7 @@ programs() {
     printf '%s\n' "${line%%\'*}"
   done < <(/usr/bin/grep -F -e "sed -E 's/^\\*\\*$2:\\*\\*" "$1")
 }
-sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 next-step:Program:1 next-step:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
+sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 next-step:Program:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
 for site in $sites; do
   f=${site%%:*} rest=${site#*:} F=${rest%%:*} want=${rest##*:}
   progs=$(programs "$S/$f" "$F")
