@@ -104,7 +104,7 @@ depth_plan() {
     !done && index($0, "**Spec:**") == 1 { print; done = 1 }' <<<"$header")
   spec=none
   if [ -n "$spec_line" ]; then
-    spec_path=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$spec_line")
+    spec_path=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$spec_line")
     if [ -n "$spec_path" ] && [ "$spec_path" != "$spec_line" ]; then
       dagents_stores_init "$root"
       spec_file=$(dagents_resolve "$spec_path" "$root")

@@ -177,7 +177,7 @@ task_agents() {
     END { sub(/^.*:/, "", a); if (a != "") print a }
   ')
   if [ -n "$agent" ]; then printf '%s\n' "$agent"; return; fi
-  plan_task_text "$src" "$1" | sed -nE 's/^\*\*Implementer:\*\*[ \t]*`?([^` \t]+)`?.*/\1/p' | sed 's/^.*://'
+  plan_task_text "$src" "$1" | sed -nE 's/^\*\*Implementer:\*\*[[:blank:]]*`?([^`[:blank:]]+)`?.*/\1/p' | sed 's/^.*://'
 }
 
 # matched_tasks FILE... — the tasks whose Files blocks name one of FILE, comma

@@ -739,7 +739,7 @@ agent_rank() {
 
 implementer_of() {
   plan_task_text "$src" "$1" | plan_lines Implementer | head -n 1 \
-    | sed -nE 's/^\*\*Implementer:\*\*[ \t]*`?([^` \t]+)`?.*/\1/p' | sed 's/^.*://' | tr -d '\r'
+    | sed -nE 's/^\*\*Implementer:\*\*[[:blank:]]*`?([^`[:blank:]]+)`?.*/\1/p' | sed 's/^.*://' | tr -d '\r'
 }
 
 strip_excerpt() { awk '/^## Plan header excerpt$/ { skip = 1 } /^## UI\/UX contract items$/ { skip = 0 } !skip { print }' "$1"; }

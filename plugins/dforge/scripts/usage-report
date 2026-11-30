@@ -89,7 +89,7 @@ if [ -n "$plan" ]; then
   fi
   args+=(--plan "$(dr_native_path "$plan_file")" --ledger "$(dr_native_path "$ledger")" --workspace "$(dr_native_path "$ws")")
   if [ -f "$plan_file" ]; then
-    spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$(plan_header_line "$plan_file" Spec)")
+    spec=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$(plan_header_line "$plan_file" Spec)")
     if [ -n "$spec" ]; then
       register=$(register_for_spec "$top" "$spec")
       register=${register%%$'\n'*}

@@ -89,7 +89,7 @@ if [ "$codex" -eq 1 ]; then
     echo "plan-lint: cannot read the routing policy version from $ROUTING: $cause" >&2
     exit 2
   fi
-  got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[ \t]+`?([^ \t`]+)`?[ \t]*$/\3/p' <<<"$unfenced_header" | head -n 1)
+  got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[[:blank:]]+`?([^[:blank:]`]+)`?[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
   if [ "$got_policy" != "$want_policy" ]; then
     policy_ok=0
     say ERROR header "Routing policy is ${got_policy:-missing}, not $want_policy; convert the plan per README.md §Migrating Codex plans to codex-v5"
@@ -108,7 +108,7 @@ done
 
 spec_line=$(header_line Spec)
 if [ -n "$spec_line" ]; then
-  spec_path=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$spec_line")
+  spec_path=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$spec_line")
   [ -f "$(dforge_resolve "$spec_path" "$root")" ] || say ERROR header "Spec path does not exist: $spec_path"
 fi
 
@@ -210,8 +210,9 @@ awk "$_PLAN_AWK"'
   }
 ' "$src" >> "$findings"
 
+tab=$'\t'
 index_lines=$(awk '{ h = $0; sub(/[ \t]+$/, "", h) } h == "## Task index" { on = 1; next } on && /^## / { exit } on && /^[0-9]+\. / { print }' <<<"$header" \
-  | sed -E 's/^([0-9]+)\. /\1\t/')
+  | sed -E "s/^([0-9]+)\. /\1${tab}/")
 # A missing index is already reported as a missing section.
 if [ -z "$lettered" ] && grep -qxF "## Task index" <<<"$header_headings"; then
   [ "$index_lines" = "$tasks" ] || say ERROR header "Task index does not match the task headings (numbers and titles, in order)"
