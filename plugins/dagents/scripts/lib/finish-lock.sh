@@ -82,7 +82,7 @@ _fl_rev() { git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null | tr -d 
 # cannot be judged and counts as running.
 _fl_proc_live() {
   local pid=$1 host=$2 start=$3 now
-  [ "$host" = "$(dr_host_id)" ] || return 0
+  dr_host_is_self "$host" || return 0
   [[ $pid =~ ^[0-9]+$ ]] || return 1
   if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then return 1; fi
   now=$(dr_proc_start "$pid")

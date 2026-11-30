@@ -26,6 +26,14 @@ dr_host_id() {
   fi
 }
 
+# dr_host_is_self HOST — HOST names this machine: its dr_host_id, or its
+# uname -n, which a record written by an earlier release carries (the locks
+# dagents-migrate reads among them), so a Mac keeps judging those records as
+# its own.
+dr_host_is_self() {
+  [ -n "$1" ] && { [ "$1" = "$(dr_host_id)" ] || [ "$1" = "$(uname -n)" ]; }
+}
+
 # dr_lock_claim DIR — record this shell as the owner of the lock directory DIR
 # it just created. The pid is written last: a lock without one is unowned.
 dr_lock_claim() {
@@ -99,7 +107,7 @@ dr_lock_reclaim() {
   start="$(cat "$lock/start" 2>/dev/null)"
   if [ -d "$lock" ] && [ -z "$pid" ]; then
     dr_lock_old "$lock" && stale=0
-  elif [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$host" ] && [ "$host" = "$(dr_host_id)" ]; then
+  elif [[ "$pid" =~ ^[0-9]+$ ]] && dr_host_is_self "$host"; then
     if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then
       stale=0
     else
