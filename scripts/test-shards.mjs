@@ -79,7 +79,7 @@ export const windowsSeconds = {
   'tests/dforge/lock.test.sh': 10,
   'tests/dforge/measured-proposals.acceptance.test.sh': 535,
   'tests/dforge/next-session-routing.acceptance.test.sh': 675,
-  'tests/dforge/next-step.test.sh': 1560,
+  'tests/dforge/next-step.test.sh': 2000,
   'tests/dforge/next-step-print.test.sh': 385,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dforge/plan-amend.test.sh': 390,
@@ -196,8 +196,8 @@ export const windowsSeconds = {
   'tests/dagents/lens-route.test.sh': 185,
   'tests/dagents/lock.test.sh': 10,
   'tests/dagents/native-routing.test.sh': 10,
-  'tests/dagents/next-session-routing.acceptance.test.sh': 400,
-  'tests/dagents/next-step.test.sh': 1300,
+  'tests/dagents/next-session-routing.acceptance.test.sh': 675,
+  'tests/dagents/next-step.test.sh': 1500,
   'tests/dagents/next-step-print.test.sh': 315,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dagents/plan-amend.test.sh': 390,
@@ -287,6 +287,9 @@ export const windowsSeconds = {
 // 750 s with 185 of 188; their weights are scaled by those shares. Limits of
 // the suites that passed above 75% of theirs in that run went up with them.
 // auto-run's 3000 s is why both Windows steps run for 52 minutes.
+// Run 46350058651 killed dforge's next-step at 1950 s with 348 of 353 checks
+// and dagents' next-session-routing at 600 s with 265 of 270; dagents'
+// next-step passed in 1489 s.
 // Both workspace suites are weighted 870 s from their local time, so their
 // limit is 1100 s. The feature-workspace QA suites run 52 s and 49 s here,
 // the workspace suite's 16 s scaled the same way, so theirs is 3600 s.
@@ -304,17 +307,18 @@ export const suiteSeconds = {
   'tests/dforge/task-loop-steps.acceptance.test.sh': 1200,
   'tests/dforge/task-step-base.test.sh': 1200,
   'tests/dforge/task-step.test.sh': 900,
-  'tests/dforge/next-step.test.sh': 1950,
+  'tests/dforge/next-step.test.sh': 2500,
   'tests/dforge/auto-run.test.sh': 3000,
   'tests/dforge/measured-proposals.acceptance.test.sh': 900,
   'tests/dforge/next-session-routing.acceptance.test.sh': 950,
+  'tests/dagents/next-session-routing.acceptance.test.sh': 950,
   'tests/dforge/turn-end.test.sh': 1200,
   'tests/dagents/turn-end.test.sh': 1100,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 1000,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 1000,
   'tests/dagents/auto-run.test.sh': 3000,
   'tests/dagents/faster-plans.acceptance.test.sh': 1125,
-  'tests/dagents/next-step.test.sh': 1650,
+  'tests/dagents/next-step.test.sh': 1900,
   'tests/dagents/plan-lint.test.sh': 1200,
   'tests/dagents/speed-and-cost-followups.acceptance.test.sh': 1200,
   'tests/dagents/plan-revise.test.sh': 900,
