@@ -384,6 +384,7 @@ jobs:
         timeout-minutes: 8
         run: bash tests/dforge/macos-smoke.test.sh
       - name: dagents smoke suite
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: bash tests/dagents/macos-smoke.test.sh
 

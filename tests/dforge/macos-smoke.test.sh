@@ -205,5 +205,13 @@ has "agy state lines carry a tab: a config line" "$out" "config${tab}"
 has "agy state lines carry a tab: a hook line" "$out" "hook${tab}"
 check "agy state lines carry a tab: every line" "$(grep -cvE "^(config|hook)${tab}" <<<"$out")" "0"
 
+# dr_host_id on the host itself: LocalHostName from the real scutil on macOS.
+want=$(uname -n)
+if [ "$(uname -s)" = Darwin ]; then
+  local_name=$(scutil --get LocalHostName 2>/dev/null)
+  [ -z "$local_name" ] || want=$local_name
+fi
+check "dr_host_id names this host by its LocalHostName on macOS" "$( . "$S/lib/lock.sh"; dr_host_id)" "$want"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
