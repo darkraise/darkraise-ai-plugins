@@ -281,6 +281,7 @@ while IFS= read -r pat; do
 done <<<"$last_patterns"
 
 # --- A9, A10, A11: GNU timeout under another name, or none ---
+timeout_cases() {
 # no_timeout_path DIR — links to every command on PATH except timeout and gtimeout.
 no_timeout_path() {
   local d f n IFS=:
@@ -339,6 +340,11 @@ out=$(sess_start "$TO")
 check "A11: with timeout on PATH no coreutils line" "$(/usr/bin/grep -c 'coreutils' <<<"$out")" "0"
 out=$(sess_start "$GT")
 check "A11: with gtimeout on PATH no coreutils line" "$(/usr/bin/grep -c 'coreutils' <<<"$out")" "0"
+}
+case $(uname -s) in
+  MINGW* | MSYS*) printf 'ok   - %s\n' "A9-A11: skipped, Git Bash ships GNU timeout" ;;
+  *) timeout_cases ;;
+esac
 
 # --- A13: a dead owner's lock after the network renamed the Mac ---
 MAC="$TMP/mac"
