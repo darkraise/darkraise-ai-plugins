@@ -1,7 +1,15 @@
 # Sourced by the workspace suites. Each helper writes only under the
 # directory it is given and $HOME.
 
-ws_native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
+# ws_native PATH — PATH as git prints it on Git Bash: C:/… with 8.3 names
+# expanded from the deepest existing ancestor; PATH unchanged elsewhere.
+ws_native() {
+  command -v cygpath >/dev/null 2>&1 || { printf "%s\n" "$1"; return; }
+  local head tail=""
+  head=$(cygpath -m "$1")
+  while [ -n "$head" ] && [ ! -e "$head" ] && [[ $head == */* ]]; do tail="/${head##*/}$tail" head=${head%/*}; done
+  printf "%s%s\n" "$(cygpath -m -l "$head" 2>/dev/null || printf "%s" "$head")" "$tail"
+}
 
 # ws_repo DIR — a primary on main holding an epic register whose two open
 # rows assign one spec each, and a register covering the first spec.
