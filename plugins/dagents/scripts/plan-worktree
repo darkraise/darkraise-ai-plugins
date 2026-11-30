@@ -22,9 +22,10 @@
 #                             worktree (its other state moved to the
 #                             primary's removed-worktrees/), return a borrowed
 #                             one to its branch, keep any other, and delete
-#                             BRANCH. Exit 4 unmerged, 5 uncommitted files,
-#                             6 a removal or switch git refused, 2 a PATH
-#                             outside this repository
+#                             BRANCH. Exit 4 unmerged or a feature
+#                             workspace, 5 uncommitted files, 6 a removal or
+#                             switch git refused, 2 a PATH outside this
+#                             repository
 #
 # PLAN_WORKTREE_NOW (epoch seconds) stands in for the clock in tests.
 set -euo pipefail
