@@ -149,7 +149,7 @@ _register_plan_rows() {
   local id item assigned _rest roadmap m name exit mreg state note specs
   dforge_stores_init "$root"
   line=$(plan_header_line "$plan" Spec)
-  [ -z "$line" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$line")
+  [ -z "$line" ] || spec=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$line")
   line=$(plan_header_line "$plan" Program)
   [[ $line =~ ^\*\*Program:\*\*\ \`?([^\`\ ]+) ]] && ppath=${BASH_REMATCH[1]}
   [ -n "$spec$ppath" ] || return 0

@@ -8,7 +8,7 @@ export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validat
 
 const WINDOWS_SHARDS = Array.from({ length: 16 }, (_, i) => i + 1);
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
-const RELEASE_GATE = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents'];
+const RELEASE_GATE = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
 
 const oneLine = text => String(text).replace(/\s+/g, ' ').trim();

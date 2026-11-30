@@ -104,7 +104,7 @@ suite_row() {
 # from TAP "not ok" lines so the same test reads the same at two commits.
 suite_failing_lines() {
   [ -f "$1" ] || return 0
-  tr -d '\r' < "$1" | grep -E '^[[:space:]]*(not ok|\(fail\)|FAIL)' | sed -E 's/^([[:space:]]*not ok) [0-9]+/\1/'
+  LC_ALL=C tr -d '\r' < "$1" | LC_ALL=C grep -E '^[[:space:]]*(not ok|\(fail\)|FAIL)' | LC_ALL=C sed -E 's/^([[:space:]]*not ok) [0-9]+/\1/'
 }
 
 # suite_fail_set LOG CODE: the failing lines of a failed run's log, one per
@@ -211,7 +211,7 @@ run_at_base() {
   else
     run=$(cd "$wt" && bash "$HERE/suite-run" --timeout "$secs" -- bash -c "$cmd")
     code=$?
-    log=$(printf '%s\n' "$run" | tr -d '\r' | sed -n 's/^log: //p' | tail -n 1)
+    log=$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -n 's/^log: //p' | tail -n 1)
     if [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
       printf '%s\n' "$code"
       rc=0

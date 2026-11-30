@@ -95,7 +95,7 @@ fi
 dispatch=0
 exec_line=$(plan_header_line "$src" Execution)
 if ! plan_is_codex "$(plan_header "$src")" \
-   && { [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[ \t]*`?(inline|subagent)' <<<"$exec_line"; }; then
+   && { [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[[:blank:]]*`?(inline|subagent)' <<<"$exec_line"; }; then
   dispatch=1
 fi
 heavy=""
@@ -160,7 +160,7 @@ else
   ui_line=$(plan_task_text "$src" "$n" | plan_lines 'UI/UX')
   if [ -n "$ui_line" ]; then
     . "$HERE/lib/ui-ux.sh"
-    ui_spec=$(plan_header_line "$src" Spec | sed -E 's/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/')
+    ui_spec=$(plan_header_line "$src" Spec | sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/')
     ui_file=$(dforge_resolve "$ui_spec" "$(_plan_ctx "$plan")")
     ui_ids=$( { grep -oE '(UI|UX|OP)-[0-9]+' <<<"$ui_line" || true; } | awk '!seen[$0]++' | tr '\n' ' ')
     ui_items=""

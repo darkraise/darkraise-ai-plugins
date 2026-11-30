@@ -216,12 +216,12 @@ fi
 # not cover the git directory, and a planted hook or config entry runs code at
 # the session's next git command.
 git_state() { # git_state; prints `config<TAB>origin<TAB>key^Avalue` and `hook<TAB>state<TAB>path` lines
-  local hooks hashes f h files=() modes=()
+  local hooks hashes f h files=() modes=() tab=$'\t'
   hooks=$(git -C "$cwd" rev-parse --path-format=absolute --git-path hooks) || return 1
   # Every scope and include file, one entry per line, in git's order, since the
   # last of a repeated key wins. Values stay in the snapshot directory; only
   # keys and origins reach <out>.wrote.
-  git -C "$cwd" config --list --show-origin -z | tr '\n\0' '\001\n' | paste - - | sed 's/^/config\t/' ||
+  git -C "$cwd" config --list --show-origin -z | tr '\n\0' '\001\n' | paste - - | sed "s/^/config${tab}/" ||
     return 1
   [ -d "$hooks" ] || return 0
   # A hook runs only when executable, and a symlinked one runs its target.
@@ -237,7 +237,7 @@ git_state() { # git_state; prints `config<TAB>origin<TAB>key^Avalue` and `hook<T
     if [ "${#files[@]}" -gt 0 ]; then
       hashes=$(git -C "$cwd" hash-object --no-filters -- "${files[@]}" | tr -d '\r') || exit 1
       paste -d ':' <(printf '%s\n' "$hashes") <(printf '%s\n' "${modes[@]}") |
-        paste - <(printf '%s\n' "${files[@]}") | sed 's/^/hook\t/'
+        paste - <(printf '%s\n' "${files[@]}") | sed "s/^/hook${tab}/"
     fi
   } | LC_ALL=C sort
 }

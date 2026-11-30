@@ -464,7 +464,7 @@ draft_planned() {
   local want name file sub spec
   want=$(dforge_name_key "$2")
   while IFS=$'\t' read -r name file sub; do
-    spec=$(tr -d '\r' < "$file" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -n 1 | sed 's/^`\([^`]*\)`.*/\1/; t; s/[[:space:]].*//')
+    spec=$(tr -d '\r' < "$file" | sed -n 's/^\*\*Spec:\*\*[[:space:]]*//p' | head -n 1 | sed -e 's/^`\([^`]*\)`.*/\1/' -e t -e 's/[[:space:]].*//')
     [ "$(dforge_name_key "$spec")" = "$want" ] && return 0
   done < <(_spec_plan_files "$1" "$2")
   return 1
@@ -728,10 +728,10 @@ else
     next_line="The branch \`$branch\` in \`$root\` still waits for integration; run dforge:finishing-a-development-branch when you choose merge, pr or discard."
     prompt="Finish \`$rel\` with dforge:finishing-a-development-branch: the branch $branch in $root is kept unintegrated."
   elif [ "$complete" -eq 1 ]; then
-    spec=$(sed -E 's/^\*\*Program:\*\*[ \t]*(`([^`]+)`|([^ \t]+)).*/\2\3/' <<<"$program")
+    spec=$(sed -E 's/^\*\*Program:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$program")
     k=$(grep -oE 'sub-project [0-9]+ of [0-9]+' <<<"$program" | head -n 1 | awk '{print $2}' || true)
     n=$(grep -oE 'sub-project [0-9]+ of [0-9]+' <<<"$program" | head -n 1 | awk '{print $4}' || true)
-    next_title=$(sed -nE 's/.*( — | – | - | -- )next:[ \t]*(.*[^ \t])[ \t]*$/\2/p' <<<"$program")
+    next_title=$(sed -nE 's/.*( — | – | - | -- )next:[[:blank:]]*(.*[^[:blank:]])[[:blank:]]*$/\2/p' <<<"$program")
     launch=0
 
     # An item register outranks the Program line. `next:` is copied from the
@@ -792,7 +792,7 @@ else
     elif [ -z "$program" ]; then
       status_line="Plan \`$rel\` is complete."
       next_line="Nothing — the plan records no follow-on work."
-    elif grep -qE '( — | – | - | -- )last[ \t]*$' <<<"$program" || { [ -n "$k" ] && [ "$k" -ge "$n" ]; }; then
+    elif grep -qE '( — | – | - | -- )last[[:blank:]]*$' <<<"$program" || { [ -n "$k" ] && [ "$k" -ge "$n" ]; }; then
       status_line="Plan \`$rel\` is complete${k:+; sub-project $k of $n is done}."
       next_line="Nothing — every sub-project of \`$spec\` is done."
     elif [ -n "$next_title" ] && [ -n "$k" ]; then
