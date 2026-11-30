@@ -173,10 +173,11 @@ jobs:
           timeout 420s "$CLAUDE" plugin test plugins/dforge
 
       # On GitHub's runner, which a fallback run uses, the suites outgrew 690 s
-      # on 2026-10-26; the homelab runner takes about two thirds as long.
+      # on 2026-10-26 and 1500 s on 2026-11-30; the homelab runner takes about
+      # two thirds as long.
       - name: Run maintained regression suites
-        timeout-minutes: 27
-        run: timeout --kill-after=10s 1500s node scripts/test-all.mjs
+        timeout-minutes: 34
+        run: timeout --kill-after=10s 1950s node scripts/test-all.mjs
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
