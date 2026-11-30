@@ -408,8 +408,9 @@ later: they ask `git rev-parse` for `--path-format=absolute`. GNU timeout is
 needed by `scripts/suite-run`, `scripts/task-step`'s worktree setup,
 `scripts/repo-audit`'s handoff list, the review runner
 (`scripts/run-codex-review.sh`), the executor runners
-(`scripts/run-codex-task.sh` and `scripts/run-agy-task.sh`) and the Codex and
-agy gates (`scripts/codex-gate` and `scripts/agy-gate`, which report
+(`scripts/run-codex-task.sh` and `scripts/run-agy-task.sh`), the executor
+probe (`scripts/detect-executors.sh`) and the Codex and agy gates
+(`scripts/codex-gate` and `scripts/agy-gate`, which report
 `reason=no-timeout` without it). It is found as `timeout` or as `gtimeout`,
 the name Homebrew's `coreutils` installs it under on macOS (`brew install
 coreutils`); the SessionStart hook says so when neither is on PATH. The rest are
