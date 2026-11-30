@@ -96,6 +96,8 @@ fw_create() {
 # fw_lane — the lane L of plan PE, opened without --launch, with one commit.
 fw_lane() {
   L=$(run_in "$W" bash "$WSS" --session "$SID" lane open --plan "$PE" | sed -n 's/^lane //p')
+  # An empty L would put the lane's state files under / .
+  [ -n "$L" ] || { echo "fixture: lane open printed no lane" >&2; L="$TMP/missing"; }
   commit_file "$L" exports
 }
 
