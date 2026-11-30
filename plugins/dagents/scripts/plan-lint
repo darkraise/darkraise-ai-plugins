@@ -17,6 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/register.sh"
 . "$HERE/lib/executor-session.sh"
+. "$HERE/lib/timeout.sh"
 # jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
 # form pwd gives on Git Bash.
 ROUTING="$HERE/../reference/codex-routing.json"
@@ -484,7 +485,12 @@ if [ -n "$lane" ] && [ "$probe" -eq 1 ] && [ "$mode" != inline ]; then
     executor_session_on "$eid" lane && on_ids="$on_ids $eid "
   done
   if [ -n "$on_ids" ]; then
-    roster=$(timeout 30 bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    # Unbounded without GNU timeout: the warning it feeds is advisory.
+    if dagents_timeout; then
+      roster=$("$DAGENTS_TIMEOUT" 30 bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    else
+      roster=$(bash "${PLAN_LINT_ROSTER:-$HERE/detect-executors.sh}" 2>/dev/null) || roster=""
+    fi
     usable_ids=$(jq -r '.[]? | select(.usable == true) | .id' <<<"$roster" 2>/dev/null | tr -d '\r')
     # The rows are in ranked order, so the first one that survives the filters
     # names the executor the task would go to; later rows for it are dropped.

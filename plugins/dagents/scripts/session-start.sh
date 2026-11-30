@@ -9,6 +9,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 . "${SCRIPT_DIR}/lib/roots.sh"
+. "${SCRIPT_DIR}/lib/timeout.sh"
 
 stdin_json="$(cat 2>/dev/null || true)"
 # A second workflow plugin enabled beside dagents: the guard's block is the
@@ -160,13 +161,21 @@ if [ -n "$roadmap_root" ] && dagents_dforge4_layout "$roadmap_root"; then
   context="${context}\n\n$(escape_for_json "$dforge_line")"
 fi
 
+# GNU timeout under neither name (macOS ships none): suite-run, task-step and
+# the review runners refuse to start, so every start says how to install it.
+timeout_line=""
+if ! dagents_timeout; then
+  timeout_line="dagents: GNU timeout is not installed: run brew install coreutils (Homebrew installs it as gtimeout); suite-run, task-step and the review runners need it."
+  context="${context}\n\n$(escape_for_json "$timeout_line")"
+fi
+
 # The compact source is detected without jq, so a machine without jq still
 # gets the handoff and ledger sections. Hook output over 10,000 characters is
 # replaced by a file reference, so the snapshot gets only the room the entry
 # point leaves, with headroom for the wrapper text.
 if grep -qE '"source"[[:space:]]*:[[:space:]]*"compact"' <<<"$stdin_json" \
    && . "${SCRIPT_DIR}/lib/snapshot.sh" 2>/dev/null; then
-  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#dforge_line} ))
+  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#dforge_line} - ${#timeout_line} ))
   [ "$cap" -le "$SNAPSHOT_CAP" ] || cap=$SNAPSHOT_CAP
   if [ "$cap" -gt 1000 ]; then
     # Transcript text can carry raw C0 controls (pasted terminal output with

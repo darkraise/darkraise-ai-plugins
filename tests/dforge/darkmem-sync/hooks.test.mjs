@@ -269,6 +269,46 @@ test("the Stop push bounds its config lookup apart from the push, which keeps it
   assert.ok(s.stub.db.requests.some(r => r.method === "POST" && r.path === "/api/v1/worklog/entries"), "the push still sent the ledger");
 });
 
+// A directory holding a wrapper for every command on PATH (first one wins)
+// except timeout and gtimeout.
+function noTimeoutBin(dir, searchPath) {
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  for (const d of searchPath.split(path.delimiter)) {
+    let names;
+    try { names = fs.readdirSync(d); } catch { continue; }
+    for (const name of names) {
+      if (/^g?timeout(\.exe)?$/.test(name) || fs.existsSync(path.join(bin, name))) continue;
+      const file = path.join(d, name);
+      try {
+        if (!fs.statSync(file).isFile()) continue;
+        fs.accessSync(file, fs.constants.X_OK);
+      } catch { continue; }
+      fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${file}" "$@"\n`, { mode: 0o755 });
+    }
+  }
+  return bin;
+}
+
+test("the hooks bound their commands with gtimeout where timeout is missing", {
+  skip: (!hasJq && "jq is not on PATH")
+    || (!hasGnuTimeout && "GNU timeout is not on PATH")
+    || (process.platform === "win32" && "the PATH shim is a POSIX shell script"),
+}, async t => {
+  const s = await setup(t);
+  write(path.join(s.home.workRoot, "sdd", "p1", "progress.md"), "# SDD ledger — plan: docs/dforge/plans/p1.md\nTask 1: a\n");
+  const dir = scratch("dmh-gtmo-");
+  const log = path.join(dir, "gtimeout.log");
+  const real = spawnSync("bash", ["-c", "command -v timeout"], { encoding: "utf8" }).stdout.trim();
+  const bin = noTimeoutBin(dir, s.env.PATH);
+  fs.writeFileSync(path.join(bin, "gtimeout"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const env = { ...s.env, PATH: bin };
+  const payload = { hook_event_name: "Stop", session_id: "sid-stop", cwd: s.repo, transcript_path: "", stop_hook_active: false };
+  assert.deepEqual(await runHook("darkmem-stop-push.sh", payload, { cwd: s.repo, env }), { code: 0, stdout: "", stderr: "" });
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+  assert.match(calls.find(line => /dforge_project/.test(line)) ?? "", /^-k \d+ 30 bash -c /, calls.join("\n"));
+});
+
 test("the watchdog bounds a command and its children where GNU timeout is missing", { skip: WATCHDOG_SKIP }, async () => {
   const dir = scratch("dmh-wd-");
   const pidFile = path.join(dir, "child.pid");

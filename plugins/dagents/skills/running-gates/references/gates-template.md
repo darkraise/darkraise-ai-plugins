@@ -56,7 +56,7 @@ plugin. Its documented launch is interactive
 below is unverified, so run it once by hand before relying on it.
 
 ## 5. Security scan of the branch
-Command: `timeout 1800 claude --agent claude-security:claude-security -p "Scan this branch's changes"`
+Command: `bash <plugin-root>/scripts/with-timeout 1800 claude --agent claude-security:claude-security -p "Scan this branch's changes"`
 Green: the scan reports no finding at High severity or above
 Evidence: judgment
 Applies: always
