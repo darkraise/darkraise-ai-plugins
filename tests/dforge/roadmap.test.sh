@@ -443,12 +443,13 @@ git -C "$FW" worktree add -q ../fw-media -b feat/media
 git -C "$FW" worktree add -q ../fw-data -b feat/data
 MW=$(git -C "$TMP/fw-media" rev-parse --show-toplevel)
 DW=$(git -C "$TMP/fw-data" rev-parse --show-toplevel)
+FWT=$(git -C "$FW" rev-parse --show-toplevel)
 ws_hand "$MW" docs/dforge/roadmaps/media.md
 ws_hand "$DW" docs/dforge/registers/2026-11-28-data-programme.md
 
 check "roadmap_file: workspace programmes — a roadmap workspace" "$(roadmap_file "$MW")" "$MW/docs/dforge/roadmaps/media.md"
 check "roadmap_file: workspace programmes — an epic-register workspace" "$(roadmap_file "$DW")" ""
-check "roadmap_file: workspace programmes — the primary" "$(roadmap_file "$FW")" "$FW/docs/dforge/roadmap.md"
+check "roadmap_file: workspace programmes — the primary" "$(roadmap_file "$FW")" "$FWT/docs/dforge/roadmap.md"
 
 check "programme_scope: epic-register workspace" "$(programme_scope "$DW")" \
   "$(printf 'programme\tdocs/dforge/registers/2026-11-28-data-programme.md\nregister\t%s\nregister\t%s' \
@@ -460,7 +461,7 @@ check "programme_scope: outside, a plan of the epic register" \
 
 OUT=$(cd "$FW" && programme_scope "$FW" docs/dforge/plans/2026-11-29-aot.md)
 check "programme_scope: outside, a plan of a milestone epic" \
-  "$(grep -c "^register	$FW/docs/dforge/registers/media-m1.md$" <<<"$OUT"):$(grep -c "^register	$FW/docs/dforge/registers/aot.md$" <<<"$OUT")" "1:1"
+  "$(grep -c "^register	$FWT/docs/dforge/registers/media-m1.md$" <<<"$OUT"):$(grep -c "^register	$FWT/docs/dforge/registers/aot.md$" <<<"$OUT")" "1:1"
 
 # Only the data workspace: the media one would own media-m1.md and aot.md.
 mv "$MW/.dforge/sdd/workspace.json" "$TMP/media-workspace.json"
@@ -474,10 +475,10 @@ check "roadmap_line: names the workspace roadmap when closed" "$(roadmap_line "$
 
 check "programme_registers: roadmap and epic register — a roadmap" \
   "$(programme_registers "$FW" docs/dforge/roadmap.md)" \
-  "$(printf '%s\n' "$FD/registers/media-m1.md" "$FD/registers/aot.md")"
+  "$(printf '%s\n' "$FWT/docs/dforge/registers/media-m1.md" "$FWT/docs/dforge/registers/aot.md")"
 check "programme_registers: roadmap and epic register — an epic register" \
   "$(programme_registers "$FW" docs/dforge/registers/2026-11-28-data-programme.md)" \
-  "$(printf '%s\n' "$FD/registers/2026-11-28-data-programme.md" "$FD/registers/data-gates.md")"
+  "$(printf '%s\n' "$FWT/docs/dforge/registers/2026-11-28-data-programme.md" "$FWT/docs/dforge/registers/data-gates.md")"
 
 # --- scripts/roadmap reads the workspace roadmap ---
 printf '%s\n' '# Tiny' '' '| M | Name | Exit criteria | Register | State | Note |' '|---|---|---|---|---|---|' \
@@ -529,6 +530,11 @@ sum=$(cksum < "$GR/$FILM")
 ERR=$(cd "$GR" && bash "$RM" close M1 --note x --file "$FILM" 2>&1 >/dev/null); RC=$?
 check "A21: roadmap writes to an owned roadmap are refused outside — close in the primary" \
   "$RC:$ERR:$(cksum < "$GR/$FILM")" "4:roadmap: $FILM belongs to the programme of workspace $GRW ($FILM); run this there:$sum"
+# A root spelled unlike git's top (a link here, /tmp against C:/ on Git Bash).
+ln -s "$GR" "$TMP/gr-link"
+ERR=$(cd "$TMP/gr-link" && bash "$RM" close --root "$TMP/gr-link" M1 --note x --file "$FILM" 2>&1 >/dev/null); RC=$?
+check "A21: roadmap writes to an owned roadmap are refused outside — the refusal names the roadmap from a root git spells otherwise" \
+  "$RC:$ERR" "4:roadmap: $FILM belongs to the programme of workspace $GRW ($FILM); run this there"
 OUT=$(cd "$GR" && bash "$RM" status --file "$FILM" 2>&1); RC=$?
 check "A21: roadmap writes to an owned roadmap are refused outside — status in the primary" "$RC:$(sed -n 1p <<<"$OUT")" "0:M1 Film — open — 1 of 1 epics resolved"
 (cd "$GRW" && bash "$RM" close M1 --note x --file "$FILM" >/dev/null 2>&1); RC=$?
