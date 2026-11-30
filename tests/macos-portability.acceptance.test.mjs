@@ -151,7 +151,7 @@ test('A17: the macos job runs on macos-15 on every push and pull request', t => 
   }
 });
 
-test('A17: the macos job puts /bin/bash first on PATH and fails unless bash is 3.2 and sed is not GNU', t => {
+test('A17: the macos job puts /bin/bash first on PATH and fails unless bash is 3.2 and sed is not GNU', { skip: process.platform === 'win32' && 'runs the macos job steps under /bin/bash; the validate job runs it on Linux and the macos job is A17 itself' }, t => {
   const putFirst = stepWith('GITHUB_PATH');
   const assertStep = stepWith('sed --version');
   assert.ok(putFirst, 'a step adds a bash directory to PATH');
@@ -193,7 +193,7 @@ test('A17: the macos job puts /bin/bash first on PATH and fails unless bash is 3
   assert.notEqual(check(t, { bash: '3.2.57(1)', sedGnu: true }).status, 0, 'a sed that answers --version fails the job');
 });
 
-test('A17: the macos job fails when either smoke suite fails', t => {
+test('A17: the macos job fails when either smoke suite fails', { skip: process.platform === 'win32' && 'runs the macos job steps under /bin/bash; the validate job runs it on Linux' }, t => {
   for (const plugin of PLUGINS) {
     const name = `tests/${plugin}/macos-smoke.test.sh`;
     const step = stepWith(name);
