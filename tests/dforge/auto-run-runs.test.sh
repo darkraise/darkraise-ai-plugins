@@ -509,5 +509,15 @@ err=$(cd "$FWS" && bash "$AR" --session s-fws-0009 start --spec "$SP/data4-desig
 check "isolation: a start refused for want of a cockpit prints no isolation notice" \
   "$st|$(tr -d '\r' <<<"$err")" "2|auto-run: no live cockpit in this session"
 
+cp "$FWS/.dforge/sdd/workspace.json" "$TMP/fws-ws.bak"
+jq '.branch = ""' < "$TMP/fws-ws.bak" > "$FWS/.dforge/sdd/workspace.json"
+lane_branch=$(git -C "$FL" symbolic-ref --short HEAD | tr -d '\r')
+ar_in "$FL" --session s-fws-0004 start --spec "$SP/data5-design.md" --isolation in-place >/dev/null 2>&1; st=$?
+ff=$(run_state_file "$FR" s-fws-0004)
+check "A30: a lane whose workspace record names no branch takes its own branch as base" \
+  "$st|$(jq -r .base < "$ff" | tr -d '\r')" "0|$lane_branch"
+ar_in "$FL" --session s-fws-0004 stop --reason "test stop" >/dev/null 2>&1
+mv -f "$TMP/fws-ws.bak" "$FWS/.dforge/sdd/workspace.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
