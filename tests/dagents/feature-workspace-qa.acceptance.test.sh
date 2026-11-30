@@ -36,6 +36,16 @@ nonzero() { # nonzero <name> <exit code>
   else printf 'FAIL - %s\n       want: a non-zero exit\n       got:  %s\n' "$1" "$2"; fail=$((fail + 1)); fi
 }
 selected() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+# nat PATH — PATH as git prints it on Git Bash: C:/… with 8.3 names expanded
+# (cygpath -l needs a path that exists, so the deepest existing ancestor is
+# expanded); PATH unchanged elsewhere.
+nat() {
+  command -v cygpath >/dev/null 2>&1 || { printf '%s\n' "$1"; return; }
+  local head tail=""
+  head=$(cygpath -m "$1")
+  while [ -n "$head" ] && [ ! -e "$head" ] && [[ $head == */* ]]; do tail="/${head##*/}$tail" head=${head%/*}; done
+  printf '%s%s\n' "$(cygpath -m -l "$head" 2>/dev/null || printf '%s' "$head")" "$tail"
+}
 
 TMP="$(mktemp -d)"
 export TMPDIR="$TMP"
@@ -390,7 +400,7 @@ if selected A6; then
   check "A6: next-step --complete exits 0" "$RC" 0
   check "A6: the handoff is written in the workspace" "$([ -f "$W/$STATE/handoff/$G.md" ] && echo yes || echo no)" yes
   check "A6: no handoff is written in the primary" "$([ -f "$R/$STATE/handoff/$G.md" ] && echo yes || echo no)" no
-  has "A6: the block names the workspace as the launch folder" "$OUT" "Launch in \`$W\`"
+  has "A6: the block names the workspace as the launch folder" "$OUT" "Launch in \`$(nat "$W")\`"
   has "A6: the block lists the programme's open row" "$OUT" "$DP"
   has "A6: the block lists the programme's next plan" "$OUT" "$I.md"
   lacks "A6: the block lists no row of the other programme" "$OUT" "media"
@@ -431,7 +441,7 @@ if selected A8; then
   once "$R" bash "$NS" --print --complete "$DOCS/plans/$G.md"
   check "A8: held by a live claim: exits 0" "$RC" 0
   has "A8: held by a live claim: listed as in progress" "$OUT" "In progress elsewhere"
-  has "A8: held by a live claim: the checkout is named" "$OUT" "$R"
+  has "A8: held by a live claim: the checkout is named" "$OUT" "$(nat "$R")"
   has "A8: held by a live claim: the session is named" "$OUT" "s-holde"
   lacks "A8: held by a live claim: the held plan is not routed" "$OUT" "Continue \`$DOCS/plans/$I.md\`"
   has "A8: held by a live claim: the next-ranked plan is routed" "$OUT" "Continue \`$DOCS/plans/$X.md\`"
@@ -459,7 +469,7 @@ if selected A9; then
   has "A9: routes as Resume of the plan" "$OUT" "Resume"
   has "A9: names the plan" "$OUT" "$DOCS/plans/$I.md"
   has "A9: prints no live session" "$OUT" "no live session"
-  has "A9: names the checkout holding the ledger as the launch folder" "$OUT" "Launch in \`$FX/side\`"
+  has "A9: names the checkout holding the ledger as the launch folder" "$OUT" "Launch in \`$(nat "$FX/side")\`"
   lacks "A9: does not launch in the primary" "$OUT" "Launch in \`$R\`"
 fi
 
@@ -681,7 +691,7 @@ if selected A16; then
   rec="$L/$STATE/sdd/worktree.json"
   check "A16: the lane's record is made" "$(jqf "$rec" .kind)" made
   check "A16: the lane's record is for the plan" "$(jqf "$rec" .madeFor)" "$I"
-  check "A16: the lane's record names the workspace" "$(jqf "$rec" .workspace)" "$W"
+  check "A16: the lane's record names the workspace" "$(jqf "$rec" .workspace)" "$(nat "$W")"
   check "A16: the plan's handoff is written in the lane" "$([ -f "$L/$STATE/handoff/$I.md" ] && echo yes || echo no)" yes
   check "A16: no handoff for the plan is written in the workspace" "$([ -f "$W/$STATE/handoff/$I.md" ] && echo yes || echo no)" no
   # finishing the lane's plan while the workspace is idle
@@ -728,7 +738,7 @@ if selected A17; then
   check "A17: lane open on a lane whose claim is gone exits 0" "$RC" 0
   check "A17: it reuses the lane: no worktree was added" "$(wtcount "$R")" "$count"
   check "A17: it reuses the lane: no second lane" "$(ls "$FX" | grep -c -- '--data-imports')" 1
-  has "A17: it names the lane" "$OUT" "$L"
+  has "A17: it names the lane" "$OUT" "$(nat "$L")"
 fi
 
 # ================================================================= A18
@@ -748,7 +758,7 @@ if selected A18; then
   lprompt=$(cat "$(grep -o 'cat [^ ]*lane-prompt\.[^ ]*' <<<"$argv" | head -n 1 | cut -c5-)" 2>/dev/null)
   has "A18: its command line carries the handoff prompt (the plan)" "$lprompt" "$DOCS/plans/$I.md"
   has "A18: its command line carries the handoff prompt (the first instruction)" "$lprompt" "scripts/handoff"
-  has "A18: the prompt names the plan's handoff" "$lprompt" "$L/$STATE/handoff/$I.md"
+  has "A18: the prompt names the plan's handoff" "$lprompt" "$(nat "$L")/$STATE/handoff/$I.md"
   has "A18: the attach command is printed" "$OUT" "tmux attach"
   nt=$(no_tmux_path "$TMP/a18shim")
   check "A18: the fixture PATH really has no tmux" "$(PATH="$nt" command -v tmux >/dev/null 2>&1 && echo yes || echo no)" no
@@ -769,7 +779,7 @@ if selected A20; then
   L=$(lane_of data-imports)
   w "$W" list
   check "A20: list exits 0" "$RC" 0
-  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  line=$(grep -F -- "$(nat "$L")" <<<"$OUT" | head -1)
   has "A20: the lane line names the plan" "$line" "$DOCS/plans/$I.md"
   has "A20: a lane with no claim shows its owner state" "$line" "owner none"
   has "A20: a lane without tmux shows - for the tmux name" "$line" "tmux -"
@@ -779,17 +789,17 @@ if selected A20; then
   claim "$L" "$I" s-lane-1
   ledger "$L" "$I" "Task 1: implementer inline (assigned; base 0000000)"
   w "$W" list
-  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  line=$(grep -F -- "$(nat "$L")" <<<"$OUT" | head -1)
   has "A20: a live owner shows" "$line" "owner live"
   has "A20: the ledger's last line shows" "$line" "Task 1: implementer inline"
   check "A20: the ledger's last line shows its age" "$(grep -cE 'Task 1: implementer inline.*\([0-9]+[smhd]\)' <<<"$line")" 1
   lacks "A20: a fresh ledger is not waiting" "$line" "waiting"
   now=$(date +%s)
   once "$W" env WORKSPACE_NOW=$((now + 1700)) bash "$WS" list
-  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  line=$(grep -F -- "$(nat "$L")" <<<"$OUT" | head -1)
   lacks "A20: 28 minutes without a ledger change is not waiting" "$line" "waiting"
   once "$W" env WORKSPACE_NOW=$((now + 1900)) bash "$WS" list
-  line=$(grep -F -- "$L" <<<"$OUT" | head -1)
+  line=$(grep -F -- "$(nat "$L")" <<<"$OUT" | head -1)
   has "A20: 32 minutes without a ledger change is waiting" "$line" "waiting"
   has "A20: the ledger's last line still shows" "$line" "Task 1: implementer inline"
   check "A20: its age is about 32 minutes" "$(grep -cE '\((31|32)m\)' <<<"$line")" 1
@@ -798,7 +808,7 @@ if selected A20; then
   once "$W" env PATH="$TMP/a20stub/bin:$PATH" bash "$WS" lane open --plan "$P3" --launch
   L3=$(lane_of data-export)
   w "$W" list
-  line=$(grep -F -- "$L3" <<<"$OUT" | head -1)
+  line=$(grep -F -- "$(nat "$L3")" <<<"$OUT" | head -1)
   has "A20: a launched lane shows its tmux session name" "$line" "tmux $(basename "$L3")"
 fi
 
@@ -812,7 +822,7 @@ if selected A21; then
     local name=$1; shift
     once "$R" "$@"
     nonzero "A21: $name in the primary exits non-zero" "$RC"
-    has "A21: $name in the primary names the workspace" "$ALL" "$W"
+    has "A21: $name in the primary names the workspace" "$ALL" "$(nat "$W")"
   }
   refuses "$START_NAME" "${START_CMD[@]}" "$P1" 1
   once "$R" bash "$NS" --kept "$P1"
@@ -856,10 +866,10 @@ if selected A21; then
   rtext=$(cat "$R/$RM2")
   once "$R" bash "$RM" add --file "$RM2" "Second" --exit "more" --register "$DOCS/registers/media-x.md"
   nonzero "A21: roadmap add in the primary exits non-zero" "$RC"
-  has "A21: roadmap add in the primary names the workspace" "$ALL" "$W"
+  has "A21: roadmap add in the primary names the workspace" "$ALL" "$(nat "$W")"
   once "$R" bash "$RM" close M1 --file "$RM2" --note "audit"
   nonzero "A21: roadmap close in the primary exits non-zero" "$RC"
-  has "A21: roadmap close in the primary names the workspace" "$ALL" "$W"
+  has "A21: roadmap close in the primary names the workspace" "$ALL" "$(nat "$W")"
   check "A21: the refused roadmap writes changed nothing" "$(cat "$R/$RM2")" "$rtext"
   once "$W" bash "$RM" add --file "$RM2" "Second" --exit "more" --register "$DOCS/registers/media-x.md"
   check "A21: roadmap add in the workspace exits 0" "$RC" 0
@@ -879,12 +889,12 @@ if selected A22; then
   has "A22: the workspace audit reports the programme register" "$regs" "registers/2026-11-28-data-programme.md"
   has "A22: the workspace audit reports a register covering the programme's specs" "$regs" "registers/data-gates.md"
   lacks "A22: the workspace audit reports no register of another programme" "$regs" "media"
-  has "A22: the workspace audit reports its lane" "$(section Workspaces "$OUT")" "$L"
+  has "A22: the workspace audit reports its lane" "$(section Workspaces "$OUT")" "$(nat "$L")"
   # in the primary: each workspace, with its rows left out of the counts
   once "$R" bash "$AUDIT"
   check "A22: repo-audit in the primary exits 0" "$RC" 0
   regs=$(section "Item registers" "$OUT")
-  has "A22: the primary audit lists the workspace" "$(section Workspaces "$OUT")" "$W"
+  has "A22: the primary audit lists the workspace" "$(section Workspaces "$OUT")" "$(nat "$W")"
   lacks "A22: the primary's counts leave out the programme register" "$regs" "data-programme"
   lacks "A22: the primary's counts leave out the registers of the programme's specs" "$regs" "data-gates"
   has "A22: the primary's counts keep a register of another programme" "$regs" "media-x.md"
@@ -1108,7 +1118,7 @@ if selected A29; then
   has "A29: it names the kept case" "$OUT" "workspace-busy"
   has "A29: it names the finishing skill" "$OUT" "$PLUGIN:finishing-a-development-branch"
   lacks "A29: it routes the merge ahead of every open row: no plan is continued" "$OUT" "Continue \`$DOCS/plans/"
-  has "A29: it launches in the workspace" "$OUT" "Launch in \`$W\`"
+  has "A29: it launches in the workspace" "$OUT" "Launch in \`$(nat "$W")\`"
   # the next finishing merges it
   w "$W" merge --plan "$P2"
   check "A29: the next finishing merges the lane" "$RC" 0
@@ -1143,7 +1153,7 @@ if selected A30; then
   check "A30: the run records the workspace branch as base" "$(jqf "${runfile:-/dev/null}" .base)" feat/data-programme
   once "$L" bash "$NS" --complete "$P1"
   check "A30: next-step --complete in the lane exits 0" "$RC" 0
-  has "A30: the block launches in the workspace" "$OUT" "Launch in \`$W\`"
+  has "A30: the block launches in the workspace" "$OUT" "Launch in \`$(nat "$W")\`"
   lacks "A30: the block does not launch in the primary" "$OUT" "Launch in \`$R\`"
   check "A30: the handoff is written in the workspace" "$([ -f "$W/$STATE/handoff/$G.md" ] && echo yes || echo no)" yes
   check "A30: no handoff is written in the primary" "$([ -f "$R/$STATE/handoff/$G.md" ] && echo yes || echo no)" no
@@ -1166,7 +1176,7 @@ if selected A31; then
   rm -rf "$W/$STATE/sdd/$X"
   once "$LG" bash "$NS" --print --complete "$P1"
   has "A31: an idle workspace routes the next plan into it" "$OUT" "Continue \`$P2\`"
-  has "A31: an idle workspace is the launch folder" "$OUT" "Launch in \`$W\`"
+  has "A31: an idle workspace is the launch folder" "$OUT" "Launch in \`$(nat "$W")\`"
   lacks "A31: an idle workspace needs no lane" "$OUT" "workspace lane open"
   lacks "A31: the primary is never the launch folder when idle" "$OUT" "Launch in \`$R\`"
 fi
