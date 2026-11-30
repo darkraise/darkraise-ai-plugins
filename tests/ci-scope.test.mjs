@@ -97,7 +97,7 @@ test('plan without EVENT or GITHUB_OUTPUT is a usage error', () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, 'plan'], { encoding: 'utf8', env: { PATH: process.env.PATH } }).status, 2);
 });
 
-const JOBS = ['scope', 'homelab', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents'];
+const JOBS = ['scope', 'homelab', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
 const needs = (over = {}, drop = []) => JSON.stringify(Object.fromEntries(JOBS.filter(job => !drop.includes(job)).map(job => [job, { result: over[job] ?? 'success', outputs: {} }])));
 const release = env => spawnSync(process.execPath, [SCRIPT, 'release'], { encoding: 'utf8', env: { PATH: process.env.PATH, SCOPE: 'full', REF: 'refs/heads/main', ...env } });
 
@@ -115,6 +115,8 @@ test('release: a slice, another ref, or any job not passing does not', () => {
     ['dagents skipped', { NEEDS: needs({ 'validate-dagents': 'skipped' }) }],
     ['homelab failed', { NEEDS: needs({ homelab: 'failure' }) }],
     ['windows-dagents missing', { NEEDS: needs({}, ['windows-dagents']) }],
+    ['macos failed', { NEEDS: needs({ macos: 'failure' }) }],
+    ['macos missing', { NEEDS: needs({}, ['macos']) }],
   ];
   for (const [name, env] of cases) {
     const r = release(env);
