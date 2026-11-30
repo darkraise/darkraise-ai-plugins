@@ -223,5 +223,13 @@ EOF
 out=$(cd "$SR" && bash "$S/suite-run" --timeout 60 -- bash "$TMP/bad-suite.sh" 2>&1)
 check "suite-run counts a failure after an invalid byte" "$(grep -c '^FAIL - after$' <<<"$out")" "1"
 
+# dr_host_id on the host itself: LocalHostName from the real scutil on macOS.
+want=$(uname -n)
+if [ "$(uname -s)" = Darwin ]; then
+  local_name=$(scutil --get LocalHostName 2>/dev/null)
+  [ -z "$local_name" ] || want=$local_name
+fi
+check "dr_host_id names this host by its LocalHostName on macOS" "$( . "$S/lib/lock.sh"; dr_host_id)" "$want"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
