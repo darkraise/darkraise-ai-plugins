@@ -105,6 +105,17 @@ ws_lane_plan() {
   _ws_lane_field "$top" madeFor
 }
 
+# ws_unreadable [DIR] — status 0 and the record's path when DIR's workspace
+# record exists but names no programme, as while it is being rewritten; a
+# reader must not take it for a workspace without one.
+ws_unreadable() {
+  local ws file
+  ws=$(ws_top "${1:-.}") || return 1
+  file=$(_ws_record "$ws")
+  _ws_jq -e '.programme | type == "string" and length > 0' < "$file" >/dev/null 2>&1 && return 1
+  printf '%s\n' "$file"
+}
+
 # ws_get FIELD [TOP] — one field of the workspace record.
 ws_get() {
   local top=${2:-}
