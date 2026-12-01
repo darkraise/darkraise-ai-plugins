@@ -9,22 +9,56 @@ _rs_field() { # _rs_field FILE FIELD — jq reads the file on stdin: a native jq
 # run_state_file REPO [SESSION] — the run file of SESSION in REPO (any session
 # without one): the active one when exactly one is active, else the newest;
 # with no run file, the legacy file's path, whether or not it exists.
+# One jq reads every run file, joined on its stdin with a "|" string after
+# each: a jq per field of each file was most of what the auto-run suites spent
+# on Windows. A file that is not one JSON value breaks the alternation of
+# answer and "|", and each file is then read on its own.
 run_state_file() {
-  local repo=$1 session=${2:-} f active="" n=0 newest="" files=()
+  local repo=$1 session=${2:-} f text all="" row active="" n=0 i=0 joined=1 files=() rows=() kept=()
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if [ -n "$session" ] && [ "$(_rs_field "$f" session)" != "$session" ]; then continue; fi
     files+=("$f")
+    text=""
+    IFS= read -r -d '' text < "$f" || true
+    all+="$text"$'\n"|"\n'
   done < <(ls -t "$repo/.dforge/sdd/auto-run/"*.json 2>/dev/null)
   if [ "${#files[@]}" -eq 0 ]; then
     printf '%s\n' "$repo/.dforge/sdd/auto-run.json"
     return 0
   fi
-  newest=${files[0]}
-  for f in "${files[@]}"; do
-    if [ "$(_rs_field "$f" active)" = true ]; then active=$f; n=$((n + 1)); fi
+  while IFS= read -r row; do
+    rows+=("${row%$'\r'}")
+  done < <(jq -r --arg s "$session" 'if type == "string" then "|" else [($s == "" or (.session != null and (.session | tostring) == $s)), (.active != null and (.active | tostring) == "true")] | map(tostring) | join(" ") end' <<<"$all" 2>/dev/null)
+  [ "${#rows[@]}" -eq $((2 * ${#files[@]})) ] || joined=0
+  for ((i = 0; joined && i < ${#rows[@]}; i += 2)); do
+    if [ "${rows[i]}" = "|" ] || [ "${rows[i + 1]}" != "|" ]; then joined=0; fi
   done
-  if [ "$n" -eq 1 ]; then printf '%s\n' "$active"; else printf '%s\n' "$newest"; fi
+  if [ "$joined" -eq 1 ]; then
+    for ((i = 0; i < ${#files[@]}; i++)); do kept+=("${rows[2 * i]}"); done
+    rows=("${kept[@]}")
+    kept=()
+  else
+    rows=()
+    for f in "${files[@]}"; do
+      row=true
+      if [ -n "$session" ] && [ "$(_rs_field "$f" session)" != "$session" ]; then row=false; fi
+      if [ "$(_rs_field "$f" active)" = true ]; then row="$row true"; else row="$row false"; fi
+      rows+=("$row")
+    done
+  fi
+  i=0
+  for f in "${files[@]}"; do
+    row=${rows[i]}
+    i=$((i + 1))
+    case $row in true*) ;; *) continue ;; esac
+    kept+=("$f")
+    case $row in *" true") active=$f; n=$((n + 1)) ;; esac
+  done
+  if [ "${#kept[@]}" -eq 0 ]; then
+    printf '%s\n' "$repo/.dforge/sdd/auto-run.json"
+    return 0
+  fi
+  if [ "$n" -eq 1 ]; then printf '%s\n' "$active"; else printf '%s\n' "${kept[0]}"; fi
 }
 
 # run_state_id REPO [SESSION] — that file's runId, else legacy.
