@@ -31,6 +31,12 @@ lacks() { # lacks <name> <haystack> <needle>
   if grep -qF -- "$3" <<<"$2"; then printf 'FAIL - %s\n       unexpected: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1))
   else printf 'ok   - %s\n' "$1"; pass=$((pass + 1)); fi
 }
+# lacks_word: a whole-word needle, so a short one such as M1 cannot match inside
+# the random mktemp directory that a printed path carries.
+lacks_word() { # lacks_word <name> <haystack> <needle>
+  if grep -qwF -- "$3" <<<"$2"; then printf 'FAIL - %s\n       unexpected: [%s]\n       in: [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1))
+  else printf 'ok   - %s\n' "$1"; pass=$((pass + 1)); fi
+}
 nonzero() { # nonzero <name> <exit code>
   if [ "$2" -ne 0 ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
   else printf 'FAIL - %s\n       want: a non-zero exit\n       got:  %s\n' "$1" "$2"; fail=$((fail + 1)); fi
@@ -421,7 +427,7 @@ if selected A7; then
   lacks "A7: the roadmap's register is not named" "$OUT" "media-m1"
   lacks "A7: the roadmap's plan is not named" "$OUT" "media-x"
   lacks "A7: the roadmap is not named" "$OUT" "roadmap.md"
-  lacks "A7: no milestone is named" "$OUT" "M1"
+  lacks_word "A7: no milestone is named" "$OUT" "M1"
 fi
 
 # ================================================================= A8
@@ -960,7 +966,7 @@ if selected A23; then
   check "A23: next-step in the data workspace exits 0" "$RC" 0
   lacks "A23: next-step in the data workspace prints no milestone prompt" "$OUT" "closing-a-milestone"
   lacks "A23: next-step in the data workspace does not name the roadmap" "$OUT" "roadmap.md"
-  lacks "A23: next-step in the data workspace names no milestone" "$OUT" "M1"
+  lacks_word "A23: next-step in the data workspace names no milestone" "$OUT" "M1"
   once "$W" bash "$RM" settle --spec "$DOCS/specs/data-gates-design.md"
   check "A23: finishing's settle step exits 0 in the data workspace" "$RC" 0
   check "A23: settle leaves roadmap.md untouched" "$(digest "$W/$DOCS/roadmap.md")" "$road_before"
