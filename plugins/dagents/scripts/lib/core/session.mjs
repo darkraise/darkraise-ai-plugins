@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked } from './lock.mjs';
-import { msysDir, toNative } from './paths.mjs';
+import { msysDir, msysVar, toNative } from './paths.mjs';
 import { ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
 const win32 = process.platform === 'win32';
@@ -38,14 +38,14 @@ function quiet(fn) {
   }
 }
 
-const homeVar = () => process.env.HOME || '';
+const homeVar = () => msysVar('HOME') || '';
 const sessionVar = () => process.env.AR_SESSION || '';
 
 // The path fs opens for a path the shell spells: under Git Bash a POSIX path
 // is converted, a path under HOME with HOME's one conversion.
 function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
-  const home = process.env.HOME;
+  const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
   return toNative(p);
 }

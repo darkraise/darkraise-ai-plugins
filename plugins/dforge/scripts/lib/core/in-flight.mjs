@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ctxFindTranscript } from './context.mjs';
 import { failAt, now } from './env.mjs';
-import { msysDir, toNative } from './paths.mjs';
+import { msysPwd, msysVar, toNative } from './paths.mjs';
 import { basenameOf } from './plan.mjs';
 import { readTabs } from './register.mjs';
 import { sessionSafe, ssLaunches, ssRead } from './session.mjs';
@@ -25,7 +25,7 @@ the task it served. Then run this again.`.split('\n');
 
 function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
-  const home = process.env.HOME;
+  const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
   return toNative(p);
 }
@@ -316,7 +316,7 @@ function roles(cmds) {
 }
 
 function servicesName() {
-  return win32 ? `${msysDir(`${PLUGIN}/config`)}/services.json` : SERVICES;
+  return win32 ? `${msysPwd(`${PLUGIN}/config`)}/services.json` : SERVICES;
 }
 
 // ---- lib/in-flight.sh -------------------------------------------------------

@@ -47,6 +47,39 @@ export function msysDir(dir) {
   return msys.get(dir);
 }
 
+const logical = new Map();
+
+// As msysDir, for a shell line that names the directory with plain `pwd`.
+export function msysPwd(dir) {
+  if (!logical.has(dir)) {
+    const result = childProcess.spawnSync('bash', ['-c', 'cd -- "$1" && pwd', '_', dir], { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`cannot resolve the directory ${dir}: ${result.stderr.trim()}`);
+    logical.set(dir, result.stdout.replace(/[\r\n]+$/, ''));
+  }
+  return logical.get(dir);
+}
+
+const MSYS_VARS = ['HOME', 'TMPDIR', 'TMP', 'TEMP'];
+const msysValues = new Map();
+
+// HOME, TMPDIR, TMP or TEMP as bash holds it once its startup turned a Windows
+// value into a POSIX one (C:/Users/x/AppData/Local/Temp/y is /tmp/y), for a
+// path that is printed, stored or compared; files still open via toNative. One
+// bash per set of values, so a test that changes HOME gets its new spelling.
+export function msysVar(name) {
+  const raw = process.env[name];
+  if (process.platform !== 'win32' || raw === undefined || raw.startsWith('/') || !MSYS_VARS.includes(name)) return raw;
+  const key = MSYS_VARS.map((n) => process.env[n] ?? '').join('\0');
+  if (!msysValues.has(key)) {
+    const result = childProcess.spawnSync('bash', ['-c', 'printf "%s\\0" "$HOME" "$TMPDIR" "$TMP" "$TEMP"'], { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`cannot read the MSYS environment: ${result.stderr.trim()}`);
+    msysValues.set(key, result.stdout.split('\0'));
+  }
+  return msysValues.get(key)[MSYS_VARS.indexOf(name)];
+}
+
 // Files a Windows tool wrote end lines with \r\n.
 export function readLines(file) {
   const lines = readFileSync(file, 'utf8').split(/\r?\n/);

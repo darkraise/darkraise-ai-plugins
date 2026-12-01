@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dforgeSetting } from './context.mjs';
 import { flSettledJson } from './finish-lock.mjs';
+import { msysVar } from './paths.mjs';
 import { readTabs } from './register.mjs';
 import { arBlockers, arHere, arLockNotice, arLockRefusal, arPrimaryRoot, arRefusal } from './session.mjs';
 import { wsTop } from './workspace.mjs';
@@ -86,7 +87,7 @@ export function preflight(isolation) {
   const primary = quiet(() => arPrimaryRoot()) || top;
   const iso = arWsIsolation(isolation, top);
 
-  for (const dir of [top, process.env.TMPDIR || '/tmp']) {
+  for (const dir of [top, msysVar('TMPDIR') || '/tmp']) {
     const line = preflightSpace(dir, threshold);
     if (line !== null) lines.push(line);
   }
