@@ -380,6 +380,15 @@ function partWeight(entry, part, parts) {
   return entry[part] ?? 10;
 }
 
+// Each job's weight. A suite's parts are counted over every job given, so
+// the jobs are weighed before a shard is taken from them.
+export function jobSeconds(jobs, weights = windowsSeconds) {
+  const name = job => suiteName(job[1]);
+  const parts = new Map();
+  for (const job of jobs) parts.set(name(job), (parts.get(name(job)) ?? 0) + 1);
+  return new Map(jobs.map(job => [job, partWeight(weights[name(job)], suitePart(job[1]), parts.get(name(job)))]));
+}
+
 export function selectShard(jobs, shard, weights = windowsSeconds) {
   if (shard === undefined) return jobs;
   if (!/^[1-9]\d*\/[1-9]\d*$/.test(shard)) throw new Error('Shard must be INDEX/TOTAL (for example 1/4)');
@@ -388,13 +397,9 @@ export function selectShard(jobs, shard, weights = windowsSeconds) {
     throw new Error('Shard requires 1 <= INDEX <= TOTAL <= number of suites');
   }
   const buckets = Array.from({ length: total }, () => ({ seconds: 0, positions: [] }));
-  const name = job => suiteName(job[1]);
-  const parts = new Map();
-  for (const job of jobs) parts.set(name(job), (parts.get(name(job)) ?? 0) + 1);
-  const weighted = jobs.map((job, position) => ({
-    position,
-    seconds: partWeight(weights[name(job)], suitePart(job[1]), parts.get(name(job))),
-  })).sort((a, b) => b.seconds - a.seconds || a.position - b.position);
+  const weight = jobSeconds(jobs, weights);
+  const weighted = jobs.map((job, position) => ({ position, seconds: weight.get(job) }))
+    .sort((a, b) => b.seconds - a.seconds || a.position - b.position);
   for (const { position, seconds } of weighted) {
     const bucket = buckets.reduce((best, current) => current.seconds < best.seconds ? current : best);
     bucket.positions.push(position);

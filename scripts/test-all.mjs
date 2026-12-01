@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
-import { driftWarning, guardIsolation, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
+import { driftWarning, guardIsolation, jobSeconds, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
 
 const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' } } });
 const platformOnly = options['platform-only'] ?? false;
@@ -29,8 +29,11 @@ if (options.jobs !== undefined && !/^[1-9]\d*$/.test(options.jobs)) {
   console.error('test-all: --jobs takes a whole number of at least 1');
   process.exit(2);
 }
-// Windows shards stay sequential: their weights and limits were measured that way.
-const parallelJobs = options.jobs !== undefined ? Number(options.jobs) : process.platform === 'win32' ? 1 : availableParallelism();
+// A hosted Windows runner has two cores and a suite keeps one busy, so two
+// suites run at a time there. At four, each ran 1.6 to 2.6 times as long and
+// checks that time a wait failed (run 46578678646).
+const WINDOWS_JOBS = 2;
+const parallelJobs = options.jobs !== undefined ? Number(options.jobs) : process.platform === 'win32' ? Math.min(WINDOWS_JOBS, availableParallelism()) : availableParallelism();
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const bash = process.env.DR_TEST_BASH ?? 'bash';
@@ -185,12 +188,19 @@ if (options.list) {
 } else {
   const workers = Math.min(parallelJobs, selected.length);
   if (workers > 1) console.log(`Running ${selected.length} jobs, ${workers} at a time (--jobs 1 runs them in order)`);
+  // A parallel run starts its heaviest jobs first: the longest one then bounds
+  // the run instead of starting behind the short ones.
+  const weights = jobSeconds(jobs);
+  const queue = workers > 1 ? [...selected].sort((a, b) => weights.get(b) - weights.get(a)) : selected;
+  // The Windows limits were measured one suite at a time, and suites that
+  // share the runner's cores slow each other down.
+  const load = process.platform === 'win32' ? workers : 1;
   let next = 0;
   let success = true;
   await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < selected.length && !interrupted) {
-      const [executable, args, seconds] = selected[next++];
-      if (!await run(executable, args, seconds, workers > 1)) success = false;
+    while (next < queue.length && !interrupted) {
+      const [executable, args, seconds] = queue[next++];
+      if (!await run(executable, args, seconds * load, workers > 1)) success = false;
     }
   }));
   process.exitCode = success && !interrupted ? 0 : 1;
