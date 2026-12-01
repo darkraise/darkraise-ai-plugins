@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -25,6 +25,7 @@ const NOW = Math.floor(Date.now() / 1000);
 let tmp;
 const F = {};
 let BASE;
+let wrapper;
 
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
@@ -120,9 +121,12 @@ before(() => {
   for (const key of Object.keys(BASE)) {
     if (/^(AR_|DAGENTS_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
   }
+  wrapper = wrapperSleeper();
+  if (wrapper) BASE.DAGENTS_WRAPPER_PID = wrapper.pid;
 });
 
 after(() => {
+  wrapper?.stop();
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -236,10 +240,8 @@ function compareMany(cases, cwd, extra = {}) {
   const env = { ...BASE, ...extra };
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   const dir = fs.mkdtempSync(`${tmp}/batch-`);
-  const body = 'set -uo pipefail; . "$1"; d=$2; shift 2; i=0\nfor s in "$@"; do ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"; i=$((i + 1)); done';
   const scripts = cases.map(([, script, , shape]) => (shape === 'bool' ? `${script} || exit 1` : script));
-  const result = spawnSync('bash', ['-c', body, '_', `${LIB}auto-run.sh`, dir, ...scripts], { cwd, env: { ...env, PWD: cwd }, encoding: 'utf8', timeout: 120000 });
-  assert.equal(result.status, 0, result.stderr);
+  runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
   cases.forEach(([label, script, fn, shape, opts = {}], i) => {
     const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));

@@ -85,7 +85,7 @@ check "fail: without the seam the run is bound" "$(ar --session s-1 status >/dev
 
 # --- impl-sh: the shell's start row records its implementation ---
 DFORGE_IMPL=sh ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1
-version=$(jq -r .version "$HERE/../../plugins/dforge/.claude-plugin/plugin.json" | tr -d '\r')
+version=$(jq -r .version < "$HERE/../../plugins/dforge/.claude-plugin/plugin.json" | tr -d '\r')
 row=$(awk -F '\t' '$2 == "start" { d = $5 } END { print d }' "$REPO/.dforge/sdd/auto-run-log.tsv" 2>/dev/null)
 check "impl-sh: the start row's detail carries impl=sh" "$row" "$SPEC impl=sh version=$version"
 

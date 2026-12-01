@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
@@ -9,6 +9,7 @@ import * as G from '../../../plugins/dagents/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dagents/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
+import { runBatch } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -243,16 +244,8 @@ const covered = new Set();
 function compareMany(cases, cwd) {
   const env = BASE;
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
-  const body = `set -uo pipefail; for lib in auto-run workspace register roadmap route depth executor-session; do . "$1/$lib.sh"; done; d=$2; shift 2
-${HELPERS_SH}
-i=0
-for s in "$@"; do
-  ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
-  i=$((i + 1))
-done`;
   const scripts = cases.map(([, script, , shape]) => `${script}${tail[shape] ?? ''}`);
-  const result = spawnSync('bash', ['-c', body, '_', LIB.replace(/\/$/, ''), dir, ...scripts], { cwd, env: { ...env, PWD: cwd }, encoding: 'utf8', timeout: 300000 });
-  assert.equal(result.status, 0, result.stderr);
+  runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
     const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dagents/scripts/lib/core/usage-marker.mjs';
+import { runBatch, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -25,6 +26,17 @@ const OPUS = 'claude-opus-5-5';
 let tmp;
 const F = {};
 let BASE;
+let sleeper;
+
+// A case value holding a \r reaches bash as a file in $d/in: Git Bash drops a \r from an eval'd script.
+const FIXTURES = {};
+const fixture = (name, text) => {
+  FIXTURES[name] = Buffer.from(text);
+  return `"$d/in/${name}"`;
+};
+const readFixture = (name, text) => `IFS= read -r -d '' v < ${fixture(name, text)};`;
+// jq.exe ends its raw output lines with \r, which the module does not.
+const OUT = win32 ? `"\${out//$'\\r'/}"` : '"$out"';
 
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
@@ -196,9 +208,12 @@ before(() => {
     if (/^(AR_|CTX_|UM_|USAGE_MARK|DAGENTS_(?!NOW$|NO_SETTINGS$))/.test(k)
       || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR', 'CODEX_HOME', 'NODE_TEST_CONTEXT'].includes(k)) delete BASE[k];
   }
+  sleeper = wrapperSleeper();
+  if (sleeper) BASE.DAGENTS_WRAPPER_PID = sleeper.pid;
 });
 
 after(() => {
+  sleeper?.stop();
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -299,22 +314,8 @@ function compareMany(cases, cwd, extra = {}) {
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const watched = WATCHED(cwd);
-  const body = `set -uo pipefail; . "$1"; . "$2"; d=$3; n=$4; shift 4; w=("\${@:1:n}"); shift "$n"
-k=0; for x in "\${w[@]}"; do [ ! -e "$x" ] || cp -a "$x" "$d/snap$k"; k=$((k + 1)); done
-i=0
-for s in "$@"; do
-  ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
-  k=0
-  case $s in '#pure'*) i=$((i + 1)); continue ;; esac
-  for x in "\${w[@]}"; do
-    [ ! -e "$x" ] || cp -a "$x" "$d/$i.f$k"; rm -rf "$x"; [ ! -e "$d/snap$k" ] || cp -a "$d/snap$k" "$x"; k=$((k + 1))
-  done
-  i=$((i + 1))
-done`;
   const scripts = cases.map(([label, script, , shape]) => `${PURE.has(label) ? '#pure\n' : ''}${shape === 'bool' ? `${script} || exit 1` : script}`);
-  const result = spawnSync('bash', ['-c', body, '_', `${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`, dir, String(watched.length), ...watched, ...scripts],
-    { cwd, env: { ...env, PWD: cwd }, encoding: 'utf8', timeout: 300000 });
-  assert.equal(result.status, 0, result.stderr);
+  runBatch([`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched, fixtures: FIXTURES });
   const saved = tree(watched);
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
@@ -487,7 +488,8 @@ test('diff: windows, budgets and settings', () => {
     for (const width of ['1', '2', '12']) cases.push(c('ctx_auto_label', {}, `ctx_auto_label ${q(regime)} ${width}`, () => C.ctxAutoLabel(regime, width), 'text'));
   }
   for (const v of ['', '0', '12', '012', '12\r', '\r12', '1.5', 'x', '-3', '99999999999999999999', '7\n']) {
-    cases.push(c('ctx_count', {}, `ctx_count ${q(v)}`, () => C.ctxCount(v), 'found'));
+    const arg = v.includes('\r') ? `${readFixture(`count-${JSON.stringify(v)}`.replace(/\W/g, '_'), v)} ctx_count "$v"` : `ctx_count ${q(v)}`;
+    cases.push(c('ctx_count', {}, arg, () => C.ctxCount(v), 'found'));
   }
   compareMany(cases, F.main);
 });
@@ -498,8 +500,8 @@ test('diff: transcripts and rollouts are read as jq reads them', () => {
   for (const name of Object.keys(F.reduce)) {
     const f = `${x}/${name}.jsonl`;
     cases.push(
-      c('ctx_reduce', {}, `out=$(ctx_reduce < ${q(f)}); printf '%s|\\n' "$out"`, () => `${C.ctxReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
-      c('ctx_model_reduce', {}, `out=$(ctx_model_reduce < ${q(f)}); printf '%s|\\n' "$out"`, () => `${C.ctxModelReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
+      c('ctx_reduce', {}, `out=$(ctx_reduce < ${q(f)}); printf '%s|\\n' ${OUT}`, () => `${C.ctxReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
+      c('ctx_model_reduce', {}, `out=$(ctx_model_reduce < ${q(f)}); printf '%s|\\n' ${OUT}`, () => `${C.ctxModelReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
       c('ctx_measure', {}, `ctx_measure ${q(f)}`, () => C.ctxMeasure(f), 'found'),
       c('ctx_model', {}, `ctx_model ${q(f)}`, () => C.ctxModel(f), 'text'),
     );
@@ -508,7 +510,7 @@ test('diff: transcripts and rollouts are read as jq reads them', () => {
   for (const name of Object.keys(F.rollouts)) {
     const f = `${x}/r-${name}.jsonl`;
     cases.push(
-      c('ctx_rollout_reduce', {}, `out=$(ctx_rollout_reduce < ${q(f)}); printf '%s|\\n' "$out"`, () => `${C.ctxRolloutReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
+      c('ctx_rollout_reduce', {}, `out=$(ctx_rollout_reduce < ${q(f)}); printf '%s|\\n' ${OUT}`, () => `${C.ctxRolloutReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
       c('ctx_measure_rollout', {}, `ctx_measure_rollout ${q(f)}`, () => C.ctxMeasureRollout(f), 'found'),
     );
   }
@@ -553,12 +555,15 @@ test('diff: observations and usage markers write what the shell writes', () => {
   for (const [ev, p, t, sid] of [['open', 'P', '3', 's1'], ['open', 'P', '3', 's2'], ['close', 'P', '3', 's1'], ['open', 'P', '4', 's1'],
     ['close', 'P', '5', 's2'], ['open', 'P', '5', 's2'], ['open', 'Q', '6', 's1'], ['open', 'Q', '6', ''], ['open', 'R', '1', 's1']]) {
     const vars = { UM_EVENT: ev, UM_PLAN: p, UM_TASK: t, UM_SID: sid };
-    cases.push(c('_um_append', vars, `printf '%s' ${q(rows)} > ${q(tsv)}; _um_append ${q(tsv)} 'new row'`,
+    cases.push(c('_um_append', vars, `cp ${fixture('um-rows', rows)} ${q(tsv)}; _um_append ${q(tsv)} 'new row'`,
       () => { fs.writeFileSync(tsv, rows); return U.umAppend(tsv, 'new row'); }, 'status'));
   }
   cases.push(c('_um_append', { UM_EVENT: 'open', UM_PLAN: 'P', UM_TASK: '1', UM_SID: 's' }, `_um_append ${q(`${F.main}/.dagents/sdd/fresh.tsv`)} row`,
     () => U.umAppend(`${F.main}/.dagents/sdd/fresh.tsv`, 'row'), 'status'));
-  for (const v of ['a\tb', 'a\r\nb', 'plain', 'é\t', '']) cases.push(c('_um_field', {}, `_um_field ${q(v)}`, () => U.umField(v), 'text'));
+  for (const v of ['a\tb', 'a\r\nb', 'plain', 'é\t', '']) {
+    const arg = v.includes('\r') ? `${readFixture('um-field-crlf', v)} _um_field "$v"` : `_um_field ${q(v)}`;
+    cases.push(c('_um_field', {}, arg, () => U.umField(v), 'text'));
+  }
   for (const f of [plan, `./${plan}`, `${F.main}/${plan}`, `${F.wt}/${plan}`, 'nope/x.md', 'x.md', `${F.link ?? F.main}/${plan}`, '/']) {
     cases.push(c('_um_plan_rel', {}, `_um_plan_rel ${q(f)}`, () => U.umPlanRel(f), 'text'));
   }
