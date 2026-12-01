@@ -181,6 +181,17 @@ function dagentsDir(kind, root) {
   return `${root || '.'}/${LEAF[kind]}`;
 }
 
+// plan_primary_root DIR: the primary checkout's top level, or null.
+export function planPrimaryRoot(dir = '.') {
+  const result = git(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--absolute-git-dir', '--show-toplevel']);
+  const [common = '', gitDir = '', top = ''] = result.stdout.split('\n');
+  const commonDir = common.replace(/\r$/, '');
+  const absoluteGitDir = gitDir.replace(/\r$/, '');
+  if (!commonDir || !absoluteGitDir) return null;
+  if (sameFile(absoluteGitDir, commonDir)) return top || null;
+  return gitOut(['-C', commonDir, 'rev-parse', '--show-toplevel']) ?? gitOut(['-C', dirnameOf(commonDir), 'rev-parse', '--show-toplevel']);
+}
+
 // ---- lib/roots.sh ----------------------------------------------------------
 
 const EMPTY = Object.freeze({ key: '', asked: '', top: '', docsRoot: '', ledgerRoot: '', handoffDir: '' });
