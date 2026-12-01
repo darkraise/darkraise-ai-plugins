@@ -187,11 +187,13 @@ function psStart(pid) {
 }
 
 // dr_proc_start PID as $(…) gives it; on win32 from MSYS's /proc, null when
-// it has no such process.
+// it has no such process. A cat that cannot be started throws: it says
+// nothing about the process.
 function procStart(pid) {
   if (win32) {
     const result = childProcess.spawnSync('cat', [`/proc/${pid}/stat`], { encoding: 'utf8' });
-    return !result.error && result.status === 0 && result.stdout ? statStart(result.stdout) : null;
+    if (result.error) throw result.error;
+    return result.status === 0 && result.stdout ? statStart(result.stdout) : null;
   }
   let stat;
   try {
@@ -268,7 +270,8 @@ const makeDir = dir => tryRun(() => fs.mkdirSync(dir));
 const removeDir = dir => tryRun(() => fs.rmdirSync(dir));
 // bash's noclobber create: only one process creates the file.
 const createClaim = dir => tryRun(() => fs.closeSync(fs.openSync(`${dir}/claim`, 'wx')));
-const removeFiles = (dir, ...names) => names.forEach(name => fs.rmSync(`${dir}/${name}`, { force: true }));
+// rm -f: a file that will not go (held open on win32) does not stop the rest.
+const removeFiles = (dir, ...names) => names.forEach(name => tryRun(() => fs.rmSync(`${dir}/${name}`, { force: true })));
 
 // dr_lock_old: DIR last changed more than the stale age ago, by the real clock.
 function isOld(dir) {
@@ -282,7 +285,12 @@ function isOld(dir) {
 function holderGone(pid, start) {
   let now;
   if (win32) {
-    now = procStart(pid);
+    // A holder that cannot be judged is kept: the waiter then fails busy.
+    try {
+      now = procStart(pid);
+    } catch {
+      return false;
+    }
     if (now === null) return true;
   } else {
     let signalled = true;
