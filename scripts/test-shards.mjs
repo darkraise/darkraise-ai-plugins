@@ -10,6 +10,13 @@ export const windowsSlice = [
   'tests/dforge/working-directory.test.sh',
 ];
 
+// Suites that stand in for one platform run only on it: test-all leaves them
+// out elsewhere, and --platform-only runs just them (the macOS CI job).
+export const platformSuites = {
+  'tests/dforge/macos-portability.acceptance.test.sh': 'darwin',
+  'tests/dagents/macos-portability.acceptance.test.sh': 'darwin',
+};
+
 // Approximate Windows seconds from recent Actions runs; this file's git history
 // names them. A weight for a suite with no Windows run yet is an
 // estimate from its Linux time.
@@ -78,7 +85,6 @@ export const windowsSeconds = {
   'tests/dforge/lens-route.test.sh': 185,
   'tests/dforge/lock.test.sh': 10,
   'tests/dforge/macos-smoke.test.sh': 15,
-  'tests/dforge/macos-portability.acceptance.test.sh': 40,
   'tests/dforge/measured-proposals.acceptance.test.sh': 535,
   'tests/dforge/next-session-routing.acceptance.test.sh': 675,
   'tests/dforge/next-step.test.sh': 2000,
@@ -198,7 +204,6 @@ export const windowsSeconds = {
   'tests/dagents/lens-route.test.sh': 185,
   'tests/dagents/lock.test.sh': 10,
   'tests/dagents/macos-smoke.test.sh': 15,
-  'tests/dagents/macos-portability.acceptance.test.sh': 80,
   'tests/dagents/native-routing.test.sh': 10,
   'tests/dagents/next-session-routing.acceptance.test.sh': 675,
   'tests/dagents/next-step.test.sh': 1500,

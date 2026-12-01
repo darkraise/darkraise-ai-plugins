@@ -149,15 +149,24 @@ test('a suite past 75% of its limit is named in a GitHub warning that test-all p
 });
 
 test('weights, limits and parts are keyed by repository path', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
     for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/)?[^/]+$/, key);
   }
 });
 
 test('weights, limits and parts name only suites that exist', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
     assert.deepEqual(Object.keys(table).filter(key => !existsSync(join(root, key))), []);
   }
+});
+
+test('a suite tied to a platform is listed only there, and --platform-only lists just those suites', () => {
+  const tied = Object.entries(sched.platformSuites);
+  assert.ok(tied.length > 0);
+  const listed = [...list(), ...list('--plugin', 'dagents')];
+  for (const [path, platform] of tied) assert.equal(listed.includes(path), platform === process.platform, path);
+  const only = [...list('--platform-only'), ...list('--plugin', 'dagents', '--platform-only')].filter(Boolean);
+  assert.deepEqual(only.sort(), tied.filter(([, platform]) => platform === process.platform).map(([path]) => path).sort());
 });
 
 test('two plugins may hold suites with one basename', () => {
