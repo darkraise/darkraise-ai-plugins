@@ -15,6 +15,12 @@ cockpit_ack_start() {
     trap - EXIT
     dir="$home/.claude/dforge/sessions/run"
     declare -A last=()
+    # A timed read on a FIFO nobody writes to waits without starting a
+    # process. sleep starts one per pass, which under Git Bash kept a third
+    # of a core busy for as long as the suite ran. Opened for reading and
+    # writing, the FIFO never reports end of file.
+    idle="" fifo="${TMPDIR:-/tmp}/cockpit-ack.$BASHPID.$RANDOM"
+    if ! { mkfifo "$fifo" && exec {idle}<>"$fifo"; }; then idle=""; fi
     while [ -d "$home" ] && kill -0 "$owner" 2>/dev/null; do
       for f in "$dir"/*.json; do
         [ -f "$f" ] || continue
@@ -23,7 +29,14 @@ cockpit_ack_start() {
         [ "${last[$f]-}" != "$text" ] || continue
         printf '%s' "$text" > "${f%.json}.seen" && last[$f]=$text
       done
-      sleep 0.05
+      if [ -n "$idle" ]; then
+        # Any status but a timeout means the read did not wait.
+        read -r -t 0.05 -u "$idle" _
+        [ $? -gt 128 ] || idle=""
+      else
+        sleep 0.05
+      fi
     done
+    rm -f "$fifo"
   ) >/dev/null 2>&1 </dev/null & )
 }
