@@ -5,11 +5,16 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
-import { driftWarning, guardIsolation, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
+import { driftWarning, guardIsolation, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
 
-const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' } } });
+const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' } } });
+const platformOnly = options['platform-only'] ?? false;
 if (options.slice && (options.shard !== undefined || options.plugin !== undefined)) {
   console.error('test-all: --slice runs alone');
+  process.exit(2);
+}
+if (platformOnly && (options.slice || options.shard !== undefined)) {
+  console.error('test-all: --platform-only takes no --slice or --shard');
   process.exit(2);
 }
 if (options.limits && !options.list) {
@@ -131,8 +136,8 @@ async function run(executable, args, seconds, buffered) {
   return ok;
 }
 // The cockpit's tests need the claude CLI; CI runs them in their own pinned-CLI step.
-const hasClaude = !options.list && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
-if (!options.list && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
+const hasClaude = !options.list && !platformOnly && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+if (!options.list && !platformOnly && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
 // npm installs tsc on Windows as tsc.cmd, which Node spawns only through a
 // shell (EINVAL without one since the April 2024 security releases), so there
 // both the probe and the job run it through cmd.exe.
@@ -153,10 +158,15 @@ function tscJobs(plugin) {
 function shellJobs(plugin) {
   return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')).sort().flatMap(name => {
     const path = `tests/${plugin}/${name}`;
+    const platform = platformSuites[path];
+    if (platformOnly ? platform !== process.platform : platform !== undefined && platform !== process.platform) {
+      if (!options.list && !platformOnly) console.log(`Skipped ${path}: runs on ${platform} only`);
+      return [];
+    }
     return (suiteParts[path] ?? [[]]).map(part => [bash, [path, ...part], suiteSeconds[path] ?? 600]);
   });
 }
-const jobs = options.plugin === 'dagents' ? [
+const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dagents'], 300]] : []),
   ...tscJobs('dagents'),

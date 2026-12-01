@@ -366,6 +366,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
       - name: Install shell prerequisites
         timeout-minutes: 5
         run: brew install coreutils jq
@@ -388,6 +391,15 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: bash tests/dagents/macos-smoke.test.sh
+      # The suites scripts/test-shards.mjs ties to macOS run here and nowhere else.
+      - name: dforge macOS-only suites
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: node scripts/test-all.mjs --platform-only
+      - name: dagents macOS-only suites
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: node scripts/test-all.mjs --platform-only --plugin dagents
 
   # ci-scope.mjs releases only a full run of main in which every job passed
   # (homelab may be skipped, as in the hosted fallback run). The dispatch
