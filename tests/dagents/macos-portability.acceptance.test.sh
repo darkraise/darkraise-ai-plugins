@@ -395,5 +395,91 @@ for header in "Host:${tab}codex" "Host:tcodex"; do
   else has "A8: review-route takes a tab after Host: for a Codex host" "$out" "primary=native:"; fi
 done
 
+# --- lib/lock.sh and dr_host_id on a Mac the network renamed ---
+. "$S/lib/lock.sh"
+LOCK="$TMP/x.lockd"
+sleep 0 & gone=$!
+wait "$gone"
+# A Mac the network renamed: uname -n follows DHCP or a VPN, LocalHostName stays.
+MACR="$TMP/mac-shim"; mkdir -p "$MACR"
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MACR/uname"
+printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MACR/scutil"
+chmod +x "$MACR/uname" "$MACR/scutil"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-a > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock is reclaimed after a network rename" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-z > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a lock from another host is kept" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "1:left"
+rm -rf -- "$LOCK"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo net-b.local > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock an earlier release wrote under uname -n is reclaimed on a Mac" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+mkdir "$LOCK"
+PATH="$MACR:$PATH" dr_lock_claim "$LOCK"
+check "a lock claimed on a Mac records its LocalHostName" "$(cat "$LOCK/host")" "mac-a"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+
+# A Mac without a LocalHostName (scutil missing, failing or silent).
+NOLHN="$TMP/mac-no-lhn"; mkdir -p "$NOLHN"; cp "$MACR/uname" "$NOLHN/uname"
+printf '#!/bin/sh\nexit 1\n' > "$NOLHN/scutil"; chmod +x "$NOLHN/scutil"
+check "a Mac whose scutil fails names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+printf '#!/bin/sh\nexit 0\n' > "$NOLHN/scutil"
+check "a Mac whose scutil prints nothing names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+
+# --- finish-lock (A31) on a Mac the network renamed ---
+FLOCK="$FR/.dagents/sdd/finish-lock.json"
+lk() { jq -c "$1" < "$FLOCK" | tr -d '\r'; }
+free_lock() { rm -f "$FLOCK"; }
+fl_in() { # fl_in <dir> [--session ID] ARGS…: finish-lock in DIR, the session's cockpit live
+  local dir=$1; shift
+  [ "${1:-}" != --session ] || beat_aged "$2" 0
+  (cd "$dir" && bash "$S/finish-lock" "$@")
+}
+# The same dead holder on a Mac the network renamed: uname -n follows DHCP or a
+# VPN, and the record names the LocalHostName it was taken under.
+free_lock
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"mac-a","start":null}}\n' \
+  "$dead" > "$FLOCK"
+beat_aged s-lock-0001 0
+PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 take; t1=$?
+check "A31: a dead holder on the renamed Mac reads as dead" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
+fl_in "$FR" --session s-lock-0002 release
+free_lock
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"net-b.local","start":null}}\n' \
+  "$dead" > "$FLOCK"
+beat_aged s-lock-0001 0
+PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 take; t1=$?
+check "A31: a dead holder an earlier release recorded under uname -n reads as dead on a Mac" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
+fl_in "$FR" --session s-lock-0002 release
+free_lock
+host=$(PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 with -- jq -r .with.host "$FLOCK" | tr -d '\r'); st=$?
+check "A31: with on a Mac records its LocalHostName and releases the lock" "$st|$host|$([ -f "$FLOCK" ] && echo left || echo gone)" '0|mac-a|gone'
+
+# --- dagents-migrate on a Mac the network renamed ---
+H5="$TMP/r-live-mac"
+git init -q -b main "$H5"
+mkdir -p "$H5/docs/dforge/plans"
+printf '# P\n\n### Task 1: one\n\n**Implementer:** dforge:impl-sonnet-low\n' > "$H5/docs/dforge/plans/p.md"
+git -C "$H5" add docs && git -C "$H5" commit -q -m docs
+H5G=$(git -C "$H5" rev-parse --git-common-dir); case $H5G in /*) ;; *) H5G="$H5/$H5G" ;; esac
+mkdir -p "$H5G/dforge/locks/run.abc"; echo mac-a > "$H5G/dforge/locks/run.abc/host"; echo "$$" > "$H5G/dforge/locks/run.abc/pid"
+PATH="$MACR:$PATH" bash "$S/dagents-migrate" "$H5" > /dev/null 2>&1; code=$?
+check "live run on a renamed Mac: refused" "$code|$([ -e "$H5/docs/dagents" ] && echo yes || echo no)" "1|no"
+echo net-b.local > "$H5G/dforge/locks/run.abc/host"
+PATH="$MACR:$PATH" bash "$S/dagents-migrate" "$H5" > /dev/null 2>&1; code=$?
+check "live run an earlier dforge recorded under uname -n on a Mac: refused" "$code|$([ -e "$H5/docs/dagents" ] && echo yes || echo no)" "1|no"
+
 printf "\n%d passed, %d failed\n" "$pass" "$fail"
 [ "$fail" -eq 0 ]
