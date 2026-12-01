@@ -10,7 +10,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
-import { isoNow } from './env.mjs';
+import { isoNow, trAlnum } from './env.mjs';
 import { toNative } from './paths.mjs';
 import { planPrimaryRoot, pwd } from './plan.mjs';
 import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate, ssWindow } from './session.mjs';
@@ -416,7 +416,7 @@ export function ctxPosix(p) {
 }
 
 export function ctxKey(p) {
-  return Buffer.from(sub(ctxNative(p)), 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
+  return trAlnum(sub(ctxNative(p)));
 }
 
 // $PWD, the checkout's top level and its primary's.

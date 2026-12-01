@@ -101,7 +101,21 @@ export function programmeCell(cell) {
 
 // The Spec of the plan FILE.
 export function programmeSpec(file) {
-  return (planHeaderLine(file, 'Spec') ?? '').replace(/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+))[^\n]*/, '$2$3');
+  return specPath(planHeaderLine(file, 'Spec') ?? '');
+}
+
+// sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' on
+// one line. GNU sed takes the quoted path when one matches; BSD sed on macOS
+// takes the longer alternative, so `a`b reads a on Linux and `a`b on macOS.
+export function specPath(line) {
+  const lead = /^\*\*Spec:\*\*[ \t]*/.exec(line);
+  if (!lead) return line;
+  const rest = line.slice(lead[0].length);
+  const quoted = /^`([^`]+)`/.exec(rest);
+  const bare = /^[^ \t]+/.exec(rest);
+  if (!bare) return line;
+  if (quoted && !(process.platform === 'darwin' && bare[0].length > quoted[0].length)) return quoted[1];
+  return bare[0];
 }
 
 // The registers a programme owns: a roadmap's milestone registers and the
