@@ -147,7 +147,7 @@ if ! { lock=$(dr_lock_base "$record") && dr_locked "$lock" record_row; }; then
   echo "suite-run: suites.tsv is busy; this run is not recorded" >&2
 fi
 
-counts=$(LC_ALL=C tr -d '\r' < "$log" | awk '
+counts=$(LC_ALL=C tr -d '\r' < "$log" | LC_ALL=C awk '
   /^# pass [0-9][0-9]*[ \t]*$/ { tp = $3; tap = 1 }
   /^# fail [0-9][0-9]*[ \t]*$/ { tf = $3; tap = 1 }
   /^[ \t]*[0-9][0-9]* pass[ \t]*$/ { bp = $1; bun = 1 }
@@ -176,7 +176,7 @@ if [ -n "$counts" ]; then
   printf 'counts: %s pass, %s fail\n' "$1" "$2"
 fi
 if [ "$code" -ne 0 ]; then
-  fails=$(LC_ALL=C tr -d '\r' < "$log" | awk '
+  fails=$(LC_ALL=C tr -d '\r' < "$log" | LC_ALL=C awk '
     /^[ \t]*(not ok|\(fail\)|FAIL)/ { n++; if (n <= 20) print substr($0, 1, 200) }')
   if [ -n "$fails" ]; then
     printf '%s\n' "$fails"
