@@ -56,6 +56,7 @@ jobs:
       split: ${{ steps.plan.outputs.split }}
       linux: ${{ steps.plan.outputs.linux }}
       linux_dagents: ${{ steps.plan.outputs.linux_dagents }}
+      last_full: ${{ steps.plan.outputs.last_full }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -249,18 +250,26 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           FROM: ${{ inputs.from }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          LAST_FULL: ${{ needs.scope.outputs.last_full }}
         run: |
-          case "$EVENT" in
-            push) from=$BEFORE ;;
-            pull_request) from=$BASE ;;
-            workflow_dispatch) from=$FROM ;;
-            *) echo "dagents=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
-          esac
+          # A full run compares against the last green full run of main, which
+          # ran dagents' Windows shards; with none, from is empty and they run.
+          if [ "${SCOPE:-}" = full ]; then
+            from=$LAST_FULL
+          else
+            case "$EVENT" in
+              push) from=$BEFORE ;;
+              pull_request) from=$BASE ;;
+              workflow_dispatch) from=$FROM ;;
+              *) echo "dagents=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            esac
+          fi
           if ! git cat-file -e "$from^{commit}" 2>/dev/null || ! changed=$(timeout 30s git diff --name-only "$from" "$HEAD"); then
             echo "dagents=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\.mjs$|\.github/workflows/validate\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\.mjs$|\.github/workflows/validate\.yml$)'; then
             echo "dagents=true" >> "$GITHUB_OUTPUT"
           else
             echo "dagents=false" >> "$GITHUB_OUTPUT"
@@ -414,8 +423,8 @@ jobs:
 
   windows-dagents:
     name: Windows dagents (${{ matrix.shard }}/8)
-    needs: [scope, homelab]
-    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && needs.scope.outputs.scope == 'full' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
+    needs: [scope, homelab, dagents-changes]
+    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && needs.scope.outputs.scope == 'full' && needs.dagents-changes.outputs.dagents == 'true' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
     runs-on: windows-latest
     timeout-minutes: 75
     strategy:
