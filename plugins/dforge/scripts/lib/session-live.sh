@@ -6,6 +6,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_SESSION_LIVE-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 AR_STALE_MINUTES=60
 AR_BEAT_SECONDS=180
 
@@ -55,7 +57,7 @@ session_beat_age() {
   [ -f "$file" ] || return 1
   beat=$(head -n 1 "$file" | tr -dc '0-9')
   [ -n "$beat" ] || return 1
-  age=$(( $(date +%s) - beat ))
+  age=$(( $(dr_now) - beat ))
   [ "$age" -ge $(( -AR_BEAT_SECONDS )) ] || return 1
   [ "$age" -ge 0 ] || age=0
   echo "$age"
@@ -78,7 +80,7 @@ session_gone() {
   if ! tp=$(session_transcript "$sid"); then SESSION_GONE_REASON="no beat, no transcript"; return 0; fi
   [ -n "$(find "$tp" -mmin +"$AR_STALE_MINUTES" 2>/dev/null)" ] || return 1
   mtime=$(stat -c %Y "$tp" 2>/dev/null || stat -f %m "$tp" 2>/dev/null) || mtime=""
-  if [ -n "$mtime" ]; then age=$(session_age_text $(( $(date +%s) - mtime )))
+  if [ -n "$mtime" ]; then age=$(session_age_text $(( $(dr_now) - mtime )))
   else age="over ${AR_STALE_MINUTES}m"; fi
   SESSION_GONE_REASON="no beat, transcript idle $age"
   return 0

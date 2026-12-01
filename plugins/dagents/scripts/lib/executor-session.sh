@@ -16,6 +16,7 @@
 
 _EXECUTOR_SESSION_LIB_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 . "$_EXECUTOR_SESSION_LIB_DIR/lock.sh"
+. "$_EXECUTOR_SESSION_LIB_DIR/seams.sh"
 
 # The helper's stderr is not swallowed: a malformed registry entry is an
 # installation fault, and silencing it turns the lane off with no diagnostic.
@@ -147,7 +148,7 @@ _executor_session_mark_off_unlocked() {
   [ -n "$surfaces" ] || surfaces='[]'
   record=$(jq -c \
     --arg sid "$(executor_session_id)" --arg r "$2" \
-    --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson surfaces "$surfaces" \
+    --arg at "$(dr_iso_now)" --argjson surfaces "$surfaces" \
     --arg epoch "$epoch" --arg iso "$iso" '
     {session_id: $sid, usable: false, reason: $r, checked_at: $at,
      resets_at: (if $iso == "" then null else $iso end),

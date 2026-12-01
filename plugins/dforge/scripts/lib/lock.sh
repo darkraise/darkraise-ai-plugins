@@ -5,6 +5,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_LOCK-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 DR_LOCK_TENTHS=${DR_LOCK_TENTHS:-100}
 
 # dr_proc_start PID — when PID's process started, so a reused PID reads as a
@@ -202,6 +204,7 @@ dr_locked() {
         75) echo "dforge: $base is locked by another process" >&2; exit 1 ;;
         *) echo "dforge: cannot lock $base (flock exited $status)" >&2; exit 1 ;;
       esac
+      dr_pause lock-held
       # Closed for the command, so a program it starts and leaves running
       # holds no lock (a forked subshell that never execs still does).
       "$@" 9>&-
@@ -213,6 +216,7 @@ dr_locked() {
     [ "$i" -eq "$DR_LOCK_TENTHS" ] || sleep 0.1
   done
   [ "$claimed" -eq 1 ] && dr_lock_claim "$base.lockd" || { echo "dforge: $base is locked by another process" >&2; return 1; }
+  dr_pause lock-held
   ( "$@" )
   status=$?
   dr_lock_release "$base.lockd"

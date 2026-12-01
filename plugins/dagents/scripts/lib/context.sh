@@ -10,6 +10,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_CONTEXT-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 . "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
 
 # Auto-compaction fires at about 93% of the effective window; the budget sits
@@ -364,7 +366,7 @@ ctx_log_observation() {
     sid=$(basename "$CTX_TRANSCRIPT" .jsonl)
   fi
   printf '%s\t%s\t%s\t%s\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${DAGENTS_BUDGET_CALLER:-direct}" "$sid" \
+    "$(dr_iso_now)" "$1" "${DAGENTS_BUDGET_CALLER:-direct}" "$sid" \
     >> "$base/budget-log.tsv" 2>/dev/null || return 0
 }
 

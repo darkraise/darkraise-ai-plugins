@@ -108,7 +108,8 @@ Each run event appends one row to `<state>/sdd/auto-run-log.tsv` in the run's
 primary checkout, with six tab-separated columns: the UTC time, the event
 (`start`, `bind`, `rebind`, `phase`, `compacted`, `clear`, `switch`,
 `stalled`, `hold`, `stop`, `resume`), the session, the phase at the event and
-a detail (the spec, the primary, the new session or phase, `phase` or
+a detail (for a start the spec, then `impl=sh` or `impl=node` and
+`version=<plugin version>`; the primary, the new session or phase, `phase` or
 `resume` for a clear, the stop reason) and the run id, so the rows of several
 runs in one repository stay apart. The finish lock adds `finish-lock` rows
 (`wait <holder>`, `take`, `timeout <holder>`, `release`, `fail <head>`). A new `start` keeps the file, so a

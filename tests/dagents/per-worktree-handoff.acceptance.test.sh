@@ -9,6 +9,7 @@ set -uo pipefail
 PLUGIN=dagents STATE=.dagents DOCS=docs/dagents PATHCMD=dagents-path
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/in-flight-live.sh"
 . "$HERE/fixtures/run-state.sh"
 SCRIPTS="$HERE/../../plugins/$PLUGIN/scripts"
 NS="$SCRIPTS/next-step"
@@ -282,13 +283,11 @@ for args in "$DOCS/plans/$PA.md" "--complete $DOCS/plans/$PA.md" "--kept $DOCS/p
   check "A13: --target names the file the call then writes ($args)" "$(written)" "$target "
 done
 clear_handoffs "$TOP" "$W1"
-rm -rf "$TMP/stubplugin" && cp -R "$SCRIPTS/.." "$TMP/stubplugin"
-printf '#!/usr/bin/env bash\nprintf -- "- shell b1 10:00 idle 1m sleep\\n"\nexit 1\n' > "$TMP/stubplugin/scripts/in-flight"
-(cd "$W1" && timeout 60 bash "$TMP/stubplugin/scripts/next-step" "$DOCS/plans/$PA.md" >/dev/null 2>&1)
+inflight_live s-live
+(cd "$W1" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPTS/next-step" "$DOCS/plans/$PA.md" >/dev/null 2>&1)
 check "A13: with background work a plain run exits 5" "$?" 5
-t=$(cd "$W1" && timeout 60 bash "$TMP/stubplugin/scripts/next-step" --target "$DOCS/plans/$PA.md" 2>/dev/null); rc=$?
+t=$(cd "$W1" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPTS/next-step" --target "$DOCS/plans/$PA.md" 2>/dev/null); rc=$?
 check "A13: with background work --target exits 0 and names the path" "$rc:$t" "0:$W1/$STATE/handoff/$PA.md"
-rm -rf "$TMP/stubplugin"
 for args in "" "--adhoc --phase build" "$DOCS/plans/missing.md" "--complete $DOCS/plans/missing.md"; do
   # shellcheck disable=SC2086
   ns "$W1" $args; real=$RC
