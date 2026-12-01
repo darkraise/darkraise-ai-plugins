@@ -2,8 +2,19 @@
 # Acceptance tests for the feature workspace spec, written from the spec's
 # Acceptance section alone. Each test name starts with its statement id. The
 # plugin under test is the directory this file sits in (tests/dforge or
-# tests/dagents). Set ONLY="A3 A7" to run those statements.
+# tests/dagents). Set ONLY="A3 A7" to run those statements, or name them as
+# arguments: scripts/test-all.mjs runs the suite as parts that way.
 set -uo pipefail
+ALL="A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 A18 A20 A21 A22 A23 A25 A26 A28 A27 A29 A30 A31 A32 A33"
+if [ $# -gt 0 ]; then
+  for a in "$@"; do
+    case " $ALL " in
+      *" $a "*) ;;
+      *) printf 'feature-workspace-qa.acceptance.test.sh: unknown statement %s (statements: %s)\n' "$a" "$ALL" >&2; exit 2 ;;
+    esac
+  done
+  ONLY="$*"
+fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN=$(basename "$HERE")

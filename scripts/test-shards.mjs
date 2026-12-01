@@ -49,7 +49,7 @@ export const windowsSeconds = {
   'tests/dforge/auto-run-skills.test.sh': 10,
   'tests/dforge/auto-run-worktree-setting-qa.acceptance.test.sh': 760,
   'tests/dforge/auto-run-worktree-setting.acceptance.test.sh': 405,
-  'tests/dforge/auto-run.test.sh': 2380,
+  'tests/dforge/auto-run.test.sh': { start: 785, budget: 710, resume: 885 },
   'tests/dforge/bash32.test.sh': 10,
   'tests/dforge/budget-line.test.sh': 520,
   'tests/dforge/ci-mirror.test.sh': 60,
@@ -87,7 +87,7 @@ export const windowsSeconds = {
   'tests/dforge/macos-smoke.test.sh': 15,
   'tests/dforge/measured-proposals.acceptance.test.sh': 535,
   'tests/dforge/next-session-routing.acceptance.test.sh': 675,
-  'tests/dforge/next-step.test.sh': 2000,
+  'tests/dforge/next-step.test.sh': { plan: 680, registers: 390, worktrees: 525, finish: 405 },
   'tests/dforge/next-step-print.test.sh': 385,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dforge/plan-amend.test.sh': 390,
@@ -151,7 +151,7 @@ export const windowsSeconds = {
   'tests/dforge/worktree-snapshot.test.sh': 20,
   'tests/dforge/workspace.test.sh': 870,
   'tests/dforge/feature-workspace.acceptance.test.sh': 600,
-  'tests/dforge/feature-workspace-qa.acceptance.test.sh': 2800,
+  'tests/dforge/feature-workspace-qa.acceptance.test.sh': { 'A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11': 830, 'A12 A13 A14 A15 A16 A17 A18': 570, 'A20 A21 A22 A23': 725, 'A25 A26 A28 A27 A29 A30 A31 A32 A33': 680 },
   'tests/dagents/agy-gate.test.sh': 65,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 145,
   'tests/dagents/antigravity-executor-lane.acceptance.test.sh': 255,
@@ -163,7 +163,7 @@ export const windowsSeconds = {
   'tests/dagents/auto-run-skills.test.sh': 10,
   'tests/dagents/auto-run-worktree-setting-qa.acceptance.test.sh': 493,
   'tests/dagents/auto-run-worktree-setting.acceptance.test.sh': 295,
-  'tests/dagents/auto-run.test.sh': 2260,
+  'tests/dagents/auto-run.test.sh': { start: 815, budget: 550, resume: 895 },
   'tests/dagents/budget-line.test.sh': 230,
   'tests/dagents/ci-mirror.test.sh': 60,
   'tests/dagents/clean-session-phases.acceptance.test.sh': 140,
@@ -186,7 +186,7 @@ export const windowsSeconds = {
   'tests/dagents/executors.test.sh': 10,
   'tests/dagents/faster-plans.acceptance.test.sh': { 'a2 a3 a4 a5 a6 a7': 385, 'a8 a9 a10 a11 a12 a13': 340, 'a17 a18 a19 a20 a21 a22 a23': 470 },
   'tests/dagents/feature-workspace.acceptance.test.sh': 600,
-  'tests/dagents/feature-workspace-qa.acceptance.test.sh': 2600,
+  'tests/dagents/feature-workspace-qa.acceptance.test.sh': { 'A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11': 760, 'A12 A13 A14 A15 A16 A17 A18': 520, 'A20 A21 A22 A23': 685, 'A25 A26 A28 A27 A29 A30 A31 A32 A33': 635 },
   'tests/dagents/finish-choice.test.sh': 230,
   'tests/dagents/finish-lock.test.sh': 540,
   'tests/dagents/fleet.test.sh': 10,
@@ -206,7 +206,7 @@ export const windowsSeconds = {
   'tests/dagents/macos-smoke.test.sh': 15,
   'tests/dagents/native-routing.test.sh': 10,
   'tests/dagents/next-session-routing.acceptance.test.sh': 675,
-  'tests/dagents/next-step.test.sh': 1500,
+  'tests/dagents/next-step.test.sh': { plan: 630, registers: 315, worktrees: 285, finish: 270 },
   'tests/dagents/next-step-print.test.sh': 315,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 700,
   'tests/dagents/plan-amend.test.sh': 390,
@@ -302,12 +302,16 @@ export const windowsSeconds = {
 // next-step passed in 1489 s.
 // Both workspace suites are weighted 870 s from their local time, so their
 // limit is 1100 s. The feature-workspace QA suites run 52 s and 49 s here,
-// the workspace suite's 16 s scaled the same way, so theirs is 3600 s.
+// the workspace suite's 16 s scaled the same way, so theirs was 3600 s.
+// auto-run, next-step and the feature-workspace QA suites run in parts since
+// run 46596101757, where they took 982 s to 1982 s whole: each limit above
+// that names one of them was the whole suite's, and the limit below is one
+// part's, at about twice the longest part's share of that time.
 export const suiteSeconds = {
   'tests/dforge/workspace.test.sh': 1100,
   'tests/dagents/workspace.test.sh': 1100,
-  'tests/dforge/feature-workspace-qa.acceptance.test.sh': 3600,
-  'tests/dagents/feature-workspace-qa.acceptance.test.sh': 3600,
+  'tests/dforge/feature-workspace-qa.acceptance.test.sh': 1500,
+  'tests/dagents/feature-workspace-qa.acceptance.test.sh': 1500,
   'tests/dforge/efficiency-measurement.acceptance.test.sh': 1400,
   'tests/dagents/efficiency-measurement.acceptance.test.sh': 900,
   'tests/dforge/parallel-session-handoff-qa.acceptance.test.sh': 1500,
@@ -317,8 +321,8 @@ export const suiteSeconds = {
   'tests/dforge/task-loop-steps.acceptance.test.sh': 1200,
   'tests/dforge/task-step-base.test.sh': 1200,
   'tests/dforge/task-step.test.sh': 900,
-  'tests/dforge/next-step.test.sh': 2500,
-  'tests/dforge/auto-run.test.sh': 3000,
+  'tests/dforge/next-step.test.sh': 1250,
+  'tests/dforge/auto-run.test.sh': 1500,
   'tests/dforge/measured-proposals.acceptance.test.sh': 900,
   'tests/dforge/next-session-routing.acceptance.test.sh': 950,
   'tests/dagents/next-session-routing.acceptance.test.sh': 950,
@@ -326,9 +330,9 @@ export const suiteSeconds = {
   'tests/dagents/turn-end.test.sh': 1100,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 1000,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 1000,
-  'tests/dagents/auto-run.test.sh': 3000,
+  'tests/dagents/auto-run.test.sh': 1500,
   'tests/dagents/faster-plans.acceptance.test.sh': 1125,
-  'tests/dagents/next-step.test.sh': 1900,
+  'tests/dagents/next-step.test.sh': 1000,
   'tests/dagents/plan-lint.test.sh': 1200,
   'tests/dagents/speed-and-cost-followups.acceptance.test.sh': 1200,
   'tests/dagents/plan-revise.test.sh': 900,
@@ -355,15 +359,24 @@ export const suiteSeconds = {
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.
 // task-step and plan-lint each run as three parts, one per section of the
-// suite, whose limit applies to each.
+// suite, whose limit applies to each. auto-run and next-step run as the parts
+// their scripts declare, each the sections that share a fixture, and the
+// feature-workspace QA suite as four groups of its statements: whole, each
+// took 16 to 33 minutes on a Windows runner and no shard could end sooner.
 export const suiteParts = {
   'tests/dforge/faster-plans.acceptance.test.sh': [['a2', 'a3', 'a5'], ['a11', 'a12'], ['a17', 'a19', 'a20', 'a21', 'a22', 'a23']],
   'tests/dforge/task-step.test.sh': [['start'], ['rereview'], ['verdict']],
   'tests/dforge/plan-lint.test.sh': [['one'], ['two'], ['paths']],
+  'tests/dforge/auto-run.test.sh': [['start'], ['budget'], ['resume']],
+  'tests/dforge/next-step.test.sh': [['plan'], ['registers'], ['worktrees'], ['finish']],
+  'tests/dforge/feature-workspace-qa.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11'], ['A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18'], ['A20', 'A21', 'A22', 'A23'], ['A25', 'A26', 'A28', 'A27', 'A29', 'A30', 'A31', 'A32', 'A33']],
   'tests/dforge/speed-and-cost-followups.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A7', 'A8', 'A11'], ['A13', 'A14', 'A15']],
   'tests/dforge/api-decisions-keep-warm-hydrogen.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'], ['A8', 'A9', 'A10', 'A11', 'A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18', 'A25', 'A27', 'A28', 'A31']],
   'tests/dagents/faster-plans.acceptance.test.sh': [['a2', 'a3', 'a4', 'a5', 'a6', 'a7'], ['a8', 'a9', 'a10', 'a11', 'a12', 'a13'], ['a17', 'a18', 'a19', 'a20', 'a21', 'a22', 'a23']],
   'tests/dagents/plan-lint.test.sh': [['one'], ['two']],
+  'tests/dagents/auto-run.test.sh': [['start'], ['budget'], ['resume']],
+  'tests/dagents/next-step.test.sh': [['plan'], ['registers'], ['worktrees'], ['finish']],
+  'tests/dagents/feature-workspace-qa.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11'], ['A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18'], ['A20', 'A21', 'A22', 'A23'], ['A25', 'A26', 'A28', 'A27', 'A29', 'A30', 'A31', 'A32', 'A33']],
   'tests/dagents/speed-and-cost-followups.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A7', 'A8', 'A9', 'A10', 'A11', 'A12'], ['A13', 'A14', 'A15', 'A16', 'A20', 'A23']],
   'tests/dagents/task-step.test.sh': [['start'], ['rereview'], ['group'], ['verdict']],
 };
