@@ -16,6 +16,16 @@ export function now() {
   return fixed ? Number(fixed) : Math.floor(Date.now() / 1000);
 }
 
+// tr -c 'A-Za-z0-9' '-'. GNU tr (Linux, Git Bash) replaces each byte; BSD tr
+// on macOS replaces each character when the locale (LC_ALL, then LC_CTYPE,
+// then LANG) is UTF-8, each byte otherwise.
+export function trAlnum(s) {
+  const text = String(s);
+  const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '';
+  if (process.platform === 'darwin' && /utf-?8/i.test(locale)) return text.replace(/[^A-Za-z0-9]/gu, '-');
+  return Buffer.from(text, 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
+}
+
 export function isoNow() {
   return new Date(now() * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }

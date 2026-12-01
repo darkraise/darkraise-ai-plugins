@@ -8,7 +8,7 @@ import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { failAt, isoNow, now, pause } from './env.mjs';
+import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked } from './lock.mjs';
 import { msysDir, toNative } from './paths.mjs';
@@ -251,9 +251,8 @@ function selfIgnore(dir) {
 
 // ---- lib/session-live.sh ---------------------------------------------------
 
-// tr -c 'A-Za-z0-9' '-': byte for byte, as GNU tr reads it.
 export function sessionSafe(s) {
-  return Buffer.from(String(s), 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
+  return trAlnum(s);
 }
 
 export function sessionAgeText(s) {

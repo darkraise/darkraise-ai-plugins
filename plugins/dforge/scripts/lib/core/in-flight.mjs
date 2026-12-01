@@ -325,7 +325,14 @@ function servicesName() {
 // followed; null when there is none.
 export function inflightMtime(file) {
   if (!file) return null;
-  const st = stat(file);
+  let st = stat(file);
+  // On macOS the shell reaches BSD stat -L, which reads a broken link itself
+  // where GNU stat -L fails.
+  if (st === null && process.platform === 'darwin') {
+    try {
+      st = fs.lstatSync(fsPath(file));
+    } catch {}
+  }
   return st === null ? null : String(Math.floor(st.mtimeMs / 1000));
 }
 

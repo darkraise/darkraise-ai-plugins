@@ -15,6 +15,7 @@ import {
   planLettered, planLines, planLocate, planPartText, planPrimaryRoot, planScores, planTaskText, planTasks,
 } from './plan.mjs';
 import { readFields, readTabs, registerCovers } from './register.mjs';
+import { specPath } from './roadmap.mjs';
 import { arRunLive, arRunsJson, arSameCheckout, sessionGone } from './session.mjs';
 import { wsAll, wsBusy, wsGet, wsLanes, wsOwner, wsTop } from './workspace.mjs';
 
@@ -483,10 +484,10 @@ export function depthPlan(src, root) {
   const specLine = header.find((line) => !inFence(line) && line.startsWith('**Spec:**')) ?? '';
   let spec = 'none';
   if (specLine) {
-    const specPath = specLine.replace(/^\*\*Spec:\*\*[ \t]*(`([^`]+)`|([^ \t]+))[^\n]*/, '$2$3');
-    if (specPath && specPath !== specLine) {
+    const path = specPath(specLine);
+    if (path && path !== specLine) {
       dagentsStoresInit(root);
-      spec = depthSpecFile(dagentsResolve(specPath, root));
+      spec = depthSpecFile(dagentsResolve(path, root));
     }
   }
   let count = 0;
