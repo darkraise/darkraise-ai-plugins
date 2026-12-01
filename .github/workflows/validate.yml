@@ -296,6 +296,15 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: choco install jq ripgrep --yes --no-progress
+      # The jq.exe Chocolatey puts on PATH is a shim that starts the real one:
+      # 46 ms a call against 17 ms (run 46580830010), and the suites call jq
+      # tens of thousands of times.
+      - name: Put the real jq before its shim
+        shell: pwsh
+        run: |
+          $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
+          if (-not (Test-Path "$tools\jq.exe")) { throw "no jq.exe in $tools" }
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Run Windows regression suites
         # auto-run.test.sh alone may take 3000 s (scripts/test-shards.mjs).
         timeout-minutes: 52
@@ -336,6 +345,15 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: choco install jq ripgrep --yes --no-progress
+      # The jq.exe Chocolatey puts on PATH is a shim that starts the real one:
+      # 46 ms a call against 17 ms (run 46580830010), and the suites call jq
+      # tens of thousands of times.
+      - name: Put the real jq before its shim
+        shell: pwsh
+        run: |
+          $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
+          if (-not (Test-Path "$tools\jq.exe")) { throw "no jq.exe in $tools" }
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Run Windows regression suites
         # auto-run.test.sh alone may take 3000 s (scripts/test-shards.mjs).
         timeout-minutes: 52
