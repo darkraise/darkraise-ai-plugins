@@ -171,6 +171,7 @@ function shellJobs(plugin) {
 }
 const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dagents/core')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dagents/core/${name}`)], 240],
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dagents'], 300]] : []),
   ...tscJobs('dagents'),
 ] : [
@@ -178,6 +179,7 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs'], 1200],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dforge/core')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dforge/core/${name}`)], 240],
   ...shellJobs('dforge'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 300], ['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
   ...tscJobs('dforge'),
