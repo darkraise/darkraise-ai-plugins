@@ -42,6 +42,7 @@ function scratch(t) {
 const full = sha => ({ databaseId: 11, displayTitle: 'Validate marketplace (full)', headSha: sha });
 const slice = sha => ({ databaseId: 12, displayTitle: 'Validate marketplace (slice)', headSha: sha });
 const SHARDS = JSON.stringify(Array.from({ length: 16 }, (_, i) => i + 1));
+const UNSPLIT = { split: 'false', linux: '["1/1"]', linux_dagents: '["1/1"]' };
 
 test('a push and a pull request run the slice', t => {
   const { commit, plan } = scratch(t);
@@ -49,7 +50,7 @@ test('a push and a pull request run the slice', t => {
   for (const EVENT of ['push', 'pull_request']) {
     const r = plan({ EVENT, SHA: sha });
     assert.equal(r.status, 0);
-    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]' }, EVENT);
+    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]', ...UNSPLIT }, EVENT);
     assert.equal(r.notice.length, 1);
   }
 });
@@ -59,7 +60,7 @@ test('a dispatch is full unless it asks for the slice', t => {
   const sha = commit('a.txt', 'feat: a');
   assert.equal(plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: 'slice', SHA: sha }).outputs.scope, 'slice');
   const r = plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: '', SHA: sha, CI_SCOPE_GH: gh([full(sha)]) });
-  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS }, 'a full dispatch never skips');
+  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT }, 'a full dispatch never skips');
 });
 
 test('a scheduled run skips a commit the last full run validated', t => {
@@ -86,11 +87,23 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
   for (const [name, file] of [['a real change', gh([full(base)])], ['a release subject touching code', gh([full(base)])], ['no earlier full run', gh([slice(base)])], ['an unknown commit', gh([full('f'.repeat(40))])]]) {
     const sha = name === 'a release subject touching code' ? sneaky : head;
     const r = plan({ EVENT: 'schedule', SHA: sha, CI_SCOPE_GH: file });
-    assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS }, name);
+    assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT }, name);
   }
   const failed = plan({ EVENT: 'schedule', SHA: head, CI_SCOPE_GH: gh([], true) });
   assert.equal(failed.outputs.run, 'true');
   assert.match(failed.notice[0], /HTTP 403/);
+});
+
+test('a run on GitHub\'s runners splits the Linux suites, at either scope', t => {
+  const { commit, plan } = scratch(t);
+  const sha = commit('a.txt', 'feat: a');
+  for (const env of [{ EVENT: 'push' }, { EVENT: 'workflow_dispatch', SCOPE_INPUT: 'full' }]) {
+    const r = plan({ ...env, SHA: sha, HOSTED: 'true' });
+    assert.equal(r.outputs.split, 'true', env.EVENT);
+    assert.deepEqual(JSON.parse(r.outputs.linux), ['1/3', '2/3', '3/3'], env.EVENT);
+    assert.deepEqual(JSON.parse(r.outputs.linux_dagents), ['1/2', '2/2'], env.EVENT);
+  }
+  assert.equal(plan({ EVENT: 'push', SHA: sha, HOSTED: 'false' }).outputs.split, 'false');
 });
 
 test('plan without EVENT or GITHUB_OUTPUT is a usage error', () => {
@@ -104,6 +117,29 @@ const release = env => spawnSync(process.execPath, [SCRIPT, 'release'], { encodi
 test('release: a full run of main where every job passed releases', () => {
   assert.equal(release({ NEEDS: needs() }).status, 0);
   assert.equal(release({ NEEDS: needs({ homelab: 'skipped' }) }).status, 0, 'the hosted fallback skips homelab');
+});
+
+test('release: a shard job passed where the run split the suites, and was skipped where it did not', () => {
+  const SHARDS = ['validate-shards', 'validate-dagents-shards'];
+  const withShards = (split, results) => {
+    const all = JSON.parse(needs());
+    all.scope.outputs = { split: String(split) };
+    SHARDS.forEach((job, i) => { if (results[i] !== undefined) all[job] = { result: results[i], outputs: {} }; });
+    return JSON.stringify(all);
+  };
+  assert.equal(release({ NEEDS: withShards(true, ['success', 'success']) }).status, 0, 'split, both passed');
+  assert.equal(release({ NEEDS: withShards(false, ['skipped', 'skipped']) }).status, 0, 'not split, both skipped');
+  for (const [name, split, results] of [
+    ['split, one failed', true, ['success', 'failure']],
+    ['split, one skipped', true, ['skipped', 'success']],
+    ['split, one missing', true, ['success', undefined]],
+    ['not split, one failed', false, ['failure', 'skipped']],
+    ['not split, one cancelled', false, ['skipped', 'cancelled']],
+  ]) {
+    const r = release({ NEEDS: withShards(split, results) });
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout, /validate-(dagents-)?shards is /, name);
+  }
 });
 
 test('release: a slice, another ref, or any job not passing does not', () => {

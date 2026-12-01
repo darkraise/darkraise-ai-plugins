@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)' };
 
 const WINDOWS_SHARDS = Array.from({ length: 16 }, (_, i) => i + 1);
+// GitHub's Linux runner has four processors, so there each plugin's suites run
+// as this many jobs beside validate and validate-dagents. The homelab runner
+// takes them in those two jobs themselves.
+const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };
+const SHARD_JOBS = ['validate-shards', 'validate-dagents-shards'];
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
 const RELEASE_GATE = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
@@ -68,7 +73,12 @@ function plan(env) {
   }
   const decision = decide(env);
   const windows = decision.scope === 'full' ? WINDOWS_SHARDS : ['slice'];
-  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\n`);
+  const split = env.HOSTED === 'true';
+  const linux = Object.entries(LINUX_SHARDS).map(([name, count]) => {
+    const total = split ? count : 1;
+    return `${name}=${JSON.stringify(Array.from({ length: total }, (_, i) => `${i + 1}/${total}`))}\n`;
+  }).join('');
+  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\nsplit=${split}\n${linux}`);
   console.log(`::notice::scope ${decision.scope}, run ${decision.run}: ${decision.why}`);
   return 0;
 }
@@ -79,7 +89,12 @@ function releaseBlocker({ SCOPE: scope, REF: ref }, needs) {
   const homelab = needs.homelab?.result;
   if (homelab !== 'success' && homelab !== 'skipped') return `homelab is ${homelab ?? 'missing'}, not success or skipped`;
   const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success');
-  return job && `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
+  if (job) return `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
+  // A shard job ran the suites where the run split them, and was skipped
+  // where validate and validate-dagents ran them.
+  const split = needs.scope?.outputs?.split === 'true';
+  const shard = SHARD_JOBS.find(name => needs[name]?.result !== 'success' && (split || (needs[name]?.result ?? 'skipped') !== 'skipped'));
+  return shard && `${shard} is ${needs[shard]?.result ?? 'missing'}, not ${split ? 'success' : 'success or skipped'}`;
 }
 
 function release(env) {
