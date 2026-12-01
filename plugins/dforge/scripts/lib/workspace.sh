@@ -47,8 +47,8 @@ ws_launch() {
 _ws_jq() { "${DFORGE_JQ:-jq}" "$@" | tr -d '\r'; }
 _ws_checkout() { git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null | tr -d '\r'; }
 _ws_same() { [ -n "$1" ] && [ -n "$2" ] && { [ "$(dr_native_path "$1")" = "$(dr_native_path "$2")" ] || [ "$1" -ef "$2" ]; }; }
-_ws_record() { printf '%s/sdd/workspace.json\n' "$(dforge_dir state "$1")"; }
-_ws_lane_record() { printf '%s/sdd/worktree.json\n' "$(dforge_dir state "$1")"; }
+_ws_record() { local state; dforge_dir_to state state "$1"; printf '%s/sdd/workspace.json\n' "$state"; }
+_ws_lane_record() { local state; dforge_dir_to state state "$1"; printf '%s/sdd/worktree.json\n' "$state"; }
 
 # _ws_lane_field TOP FIELD — FIELD of TOP's worktree record when it is a lane
 # record: kind made with a workspace.

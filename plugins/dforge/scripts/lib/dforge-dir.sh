@@ -4,15 +4,25 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_DFORGE_DIR-}" != "${BASH_SOURCE[0]}" ] || return 0
 
-# dforge_dir state|docs [ROOT] — the directory under ROOT (default: .).
-dforge_dir() {
-  local root=${2:-.} leaf
-  case ${1:-} in
-    state) leaf=.dforge ;;
-    docs) leaf=docs/dforge ;;
-    *) printf 'dforge_dir: unknown kind %s (state or docs)\n' "${1:-}" >&2; return 2 ;;
+# dforge_dir_to VAR state|docs [ROOT] — the directory under ROOT (default: .),
+# put in the variable VAR. A caller in a hot path takes it this way: the
+# subshell of $(dforge_dir …) costs a process, which under Git Bash is about
+# as much as starting a program.
+dforge_dir_to() {
+  local _dd_leaf
+  case ${2:-} in
+    state) _dd_leaf=.dforge ;;
+    docs) _dd_leaf=docs/dforge ;;
+    *) printf 'dforge_dir: unknown kind %s (state or docs)\n' "${2:-}" >&2; return 2 ;;
   esac
-  printf '%s/%s\n' "$root" "$leaf"
+  printf -v "$1" '%s/%s' "${3:-.}" "$_dd_leaf"
+}
+
+# dforge_dir state|docs [ROOT] — that directory, printed.
+dforge_dir() {
+  local _dd_dir
+  dforge_dir_to _dd_dir "$@" || return
+  printf '%s\n' "$_dd_dir"
 }
 
 # dforge_self_ignore DIR — give the existing directory DIR a self-ignoring
