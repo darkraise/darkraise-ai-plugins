@@ -11,7 +11,7 @@
 . "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
 . "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
 
-_DAGENTS_KEY="" _DAGENTS_TOP="" _DAGENTS_DOCS_ROOT="" _DAGENTS_LEDGER_ROOT="" _DAGENTS_HANDOFF_DIR=""
+_DAGENTS_KEY="" _DAGENTS_ASKED="" _DAGENTS_TOP="" _DAGENTS_DOCS_ROOT="" _DAGENTS_LEDGER_ROOT="" _DAGENTS_HANDOFF_DIR=""
 
 # Git Bash compares paths in git's C:/… form, which is always long: git
 # expands an 8.3 short name such as RUNNER~1 in a TEMP directory that cygpath
@@ -33,19 +33,23 @@ _dagents_long() {
 }
 
 dagents_stores_init() { # [DIR]
-  local dir=${1:-$PWD} top key base
+  local dir=${1:-$PWD} top key asked base
+  # The same question as the last one answered: asking git again costs a
+  # process per helper call, and a cygpath beside it under Git Bash.
+  asked="${HOME:-}|$PWD|$dir"
+  [ -n "$_DAGENTS_KEY" ] && [ "$_DAGENTS_ASKED" = "$asked" ] && return 0
   # Git Bash's $PWD is /tmp/... or /d/...; under MSYS_NO_PATHCONV git.exe takes
   # that form verbatim and finds no repository.
   top=$(git -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) || top=""
   key="${HOME:-}|${top:-nogit:$dir}"
-  [ "$_DAGENTS_KEY" = "$key" ] && return 0
+  [ "$_DAGENTS_KEY" = "$key" ] && { _DAGENTS_ASKED=$asked; return 0; }
   _DAGENTS_TOP=$top
   # Outside git, DIR stands in for the checkout.
   base=${top:-$dir}
   _DAGENTS_DOCS_ROOT=$(dagents_dir docs "$base")
   _DAGENTS_LEDGER_ROOT="$(dagents_dir state "$base")/sdd"
   _DAGENTS_HANDOFF_DIR="$(dagents_dir state "$base")/handoff"
-  _DAGENTS_KEY=$key
+  _DAGENTS_KEY=$key _DAGENTS_ASKED=$asked
 }
 
 dagents_docs_root() { dagents_stores_init "${1:-}"; printf '%s\n' "$_DAGENTS_DOCS_ROOT"; }

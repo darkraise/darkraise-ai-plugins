@@ -14,7 +14,7 @@
 . "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
 _ROOTS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
-_DFORGE_KEY="" _DFORGE_TOP="" _DFORGE_DOCS_STORE="" _DFORGE_DOCS_ROOT=""
+_DFORGE_KEY="" _DFORGE_ASKED="" _DFORGE_TOP="" _DFORGE_DOCS_STORE="" _DFORGE_DOCS_ROOT=""
 _DFORGE_PROGRESS_STORE="" _DFORGE_LEDGER_ROOT="" _DFORGE_HANDOFF_DIR="" _DFORGE_PROJECT=""
 
 # Node prints native paths; Git Bash compares them in git's C:/… form, which
@@ -84,16 +84,20 @@ _dforge_applied_darkmem() {
 }
 
 dforge_stores_init() { # [DIR]
-  local dir=${1:-$PWD} top key out kind store root extra
+  local dir=${1:-$PWD} top key asked out kind store root extra
+  # The same question as the last one answered: asking git again costs a
+  # process per helper call, and a cygpath beside it under Git Bash.
+  asked="${HOME:-}|$PWD|$dir"
+  [ -n "$_DFORGE_KEY" ] && [ "$_DFORGE_ASKED" = "$asked" ] && return 0
   # Git Bash's $PWD is /tmp/... or /d/...; under MSYS_NO_PATHCONV git.exe takes
   # that form verbatim and finds no repository.
   top=$(git -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) || top=""
   key="${HOME:-}|${top:-nogit:$dir}"
-  [ "$_DFORGE_KEY" = "$key" ] && return 0
+  [ "$_DFORGE_KEY" = "$key" ] && { _DFORGE_ASKED=$asked; return 0; }
   _DFORGE_TOP=$top
   if [ -z "$top" ] || ! dforge_darkmem_possible; then
     _dforge_local "$dir" "$top"
-    _DFORGE_KEY=$key
+    _DFORGE_KEY=$key _DFORGE_ASKED=$asked
     return 0
   fi
   if ! command -v node >/dev/null 2>&1; then
@@ -102,7 +106,7 @@ dforge_stores_init() { # [DIR]
       exit 2
     fi
     _dforge_local "$dir" "$top"
-    _DFORGE_KEY=$key
+    _DFORGE_KEY=$key _DFORGE_ASKED=$asked
     return 0
   fi
   if ! out=$(cd "$dir" && node "$(dr_native_path "$_ROOTS_LIB_DIR/darkmem-config.mjs")" --mode 2>&1); then
@@ -128,7 +132,7 @@ dforge_stores_init() { # [DIR]
     printf 'roots.sh: darkmem-config.mjs --mode printed no roots for %s\n' "$dir" >&2
     exit 2
   fi
-  _DFORGE_KEY=$key
+  _DFORGE_KEY=$key _DFORGE_ASKED=$asked
 }
 
 dforge_docs_root() { dforge_stores_init "${1:-}"; printf '%s\n' "$_DFORGE_DOCS_ROOT"; }
