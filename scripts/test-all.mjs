@@ -157,12 +157,12 @@ function tscJobs(plugin) {
   return [];
 }
 // A checkout without tests/<plugin>/core (the scratch trees the test-all
-// suites build) has no core job; an empty file list would let node --test
-// search the whole tree.
-function coreJobs(plugin, seconds) {
+// suites build) has no core job. Each file is its own job: one plugin's core
+// files together outlast a Windows shard.
+function coreJobs(plugin, limits) {
   const dir = resolve(root, `tests/${plugin}/core`);
   const files = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.test.mjs')).sort() : [];
-  return files.length ? [[process.execPath, ['--test', ...files.map(name => `tests/${plugin}/core/${name}`)], seconds]] : [];
+  return files.map(name => `tests/${plugin}/core/${name}`).map(path => [process.execPath, ['--test', path], limits[path] ?? 600]);
 }
 // DR_TEST_ALL tells a suite that every other suite runs as its own job, so
 // the acceptance checks that re-run whole suites skip those re-runs.
@@ -179,7 +179,20 @@ function shellJobs(plugin) {
 }
 const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
-  ...coreJobs('dagents', 1070),
+  ...coreJobs('dagents', {
+      'tests/dagents/core/context.test.mjs': 530,
+      'tests/dagents/core/entry.test.mjs': 40,
+      'tests/dagents/core/env-paths.test.mjs': 40,
+      'tests/dagents/core/finish-workspace.test.mjs': 660,
+      'tests/dagents/core/git.test.mjs': 40,
+      'tests/dagents/core/harness.test.mjs': 170,
+      'tests/dagents/core/inflight-preflight.test.mjs': 50,
+      'tests/dagents/core/lock-interop.test.mjs': 70,
+      'tests/dagents/core/lock-name.test.mjs': 50,
+      'tests/dagents/core/plan-register.test.mjs': 110,
+      'tests/dagents/core/roadmap-route.test.mjs': 510,
+      'tests/dagents/core/session.test.mjs': 450,
+    }),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dagents'], 300]] : []),
   ...tscJobs('dagents'),
 ] : [
@@ -187,7 +200,20 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs'], 1200],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
-  ...coreJobs('dforge', 1490),
+  ...coreJobs('dforge', {
+      'tests/dforge/core/context.test.mjs': 610,
+      'tests/dforge/core/entry.test.mjs': 40,
+      'tests/dforge/core/env-paths.test.mjs': 40,
+      'tests/dforge/core/finish-workspace.test.mjs': 700,
+      'tests/dforge/core/git.test.mjs': 40,
+      'tests/dforge/core/harness.test.mjs': 170,
+      'tests/dforge/core/inflight-preflight.test.mjs': 100,
+      'tests/dforge/core/lock-interop.test.mjs': 60,
+      'tests/dforge/core/lock-name.test.mjs': 40,
+      'tests/dforge/core/plan-register.test.mjs': 190,
+      'tests/dforge/core/roadmap-route.test.mjs': 510,
+      'tests/dforge/core/session.test.mjs': 700,
+    }),
   ...shellJobs('dforge'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 300], ['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
   ...tscJobs('dforge'),
