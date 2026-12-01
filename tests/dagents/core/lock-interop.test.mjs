@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { lockBase, locked } from '../../../plugins/dagents/scripts/lib/core/lock.mjs';
+import { shellCall } from './shell-diff.mjs';
+
+const win32 = process.platform === 'win32';
+// Git Bash reads C:/x as a path, C:\x not always.
+const slash = p => (win32 ? p.replace(/\\/g, '/') : p);
+const LIB = slash(fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/lock.sh', import.meta.url)));
+const LAUNCH = slash(fileURLToPath(new URL('./fixtures/node-launch.sh', import.meta.url)));
+const MODULE = new URL('../../../plugins/dagents/scripts/lib/core/lock.mjs', import.meta.url).href;
+const VARS = ['DAGENTS_FLOCK', 'DAGENTS_PAUSE_AT', 'DAGENTS_PAUSE_DIR', 'DAGENTS_WRAPPER_PID', 'DAGENTS_LOCK_TENTHS', 'DAGENTS_LOCK_STALE_SECONDS'];
+const NO_FLOCK = { DAGENTS_FLOCK: 'no-such-flock' };
+const REFUSAL = 'dagents: no wrapper process id; run through the bash wrapper';
+
+// Both writers take FILE's lock (a FILE ending in / is the base itself, as the
+// claims directory's is) for: count (a JSON counter), row (a row appended),
+// claim (a file named after the claims already there), hold (pause at
+// lock-held, after writing who holds it to INFO), once (one empty command).
+const SHELL_WRITER = `. "$1"; shift
+op=$1 file=$2 n=$3 go=$4 who=$5
+case $file in */) base=$file ;; *) base=$(dr_lock_base "$file") || exit 1 ;; esac
+count_up() {
+  local text re='"count":([0-9]+)'
+  text=$(cat "$file")
+  [[ $text =~ $re ]] || return 1
+  printf '{"count":%d}\\n' "$((BASH_REMATCH[1] + 1))" > "$file.$who" && mv -f -- "$file.$who" "$file"
+}
+row() { { cat "$file"; printf '| %s %s |\\n' "$who" "$step"; } > "$file.$who" && mv -f -- "$file.$who" "$file"; }
+claim() { local f k=0; for f in "$file"*; do [ -e "$f" ] && k=$((k + 1)); done; : > "$file$k"; }
+case $op in
+  hold) printf '{"pid":%s}' "$$" > "$n"; dr_locked "$base" true ;;
+  once) dr_locked "$base" true ;;
+  *)
+    while [ ! -e "$go" ]; do sleep 0.01; done
+    case $op in count) fn=count_up ;; *) fn=$op ;; esac
+    for ((step = 1; step <= n; step++)); do dr_locked "$base" "$fn" || exit 1; done ;;
+esac
+`;
+const NODE_WRITER = `import fs from 'node:fs';
+import { LockFailed, lockBase, locked } from ${JSON.stringify(MODULE)};
+const [op, file, n, go, who] = process.argv.slice(2);
+const base = file.endsWith('/') ? file : lockBase(file);
+const tick = new Int32Array(new SharedArrayBuffer(4));
+const ops = {
+  count: () => fs.writeFileSync(file, JSON.stringify({ count: JSON.parse(fs.readFileSync(file, 'utf8')).count + 1 }) + '\\n'),
+  row: i => fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + '| ' + who + ' ' + i + ' |\\n'),
+  claim: () => fs.writeFileSync(file + fs.readdirSync(file).filter(f => !f.startsWith('.')).length, ''),
+};
+try {
+  if (op === 'hold') {
+    fs.writeFileSync(n, JSON.stringify({ pid: process.pid, wrapper: process.env.DAGENTS_WRAPPER_PID }));
+    locked(base, () => {});
+  } else if (op === 'once') {
+    const started = Date.now();
+    locked(base, () => {});
+    process.stdout.write(String(Date.now() - started));
+  } else {
+    while (!fs.existsSync(go)) Atomics.wait(tick, 0, 0, 10);
+    for (let i = 1; i <= Number(n); i++) locked(base, () => ops[op](i));
+  }
+} catch (error) {
+  if (!(error instanceof LockFailed)) throw error;
+  process.stderr.write(error.message + '\\n');
+  process.exitCode = 1;
+}
+`;
+
+let root;
+let writer;
+let repoCount = 0;
+const saved = {};
+const children = new Set();
+
+function env(extra = {}) {
+  const result = { ...process.env };
+  for (const key of VARS) delete result[key];
+  return { ...result, ...extra };
+}
+
+function git(dir, ...args) {
+  return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).trim();
+}
+
+// A repository holding the four files the writers share, as their writers
+// leave them before the first write.
+function fixture() {
+  const dir = path.join(root, `repo-${++repoCount}`);
+  fs.mkdirSync(dir);
+  git(dir, 'init', '-q');
+  const files = {
+    'run-state': ['count', '.dagents/sdd/auto-run/s-1.json', '{"count":0}\n'],
+    register: ['row', 'docs/dagents/registers/2026-01-01-x-auto.md', '# register\n'],
+    handoff: ['count', '.dagents/handoff/2026-01-01-x.md', '{"count":0}\n'],
+    claims: ['claim', '.dagents/handoff/claims/', null],
+  };
+  return Object.fromEntries(Object.entries(files).map(([kind, [op, rel, text]]) => {
+    const file = path.join(dir, rel);
+    if (text === null) fs.mkdirSync(file, { recursive: true });
+    else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+    return [kind, { op, file: slash(file) + (text === null ? '/' : '') }];
+  }));
+}
+
+function track(child) {
+  children.add(child);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.done = new Promise(resolve => child.on('close', (status, signal) => {
+    children.delete(child);
+    resolve({ status, signal, stdout, stderr });
+  }));
+  return child;
+}
+
+const shellSide = (args, extra) => track(spawn('bash', ['-c', SHELL_WRITER, '_', LIB, ...args], { env: env(extra), timeout: 240000 }));
+const nodeSide = (args, extra) => track(spawn('bash', [LAUNCH, slash(writer), ...args], { env: env(extra), timeout: 240000 }));
+
+async function waitFor(file) {
+  for (let i = 0; i < 1500 && !fs.existsSync(file); i++) await delay(20);
+  assert.ok(fs.existsSync(file), `${file} never appeared`);
+}
+
+// A holder of FILE's lock paused at lock-held: its process, who it is, and
+// the go file that lets it finish.
+async function holder(side, file, extra = {}) {
+  const dir = fs.mkdtempSync(path.join(root, 'pause-'));
+  const info = path.join(dir, 'info.json');
+  const child = side(['hold', file, slash(info)], { ...extra, DAGENTS_PAUSE_AT: 'lock-held', DAGENTS_PAUSE_DIR: slash(dir) });
+  await waitFor(path.join(dir, 'lock-held.reached'));
+  return { child, info: JSON.parse(fs.readFileSync(info, 'utf8')), go: path.join(dir, 'lock-held.go') };
+}
+
+async function released({ child, go }) {
+  fs.writeFileSync(go, '');
+  const result = await child.done;
+  assert.equal(result.status, 0, result.stderr);
+}
+
+// Killed inside the lock. On Git Bash the launcher and node are two Windows
+// processes, so node is killed by its own pid too.
+async function killed({ child, info }) {
+  if (win32 && info.wrapper !== undefined) process.kill(info.pid, 'SIGKILL');
+  child.kill('SIGKILL');
+  await child.done;
+}
+
+function lockDir(file) {
+  return `${lockBase(file)}.lockd`;
+}
+
+function readRecord(dir) {
+  return Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, fs.readFileSync(path.join(dir, name), 'utf8')]));
+}
+
+before(() => {
+  for (const key of ['GIT_CEILING_DIRECTORIES', 'GIT_DIR', 'GIT_WORK_TREE', ...VARS]) saved[key] = process.env[key];
+  delete process.env.GIT_DIR;
+  delete process.env.GIT_WORK_TREE;
+  for (const key of VARS) delete process.env[key];
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'core-lock-interop-')));
+  process.env.GIT_CEILING_DIRECTORIES = root;
+  writer = path.join(root, 'writer.mjs');
+  fs.writeFileSync(writer, NODE_WRITER);
+});
+
+after(() => {
+  for (const child of children) child.kill('SIGKILL');
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('writers', { timeout: 480000 }, async t => {
+  const modes = [];
+  if (!win32 && spawnSync('bash', ['-c', 'command -v flock'], { env: env() }).status === 0) {
+    const probe = path.join(root, 'probe');
+    const refused = spawnSync('bash', ['-c', 'flock -w 1 -E 75 9 9>>"$1"', '_', probe], { env: env(), timeout: 30000 }).status !== 0;
+    if (refused) {
+      // A flock without -w or -E: both sides fail alike.
+      const file = fixture()['run-state'].file;
+      const shell = await shellSide(['once', file], {}).done;
+      const node = await nodeSide(['once', file], {}).done;
+      assert.equal(node.stderr, shell.stderr);
+      assert.equal(node.status, shell.status);
+      assert.notEqual(shell.status, 0);
+      t.diagnostic('flock refuses -w 1 -E 75: compared the failures');
+    } else modes.push(['flock', {}]);
+  } else t.diagnostic('no flock here: the flock writers are not run');
+  modes.push(['lock directory', NO_FLOCK]);
+
+  for (const [mode, extra] of modes) {
+    const files = fixture();
+    const go = path.join(root, `go-${repoCount}`);
+    const runs = [];
+    for (const [kind, { op, file }] of Object.entries(files)) {
+      for (const [who, side] of [['sh', shellSide], ['node', nodeSide]]) {
+        runs.push([`${mode} ${kind} ${who}`, side([op, file, '50', slash(go), who], extra)]);
+      }
+    }
+    fs.writeFileSync(go, '');
+    for (const [name, child] of runs) {
+      const result = await child.done;
+      assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    }
+    const read = kind => fs.readFileSync(files[kind].file, 'utf8');
+    assert.equal(read('run-state'), '{"count":100}\n', `${mode}: run-state counter`);
+    assert.equal(read('handoff'), '{"count":100}\n', `${mode}: handoff counter`);
+    const rows = read('register').split('\n').filter(line => line.startsWith('| ')).sort();
+    const wanted = ['sh', 'node'].flatMap(who => Array.from({ length: 50 }, (_, i) => `| ${who} ${i + 1} |`)).sort();
+    assert.deepEqual(rows, wanted, `${mode}: register rows`);
+    const claims = fs.readdirSync(files.claims.file).filter(name => !name.startsWith('.')).map(Number).sort((a, b) => a - b);
+    assert.deepEqual(claims, Array.from({ length: 100 }, (_, i) => i), `${mode}: claims`);
+    if (mode === 'lock directory') {
+      const locks = path.join(path.dirname(lockBase(files['run-state'].file)));
+      assert.deepEqual(fs.readdirSync(locks).filter(name => name.endsWith('.lockd')), [], 'every lock directory released');
+      assert.ok(!fs.existsSync(`${files.claims.file}.lockd`), 'the claims lock released');
+    }
+  }
+});
+
+test('dead-holder', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+
+  const node = await holder(nodeSide, file, NO_FLOCK);
+  await killed(node);
+  assert.ok(fs.existsSync(`${lockDir(file)}/pid`), 'the killed node holder left its lock');
+  const started = Date.now();
+  const shell = await shellSide(['once', file], NO_FLOCK).done;
+  assert.equal(shell.status, 0, shell.stderr);
+  assert.ok(Date.now() - started < 2000, `the shell took ${Date.now() - started} ms`);
+
+  const shellHolder = await holder(shellSide, file, NO_FLOCK);
+  await killed(shellHolder);
+  assert.ok(fs.existsSync(`${lockDir(file)}/pid`), 'the killed shell holder left its lock');
+  const taken = await nodeSide(['once', file], NO_FLOCK).done;
+  assert.equal(taken.status, 0, taken.stderr);
+  assert.ok(Number(taken.stdout) < 2000, `node took ${taken.stdout} ms`);
+  assert.ok(!fs.existsSync(lockDir(file)));
+});
+
+test('live-holder', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const base = shellCall('lock', 'dr_lock_base', [file]).stdout.trim();
+  const busy = `dagents: ${base} is locked by another process\n`;
+  const waiter = { ...NO_FLOCK, DAGENTS_LOCK_TENTHS: '5' };
+  const aged = () => {
+    const past = new Date(Date.now() - 60000);
+    fs.utimesSync(lockDir(file), past, past);
+  };
+
+  for (const [holdSide, waitSide, name] of [[nodeSide, shellSide, 'node holder, shell waiter'], [shellSide, nodeSide, 'shell holder, node waiter']]) {
+    const held = await holder(holdSide, file, NO_FLOCK);
+    const record = readRecord(lockDir(file));
+    aged();
+    const started = Date.now();
+    const result = await waitSide(['once', file], waiter).done;
+    // Five tenths are five waits of a tenth before it gives up.
+    assert.ok(Date.now() - started >= 450, `${name}: gave up after ${Date.now() - started} ms`);
+    assert.equal(result.status, 1, name);
+    assert.equal(result.stderr, busy, name);
+    assert.deepEqual(readRecord(lockDir(file)), record, `${name}: the lock is untouched`);
+    await released(held);
+    assert.ok(!fs.existsSync(lockDir(file)), `${name}: released`);
+  }
+});
+
+test('record', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const dir = lockDir(file);
+
+  const shellHeld = await holder(shellSide, file, NO_FLOCK);
+  const shellRecord = readRecord(dir);
+  await released(shellHeld);
+
+  const held = await holder(nodeSide, file, NO_FLOCK);
+  const record = readRecord(dir);
+  const pid = win32 ? held.info.wrapper : String(held.info.pid);
+  if (!win32) assert.equal(held.info.wrapper, pid, 'exec keeps the launcher pid');
+  assert.deepEqual(Object.keys(record), Object.keys(shellRecord));
+  assert.deepEqual(Object.keys(record), ['claim', 'host', 'pid', 'start']);
+  assert.equal(record.claim, '');
+  assert.equal(record.host, shellCall('lock', 'dr_host_id').stdout);
+  assert.equal(record.pid, `${pid}\n`);
+  // Read by a second bash while node runs, as a shell judge reads it.
+  assert.equal(record.start, shellCall('lock', 'dr_proc_start', [pid]).stdout);
+  assert.match(record.start, /^\S.*\n$/);
+  const mtime = name => fs.statSync(path.join(dir, name)).mtimeMs;
+  for (const name of ['claim', 'host', 'start']) assert.ok(mtime('pid') >= mtime(name), `pid written after ${name}`);
+  await released(held);
+});
+
+test('win32-refuse', { skip: !win32 && 'win32 only: elsewhere the owner is node itself' }, () => {
+  const base = path.join(root, 'refused');
+  const run = () => locked(base, () => assert.fail('the command ran'));
+  delete process.env.DAGENTS_WRAPPER_PID;
+  assert.throws(run, { message: REFUSAL });
+  process.env.DAGENTS_WRAPPER_PID = execFileSync('bash', ['-c', 'sleep 0 & p=$!; wait $p; echo $p'], { encoding: 'utf8' }).trim();
+  assert.throws(run, { message: REFUSAL });
+  delete process.env.DAGENTS_WRAPPER_PID;
+  assert.ok(!fs.existsSync(`${base}.lockd`));
+});
