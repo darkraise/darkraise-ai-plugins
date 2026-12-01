@@ -2,6 +2,10 @@
 # heartbeat, or, for a session with no cockpit, its transcript's last write.
 # Defines functions and the two thresholds only.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_SESSION_LIVE-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 AR_STALE_MINUTES=60
 AR_BEAT_SECONDS=180
 
@@ -79,3 +83,5 @@ session_gone() {
   SESSION_GONE_REASON="no beat, transcript idle $age"
   return 0
 }
+
+_LOADED_SESSION_LIVE=${BASH_SOURCE[0]}

@@ -1,5 +1,9 @@
 # Sourced. A repository's dforge directories: .dforge/ and docs/dforge/.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_DFORGE_DIR-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 # dforge_dir state|docs [ROOT] — the directory under ROOT (default: .).
 dforge_dir() {
   local root=${2:-.} leaf
@@ -94,3 +98,5 @@ plan_primary_root() {
       || git -C "$(dirname "$common")" rev-parse --show-toplevel 2>/dev/null
   fi
 }
+
+_LOADED_DFORGE_DIR=${BASH_SOURCE[0]}

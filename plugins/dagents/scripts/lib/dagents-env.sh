@@ -1,5 +1,9 @@
 # Sourced. Reads dagents settings for the shell scripts.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_DAGENTS_ENV-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 _DAGENTS_ENV_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 
 # dagents_setting KEY DEFAULT - the setting in force (scripts/dagents-config), or
@@ -17,3 +21,5 @@ dagents_setting() {
   [ -n "$value" ] || value=$2
   printf '%s' "$value"
 }
+
+_LOADED_DAGENTS_ENV=${BASH_SOURCE[0]}

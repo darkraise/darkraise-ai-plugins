@@ -2,6 +2,10 @@
 # and repo-audit, so every reader agrees on what a task, the header and an
 # amendment are. Sourced; defines functions only.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_PLAN-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 . "${BASH_SOURCE[0]%[/\\]*}/roots.sh"
 
 _PLAN_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
@@ -669,3 +673,5 @@ _plan_touches_code() {
   done <<<"$2"
   return 1
 }
+
+_LOADED_PLAN=${BASH_SOURCE[0]}

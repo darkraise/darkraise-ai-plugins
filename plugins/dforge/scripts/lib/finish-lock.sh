@@ -11,6 +11,10 @@
 # checkoutBranch its branch at the take. Every write runs under the run
 # directory's lock (ar_dir_locked).
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_FINISH_LOCK-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 # _fl_primary [PRIMARY] — the primary the lock belongs to.
 _fl_primary() {
   if [ -n "${1:-}" ]; then printf '%s\n' "$1"
@@ -386,3 +390,5 @@ fl_status() {
     '"finish-lock: \(.state // "failed") — holder \($holder) \($live) — plan \(.plan // "none") — base \(.base // "none") — primary branch \(.primaryBranch // "none") — since \(.at // "unknown") (\(((.at // "") | try fromdateiso8601 catch null) as $t | if $t == null then "?" else $now - $t end) s)"' \
     <<<"$json"
 }
+
+_LOADED_FINISH_LOCK=${BASH_SOURCE[0]}

@@ -4,6 +4,10 @@
 # execution_launch, execution_skill, launch_for) and the plan.sh, roots.sh and
 # register.sh libraries.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_ROUTE-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 _ROUTE_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 
@@ -328,3 +332,5 @@ route_rows() {
   esac
   return 0
 }
+
+_LOADED_ROUTE=${BASH_SOURCE[0]}

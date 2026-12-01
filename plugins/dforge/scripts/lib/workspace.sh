@@ -2,6 +2,10 @@
 # an epic register) owns for its whole life, and the lanes cut from it.
 # Defines functions only.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_WORKSPACE-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 _WS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 # shellcheck source=plan.sh
 . "$_WS_LIB_DIR/plan.sh"
@@ -311,3 +315,5 @@ ws_outside() {
   here=$(ws_top .) && _ws_same "$here" "$owner" && return 1
   printf '%s belongs to the programme of workspace %s (%s); run this there\n' "$2" "$owner" "$(ws_get programme "$owner")"
 }
+
+_LOADED_WORKSPACE=${BASH_SOURCE[0]}

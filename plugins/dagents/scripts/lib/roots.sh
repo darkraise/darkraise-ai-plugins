@@ -8,6 +8,10 @@
 # script that calls helpers repeatedly calls dagents_stores_init in its main
 # shell first.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_ROOTS-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 . "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
 . "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
 
@@ -221,3 +225,5 @@ dagents_name() {
   [ "$physical" != "/$(basename "$file")" ] && [ "$physical" != "$file" ] && _dagents_name_of "$physical" && return 0
   if [ -e "$file" ]; then printf '%s\n' "$file"; else printf '%s\n' "$given"; fi
 }
+
+_LOADED_ROOTS=${BASH_SOURCE[0]}

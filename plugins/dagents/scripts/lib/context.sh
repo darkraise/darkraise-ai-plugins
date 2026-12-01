@@ -6,6 +6,10 @@
 # writes a system entry with subtype compact_boundary. A schema change must
 # degrade the verdict to unknown, never produce a wrong number.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_CONTEXT-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 . "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
 
 # Auto-compaction fires at about 93% of the effective window; the budget sits
@@ -545,3 +549,5 @@ ctx_observations() {
     END { if (sid != "") printf "%s  span  %dk -> %dk\n", sid, int((first + 500) / 1000), int((prev + 500) / 1000) }
   '
 }
+
+_LOADED_CONTEXT=${BASH_SOURCE[0]}

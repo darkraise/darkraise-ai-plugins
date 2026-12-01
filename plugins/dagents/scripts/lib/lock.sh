@@ -1,6 +1,10 @@
 # Sourced. Locks for a read-modify-write of a shared file: flock where it
 # exists, else a lock directory that records its owner. Defines functions only.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_LOCK-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 DAGENTS_LOCK_TENTHS=${DAGENTS_LOCK_TENTHS:-100}
 
 # dr_proc_start PID — when PID's process started, so a reused PID reads as a
@@ -214,3 +218,5 @@ dr_locked() {
   dr_lock_release "$base.lockd"
   return "$status"
 }
+
+_LOADED_LOCK=${BASH_SOURCE[0]}
