@@ -328,9 +328,8 @@ _plan_ctx() {
   local dir here
   # Native forms: callers hand the result to git -C, which under
   # MSYS_NO_PATHCONV=1 cannot open Git Bash's /tmp/... spelling of $PWD.
-  dir=$(dr_native_path "$(dirname "$1")")
-  here=$(dr_native_path "$PWD")
-  if git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1; then printf '%s\n' "$dir"; else printf '%s\n' "$here"; fi
+  dr_native_path_to dir "$(dirname "$1")"
+  if git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1; then printf '%s\n' "$dir"; else dr_native_path_to here "$PWD"; printf '%s\n' "$here"; fi
 }
 
 # plan_locate PLAN — PLAN when it exists, else the file its name resolves to

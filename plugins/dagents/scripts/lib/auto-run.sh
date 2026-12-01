@@ -48,9 +48,10 @@ ar_in_primary() {
 # lock only inside it.
 
 ar_state_dir() { # ar_state_dir [PRIMARY]
-  local primary=${1:-}
+  local primary=${1:-} state
   [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
-  printf '%s/sdd\n' "$(dagents_dir state "$primary")"
+  dagents_dir_to state state "$primary"
+  printf '%s/sdd\n' "$state"
 }
 
 ar_run_dir() { # ar_run_dir [PRIMARY]
@@ -105,8 +106,8 @@ ar_runs_json() {
   [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
   sdir=$(ar_state_dir "$primary") || return 1
   rdir="$sdir/auto-run" legacy="$sdir/auto-run.json"
-  nprimary=$(dr_native_path "$primary")
-  nsdir=$(dr_native_path "$sdir")
+  dr_native_path_to nprimary "$primary"
+  dr_native_path_to nsdir "$sdir"
   for f in "$rdir"/*.json; do
     [ -f "$f" ] || continue
     files+=("$f") natives+=("$nsdir/auto-run/${f##*/}")

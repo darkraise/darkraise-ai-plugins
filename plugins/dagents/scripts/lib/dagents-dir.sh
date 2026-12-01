@@ -4,15 +4,25 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_DAGENTS_DIR-}" != "${BASH_SOURCE[0]}" ] || return 0
 
-# dagents_dir state|docs [ROOT] — the directory under ROOT (default: .).
-dagents_dir() {
-  local root=${2:-.} leaf
-  case ${1:-} in
-    state) leaf=.dagents ;;
-    docs) leaf=docs/dagents ;;
-    *) printf 'dagents_dir: unknown kind %s (state or docs)\n' "${1:-}" >&2; return 2 ;;
+# dagents_dir_to VAR state|docs [ROOT] — the directory under ROOT (default: .),
+# put in the variable VAR. A caller in a hot path takes it this way: the
+# subshell of $(dagents_dir …) costs a process, which under Git Bash is about
+# as much as starting a program.
+dagents_dir_to() {
+  local _dd_leaf
+  case ${2:-} in
+    state) _dd_leaf=.dagents ;;
+    docs) _dd_leaf=docs/dagents ;;
+    *) printf 'dagents_dir: unknown kind %s (state or docs)\n' "${2:-}" >&2; return 2 ;;
   esac
-  printf '%s/%s\n' "$root" "$leaf"
+  printf -v "$1" '%s/%s' "${3:-.}" "$_dd_leaf"
+}
+
+# dagents_dir state|docs [ROOT] — that directory, printed.
+dagents_dir() {
+  local _dd_dir
+  dagents_dir_to _dd_dir "$@" || return
+  printf '%s\n' "$_dd_dir"
 }
 
 # dagents_self_ignore DIR — give the existing directory DIR a self-ignoring

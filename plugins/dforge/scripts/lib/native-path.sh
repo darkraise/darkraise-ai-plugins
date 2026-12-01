@@ -19,6 +19,12 @@ dr_native_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
 
+# dr_native_path_to VAR PATH — the same path, put in the variable VAR: a
+# caller in a hot path saves the subshell of $(dr_native_path …).
+dr_native_path_to() {
+  if command -v cygpath >/dev/null 2>&1; then printf -v "$1" '%s' "$(cygpath -m "$2")"; else printf -v "$1" '%s' "$2"; fi
+}
+
 # dr_worktree_list GIT [ARG ...] — `GIT [ARG ...] worktree list --porcelain`
 # as -z prints it: NUL-terminated fields, a record ended by an empty field.
 # Git before 2.36 refuses -z, so its line form is converted there; a path

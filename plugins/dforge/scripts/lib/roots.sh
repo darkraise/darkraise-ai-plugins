@@ -56,12 +56,13 @@ dforge_darkmem_possible() {
 # does exits 2: its documents or ledger are in the mirror, and a local root
 # would split the plan's state).
 _dforge_local() { # DIR TOP
-  local base=${2:-$1}
+  local base=${2:-$1} state
   _DFORGE_DOCS_STORE=local
-  _DFORGE_DOCS_ROOT=$(dforge_dir docs "$base")
+  dforge_dir_to _DFORGE_DOCS_ROOT docs "$base"
   _DFORGE_PROGRESS_STORE=local
-  _DFORGE_LEDGER_ROOT="$(dforge_dir state "$base")/sdd"
-  _DFORGE_HANDOFF_DIR="$(dforge_dir state "$base")/handoff"
+  dforge_dir_to state state "$base"
+  _DFORGE_LEDGER_ROOT="$state/sdd"
+  _DFORGE_HANDOFF_DIR="$state/handoff"
   _DFORGE_PROJECT=""
 }
 
@@ -88,14 +89,15 @@ _dforge_applied_darkmem() {
 }
 
 dforge_stores_init() { # [DIR]
-  local dir=${1:-$PWD} top key asked out kind store root extra
+  local dir=${1:-$PWD} native top key asked out kind store root extra
   # The same question as the last one answered: asking git again costs a
   # process per helper call, and a cygpath beside it under Git Bash.
   asked="${HOME:-}|$PWD|$dir"
   [ -n "$_DFORGE_KEY" ] && [ "$_DFORGE_ASKED" = "$asked" ] && return 0
   # Git Bash's $PWD is /tmp/... or /d/...; under MSYS_NO_PATHCONV git.exe takes
   # that form verbatim and finds no repository.
-  top=$(git -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) || top=""
+  dr_native_path_to native "$dir"
+  top=$(git -C "$native" rev-parse --show-toplevel 2>/dev/null) || top=""
   key="${HOME:-}|${top:-nogit:$dir}"
   [ "$_DFORGE_KEY" = "$key" ] && { _DFORGE_ASKED=$asked; return 0; }
   _DFORGE_TOP=$top

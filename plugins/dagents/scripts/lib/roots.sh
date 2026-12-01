@@ -37,22 +37,24 @@ _dagents_long() {
 }
 
 dagents_stores_init() { # [DIR]
-  local dir=${1:-$PWD} top key asked base
+  local dir=${1:-$PWD} native top key asked base state
   # The same question as the last one answered: asking git again costs a
   # process per helper call, and a cygpath beside it under Git Bash.
   asked="${HOME:-}|$PWD|$dir"
   [ -n "$_DAGENTS_KEY" ] && [ "$_DAGENTS_ASKED" = "$asked" ] && return 0
   # Git Bash's $PWD is /tmp/... or /d/...; under MSYS_NO_PATHCONV git.exe takes
   # that form verbatim and finds no repository.
-  top=$(git -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) || top=""
+  dr_native_path_to native "$dir"
+  top=$(git -C "$native" rev-parse --show-toplevel 2>/dev/null) || top=""
   key="${HOME:-}|${top:-nogit:$dir}"
   [ "$_DAGENTS_KEY" = "$key" ] && { _DAGENTS_ASKED=$asked; return 0; }
   _DAGENTS_TOP=$top
   # Outside git, DIR stands in for the checkout.
   base=${top:-$dir}
-  _DAGENTS_DOCS_ROOT=$(dagents_dir docs "$base")
-  _DAGENTS_LEDGER_ROOT="$(dagents_dir state "$base")/sdd"
-  _DAGENTS_HANDOFF_DIR="$(dagents_dir state "$base")/handoff"
+  dagents_dir_to _DAGENTS_DOCS_ROOT docs "$base"
+  dagents_dir_to state state "$base"
+  _DAGENTS_LEDGER_ROOT="$state/sdd"
+  _DAGENTS_HANDOFF_DIR="$state/handoff"
   _DAGENTS_KEY=$key _DAGENTS_ASKED=$asked
 }
 

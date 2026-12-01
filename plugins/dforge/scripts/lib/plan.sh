@@ -249,17 +249,20 @@ plan_task_paths() {
 # the darkmem mirror belongs to the checkout it is worked from, even when the
 # mirror lies inside a repository (a home directory under git).
 _plan_ctx() {
-  local dir here mirror physical
+  local dir here mirror="" physical=""
   # Native forms: callers hand the result to git -C, which under
   # MSYS_NO_PATHCONV=1 cannot open Git Bash's /tmp/... spelling of $PWD.
-  dir=$(dr_native_path "$(dirname "$1")")
-  here=$(dr_native_path "$PWD")
-  mirror=$(cd "${HOME:-}/.dforge/mirror" 2>/dev/null && pwd -P) || mirror=""
-  physical=$(cd "$dir" 2>/dev/null && pwd -P) || physical=""
-  if [ -n "$mirror" ] && [ -n "$physical" ]; then
-    case "$physical/" in "$mirror"/*) printf '%s\n' "$here"; return 0 ;; esac
+  dr_native_path_to dir "$(dirname "$1")"
+  # The two physical paths cost a subshell each, so they are read only where
+  # a mirror exists, and the working directory only where it is the answer.
+  if [ -d "${HOME:-}/.dforge/mirror" ]; then
+    mirror=$(cd "${HOME:-}/.dforge/mirror" 2>/dev/null && pwd -P) || mirror=""
+    physical=$(cd "$dir" 2>/dev/null && pwd -P) || physical=""
   fi
-  if git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1; then printf '%s\n' "$dir"; else printf '%s\n' "$here"; fi
+  if [ -n "$mirror" ] && [ -n "$physical" ]; then
+    case "$physical/" in "$mirror"/*) dr_native_path_to here "$PWD"; printf '%s\n' "$here"; return 0 ;; esac
+  fi
+  if git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1; then printf '%s\n' "$dir"; else dr_native_path_to here "$PWD"; printf '%s\n' "$here"; fi
 }
 
 # plan_root PLAN — the top level of the checkout PLAN belongs to (_plan_ctx:
