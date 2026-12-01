@@ -432,12 +432,13 @@ function ssVerdict(v, sid, reader, stamp) {
   return `${lines.join('\n')}\n`;
 }
 
-// The reader's verdict lines ("ok…"), or null after logging the rejection.
+// The reader's verdict lines ("ok…"), or null after logging the rejection
+// (LOG false: as with _ss_log stubbed out).
 // Callers run with pipefail, so a failing jq reads as unparseable.
-export function ssRead(sid, reader) {
+export function ssRead(sid, reader, log = true) {
   const f = ssFile(sid);
   if (!isFile(f)) {
-    ssLog(sid, reader, 'missing');
+    if (log) ssLog(sid, reader, 'missing');
     return null;
   }
   let stamp = -1;
@@ -451,7 +452,7 @@ export function ssRead(sid, reader) {
   }
   if (out === '') out = 'unparseable';
   if (out.startsWith('ok')) return out.split('\n');
-  ssLog(sid, reader, out);
+  if (log) ssLog(sid, reader, out);
   return null;
 }
 
