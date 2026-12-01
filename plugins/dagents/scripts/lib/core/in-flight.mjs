@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { ctxFindTranscript } from './context.mjs';
 import { failAt, now } from './env.mjs';
-import { toNative } from './paths.mjs';
+import { msysVar, toNative } from './paths.mjs';
 import { basenameOf } from './plan.mjs';
 import { readTabs } from './register.mjs';
 import { sessionSafe } from './session.mjs';
@@ -22,7 +22,7 @@ the task it served. Then run this again.`.split('\n');
 
 function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
-  const home = process.env.HOME;
+  const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
   return toNative(p);
 }

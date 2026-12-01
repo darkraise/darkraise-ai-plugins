@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { ctxFindTranscript, subshell } from './context.mjs';
 import { isoNow } from './env.mjs';
 import { LockFailed, locked } from './lock.mjs';
-import { msysDir, toNative } from './paths.mjs';
+import { msysDir, msysVar, toNative } from './paths.mjs';
 import { dagentsName, planPrimaryRoot } from './plan.mjs';
 import { arPluginRoot, arPluginVersion } from './session.mjs';
 
@@ -16,7 +16,7 @@ export const UM_PLUGIN = 'dagents';
 
 function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
-  const home = process.env.HOME;
+  const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
   return toNative(p);
 }

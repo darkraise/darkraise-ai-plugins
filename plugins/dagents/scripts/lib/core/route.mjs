@@ -8,7 +8,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { toNative } from './paths.mjs';
+import { msysVar, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsHandoffFiles, dagentsName, dagentsNameKey, dagentsResolve, dagentsStoresInit, dirnameOf, fenceReader,
   isTask, planAmendmentsFile, planAmendmentsReady, planApplyAmendments, planCtx, planEvalLines, planHeader, planHeaderLine, planLedgerAny,
@@ -584,7 +584,7 @@ export function executorSessionDir(id) {
   const envName = executorSessionField(id, 'session_dir_env') ?? '';
   if (envName && process.env[envName]) return process.env[envName];
   const dir = executorSessionField(id, 'session_dir') ?? '';
-  return dir ? `${process.env.HOME ?? ''}/.claude/dagents/${dir}` : null;
+  return dir ? `${msysVar('HOME') ?? ''}/.claude/dagents/${dir}` : null;
 }
 
 // This session's file, or null with no session id.
@@ -600,7 +600,7 @@ export function executorSessionOn(id, surface) {
   const f = executorSessionFile(id);
   if (f === null) return false;
   try {
-    const v = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const v = JSON.parse(fs.readFileSync(process.platform === 'win32' && f.startsWith('/') ? toNative(f) : f, 'utf8'));
     return jqType(v) === 'object' && Object.hasOwn(v, surface) && v[surface] === true;
   } catch {
     return false;

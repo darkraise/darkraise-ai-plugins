@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, modeLines, resolveStores } from '../darkmem-config.mjs';
 import { facts } from './git.mjs';
-import { msysDir, readLines, toNative } from './paths.mjs';
+import { msysDir, msysVar, readLines, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -275,7 +275,7 @@ export function dforgeAppliedDarkmem(top) {
   if (!home || !isFile(stores)) return false;
   const primary = planPrimaryRoot(top) ?? top;
   const unparsed = () => {
-    warn(`roots.sh: ${stores} does not parse, so darkmem stores may be applied`);
+    warn(`roots.sh: ${msysVar('HOME')}/.dforge/stores.json does not parse, so darkmem stores may be applied`);
     return true;
   };
   let data;

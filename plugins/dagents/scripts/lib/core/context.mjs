@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
-import { toNative } from './paths.mjs';
+import { msysVar, toNative } from './paths.mjs';
 import { planPrimaryRoot, pwd } from './plan.mjs';
 import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate } from './session.mjs';
 
@@ -33,7 +33,7 @@ export const AR_AFTER_HIGH_PCT = 85;
 // ---- shell primitives -------------------------------------------------------
 
 const env = (name) => process.env[name] || '';
-const homeVar = () => env('HOME');
+const homeVar = () => msysVar('HOME') || '';
 
 // $(…): what the function sets stays inside it.
 export function subshell(fn) {
@@ -56,7 +56,7 @@ const kilo = (n) => div(num(n) + 500, 1000);
 
 function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
-  const home = process.env.HOME;
+  const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
   return toNative(p);
 }

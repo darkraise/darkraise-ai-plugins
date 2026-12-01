@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { failAt, home, isoNow, naming, now, pause } from '../../../plugins/dforge/scripts/lib/core/env.mjs';
-import { msysDir, readLines, toNative, writeText } from '../../../plugins/dforge/scripts/lib/core/paths.mjs';
+import { msysDir, msysPwd, msysVar, readLines, toNative, writeText } from '../../../plugins/dforge/scripts/lib/core/paths.mjs';
 
 const envModule = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/core/env.mjs', import.meta.url));
 
@@ -118,4 +118,31 @@ test('msys-dir', { skip: process.platform === 'win32' }, t => {
   assert.equal(msysDir(path.join(dir, 'link')), spelled);
   assert.equal(spy.mock.callCount(), 0, 'cached');
   assert.throws(() => msysDir(path.join(dir, 'missing')), /cannot resolve the directory/);
+});
+
+test('msys-var', t => {
+  const base = os.tmpdir().replace(/\\/g, '/');
+  withEnv(t, { HOME: `${base}/msys-var-home`, TMPDIR: base, TMP: base, TEMP: undefined });
+  const shell = childProcess.execFileSync('bash', ['-c', 'printf "%s\\0" "$HOME" "$TMPDIR" "$TMP"'], { encoding: 'utf8' }).split('\0');
+  const spy = t.mock.method(childProcess, 'spawnSync');
+  assert.deepEqual([msysVar('HOME'), msysVar('TMPDIR'), msysVar('TMP'), msysVar('HOME')], [shell[0], shell[1], shell[2], shell[0]]);
+  assert.equal(msysVar('TEMP'), undefined);
+  assert.equal(spy.mock.callCount(), process.platform === 'win32' ? 1 : 0, 'one bash per process');
+});
+
+test('msys-pwd', t => {
+  const dir = tempDir(t).replace(/\\/g, '/');
+  let target = dir;
+  if (process.platform !== 'win32') {
+    mkdirSync(`${dir}/real`);
+    symlinkSync(`${dir}/real`, `${dir}/link`);
+    target = `${dir}/link`;
+  }
+  const spelled = childProcess.execFileSync('bash', ['-c', 'cd -- "$1" && pwd', '_', target], { encoding: 'utf8' }).trim();
+  assert.equal(msysPwd(target), spelled);
+  if (process.platform !== 'win32') assert.notEqual(msysDir(target), spelled, 'the logical spelling keeps the link');
+  const spy = t.mock.method(childProcess, 'spawnSync');
+  assert.equal(msysPwd(target), spelled);
+  assert.equal(spy.mock.callCount(), 0, 'cached');
+  assert.throws(() => msysPwd(`${dir}/missing`), /cannot resolve the directory/);
 });
