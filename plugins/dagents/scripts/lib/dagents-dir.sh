@@ -112,11 +112,18 @@ dagents_dforge4_layout() {
 # A linked worktree of a --separate-git-dir repository without core.worktree
 # still returns 1: git records no primary path for it.
 plan_primary_root() {
-  local dir=${1:-.} gitdir common
-  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-  gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  local dir=${1:-.} out gitdir common top
+  # One git call answers all three. Without a work tree (a bare repository, or
+  # DIR inside the git directory) it prints the first two and then fails.
+  # Git for Windows can end a line with a carriage return; the top level is
+  # printed as git gave it, as before.
+  out=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir --absolute-git-dir --show-toplevel 2>/dev/null)
+  { IFS= read -r common; IFS= read -r gitdir; IFS= read -r top; } <<<"$out"
+  common=${common%$'\r'} gitdir=${gitdir%$'\r'}
+  [ -n "$common" ] && [ -n "$gitdir" ] || return 1
   if [ "$gitdir" -ef "$common" ]; then
-    git -C "$dir" rev-parse --show-toplevel 2>/dev/null
+    [ -n "$top" ] || return 1
+    printf '%s\n' "$top"
   else
     git -C "$common" rev-parse --show-toplevel 2>/dev/null \
       || git -C "$(dirname "$common")" rev-parse --show-toplevel 2>/dev/null
