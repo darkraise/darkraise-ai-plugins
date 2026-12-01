@@ -270,7 +270,9 @@ test('A22: a dagents suite sharing a dforge suite\'s basename has its own limit,
   const shared = names('dforge').filter(name => names('dagents').includes(name));
   assert.ok(shared.length > 20, 'many suites share a basename');
   let differing = 0;
-  for (const name of shared) {
+  // A suite tied to another platform is left out of this platform's listing.
+  const here = name => [`tests/dforge/${name}`, `tests/dagents/${name}`].every(path => (shards.platformSuites[path] ?? process.platform) === process.platform);
+  for (const name of shared.filter(here)) {
     const forgePath = `tests/dforge/${name}`;
     const agentsPath = `tests/dagents/${name}`;
     const f = forge.get(forgePath); const a = agents.get(agentsPath);
