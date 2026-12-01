@@ -71,7 +71,9 @@ installed plugins or call a paid model.
 
 CI runs at two scopes. Each push runs the Linux suites and one Windows job,
 `node scripts/test-all.mjs --slice`, which runs the Windows portability slice
-(`windowsSlice` in `scripts/test-shards.mjs`). The full run comes nightly at
+(`windowsSlice` in `scripts/test-shards.mjs`). On GitHub's runners the Linux
+suites run as three jobs beside `validate`, and dagents' as two beside
+`validate-dagents`; the homelab runner takes them in those two jobs. The full run comes nightly at
 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the Linux
 suites and every Windows shard, 16 for the main suite and 17 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
