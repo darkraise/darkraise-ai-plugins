@@ -14,6 +14,8 @@ const KINDS = {
 };
 let root;
 const saved = {};
+// Git Bash's cygpath, for the win32 spellings of one path.
+const spell = (flag, p) => execFileSync('bash', ['-c', 'cygpath "$1" "$2"', '_', flag, p], { encoding: 'utf8' }).trim();
 
 function git(dir, ...args) {
   return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).trim();
@@ -46,8 +48,11 @@ before(() => {
   for (const key of ['GIT_CEILING_DIRECTORIES', 'GIT_DIR', 'GIT_WORK_TREE']) saved[key] = process.env[key];
   delete process.env.GIT_DIR;
   delete process.env.GIT_WORK_TREE;
-  // .native: a Windows TEMP can be an 8.3 short name.
-  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'core-lock-')));
+  // On win32 the scratch root sits under the MSYS /tmp mount, spelled in
+  // its long form (.native: TEMP can be an 8.3 short name), so the /tmp
+  // spelling row always applies.
+  const base = process.platform === 'win32' ? fs.realpathSync.native(spell('-w', '/tmp')) : os.tmpdir();
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(base, 'core-lock-')));
   process.env.GIT_CEILING_DIRECTORIES = root;
 });
 
@@ -99,13 +104,16 @@ test('same-path', t => {
   if (process.platform === 'win32') {
     // Task 1's Path spellings: the MSYS /tmp mount, git's C:/ form and
     // another letter case all name one directory to the shell.
-    const spell = (flag, p) => execFileSync('bash', ['-c', 'cygpath "$1" "$2"', '_', flag, p], { encoding: 'utf8' }).trim();
-    const tmpNative = spell('-m', '/tmp').toLowerCase();
+    const tmpNative = spell('-m', fs.realpathSync.native(spell('-w', '/tmp')));
     for (const [kind, file] of Object.entries(places['sha1 repository'])) {
       const mixed = spell('-m', file);
-      const rows = { 'C:/ spelling': mixed, 'other letter case': spell('-u', file).toUpperCase() };
-      if (mixed.toLowerCase().startsWith(`${tmpNative}/`)) rows['/tmp mount'] = `/tmp${mixed.slice(tmpNative.length)}`;
-      else t.diagnostic(`${mixed} is not under /tmp (${tmpNative}): the /tmp row is not checked`);
+      const unix = spell('-u', file);
+      assert.ok(mixed.toLowerCase().startsWith(`${tmpNative.toLowerCase()}/`), `${mixed} is not under /tmp (${tmpNative})`);
+      const rows = {
+        'C:/ spelling': mixed,
+        'other letter case': `${path.posix.dirname(unix).toUpperCase()}/${path.posix.basename(unix)}`,
+        '/tmp mount': `/tmp${mixed.slice(tmpNative.length)}`,
+      };
       for (const [row, spelled] of Object.entries(rows)) assert.equal(lockBase(spelled), shellBase(spelled), `${kind} ${row}`);
     }
   }
