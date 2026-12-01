@@ -66,6 +66,15 @@ test('a suite with per-part weights schedules each part by its own weight', () =
   assert.deepEqual(selectShard(jobs, '2/2', weights), jobs.slice(1));
 });
 
+test('a job is weighed with its suite\'s parts counted over every job', () => {
+  const first = ['bash', ['tests/dforge/a.test.sh', 'a1'], 600];
+  const second = ['bash', ['tests/dforge/a.test.sh', 'a2'], 600];
+  const other = ['bash', ['tests/dforge/b.test.sh'], 600];
+  const unweighed = ['bash', ['tests/dforge/new.test.sh'], 600];
+  const weight = sched.jobSeconds([first, second, other, unweighed], { 'tests/dforge/a.test.sh': 900, 'tests/dforge/b.test.sh': 300 });
+  assert.deepEqual([first, second, other, unweighed].map(job => weight.get(job)), [450, 450, 300, 10]);
+});
+
 test('invalid shard arguments fail instead of silently skipping tests', () => {
   const jobs = [['bash', ['a'], 10], ['bash', ['b'], 10]];
   for (const shard of ['', '0/2', '3/2', '1/0', '1/3', '1.5/2', '1', '1/2/3', '1/9007199254740992']) {
