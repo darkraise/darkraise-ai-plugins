@@ -305,11 +305,11 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   g('init', '-q');
   const commit = (file, message) => { mkdirSync(join(repo, file, '..'), { recursive: true }); writeFileSync(join(repo, file), `${message}\n`); g('add', '--', file); g('commit', '-q', '-m', message); return g('rev-parse', 'HEAD').trim(); };
   const base = commit('README.md', 'base');
-  const decide = (file, event = 'push') => {
+  const decide = (file, event = 'push', extra = {}) => {
     const head = commit(file, `change ${file}`);
     const out = join(dir, `out-${head}`);
     writeFileSync(out, '');
-    const result = run('bash', ['-c', script], { cwd: repo, env: cleanEnv({ EVENT: event, BEFORE: base, BASE: base, FROM: base, HEAD: head, GITHUB_OUTPUT: out }) });
+    const result = run('bash', ['-c', script], { cwd: repo, env: cleanEnv({ EVENT: event, BEFORE: base, BASE: base, FROM: base, HEAD: head, GITHUB_OUTPUT: out, ...extra }) });
     assert.equal(result.status, 0, result.stderr);
     const value = /dagents=(\w+)/.exec(readFileSync(out, 'utf8'))?.[1];
     g('reset', '-q', '--hard', base);
@@ -320,8 +320,15 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
     assert.equal(decide(file), 'false', `${file} starts a dagents job`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request) starts a dagents job`);
   }
-  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', ...ROOT_SCRIPTS, '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
+  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', 'tests/fixtures/x.md', ...ROOT_SCRIPTS, '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
   assert.equal(decide('tests/dforge/x.test.sh', 'workflow_dispatch'), 'false', 'a slice dispatch compares against from');
+  // A full run compares against the last green full run, whatever its event.
+  for (const event of ['workflow_dispatch', 'schedule']) {
+    const full = { SCOPE: 'full', LAST_FULL: base, FROM: '' };
+    assert.equal(decide('tests/dforge/x.test.sh', event, full), 'false', `${event}: unchanged dagents skips its Windows shards`);
+    assert.equal(decide('plugins/dagents/x.md', event, full), 'true', `${event}: changed dagents runs its Windows shards`);
+    assert.equal(decide('tests/dforge/x.test.sh', event, { ...full, LAST_FULL: '' }), 'true', `${event}: no last full run runs them`);
+  }
   // Drift: every root script a dagents suite runs, and what it imports, is in the filter.
   const named = new Set();
   for (const suite of readdirSync(join(ROOT, 'tests/dagents')).filter(name => name.endsWith('.sh'))) {
@@ -338,9 +345,9 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(validateDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
   const windowsDagents = jobOf('windows-dagents');
   assert.ok(windowsDagents, 'windows-dagents job');
-  assert.match(windowsDagents, /needs: \[scope, homelab\]/);
+  assert.match(windowsDagents, /needs: \[scope, homelab, dagents-changes\]/);
   assert.match(windowsDagents, /needs\.scope\.outputs\.scope == 'full'/);
-  assert.doesNotMatch(windowsDagents, /dagents-changes/);
+  assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });
 
 // A11 and A27: the three plugins' hooks under a conflict

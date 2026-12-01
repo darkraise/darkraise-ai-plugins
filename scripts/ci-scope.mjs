@@ -59,14 +59,17 @@ function onlyReleaseCommits(base, sha) {
 
 function decide({ EVENT: event, SCOPE_INPUT: scopeInput = '', SHA: sha = '', REPOSITORY: repository = '' }) {
   const full = event === 'schedule' || (event === 'workflow_dispatch' && scopeInput !== 'slice');
-  if (!full) return { scope: 'slice', run: true, why: `${event} runs the Windows portability slice` };
-  if (event !== 'schedule') return { scope: 'full', run: true, why: `${event} asked for the full run` };
+  if (!full) return { scope: 'slice', run: true, lastFull: '', why: `${event} runs the Windows portability slice` };
+  // lastFull is the commit dagents-changes compares against in a full run; an
+  // empty one makes it run dagents' Windows shards.
   const { run, error } = lastFullRun(repository);
-  if (error) return { scope: 'full', run: true, why: `the last full run could not be looked up (${error}), so this run proceeds` };
-  if (!run) return { scope: 'full', run: true, why: 'no earlier successful full run, so this run proceeds' };
-  if (run.headSha === sha) return { scope: 'full', run: false, why: `full run ${run.databaseId} already validated ${sha}, so this run is skipped` };
-  if (onlyReleaseCommits(run.headSha, sha)) return { scope: 'full', run: false, why: `only release commits follow ${run.headSha}, validated by full run ${run.databaseId}, so this run is skipped` };
-  return { scope: 'full', run: true, why: `${sha} has changes since ${run.headSha}, validated by full run ${run.databaseId}, so this run proceeds` };
+  const lastFull = run?.headSha ?? '';
+  if (event !== 'schedule') return { scope: 'full', run: true, lastFull, why: `${event} asked for the full run` };
+  if (error) return { scope: 'full', run: true, lastFull, why: `the last full run could not be looked up (${error}), so this run proceeds` };
+  if (!run) return { scope: 'full', run: true, lastFull, why: 'no earlier successful full run, so this run proceeds' };
+  if (run.headSha === sha) return { scope: 'full', run: false, lastFull, why: `full run ${run.databaseId} already validated ${sha}, so this run is skipped` };
+  if (onlyReleaseCommits(run.headSha, sha)) return { scope: 'full', run: false, lastFull, why: `only release commits follow ${run.headSha}, validated by full run ${run.databaseId}, so this run is skipped` };
+  return { scope: 'full', run: true, lastFull, why: `${sha} has changes since ${run.headSha}, validated by full run ${run.databaseId}, so this run proceeds` };
 }
 
 function plan(env) {
@@ -81,7 +84,7 @@ function plan(env) {
     const total = split ? count : 1;
     return `${name}=${JSON.stringify(Array.from({ length: total }, (_, i) => `${i + 1}/${total}`))}\n`;
   }).join('');
-  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\nsplit=${split}\n${linux}`);
+  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\nsplit=${split}\n${linux}last_full=${decision.lastFull}\n`);
   console.log(`::notice::scope ${decision.scope}, run ${decision.run}: ${decision.why}`);
   return 0;
 }
@@ -91,7 +94,10 @@ function releaseBlocker({ SCOPE: scope, REF: ref }, needs) {
   if (ref !== 'refs/heads/main') return `ref is ${ref || 'unset'}, not refs/heads/main`;
   const homelab = needs.homelab?.result;
   if (homelab !== 'success' && homelab !== 'skipped') return `homelab is ${homelab ?? 'missing'}, not success or skipped`;
-  const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success');
+  // dagents' Windows shards are skipped when dagents-changes found no change
+  // since the last green full run, which ran them.
+  const unchanged = name => name === 'windows-dagents' && needs[name]?.result === 'skipped' && needs['dagents-changes']?.outputs?.dagents === 'false';
+  const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success' && !unchanged(name));
   if (job) return `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
   // A shard job ran the suites where the run split them, and was skipped
   // where validate and validate-dagents ran them.

@@ -50,7 +50,7 @@ test('a push and a pull request run the slice', t => {
   for (const EVENT of ['push', 'pull_request']) {
     const r = plan({ EVENT, SHA: sha });
     assert.equal(r.status, 0);
-    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]', ...UNSPLIT }, EVENT);
+    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]', ...UNSPLIT, last_full: '' }, EVENT);
     assert.equal(r.notice.length, 1);
   }
 });
@@ -60,7 +60,18 @@ test('a dispatch is full unless it asks for the slice', t => {
   const sha = commit('a.txt', 'feat: a');
   assert.equal(plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: 'slice', SHA: sha }).outputs.scope, 'slice');
   const r = plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: '', SHA: sha, CI_SCOPE_GH: gh([full(sha)]) });
-  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT }, 'a full dispatch never skips');
+  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT, last_full: sha }, 'a full dispatch never skips');
+});
+
+test('a full run names the last green full run for dagents-changes, or none when it cannot', t => {
+  const { commit, gh, plan } = scratch(t);
+  const base = commit('a.txt', 'feat: a');
+  const head = commit('b.txt', 'fix: b');
+  for (const EVENT of ['workflow_dispatch', 'schedule']) {
+    assert.equal(plan({ EVENT, SHA: head, CI_SCOPE_GH: gh([slice(head), full(base)]) }).outputs.last_full, base, EVENT);
+    assert.equal(plan({ EVENT, SHA: head, CI_SCOPE_GH: gh([slice(head)]) }).outputs.last_full, '', `${EVENT}: no full run`);
+    assert.equal(plan({ EVENT, SHA: head, CI_SCOPE_GH: gh([], true) }).outputs.last_full, '', `${EVENT}: lookup failed`);
+  }
 });
 
 test('a scheduled run skips a commit the last full run validated', t => {
@@ -87,7 +98,8 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
   for (const [name, file] of [['a real change', gh([full(base)])], ['a release subject touching code', gh([full(base)])], ['no earlier full run', gh([slice(base)])], ['an unknown commit', gh([full('f'.repeat(40))])]]) {
     const sha = name === 'a release subject touching code' ? sneaky : head;
     const r = plan({ EVENT: 'schedule', SHA: sha, CI_SCOPE_GH: file });
-    assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT }, name);
+    const { last_full: _, ...outputs } = r.outputs;
+    assert.deepEqual(outputs, { scope: 'full', run: 'true', windows: SHARDS, ...UNSPLIT }, name);
   }
   const failed = plan({ EVENT: 'schedule', SHA: head, CI_SCOPE_GH: gh([], true) });
   assert.equal(failed.outputs.run, 'true');
@@ -95,9 +107,9 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
 });
 
 test('a run on GitHub\'s runners splits the Linux suites, at either scope', t => {
-  const { commit, plan } = scratch(t);
+  const { commit, gh, plan } = scratch(t);
   const sha = commit('a.txt', 'feat: a');
-  for (const env of [{ EVENT: 'push' }, { EVENT: 'workflow_dispatch', SCOPE_INPUT: 'full' }]) {
+  for (const env of [{ EVENT: 'push' }, { EVENT: 'workflow_dispatch', SCOPE_INPUT: 'full', CI_SCOPE_GH: gh([]) }]) {
     const r = plan({ ...env, SHA: sha, HOSTED: 'true' });
     assert.equal(r.outputs.split, 'true', env.EVENT);
     assert.deepEqual(JSON.parse(r.outputs.linux), ['1/3', '2/3', '3/3'], env.EVENT);
@@ -139,6 +151,20 @@ test('release: a shard job passed where the run split the suites, and was skippe
     const r = release({ NEEDS: withShards(split, results) });
     assert.equal(r.status, 1, name);
     assert.match(r.stdout, /validate-(dagents-)?shards is /, name);
+  }
+});
+
+test('release: dagents\' Windows shards may be skipped only where dagents-changes found no change', () => {
+  const withDagents = (result, dagents) => {
+    const all = JSON.parse(needs({ 'windows-dagents': result }));
+    if (dagents !== undefined) all['dagents-changes'].outputs = { dagents };
+    return JSON.stringify(all);
+  };
+  assert.equal(release({ NEEDS: withDagents('skipped', 'false') }).status, 0, 'unchanged dagents, shards skipped');
+  for (const [name, result, dagents] of [['changed dagents, shards skipped', 'skipped', 'true'], ['no answer, shards skipped', 'skipped', undefined], ['unchanged dagents, shards failed', 'failure', 'false']]) {
+    const r = release({ NEEDS: withDagents(result, dagents) });
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout, /windows-dagents is /, name);
   }
 });
 
