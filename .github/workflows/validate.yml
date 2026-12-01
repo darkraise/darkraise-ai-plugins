@@ -478,7 +478,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -515,6 +515,16 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
+      # flock comes last: every step above must take the lock directory, as a
+      # stock macOS does; the core tests then check both lock kinds.
+      - name: Install flock
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: brew install flock
+      - name: Core node tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
 
   # ci-scope.mjs releases only a full run of main in which every job passed
   # (homelab may be skipped, as in the hosted fallback run). The dispatch
