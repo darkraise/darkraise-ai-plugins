@@ -125,23 +125,56 @@ test('every shell suite of the repository has a weight within 80% of its limit',
   assert.deepEqual(sched.checkShellWeights(jobsWithLimits()), []);
 });
 
+const splitSuites = ['auto-run.test.sh', 'next-step.test.sh', 'feature-workspace-qa.acceptance.test.sh'];
+
 test('a suite run in parts runs every part its script declares', () => {
-  const jobs = jobsWithLimits();
-  for (const name of ['task-step.test.sh', 'faster-plans.acceptance.test.sh']) {
-    const script = readFileSync(fileURLToPath(new URL(`../tests/dforge/${name}`, import.meta.url)), 'utf8');
+  const jobs = [...jobsWithLimits(), ...jobsWithLimits('--plugin', 'dagents')];
+  const suites = [
+    ...['task-step.test.sh', 'faster-plans.acceptance.test.sh', ...splitSuites].map(name => `tests/dforge/${name}`),
+    ...splitSuites.map(name => `tests/dagents/${name}`),
+  ];
+  for (const path of suites) {
+    const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
     const declared = script.match(/^ALL="([^"]*)"\r?$/m);
-    assert.ok(declared, `${name} declares its parts on an ALL="..." line`);
-    const parts = jobs.filter(([, args]) => args[0] === `tests/dforge/${name}`);
-    assert.ok(parts.length > 1, `${name} runs in parts`);
-    assert.deepEqual(parts.flatMap(([, args]) => args.slice(1)).sort(), declared[1].split(' ').sort(), name);
+    assert.ok(declared, `${path} declares its parts on an ALL="..." line`);
+    const parts = jobs.filter(([, args]) => args[0] === path);
+    assert.ok(parts.length > 1, `${path} runs in parts`);
+    assert.deepEqual(parts.flatMap(([, args]) => args.slice(1)).sort(), declared[1].split(' ').sort(), path);
   }
 });
 
-test('task-step.test.sh refuses a part it does not declare before it runs anything', () => {
-  const result = spawnSync(bash, ['tests/dforge/task-step.test.sh', 'no-such-part'], { cwd: root, encoding: 'utf8', timeout: 15000 });
-  assert.ifError(result.error);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /unknown part no-such-part/);
+test('a suite split into parts wraps its sections in the parts it declares', () => {
+  for (const plugin of ['dforge', 'dagents']) {
+    for (const name of ['auto-run.test.sh', 'next-step.test.sh']) {
+      const path = `tests/${plugin}/${name}`;
+      const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
+      const wrapped = new Set([...script.matchAll(/^if want (\S+); then\r?$/gm)].map(match => match[1]));
+      assert.deepEqual([...wrapped].sort(), script.match(/^ALL="([^"]*)"\r?$/m)[1].split(' ').sort(), path);
+    }
+    const path = `tests/${plugin}/feature-workspace-qa.acceptance.test.sh`;
+    const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
+    const held = [...script.matchAll(/^if selected (A\d+); then\r?$/gm)].map(match => match[1]);
+    assert.ok(held.length > 1, path);
+    assert.deepEqual(script.match(/^ALL="([^"]*)"\r?$/m)[1].split(' '), held, path);
+  }
+});
+
+test('a suite refuses a part it does not declare before it runs anything', () => {
+  const suites = [
+    ['tests/dforge/task-step.test.sh', /unknown part no-such-part/],
+    ...['dforge', 'dagents'].flatMap(plugin => [
+      [`tests/${plugin}/auto-run.test.sh`, /unknown part no-such-part/],
+      [`tests/${plugin}/next-step.test.sh`, /unknown part no-such-part/],
+      [`tests/${plugin}/feature-workspace-qa.acceptance.test.sh`, /unknown statement no-such-part/],
+    ]),
+  ];
+  for (const [path, refusal] of suites) {
+    const result = spawnSync(bash, [path, 'no-such-part'], { cwd: root, encoding: 'utf8', timeout: 15000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2, path);
+    assert.match(result.stderr, refusal, path);
+    assert.equal(result.stdout, '', path);
+  }
 });
 
 test('a suite past 75% of its limit is named in a GitHub warning that test-all prints', () => {

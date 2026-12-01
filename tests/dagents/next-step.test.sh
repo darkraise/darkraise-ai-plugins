@@ -3,6 +3,25 @@
 # resume, final review, next sub-project, program done, no follow-on — and
 # keep the primary checkout's handoff file pointing at it.
 set -uo pipefail
+# Usage:
+#   bash next-step.test.sh              run every part
+#   bash next-step.test.sh registers    run the named parts only
+# A part is the sections that share a fixture, wherever they sit in the file:
+#   plan      the shared repository: one plan through every state of its ledger
+#   registers registers, routing and the roadmap, each in a repository of its own
+#   worktrees the shared repository again, from a reset: its plans in two worktrees
+#   finish    finishing, each case in a repository of its own
+ALL="plan registers worktrees finish"
+sel=""
+for n in "$@"; do
+  n=$(tr 'A-Z' 'a-z' <<<"$n")
+  case " $ALL " in
+    *" $n "*) sel="$sel $n" ;;
+    *) printf 'next-step.test.sh: unknown part %s (parts: %s)\n' "$n" "$ALL" >&2; exit 2 ;;
+  esac
+done
+[ $# -gt 0 ] || sel=$ALL
+want() { case " $sel " in *" $1 "*) return 0 ;; esac; return 1; }
 unset CLAUDE_CODE_SESSION_ID
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,6 +89,7 @@ run() { # run <dir> <args...>; sets out and status
   status=$?
 }
 
+if want plan; then
 # --- not started: no ledger ---
 rm -f "$HANDOFF"
 run "$REPO" "$PLAN_REL"
@@ -694,7 +714,9 @@ case $ROOT in
     fi
     ;;
 esac
+fi
 
+if want registers; then
 # --- item registers outrank the Program line ---
 # The frozen `next:` is copied when the plan is written, so a sub-project split
 # decided later never reaches it. A register with an open row must stop the
@@ -1007,7 +1029,9 @@ bash "$HERE/../../plugins/dagents/scripts/roadmap" close --root "$MREPO" M1 --no
 OUT=$(cd "$MREPO" && bash "$SCRIPT" --complete docs/superpowers/plans/billing.md 2>&1)
 has "roadmap: every milestone closed" "$OUT" "Nothing — every milestone in \`docs/dagents/roadmap.md\` is closed."
 lacks "roadmap: closed launches nothing" "$OUT" "Launch in"
+fi
 
+if want plan; then
 # --- a clean final review is current only for the head it names (C5) ---
 done3() { ledger 'Task 1: complete (commits a..b, review clean)' 'Task 2: complete (commits b..c, review clean)' 'Task 3: complete (commits c..d, review clean)' "$@"; }
 git -C "$REPO" checkout -q -b feat-c5
@@ -1061,7 +1085,9 @@ lacks "kept: never says complete" "$out" "is complete"
 has "kept: the finish choices stay open" "$out" "merge, pr or discard"
 check "kept: the no-plan finish record is cleared" "$([ -e "$REPO/.dagents/sdd/finish.json" ] && echo kept || echo gone)" "gone"
 
+fi
 
+if want worktrees; then
 # --- per-worktree handoffs (spec A2, A3, A6, A13, A14) ---
 # The Keep as-is block left a ledger for this plan in the primary; plan_ledger_any
 # checks the caller's checkout first, so it would make the primary T.
@@ -1228,7 +1254,9 @@ for args in "$PLAN_REL" "--draft $OTHER_REL --next x" "--adhoc --phase build --n
   # shellcheck disable=SC2086
   check "dagents_path_handoff_matches_target ($args)" "$(cd "$WA" && CLAUDE_CODE_SESSION_ID=$S0 bash "$PATHCMD" handoff $args)" "$want"
 done
+fi
 
+if want finish; then
 # --- amendments, notes and a terminal block ---
 TR="$TMP/term"
 git init -q -b main "$TR"
@@ -1260,6 +1288,9 @@ count_in() { # count_in TEXT NEEDLE — how many times NEEDLE occurs in TEXT
   while [[ $rest == *"$2"* ]]; do n=$((n + 1)); rest=${rest#*"$2"}; done
   echo "$n"
 }
+fi
+
+if want registers; then
 # --- a worktree whose path holds a newline is one plan root ---
 NLW="$TMP/roots"$'\n'"wt"
 git -C "$GREPO" worktree add -q -b roots-newline "$NLW"
@@ -1281,7 +1312,9 @@ roots=$(cd "$GREPO" && PATH="$TMP/noz:$PATH" bash -c '. "$1/lib/plan.sh"; dagent
 check "worktree list: a git without -z still lists a worktree as a plan root" "$(awk -F'\t' '$2 == "" && $1 ~ /\/roots-plain$/' <<<"$roots" | grep -c .)" "1"
 git -C "$GREPO" worktree remove --force "$PLW"
 git -C "$GREPO" branch -q -D roots-plain
+fi
 
+if want finish; then
 # --- --kept reads the finish record in the plan's checkout ---
 FC="$HERE/../../plugins/dagents/scripts/finish-choice"
 PW="$HERE/../../plugins/dagents/scripts/plan-worktree"
@@ -1535,6 +1568,7 @@ check "UX-4: a truncated workspace record — --project refuses and keeps the ha
 cp "$TMP/mws-record.json" "$MREC"
 run "$MWS" --print --handoff "$MPH"
 has "UX-4: a truncated workspace record — once it parses, the block is recomputed" "$status:$out" "0:## Next session"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
