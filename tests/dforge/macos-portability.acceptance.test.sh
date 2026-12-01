@@ -381,5 +381,77 @@ beat_aged s-qa-0002 0
 (cd "$FR" && PATH="$MAC:$PATH" bash "$S/finish-lock" --session s-qa-0002 take > /dev/null 2>&1); status=$?
 check "A13: the dead owner's finish lock is reclaimed after the rename" "$status|$(jq -r .holder.id "$FR/.dforge/sdd/finish-lock.json" 2>/dev/null | tr -d '\r')" "0|s-qa-0002"
 
+# --- lib/lock.sh and dr_host_id on a Mac the network renamed ---
+. "$S/lib/lock.sh"
+LOCK="$TMP/x.lockd"
+sleep 0 & gone=$!
+wait "$gone"
+# A Mac the network renamed: uname -n follows DHCP or a VPN, LocalHostName stays.
+MACR="$TMP/mac-shim"; mkdir -p "$MACR"
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MACR/uname"
+printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MACR/scutil"
+chmod +x "$MACR/uname" "$MACR/scutil"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-a > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock is reclaimed after a network rename" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo mac-z > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a lock from another host is kept" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "1:left"
+rm -rf -- "$LOCK"
+mkdir "$LOCK"
+printf '%s\n' "$gone" > "$LOCK/pid"
+echo net-b.local > "$LOCK/host"
+PATH="$MACR:$PATH" dr_lock_reclaim "$LOCK"; status=$?
+check "a dead owner's lock an earlier release wrote under uname -n is reclaimed on a Mac" "$status:$([ -e "$LOCK" ] && echo left || echo gone)" "0:gone"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+mkdir "$LOCK"
+PATH="$MACR:$PATH" dr_lock_claim "$LOCK"
+check "a lock claimed on a Mac records its LocalHostName" "$(cat "$LOCK/host")" "mac-a"
+rm -rf -- "$LOCK" "$LOCK.reclaim"
+
+# A Mac without a LocalHostName (scutil missing, failing or silent).
+NOLHN="$TMP/mac-no-lhn"; mkdir -p "$NOLHN"; cp "$MACR/uname" "$NOLHN/uname"
+printf '#!/bin/sh\nexit 1\n' > "$NOLHN/scutil"; chmod +x "$NOLHN/scutil"
+check "a Mac whose scutil fails names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+printf '#!/bin/sh\nexit 0\n' > "$NOLHN/scutil"
+check "a Mac whose scutil prints nothing names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+
+# --- finish-lock (A31) on a Mac the network renamed ---
+FLOCK="$FR/.dforge/sdd/finish-lock.json"
+lk() { jq -c "$1" < "$FLOCK" | tr -d '\r'; }
+free_lock() { rm -f "$FLOCK"; }
+fl_in() { # fl_in <dir> [--session ID] ARGS…: finish-lock in DIR, the session's cockpit live
+  local dir=$1; shift
+  [ "${1:-}" != --session ] || beat_aged "$2" 0
+  (cd "$dir" && bash "$S/finish-lock" "$@")
+}
+# The same dead holder on a Mac the network renamed: uname -n follows DHCP or a
+# VPN, and the record names the LocalHostName it was taken under.
+free_lock
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"mac-a","start":null}}\n' \
+  "$dead" > "$FLOCK"
+beat_aged s-lock-0001 0
+PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 take; t1=$?
+check "A31: a dead holder on the renamed Mac reads as dead" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
+fl_in "$FR" --session s-lock-0002 release
+free_lock
+sleep 0 & dead=$!
+wait "$dead"
+printf '{"state":"held","holder":{"kind":"session","id":"s-lock-0001"},"session":"s-lock-0001","plan":null,"base":null,"baseHead":null,"primaryBranch":"main","at":"2026-11-29T00:00:00Z","with":{"pid":%s,"host":"net-b.local","start":null}}\n' \
+  "$dead" > "$FLOCK"
+beat_aged s-lock-0001 0
+PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 take; t1=$?
+check "A31: a dead holder an earlier release recorded under uname -n reads as dead on a Mac" "$t1|$(lk .holder.id)" '0|"s-lock-0002"'
+fl_in "$FR" --session s-lock-0002 release
+free_lock
+host=$(PATH="$MACR:$PATH" fl_in "$FR" --session s-lock-0002 with -- jq -r .with.host "$FLOCK" | tr -d '\r'); st=$?
+check "A31: with on a Mac records its LocalHostName and releases the lock" "$st|$host|$([ -f "$FLOCK" ] && echo left || echo gone)" '0|mac-a|gone'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
