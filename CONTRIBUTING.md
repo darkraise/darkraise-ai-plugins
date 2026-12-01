@@ -75,7 +75,7 @@ CI runs at two scopes. Each push runs the Linux suites and one Windows job,
 suites run as three jobs beside `validate`, and dagents' as two beside
 `validate-dagents`; the homelab runner takes them in those two jobs. The full run comes nightly at
 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the Linux
-suites and every Windows shard, 16 for the main suite and 17 under
+suites and every Windows shard, 9 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
 without running it), each uploading its JUnit timings as an artifact, and
 then the release when every job of a full run of `main` passed. A suite that

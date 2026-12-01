@@ -34,8 +34,12 @@ const needsOf = name => {
 const stepsOf = name => jobBlock(name).split(/\n {6}- /).slice(1).map(step => `- ${step}`);
 
 // --- ci-scope ---
-const SHARDS_16 = JSON.stringify(Array.from({ length: 16 }, (_, i) => i + 1));
-const SHARDS_17 = JSON.stringify(Array.from({ length: 17 }, (_, i) => i + 1));
+// The Windows shard counts: 16 and 17 when these statements were written,
+// 9 and 8 since each shard runs two suites at a time.
+const MAIN_SHARDS = 9;
+const DAGENTS_SHARDS = 8;
+const SHARDS_MAIN = JSON.stringify(Array.from({ length: MAIN_SHARDS }, (_, i) => i + 1));
+const SHARDS_DAGENTS = JSON.stringify(Array.from({ length: DAGENTS_SHARDS }, (_, i) => i + 1));
 const FULL_RUN = (id, sha) => ({ databaseId: id, displayTitle: 'Validate marketplace (full)', headSha: sha, status: 'completed', conclusion: 'success' });
 const SLICE_RUN = (id, sha) => ({ databaseId: id, displayTitle: 'Validate marketplace (slice)', headSha: sha, status: 'completed', conclusion: 'success' });
 
@@ -137,7 +141,7 @@ test('A14: the windows-dagents job runs only in a full-scope run', () => {
   assert.match(jobBlock('windows-dagents'), /needs\.scope\.outputs\.scope == 'full'/);
 });
 
-test('A15: ci-scope plan gives full for a schedule and for a scope=full dispatch, with all 16 Windows shards, whatever changed', t => {
+test(`A15: ci-scope plan gives full for a schedule and for a scope=full dispatch, with all ${MAIN_SHARDS} Windows shards, whatever changed`, t => {
   const { commit, gh, plan } = scope(t);
   commit('plugins/dagents/x.md', 'docs(dagents): x');
   const sha = commit('docs/only.md', 'docs: only docs');
@@ -149,24 +153,24 @@ test('A15: ci-scope plan gives full for a schedule and for a scope=full dispatch
     assert.equal(result.status, 0, name);
     assert.equal(result.outputs.scope, 'full', name);
     assert.equal(result.outputs.run, 'true', name);
-    assert.equal(result.outputs.windows, SHARDS_16, name);
+    assert.equal(result.outputs.windows, SHARDS_MAIN, name);
     assert.equal(result.notices.length, 1, `${name}: one ::notice:: saying why`);
   }
 });
 
-test('A15: ci-scope plan gives all 17 dagents Windows shards for a schedule and for a scope=full dispatch', { skip: 'deferred: register row 11 (docs/dforge/registers/2026-11-19-phase-0-verification.md)' }, t => {
+test(`A15: ci-scope plan gives all ${DAGENTS_SHARDS} dagents Windows shards for a schedule and for a scope=full dispatch`, { skip: 'deferred: register row 11 (docs/dforge/registers/2026-11-19-phase-0-verification.md)' }, t => {
   const { commit, gh, plan } = scope(t);
   const sha = commit('docs/only.md', 'docs: only docs');
   for (const env of [{ EVENT: 'schedule', SHA: sha, CI_SCOPE_GH: gh([]) }, { EVENT: 'workflow_dispatch', SCOPE_INPUT: 'full', SHA: sha, CI_SCOPE_GH: gh([]) }]) {
     const matrix = dagentsMatrix(plan(env).outputs);
     assert.notEqual(matrix, undefined, `${env.EVENT}: ci-scope plan prints no dagents Windows matrix`);
-    assert.equal(matrix, SHARDS_17, env.EVENT);
+    assert.equal(matrix, SHARDS_DAGENTS, env.EVENT);
   }
 });
 
-test('A15: the windows-dagents job has all 17 shards', () => {
+test(`A15: the windows-dagents job has all ${DAGENTS_SHARDS} shards`, () => {
   const shards = /shard: \[([^\]]*)\]/.exec(jobBlock('windows-dagents'))?.[1].split(',').map(Number);
-  assert.deepEqual(shards, Array.from({ length: 17 }, (_, i) => i + 1));
+  assert.deepEqual(shards, Array.from({ length: DAGENTS_SHARDS }, (_, i) => i + 1));
 });
 
 test('A16: a scheduled run skips when the last successful full run on main has its commit', t => {

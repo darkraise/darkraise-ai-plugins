@@ -295,7 +295,8 @@ export const windowsSeconds = {
 // next-session-routing at 650 s with 262 of 270 and dagents' turn-end at
 // 750 s with 185 of 188; their weights are scaled by those shares. Limits of
 // the suites that passed above 75% of theirs in that run went up with them.
-// auto-run's 3000 s is why both Windows steps run for 52 minutes.
+// auto-run's 3000 s was why both Windows steps ran for 52 minutes; they run
+// for 70 now that a shard is larger and runs two suites at a time.
 // Run 46350058651 killed dforge's next-step at 1950 s with 348 of 353 checks
 // and dagents' next-session-routing at 600 s with 265 of 270; dagents'
 // next-step passed in 1489 s.
