@@ -1034,7 +1034,7 @@ refuse_if_held() {
   held=$(claim_field "$file" session)
   [ -n "$held" ] && [ "$held" != "$session_id" ] || return 0
   ! session_gone "$held" || return 0
-  now=$(date +%s) at=$(claim_field "$file" at)
+  now=$(dr_now) at=$(claim_field "$file" at)
   [[ $at =~ ^[0-9]+$ ]] || at=$now
   if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status > /dev/null 2>&1; then
     local stop_rc=0
@@ -1095,7 +1095,7 @@ block=$(
 )
 if [ "$print_only" -eq 1 ]; then printf '%s\n' "$block"; exit 0; fi
 
-today=$(date -u +%Y-%m-%d)
+today=$(dr_date -u +%Y-%m-%d)
 if [ "$adhoc" -eq 1 ]; then marker_kind=adhoc marker_subject=-
 elif [ "$project" -eq 1 ]; then marker_kind=project marker_subject=-
 elif [ "$draft" -eq 1 ]; then marker_kind=draft marker_subject=$rel
@@ -1112,7 +1112,7 @@ if [ -n "$launch_in" ]; then
 fi
 read -r marker_done marker_closed < <(handoff_counts "$primary")
 marker_host=""; [ "$host" != codex ] || marker_host=" host=codex"
-marker="<!-- next-step: kind=$marker_kind key=$key session=${session_id:--}$marker_host done=$marker_done closed=$marker_closed subject=$marker_subject at=$(date +%s) -->"
+marker="<!-- next-step: kind=$marker_kind key=$key session=${session_id:--}$marker_host done=$marker_done closed=$marker_closed subject=$marker_subject at=$(dr_now) -->"
 # Read, merged and replaced under the handoff's lock, so a concurrent writer's
 # notes are never overwritten with the copy read before them.
 write_handoff() {
@@ -1144,6 +1144,7 @@ write_handoff() {
       END { if (!found) { print ""; print ENVIRON["BLOCK"] } }
     ' "$handoff" > "$tmp" || status=1
   fi
+  [ "$status" -ne 0 ] || dr_pause ns-handoff-locked
   [ "$status" -ne 0 ] || dr_replace "$handoff" "$tmp" || status=1
   rm -f "$tmp"
   return "$status"

@@ -139,21 +139,34 @@ git -C "$J" commit -q --allow-empty -m init
 ar_in "$J" --session s-runs-0006 start --spec "$SP/six-design.md" --isolation worktree >/dev/null 2>&1
 printf '#!/usr/bin/env bash\nprintf "x\\n" >> "%s"\nexec jq "$@"\n' "$TMP/jq.count" > "$TMP/jq-counting"
 chmod +x "$TMP/jq-counting"
+# jq is the shell implementation's; under either one the git and node
+# processes pending starts are counted too.
+mkdir -p "$TMP/procbin"
+for prog in git node; do
+  real=$(command -v "$prog") || continue
+  printf '#!/usr/bin/env bash\nprintf "x\\n" >> "%s"\nexec "%s" "$@"\n' "$TMP/proc.count" "$real" > "$TMP/procbin/$prog"
+  chmod +x "$TMP/procbin/$prog"
+done
+procbin="$TMP/procbin"
+if command -v cygpath >/dev/null 2>&1; then procbin=$(cygpath -u "$procbin"); fi
+starts() { : > "$TMP/proc.count"; PATH="$procbin:$PATH" ar_in "$J" --session s-runs-0006 pending >/dev/null 2>&1; wc -l < "$TMP/proc.count" | tr -d ' '; }
 : > "$TMP/jq.count"
-p1=$(DAGENTS_JQ="$TMP/jq-counting" ar_in "$J" --session s-runs-0006 pending 2>&1)
+p1=$(DAGENTS_IMPL=sh DAGENTS_JQ="$TMP/jq-counting" ar_in "$J" --session s-runs-0006 pending 2>&1)
 n1=$(wc -l < "$TMP/jq.count" | tr -d ' ')
+m1=$(starts)
 for i in $(seq 1 19); do
   printf '{"active":false,"session":"s-other-%04d","runId":"9-9-%d","spec":"docs/x.md","startedAt":"2026-01-01T00:00:00Z","stopped":"old"}\n' "$i" "$i" \
     > "$J/.dagents/sdd/auto-run/9-9-$i.json"
 done
 : > "$TMP/jq.count"
-p2=$(DAGENTS_JQ="$TMP/jq-counting" ar_in "$J" --session s-runs-0006 pending 2>&1)
+p2=$(DAGENTS_IMPL=sh DAGENTS_JQ="$TMP/jq-counting" ar_in "$J" --session s-runs-0006 pending 2>&1)
 n2=$(wc -l < "$TMP/jq.count" | tr -d ' ')
+m2=$(starts)
 ar_in "$J" --session s-runs-0007 start --spec "$SP/seven-design.md" --isolation worktree >/dev/null 2>&1
 o=$(ar_in "$J" --session s-runs-0007 status 2>&1)
 check "A32: pending starts as many jq processes with twenty run files as with one" \
-  "$([ "$n1" -ge 1 ] && echo some)|$([ "$n1" = "$n2" ] && echo same)|$([ "$p1" = "$p2" ] && echo same)|$(grep -c "spec $SP/seven-design.md" <<<"$o")" \
-  "some|same|same|1"
+  "$([ "$n1" -ge 1 ] && echo some)|$([ "$n1" = "$n2" ] && echo same)|$([ "$p1" = "$p2" ] && echo same)|$(grep -c "spec $SP/seven-design.md" <<<"$o")|$([ "$m1" -ge 1 ] && [ "$m1" = "$m2" ] && echo bounded)" \
+  "some|same|same|1|bounded"
 
 printf 'not json\n' > "$J/.dagents/sdd/auto-run/broken.json"
 o=$(ar_in "$J" --session s-runs-0006 status 2>&1); st=$?
