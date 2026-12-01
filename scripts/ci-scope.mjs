@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)' };
 
-const WINDOWS_SHARDS = Array.from({ length: 16 }, (_, i) => i + 1);
+// With the 8 dagents shards in validate.yml, 17 Windows jobs: a full run's
+// Windows jobs then all start at once under GitHub's limit of 20 running
+// jobs, where 33 smaller shards left the last of them queued for 20 minutes.
+const WINDOWS_SHARDS = Array.from({ length: 9 }, (_, i) => i + 1);
 // GitHub's Linux runner has four processors, so there each plugin's suites run
 // as this many jobs beside validate and validate-dagents. The homelab runner
 // takes them in those two jobs themselves.

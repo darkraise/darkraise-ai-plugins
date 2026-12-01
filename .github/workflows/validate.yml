@@ -366,7 +366,7 @@ jobs:
     needs: [scope, homelab]
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
     runs-on: windows-latest
-    timeout-minutes: 57
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -390,8 +390,10 @@ jobs:
           if (-not (Test-Path "$tools\jq.exe")) { throw "no jq.exe in $tools" }
           $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Run Windows regression suites
-        # auto-run.test.sh alone may take 3000 s (scripts/test-shards.mjs).
-        timeout-minutes: 52
+        # A shard is projected at 20 to 30 minutes on an average runner, and
+        # one runner took 1.7 times as long as another for the same suites
+        # (run 46585329928).
+        timeout-minutes: 70
         shell: pwsh
         env:
           DR_TEST_BASH: C:/Program Files/Git/bin/bash.exe
@@ -400,7 +402,7 @@ jobs:
           MSYS: winsymlinks:nativestrict
         # --junit junit stays literal: pwsh passes a variable holding both
         # words to node as one argument. A numbered shard runs only in a full run.
-        run: if ('${{ matrix.shard }}' -eq 'slice') { node scripts/test-all.mjs --slice } else { node scripts/test-all.mjs --shard ${{ matrix.shard }}/16 --junit junit }
+        run: if ('${{ matrix.shard }}' -eq 'slice') { node scripts/test-all.mjs --slice } else { node scripts/test-all.mjs --shard ${{ matrix.shard }}/9 --junit junit }
       - name: Upload JUnit timing
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         uses: actions/upload-artifact@v4
@@ -411,15 +413,15 @@ jobs:
           if-no-files-found: ignore
 
   windows-dagents:
-    name: Windows dagents (${{ matrix.shard }}/17)
+    name: Windows dagents (${{ matrix.shard }}/8)
     needs: [scope, homelab]
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && needs.scope.outputs.scope == 'full' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
     runs-on: windows-latest
-    timeout-minutes: 57
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -439,15 +441,17 @@ jobs:
           if (-not (Test-Path "$tools\jq.exe")) { throw "no jq.exe in $tools" }
           $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Run Windows regression suites
-        # auto-run.test.sh alone may take 3000 s (scripts/test-shards.mjs).
-        timeout-minutes: 52
+        # A shard is projected at 20 to 30 minutes on an average runner, and
+        # one runner took 1.7 times as long as another for the same suites
+        # (run 46585329928).
+        timeout-minutes: 70
         shell: pwsh
         env:
           DR_TEST_BASH: C:/Program Files/Git/bin/bash.exe
           # Git Bash's ln -s copies its target unless told to make a real link,
           # which the runner's administrator account may create.
           MSYS: winsymlinks:nativestrict
-        run: node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}/17 --junit junit
+        run: node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}/8 --junit junit
       - name: Upload JUnit timing
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         uses: actions/upload-artifact@v4

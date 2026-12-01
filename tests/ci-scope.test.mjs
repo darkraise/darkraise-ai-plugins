@@ -41,7 +41,7 @@ function scratch(t) {
 }
 const full = sha => ({ databaseId: 11, displayTitle: 'Validate marketplace (full)', headSha: sha });
 const slice = sha => ({ databaseId: 12, displayTitle: 'Validate marketplace (slice)', headSha: sha });
-const SHARDS = JSON.stringify(Array.from({ length: 16 }, (_, i) => i + 1));
+const SHARDS = JSON.stringify(Array.from({ length: 9 }, (_, i) => i + 1));
 const UNSPLIT = { split: 'false', linux: '["1/1"]', linux_dagents: '["1/1"]' };
 
 test('a push and a pull request run the slice', t => {
