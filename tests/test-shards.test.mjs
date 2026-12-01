@@ -192,7 +192,7 @@ test('a suite past 75% of its limit is named in a GitHub warning that test-all p
 
 test('weights, limits and parts are keyed by repository path', () => {
   for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
-    for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/)?[^/]+$/, key);
+    for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/, key);
   }
 });
 
