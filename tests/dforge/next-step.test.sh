@@ -3,6 +3,25 @@
 # resume, final review, next sub-project, program done, no follow-on — and
 # keep the primary checkout's handoff file pointing at it.
 set -uo pipefail
+# Usage:
+#   bash next-step.test.sh              run every part
+#   bash next-step.test.sh registers    run the named parts only
+# A part is the sections that share a fixture, wherever they sit in the file:
+#   plan      the shared repository: one plan through every state of its ledger
+#   registers registers, routing and the roadmap, each in a repository of its own
+#   worktrees the shared repository again, from a reset: its plans in two worktrees
+#   finish    finishing, each case in a repository of its own
+ALL="plan registers worktrees finish"
+sel=""
+for n in "$@"; do
+  n=$(tr 'A-Z' 'a-z' <<<"$n")
+  case " $ALL " in
+    *" $n "*) sel="$sel $n" ;;
+    *) printf 'next-step.test.sh: unknown part %s (parts: %s)\n' "$n" "$ALL" >&2; exit 2 ;;
+  esac
+done
+[ $# -gt 0 ] || sel=$ALL
+want() { case " $sel " in *" $1 "*) return 0 ;; esac; return 1; }
 unset CLAUDE_CODE_SESSION_ID AR_SESSION
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,6 +87,7 @@ run() { # run <dir> <args...>; sets out and status
   status=$?
 }
 
+if want plan; then
 # --- not started: no ledger ---
 rm -f "$HANDOFF"
 run "$REPO" "$PLAN_REL"
@@ -591,7 +611,9 @@ case $ROOT in
     fi
     ;;
 esac
+fi
 
+if want registers; then
 # --- item registers outrank the Program line ---
 # The frozen `next:` is copied when the plan is written, so a sub-project split
 # decided later never reaches it. A register with an open row must stop the
@@ -904,7 +926,9 @@ bash "$HERE/../../plugins/dforge/scripts/roadmap" close --root "$MREPO" M1 --not
 OUT=$(cd "$MREPO" && bash "$SCRIPT" --complete docs/superpowers/plans/billing.md 2>&1)
 has "roadmap: every milestone closed" "$OUT" "Nothing — every milestone in \`docs/dforge/roadmap.md\` is closed."
 lacks "roadmap: closed launches nothing" "$OUT" "Launch in"
+fi
 
+if want plan; then
 # --- documents and progress kept in darkmem ---
 # --- a service-only list does not stop the block ---
 SID=s-next; export CLAUDE_CODE_SESSION_ID=$SID
@@ -1005,7 +1029,9 @@ check "darkmem: the plan's handoff is written to the mirror" \
 check "darkmem: only that handoff and dotfiles sit beside it" "$(ls -A "$M/work/handoff" | grep -v '^\.' | tr '\n' ' ')" "2026-02-02-mirror.md "
 # Claims stay in the checkout, never in the mirror (spec §4).
 check "darkmem: nothing but the claims is written in the checkout" "$(ls -A "$SR/.dforge/handoff" 2>/dev/null | tr '\n' ' ')" "claims "
+fi
 
+if want worktrees; then
 # --- per-worktree handoffs (spec A2, A3, A6, A13, A14) ---
 # The Keep as-is block left a ledger for this plan in the primary; plan_ledger_any
 # checks the caller's checkout first, so it would make the primary T.
@@ -1193,7 +1219,9 @@ for args in "$PLAN_REL" "--draft $OTHER_REL --next x" "--adhoc --phase build --n
   # shellcheck disable=SC2086
   check "dforge_path_handoff_matches_target ($args)" "$(cd "$WA" && CLAUDE_CODE_SESSION_ID=$S0 bash "$PATHCMD" handoff $args)" "$want"
 done
+fi
 
+if want finish; then
 # --- an auto run whose session started elsewhere (A5) ---
 . "$HERE/fixtures/cockpit-ack.sh"
 cockpit_ack_start "$HOME"
@@ -1513,6 +1541,7 @@ check "UX-4: a truncated workspace record — --project refuses and keeps the ha
 cp "$TMP/mws-record.json" "$MREC"
 run "$MWS" --print --handoff "$MPH"
 has "UX-4: a truncated workspace record — once it parses, the block is recomputed" "$status:$out" "0:## Next session"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
