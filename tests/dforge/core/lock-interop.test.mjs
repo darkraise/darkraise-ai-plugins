@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { lockBase, locked } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
+import { LockBusy, lockBase, locked } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
 import { shellCall } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
@@ -160,6 +160,14 @@ function lockDir(file) {
   return `${lockBase(file)}.lockd`;
 }
 
+// A live process's pid as the shell's judges see it (MSYS's on Git Bash):
+// exec keeps the shell's pid.
+async function sleeper() {
+  const child = track(spawn('bash', ['-c', 'echo $$; exec sleep 60'], { env: env() }));
+  const pid = await new Promise(resolve => child.stdout.once('data', chunk => resolve(String(chunk).trim())));
+  return { child, pid };
+}
+
 function readRecord(dir) {
   return Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, fs.readFileSync(path.join(dir, name), 'utf8')]));
 }
@@ -250,6 +258,30 @@ test('dead-holder', { timeout: 120000 }, async () => {
   assert.equal(taken.status, 0, taken.stderr);
   assert.ok(Number(taken.stdout) < 2000, `node took ${taken.stdout} ms`);
   assert.ok(!fs.existsSync(lockDir(file)));
+
+  // A pid now naming a process started at another time, and an old lock
+  // whose claimer died before writing its pid: both sides take either.
+  const live = await sleeper();
+  const planted = {
+    'a reused pid': { claim: '', host: shellCall('lock', 'dr_host_id').stdout, pid: `${live.pid}\n`, start: '1\n' },
+    'an old lock with no pid': { claim: '' },
+  };
+  for (const [name, record] of Object.entries(planted)) {
+    for (const [who, side] of [['shell', shellSide], ['node', nodeSide]]) {
+      const dir = lockDir(file);
+      fs.mkdirSync(dir);
+      for (const [entry, text] of Object.entries(record)) fs.writeFileSync(path.join(dir, entry), text);
+      const past = new Date(Date.now() - 60000);
+      fs.utimesSync(dir, past, past);
+      const started = Date.now();
+      const result = await side(['once', file], NO_FLOCK).done;
+      assert.equal(result.status, 0, `${name}, ${who}: ${result.stderr}`);
+      assert.ok(Date.now() - started < 2000, `${name}, ${who}: took ${Date.now() - started} ms`);
+      assert.ok(!fs.existsSync(dir), `${name}, ${who}: released`);
+    }
+  }
+  live.child.kill('SIGKILL');
+  await live.child.done;
 });
 
 test('live-holder', { timeout: 120000 }, async () => {
@@ -312,4 +344,31 @@ test('win32-refuse', { skip: !win32 && 'win32 only: elsewhere the owner is node 
   assert.throws(run, { message: REFUSAL });
   delete process.env.DFORGE_WRAPPER_PID;
   assert.ok(!fs.existsSync(`${base}.lockd`));
+});
+
+// Runs after win32-refuse: the owner record read here is kept for the process.
+test('win32-judge-unavailable', { skip: !win32 && 'win32 only: elsewhere no program judges the holder' }, async t => {
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, NO_FLOCK);
+  const pidFile = path.join(lockDir(file), 'pid');
+  const holderPid = fs.readFileSync(pidFile, 'utf8').trim();
+  const wrapper = await sleeper();
+  const realSpawnSync = childProcess.spawnSync;
+  try {
+    process.env.DFORGE_WRAPPER_PID = wrapper.pid;
+    process.env.DR_LOCK_TENTHS = '3';
+    // The judge's cat cannot be started: the live holder must be kept.
+    t.mock.method(childProcess, 'spawnSync', (command, args, options) => (command === 'cat' && args[0] === `/proc/${holderPid}/stat`
+      ? { error: Object.assign(new Error('spawnSync cat ENOENT'), { code: 'ENOENT' }) }
+      : realSpawnSync.call(childProcess, command, args, options)));
+    assert.throws(() => locked(lockBase(file), () => assert.fail('the command ran')), LockBusy);
+  } finally {
+    t.mock.restoreAll();
+    delete process.env.DFORGE_WRAPPER_PID;
+    delete process.env.DR_LOCK_TENTHS;
+  }
+  assert.equal(fs.readFileSync(pidFile, 'utf8'), `${holderPid}\n`, 'the holder keeps its lock');
+  await released(held);
+  wrapper.child.kill('SIGKILL');
+  await wrapper.child.done;
 });
