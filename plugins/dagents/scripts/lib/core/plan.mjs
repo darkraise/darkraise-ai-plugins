@@ -67,7 +67,7 @@ export function pwd() {
   return process.cwd();
 }
 
-function dirnameOf(p) {
+export function dirnameOf(p) {
   let s = p.replace(/\/+$/, '');
   if (s === '') return p === '' ? '.' : '/';
   const i = s.lastIndexOf('/');
@@ -76,7 +76,7 @@ function dirnameOf(p) {
   return s === '' ? '/' : s;
 }
 
-function basenameOf(p, suffix = '') {
+export function basenameOf(p, suffix = '') {
   let s = p.replace(/\/+$/, '');
   if (s === '') return p === '' ? '' : '/';
   s = s.slice(s.lastIndexOf('/') + 1);
@@ -208,6 +208,11 @@ function scope(fn) {
     current = saved;
   }
 }
+
+// The roots the calling shell holds ($_DAGENTS_TOP, $_DAGENTS_DOCS_ROOT, …), and
+// FN run as in a subshell, which leaves them as they were.
+export const dagentsRoots = () => current;
+export const dagentsSubshell = scope;
 
 export function dagentsPath(p) {
   return win32 ? dagentsLong(cygpath(['-m'], p)) : p;
@@ -388,7 +393,7 @@ function closeMarker(line, open) {
 }
 
 // _PLAN_AWK's in_fence: a function of the lines seen so far.
-function fenceReader() {
+export function fenceReader() {
   let fence = '';
   return (line) => {
     if (fence !== '') {
@@ -407,7 +412,7 @@ function fenceReader() {
   };
 }
 
-function isTask(line) {
+export function isTask(line) {
   if (!/^#+[ \t]+Task[ \t]+[0-9]+([ \t:.-]|$)/.test(line)) return -1;
   return Number(line.replace(/^#+[ \t]+Task[ \t]+/, '').replace(/[^0-9].*$/, ''));
 }

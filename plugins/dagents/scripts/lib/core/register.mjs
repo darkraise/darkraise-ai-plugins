@@ -3,7 +3,11 @@
 // tab-separated strings.
 import fs from 'node:fs';
 import { locked, lockBase, replace } from './lock.mjs';
-import { ExitError, dagentsDocsRoot, dagentsNameKey } from './plan.mjs';
+import {
+  ExitError, basenameOf, dagentsDocsRoot, dagentsName, dagentsNameKey, dagentsResolve, dagentsStoresInit, dagentsSubshell,
+  planHeaderLine, planItemCitations,
+} from './plan.mjs';
+import { programmeSpec, roadmapFile, roadmapRows } from './roadmap.mjs';
 
 export const REGISTER_STATES = 'open planned doing verify done deferred n/a';
 export const REGISTER_UNRESOLVED = 'open planned doing verify';
@@ -71,21 +75,51 @@ export function registerField(file, label) {
   return null;
 }
 
-export function registerScan(file) {
+// register_scan, and roadmap_scan with HEADER 'M': the table lines outside
+// fences but the header (first cell HEADER) and separator rows.
+export function tableScan(file, header) {
   const inFence = fenceReader();
   const out = [];
   fileLines(file).forEach((line, i) => {
     if (inFence(line)) return;
     const c = regCells(line);
     if (!c) return;
-    if (c[2] === '#' || /^:?-+:?$/.test(c[2] ?? '')) return;
+    if (c[2] === header || /^:?-+:?$/.test(c[2] ?? '')) return;
     out.push([i + 1, c.length - 1, ...[2, 3, 4, 5, 6, 7].map((k) => c[k] ?? '')].join('\t'));
   });
   return out;
 }
 
+export function registerScan(file) {
+  return tableScan(file, '#');
+}
+
 export function registerCells(text) {
   return text.replace(/\t/g, '\x1f');
+}
+
+// IFS=SEP read -r with N names of one line, SEP not whitespace: the last takes
+// the rest, less one trailing separator after a single field.
+export function readFields(line, n, sep) {
+  const parts = line.split(sep);
+  const out = parts.slice(0, n - 1);
+  if (parts.length >= n) out.push(parts.length === n + 1 && parts[n] === '' ? parts[n - 1] : parts.slice(n - 1).join(sep));
+  while (out.length < n) out.push('');
+  return out;
+}
+
+// IFS=$'\t' read -r with N names of one line: a tab is IFS whitespace, so a
+// run of tabs is one separator, and an empty cell shifts the later ones left.
+export function readTabs(line, n) {
+  let rest = line.replace(/^\t+/, '');
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const tab = rest.indexOf('\t');
+    out.push(tab < 0 ? rest : rest.slice(0, tab));
+    rest = tab < 0 ? '' : rest.slice(tab).replace(/^\t+/, '');
+  }
+  out.push(rest.replace(/\t+$/, ''));
+  return out;
 }
 
 export function registerRows(file) {
@@ -156,4 +190,52 @@ export function registerSet(file, id, state, options = {}) {
     }).map((line) => `${line}\n`).join('');
     replace(file, text);
   });
+}
+
+const isFile = (file) => Boolean(fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+const unquoted = (cell) => cell.replace(/^`/, '').replace(/`$/, '');
+
+// register_plan_rows ROOT PLAN: "<register file>\t<id>" for each row PLAN
+// carries, in register order, once each. It runs in a pipe, so the roots it
+// sets do not outlive it.
+export function registerPlanRows(root, plan) {
+  return [...new Set(dagentsSubshell(() => registerPlanRowsAll(root, plan)))];
+}
+
+// _register_plan_rows: the same rows, a row reached twice listed twice.
+export function registerPlanRowsAll(root, plan) {
+  dagentsStoresInit(root);
+  const spec = programmeSpec(plan);
+  const ppath = /^\*\*Program:\*\* `?([^` ]+)/.exec(planHeaderLine(plan, 'Program') ?? '')?.[1] ?? '';
+  if (!spec && !ppath) return [];
+  const specs = spec ? [spec] : [];
+  if (ppath && ppath !== spec) specs.push(ppath);
+  const planKey = dagentsNameKey(dagentsName(plan, root));
+  const cited = planItemCitations(plan);
+  const out = [];
+  let resolved = '';
+  for (const reg of registerForSpec(root, ...specs)) {
+    const rname = basenameOf(reg, '.md');
+    let ids = '';
+    for (const row of registerRows(reg)) {
+      const [id, , assigned] = readFields(registerCells(row), 4, '\x1f');
+      ids += ` ${id} `;
+      if (dagentsNameKey(unquoted(assigned)) === planKey || cited.includes(`${rname}\x1f${id}`)
+        || (!resolved.includes(` ${id} `) && cited.includes(`\x1f${id}`))) out.push(`${reg}\t${id}`);
+    }
+    resolved += ids;
+  }
+  if (!spec) return out;
+  const specKey = dagentsNameKey(spec);
+  const roadmap = roadmapFile(root);
+  if (!roadmap) return out;
+  for (const row of roadmapRows(roadmap)) {
+    const reg = dagentsResolve(readTabs(row, 6)[3], root);
+    if (!isFile(reg)) continue;
+    for (const line of registerRows(reg)) {
+      const [id, , assigned] = readFields(registerCells(line), 4, '\x1f');
+      if (dagentsNameKey(unquoted(assigned)) === specKey) out.push(`${reg}\t${id}`);
+    }
+  }
+  return out;
 }

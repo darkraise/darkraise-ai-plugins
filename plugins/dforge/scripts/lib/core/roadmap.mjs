@@ -1,9 +1,13 @@
-// Roadmap parsing (lib/roadmap.sh): the registers a programme owns, which a
-// feature workspace's ownership checks read. Rows come back as the shell
-// prints them: tab-separated strings.
+// Roadmap parsing (lib/roadmap.sh): the roadmap a checkout reads, its
+// milestones, the registers a programme owns and the scope a completion
+// handoff reads. Rows come back as the shell prints them: tab-separated
+// strings.
 import fs from 'node:fs';
-import { captured, dforgeNameKey, dforgeResolve, planHeaderLine, planTasks } from './plan.mjs';
-import { registerCells, registerForSpec, registerRows, registerScan } from './register.mjs';
+import {
+  captured, dforgeDocsRoot, dforgeName, dforgeNameKey, dforgeResolve, planHeaderLine, planPrimaryRoot, planTasks,
+} from './plan.mjs';
+import { readFields, registerCells, registerFiles, registerForSpec, registerRows, tableScan } from './register.mjs';
+import { wsAll, wsGet, wsPlanKey, wsTop } from './workspace.mjs';
 
 function isFile(file) {
   try {
@@ -22,15 +26,14 @@ function awkEqual(a, b) {
 // awk '!seen[$0]++'
 const unique = (lines) => [...new Set(lines)];
 
-// IFS=$'\037' read -r with N names of one row: the last takes the rest, less
-// one trailing separator after a single field.
-function cells(row, n) {
-  const parts = registerCells(row).split('\x1f');
-  const out = parts.slice(0, n - 1);
-  if (parts.length >= n) out.push(parts.length === n + 1 && parts[n] === '' ? parts[n - 1] : parts.slice(n - 1).join('\x1f'));
-  while (out.length < n) out.push('');
-  return out;
-}
+// IFS=$'\037' read -r with N names of one row.
+const cells = (row, n) => readFields(registerCells(row), n, '\x1f');
+
+// `cut -f4 <<<"$ROW"`
+const cutField = (row, n) => (row.includes('\t') ? row.split('\t')[n - 1] ?? '' : row);
+
+// The workspace library is imported, so loading it is nothing.
+export function roadmapWsLoad() {}
 
 // NAME is a roadmap rather than an epic register.
 export function roadmapIsRoadmap(name) {
@@ -38,13 +41,40 @@ export function roadmapIsRoadmap(name) {
   return key === 'docs/dforge/roadmap.md' || key.startsWith('docs/dforge/roadmaps/');
 }
 
+// The roadmap ROOT reads, whether or not it exists: a roadmap workspace's
+// programme, null in an epic-register workspace, else <docs>/roadmap.md.
+export function roadmapPath(root) {
+  const ws = wsTop(root);
+  if (ws !== null) {
+    const prog = wsGet('programme', ws) ?? '';
+    return roadmapIsRoadmap(prog) ? dforgeResolve(prog, root) : null;
+  }
+  return `${captured(() => dforgeDocsRoot(root))}/roadmap.md`;
+}
+
+// roadmapPath, or null when it names no file.
+export function roadmapFile(root) {
+  const f = captured(() => roadmapPath(root)) ?? '';
+  return f && isFile(f) ? f : null;
+}
+
+// Every candidate milestone row outside fences, as
+// "lineno\tfieldcount\tm\tname\texit\tregister\tstate\tnote".
+export function roadmapScan(file) {
+  return tableScan(file, 'M');
+}
+
 // The well-formed milestones, as "m\tname\texit\tregister\tstate\tnote", the
-// register cell without surrounding backticks. register_scan lists the same
-// rows as roadmap_scan but the header, whose first cell no milestone has.
+// register cell without surrounding backticks.
 export function roadmapRows(file) {
-  return registerScan(file).map((line) => line.split('\t'))
+  return roadmapScan(file).map((line) => line.split('\t'))
     .filter((f) => awkEqual(f[1] ?? '', '8') && /^M[0-9]+$/.test(f[2] ?? ''))
     .map((f) => [f[2], f[3], f[4], (f[5] ?? '').replace(/^`|`$/g, ''), f[6], f[7]].map((cell) => cell ?? '').join('\t'));
+}
+
+// The first open milestone's row, or null.
+export function roadmapCurrent(file) {
+  return roadmapRows(file).find((row) => row.split('\t')[4] !== 'closed') ?? null;
 }
 
 // The register files a milestone reads: its own, then every register
@@ -102,4 +132,84 @@ export function programmeRegisters(root, programme) {
     }
   }
   return unique(found);
+}
+
+// Each register with a row whose Assigned cell is one of the name KEYS.
+export function programmeParents(root, ...keys) {
+  return registerFiles(root).filter((f) => registerRows(f).some((row) => {
+    const a = programmeCell(cells(row, 6)[2]);
+    return a !== '' && keys.includes(dforgeNameKey(a));
+  }));
+}
+
+// The scope of a plan outside a workspace.
+export function programmeScopePlan(root, plan) {
+  let pfile = plan;
+  if (!isFile(pfile)) pfile = captured(() => dforgeResolve(plan, root));
+  let spec = '';
+  let ppath = '';
+  if (isFile(pfile)) {
+    spec = programmeSpec(pfile);
+    ppath = /^\*\*Program:\*\* `?([^` ]+)/.exec(planHeaderLine(pfile, 'Program') ?? '')?.[1] ?? '';
+  }
+  const specs = spec ? [spec] : [];
+  if (ppath && ppath !== spec) specs.push(ppath);
+  const keys = [dforgeNameKey(captured(() => dforgeName(pfile, root)))];
+  if (spec) keys.push(dforgeNameKey(spec));
+  const parents = programmeParents(root, ...keys);
+  const map = roadmapFile(root);
+  let cur = null;
+  if (map && parents.length > 0) {
+    for (const row of roadmapRows(map)) {
+      const mreg = cells(row, 6)[3];
+      if (!mreg) continue;
+      if (parents.includes(captured(() => dforgeResolve(mreg, root)))) {
+        cur = roadmapCurrent(map);
+        break;
+      }
+    }
+  }
+  const out = [];
+  if (cur) out.push(`programme\t${captured(() => dforgeName(map, root))}`);
+  else if (parents.length > 0) out.push(`programme\t${captured(() => dforgeName(parents[0], root))}`);
+  const regs = [...parents];
+  if (specs.length > 0) regs.push(...registerForSpec(root, ...specs));
+  if (cur) regs.push(...roadmapRegisters(root, cutField(cur, 4)));
+  return [...out, ...regs.map((reg) => `register\t${reg}`)];
+}
+
+// The scope with no plan outside a workspace: the current milestone's
+// registers, else every register, less each register a workspace's programme
+// owns.
+export function programmeScopeAll(root) {
+  const map = roadmapFile(root);
+  const cur = map ? roadmapCurrent(map) : null;
+  const out = cur ? [`programme\t${captured(() => dforgeName(map, root))}`] : [];
+  const owned = new Set();
+  const primary = planPrimaryRoot(root);
+  if (primary !== null) {
+    for (const ws of wsAll(primary) ?? []) {
+      if (!ws) continue;
+      // The programme is read on the workspace branch, where it may name
+      // registers this checkout's copy does not; each maps back to ROOT.
+      for (const reg of programmeRegisters(ws, wsGet('programme', ws) ?? '')) {
+        if (reg) owned.add(captured(() => dforgeResolve(wsPlanKey(reg, ws), root)));
+      }
+    }
+  }
+  const regs = cur ? roadmapRegisters(root, cutField(cur, 4)) : registerFiles(root);
+  return [...out, ...regs.filter((reg) => !owned.has(reg)).map((reg) => `register\t${reg}`)];
+}
+
+// "programme\t<path>" (at most one line, first) and "register\t<resolved
+// path>" lines: the rows a completion handoff may read.
+export function programmeScope(root, plan = '') {
+  const ws = wsTop(root);
+  let lines;
+  if (ws !== null) {
+    const prog = wsGet('programme', ws) ?? '';
+    lines = [`programme\t${prog}`, ...programmeRegisters(root, prog).map((reg) => `register\t${reg}`)];
+  } else if (plan) lines = programmeScopePlan(root, plan);
+  else lines = programmeScopeAll(root);
+  return unique(lines);
 }
