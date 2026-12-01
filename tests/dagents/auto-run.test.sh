@@ -3,6 +3,20 @@
 # directory, bound to one session: another session sees no run, a stale run
 # gives way, and each command changes only what it names.
 set -uo pipefail
+# Usage:
+#   bash auto-run.test.sh           run every part
+#   bash auto-run.test.sh budget    run the named parts only
+ALL="start budget resume"
+sel=""
+for n in "$@"; do
+  n=$(tr 'A-Z' 'a-z' <<<"$n")
+  case " $ALL " in
+    *" $n "*) sel="$sel $n" ;;
+    *) printf 'auto-run.test.sh: unknown part %s (parts: %s)\n' "$n" "$ALL" >&2; exit 2 ;;
+  esac
+done
+[ $# -gt 0 ] || sel=$ALL
+want() { case " $sel " in *" $1 "*) return 0 ;; esac; return 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
@@ -64,6 +78,61 @@ live() { # live <session> [touch -d argument]
   jq -n --arg tp "$tp" '{transcript_path: $tp}' > "$rec"
 }
 
+# The fixtures one part makes and a later part uses. A part run without the
+# part before it makes them for itself (part_fixtures).
+# stored_handoff: the handoff a clear reads, and the plans a run attaches.
+# Its body is not indented: the handoff is a here-document.
+stored_handoff() {
+mkdir -p "$REPO/.dagents/handoff"
+cat > "$REPO/.dagents/handoff/stored.md" <<'EOF'
+# Handoff
+
+## Next session
+
+**Status:** plan saved
+**Next:** execute the plan
+
+Launch in `/work/repo`:
+
+```
+claude --model sonnet --effort high
+```
+
+Paste as the first prompt:
+
+```
+Execute docs/plan.md with dagents:subagent-driven-development.
+```
+EOF
+# The plans clears attach: next-step --target needs the plan file.
+mkdir -p "$REPO/docs"
+for f in plan other; do [ -f "$REPO/docs/$f.md" ] || printf '# Plan\n\n### Task 1: One\n' > "$REPO/docs/$f.md"; done
+}
+# The session after-compact measures: its settings, record and transcript.
+T="$HOME/.claude/projects/p/s-1.jsonl"
+asst() { printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1"; }
+after() { (cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-other DAGENTS_BUDGET=465000 bash "$AR" --session s-1 after-compact); }
+measured_session() {
+  mkdir -p "$HOME/.claude"
+  printf '{"autoCompactWindow": 800000}\n' > "$HOME/.claude/settings.json"
+  live s-1
+}
+# part_fixtures NAME…: each named fixture, unless an earlier part made it.
+# s-1's record is two hours old where the start part leaves off, and its
+# transcript holds 700k tokens where the budget part does.
+part_fixtures() {
+  local name
+  for name in "$@"; do
+    case $name in
+      side) [ -d "$TMP/side" ] || git -C "$REPO" worktree add -q -b side "$TMP/side" ;;
+      stored) [ -f "$REPO/.dagents/handoff/stored.md" ] || stored_handoff ;;
+      session) [ -f "$HOME/.claude/dagents/sessions/by-id/s-1.json" ] || live s-1 '2 hours ago' ;;
+      measured) [ -f "$HOME/.claude/settings.json" ] || { measured_session; asst 700000 > "$T"; } ;;
+    esac
+  done
+}
+
+if want start; then
 # --- start ---
 out=$(ar start --spec "$SPEC" 2>&1); status=$?
 check "start without a session: exit 2" "$status" "2"
@@ -256,30 +325,7 @@ check "ruling list" "$(ar --session s-1 ruling list | paste -sd'|' -)" "Fable: k
 # --- clears ---
 ar --session s-1 clear --phase >/dev/null 2>&1; status=$?
 check "clear without a handoff file: exit 1, nothing pending" "$status:$(field pending)" "1:null"
-mkdir -p "$REPO/.dagents/handoff"
-cat > "$REPO/.dagents/handoff/stored.md" <<'EOF'
-# Handoff
-
-## Next session
-
-**Status:** plan saved
-**Next:** execute the plan
-
-Launch in `/work/repo`:
-
-```
-claude --model sonnet --effort high
-```
-
-Paste as the first prompt:
-
-```
-Execute docs/plan.md with dagents:subagent-driven-development.
-```
-EOF
-# The plans clears attach: next-step --target needs the plan file.
-mkdir -p "$REPO/docs"
-for f in plan other; do [ -f "$REPO/docs/$f.md" ] || printf '# Plan\n\n### Task 1: One\n' > "$REPO/docs/$f.md"; done
+stored_handoff
 ar --session s-1 clear --phase; status=$?
 check "clear --phase: exit 0" "$status" "0"
 check "clear --phase: pending clear, awaiting a rebind" "$(field pending) $(field rebind)" "clear true"
@@ -537,7 +583,10 @@ rc=$( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . 
   && AR_SESSION=s-9 ar_start docs/dagents/specs/2026-10-14-gadget-design.md "" 0 >/dev/null 2>&1; echo $? )
 check "start: a start refused under the lock leaves no register" \
   "$rc:$([ -e "$REPO/docs/dagents/registers/$(date +%Y-%m-%d)-gadget-auto.md" ] && echo kept || echo none)" "4:none"
+fi
 
+if want budget; then
+part_fixtures side stored session
 # --- stop ---
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 ar --session s-1 stop --reason "owner asked"
@@ -604,12 +653,7 @@ out=$(verdict --tokens 10000); status=$?
 check "an ok verdict clears a stale resume" "$status:${out%% *}:$(field pending)" "0:ok:null"
 
 # --- after-compact measures the session it names ---
-mkdir -p "$HOME/.claude"
-printf '{"autoCompactWindow": 800000}\n' > "$HOME/.claude/settings.json"
-live s-1
-T="$HOME/.claude/projects/p/s-1.jsonl"
-asst() { printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1"; }
-after() { (cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-other DAGENTS_BUDGET=465000 bash "$AR" --session s-1 after-compact); }
+measured_session
 ar --session s-1 compacted
 asst 30000 > "$T"
 out=$(after); status=$?
@@ -753,7 +797,10 @@ check "final, after a compaction: ok above the high limit" "$status:${out%% *}:$
 ar --session s-1 phase finish
 out=$(verdict --tokens 900000); status=$?
 check "finish, after a final-phase compaction: ok" "$status:${out%% *}" "0:ok"
+fi
 
+if want resume; then
+part_fixtures side stored measured
 # --- Setup after the switch: setupDue and the primary-checkout guard ---
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 check "start: setup is not due" "$(field setupDue)" "false"
@@ -1237,6 +1284,7 @@ rs "$D" --session s2 total holds >/dev/null 2>&1
 check "counters_after_events: total leaves a stopped run as it is" "$(jq -r .totals.holds "$(run_state_file "$CTS_REPO")")" "1"
 rs "$D" --session s2 total bogus >/dev/null 2>&1; status=$?
 check "counters_after_events: an unknown total is a usage error" "$status" "2"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
