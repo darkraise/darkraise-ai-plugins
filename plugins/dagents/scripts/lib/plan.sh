@@ -2,9 +2,9 @@
 # and repo-audit, so every reader agrees on what a task, the header and an
 # amendment are. Sourced; defines functions only.
 
-. "$(dirname "${BASH_SOURCE[0]}")/roots.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/roots.sh"
 
-_PLAN_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_PLAN_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 # CommonMark fence rule, the one scripts/validate-repository.mjs uses: a fence
 # closes only at a bare marker of the same character at least as long as the

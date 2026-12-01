@@ -4,9 +4,9 @@
 # on a sync. The session id is exported into every darkmem-sync call, so the
 # run darkmem records is the session's, not the per-directory fallback.
 
-. "$(dirname "${BASH_SOURCE[0]}")/roots.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/timeout.sh"
-_DARKMEM_HOOK_SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "${BASH_SOURCE[0]%[/\\]*}/roots.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/timeout.sh"
+_DARKMEM_HOOK_SCRIPTS=$(cd "${BASH_SOURCE[0]%[/\\]*}/.." && pwd)
 
 # No darkmem section and no applied family means no mapping and nothing in a
 # mirror, and costs no node start: the common case for a home that never used

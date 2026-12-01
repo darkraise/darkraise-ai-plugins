@@ -167,7 +167,7 @@ inflight_scan() {
 # lacks. A command is a timer when its trimmed first line is a bare sleep, and
 # a service when a part of that line, split on &&, || and ;, trimmed and
 # without leading NAME=value assignments, matches a services pattern.
-_INFLIGHT_SERVICES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/config/services.json"
+_INFLIGHT_SERVICES="$(cd "${BASH_SOURCE[0]%[/\\]*}/../.." && pwd)/config/services.json"
 _INFLIGHT_ROLE='. as $cfg | def role($cfg): (split("\n")[0] // "") as $line
   | if ($line | gsub("^\\s+|\\s+$"; "") | test($cfg.timer)) then "timer"
     elif any($line | splits("&&|\\|\\||;") | gsub("^\\s+|\\s+$"; "") | sub("^(\\w+=\\S*\\s+)+"; ""); . as $part | any($cfg.services[]; . as $re | $part | test($re))) then "service"
@@ -239,4 +239,4 @@ inflight_since() {
   return 0
 }
 
-. "$(dirname "${BASH_SOURCE[0]}")/session-state.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/session-state.sh"

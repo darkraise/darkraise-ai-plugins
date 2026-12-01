@@ -5,7 +5,7 @@
 # to <state>/session-state.log, so a fallback to the scan is visible.
 
 if ! declare -F dforge_dir >/dev/null 2>&1; then
-  . "${BASH_SOURCE[0]%/*}/dforge-dir.sh"
+  . "${BASH_SOURCE[0]%[/\\]*}/dforge-dir.sh"
 fi
 
 _ss_id() { printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'; }

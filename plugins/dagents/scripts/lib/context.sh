@@ -6,7 +6,7 @@
 # writes a system entry with subtype compact_boundary. A schema change must
 # degrade the verdict to unknown, never produce a wrong number.
 
-. "$(dirname "${BASH_SOURCE[0]}")/dagents-dir.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
 
 # Auto-compaction fires at about 93% of the effective window; the budget sits
 # one worst-case task's growth below that, so a task in flight always lands.
@@ -25,8 +25,8 @@ CTX_TAIL_TASKS=2
 # plan writing never starts at the compaction point.
 CTX_PLAN_PCT=150
 
-. "$(dirname "${BASH_SOURCE[0]}")/dagents-env.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/auto-run.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/dagents-env.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/auto-run.sh"
 
 ctx_jq() { "${DAGENTS_JQ:-jq}" "$@"; }
 ctx_have_jq() { command -v "${DAGENTS_JQ:-jq}" >/dev/null 2>&1; }

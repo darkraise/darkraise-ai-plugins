@@ -7,7 +7,7 @@
 # (one row per requirement); the only stored state is `closed`, written by
 # `roadmap close` after an audit.
 
-_ROADMAP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_ROADMAP_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 . "$_ROADMAP_LIB_DIR/register.sh"
 
 ROADMAP_STATES='open closed'

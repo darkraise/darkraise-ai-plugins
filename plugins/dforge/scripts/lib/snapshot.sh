@@ -9,11 +9,11 @@
 # (tests/hook.test.sh caps it at 5,500 bytes); session-start.sh subtracts its
 # measured length, so this is only the ceiling.
 
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/plan.sh"
+. "$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)/plan.sh"
 
 SNAPSHOT_CAP=5500
 
-. "$(dirname "${BASH_SOURCE[0]}")/fast-mode.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/fast-mode.sh"
 
 _snapshot_mtime() { # FILE — modification time in epoch seconds, or nothing
   local t

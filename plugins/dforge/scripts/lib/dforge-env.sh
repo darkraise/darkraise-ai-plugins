@@ -1,6 +1,6 @@
 # Sourced. Reads dforge settings for the shell scripts.
 
-_DFORGE_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_DFORGE_ENV_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 
 # dforge_setting KEY DEFAULT - the setting in force (scripts/dforge-config), or
 # DEFAULT when the command cannot answer: no Node, an unknown key, or a settings

@@ -8,7 +8,7 @@
 # transcript bytes context caller range deferred.
 
 UM_PLUGIN=dforge
-UM_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+UM_ROOT=$(cd "${BASH_SOURCE[0]%[/\\]*}/../.." && pwd)
 
 # A tab or line break inside a value would shift every later column.
 _um_field() { printf '%s' "$1" | tr '\t\r\n' '   '; }

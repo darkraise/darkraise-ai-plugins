@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-. "$(dirname "${BASH_SOURCE[0]}")/timeout.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/timeout.sh"
 
 dr_task_block() {
   local reason="$1" snapshot="$DAGENTS_TASK_DIR/blocked-snapshot.json"

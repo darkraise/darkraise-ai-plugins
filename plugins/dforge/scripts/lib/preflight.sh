@@ -19,7 +19,7 @@ _preflight_first() { head -n 1 | tr -d '\r'; }
 preflight_run() {
   local iso=$1 scripts top primary threshold=${DFORGE_PREFLIGHT_FREE:-15} line err dir refdir probe made=0 existed id gate setting
   local -a lines=()
-  scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  scripts=$(cd "${BASH_SOURCE[0]%[/\\]*}/.." && pwd)
   [[ $threshold =~ ^[0-9]+$ ]] || threshold=15
   top=$(git rev-parse --show-toplevel 2>/dev/null | tr -d '\r')
   [ -n "$top" ] || top=$PWD

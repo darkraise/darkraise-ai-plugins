@@ -4,7 +4,7 @@
 # execution_launch, launch_for) and the plan.sh, roots.sh and register.sh
 # libraries.
 
-_ROUTE_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_ROUTE_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 # _plan_roots ROOT — "<root>\t<name prefix>" for each place a plan name can be
 # read from: the docs root in use, then the docs directory and top level of the

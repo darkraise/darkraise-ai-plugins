@@ -8,8 +8,8 @@
 # script that calls helpers repeatedly calls dagents_stores_init in its main
 # shell first.
 
-. "$(dirname "${BASH_SOURCE[0]}")/dagents-dir.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/native-path.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/dagents-dir.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
 
 _DAGENTS_KEY="" _DAGENTS_TOP="" _DAGENTS_DOCS_ROOT="" _DAGENTS_LEDGER_ROOT="" _DAGENTS_HANDOFF_DIR=""
 
