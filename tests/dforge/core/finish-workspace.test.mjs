@@ -8,6 +8,7 @@ import * as FL from '../../../plugins/dforge/scripts/lib/core/finish-lock.mjs';
 import * as R from '../../../plugins/dforge/scripts/lib/core/roadmap.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
 import * as W from '../../../plugins/dforge/scripts/lib/core/workspace.mjs';
+import { runBatch, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -29,6 +30,7 @@ const F = {};
 const L = {};
 let BASE;
 let sleeper;
+let wrapper;
 
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
@@ -189,9 +191,12 @@ before(() => {
   for (const key of Object.keys(BASE)) {
     if (/^(AR_|DFORGE_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
   }
+  wrapper = wrapperSleeper();
+  if (wrapper) BASE.DFORGE_WRAPPER_PID = wrapper.pid;
 });
 
 after(() => {
+  wrapper?.stop();
   sleeper?.kill();
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -296,20 +301,11 @@ function compareMany(cases, cwd, extra = {}) {
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const state = `${F.main}/.dforge`;
-  const body = `set -uo pipefail; . "$1"; . "$2"; . "$3"; d=$4 w=$5 lock=$6; shift 6
-put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi; }
-cp -a "$w" "$d/snap"
-i=0
-for s in "$@"; do
-  ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
-  case $s in *'#writes') cp -a "$w" "$d/$i.f"; rm -rf "$w"; cp -a "$d/snap" "$w" ;; esac
-  i=$((i + 1))
-done
-rm -f "$lock"`;
-  const scripts = cases.map(([label, lock, script, , shape]) => `put ${q(lock ?? '-')}; ${script}${tail[shape] ?? ''}${WRITES.has(label) ? ' #writes' : ''}`);
-  const result = spawnSync('bash', ['-c', body, '_', `${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`, dir, state, F.lock, ...scripts],
-    { cwd, env: { ...env, PWD: cwd }, encoding: 'utf8', timeout: 300000 });
-  assert.equal(result.status, 0, result.stderr);
+  const prelude = `lock=${q(F.lock)}
+put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi; }`;
+  const scripts = cases.map(([label, lock, script, , shape]) => `${WRITES.has(label) ? '' : '#pure\n'}put ${q(lock ?? '-')}; ${script}${tail[shape] ?? ''}`);
+  runBatch([`${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched: [state], prelude });
+  fs.rmSync(F.lock, { force: true });
   const saved = tree([state]);
   cases.forEach(([label, lock, script, fn, shape], i) => {
     covered.add(label);
@@ -323,7 +319,7 @@ rm -f "$lock"`;
     else fs.writeFileSync(F.lock, lock);
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
     if (WRITES.has(label)) {
-      sh.files = tree([`${dir}/${i}.f`], [state]);
+      sh.files = tree([`${dir}/${i}.f0`], [state]);
       node.files = tree([state]);
       restore([state], saved);
     }

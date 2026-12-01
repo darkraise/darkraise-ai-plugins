@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as I from '../../../plugins/dforge/scripts/lib/core/in-flight.mjs';
 import * as PF from '../../../plugins/dforge/scripts/lib/core/preflight.mjs';
+import { runBatch } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -255,14 +256,7 @@ test('diff: services the shell cannot read', () => {
 // the module runs each in process. Output and status must be equal.
 function compareMany(cases, cwd = F.outside) {
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
-  const body = `set -uo pipefail; . "$1/in-flight.sh"; d=$2; shift 2
-i=0
-for s in "$@"; do
-  ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
-  i=$((i + 1))
-done`;
-  const res = spawnSync('bash', ['-c', body, '_', LIB, dir, ...cases.map(([, script]) => script)], { cwd, env: { ...BASE, PWD: cwd }, encoding: 'utf8', timeout: 120000 });
-  assert.equal(res.status, 0, res.stderr);
+  runBatch([`${LIB}/in-flight.sh`], cases.map(([, script]) => script), { cwd, env: { ...BASE, PWD: cwd }, dir });
   cases.forEach(([label, script, fn], i) => {
     covered.add(label);
     const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };

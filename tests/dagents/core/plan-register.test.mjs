@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/register.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { shellCall, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -103,6 +103,7 @@ const REGISTER = `# Register
 const EMPTY_REGISTER = '# Empty\n\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n';
 
 let tmp;
+let wrapper;
 const F = {};
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
@@ -117,6 +118,8 @@ const commit = (cwd, file, text, message) => {
 };
 
 before(() => {
+  wrapper = wrapperSleeper();
+  if (wrapper) process.env.DAGENTS_WRAPPER_PID = wrapper.pid;
   tmp = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/plan-register-`)));
   const repo = (F.repo = `${tmp}/repo`);
   fs.mkdirSync(repo);
@@ -179,6 +182,10 @@ before(() => {
 });
 
 after(() => {
+  if (wrapper) {
+    wrapper.stop();
+    delete process.env.DAGENTS_WRAPPER_PID;
+  }
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
 

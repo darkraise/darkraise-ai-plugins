@@ -149,9 +149,11 @@ async function released({ child, go }) {
 }
 
 // Killed inside the lock. On Git Bash the launcher and node are two Windows
-// processes, so node is killed by its own pid too.
+// processes, so node is killed by its own pid too; a shell holder is killed by
+// its MSYS pid, since ending the Windows bash leaves the MSYS process running.
 async function killed({ child, info }) {
   if (win32 && info.wrapper !== undefined) process.kill(info.pid, 'SIGKILL');
+  else if (win32) spawnSync('bash', ['-c', 'kill -9 "$1" 2>/dev/null; exit 0', '_', String(info.pid)], { timeout: 30000 });
   child.kill('SIGKILL');
   await child.done;
 }
