@@ -10,6 +10,10 @@
 # script that calls helpers repeatedly calls dforge_stores_init in its main
 # shell first. A ConfigError exits the script with status 2.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_ROOTS-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 . "${BASH_SOURCE[0]%[/\\]*}/dforge-dir.sh"
 . "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
 _ROOTS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
@@ -322,3 +326,5 @@ dforge_name() {
   [ "$physical" != "/$(basename "$file")" ] && [ "$physical" != "$file" ] && _dforge_name_of "$physical" && return 0
   if [ -e "$file" ]; then printf '%s\n' "$file"; else printf '%s\n' "$given"; fi
 }
+
+_LOADED_ROOTS=${BASH_SOURCE[0]}

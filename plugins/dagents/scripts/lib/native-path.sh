@@ -10,6 +10,11 @@
 # -m, not -w: the result is interpolated into JSON, and a backslash path would
 # produce invalid escapes. Off Windows there is no cygpath and no conversion to
 # make, so the path is already native.
+
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_NATIVE_PATH-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 dr_native_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
@@ -22,3 +27,5 @@ dr_worktree_list() {
   "$@" worktree list --porcelain -z 2>/dev/null && return 0
   "$@" worktree list --porcelain | tr -d '\r' | tr '\n' '\000'
 }
+
+_LOADED_NATIVE_PATH=${BASH_SOURCE[0]}

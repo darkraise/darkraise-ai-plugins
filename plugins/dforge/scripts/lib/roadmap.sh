@@ -7,6 +7,10 @@
 # (one row per requirement); the only stored state is `closed`, written by
 # `roadmap close` after an audit.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_ROADMAP-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 _ROADMAP_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 . "$_ROADMAP_LIB_DIR/register.sh"
 
@@ -319,3 +323,5 @@ programme_scope() {
     _programme_scope_all "$root"
   fi | awk '!seen[$0]++'
 }
+
+_LOADED_ROADMAP=${BASH_SOURCE[0]}

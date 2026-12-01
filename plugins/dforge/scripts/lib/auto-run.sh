@@ -6,6 +6,10 @@
 # AR_SESSION names the caller. A caller whose session the run is not bound to
 # sees no run, so another session in the same repository never acts on it.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_AUTO_RUN-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 # plan.sh brings roots.sh, and the plan and ledger readers ar_enter_final uses.
 . "${BASH_SOURCE[0]%[/\\]*}/plan.sh"
 . "${BASH_SOURCE[0]%[/\\]*}/lock.sh"
@@ -1750,3 +1754,5 @@ ar_verdict() {
     echo "ok $limit $regime"
   fi
 }
+
+_LOADED_AUTO_RUN=${BASH_SOURCE[0]}

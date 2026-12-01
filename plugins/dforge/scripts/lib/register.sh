@@ -1,5 +1,10 @@
 # Item register parsing shared by register, next-step, plan-lint and repo-audit,
 # so every reader agrees on what a row is. Sourced; defines functions only.
+
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_REGISTER-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 . "${BASH_SOURCE[0]%[/\\]*}/roots.sh"
 
 _REGISTER_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
@@ -187,3 +192,5 @@ _register_plan_rows() {
   done < <(roadmap_rows "$roadmap")
   return 0
 }
+
+_LOADED_REGISTER=${BASH_SOURCE[0]}

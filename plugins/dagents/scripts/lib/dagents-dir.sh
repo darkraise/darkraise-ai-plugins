@@ -1,5 +1,9 @@
 # Sourced. A repository's dagents directories: .dagents/ and docs/dagents/.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_DAGENTS_DIR-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 # dagents_dir state|docs [ROOT] — the directory under ROOT (default: .).
 dagents_dir() {
   local root=${2:-.} leaf
@@ -129,3 +133,5 @@ plan_primary_root() {
       || git -C "$(dirname "$common")" rev-parse --show-toplevel 2>/dev/null
   fi
 }
+
+_LOADED_DAGENTS_DIR=${BASH_SOURCE[0]}

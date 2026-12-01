@@ -4,6 +4,10 @@
 # reader returns 1 when the file cannot be trusted and logs why, once per turn,
 # to <state>/session-state.log, so a fallback to the scan is visible.
 
+# Scripts and libraries source one another, so one shell names this file
+# several times; it loads once for each path it is named by.
+[ "${_LOADED_SESSION_STATE-}" != "${BASH_SOURCE[0]}" ] || return 0
+
 if ! declare -F dforge_dir >/dev/null 2>&1; then
   . "${BASH_SOURCE[0]%[/\\]*}/dforge-dir.sh"
 fi
@@ -132,3 +136,5 @@ ss_prune() {
   done < <(find "$run" -maxdepth 1 -type f \( -name '*.json' -o -name '*.seen' \) -mtime +30 2>/dev/null)
   return 0
 }
+
+_LOADED_SESSION_STATE=${BASH_SOURCE[0]}
