@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, now, pause } from './env.mjs';
+import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked } from './lock.mjs';
 import { msysDir, toNative } from './paths.mjs';
 import { ExitError, captured, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
@@ -713,6 +714,71 @@ export function arRefusal(rule, file) {
   return rule === 'b'
     ? `auto-run: this checkout is the workspace of auto run ${run}; stop it with auto-run stop, or pass --force`
     : `auto-run: auto run ${run} is writing its spec or plan in the primary checkout; an in-place run here would move it onto another branch`;
+}
+
+// ---- lib/auto-run.sh: the finish lock in a start's way ---------------------
+
+// The lock text as jq reads it: undefined for none or text it cannot parse.
+function lockValue(json) {
+  if (/^[ \t\r\n]*$/.test(json)) return undefined;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
+const lockState = (json) => {
+  const v = lockValue(json);
+  return isObject(v) ? v.state : undefined;
+};
+
+// The finish lock's JSON: JSON when given, else the lock on disk, an
+// unreadable one reading as failed; '' when it is free.
+export function arLockJson(...args) {
+  if (args.length >= 1) return sub(args[0]);
+  const json = flJson() ?? '';
+  if (json) return json;
+  const file = flFile();
+  return file !== null && isFile(file) ? '{"state":"failed"}' : '';
+}
+
+// Rule e: an unreadable lock records no primaryBranch, so it cannot have left
+// the primary off it.
+export function arLockStranded(json) {
+  const v = lockValue(json);
+  return isObject(v) && Object.hasOwn(v, 'primaryBranch') && flStrandedJson(json);
+}
+
+// The start refusal of rule e (CHECKOUT is the primary, which a failed finish
+// left off its branch) or d (an in-place run in the primary while another
+// holder's finish holds the lock), for the lock in JSON, else on disk; null
+// when neither holds.
+export function arLockRefusal(checkout, isolation, ...json) {
+  const lock = arLockJson(...json);
+  if (!lock) return null;
+  const primary = flPrimary();
+  if (primary === null || !arSameCheckout(checkout, primary)) return null;
+  if (arLockStranded(lock)) {
+    const v = lockValue(lock);
+    const branch = flBranch(primary) || 'a detached HEAD';
+    return sub(`auto-run: the primary is on ${branch}, left there by a failed finish of ${jqText(alt(field(v, 'plan'), 'none'))}; it was on ${
+      jqText(alt(field(v, 'primaryBranch'), 'a detached HEAD'))}`.replace(/\r/g, ''));
+  }
+  if (isolation === 'in-place' && lockState(lock) === 'held' && !flIsCaller(lock, flCaller())) {
+    return `auto-run: a finish is merging in the primary checkout (${flHolderText(lock)}); start again when it is done`;
+  }
+  return null;
+}
+
+// On a failed lock that is not stranded, the line a start prints after
+// `auto-run: `; null on any other lock.
+export function arLockNotice(...json) {
+  const lock = arLockJson(...json);
+  if (!lock || lockState(lock) !== 'failed' || arLockStranded(lock)) return null;
+  const v = lockValue(lock);
+  return sub(`the base ${jqText(alt(field(v, 'base'), 'none'))} holds a failed merge of ${jqText(alt(field(v, 'plan'), 'none'))} at ${
+    jqText(alt(field(v, 'failedHead'), 'unknown'))}`.replace(/\r/g, ''));
 }
 
 // ---- lib/auto-run.sh: the session's binding --------------------------------

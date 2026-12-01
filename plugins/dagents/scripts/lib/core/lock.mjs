@@ -204,6 +204,12 @@ function procStart(pid) {
   return statStart(stat);
 }
 
+// The process id the shell's $$ names: node's own, or on win32 the bash
+// wrapper's MSYS pid.
+export function selfPid() {
+  return win32 ? process.env[WRAPPER_PID] || '' : String(process.pid);
+}
+
 let owner;
 
 // This process's pid and start as dr_lock_claim records them. On win32 the
@@ -233,7 +239,7 @@ let hostName;
 
 // dr_host_id: on macOS LocalHostName, which stays put when the network
 // renames the machine, else uname -n.
-function hostId() {
+export function hostId() {
   if (hostName === undefined) {
     let name = '';
     if (process.platform === 'darwin') {
@@ -245,7 +251,7 @@ function hostId() {
   return hostName;
 }
 
-function hostIsSelf(host) {
+export function hostIsSelf(host) {
   return host !== '' && (host === hostId() || host === os.hostname());
 }
 
@@ -282,7 +288,7 @@ function isOld(dir) {
 
 // The holder of a record is provably gone: no such process, or one started
 // at another time. On win32 MSYS's /proc decides, since the pid is MSYS's.
-function holderGone(pid, start) {
+export function holderGone(pid, start) {
   let now;
   if (win32) {
     // A holder that cannot be judged is kept: the waiter then fails busy.
