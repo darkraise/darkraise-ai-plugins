@@ -10,9 +10,9 @@
 # script that calls helpers repeatedly calls dforge_stores_init in its main
 # shell first. A ConfigError exits the script with status 2.
 
-. "$(dirname "${BASH_SOURCE[0]}")/dforge-dir.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/native-path.sh"
-_ROOTS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "${BASH_SOURCE[0]%[/\\]*}/dforge-dir.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/native-path.sh"
+_ROOTS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 _DFORGE_KEY="" _DFORGE_TOP="" _DFORGE_DOCS_STORE="" _DFORGE_DOCS_ROOT=""
 _DFORGE_PROGRESS_STORE="" _DFORGE_LEDGER_ROOT="" _DFORGE_HANDOFF_DIR="" _DFORGE_PROJECT=""

@@ -1,8 +1,8 @@
 # Item register parsing shared by register, next-step, plan-lint and repo-audit,
 # so every reader agrees on what a row is. Sourced; defines functions only.
-. "$(dirname "${BASH_SOURCE[0]}")/roots.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/roots.sh"
 
-_REGISTER_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_REGISTER_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 . "$_REGISTER_LIB_DIR/plan.sh"
 
 # The vocabulary is closed. Three states record a decision or a debt rather

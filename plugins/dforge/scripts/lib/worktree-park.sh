@@ -2,7 +2,7 @@
 # file a removal would lose moves to the primary's removed-worktrees/, and
 # moves back when the removal fails. Defines functions only.
 
-_WP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_WP_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 # shellcheck source=dforge-dir.sh
 . "$_WP_LIB_DIR/dforge-dir.sh"
 

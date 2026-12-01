@@ -7,12 +7,12 @@
 # sees no run, so another session in the same repository never acts on it.
 
 # plan.sh brings roots.sh, and the plan and ledger readers ar_enter_final uses.
-. "$(dirname "${BASH_SOURCE[0]}")/plan.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/lock.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/register.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/session-live.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/finish-lock.sh"
-AR_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "${BASH_SOURCE[0]%[/\\]*}/plan.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/lock.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/register.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/session-live.sh"
+. "${BASH_SOURCE[0]%[/\\]*}/finish-lock.sh"
+AR_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 AR_RESUME_CAP=3
 AR_FAILURE_CAP=2
@@ -835,7 +835,7 @@ _ar_set_covers() {
 }
 
 # The plugin this library belongs to, as a run records the plugin it ran on.
-AR_PLUGIN_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+AR_PLUGIN_ROOT=$(cd "${BASH_SOURCE[0]%[/\\]*}/../.." && pwd)
 ar_plugin_version() { ar_jq -r '.version // empty' < "$AR_PLUGIN_ROOT/.claude-plugin/plugin.json"; }
 
 # ar_version_check — warn once on stderr when this plugin's version differs
@@ -1541,7 +1541,7 @@ ar_progress_mark() {
     [ -z "$file" ] || [ ! -f "$file" ] || lines=$(wc -l < "$file" | tr -d ' ')
   fi
   if [ -n "$spec" ]; then
-    declare -F _spec_plan_files >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/route.sh"
+    declare -F _spec_plan_files >/dev/null || . "${BASH_SOURCE[0]%[/\\]*}/route.sh"
     while IFS= read -r file; do
       [ -n "$file" ] && [ -f "$file" ] || continue
       mt=$(stat -c %Y "$file" 2>/dev/null || stat -f %m "$file" 2>/dev/null) || continue

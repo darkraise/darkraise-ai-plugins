@@ -14,7 +14,7 @@
 #
 # Source this file; it defines functions only.
 
-_EXECUTOR_SESSION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_EXECUTOR_SESSION_LIB_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 . "$_EXECUTOR_SESSION_LIB_DIR/lock.sh"
 
 # The helper's stderr is not swallowed: a malformed registry entry is an

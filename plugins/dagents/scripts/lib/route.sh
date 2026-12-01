@@ -4,7 +4,7 @@
 # execution_launch, execution_skill, launch_for) and the plan.sh, roots.sh and
 # register.sh libraries.
 
-_ROUTE_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_ROUTE_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 
 
 # _spec_plan_files ROOT SPEC — "<name>\t<path>\t<sub-project or empty>" for

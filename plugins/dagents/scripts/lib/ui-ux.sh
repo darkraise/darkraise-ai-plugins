@@ -2,7 +2,7 @@
 # fingerprint of their contents, the project UI profile, a spec's UI/UX
 # contract and a proof report's rows. Globs are bash case patterns matched
 # against repository-relative paths, so * crosses /.
-declare -F plan_header >/dev/null 2>&1 || . "$(dirname "${BASH_SOURCE[0]}")/plan.sh"
+declare -F plan_header >/dev/null 2>&1 || . "${BASH_SOURCE[0]%[/\\]*}/plan.sh"
 
 UIUX_DEFAULT_GLOBS='*.tsx *.jsx *.vue *.svelte *.astro *.html *.css *.scss *.sass *.less *.xaml *.axaml *.rc *.Designer.cs *.razor *.cshtml *res/layout/*.xml *res/values/*.xml *res/drawable/*.xml *.ui *.qml *.glade *.blp'
 UIUX_EXCLUDE_GLOBS='*.test.* *.spec.* *.stories.* *.acceptance.*'

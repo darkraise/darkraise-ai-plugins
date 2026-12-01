@@ -1,7 +1,7 @@
 # Sourced. Which API budgets are open, their prices, and charging them.
 # Key values are only ever tested for emptiness, never printed.
 
-_API_BUDGET_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_API_BUDGET_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 . "$_API_BUDGET_DIR/dforge-env.sh"
 
 api_budget_key_var() {

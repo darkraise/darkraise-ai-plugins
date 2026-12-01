@@ -2,7 +2,7 @@
 # an epic register) owns for its whole life, and the lanes cut from it.
 # Defines functions only.
 
-_WS_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_WS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 # shellcheck source=plan.sh
 . "$_WS_LIB_DIR/plan.sh"
 # shellcheck source=session-live.sh

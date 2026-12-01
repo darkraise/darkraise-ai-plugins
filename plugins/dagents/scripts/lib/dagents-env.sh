@@ -1,6 +1,6 @@
 # Sourced. Reads dagents settings for the shell scripts.
 
-_DAGENTS_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_DAGENTS_ENV_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 
 # dagents_setting KEY DEFAULT - the setting in force (scripts/dagents-config), or
 # DEFAULT when the command cannot answer: no Node, an unknown key, or a settings
