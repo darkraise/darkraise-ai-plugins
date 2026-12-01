@@ -1,0 +1,69 @@
+name: Node port probe
+
+on:
+  push:
+    branches: [auto/node-hot-paths]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: A3 jq strptime
+        run: |
+          jq --version
+          echo "A3 blank: $(jq -n '" 2026-01-05T03:04:05Z" | fromdateiso8601' 2>&1) status=$?"
+          echo "A3 plain: $(jq -n '"2026-01-05T03:04:05Z" | fromdateiso8601' 2>&1) status=$?"
+      - name: A4 awk and sed CR
+        run: |
+          cd "$RUNNER_TEMP"
+          printf 'a\r\n' > f
+          echo "A4 awk file: $(awk '{print length($0)}' f)"
+          echo "A4 awk stdin: $(awk '{print length($0)}' < f)"
+          echo "A4 awk pipe: $(printf 'a\r\n' | awk '{print length($0)}')"
+          echo "A4 sed file: $(sed -n p f | od -c | head -1)"
+          echo "A4 sed stdin: $(sed -n p < f | od -c | head -1)"
+          IFS= read -r line < f; echo "A4 read: $(printf '%s' "$line" | od -c | head -1)"
+      - name: A1, B4, B2 from node
+        run: |
+          cd "$RUNNER_TEMP"
+          cat > probe.cjs <<'EOF'
+          const { spawn, spawnSync } = require('child_process');
+          const fs = require('fs');
+          const os = require('os');
+          const base = os.tmpdir().replace(/\\/g, '/');
+          for (const v of ['HOME', 'TMPDIR', 'TMP', 'TEMP']) {
+            const env = { ...process.env, [v]: `${base}/probe-${v}` };
+            const r = spawnSync('bash', ['-c', `printf 'bash=%s|' "$${v}"; exec node -p "'node='+process.env.${v}"`], { env, encoding: 'utf8' });
+            console.log(`A1 ${v} given=${env[v]} ${JSON.stringify(r.stdout)} ${JSON.stringify(r.stderr)}`);
+          }
+          console.log('B4 argv', JSON.stringify(spawnSync('bash', ['-c', 'printf %s "$1" | od -c', '_', 'a\rb'], { encoding: 'utf8' }).stdout));
+          fs.writeFileSync('cases', "printf %s 'a\rb' | od -c\0");
+          console.log('B4 file', JSON.stringify(spawnSync('bash', ['-c', "while IFS= read -r -d '' s; do eval \"$s\"; done < cases"], { encoding: 'utf8' }).stdout));
+          console.log('B2 where', JSON.stringify(spawnSync('where', ['bash'], { encoding: 'utf8' }).stdout));
+          const sync = spawnSync('bash', ['-c', 'sleep 30; touch marker1'], { timeout: 2000 });
+          console.log('B2 spawnSync timeout', sync.error && sync.error.code, sync.signal);
+          const tk = spawn('bash', ['-c', 'echo $$; sleep 30; touch marker2']);
+          const mk = spawn('bash', ['-c', 'echo $$; sleep 30; touch marker3']);
+          let mkPid = '';
+          mk.stdout.on('data', d => { mkPid += d; });
+          tk.stdout.resume();
+          setTimeout(() => {
+            console.log('B2 taskkill', JSON.stringify(spawnSync('taskkill', ['/F', '/T', '/PID', String(tk.pid)], { encoding: 'utf8' }).stdout));
+            console.log('B2 msys kill', mkPid.trim(), spawnSync('bash', ['-c', 'kill -9 "$1"', '_', mkPid.trim()]).status);
+          }, 2000);
+          setTimeout(() => {
+            for (const m of ['marker1', 'marker2', 'marker3']) console.log(`B2 ${m} exists=${fs.existsSync(m)}`);
+            process.exit(0);
+          }, 37000);
+          EOF
+          node probe.cjs
