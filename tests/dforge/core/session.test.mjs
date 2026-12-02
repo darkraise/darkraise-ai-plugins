@@ -349,10 +349,11 @@ function sessionCases() {
   return cases;
 }
 
-// Under Git Bash the shell spells a transcript with cygpath -u, the module
-// keeps the record's native path.
-function nativeOut(shell) {
-  if (win32 && shell.stdout) shell.stdout = `${execFileSync('cygpath', ['-m', shell.stdout.trim()], { encoding: 'utf8' }).trim()}\n`;
+// Under Git Bash the shell spells a record's transcript with cygpath -u, the
+// module keeps the record's native path; a transcript found under $HOME is
+// spelled alike on both sides.
+function nativeOut(shell, node) {
+  if (win32 && shell.stdout && /^[A-Za-z]:\//.test(node.stdout)) shell.stdout = `${execFileSync('cygpath', ['-m', shell.stdout.trim()], { encoding: 'utf8' }).trim()}\n`;
 }
 
 function pathCases() {
