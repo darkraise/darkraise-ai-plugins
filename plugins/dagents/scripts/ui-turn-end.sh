@@ -30,6 +30,10 @@ is_retry=$(jq -r '.stop_hook_active // false' <<<"$stdin_json" | tr -d '\r')
 [ -n "$session_id" ] || exit 0
 . "$SCRIPT_DIR/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
+# auto-run needs node unless DAGENTS_IMPL=sh: without it the hook cannot tell
+# whether a run owns this stop, so it stands down; session-start.sh names
+# the requirement.
+[ "${DAGENTS_IMPL:-}" = sh ] || command -v node >/dev/null 2>&1 || exit 0
 [ "$is_retry" = true ] && exit 0
 root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 if (cd "$root" && bash "$SCRIPT_DIR/auto-run" --session "$session_id" pending >/dev/null 2>&1); then exit 0; fi

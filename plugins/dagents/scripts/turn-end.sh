@@ -42,6 +42,9 @@ transcript_path=$(jq -r '.transcript_path // empty' <<<"$stdin_json" | tr -d '\r
 [ -n "$session_id" ] || exit 0
 . "${SCRIPT_DIR}/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
+# auto-run and next-step need node unless DAGENTS_IMPL=sh, so no hold below could
+# be acted on; session-start.sh names the requirement.
+[ "${DAGENTS_IMPL:-}" = sh ] || command -v node >/dev/null 2>&1 || exit 0
 is_retry=$(jq -r '.stop_hook_active // false' <<<"$stdin_json" | tr -d '\r')
 
 hold() { # hold <reason> <what the user sees>

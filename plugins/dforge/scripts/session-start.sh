@@ -196,6 +196,14 @@ if [ -n "$roadmap_root" ] && ! command -v node >/dev/null 2>&1; then
   esac
 fi
 
+# auto-run and next-step run on node unless DFORGE_IMPL=sh, and the Stop hooks
+# pass silently without it, so every start says so.
+node_line=""
+if [ "${DFORGE_IMPL:-}" != sh ] && ! command -v node >/dev/null 2>&1; then
+  node_line="dforge: auto-run and next-step need node 22 or newer on PATH"
+  context="${context}\n\n$(escape_for_json "$node_line")"
+fi
+
 # GNU timeout under neither name (macOS ships none): suite-run, task-step and
 # the review runners refuse to start, so every start says how to install it.
 timeout_line=""
@@ -213,7 +221,7 @@ fi
 # seconds for the snapshot and the reply, since a killed hook injects nothing.
 darkmem_lines=""
 if [ "$darkmem_hook" = 1 ]; then
-  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} ))
+  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#node_line} - ${#timeout_line} ))
   if [ "$room" -ge 100 ]; then
     darkmem_lines=$(darkmem_session_lines "${cwd:-$PWD}" "${session_id:-}" "$room" $(( 270 - SECONDS )) \
       | tr -d '\001-\010\013\014\016-\037')
@@ -231,7 +239,7 @@ fi
 # point leaves, with headroom for the wrapper text.
 if grep -qE '"source"[[:space:]]*:[[:space:]]*"compact"' <<<"$stdin_json" \
    && . "${SCRIPT_DIR}/lib/snapshot.sh" 2>/dev/null; then
-  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} - ${#darkmem_lines} ))
+  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#node_line} - ${#timeout_line} - ${#darkmem_lines} ))
   [ "$cap" -le "$SNAPSHOT_CAP" ] || cap=$SNAPSHOT_CAP
   if [ "$cap" -gt 1000 ]; then
     # Transcript text can carry raw C0 controls (pasted terminal output with
