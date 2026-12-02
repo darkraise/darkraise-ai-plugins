@@ -6,23 +6,30 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
+import {
+  arAfter, arHard, arHoldsSession, arLimit, arSettle, ctxBudget, ctxFindTranscript, ctxLine, ctxMeasure, ctxModel,
+  ctxPinnedBudget, ctxPrimaryRoot, ctxWindow, ctxWindowPrime, subshell,
+} from './context.mjs';
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
 import { msysVar, toNative } from './paths.mjs';
 import {
-  ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFiles, dforgeName, dforgeResolve, planLedgerAny,
+  ExitError, basenameOf, captured, dforgeDocsRoot, dforgeHandoffFiles, dforgeName, dforgeResolve, dforgeStoresInit,
+  planLedger, planLedgerAny, planLocate,
 } from './plan.mjs';
 import { arWsIsolation, preflight as preflightLines } from './preflight.mjs';
 import { registerField } from './register.mjs';
+import { specPlanFiles } from './route.mjs';
 import {
   arBeatAge, arBindingAround, arBindingFile, arBindingGet, arBindingWrite, arBlockers, arBound, arCreate, arDirLocked,
   arFilePrimary, arGet, arHere, arInPrimary, arLockNotice, arLockRefusal, arLog, arLogFile, arLogStart, arLogTo,
   arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId, arRunLive,
-  arRunPrimary, arRunsJson, arSameCheckout, arSeenOk, arState, arStateDir, arUpdate, arUseFile, arVersionCheck,
-  arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile, sessionGone,
-  sessionSafe,
+  arRunPrimary, arRunsJson, arSameCheckout, arSeenOk, arSettleWorkspace, arState, arStateDir, arUpdate, arUseFile,
+  arVersionCheck, arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
+  sessionGone, sessionSafe,
 } from './session.mjs';
+import { umMark, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
 const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
@@ -271,14 +278,57 @@ function listed(key, text) {
   });
 }
 
+const DECISION_FLAGS = { '--id': 'id', '--question': 'question', '--options': 'options', '--opus-reason': 'opus', '--task': 'task' };
+
 function decision(args) {
-  if (args[0] !== 'list') return usage();
-  if (args.length !== 1) return usage();
-  if (!bound()) return 3;
-  return listed('decisions', compactText);
+  if (args.length < 1) return usage();
+  const [subcommand, ...rest] = args;
+  if (subcommand === 'list') {
+    if (rest.length !== 0) return usage();
+    if (!bound()) return 3;
+    return listed('decisions', compactText);
+  }
+  if (subcommand === 'add') {
+    const given = { id: '', question: '', options: '', opus: '', task: '' };
+    for (let i = 0; i < rest.length; i += 2) {
+      if (i + 1 >= rest.length || !Object.hasOwn(DECISION_FLAGS, rest[i])) return usage();
+      given[DECISION_FLAGS[rest[i]]] = rest[i + 1];
+    }
+    if (!given.id || !given.question) return usage();
+    if (!bound()) return 3;
+    return arUpdate((s) => {
+      s.decisions = [...jqEach(alt(s.decisions, [])).filter((d) => !jqIs(jqField(d, 'id'), given.id)), {
+        id: given.id, question: given.question, options: given.options, opusReason: given.opus,
+        task: given.task === '' ? null : given.task,
+      }];
+      return s;
+    });
+  }
+  if (subcommand === 'clear') {
+    let id;
+    if (rest.length === 0) id = '';
+    else if (rest.length === 2 && rest[0] === '--id') id = rest[1];
+    else return usage();
+    if (!bound()) return 3;
+    return arUpdate((s) => {
+      s.decisions = id ? jqEach(alt(s.decisions, [])).filter((d) => !jqIs(jqField(d, 'id'), id)) : [];
+      return s;
+    });
+  }
+  return usage();
 }
 
 function ruling(args) {
+  if (args.length === 2 && args[0] === 'add') {
+    if (!args[1]) return usage();
+    if (!bound()) return 3;
+    const rc = arUpdate((s) => {
+      s.rulings = [...jqEach(alt(s.rulings, [])), args[1]];
+      return s;
+    });
+    if (rc === 0) budgetLine();
+    return rc;
+  }
   if (args.length !== 1 || args[0] !== 'list') return usage();
   if (!bound()) return 3;
   return listed('rulings', rawText);
@@ -1432,9 +1482,463 @@ function preflight(args) {
   return 0;
 }
 
+// ---- the subcommands that move a run through its phases and tasks -----------
+
+const AR_FAILURE_CAP = 2;
+const AR_STALL_CAP = 3;
+const AR_COMPACTION_CAP = 3;
+const AR_API_ERROR_CAP = 10;
+const PHASES = ['spec', 'plan', 'execute', 'final', 'finish'];
+const DIGITS = /^[0-9]+$/;
+let command = '';
+
+// The run's budget line after a command changed the run; the line's verdict
+// never becomes the command's status.
+function budgetLine() {
+  if (process.env.AR_NO_BUDGET_LINE === '1') return;
+  subshell(() => {
+    process.env.CLAUDE_CODE_SESSION_ID = sessionId();
+    process.env.DFORGE_BUDGET_CALLER = `auto-run:${command}`;
+    out(`${ctxLine().line}\n`);
+  });
+}
+
+// (.KEY // 0) + 1
+const plusOne = (v) => alt(v, 0) + 1;
+
+// .totals.KEY = ((.totals.KEY // 0) + K)
+function addTotal(s, key, k) {
+  if (s.totals === null || s.totals === undefined) s.totals = {};
+  s.totals[key] = alt(s.totals[key], 0) + k;
+  return s;
+}
+
+// ar_set_phase: 4 where the workspace Setup prepares is missing (execute) or
+// a carried path was committed (final, finish).
+function setPhase(p) {
+  if (p === 'execute') {
+    const rule = arGuard();
+    if (rule !== 0) {
+      warn(rule === 3
+        ? 'auto-run: this is the primary checkout; create the execution worktree first (dforge:using-git-worktrees), then run auto-run phase execute from it'
+        : "auto-run: HEAD is not on the run's branch; follow dforge:using-git-worktrees Step 0 for the run, then run auto-run phase execute again");
+      return 4;
+    }
+    const rc = arSettleWorkspace('1');
+    if (rc !== 0) return rc;
+  }
+  if (p === 'final' || p === 'finish') {
+    const hit = arCarriedHit();
+    if (hit.status === 0) {
+      warn(`auto-run: carried path ${hit.path} was committed; stop the run`);
+      return 4;
+    }
+    if (hit.status === 2) {
+      warn("auto-run: git could not list the commits since the run's branch base; stop the run");
+      return 4;
+    }
+  }
+  // After the carried-path check: a refused final phase records no workspace.
+  if (p === 'final') {
+    const rc = arSettleWorkspace('0');
+    if (rc !== 0) return rc;
+  }
+  const rc = arUpdate((s) => {
+    s.phase = p;
+    if (p === 'execute' || p === 'final') s.setupDue = false;
+    return s;
+  });
+  if (rc !== 0) return rc;
+  return arLog('phase', p);
+}
+
+function phase(args) {
+  if (args.length !== 1 || !PHASES.includes(args[0])) return usage();
+  if (!bound()) return 3;
+  const p = args[0];
+  if (['execute', 'final', 'finish'].includes(p) && requireCheckout() !== 0) return 7;
+  const rc = setPhase(p);
+  if (rc === 0 && ['plan', 'execute', 'final'].includes(p)) budgetLine();
+  return rc;
+}
+
+// ar_sweep_closes: a close marker for every complete task the marker file
+// lacks one for; never fails.
+function sweepCloses() {
+  let plan = get('plan');
+  if (!plan) return;
+  plan = captured(() => planLocate(plan));
+  if (!isFile(plan)) return;
+  const ledger = captured(() => planLedger(plan) ?? '');
+  if (!ledger || !isFile(ledger)) return;
+  const markers = `${quiet(() => ctxPrimaryRoot()) || '.'}/.dforge/sdd/usage-markers.tsv`;
+  const rel = umPlanRel(plan);
+  const closed = new Set();
+  if (isFile(markers)) {
+    for (const row of awkRows(markers)) {
+      const f = row.replace(/\r$/, '').split('\t');
+      if (f[1] === 'close' && (f[5] ?? '') === rel) closed.add(f[6] ?? '');
+    }
+  }
+  // read -r stops at the last newline: a last line without one is not read.
+  const lines = fs.readFileSync(fsPath(ledger), 'utf8').replace(/\r/g, '').split('\n');
+  lines.pop();
+  for (const line of lines) {
+    const m = /^Task ([0-9]+): complete \((.*)/.exec(line);
+    if (!m || closed.has(m[1])) continue;
+    let range = '';
+    let deferred = '';
+    if (m[2].startsWith('commits ')) range = m[2].slice('commits '.length).replace(/[,)][^]*$/, '');
+    else if (m[2].startsWith('deferred by the auto run)')) deferred = '1';
+    umMark('close', plan, m[1], '', 'auto-run:task-complete', range, deferred);
+  }
+}
+
+// The records awk reads from FILE: Git Bash's gawk drops the \r before each \n.
+function awkRows(file) {
+  const text = fs.readFileSync(fsPath(file), 'utf8');
+  const rows = (win32 ? text.replace(/\r\n/g, '\n') : text).split('\n');
+  if (rows[rows.length - 1] === '') rows.pop();
+  return rows;
+}
+
+// ar_task_complete: the progress counts start again; 5 when the task landed
+// where the run must not commit, or a carried path was committed.
+function taskComplete() {
+  const p = get('phase');
+  let reason = '';
+  let kind;
+  const rule = p === 'execute' || p === 'final' ? arGuard() : 0;
+  if (rule !== 0) {
+    kind = 'guard';
+    if (rule === 1) reason = "a task was completed on the run's base branch";
+    else if (rule === 2) reason = "a task was completed off the run's branch";
+    else reason = 'a task was completed in the primary checkout';
+  } else {
+    kind = 'carried';
+    const hit = arCarriedHit();
+    if (hit.status === 0) reason = `carried path ${hit.path} was committed`;
+    else if (hit.status === 2) reason = 'git could not check the carried paths';
+  }
+  if (reason) {
+    const rc = arStop(reason, kind);
+    if (rc !== 0) return rc;
+    warn(`auto-run: ${reason}; the run has stopped. End as reference/auto-run.md §Stopping says.`);
+    return 5;
+  }
+  if (p === 'execute' || p === 'final') {
+    const rc = arSettleWorkspace('0');
+    if (rc !== 0) return rc;
+  }
+  const rc = arUpdate((s) => Object.assign(s, {
+    resumes: 0, stalls: 0, stalledAt: null, compactionsSinceTask: 0, apiErrors: 0, setupDue: false,
+  }));
+  if (rc !== 0) return rc;
+  sweepCloses();
+  return 0;
+}
+
+function taskCompleteCmd(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  if (requireCheckout() !== 0) return 7;
+  const rc = taskComplete();
+  if (rc === 0) budgetLine();
+  return rc;
+}
+
+// ar_progress_mark: "<ledger lines>|<HEAD>|<newest mtime>" — the attached
+// plan's ledger line count, HEAD of the run's checkout, and the newest
+// modification time of the spec and of the plans whose Spec line names it.
+function progressMark() {
+  const primary = arRunPrimary() ?? '';
+  const plan = get('plan');
+  const spec = get('spec');
+  const checkout = quiet(() => arCheckout()) ?? '';
+  const rev = git(['-C', checkout, 'rev-parse', 'HEAD'], { quietErr: true });
+  const head = rev.status === 0 ? sub(rev.stdout.replace(/\r/g, '')) : '';
+  let lines = 0;
+  if (!primary) return `${lines}|${head}|`;
+  if (plan) {
+    let found = null;
+    try {
+      found = quiet(() => planLedgerAny(primary, plan));
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    const file = found === null ? '' : found[0];
+    if (file && isFile(file)) lines = fs.readFileSync(fsPath(file)).reduce((n, byte) => n + (byte === 10), 0);
+  }
+  let newest = '';
+  if (spec) {
+    // { dforge_resolve; dforge_stores_init; _spec_plan_files | cut -f2; }:
+    // an exit ends the list where it stands.
+    const files = [];
+    try {
+      quiet(() => {
+        files.push(dforgeResolve(spec, primary));
+        dforgeStoresInit(primary);
+        for (const row of specPlanFiles(primary, spec)) files.push(row.split('\t')[1] ?? '');
+      });
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    for (const file of files) {
+      if (!file || !isFile(file)) continue;
+      const mt = Math.floor(stat(file).mtimeMs / 1000);
+      if (newest === '' || newest < mt) newest = mt;
+    }
+  }
+  return `${lines}|${head}|${newest}`;
+}
+
+// ar_compacted: book a compaction; the cap stops a run that compacts again and
+// again without a completed task (execute) or without progress (elsewhere).
+function compacted(args) {
+  let secs = 0;
+  if (args.length === 2 && args[0] === '--seconds') {
+    if (!DIGITS.test(args[1])) return usage();
+    secs = Number(args[1]);
+  } else if (args.length !== 0) {
+    return usage();
+  }
+  if (!bound()) return 3;
+  const mark = get('phase') === 'execute' ? '' : progressMark();
+  return capped('compacted', (s, capStop) => {
+    s.compactions = alt(s.compactions, null) + 1; // null + 1 is 1, as in jq
+    s.failures = 0;
+    s.pending = 'after-compact';
+    addTotal(s, 'compactionSeconds', secs);
+    if (s.phase === 'execute') {
+      s.compactionsSinceTask = plusOne(s.compactionsSinceTask);
+      return capStop(s, s.compactionsSinceTask, AR_COMPACTION_CAP, `${AR_COMPACTION_CAP} compactions without a completed task`);
+    }
+    if (s.progressMark === mark) {
+      s.compactionsSinceProgress = plusOne(s.compactionsSinceProgress);
+      return capStop(s, s.compactionsSinceProgress, AR_COMPACTION_CAP,
+        `${AR_COMPACTION_CAP} compactions in ${jqText(field(s, 'phase'))} without progress`);
+    }
+    s.progressMark = mark;
+    s.compactionsSinceProgress = 1;
+    return s;
+  });
+}
+
+// [--reason TEXT]: the reason, or null for usage.
+function reasonArg(args) {
+  if (args[0] === '--reason') return args.length === 2 ? args[1] : null;
+  return args.length === 0 ? '' : null;
+}
+
+function failure(args) {
+  const reason = reasonArg(args);
+  if (reason === null) return usage();
+  if (!bound()) return 3;
+  return capped('', (s, capStop) => {
+    s.failures = plusOne(s.failures);
+    return capStop(s, s.failures, AR_FAILURE_CAP, reason || 'the cockpit could not compact or clear');
+  });
+}
+
+function stalled(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  const at = now();
+  return capped('stalled', (s, capStop) => {
+    s.stalls = plusOne(s.stalls);
+    s.stalledAt = at;
+    addTotal(s, 'stalls', 1);
+    return capStop(s, s.stalls, AR_STALL_CAP, `${AR_STALL_CAP} stalls without a completed task`);
+  });
+}
+
+function apiError(args) {
+  if (args.length === 1 && args[0] === '--clear') {
+    if (!bound()) return 3;
+    return arUpdate((s) => Object.assign(s, { apiErrors: 0 }));
+  }
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  return capped('', (s, capStop) => {
+    s.apiErrors = plusOne(s.apiErrors);
+    addTotal(s, 'apiErrors', 1);
+    return capStop(s, s.apiErrors, AR_API_ERROR_CAP, `${AR_API_ERROR_CAP} API errors in a row`);
+  });
+}
+
+const TOTALS = ['compactionSeconds', 'holds', 'stalls', 'apiErrors', 'reconcilePrompts', 'panelFailures'];
+
+// ar_total: no binding check, so a hook of the owning session books even while
+// the binding moves; a stopped or finished run is left as it is.
+function arTotal(name) {
+  const path = arPath();
+  if (path === null || !isFile(path)) return 1;
+  const rc = lockedStatus(path, () => arPut(path, (s) => (s.active === true ? addTotal(s, name, 1) : s)));
+  if (rc !== 0) return rc;
+  if (name === 'holds' && readJson(path)?.active === true) return arLog('hold');
+  return 0;
+}
+
+function total(args) {
+  if (args.length !== 1 || !TOTALS.includes(args[0])) return usage();
+  if (arTotal(args[0]) === 0) return 0;
+  warn('auto-run: no auto run in this checkout');
+  return 3;
+}
+
+// ar_review_skip: skipped until UNTIL, or for 5 hours; a second quota failure
+// of the family skips it for the rest of the run.
+function reviewSkip(args) {
+  if (args.length < 1 || !args[0]) return usage();
+  const [family, ...rest] = args;
+  let until = null;
+  if (rest.length > 0) {
+    if (!(rest.length === 2 && rest[0] === '--until' && DIGITS.test(rest[1]))) return usage();
+    until = Number(rest[1]);
+  }
+  if (!bound()) return 3;
+  const at = now();
+  return arUpdate((s) => {
+    const skips = alt(s.reviewSkips, []);
+    s.reviewSkips = jqEach(skips).some((x) => jqIs(jqField(x, 'family'), family))
+      ? jqEach(skips).map((x) => (jqIs(jqField(x, 'family'), family) ? Object.assign(x, { failedAt: at, until: null }) : x))
+      : [...skips, { family, failedAt: at, until: alt(until, at + 18000), kind: 'quota' }];
+    return s;
+  });
+}
+
+function resumed(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  return arUpdate((s) => {
+    s.failures = 0;
+    if (s.pending === 'resume') s.pending = null;
+    return s;
+  });
+}
+
+function carried(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  return listed('carried', rawText);
+}
+
+// ar_switch: at plan saved, the move to execution, with the first prompt and
+// launch as ar_clear reads them. Setup is due until the execution workspace.
+function arSwitch() {
+  const plan = get('plan');
+  if (!plan) {
+    warn('auto-run: no plan is attached; run auto-run attach --plan first');
+    return 4;
+  }
+  const h = arHandoff();
+  if (h.status !== 0) return h.status;
+  if (!promptNamesPlan(h.prompt, plan)) {
+    warn(`auto-run: the handoff's first prompt names another plan than ${plan}; run scripts/next-step ${plan} again`);
+    return 4;
+  }
+  const rc = arUpdate((s) => Object.assign(s, {
+    pending: 'switch', phase: 'execute', setupDue: true, compactionsSinceTask: 0, resumePrompt: h.prompt,
+    launch: h.model === '' ? null : { model: h.model, effort: h.effort },
+  }));
+  if (rc !== 0) return rc;
+  return arLog('switch');
+}
+
+function switchCmd(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  if (requireCheckout() !== 0) return 7;
+  return arSwitch();
+}
+
+// The model and size of the transcript of the session the run is bound to,
+// whatever the environment says.
+function measured() {
+  process.env.CLAUDE_CODE_SESSION_ID = sessionId();
+  let model = '';
+  let tokens = '';
+  if (ctxFindTranscript()) {
+    const transcript = process.env.CTX_TRANSCRIPT;
+    model = subshell(() => ctxModel(transcript));
+    tokens = subshell(() => ctxMeasure(transcript)) ?? '';
+  }
+  ctxWindowPrime(model);
+  return { model, tokens, window: subshell(() => ctxWindow(model)) ?? '' };
+}
+
+const budgetFor = (model) => subshell(() => ctxPinnedBudget()) || (subshell(() => ctxBudget(model)) ?? '');
+
+// due: books a compaction (6) when N tokens reach the run's limit and nothing
+// is pending; 3 when the model's window is unknown.
+function due(args) {
+  if (!(args.length === 2 && args[0] === '--tokens' && DIGITS.test(args[1]))) return usage();
+  if (!bound()) return 3;
+  const { model, window } = measured();
+  if (!window) {
+    out('due: unknown\n');
+    return 3;
+  }
+  const budget = budgetFor(model);
+  const limit = subshell(() => arLimit(budget, window, get('regime') || 'normal'));
+  const hard = arHard(budget, window);
+  const before = get('pending');
+  if (!before && Number(args[1]) >= Number(limit)) {
+    const rc = arUpdate((s) => {
+      if (s.pending === null || s.pending === undefined) s.pending = 'compact';
+      return s;
+    });
+    if (rc !== 0) return rc;
+  }
+  const after = get('pending');
+  out(`due: limit=${limit} hard=${hard} pending=${after || 'none'}\n`);
+  return !before && after === 'compact' ? 6 : 0;
+}
+
+const SETUP_DUE = "; setup due: begin at the execution skill's Setup, workspace first";
+
+function afterCompact(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  const pending = get('pending');
+  if (pending === 'clear' || pending === 'handoff') {
+    out(`handoff — a ${pending} is already in progress; follow reference/auto-run.md §Clears\n`);
+    return 5;
+  }
+  const { model, tokens, window } = measured();
+  let setup = get('setupDue') === 'true' ? SETUP_DUE : '';
+  const unknown = !tokens
+    ? "the size after compaction is unknown; record that with auto-run ruling add, and Claude Code's own compaction stays the backstop"
+    : !window ? "the model's window is unknown, so no size-based handoff applies; Claude Code's own compaction stays the backstop" : '';
+  if (unknown) {
+    if (pending === 'after-compact') {
+      const rc = arUpdate((s) => Object.assign(s, { pending: null }));
+      if (rc !== 0) return rc;
+    }
+    out(`continue — ${unknown}${setup}\n`);
+    return 0;
+  }
+  const budget = budgetFor(model);
+  let result;
+  // Only a booked compaction is settled into the run; any other pending
+  // action (a resume, a stale call) is measured and left as it is.
+  if (pending === 'after-compact') {
+    const settled = subshell(() => arSettle(tokens, budget, window));
+    if (settled.status !== 0) return settled.status;
+    result = settled.out;
+  } else {
+    result = arAfter(tokens, budget, window) === 'handoff' && !arHoldsSession() ? 'handoff' : 'continue';
+  }
+  if (result !== 'continue') setup = '';
+  out(`${result} — ${Math.trunc((Number(tokens) + 500) / 1000)}k after compaction; regime ${get('regime')}${setup}\n`);
+  return result === 'continue' ? 0 : 5;
+}
+
 const COMMANDS = {
   status, pending, counters, list, log, decision, ruling, 'cd-prefix': cdPrefix, 'review-skipped': reviewSkipped,
-  start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop,
+  start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase, 'task-complete': taskCompleteCmd,
+  compacted, failure, stalled, 'api-error': apiError, total, 'review-skip': reviewSkip, resumed, carried,
+  switch: switchCmd, due, 'after-compact': afterCompact,
 };
 
 function run(argv, ctx) {
@@ -1448,6 +1952,7 @@ function run(argv, ctx) {
   process.env.AR_SESSION = session;
   if (args.length < 1) return usage();
   ctx.cmd = args.shift();
+  command = ctx.cmd;
   // These act on the working directory's run, never on one a binding names.
   if (ctx.cmd === 'start' || ctx.cmd === 'resume' || (ctx.cmd === 'stop' && args[0] === '--stale')) process.env.AR_RESOLVE = 'local';
   arPathCache();

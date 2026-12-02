@@ -62,7 +62,7 @@ beat() { # beat <session>: the heartbeat a live cockpit writes
   local f
   f="$HOME/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
   mkdir -p "$(dirname "$f")"
-  printf '%s\n' "$(date +%s)" > "$f"
+  printf '%s\n' "${DAGENTS_NOW:-$(date +%s)}" > "$f"
 }
 repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
 SPEC=docs/dagents/specs/2026-10-13-widget-design.md
@@ -184,7 +184,7 @@ dir_dump() { # dir_dump DIR — each file under DIR with its checksum, in name o
 # before node runs.
 differ_files() {
   local i d
-  for d in s-1 s-2 s-3; do beat "$d"; done
+  for d in s-1 s-2 s-3 s-4; do beat "$d"; done
   i=0
   for d in "${WATCH[@]}"; do
     dir_dump "$d" > "$TMP/dump.$i.before"
@@ -282,6 +282,170 @@ for args in "no-such-subcommand" "--session s-1 no-such-subcommand"; do
   same "outside the list ($args): the shell's usage" "$TMP/err.node" "$TMP/err.sh"
   check "outside the list ($args): node is never started" "$([ -e "$TMP/node99-ran" ] && echo started || echo no)" no
 done
+
+
+# --- the task, phase and budget subcommands: the same output, exit and files ---
+export DAGENTS_NOW=1700000000
+D="$TMP/d"
+repo "$D"
+start_run "$D" s-4
+setf() { # setf FILTER — a fixture edit of D's run
+  local f
+  f=$(run_state_file "$D" s-4)
+  jq "$1" < "$f" > "$TMP/state.json" && cp "$TMP/state.json" "$f"
+}
+WATCH+=("$D/.dagents" "$D/docs")
+mkdir -p "$HOME/.claude/dagents/sessions/by-id" "$HOME/.claude/projects/p"
+transcript() { # transcript <tokens> — s-4's transcript and its by-id record
+  local tp="$HOME/.claude/projects/p/s-4.jsonl"
+  printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" > "$tp"
+  jq -n --arg s s-4 --arg tp "$tp" '{session_id: $s, transcript_path: $tp}' > "$HOME/.claude/dagents/sessions/by-id/s-4.json"
+}
+transcript 100000
+PLAN=docs/dagents/plans/2026-10-14-widget.md
+mkdir -p "$D/docs/dagents/specs" "$D/docs/dagents/plans" "$D/.dagents/sdd/2026-10-14-widget"
+printf '# Widget\n' > "$D/$SPEC"
+printf '# Widget Plan\n\n**Spec:** `%s`\n**Execution:** inline — `claude --model opus --effort high` — small\n\n### Task 1: One\n\nBody.\n\n### Task 2: Two\n\nBody.\n\n### Task 3: Three\n\nBody.\n' "$SPEC" > "$D/$PLAN"
+printf '# SDD ledger — plan: %s\nTask 1: complete (commits abc1234..def5678, unreviewed) — done: one\nTask 2: complete (deferred by the auto run) — x\n' "$PLAN" \
+  > "$D/.dagents/sdd/2026-10-14-widget/progress.md"
+
+differ_files "phase spec" "$D" --session s-4 phase spec
+differ_files "phase plan" "$D" --session s-4 phase plan
+differ_files "phase execute, no branch recorded" "$D" --session s-4 phase execute
+check "phase execute, no branch recorded: refused" "$(cat "$TMP/rc.node")" 4
+differ_files "phase, no run bound" "$D" --session s-none phase spec
+differ_files "ruling add" "$D" --session s-4 ruling add $'a ruling\non two lines'
+differ_files "decision add, every field" "$D" --session s-4 decision add --id d1 --question 'Which one?' --options 'a|b' --opus-reason r --task 3
+differ_files "decision add, the same id replaced" "$D" --session s-4 decision add --id d1 --question 'Which, then?'
+differ_files "decision add, a second id" "$D" --session s-4 decision add --task 2 --id d2 --question 'And this?'
+differ_files "decision clear --id" "$D" --session s-4 decision clear --id d1
+differ_files "decision clear" "$D" --session s-4 decision clear
+differ_files "review-skip" "$D" --session s-4 review-skip agy
+differ_files "review-skip, a second quota failure" "$D" --session s-4 review-skip agy
+differ_files "review-skip --until" "$D" --session s-4 review-skip codex --until 1700009999
+differ_files "total holds" "$D" --session s-4 total holds
+differ_files "total, outside a repository" "$NOREPO" --session s-none total holds
+setf '.pending = "resume" | .failures = 1'
+differ_files "resumed" "$D" --session s-4 resumed
+differ_files "carried, none" "$D" --session s-4 carried
+differ_files "failure" "$D" --session s-4 failure
+differ_files "failure, the cap stops the run" "$D" --session s-4 failure --reason 'the cockpit gave up'
+check "failure, the cap stops the run: exit 5" "$(cat "$TMP/rc.node")" 5
+start_run "$D" s-4
+differ_files "api-error" "$D" --session s-4 api-error
+differ_files "api-error --clear" "$D" --session s-4 api-error --clear
+setf '.apiErrors = 9'
+differ_files "api-error, the tenth stops the run" "$D" --session s-4 api-error
+start_run "$D" s-4
+setf '.stalls = 2'
+differ_files "stalled, the third stops the run" "$D" --session s-4 stalled
+check "stalled, the third stops the run: exit 5" "$(cat "$TMP/rc.node")" 5
+differ_files "total, a stopped run" "$D" --session s-4 total stalls
+start_run "$D" s-4
+differ_files "switch, no plan attached" "$D" --session s-4 switch
+sh_ar "$D" --session s-4 attach --plan "$PLAN"
+(cd "$D" && CLAUDE_CODE_SESSION_ID=s-4 DAGENTS_IMPL=sh timeout 120 bash "$HERE/../../plugins/dagents/scripts/next-step" "$PLAN" >/dev/null 2>&1)
+differ_files "switch" "$D" --session s-4 switch
+check "switch: pending switch" "$(_rs_field "$(run_state_file "$D" s-4)" pending)" switch
+setf '.pending = null | .phase = "final"'
+differ_files "compacted, in final" "$D" --session s-4 compacted --seconds 30
+check "compacted, in final: recorded" "$(_rs_field "$(run_state_file "$D" s-4)" finalCompacted)" true
+setf '.phase = "execute" | .compactionsSinceTask = 1'
+differ_files "compacted, in execute" "$D" --session s-4 compacted
+differ_files "compacted, the third without a task stops the run" "$D" --session s-4 compacted
+check "compacted, the third without a task stops the run: exit 5" "$(cat "$TMP/rc.node")" 5
+start_run "$D" s-4
+sh_ar "$D" --session s-4 attach --plan "$PLAN"
+printf 'scratch\n' > "$D/scratch.txt"
+git -C "$D" switch -q -c auto/w
+setf '.isolation = "in-place"'
+sh_ar "$D" --session s-4 setup-branch auto/w
+differ_files "carried" "$D" --session s-4 carried
+differ_files "phase execute" "$D" --session s-4 phase execute
+setf '.compactionsSinceTask = 2 | .resumes = 2 | .setupDue = true'
+differ_files "task-complete, then the budget line" "$D" --session s-4 task-complete
+check "task-complete: close markers for tasks 1 and 2" "$(cut -f2 "$D/.dagents/sdd/usage-markers.tsv" | grep -c '^close')" 2
+check "task-complete: the budget line last" "$(cut -c1-14 "$TMP/out.node")" "budget (auto):"
+differ_files "phase final" "$D" --session s-4 phase final
+git -C "$D" add scratch.txt
+git -C "$D" commit -q -m scratch
+differ_files "phase finish, a carried path committed" "$D" --session s-4 phase finish
+setf '.phase = "execute"'
+differ_files "task-complete, a carried path committed" "$D" --session s-4 task-complete
+check "task-complete, a carried path committed: exit 5" "$(cat "$TMP/rc.node")" 5
+start_run "$D" s-4
+setf '.phase = "execute" | .base = "auto/w"'
+differ_files "task-complete on the run's base" "$D" --session s-4 task-complete
+start_run "$D" s-4
+
+# verdict: below, at and above the budget, with and without --wave.
+setf '.phase = "execute"'
+for t in 464999 465000 900000; do
+  differ_files "verdict --tokens $t" "$D" --session s-4 verdict --budget 465000 --window 800000 --tokens "$t"
+  setf '.pending = null'
+done
+for t in 185000 184999; do
+  differ_files "verdict --tokens $t --wave 3" "$D" --session s-4 verdict --tokens "$t" --budget 465000 --window 800000 --wave 3
+  setf '.pending = null'
+done
+setf '.pending = "clear"'
+differ_files "verdict, a clear in progress" "$D" --session s-4 verdict --tokens 1 --budget 465000 --window 800000
+check "verdict, a clear in progress: exit 5" "$(cat "$TMP/rc.node")" 5
+setf '.pending = "after-compact"'
+differ_files "verdict, a booked compaction settled" "$D" --session s-4 verdict --tokens 700000 --budget 465000 --window 800000
+differ_files "verdict, no run bound" "$D" --session s-none verdict --tokens 1 --budget 2 --window 3
+
+# after-compact
+setf '.pending = "clear"'
+differ_files "after-compact, a clear in progress" "$D" --session s-4 after-compact
+setf '.pending = "after-compact" | .setupDue = true'
+differ_files "after-compact, settled, setup due" "$D" --session s-4 after-compact
+setf '.pending = "after-compact"'
+transcript 900000
+differ_files "after-compact, a handoff" "$D" --session s-4 after-compact
+check "after-compact, a handoff: exit 5" "$(cat "$TMP/rc.node")" 5
+setf '.pending = "resume" | .phase = "final"'
+differ_files "after-compact, measured only, the session held" "$D" --session s-4 after-compact
+setf '.pending = "after-compact"'
+mv "$HOME/.claude/dagents/sessions/by-id/s-4.json" "$TMP/s-4.kept"
+differ_files "after-compact, no transcript" "$D" --session s-4 after-compact
+mv "$TMP/s-4.kept" "$HOME/.claude/dagents/sessions/by-id/s-4.json"
+transcript 100000
+
+USAGE_ARGS=("phase" "phase bogus" "ruling add" "ruling add ''" "decision add --id d1" "decision clear x" "review-skip"
+  "review-skip agy --until x" "total bogus" "resumed x" "carried x" "stalled x" "switch x" "task-complete x" "failure x"
+  "failure --reason" "api-error x" "compacted x" "compacted --seconds x" "after-compact x" "verdict" "verdict --tokens 1"
+  "verdict --tokens 1 --budget 2" "verdict --tokens x --budget 2 --window 3" "verdict --tokens 1 --budget 2 --window 3 --wave 0"
+  "verdict --tokens 1 --budget 2 --window 3 --bogus 1" "verdict --tokens 1 --budget 2 --window")
+for args in "${USAGE_ARGS[@]}"; do
+  eval "set -- $args"
+  differ_files "usage: $args" "$D" --session s-4 "$@"
+done
+
+# --- a shell attach during a Node ruling add paused under the run's lock ---
+PAUSE="$TMP/pause"
+mkdir -p "$PAUSE"
+RUND=$(run_state_file "$D" s-4)
+: > "$TMP/node-starts"
+(cd "$D" && PATH="$PROBE_PATH" DAGENTS_IMPL=node DAGENTS_PAUSE_AT=ar-update-locked DAGENTS_PAUSE_DIR="$PAUSE" \
+  bash "$AR" --session s-4 ruling add 'a paused ruling' > "$TMP/ruling.out" 2>&1; echo $? > "$TMP/ruling.rc") &
+rpid=$!
+i=0
+while [ "$i" -lt 300 ] && [ ! -e "$PAUSE/ar-update-locked.reached" ]; do sleep 0.05; i=$((i + 1)); done
+check "concurrent: the Node ruling add reached the pause" "$([ -e "$PAUSE/ar-update-locked.reached" ] && echo yes)" yes
+(cd "$D" && DAGENTS_IMPL=sh bash "$AR" --session s-4 attach --plan docs/dagents/plans/q.md > "$TMP/attach.out" 2>&1; echo $? > "$TMP/attach.rc") &
+apid=$!
+sleep 1
+check "concurrent: the shell's attach waits for the lock" "$(_rs_field "$RUND" plan)" ""
+: > "$PAUSE/ar-update-locked.go"
+wait "$rpid"
+wait "$apid"
+check "concurrent: ruling add exit" "$(cat "$TMP/ruling.rc")" 0
+check "concurrent: attach exit" "$(cat "$TMP/attach.rc")" 0
+check "concurrent: the ruling is kept" "$(jq -r '.rulings[-1]' < "$RUND" | tr -d '\r')" "a paused ruling"
+check "concurrent: the plan is kept" "$(_rs_field "$RUND" plan)" docs/dagents/plans/q.md
+check "concurrent: one node start" "$(grep -c . "$TMP/node-starts")" 1
+unset DAGENTS_NOW
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
