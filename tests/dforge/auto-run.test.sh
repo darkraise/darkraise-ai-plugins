@@ -1209,7 +1209,7 @@ check "resume_early_phase: a worktree run stopped before its ledger exists resum
 # --- one plugin version per run: copies of this plugin at other roots ---
 vcopy() { # vcopy DIR VERSION — this plugin's scripts and manifest at DIR, with VERSION
   mkdir -p "$1/.claude-plugin"
-  cp -R "$PROOT/scripts" "$PROOT/reference" "$1/"
+  cp -R "$PROOT/scripts" "$PROOT/reference" "$PROOT/config" "$1/"
   jq --arg v "$2" '.version = $v' < "$PROOT/.claude-plugin/plugin.json" > "$1/.claude-plugin/plugin.json"
 }
 vcopy "$TMP/R2" 5.2.0
