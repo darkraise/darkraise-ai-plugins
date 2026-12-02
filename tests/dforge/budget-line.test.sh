@@ -152,7 +152,7 @@ check "close_prints_auto_line: exit 0 over the limit" "$status" "0"
 check "close_prints_auto_line: the last line says compact" "$(tail -n 1 <<<"$out")" \
   "budget (auto): 500k of 465k (107%) — compact — source: record"
 # A run task-complete stops: exit 5 and no budget line.
-KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$KIT/"
+KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$P/config" "$KIT/"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = task-complete ] && exit 5; done\nexec bash "$(dirname "$0")/auto-run.real" "$@"\n' > "$KIT/scripts/auto-run.stub"
 mv "$KIT/scripts/auto-run" "$KIT/scripts/auto-run.real"; mv "$KIT/scripts/auto-run.stub" "$KIT/scripts/auto-run"
 open2
