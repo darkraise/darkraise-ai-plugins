@@ -25,7 +25,9 @@ cockpit_ack_start() {
       for f in "$dir"/*.json; do
         [ -f "$f" ] || continue
         text=""
-        IFS= read -r -d '' text < "$f"
+        # A binding removed between the test and the read is not echoed: the
+        # empty .seen written for it would land in a directory being removed.
+        { IFS= read -r -d '' text || :; } < "$f" || continue
         [ "${last[$f]-}" != "$text" ] || continue
         printf '%s' "$text" > "${f%.json}.seen" && last[$f]=$text
       done
