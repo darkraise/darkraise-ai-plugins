@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ctxFindTranscript } from './context.mjs';
-import { failAt, now } from './env.mjs';
+import { failAt, localHm, now } from './env.mjs';
 import { msysPwd, msysVar, toNative } from './paths.mjs';
 import { basenameOf } from './plan.mjs';
 import { readTabs } from './register.mjs';
@@ -120,6 +120,8 @@ const END = '(?=\\n?$)';
 // glibc's strptime number: blanks, then digits while the value stays in range.
 // jq 1.8 (jq.exe on Git Bash, Homebrew's on macOS) rejects the leading blank.
 const SKIPS_BLANKS = !win32 && process.platform !== 'darwin';
+// %S: Homebrew's jq on macOS takes BSD strptime's 0-60, glibc and jq.exe 0-61.
+const SECOND_MAX = process.platform === 'darwin' ? 60 : 61;
 function strptimeNumber(s, i, from, to, n) {
   while (SKIPS_BLANKS && i < s.length && ' \t\n\v\f\r'.includes(s[i])) i++;
   if (!(s[i] >= '0' && s[i] <= '9')) return null;
@@ -133,7 +135,7 @@ function strptimeNumber(s, i, from, to, n) {
 // fromdateiso8601 (strptime "%Y-%m-%dT%H:%M:%SZ", then timegm) in seconds, or
 // null where jq fails.
 function fromIso(s) {
-  const spec = [[0, 9999, 4, '-'], [1, 12, 2, '-'], [1, 31, 2, 'T'], [0, 23, 2, ':'], [0, 59, 2, ':'], [0, 61, 2, 'Z']];
+  const spec = [[0, 9999, 4, '-'], [1, 12, 2, '-'], [1, 31, 2, 'T'], [0, 23, 2, ':'], [0, 59, 2, ':'], [0, SECOND_MAX, 2, 'Z']];
   const vals = [];
   let i = 0;
   for (const [from, to, n, lit] of spec) {
@@ -156,8 +158,7 @@ function hm(t) {
   if (typeof t !== 'string') return '-';
   const secs = fromIso(t.replace(new RegExp(`\\.[0-9]+Z${END}`), 'Z'));
   if (secs === null) return '-';
-  const date = new Date(secs * 1000);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  return localHm(secs);
 }
 
 // def path_end: trailing blanks, then a final dot and what follows it, cut.

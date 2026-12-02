@@ -9,7 +9,7 @@ import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
+import { failAt, isoNow, localHm, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked } from './lock.mjs';
 import { msysPwd, msysVar, toNative } from './paths.mjs';
@@ -402,13 +402,11 @@ export function ssLog(sid, reader, reason) {
   } catch {}
 }
 
-const pad2 = (n) => String(n).padStart(2, '0');
-
 // def hm: . / 1000 | floor | localtime | strftime("%H:%M"), "-" on error.
 function hm(v) {
   if (typeof v !== 'number') return '-';
-  const date = new Date(Math.floor(v / 1000) * 1000);
-  return Number.isNaN(date.getTime()) ? '-' : `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const secs = Math.floor(v / 1000);
+  return Number.isNaN(new Date(secs * 1000).getTime()) ? '-' : localHm(secs);
 }
 
 // def text: tostring, runs of tab, CR, LF and \x1f as one space, 80 characters.
@@ -1030,7 +1028,8 @@ export function arVersionCheck() {
   warn(`auto run: plugin version mismatch — run ${run} at ${rawAlt(path, 'root', 'unknown')}, this call ${mine} at ${arPluginRoot()}`);
   quiet(() => lockedStatus(path, () => arPut(path, (state) => {
     if (alt(field(state, 'mismatch'), null) !== null) return state;
-    state.mismatch = { run: field(state, 'version'), root: field(state, 'root'), call: mine, callRoot: arPluginRoot(), at: isoNow() };
+    // jq.exe takes the root as an argument, which MSYS rewrites to its Windows spelling.
+    state.mismatch = { run: field(state, 'version'), root: field(state, 'root'), call: mine, callRoot: toNative(arPluginRoot()), at: isoNow() };
     return state;
   })));
 }
