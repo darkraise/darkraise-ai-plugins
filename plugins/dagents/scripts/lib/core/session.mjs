@@ -107,7 +107,7 @@ function bashNumber(word) {
 // ---- what jq reads and prints ----------------------------------------------
 
 // The one JSON value FILE holds, or undefined where jq fails or prints nothing.
-function readJson(file) {
+export function readJson(file) {
   let text;
   try {
     text = fs.readFileSync(fsPath(file), 'utf8');
@@ -150,7 +150,7 @@ function toJson(v, pretty = false) {
 export const jqPretty = (v) => `${toJson(v, true)}\n`;
 
 // $(jq -r '.KEY // empty' < FILE)
-function rawField(file, key) {
+export function rawField(file, key) {
   const v = readJson(file);
   const x = v === undefined ? undefined : field(v, key);
   return alt(x, null) === null ? '' : sub(jqText(x));
@@ -247,7 +247,7 @@ function writeBeside(file, text, before = () => {}) {
 }
 
 // dr_locked BASE CMD: CMD's status, or 1 with the lock's message.
-function lockedStatus(base, fn) {
+export function lockedStatus(base, fn) {
   try {
     return locked(base, fn);
   } catch (error) {

@@ -11,7 +11,8 @@ if [ "${DAGENTS_IMPL:-}" != sh ]; then
   [ "$_w_cmd" != --session ] || { _w_cmd=${3:-} _w_sub=${4:-}; }
   case $_w_cmd in decision | ruling) _w_cmd="$_w_cmd $_w_sub" ;; esac
   case $_w_cmd in
-    status | pending | counters | list | review-skipped | 'decision list' | 'ruling list')
+    status | pending | counters | list | review-skipped | 'decision list' | 'ruling list' \
+      | start | resume | attach | setup-branch | clear | rebind | stop)
       _w_node=1
       case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
       if [ "$_w_node" = 1 ]; then
