@@ -104,6 +104,7 @@ export const windowsSeconds = {
   'tests/dforge/node-port-auto-run.test.sh': 315,
   'tests/dforge/node-port-auto-run-binding.test.sh': 385,
   'tests/dforge/node-port-auto-run-budget.test.sh': 765,
+  'tests/dforge/node-port-next-step-print.test.sh': 860,
   'tests/dforge/node-port-turn-end.test.sh': 30,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 710,
   'tests/dforge/plan-amend.test.sh': 185,
@@ -239,6 +240,7 @@ export const windowsSeconds = {
   'tests/dagents/next-step-print.test.sh': 230,
   'tests/dagents/node-port-auto-run.test.sh': 505,
   'tests/dagents/node-port-auto-run-runs.test.sh': 265,
+  'tests/dagents/node-port-next-step-print.test.sh': 660,
   'tests/dagents/node-port-turn-end.test.sh': 15,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 510,
   'tests/dagents/plan-amend.test.sh': 355,
@@ -390,6 +392,8 @@ export const suiteSeconds = {
   'tests/dagents/feature-workspace.acceptance.test.sh': 900,
   'tests/dforge/node-port-auto-run-budget.test.sh': 1000,
   'tests/dagents/node-port-auto-run.test.sh': 900,
+  'tests/dforge/node-port-next-step-print.test.sh': 1080,
+  'tests/dagents/node-port-next-step-print.test.sh': 825,
 };
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.

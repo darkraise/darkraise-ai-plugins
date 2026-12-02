@@ -1379,8 +1379,10 @@ function arHandoff() {
   let why = '';
   if (plan) {
     here = planCheckout(here, plan);
+    // The shell body until next-step --target runs in process: through its
+    // wrapper it would start a second node.
     const ns = childProcess.spawnSync('bash', [toNative(`${SCRIPTS}/next-step`), '--target', plan], {
-      cwd: fsPath(here), encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'],
+      cwd: fsPath(here), encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, DFORGE_IMPL: 'sh' },
     });
     if (ns.error) throw ns.error;
     const said = (ns.stderr || '').split('\n').filter((line) => line.startsWith('next-step: '));
