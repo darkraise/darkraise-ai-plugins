@@ -729,8 +729,10 @@ export function arVersionCheck() {
   warn(`auto run: plugin version mismatch — run ${run} at ${rawAlt(path, 'root', 'unknown')}, this call ${mine} at ${arPluginRoot()}`);
   quiet(() => lockedStatus(path, () => arPut(path, (state) => {
     if (alt(field(state, 'mismatch'), null) !== null) return state;
-    // jq.exe takes the root as an argument, which MSYS rewrites to its Windows spelling.
-    state.mismatch = { run: field(state, 'version'), root: field(state, 'root'), call: mine, callRoot: toNative(arPluginRoot()), at: isoNow() };
+    // jq.exe takes the root as an argument, which MSYS rewrites to its
+    // Windows spelling unless MSYS_NO_PATHCONV is set.
+    const callRoot = process.env.MSYS_NO_PATHCONV === undefined ? toNative(arPluginRoot()) : arPluginRoot();
+    state.mismatch = { run: field(state, 'version'), root: field(state, 'root'), call: mine, callRoot, at: isoNow() };
     return state;
   })));
 }

@@ -392,7 +392,9 @@ function cdPrefixText(dir) {
   if (stat(cwd)?.isDirectory()) {
     let d = checkout;
     while (d) {
-      if (sameFile(d, cwd)) return '';
+      // A bare drive is its root to MSYS; node would stat its own working
+      // directory on that drive.
+      if (sameFile(process.platform === 'win32' && /^[A-Za-z]:$/.test(d) ? `${d}/` : d, cwd)) return '';
       const i = d.lastIndexOf('/');
       const up = i < 0 ? d : d.slice(0, i);
       if (up === d) break;
