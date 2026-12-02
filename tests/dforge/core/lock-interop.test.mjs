@@ -282,8 +282,8 @@ test('dead-holder', { timeout: 120000 }, async () => {
       assert.ok(!fs.existsSync(dir), `${name}, ${who}: released`);
     }
   }
-  live.child.kill('SIGKILL');
-  await live.child.done;
+  // Ending the Windows bash would leave its exec'd sleep holding the test's pipes.
+  await killed({ child: live.child, info: { pid: live.pid } });
 });
 
 test('live-holder', { timeout: 120000 }, async () => {
@@ -371,6 +371,6 @@ test('win32-judge-unavailable', { skip: !win32 && 'win32 only: elsewhere no prog
   }
   assert.equal(fs.readFileSync(pidFile, 'utf8'), `${holderPid}\n`, 'the holder keeps its lock');
   await released(held);
-  wrapper.child.kill('SIGKILL');
-  await wrapper.child.done;
+  // Ending the Windows bash would leave its exec'd sleep holding the test's pipes.
+  await killed({ child: wrapper.child, info: { pid: wrapper.pid } });
 });

@@ -442,7 +442,9 @@ function workspaceCases() {
     add('_ws_rel', `_ws_rel ${q(top)} ${q(name)}`, () => W.wsRel(top, name), 'always');
   }
   for (const dir of ['', F.ws, F.lane, F.lane2, F.lane3, F.lane4, F.tracked, F.r2ws, F.main]) {
-    add('ws_top', `ws_top ${q(dir)}`, () => W.wsTop(dir), 'found');
+    // Every caller reads ws_top through $(…): under Git Bash its record branch
+    // prints cygpath's line end and then its own.
+    add('ws_top', `t=$(ws_top ${q(dir)}) && printf '%s\\n' "$t"`, () => W.wsTop(dir), 'found');
     add('ws_lane_plan', `ws_lane_plan ${q(dir)}`, () => W.wsLanePlan(dir), 'found');
     add('ws_unreadable', `ws_unreadable ${q(dir)}`, () => W.wsUnreadable(dir), 'found');
   }

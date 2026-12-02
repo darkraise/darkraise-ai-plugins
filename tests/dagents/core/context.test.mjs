@@ -585,8 +585,8 @@ test('diff: observations and usage markers write what the shell writes', () => {
     '2026-01-01T00:00:09Z\t90000\ttask-brief:3\ts1', '2026-01-01T00:00:02Z\t50000\ttask-brief:1\ts0', '2026-01-01T00:00:03Z\t1\tdirect\ts0',
     '2026-01-01T00:00:04Z\t70000\ttask-brief:x\ts0', '2026-01-01T00:00:04Z\t70000\ttask-brief:4\t', '2026-01-01T00:00:06Z\tabc\ttask-brief:5\ts2',
     '2026-01-01T00:00:07Z\t1499\ttask-brief:6\ts2'].join('\n');
-  for (const text of [logRows, `${logRows}\n`, '']) {
-    cases.push(c('ctx_observations', {}, `printf '%s' ${q(text)} > ${q(log)}; ctx_observations`,
+  for (const [i, text] of [logRows, `${logRows}\n`, ''].entries()) {
+    cases.push(c('ctx_observations', {}, `cp ${fixture(`budget-log-${i}`, text)} ${q(log)}; ctx_observations`,
       () => { fs.writeFileSync(log, text); return C.ctxObservations(); }, 'lines'));
   }
   cases.push(c('ctx_observations', {}, 'ctx_observations', () => C.ctxObservations(), 'lines'));
