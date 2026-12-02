@@ -464,7 +464,9 @@ function workspaceCases() {
     add('ws_busy', `ws_busy ${[dir, ...except].map(q).join(' ')}`, () => W.wsBusy(dir, ...except), 'found');
   }
   for (const top of [F.ws, F.main, '']) add('ws_lanes', `ws_lanes ${q(top)}`, () => W.wsLanes(top), 'lines');
-  for (const primary of ['', F.main, F.r2]) add('ws_all', `ws_all ${q(primary)}`, () => W.wsAll(primary), 'lines');
+  // Every caller skips blank lines: under Git Bash dr_native_path ends each line
+  // through cygpath before ws_all's own echo.
+  for (const primary of ['', F.main, F.r2]) add('ws_all', `ws_all ${q(primary)} | grep -v '^$'; (exit "\${PIPESTATUS[0]}")`, () => W.wsAll(primary), 'lines');
   for (const top of [F.ws, F.wsr, F.tracked, F.r2ws]) add('_ws_owned', `_ws_owned ${q(top)}`, () => W.wsOwned(top), 'lines');
   for (const [top, prog] of [[F.ws, 'docs/dagents/registers/epic.md'], [F.main, 'docs/dagents/roadmap.md'], [F.main, 'docs/dagents/registers/none.md']]) {
     add('_ws_owned_prog', `_ws_owned_prog ${q(top)} ${q(prog)}`, () => W.wsOwnedProg(top, prog), 'lines');
@@ -511,7 +513,7 @@ function roadmapCases() {
 test('diff: workspaces, lanes and what a programme owns', () => {
   compareMany([...workspaceCases(), ...roadmapCases()], F.main);
   const some = workspaceCases().filter(([label, , script]) => ['ws_top', 'ws_unreadable', 'ws_outside'].includes(label) && !/ws_(top|unreadable) '\//.test(script)
-    || (label === 'ws_get' && script.startsWith("ws_get programme ''")) || (label === 'ws_all' && script === "ws_all ''")
+    || (label === 'ws_get' && script.startsWith("ws_get programme ''")) || (label === 'ws_all' && script.startsWith("ws_all ''"))
     || (label === 'ws_owner' && script.startsWith('ws_owner plan')));
   for (const cwd of [F.ws, F.lane, F.r2ws, F.outside]) compareMany(some, cwd);
 });
