@@ -148,7 +148,10 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
   const without = run('bash', [join(ROOT, 'plugins/dagents/scripts/session-start.sh')], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(without.status, 0);
   assert.equal(without.stderr, '', 'nothing on stderr');
-  assert.equal(without.stdout, withNode.stdout, 'the output is the one a conflict-free session prints');
+  // The node line is the one difference: the Stop hooks pass silently without node.
+  const nodeLine = '\\n\\ndagents: auto-run and next-step need node 22 or newer on PATH';
+  assert.equal(without.stdout.split(nodeLine).length, 2, 'the start names node once');
+  assert.equal(without.stdout.replace(nodeLine, ''), withNode.stdout, 'the output is the one a conflict-free session prints');
   assert.doesNotMatch(without.stdout, /workflow-guard\.mjs --host claude|systemMessage/);
   const guardNoNode = run('bash', ['-c', `"${join(w.dir, 'nonode/bash')}" "${join(ROOT, 'plugins/dforge/scripts/session-start.sh')}"`], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(guardNoNode.status, 0);
