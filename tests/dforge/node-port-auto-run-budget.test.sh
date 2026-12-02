@@ -82,7 +82,7 @@ settle_seen() {
   for ((i = 0; i < 100; i++)); do
     for f in "$HOME/.claude/dforge/sessions/run/"*.json; do
       [ -f "$f" ] || continue
-      cmp -s "$f" "${f%.json}.seen" || continue 2
+      cmp -s "$f" "${f%.json}.seen" || { sleep 0.05; continue 2; }
     done
     return 0
   done
@@ -115,7 +115,8 @@ differ_files() {
   tree_dump > "$TMP/files.sh"
   i=0
   for d in "${WATCH[@]}"; do
-    rm -rf "$d"
+    # A late cockpit echo can land while the tree is removed; remove it again.
+    rm -rf "$d" 2>/dev/null || rm -rf "$d"
     [ ! -d "$TMP/snap.$i" ] || cp -Rp "$TMP/snap.$i" "$d"
     i=$((i + 1))
   done
