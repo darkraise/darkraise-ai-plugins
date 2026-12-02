@@ -7,10 +7,11 @@ set -uo pipefail
 # Bash with flock, whose locks the Node port does not take. Builtins only:
 # every call passes here.
 if [ "${DAGENTS_IMPL:-}" != sh ]; then
-  _w_cmd=${1:-}
-  [ "$_w_cmd" != --session ] || _w_cmd=${3:-}
+  _w_cmd=${1:-} _w_sub=${2:-}
+  [ "$_w_cmd" != --session ] || { _w_cmd=${3:-} _w_sub=${4:-}; }
+  case $_w_cmd in decision | ruling) _w_cmd="$_w_cmd $_w_sub" ;; esac
   case $_w_cmd in
-    status)
+    status | pending | counters | list | review-skipped | 'decision list' | 'ruling list')
       _w_node=1
       case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
       if [ "$_w_node" = 1 ]; then

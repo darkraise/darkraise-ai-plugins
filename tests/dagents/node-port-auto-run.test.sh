@@ -85,10 +85,12 @@ side() {
 # differ NAME DIR ARG… — the shell and node give the same stdout, stderr and
 # exit, and the node side starts node once.
 differ() {
+  side sh "${@:2}"
+  side node "${@:2}"
+  outputs "$1"
+}
+outputs() { # outputs NAME — the checks differ makes on the two sides' last calls
   local name=$1
-  shift
-  side sh "$@"
-  side node "$@"
   # The one usage line the port changes (the plan inventory's Changed strings).
   sed "s/1 failed (no handoff file, or jq or mktemp failed);/1 failed (no handoff file, or node failed);/" "$TMP/err.sh" > "$TMP/err.map" \
     && mv "$TMP/err.map" "$TMP/err.sh"
@@ -145,6 +147,110 @@ check "version mismatch: recorded" "$(jq -r '.mismatch.run + " " + .mismatch.at'
 same "version mismatch, already checked: stderr" "$TMP/err.node" "$TMP/err.sh"
 check "version mismatch, already checked: no warning" "$(cat "$TMP/err.node")" ""
 cp "$TMP/run.orig" "$RUN"
+
+# --- the read-only subcommands: the same output, exit and files ---
+STOPPED="$TMP/stopped"
+repo "$STOPPED"
+start_run "$STOPPED" s-3
+sh_ar() { # sh_ar DIR ARG… — a fixture step through the shell
+  (cd "$1" && DAGENTS_IMPL=sh bash "$AR" "${@:2}" >/dev/null 2>&1)
+}
+sh_ar "$STOPPED" --session s-3 decision add --id d3 --question 'Keep it?'
+sh_ar "$STOPPED" --session s-3 ruling add 'stopped ruling'
+sh_ar "$STOPPED" --session s-3 total holds
+sh_ar "$STOPPED" --session s-3 stop --reason 'a test stop'
+check "fixture: s-3's run is stopped" "$(_rs_field "$(run_state_file "$STOPPED" s-3)" active)" false
+sh_ar "$REPO" --session s-1 decision add --id d1 --question 'Which one?' --options 'a | b' --opus-reason "it's close" --task 4
+sh_ar "$REPO" --session s-1 decision add --id d2 --question 'Ünïcode — "quoted"'
+sh_ar "$REPO" --session s-1 ruling add 'first ruling'
+sh_ar "$REPO" --session s-1 ruling add "a ruling with 'quotes' and a	tab"
+sh_ar "$REPO" --session s-1 review-skip codex
+sh_ar "$REPO" --session s-1 review-skip agy --until 1000
+sh_ar "$REPO" --session s-1 total holds
+sh_ar "$REPO" --session s-1 total compactionSeconds
+sh_ar "$OTHER" --session s-2 ruling add 'other ruling'
+# A ruling jq -r prints as JSON, and a pending action.
+jq '.rulings += [{"why": ["x", 1]}]' < "$RUN" > "$TMP/run.json" && cp "$TMP/run.json" "$RUN"
+RUN2=$(run_state_file "$OTHER" s-2)
+jq '.pending = "compact"' < "$RUN2" > "$TMP/run.json" && cp "$TMP/run.json" "$RUN2"
+
+WATCH=("$REPO/.dagents" "$OTHER/.dagents" "$EMPTY/.dagents" "$STOPPED/.dagents" "$TMP/side/.dagents" "$HOME/.claude/dagents")
+dir_dump() { # dir_dump DIR — each file under DIR with its checksum, in name order
+  [ -d "$1" ] || return 0
+  find "$1" -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum
+}
+# differ_files NAME DIR ARG… — differ, and both sides leave the watched
+# directories byte for byte the same: what the shell changed is put back
+# before node runs.
+differ_files() {
+  local i d
+  for d in s-1 s-2 s-3; do beat "$d"; done
+  i=0
+  for d in "${WATCH[@]}"; do
+    dir_dump "$d" > "$TMP/dump.$i.before"
+    rm -rf "$TMP/snap.$i"
+    [ ! -d "$d" ] || cp -R "$d" "$TMP/snap.$i"
+    i=$((i + 1))
+  done
+  side sh "${@:2}"
+  : > "$TMP/files.sh"
+  i=0
+  for d in "${WATCH[@]}"; do
+    dir_dump "$d" > "$TMP/dump.$i"
+    cat "$TMP/dump.$i" >> "$TMP/files.sh"
+    if ! cmp -s "$TMP/dump.$i" "$TMP/dump.$i.before"; then
+      rm -rf "$d"
+      [ ! -d "$TMP/snap.$i" ] || cp -R "$TMP/snap.$i" "$d"
+    fi
+    i=$((i + 1))
+  done
+  side node "${@:2}"
+  : > "$TMP/files.node"
+  for d in "${WATCH[@]}"; do dir_dump "$d" >> "$TMP/files.node"; done
+  outputs "$1"
+  same "$1: files" "$TMP/files.node" "$TMP/files.sh"
+}
+
+READ_ONLY=("pending" "counters" "decision list" "ruling list" "list" "review-skipped codex" "review-skipped agy")
+read_only() { # read_only SCENARIO DIR SESSION — every read-only subcommand
+  local args
+  for args in "${READ_ONLY[@]}"; do
+    [ -z "${RESET_RUN:-}" ] || cp "$RESET_RUN" "$RUN"
+    # shellcheck disable=SC2086 # the words are the arguments
+    differ_files "$args, $1" "$2" --session "$3" $args
+  done
+}
+read_only "no run" "$EMPTY" s-none
+read_only "bound run" "$REPO" s-1
+check "bound run: the shell lists the decisions" "$(side sh "$REPO" --session s-1 decision list; grep -c '"id":"d' "$TMP/out.sh")" 2
+check "bound run: codex is skipped, agy is not" "$(side sh "$REPO" --session s-1 review-skipped codex; cat "$TMP/rc.sh")$(side sh "$REPO" --session s-1 review-skipped agy; cat "$TMP/rc.sh")" 01
+read_only "run in a linked worktree" "$TMP/side" s-1
+read_only "run in another repository" "$REPO" s-2
+read_only "stopped run" "$STOPPED" s-3
+check "stopped run: counters still read it" "$(side sh "$STOPPED" --session s-3 counters; sed -n 2p "$TMP/out.sh")" "holds: 1"
+cp "$RUN" "$TMP/run.ro"
+jq '.version = "0.0.1-test"' < "$RUN" > "$TMP/run.json" && cp "$TMP/run.json" "$RUN"
+cp "$RUN" "$TMP/run.mismatch"
+export DAGENTS_NOW=1700000000
+RESET_RUN="$TMP/run.mismatch" read_only "version mismatch" "$REPO" s-1
+check "version mismatch: the shell warns" "$(grep -c '^auto run: plugin version mismatch — run 0.0.1-test at ' "$TMP/err.sh")" 1
+side sh "$REPO" --session s-1 counters
+check "version mismatch: counters name the recorded one" "$(grep -c '^version mismatch: 0.0.1-test at ' "$TMP/out.sh")" 1
+unset DAGENTS_NOW
+cp "$TMP/run.ro" "$RUN"
+
+# The grammar: extra and missing arguments.
+USAGE_ARGS=("pending x" "counters x" "decision list x" "ruling list x" "list x" "review-skipped" "review-skipped ''"
+  "review-skipped a b")
+for args in "${USAGE_ARGS[@]}"; do
+  eval "set -- $args"
+  differ_files "usage: $args" "$REPO" --session s-1 "$@"
+done
+differ_files "list, no session" "$REPO" list
+NOREPO="$TMP/norepo"
+mkdir -p "$NOREPO"
+differ_files "list, outside a repository" "$NOREPO" list
+differ_files "counters, outside a repository" "$NOREPO" --session s-1 counters
 
 # --- no node, an old node ---
 err=$(cd "$REPO" && PATH="$NONODE_PATH" DAGENTS_IMPL=node bash "$AR" --session s-1 status 2>&1 >/dev/null); rc=$?

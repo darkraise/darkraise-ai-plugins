@@ -43,7 +43,7 @@ const sessionVar = () => process.env.AR_SESSION || '';
 
 // The path fs opens for a path the shell spells: under Git Bash a POSIX path
 // is converted, a path under HOME with HOME's one conversion.
-function fsPath(p) {
+export function fsPath(p) {
   if (!win32 || !p.startsWith('/')) return p;
   const home = msysVar('HOME');
   if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
@@ -76,7 +76,7 @@ function remove(file) {
 }
 
 // [ A -ef B ]
-function sameFile(a, b) {
+export function sameFile(a, b) {
   const x = stat(a);
   const y = stat(b);
   return Boolean(x && y && x.dev === y.dev && x.ino === y.ino);
@@ -173,7 +173,7 @@ function rank(v) {
   return Array.isArray(v) ? 5 : 6;
 }
 
-function jqCompare(a, b) {
+export function jqCompare(a, b) {
   const r = rank(a) - rank(b);
   if (r !== 0) return r;
   if (typeof a === 'number') return a - b;
