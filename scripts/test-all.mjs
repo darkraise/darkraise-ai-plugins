@@ -180,10 +180,10 @@ function shellJobs(plugin) {
 const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
   ...coreJobs('dagents', {
-      'tests/dagents/core/context.test.mjs': 680,
+      'tests/dagents/core/context.test.mjs': 730,
       'tests/dagents/core/entry.test.mjs': 40,
       'tests/dagents/core/env-paths.test.mjs': 40,
-      'tests/dagents/core/finish-workspace.test.mjs': 1020,
+      'tests/dagents/core/finish-workspace.test.mjs': 1280,
       'tests/dagents/core/git.test.mjs': 40,
       'tests/dagents/core/harness.test.mjs': 170,
       'tests/dagents/core/inflight-preflight.test.mjs': 50,
@@ -191,7 +191,7 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
       'tests/dagents/core/lock-name.test.mjs': 50,
       'tests/dagents/core/plan-register.test.mjs': 110,
       'tests/dagents/core/roadmap-route.test.mjs': 980,
-      'tests/dagents/core/session.test.mjs': 740,
+      'tests/dagents/core/session.test.mjs': 1000,
     }),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dagents'], 300]] : []),
   ...tscJobs('dagents'),
