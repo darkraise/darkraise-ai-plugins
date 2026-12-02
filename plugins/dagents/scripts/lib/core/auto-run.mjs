@@ -1,8 +1,25 @@
 // scripts/auto-run's Node port: main(argv) with the shell body's argument
 // grammar, output and exit codes, for the subcommands the bash wrapper above
 // that body sends here.
-import { now } from './env.mjs';
-import { arBound, arPathCache, arRunLive, arRunsJson, arState, arVersionCheck, jqCompare, jqPretty } from './session.mjs';
+import childProcess from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { failAt, isoNow, now } from './env.mjs';
+import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
+import { lockBase, replace } from './lock.mjs';
+import { toNative } from './paths.mjs';
+import {
+  ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, planLedgerAny,
+} from './plan.mjs';
+import { registerField } from './register.mjs';
+import {
+  arBeatAge, arBlockers, arBound, arCreate, arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice,
+  arLockRefusal, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId,
+  arRunLive, arRunsJson, arSameCheckout, arState, arUpdate, arUseFile, arVersionCheck, arWriteOk, AR_BEAT_SECONDS,
+  fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sessionGone,
+} from './session.mjs';
+import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
 const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
        auto-run [--session ID] resume [--run ID]
@@ -98,6 +115,11 @@ function status(args) {
     warn('auto-run: no auto run is bound to this session');
     return 3;
   }
+  return arStatus();
+}
+
+// ar_status: the run's line.
+function arStatus() {
   const state = arState();
   if (state === null) return 1;
   const line = statusLine(state);
@@ -222,6 +244,12 @@ function list(args) {
   if (args.length !== 0) return usage();
   const runs = arRunsJson();
   if (runs === null) return 1;
+  out(listLines(runs).map((line) => `${line}\n`).join(''));
+  return 0;
+}
+
+// _ar_list_lines: the list line of each run in RUNS.
+function listLines(runs) {
   const sorted = [...runs].sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
   const text = sorted.map((run) => {
     const stopped = alt(run.stopped, '');
@@ -238,8 +266,7 @@ function list(args) {
     lines.push(`${id} — ${state} — phase ${phase} — isolation ${iso} — session ${[...sid].slice(0, 8).join('')} ${live}`
       + ` — workspace ${ws || 'none'} — spec ${parts.slice(6).join('\x1f')}`);
   }
-  out(lines.map((line) => `${line}\n`).join(''));
-  return 0;
+  return lines;
 }
 
 // ar_review_skipped: 0 while FAMILY's recorded skip lasts, 1 when it does
@@ -263,7 +290,938 @@ function reviewSkipped(args) {
   return 1;
 }
 
-const COMMANDS = { status, pending, counters, list, decision, ruling, 'review-skipped': reviewSkipped };
+// $(…) cuts every trailing newline.
+const sub = (text) => text.replace(/\n+$/, '');
+const jqIs = (v, text) => typeof v === 'string' && v === text;
+
+// CMD 2>/dev/null
+function quiet(fn) {
+  const write = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    return fn();
+  } finally {
+    process.stderr.write = write;
+  }
+}
+
+function stat(file) {
+  try {
+    return fs.statSync(fsPath(file));
+  } catch {
+    return null;
+  }
+}
+
+// ar_ws_isolation ISOLATION: in-place in a feature workspace, which runs in
+// place, else ISOLATION.
+function arWsIsolation(isolation) {
+  if (isolation === 'worktree') {
+    const ws = quiet(() => wsTop('.'));
+    if (ws) {
+      warn(`auto-run: ${ws} is a feature workspace; isolation in-place`);
+      return 'in-place';
+    }
+  }
+  return isolation;
+}
+
+// ---- the subcommands that start, resume, bind and stop a run ---------------
+
+const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
+const AR_RESUME_CAP = 3;
+const SCRIPTS = fileURLToPath(new URL('../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
+const win32 = process.platform === 'win32';
+const sessionId = () => process.env.AR_SESSION || '';
+const isFile = (file) => Boolean(stat(file)?.isFile());
+const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
+// ar_get through ar_jq: \r taken out, trailing newlines cut.
+const get = (key) => sub((arGet(key) ?? '').replace(/\r/g, ''));
+const first8 = (s) => Array.from(s).slice(0, 8).join('');
+
+function remove(file) {
+  try {
+    fs.rmSync(fsPath(file), { force: true, recursive: true });
+  } catch {}
+}
+
+// git as the shell calls it: stderr shown, or dropped with QUIET.
+function git(args, { cwd, quietErr = false } = {}) {
+  const result = childProcess.spawnSync('git', args, {
+    encoding: 'utf8', cwd: cwd === undefined ? undefined : fsPath(cwd), stdio: ['ignore', 'pipe', quietErr ? 'ignore' : 'inherit'],
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+// FN with the environment variables of VARS set, then put back.
+function withEnv(vars, fn) {
+  const kept = {};
+  for (const [key, value] of Object.entries(vars)) {
+    kept[key] = process.env[key];
+    process.env[key] = value;
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [key, value] of Object.entries(kept)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+// A path handed to jq.exe as an argument: MSYS rewrites a POSIX one to its
+// Windows spelling unless MSYS_NO_PATHCONV is set.
+function jqArgPath(value) {
+  if (!win32 || process.env.MSYS_NO_PATHCONV !== undefined || !value.startsWith('/') || value.startsWith('//')) return value;
+  return toNative(value);
+}
+
+// dr_date +%Y-%m-%d: the local date, of DAGENTS_NOW when set.
+function localDate() {
+  const d = new Date(now() * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// jq's fromdateiso8601, null where it fails.
+function fromIso(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(v);
+  return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : null;
+}
+
+// The update ar_stop and ar_stop_file make.
+const stopUpdate = (reason, kind, at) => (state) => {
+  state.active = false;
+  state.stopped = reason === '' ? null : reason;
+  state.pending = null;
+  state.stoppedAt = at;
+  state.stoppedKind = kind === '' ? null : kind;
+  return state;
+};
+
+// ar_stop_file: stop the run in FILE whoever owns it, under the file's lock,
+// and settle a held finish lock of the run. The caller holds the run
+// directory's lock.
+function arStopFile(file, reason, kind = '') {
+  const rc = lockedStatus(file, () => arPut(file, stopUpdate(reason, kind, isoNow())));
+  if (rc !== 0) return rc;
+  if (withEnv({ AR_LOCK_PRIMARY: arFilePrimary(file) }, () => flSettleForRun(arRunId(file))) !== 0) {
+    warn(`auto-run: could not settle the finish lock of run ${arRunId(file)}; see finish-lock status`);
+  }
+  return 0;
+}
+
+// _ar_settle_run_lock: a held finish lock of the run in FILE settled, under
+// its primary's run directory lock; a failure is said.
+function settleRunLock(file) {
+  if (!file) return 0;
+  const primary = arFilePrimary(file);
+  if (!isFile(flFile(primary))) return 0;
+  const id = arRunId(file);
+  const rc = withEnv({ AR_LOCK_PRIMARY: primary }, () => arDirLocked(() => flSettleForRun(id)));
+  if (rc !== 0) warn(`auto-run: could not settle the finish lock of run ${id}; see finish-lock status`);
+  return 0;
+}
+
+function arStop(reason, kind = '') {
+  const path = arPath() ?? '';
+  const rc = arUpdate(stopUpdate(reason, kind, isoNow()));
+  if (rc !== 0) return rc;
+  return settleRunLock(path);
+}
+
+// _ar_own_run: refusal a for the session's active run in PRIMARY, or with
+// FORCE its stop. The caller holds PRIMARY's directory lock.
+function ownRun(primary, force) {
+  const runs = arRunsJson(primary);
+  if (runs === null) return 1;
+  const mine = runs.find((run) => run.session === sessionId() && run.active);
+  const file = mine === undefined ? '' : sub(jqText(mine.file).replace(/\r/g, ''));
+  if (!file) return 0;
+  if (force !== '1') {
+    warn(`auto-run: this session already owns an active auto run (${rawField(file, 'spec').replace(/\r/g, '')}); stop it with auto-run stop, or pass --force`);
+    return 4;
+  }
+  return arStopFile(file, 'replaced by a new start');
+}
+
+// The lines of a `[…] | join("\u001f")` read back by `read -r a b … rest`.
+function joined(rows) {
+  const text = rows.map((row) => row.map(joinText).join('\x1f')).join('\n').replace(/\r/g, '');
+  return text === '' ? [] : text.split('\n').map((line) => line.split('\x1f'));
+}
+const rest = (parts, n) => parts.slice(n).join('\x1f');
+
+// ---- start ------------------------------------------------------------------
+
+// ar_sweep_runs: retention. The caller holds the run directory's lock.
+function sweepRuns() {
+  const primary = process.env.AR_LOCK_PRIMARY || arPrimaryRoot();
+  if (!primary) return 1;
+  const runs = arRunsJson(primary);
+  if (runs === null) return 1;
+  if (runs.length === 0) return 0;
+  const at = now();
+  const rows = runs.map((run) => {
+    const t = fromIso(alt(run.stoppedAt, ''));
+    const kind = run.active ? 'active' : alt(run.stopped, '') === '' ? 'finished' : 'stopped';
+    return [run.file, kind, run.active || t === null ? '' : String(Math.floor(at - t)), alt(run.session, '')];
+  });
+  for (const parts of joined(rows)) {
+    const [file = '', kind = ''] = parts;
+    let age = parts[2] ?? '';
+    const sid = rest(parts, 3);
+    if (!file || !isFile(file)) continue;
+    if (!age || kind === 'active') {
+      const st = stat(file);
+      if (st === null) continue;
+      age = String(at - Math.floor(st.mtimeMs / 1000));
+    }
+    const n = Number(age);
+    const gone = kind === 'finished' ? n > 86400 : kind === 'stopped' ? n > 2592000 : n > 2592000 && sessionGone(sid) !== null;
+    if (!gone) continue;
+    remove(file);
+    remove(`${file}.lock`);
+    remove(`${file}.lockd`);
+  }
+  return 0;
+}
+
+// _ar_create_run: under the run directory's lock, the refusals a to e (FORCE
+// overrides a to c by stopping those runs), then FILE with STATE.
+function createRun(force, iso, file, state) {
+  if (sweepRuns() !== 0) return 1;
+  if (flSettle() !== 0) return 1;
+  const primary = arPrimaryRoot();
+  if (!primary) return 1;
+  const here = arHere();
+  if (here === null) return 1;
+  if (force !== '1') {
+    const rc = ownRun(primary, '0');
+    if (rc !== 0) return rc;
+  }
+  const blockers = arBlockers(here, iso);
+  if (blockers === null) return 1;
+  const each = blockers.map((line) => line.split('\t')).filter(([, f = '']) => f);
+  if (force !== '1' && each.length > 0) {
+    const refusal = arRefusal(each[0][0], each[0][1]);
+    if (refusal !== null) warn(refusal);
+    return 4;
+  }
+  const line = arLockRefusal(here, iso);
+  if (line !== null) {
+    warn(line);
+    return 4;
+  }
+  if (force === '1') {
+    const rc = ownRun(primary, '1');
+    if (rc !== 0) return rc;
+    for (const [, f] of each) {
+      if (arStopFile(f, `replaced by session ${first8(sessionId())}'s start`) !== 0) return 1;
+    }
+  }
+  const notice = arLockNotice();
+  if (notice !== null) warn(`auto-run: ${notice}`);
+  // A finish of another holder may have switched the primary: its base is the
+  // branch the lock recorded for the primary, not HEAD.
+  let pbranch = '';
+  if (arSameCheckout(here, primary) && flState() === 'held') {
+    const json = flJson() ?? '';
+    if (!flIsCaller(json, flCaller())) {
+      const v = json ? JSON.parse(json) : null;
+      pbranch = sub(jqText(alt(isObject(v) ? field(v, 'primaryBranch') : null, '')).replace(/\r/g, ''));
+    }
+  }
+  if (arCreate(file, state) !== 0) return 1;
+  if (pbranch && arPut(file, (s) => {
+    s.base = pbranch;
+    return s;
+  }) !== 0) {
+    remove(file);
+    return 1;
+  }
+  return 0;
+}
+
+// _ar_set_covers: under the register's lock, an empty Covers becomes SPEC.
+function setCovers(file, spec) {
+  if (registerField(file, 'Covers') !== '-') return 0;
+  if (failAt('ar-set-covers')) return 1;
+  try {
+    let text = fs.readFileSync(fsPath(file), 'utf8');
+    // Git Bash's awk drops the \r before each newline.
+    if (win32) text = text.replace(/\r\n/g, '\n');
+    const lines = text.split('\n');
+    if (lines[lines.length - 1] === '') lines.pop();
+    let done = false;
+    const body = lines.map((line) => {
+      if (done || !/^\*\*Covers:\*\*[ \t]*-[ \t\r]*$/.test(line)) return line;
+      done = true;
+      return `**Covers:** ${spec}`;
+    });
+    replace(file, body.map((line) => `${line}\n`).join(''));
+    return 0;
+  } catch {
+    return 1;
+  }
+}
+
+// ar_start after its checks: the register, then the run under the run
+// directory's lock.
+function startBound(spec, given, force, iso) {
+  let register = given;
+  const top = sub(git(['rev-parse', '--show-toplevel']).stdout.replace(/\r/g, ''));
+  let regfile = '';
+  let made = false;
+  if (!register) {
+    const slug = basenameOf(spec, '.md').replace(/-design$/, '').replace(/^[0-9]{4}-[0-9]{2}-[0-9]{2}-/, '');
+    register = `${dagentsName(dagentsDocsRoot(top), top)}/registers/${localDate()}-${slug}-auto.md`;
+    regfile = dagentsResolve(register, top);
+    if (!isFile(regfile)) {
+      try {
+        fs.mkdirSync(fsPath(regfile.slice(0, regfile.lastIndexOf('/'))), { recursive: true });
+        fs.writeFileSync(fsPath(regfile), `# Auto run: ${slug}\n\n**Source:** items the auto run for \`${spec}\` deferred\n**Covers:** ${spec}\n\n`
+          + '| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n');
+      } catch {
+        return 1;
+      }
+      made = true;
+    }
+  }
+  const headBranch = () => sub(git(['symbolic-ref', '--short', '-q', 'HEAD'], { quietErr: true }).stdout.replace(/\r/g, ''));
+  let base = headBranch();
+  // A lane's work merges into its workspace branch, so that is the run's base.
+  if (quiet(() => wsLanePlan(top))) {
+    const lws = quiet(() => wsTop(top));
+    if (lws) base = quiet(() => wsGet('branch', lws)) ?? headBranch();
+  }
+  const primary = arPrimaryRoot();
+  if (!primary) return 1;
+  // A start from a linked worktree is recorded: its plan may exist only there.
+  const started = arSameCheckout(top, primary) ? '' : toNative(top);
+  const workspace = started || (iso === 'in-place' ? toNative(primary) : '');
+  const rdir = arRunDir(primary);
+  if (rdir === null) return 1;
+  const runId = `${now()}-${process.env.DAGENTS_WRAPPER_PID || process.pid}-${crypto.randomInt(32768)}`;
+  const version = arPluginVersion() ?? '';
+  const state = {
+    active: true, session: sessionId(), runId, rebind: false, stopped: null, startedAt: isoNow(),
+    spec: jqArgPath(spec), plan: null, register: jqArgPath(register), base: base === '' ? null : base,
+    phase: 'spec', regime: 'normal', pending: null, resumePrompt: null, launch: null,
+    failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [],
+    setupDue: false, stalls: 0, stalledAt: null, compactionsSinceTask: 0,
+    totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
+    isolation: iso, branch: null, branchBase: null, carried: null,
+    startCheckout: started === '' ? null : started,
+    workspace: workspace === '' ? null : workspace,
+    version, root: jqArgPath(arPluginRoot()),
+  };
+  const file = `${rdir}/${runId}.json`;
+  // Under the run directory's lock, so two starts of one session never both
+  // find no run of it.
+  const rc = arDirLocked(() => createRun(force, iso, file, state));
+  if (rc !== 0) {
+    if (made) remove(regfile);
+    return rc;
+  }
+  arUseFile(file);
+  // A register opened at the spec review before the spec existed may still
+  // cover nothing, and next-step finds a register only through its Covers.
+  if (!regfile && register) regfile = dagentsResolve(register, top);
+  if (regfile && isFile(regfile) && registerField(regfile, 'Covers') === '-') {
+    let rcc = 1;
+    try {
+      const base2 = lockBase(regfile);
+      rcc = lockedStatus(base2, () => setCovers(regfile, spec));
+    } catch {}
+    if (rcc !== 0) warn(`auto-run: could not set **Covers:** in ${regfile} to ${spec}; set it by hand, or next-step finds no register`);
+  }
+  out(`${register}\n`);
+  return 0;
+}
+
+function arStart(spec, register, force, isoGiven) {
+  const primary = arPrimaryRoot();
+  if (!primary) {
+    warn('auto-run: not inside a git repository');
+    return 2;
+  }
+  const iso = arWsIsolation(isoGiven);
+  // Nothing would compact, switch or wake the run without the cockpit.
+  const age = arBeatAge(sessionId());
+  if (age === null || age > AR_BEAT_SECONDS) {
+    warn('auto-run: no live cockpit in this session');
+    return 2;
+  }
+  delete process.env.AR_RUN_FILE;
+  delete process.env.AR_RUN_FILE_SESSION;
+  return startBound(spec, register, force, iso);
+}
+
+function start(argv) {
+  const args = [...argv];
+  let spec = '';
+  let register = '';
+  let force = '0';
+  let iso = 'worktree';
+  while (args.length > 0) {
+    const flag = args[0];
+    if (flag === '--force') {
+      force = '1';
+      args.shift();
+      continue;
+    }
+    if (!['--spec', '--register', '--isolation'].includes(flag) || args.length < 2) return usage();
+    if (flag === '--spec') spec = args[1];
+    else if (flag === '--register') register = args[1];
+    else iso = args[1];
+    args.splice(0, 2);
+  }
+  if (!spec) return usage();
+  if (iso !== 'worktree' && iso !== 'in-place') {
+    warn('auto-run: --isolation must be worktree or in-place');
+    return 2;
+  }
+  const outside = quiet(() => wsOutside('spec', spec));
+  if (outside !== null) {
+    warn(`auto-run: ${outside}`);
+    return 4;
+  }
+  if (!sessionId()) {
+    warn(NO_SESSION);
+    return 2;
+  }
+  return arStart(spec, register, force, iso);
+}
+
+// ---- resume -----------------------------------------------------------------
+
+// ar_guard: the rule a task step here would break (1 the run's base, 2 off an
+// in-place run's branch, 3 a worktree run's primary), or 0.
+function arGuard() {
+  const iso = get('isolation');
+  const head = sub(git(['symbolic-ref', '--short', '-q', 'HEAD'], { quietErr: true }).stdout.replace(/\r/g, ''));
+  const base = get('base');
+  if (iso !== 'in-place' && arInPrimary()) return 3;
+  if ((base && head === base) || (!base && !head)) return 1;
+  if (iso === 'in-place') {
+    const branch = get('branch');
+    if (!branch || head !== branch) return 2;
+  }
+  return 0;
+}
+
+// ar_carried_hit: { status 0 and the first carried path committed since
+// branchBase | 1 none | 2 git cannot tell }.
+function arCarriedHit() {
+  const bb = get('branchBase');
+  if (!bb) return { status: 1 };
+  const state = arState();
+  if (state === null) return { status: 2 };
+  const items = jqEach(alt(field(state, 'carried'), []));
+  if (items === undefined) return { status: 2 };
+  const carried = sub(items.map((item) => `${rawText(item)}\n`).join('').replace(/\r/g, ''));
+  if (!carried) return { status: 1 };
+  const lines = new Set(carried.split('\n'));
+  // -m diffs a merge against each parent: a resolution can change a path alone.
+  const log = git(['log', '-m', '--no-renames', '--name-only', '-z', '--format=', `${bb}..HEAD`]);
+  if (log.status !== 0) return { status: 2 };
+  const paths = log.stdout.split('\0');
+  paths.pop();
+  for (const path of paths) {
+    if (path && lines.has(path)) return { status: 0, path };
+  }
+  return { status: 1 };
+}
+
+function resumeLocked(path) {
+  const v = readJson(path);
+  if (isObject(v) && v.active === true) {
+    warn('auto-run: the run is active, not stopped');
+    return 4;
+  }
+  const stopped = get('stopped');
+  if (!stopped) {
+    warn('auto-run: the run finished; there is nothing to resume');
+    return 4;
+  }
+  let kind = get('stoppedKind');
+  // A run stopped before stoppedKind existed is known by the reasons
+  // ar_task_complete writes.
+  if (!kind) {
+    if (stopped.startsWith('a task was completed ')) kind = 'guard';
+    else if ((stopped.startsWith('carried path ') && stopped.endsWith(' was committed') && stopped.length >= 27)
+      || stopped === 'git could not check the carried paths') kind = 'carried';
+  }
+  if (kind === 'guard') {
+    warn(`auto-run: the run stopped on a workspace guard (${stopped}) and cannot resume`);
+    return 4;
+  }
+  if (kind === 'carried') {
+    warn(`auto-run: the run stopped on a carried path (${stopped}) and cannot resume`);
+    return 4;
+  }
+  const hit = arCarriedHit();
+  if (hit.status === 0) {
+    warn(`auto-run: carried path ${hit.path} was committed; the run cannot resume`);
+    return 4;
+  }
+  if (hit.status === 2) {
+    warn('auto-run: git could not check the carried paths; the run cannot resume');
+    return 4;
+  }
+  const phase = get('phase');
+  if ((phase === 'execute' && get('setupDue') !== 'true') || phase === 'final') {
+    const rule = arGuard();
+    if (rule !== 0) {
+      if (rule === 1) warn("auto-run: HEAD is the run's base branch; resume from the run's workspace");
+      else if (rule === 2) warn(`auto-run: HEAD is off the run's branch ${get('branch')}; resume on it`);
+      else warn('auto-run: this is the primary checkout of a worktree run; resume from its worktree');
+      return 4;
+    }
+    if (get('isolation') === 'in-place') {
+      const branch = get('branch');
+      if (git(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).status !== 0) {
+        warn(`auto-run: the run's branch ${branch} is gone`);
+        return 4;
+      }
+    } else {
+      const plan = get('plan');
+      const top = sub(git(['rev-parse', '--show-toplevel']).stdout.replace(/\r/g, ''));
+      let found = null;
+      if (plan) {
+        try {
+          found = planLedgerAny(top, plan);
+        } catch (error) {
+          if (!(error instanceof ExitError)) throw error;
+        }
+      }
+      // Until Setup writes the ledger the worktree's path is not recorded, so
+      // any checkout holding the plan is taken for it.
+      const there = found !== null ? isDir(found[1]) : Boolean(plan) && isFile(dagentsResolve(plan, top));
+      if (!there) {
+        warn(`auto-run: the plan's worktree is gone (plan ${plan || 'none'})`);
+        return 4;
+      }
+    }
+  }
+  const version = arPluginVersion() ?? '';
+  const root = jqArgPath(arPluginRoot());
+  const at = isoNow();
+  return arPut(path, (s) => {
+    s.active = true;
+    s.session = sessionId();
+    s.rebind = false;
+    s.stopHistory = [...alt(s.stopHistory, []), { reason: field(s, 'stopped'), at: alt(field(s, 'stoppedAt'), null), resumedAt: at }];
+    Object.assign(s, {
+      stopped: null, stoppedAt: null, stoppedKind: null, stalls: 0, resumes: 0, failures: 0, apiErrors: 0,
+      compactionsSinceTask: 0, stalledAt: null, pending: null,
+      resumePrompt: null, launch: null, version, root,
+    });
+    return s;
+  });
+}
+
+// _ar_resume_checked: under the run directory's lock, refusals a to e for
+// the run's workspace (its home while it has none), then the resume.
+function resumeChecked(path) {
+  if (flSettle() !== 0) return 1;
+  const own = ownRun(arPrimaryRoot() ?? '', '0');
+  if (own !== 0) return own;
+  const runs = arRunsJson();
+  const mine = (runs ?? []).find((run) => run.file === path) ?? {};
+  const [occ = '', iso = '', home = ''] = runs === null ? []
+    : joined([[alt(alt(mine.workspace, mine.home), ''), alt(mine.isolation, 'worktree'), alt(mine.home, '')]])[0] ?? [];
+  const blockers = arBlockers(occ, iso, path);
+  if (blockers === null) return 1;
+  for (const line of blockers) {
+    const [rule, f = ''] = line.split('\t');
+    if (!f) continue;
+    const refusal = arRefusal(rule, f);
+    if (refusal !== null) warn(refusal);
+    return 4;
+  }
+  const line = arLockRefusal(home, iso);
+  if (line !== null) {
+    warn(line);
+    return 4;
+  }
+  return lockedStatus(path, () => resumeLocked(path));
+}
+
+function arResume(want) {
+  const primary = arPrimaryRoot();
+  if (!primary) {
+    warn('auto-run: not inside a git repository');
+    return 2;
+  }
+  const age = arBeatAge(sessionId());
+  if (age === null || age > AR_BEAT_SECONDS) {
+    warn('auto-run: no live cockpit in this session');
+    return 2;
+  }
+  delete process.env.AR_RUN_FILE;
+  delete process.env.AR_RUN_FILE_SESSION;
+  const runs = arRunsJson(primary);
+  if (runs === null) return 1;
+  const cands = runs.filter((run) => alt(run.stopped, '') !== '');
+  if (cands.length === 0) {
+    warn('auto-run: there is no auto run to resume');
+    return 4;
+  }
+  let path = '';
+  if (want) {
+    const hit = cands.find((run) => run.id === want);
+    path = hit === undefined ? '' : sub(jqText(alt(hit.file, '')).replace(/\r/g, ''));
+  } else {
+    // The stopped run whose workspace, or home while it has none, is here.
+    const here = arHere() ?? '';
+    let n = 0;
+    for (const parts of joined(cands.map((run) => [run.file, alt(alt(run.workspace, run.home), '')]))) {
+      const file = parts[0] ?? '';
+      if (!file || !arSameCheckout(rest(parts, 1), here)) continue;
+      path = file;
+      n += 1;
+    }
+    if (n !== 1) path = '';
+  }
+  if (!path || !isFile(path)) {
+    warn('auto-run: pass --run <id> to choose the run to resume:');
+    process.stderr.write(listLines(cands).map((line) => `${line}\n`).join(''));
+    return 4;
+  }
+  arUseFile(path);
+  const rc = arDirLocked(() => resumeChecked(path));
+  if (rc !== 0) return rc;
+  return arStatus();
+}
+
+function resume(args) {
+  if (!(args.length === 0 || (args.length === 2 && args[0] === '--run' && args[1]))) return usage();
+  if (!sessionId()) {
+    warn(NO_SESSION);
+    return 2;
+  }
+  return arResume(args[1] || '');
+}
+
+// ---- attach, setup-branch, stop, rebind -------------------------------------
+
+function attach(args) {
+  if (!(args.length === 2 && args[0] === '--plan' && args[1])) return usage();
+  if (!bound()) return 3;
+  return arUpdate((s) => {
+    s.plan = args[1];
+    return s;
+  });
+}
+
+function setupBranch(args) {
+  if (!(args.length === 1 && args[0])) return usage();
+  if (!bound()) return 3;
+  const name = args[0];
+  const recorded = get('branch');
+  if (recorded) {
+    warn(`auto-run: the run's branch is already recorded: ${recorded}`);
+    return 4;
+  }
+  if (name === get('base')) {
+    warn(`auto-run: ${name} is the run's base branch`);
+    return 4;
+  }
+  if (sub(git(['symbolic-ref', '--short', '-q', 'HEAD'], { quietErr: true }).stdout) !== name) {
+    warn(`auto-run: HEAD is not on ${name}`);
+    return 4;
+  }
+  const headRun = git(['rev-parse', 'HEAD']);
+  const head = sub(headRun.stdout);
+  if (headRun.status !== 0 || !head) return 1;
+  const topRun = git(['rev-parse', '--show-toplevel']);
+  if (topRun.status !== 0) return 1;
+  const top = sub(topRun.stdout);
+  let register = dagentsResolve(get('register'), top);
+  if (register.startsWith(`${top}/`)) register = register.slice(top.length + 1);
+  const statusRun = git(['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (statusRun.status !== 0) return 1;
+  const entries = statusRun.stdout.split('\0');
+  entries.pop();
+  const staged = [];
+  const paths = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const xy = entry.slice(0, 2);
+    const path = entry.slice(3);
+    if (xy[0] !== ' ' && xy[0] !== '?') staged.push(path);
+    if (path !== register) paths.push(path);
+    if (/[RC]/.test(xy) && i + 1 < entries.length) {
+      i += 1;
+      if (entries[i] !== register) paths.push(entries[i]);
+    }
+  }
+  if (staged.length > 0) {
+    warn(`auto-run: staged changes in this checkout: ${staged.join(' ')}`);
+    return 4;
+  }
+  const carried = paths.map((p) => p.replace(/\r/g, '')).filter((p) => p !== '');
+  const state = arPath();
+  if (state === null) return 1;
+  const seen = rawField(state, 'runId');
+  return lockedStatus(state, () => {
+    const ok = arWriteOk(state, seen);
+    if (ok !== 0) return ok;
+    const again = rawField(state, 'branch').replace(/\r/g, '');
+    if (again) {
+      warn(`auto-run: the run's branch is already recorded: ${again}`);
+      return 4;
+    }
+    return arPut(state, (s) => {
+      s.branch = name;
+      s.branchBase = head;
+      s.carried = carried;
+      return s;
+    });
+  });
+}
+
+// ar_stop_stale: stop, from any session, every active run here whose owner
+// is gone, and print what each leaves undecided; 3 when no owner is gone.
+function stopStale() {
+  return arDirLocked(() => {
+    const runs = arRunsJson();
+    if (runs === null) return 1;
+    const active = runs.filter((run) => run.active).sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
+    let n = 0;
+    for (const parts of joined(active.map((run) => [run.file, alt(run.session, ''), run.id, alt(run.spec, 'none')]))) {
+      const [file = '', sid = '', id = ''] = parts;
+      if (!file || sessionGone(sid) === null) continue;
+      if (arStopFile(file, `owner session ${sid} is gone`) !== 0) return 1;
+      n += 1;
+      out(`auto-run: stopped ${id} (${rest(parts, 3)}) — owner session ${sid} is gone\n`);
+      const v = readJson(file);
+      const prefixed = (prefix, key, text) => {
+        const items = isObject(v) ? jqEach(alt(field(v, key), [])) : undefined;
+        if (items === undefined) return;
+        const body = items.map((item) => `${text(item)}\n`).join('').replace(/\r/g, '');
+        out(body.split('\n').slice(0, -1).map((line) => `${prefix}${line}\n`).join(''));
+      };
+      prefixed('pending decision: ', 'decisions', compactText);
+      prefixed('ruling: ', 'rulings', rawText);
+    }
+    if (n > 0) return 0;
+    warn('auto-run: no auto run has a gone owner');
+    return 3;
+  });
+}
+
+function stop(args) {
+  if (args[0] === '--stale') return args.length === 1 ? stopStale() : usage();
+  let reason = '';
+  if (args[0] === '--reason') {
+    if (args.length !== 2) return usage();
+    reason = args[1];
+  } else if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  return arStop(reason);
+}
+
+// The cockpit rebinds from the session that replaced the cleared one, so no
+// session check applies: the waiting clear is what authorises the rebind.
+function rebind(args) {
+  if (!(args.length === 4 && args[0] === '--to' && args[1] && args[2] === '--run' && args[3])) return usage();
+  const [, id, , runId] = args;
+  const hit = (arRunsJson() ?? []).find((run) => jqIs(run.id, runId) && run.active && run.rebind === true);
+  const path = hit === undefined ? '' : sub(jqText(alt(hit.file, '')).replace(/\r/g, ''));
+  if (!path) {
+    warn('auto-run: no clear is waiting for its session');
+    return 4;
+  }
+  arUseFile(path);
+  return lockedStatus(path, () => {
+    const v = readJson(path);
+    if (!(isObject(v) && v.active === true && v.rebind === true)) {
+      warn('auto-run: no clear is waiting for its session');
+      return 4;
+    }
+    return arPut(path, (s) => {
+      Object.assign(s, { session: id, rebind: false, pending: 'resume', failures: 0, regime: 'normal' });
+      return s;
+    });
+  });
+}
+
+// ---- clear ------------------------------------------------------------------
+
+// ar_fenced FILE HEADING: the lines of the first fence after the line that
+// starts with HEADING.
+function fenced(file, heading) {
+  let text;
+  try {
+    text = fs.readFileSync(fsPath(file), 'utf8');
+  } catch {
+    return '';
+  }
+  if (win32) text = text.replace(/\r\n/g, '\n');
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  const kept = [];
+  let seen = false;
+  let open = false;
+  for (const line of lines) {
+    if (!seen) {
+      if (line.startsWith(heading)) seen = true;
+      continue;
+    }
+    if (!open) {
+      if (line.startsWith('```')) open = true;
+      continue;
+    }
+    if (line.startsWith('```')) break;
+    kept.push(line);
+  }
+  return sub(kept.map((line) => `${line}\n`).join(''));
+}
+
+// ar_owner_handoff DIR SID: the newest handoff whose next-step marker
+// carries session=SID.
+function ownerHandoff(dir, sid) {
+  if (!sid) return '';
+  let best = '';
+  let bestMt = -1;
+  for (const f of dagentsHandoffFiles(dir)) {
+    if (!isFile(f)) continue;
+    let text = '';
+    try {
+      text = fs.readFileSync(fsPath(f), 'utf8').replace(/\r/g, '');
+    } catch {}
+    const markers = text.split('\n').filter((line) => /^<!-- next-step: .* -->$/.test(line));
+    let m = markers.length > 0 ? markers[markers.length - 1].slice('<!-- next-step: '.length) : '';
+    const cut = m.indexOf(' subject=');
+    if (cut >= 0) m = m.slice(0, cut);
+    if (!m.split(/[ \t\n]+/).includes(`session=${sid}`)) continue;
+    const st = stat(f);
+    const mt = st === null ? 0 : Math.floor(st.mtimeMs / 1000);
+    if (mt > bestMt) {
+      best = f;
+      bestMt = mt;
+    }
+  }
+  return best;
+}
+
+// ar_plan_checkout HERE PLAN: HERE when PLAN exists there, else the checkout
+// the run started in when it holds it, else HERE.
+function planCheckout(here, plan) {
+  for (const c of [here, get('startCheckout')]) {
+    if (!c || !isDir(c)) continue;
+    if (isFile(dagentsResolve(plan, c))) return c;
+  }
+  return here;
+}
+
+// ar_handoff: { status, prompt, model, effort } from the handoff next-step
+// just wrote; status 5 when another live session holds the plan's handoff.
+function arHandoff() {
+  const primary = arPrimaryRoot();
+  if (!primary) return { status: 1 };
+  const top = git(['rev-parse', '--show-toplevel'], { quietErr: true });
+  let here = top.status === 0 ? sub(top.stdout.replace(/\r/g, '')) : primary;
+  const plan = get('plan');
+  let latest = '';
+  let why = '';
+  if (plan) {
+    here = planCheckout(here, plan);
+    const ns = childProcess.spawnSync('bash', [toNative(`${SCRIPTS}/next-step`), '--target', plan], {
+      cwd: fsPath(here), encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'],
+    });
+    if (ns.error) throw ns.error;
+    const said = (ns.stderr || '').split('\n').filter((line) => line.startsWith('next-step: '));
+    // 7: another live session holds the plan's handoff, and next-step has
+    // stopped this session's run; its line names the holder.
+    if (ns.status === 7) {
+      process.stderr.write(said.map((line) => `${line}\n`).join(''));
+      return { status: 5 };
+    }
+    if (ns.status === 0) latest = sub(ns.stdout);
+    else why = said[0] ?? '';
+  } else {
+    latest = ownerHandoff(here, get('session'));
+  }
+  const prompt = latest && isFile(latest) ? fenced(latest, 'Paste as the first prompt:') : '';
+  if (!prompt) {
+    warn(`auto-run: no first prompt in ${latest || 'any handoff of this run'}; run scripts/next-step first${why ? ` (${why})` : ''}`);
+    return { status: 1 };
+  }
+  const launch = fenced(latest, 'Launch in ').split('\n')[0];
+  const m = /claude --model ([^ ]+) --effort ([^ ]+)/.exec(launch);
+  return { status: 0, prompt, model: m ? m[1] : '', effort: m ? m[2] : '' };
+}
+
+// ar_prompt_names_plan: PROMPT names PLAN's file as a whole word.
+function promptNamesPlan(prompt, plan) {
+  const name = basenameOf(plan.replace(/\/+$/, '') || plan);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9._-])${escaped}($|[^A-Za-z0-9_-])`).test(prompt);
+}
+
+// ar_capped UPDATE: arUpdate with UPDATE(state, capStop), where
+// capStop(n, cap, reason) stops the run once n reaches cap; 5 when this
+// update stopped the run.
+function capped(update) {
+  const at = isoNow();
+  const capStop = (s, n, cap, reason) => {
+    if (n >= cap) Object.assign(s, { active: false, stopped: reason, stoppedAt: at, stoppedKind: null, pending: null });
+    return s;
+  };
+  const rc = arUpdate((s) => update(s, capStop));
+  if (rc !== 0) return rc;
+  const state = arState();
+  if (!(state !== null && state.active === false && state.stoppedAt === at)) return 0;
+  settleRunLock(arPath() ?? '');
+  return 5;
+}
+
+function arClear(isPhase) {
+  const h = arHandoff();
+  if (h.status !== 0) return h.status;
+  // The plan's checkout may hold a block another session left there for
+  // another plan; storing its prompt would resume the wrong plan.
+  const plan = get('plan');
+  if (plan && !promptNamesPlan(h.prompt, plan)) {
+    warn(`auto-run: the handoff's first prompt names another plan than ${plan}; run scripts/next-step ${plan} again`);
+    return 4;
+  }
+  if (!isPhase) {
+    const rc = capped((s, capStop) => {
+      s.resumes = alt(s.resumes, 0) + 1;
+      return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+    });
+    if (rc === 5) warn(`auto-run: stopped — ${AR_RESUME_CAP} self-resumes in a row without a completed task`);
+    if (rc !== 0) return rc;
+  }
+  return arUpdate((s) => {
+    s.pending = 'clear';
+    s.rebind = true;
+    s.resumePrompt = h.prompt;
+    s.launch = h.model === '' ? null : { model: h.model, effort: h.effort };
+    return s;
+  });
+}
+
+function clear(args) {
+  let isPhase;
+  if (args.length === 0) isPhase = false;
+  else if (args.length === 1 && args[0] === '--phase') isPhase = true;
+  else return usage();
+  if (!bound()) return 3;
+  return arClear(isPhase);
+}
+
+const COMMANDS = {
+  status, pending, counters, list, decision, ruling, 'review-skipped': reviewSkipped,
+  start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop,
+};
 
 export function main(argv) {
   const args = [...argv];
