@@ -12,7 +12,9 @@ if [ "${DAGENTS_IMPL:-}" != sh ]; then
   case $_w_cmd in decision | ruling) _w_cmd="$_w_cmd $_w_sub" ;; esac
   case $_w_cmd in
     status | pending | counters | list | review-skipped | 'decision list' | 'ruling list' \
-      | start | resume | attach | setup-branch | clear | rebind | stop)
+      | start | resume | attach | setup-branch | clear | rebind | stop \
+      | phase | task-complete | 'ruling add' | 'decision add' | 'decision clear' | compacted | verdict | after-compact \
+      | failure | api-error | total | review-skip | switch | resumed | stalled | carried)
       _w_node=1
       case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
       if [ "$_w_node" = 1 ]; then
