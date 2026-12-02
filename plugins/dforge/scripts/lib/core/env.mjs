@@ -30,6 +30,66 @@ export function isoNow() {
   return new Date(now() * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// jq's localtime | strftime("%H:%M") for epoch SECS. jq.exe on Git Bash reads
+// TZ as the Windows C runtime does, not as an IANA zone: three characters of
+// name, hours west (optionally :mm[:ss]), and any text after that turns on
+// daylight time by US rules, so "Asia/Kathmandu" reads as UTC.
+export function localHm(secs) {
+  const tz = process.env.TZ;
+  if (process.platform === 'win32' && tz) {
+    const local = new Date((secs - crtWest(tz, secs)) * 1000);
+    return `${pad2(local.getUTCHours())}:${pad2(local.getUTCMinutes())}`;
+  }
+  const date = new Date(secs * 1000);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+// Seconds west of UTC at SECS under the C runtime's reading of TZ.
+function crtWest(tz, secs) {
+  const atol = (s) => {
+    const m = /^\s*([+-]?)([0-9]*)/.exec(s);
+    return (m[1] === '-' ? -1 : 1) * Number(m[2] || 0);
+  };
+  let rest = tz.slice(3);
+  const negative = rest[0] === '-';
+  if (negative) rest = rest.slice(1);
+  let west = atol(rest) * 3600;
+  rest = rest.replace(/^[+0-9]*/, '');
+  if (rest[0] === ':') {
+    rest = rest.slice(1);
+    west += atol(rest) * 60;
+    rest = rest.replace(/^[0-9]*/, '');
+    if (rest[0] === ':') {
+      rest = rest.slice(1);
+      west += atol(rest);
+      rest = rest.replace(/^[0-9]*/, '');
+    }
+  }
+  if (negative) west = -west;
+  return rest !== '' && usDaylight(secs - west) ? west - 3600 : west;
+}
+
+// Whether standard local time STD (epoch seconds) falls in US daylight time:
+// from 02:00 standard on its first day to 01:00 standard on its last.
+function usDaylight(std) {
+  const year = new Date(std * 1000).getUTCFullYear();
+  const sunday = (month, nth) => {
+    const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    return 1 + ((7 - first) % 7) + 7 * (nth - 1);
+  };
+  const last = (month) => {
+    const end = new Date(Date.UTC(year, month + 1, 0));
+    return end.getUTCDate() - end.getUTCDay();
+  };
+  const [startMonth, startDay, endMonth, endDay] = year >= 2007 ? [2, sunday(2, 2), 10, sunday(10, 1)]
+    : year >= 1987 ? [3, sunday(3, 1), 9, last(9)] : [3, last(3), 9, last(9)];
+  const start = Date.UTC(year, startMonth, startDay, 2) / 1000;
+  const end = Date.UTC(year, endMonth, endDay, 1) / 1000;
+  return std >= start && std < end;
+}
+
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
 // dr_pause: at the point DFORGE_PAUSE_AT names, create POINT.reached in
