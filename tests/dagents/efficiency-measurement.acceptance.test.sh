@@ -274,7 +274,7 @@ arrun "$RV" v1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RV" v1 attach --plan docs/plans/p.md >/dev/null 2>&1
 check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$(run_state_file "$RV")")" "[\"$VERSION\",\"$P\"]"
 mkroot() { # mkroot DIR VERSION — a copy of the plugin at another root and version
-  mkdir -p "$1"; cp -R "$P/scripts" "$P/skills" "$P/reference" "$P/criteria" "$P/agents" "$P/.claude-plugin" "$1/" 2>/dev/null
+  mkdir -p "$1"; cp -R "$P/scripts" "$P/skills" "$P/reference" "$P/criteria" "$P/agents" "$P/.claude-plugin" "$P/config" "$1/" 2>/dev/null
   jq --arg v "$2" '.version = $v' "$(native "$P/.claude-plugin/plugin.json")" > "$1/.claude-plugin/plugin.json"
 }
 mkroot "$TMP/other-9" 9.9.9
