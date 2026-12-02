@@ -1,7 +1,8 @@
 // scripts/auto-run's Node port: main(argv) with the shell body's argument
 // grammar, output and exit codes, for the subcommands the bash wrapper above
 // that body sends here.
-import { arBound, arPathCache, arState, arVersionCheck } from './session.mjs';
+import { now } from './env.mjs';
+import { arBound, arPathCache, arRunLive, arRunsJson, arState, arVersionCheck, jqCompare, jqPretty } from './session.mjs';
 
 const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
        auto-run [--session ID] resume [--run ID]
@@ -106,7 +107,163 @@ function status(args) {
   return 0;
 }
 
-const COMMANDS = { status };
+// ---- the read-only subcommands ---------------------------------------------
+
+function bound() {
+  if (arBound()) return true;
+  warn('auto-run: no auto run is bound to this session');
+  return false;
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// .KEY: null on null, undefined (jq's error) on a value that has no keys.
+function jqField(v, key) {
+  if (v === null) return null;
+  return isObject(v) ? field(v, key) : undefined;
+}
+
+// .[]: an array's elements, an object's values; undefined where jq fails.
+function jqEach(v) {
+  if (Array.isArray(v)) return v;
+  return isObject(v) ? Object.values(v) : undefined;
+}
+
+// jq -r's text for one output: a string raw, anything else as jq prints it.
+const rawText = (v) => (typeof v === 'string' ? v : jqPretty(v).replace(/\n$/, ''));
+// jq -c's text for one output.
+const compactText = (v) => JSON.stringify(v).replace(/\x7f/g, '\\u007f');
+
+// jq's lines through tr -d '\r'.
+function print(lines) {
+  out(lines.map((line) => `${line}\n`).join('').replace(/\r/g, ''));
+}
+
+// What a pipeline from ar_state prints: a state that is gone fails it
+// (status 1) with nothing printed.
+function fromState(each) {
+  const state = arState();
+  if (state === null) return 1;
+  const lines = [];
+  const rc = each(state, lines);
+  print(lines);
+  return rc;
+}
+
+function pending(args) {
+  if (args.length !== 0) return usage();
+  if (!bound()) return 3;
+  return fromState((state, lines) => {
+    lines.push(rawText(alt(field(state, 'pending'), 'none')));
+    return 0;
+  });
+}
+
+// (.KEY // [])[] printed by TEXT, each line; 5 where jq fails.
+function listed(key, text) {
+  return fromState((state, lines) => {
+    const items = jqEach(alt(field(state, key), []));
+    if (items === undefined) return 5;
+    for (const item of items) lines.push(text(item));
+    return 0;
+  });
+}
+
+function decision(args) {
+  if (args[0] !== 'list' || args.length !== 1) return usage();
+  if (!bound()) return 3;
+  return listed('decisions', compactText);
+}
+
+function ruling(args) {
+  if (args.length !== 1 || args[0] !== 'list') return usage();
+  if (!bound()) return 3;
+  return listed('rulings', rawText);
+}
+
+// ar_counters, bound or not: any failure reads as no run in this checkout.
+function counters(args) {
+  if (args.length !== 0) return usage();
+  const state = arState();
+  const lines = [];
+  let ok = state !== null;
+  if (ok) {
+    const t = alt(field(state, 'totals'), {});
+    if (!isObject(t)) {
+      ok = false;
+    } else {
+      const total = (key) => jqText(alt(field(t, key), 0));
+      lines.push(`compactions: ${jqText(alt(field(state, 'compactions'), 0))} (${total('compactionSeconds')} s)`,
+        `holds: ${total('holds')}`, `stalls: ${total('stalls')}`, `API errors: ${total('apiErrors')}`,
+        `reconcile prompts: ${total('reconcilePrompts')}`, `panel failures: ${total('panelFailures')}`);
+      const m = field(state, 'mismatch');
+      if (m !== null) {
+        if (isObject(m)) {
+          const f = (key) => jqText(field(m, key));
+          lines.push(`version mismatch: ${f('run')} at ${f('root')} vs ${f('call')} at ${f('callRoot')}`);
+        } else {
+          ok = false;
+        }
+      }
+    }
+  }
+  print(lines);
+  if (ok) return 0;
+  warn('auto-run: no auto run in this checkout');
+  return 3;
+}
+
+// jq's join: null as nothing, a string raw, anything else as JSON.
+const joinText = (v) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+
+// ar_list: one line per run of this repository, oldest first, read back as
+// the shell's read loop splits jq's lines.
+function list(args) {
+  if (args.length !== 0) return usage();
+  const runs = arRunsJson();
+  if (runs === null) return 1;
+  const sorted = [...runs].sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
+  const text = sorted.map((run) => {
+    const stopped = alt(run.stopped, '');
+    const state = run.active ? 'active' : typeof stopped === 'string' && stopped === '' ? 'finished' : 'stopped';
+    return [run.id, state, alt(run.phase, 'none'), alt(run.isolation, 'none'), alt(run.session, ''),
+      alt(run.workspace, ''), alt(run.spec, 'none')].map(joinText).join('\x1f');
+  }).join('\n').replace(/\r/g, '');
+  const lines = [];
+  for (const line of text === '' ? [] : text.split('\n')) {
+    const parts = line.split('\x1f');
+    const [id = '', state = '', phase = '', iso = '', sid = '', ws = ''] = parts;
+    if (!id) continue;
+    const live = arRunLive(sid) ? 'live' : 'gone';
+    lines.push(`${id} — ${state} — phase ${phase} — isolation ${iso} — session ${[...sid].slice(0, 8).join('')} ${live}`
+      + ` — workspace ${ws || 'none'} — spec ${parts.slice(6).join('\x1f')}`);
+  }
+  out(lines.map((line) => `${line}\n`).join(''));
+  return 0;
+}
+
+// ar_review_skipped: 0 while FAMILY's recorded skip lasts, 1 when it does
+// not, 5 where jq fails on the state.
+function reviewSkipped(args) {
+  if (args.length !== 1 || !args[0]) return usage();
+  if (!bound()) return 3;
+  const state = arState();
+  if (state === null) return 4;
+  const items = jqEach(alt(field(state, 'reviewSkips'), []));
+  if (items === undefined) return 5;
+  const at = now();
+  for (const item of items) {
+    const family = jqField(item, 'family');
+    if (family === undefined) return 5;
+    if (typeof family !== 'string' || family !== args[0]) continue;
+    const until = jqField(item, 'until');
+    if (until === undefined) return 5;
+    if (until === null || jqCompare(until, at) > 0) return 0;
+  }
+  return 1;
+}
+
+const COMMANDS = { status, pending, counters, list, decision, ruling, 'review-skipped': reviewSkipped };
 
 export function main(argv) {
   const args = [...argv];
