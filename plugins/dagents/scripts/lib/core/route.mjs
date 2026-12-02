@@ -70,9 +70,22 @@ class JqError extends Error {}
 
 const compact = (v) => JSON.stringify(v).replace(/\x7f/g, '\\u007f');
 
+// jq 1.8 (jq.exe on Git Bash, Homebrew's on macOS) cuts at 30 bytes instead,
+// first slicing a long string to 30 characters, ends on a whole character and
+// keeps the closing quote or bracket.
+const JQ18 = process.platform === 'win32' || process.platform === 'darwin';
+
 function dump(v) {
-  const bytes = Buffer.from(compact(v));
-  return bytes.length > 14 ? `${bytes.subarray(0, 11).toString()}...` : bytes.toString();
+  if (!JQ18) {
+    const bytes = Buffer.from(compact(v));
+    return bytes.length > 14 ? `${bytes.subarray(0, 11).toString()}...` : bytes.toString();
+  }
+  const bytes = Buffer.from(compact(typeof v === 'string' && Buffer.byteLength(v) > 30 ? Array.from(v).slice(0, 30).join('') : v));
+  if (bytes.length <= 29) return bytes.toString();
+  const delim = { '"': '"', '[': ']', '{': '}' }[String.fromCharCode(bytes[0])] ?? '';
+  let l = 30 - (delim ? 5 : 4);
+  while (l > 0 && (bytes[l] & 0xc0) === 0x80) l--;
+  return `${bytes.subarray(0, l).toString()}...${delim}`;
 }
 
 const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
@@ -111,9 +124,11 @@ function blockedCase(file) {
   }
 }
 
-// The lines awk reads from FILE: only a trailing \r cut.
+// The lines awk reads from FILE: only a trailing \r cut, after Git Bash's
+// gawk has dropped the \r before each \n.
 function awkLines(file) {
-  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const text = fs.readFileSync(file, 'utf8');
+  const lines = (process.platform === 'win32' ? text.replace(/\r\n/g, '\n') : text).split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines.map((line) => line.replace(/\r$/, ''));
 }

@@ -27,6 +27,7 @@ export function shellCall(lib, fn, args = [], opts = {}) {
 // its state before the chunk. The scripts reach bash through a NUL-separated
 // file, since a Windows command line holds 32,767 characters and drops a \r;
 // a script copies bytes that must hold a \r from DIR/in/<name> (fixtures).
+// A script reads /dev/null, never the rest of the case list.
 const BODY = `set -uo pipefail
 d=$1 start=$2 n=$3; shift 3
 w=("\${@:1:n}"); shift "$n"
@@ -36,7 +37,7 @@ eval "$(cat "$d/prelude")"
 k=0; for x in \${w[@]+"\${w[@]}"}; do [ ! -e "$x" ] || cp -a "$x" "$d/snap$k"; k=$((k + 1)); done
 i=$start
 while IFS= read -r -d '' s; do
-  ( eval "$s" ) >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
+  ( eval "$s" ) </dev/null >"$d/$i.out" 2>"$d/$i.err"; echo $? >"$d/$i.st"
   case $s in
     '#pure'*) ;;
     *) k=0
@@ -99,7 +100,11 @@ export function runBatch(libs, scripts, opts = {}) {
     } catch {
       throw new Error(`runBatch: the runner left no result (status ${run.status}, ${run.error ?? ''}): ${run.stderr}`);
     }
-    if (r.timedOut) throw new Error(`runBatch: timed out after ${timeoutMs} ms in scripts ${start}..${start + chunk - 1}: ${r.stderr}`);
+    if (r.timedOut) {
+      let at = start;
+      while (at < scripts.length && fs.existsSync(`${dir}/${at}.st`)) at++;
+      throw new Error(`runBatch: timed out after ${timeoutMs} ms in scripts ${start}..${start + chunk - 1}, running ${at}: ${scripts[at] ?? ''}: ${r.stderr}`);
+    }
     if (r.status !== 0) throw new Error(`runBatch: batch exited ${r.status}${r.signal ? ` (${r.signal})` : ''}${r.error ? ` (${r.error})` : ''}: ${r.stderr}`);
   }
 }

@@ -467,8 +467,8 @@ function writeCases() {
     ['ar_version_check', 'ar_version_check', () => { S.arVersionCheck(); return 0; }, 'status', {}, F.main, { AR_SESSION: 's2' }],
     ['ar_bound', 'ar_bound', () => S.arBound(), 'bool', {}, F.main, { AR_SESSION: 's1', DFORGE_FAIL_AT: 'ar-state-read' }],
     ['ar_bound', 'ar_bound', () => S.arBound(), 'bool', {}, F.main, { AR_SESSION: 's2', AR_RUN_FILE: F.a, AR_RUN_FILE_SESSION: 's2' }],
-    ['ar_binding_around', 'ar_binding_around s1 /p true', () => S.arBindingAround('s1', '/p', () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '0' }],
-    ['ar_binding_around', 'ar_binding_around s30 /p true', () => S.arBindingAround('s30', '/p', () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '00' }],
+    ['ar_binding_around', `ar_binding_around s1 ${q(F.main)} true`, () => S.arBindingAround('s1', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '0' }],
+    ['ar_binding_around', `ar_binding_around s30 ${q(F.main)} true`, () => S.arBindingAround('s30', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '00' }],
     ...['n1', 'newer'].map((nonce) => ['_ar_binding_rollback', `_ar_binding_rollback "$HOME/.claude/dforge/sessions/run/s1.json" ${nonce} ''`,
       () => S.arBindingRollback(`${F.home}/.claude/dforge/sessions/run/s1.json`, nonce, ''), 'status', {}, F.main]),
   ];
@@ -510,18 +510,19 @@ test('diff: writes leave the same files', () => {
 
 test('diff: a binding write prints the nonce it writes', () => {
   const file = `${F.home}/.claude/dforge/sessions/run/s40.json`;
-  const shell = shellCall('auto-run', 'eval', ['set -uo pipefail; ar_binding_write s40 /p'], { cwd: F.main, env: { ...BASE, PWD: F.main } });
+  // A primary as git prints it: on Git Bash a POSIX /p would reach jq.exe as P:/.
+  const shell = shellCall('auto-run', 'eval', [`set -uo pipefail; ar_binding_write s40 ${q(F.main)}`], { cwd: F.main, env: { ...BASE, PWD: F.main } });
   const shellFile = fs.readFileSync(file, 'utf8');
   const shellMode = fs.statSync(file).mode & 0o777;
   fs.rmSync(file);
-  const nonce = inProcess(F.main, BASE, () => S.arBindingWrite('s40', '/p'));
+  const nonce = inProcess(F.main, BASE, () => S.arBindingWrite('s40', F.main));
   const nodeFile = fs.readFileSync(file, 'utf8');
   const nodeMode = fs.statSync(file).mode & 0o777;
   fs.rmSync(file);
   const shellNonce = shell.stdout.trim();
   assert.match(shellNonce, new RegExp(`^${NOW}-[0-9]+-[0-9]+$`));
   assert.match(nonce, new RegExp(`^${NOW}-[0-9]+-[0-9]+$`));
-  assert.equal(shellFile, json({ primary: '/p', nonce: shellNonce, at: NOW }));
+  assert.equal(shellFile, json({ primary: F.main, nonce: shellNonce, at: NOW }));
   assert.equal(nodeFile, shellFile.replace(shellNonce, nonce));
   if (!win32) assert.equal(nodeMode, shellMode);
   assert.deepEqual(fs.readdirSync(`${F.home}/.claude/dforge/sessions/run`).filter((n) => n.startsWith('s40')), []);

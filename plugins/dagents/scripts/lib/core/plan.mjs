@@ -127,8 +127,9 @@ function fileLines(file) {
 }
 
 // The lines awk reads from TEXT, as `<<<"$TEXT"` or a pipe hands it over.
+// Git Bash's gawk drops the \r before each \n of its input, file or pipe.
 function textLines(text) {
-  const lines = text.split('\n');
+  const lines = (win32 ? text.replace(/\r\n/g, '\n') : text).split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines;
 }

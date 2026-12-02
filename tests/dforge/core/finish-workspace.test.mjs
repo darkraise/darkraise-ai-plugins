@@ -312,7 +312,9 @@ put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi
     // Some bash builds (Ubuntu's 5.2.21, not Debian's 5.2.37) print their own
     // regcomp error for a slug that leaves a bracket open; node has no such line.
     // Node words jq errors as jq 1.7 does; jq 1.8 (Homebrew) brackets the key.
-    const shErr = fs.readFileSync(`${dir}/${i}.err`, 'utf8').replace(/^.*: line \d+: \[\[: invalid regular expression .*\n/gm, '')
+    // jq.exe ends its message with \r\n, which node does not write (B7).
+    const rawErr = fs.readFileSync(`${dir}/${i}.err`, 'utf8');
+    const shErr = (win32 ? rawErr.replace(/\r\n/g, '\n') : rawErr).replace(/^.*: line \d+: \[\[: invalid regular expression .*\n/gm, '')
       .replace(/^(jq: error \(at [^)]*\): Cannot index \w+ with \w+) \((.*)\)$/gm, '$1 $2');
     const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: shErr, status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
     if (lock === null) fs.rmSync(F.lock, { force: true });
