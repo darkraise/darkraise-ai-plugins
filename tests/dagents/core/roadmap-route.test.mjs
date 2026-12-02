@@ -105,6 +105,11 @@ before(() => {
   docs(main);
   git(main, 'add', '.');
   git(main, 'commit', '-q', '-m', 'docs');
+  // CRLF copies, outside the directories the scans walk, for the cases that read a file by name.
+  const crlf = (F.crlf = `${tmp}/crlf`);
+  for (const [name, from] of [['roadmap', `${D}/roadmap.md`], ['epic', reg('epic')], ['m1', reg('m1')], ['s3-reg', reg('s3-reg')]]) {
+    write(`${crlf}/${name}.md`, fs.readFileSync(`${main}/${from}`, 'utf8').replace(/\n/g, '\r\n'));
+  }
   const add = (name, branch) => {
     F[name] = `${tmp}/${name}`;
     git(main, 'worktree', 'add', '-q', F[name], '-b', branch);
@@ -268,12 +273,12 @@ function roadmapCases() {
     add('roadmap_path', `roadmap_path ${q(root)}`, () => R.roadmapPath(root), 'opt');
     add('roadmap_file', `roadmap_file ${q(root)}`, () => R.roadmapFile(root), 'opt');
   }
-  for (const file of [`${F.main}/${D}/roadmap.md`, `${F.main}/${reg('m1')}`, `${F.main}/${reg('epic')}`]) {
+  for (const file of [`${F.main}/${D}/roadmap.md`, `${F.main}/${reg('m1')}`, `${F.main}/${reg('epic')}`, `${F.crlf}/roadmap.md`, `${F.crlf}/epic.md`]) {
     add('roadmap_scan', `roadmap_scan ${q(file)}`, () => R.roadmapScan(file), 'lines');
     add('roadmap_rows', `roadmap_rows ${q(file)}`, () => R.roadmapRows(file), 'lines');
     add('roadmap_current', `roadmap_current ${q(file)}`, () => R.roadmapCurrent(file), 'opt');
   }
-  for (const r of [reg('m1'), reg('m2'), reg('none'), `${F.main}/${reg('epic')}`]) {
+  for (const r of [reg('m1'), reg('m2'), reg('none'), `${F.main}/${reg('epic')}`, `${F.crlf}/m1.md`]) {
     add('roadmap_registers', `roadmap_registers ${q(F.main)} ${q(r)}`, () => R.roadmapRegisters(F.main, r), 'lines');
   }
   for (const cell of ['`x`', '-', '', '`-`', '``']) add('_programme_cell', `_programme_cell ${q(cell)}`, () => R.programmeCell(cell), 'opt');
@@ -324,6 +329,10 @@ function routeCases() {
   add('_route_counted', `_route_counted ${q(`${F.bare}/x/2026-01-01-y.md`)}`, () => T.routeCounted(`${F.bare}/x/2026-01-01-y.md`), 'bool');
   for (const [r, s] of [['s3-reg', spec('s3')], ['s3-reg', `./${spec('s3')}`], ['epic', spec('s3')], ['epic', 'docs/superpowers/specs/light.md'], ['m1', spec('s1')]]) {
     const file = `${F.main}/${reg(r)}`;
+    add('_route_covers', `_route_covers ${q(file)} ${q(s)}`, () => T.routeCovers(file, s), 'bool');
+  }
+  for (const [r, s] of [['s3-reg', spec('s3')], ['epic', spec('s1')]]) {
+    const file = `${F.crlf}/${r}.md`;
     add('_route_covers', `_route_covers ${q(file)} ${q(s)}`, () => T.routeCovers(file, s), 'bool');
   }
   for (const [root, finished] of [[F.main, ''], [F.main, plan('2026-01-02-light')], [F.bare, '']]) {

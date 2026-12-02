@@ -145,11 +145,13 @@ before(() => {
   F.crlf = `${repo}/docs/dforge/plans/2026-01-01-crlf.md`;
   F.alone = `${repo}/docs/dforge/plans/2026-01-01-alone.md`;
   F.five = `${repo}/docs/dforge/registers/five.md`;
+  write((F.fiveCrlf = `${tmp}/reg/five-crlf.md`), REGISTER.replace(/\n/g, '\r\n'));
   F.empty = `${repo}/docs/dforge/registers/empty.md`;
   F.amend = `${repo}/.dforge/sdd/2026-01-01-three/amendments.md`;
   write((F.incomplete = `${tmp}/amend/incomplete.md`), '## A1 — Task 1\n### Old\n````text\n### Task 1: First\n````\n');
   write((F.stray = `${tmp}/amend/stray.md`), amendment('A3', 'Task 2', 'not in the plan', 'x'));
   write((F.twice = `${tmp}/amend/twice.md`), amendment('A4', 'Header', '', 'x'));
+  write((F.amendCrlf = `${tmp}/amend/crlf.md`), fs.readFileSync(F.amend, 'utf8').replace(/\n/g, '\r\n'));
   const short = (sha) => sha.slice(0, 7);
   F.ledgers = {
     none: 'Task 1: complete\n',
@@ -326,7 +328,7 @@ function repoCases() {
       ['plan_apply_amendments', `plan_apply_amendments ${q(file)} ''`, () => P.planApplyAmendments(file, ''), 'text'],
     );
   }
-  for (const amend of [F.incomplete, F.stray, F.twice, `${tmp}/amend/missing.md`]) {
+  for (const amend of [F.incomplete, F.stray, F.twice, F.amendCrlf, `${tmp}/amend/missing.md`]) {
     cases.push(['plan_apply_amendments', `plan_apply_amendments ${q(three)} ${q(amend)}`, () => P.planApplyAmendments(three, amend), 'text']);
   }
   for (const ledger of [`${repo}/.dforge/sdd/2026-01-01-three/progress.md`, `${wt}/.dforge/sdd/2026-01-01-alone/progress.md`, five]) {
@@ -359,7 +361,7 @@ function repoCases() {
     cases.push(['plan_final_review_state', `plan_final_review_state ${q(ledger)}`, () => P.planFinalReviewState(ledger), 'line']);
   }
   cases.push(['plan_final_review_state', `plan_final_review_state ${q(`${tmp}/ledgers/stale.md`)} ${q(`${tmp}/outside`)}`, () => P.planFinalReviewState(`${tmp}/ledgers/stale.md`, `${tmp}/outside`), 'line']);
-  for (const file of [five, empty, F.three]) {
+  for (const file of [five, F.fiveCrlf, empty, F.three]) {
     cases.push(
       ['register_field', `register_field ${q(file)} Covers`, () => R.registerField(file, 'Covers'), 'line'],
       ['register_field', `register_field ${q(file)} Goal`, () => R.registerField(file, 'Goal'), 'line'],

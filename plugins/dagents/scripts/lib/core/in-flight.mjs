@@ -115,8 +115,10 @@ function capture(v, re, name) {
 const END = '(?=\\n?$)';
 
 // glibc's strptime number: blanks, then digits while the value stays in range.
+// jq 1.8 (jq.exe on Git Bash, Homebrew's on macOS) rejects the leading blank.
+const SKIPS_BLANKS = !win32 && process.platform !== 'darwin';
 function strptimeNumber(s, i, from, to, n) {
-  while (i < s.length && ' \t\n\v\f\r'.includes(s[i])) i++;
+  while (SKIPS_BLANKS && i < s.length && ' \t\n\v\f\r'.includes(s[i])) i++;
   if (!(s[i] >= '0' && s[i] <= '9')) return null;
   let val = 0;
   do {

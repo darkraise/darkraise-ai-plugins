@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked } from './lock.mjs';
-import { msysDir, msysVar, toNative } from './paths.mjs';
+import { msysPwd, msysVar, toNative } from './paths.mjs';
 import { ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
 const win32 = process.platform === 'win32';
@@ -198,6 +198,22 @@ function makeTemp(prefix) {
   }
 }
 
+// win32: MoveFileEx will not replace a file another process holds open, as
+// the shell's unlocked read of a run file does, where MSYS mv replaces it.
+// Retry for up to 5 s, as such a read ends within it.
+const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+function renameOver(from, to) {
+  for (let waited = 0; ; waited += 10) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!win32 || !RENAME_BUSY.has(error.code) || waited >= 5000) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
 // tmp=$(mktemp FILE.XXXXXX); write TEXT(); [ -s tmp ] && mv -f tmp FILE:
 // true when FILE was replaced. BEFORE runs between the write and the rename.
 function writeBeside(file, text, before = () => {}) {
@@ -219,7 +235,7 @@ function writeBeside(file, text, before = () => {}) {
     }
     if (!body) return false;
     before();
-    fs.renameSync(fsPath(tmp), fsPath(file));
+    renameOver(fsPath(tmp), fsPath(file));
     done = true;
     return true;
   } catch (error) {
@@ -689,7 +705,7 @@ let rootSpelled = null;
 
 // AR_PLUGIN_ROOT, spelled as the shell spells it.
 export function arPluginRoot() {
-  if (rootSpelled === null) rootSpelled = win32 ? msysDir(ROOT) : ROOT;
+  if (rootSpelled === null) rootSpelled = win32 ? msysPwd(ROOT) : ROOT;
   return rootSpelled;
 }
 

@@ -503,7 +503,7 @@ test('diff: transcripts and rollouts are read as jq reads them', () => {
       c('ctx_reduce', {}, `out=$(ctx_reduce < ${q(f)}); printf '%s|\\n' ${OUT}`, () => `${C.ctxReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
       c('ctx_model_reduce', {}, `out=$(ctx_model_reduce < ${q(f)}); printf '%s|\\n' ${OUT}`, () => `${C.ctxModelReduce(fs.readFileSync(f, 'utf8')) ?? ''}|\n`, 'text'),
       c('ctx_measure', {}, `ctx_measure ${q(f)}`, () => C.ctxMeasure(f), 'found'),
-      c('ctx_model', {}, `ctx_model ${q(f)}`, () => C.ctxModel(f), 'text'),
+      c('ctx_model', {}, `out=$(ctx_model ${q(f)}); printf '%s' ${OUT}`, () => C.ctxModel(f), 'text'),
     );
   }
   for (const sid of ['big', 'bad', 'c375', 'o150']) cases.push(c('ctx_measure', {}, `ctx_measure ${q(F.t(sid))}`, () => C.ctxMeasure(F.t(sid)), 'found'));

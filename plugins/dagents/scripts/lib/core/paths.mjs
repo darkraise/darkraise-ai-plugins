@@ -18,6 +18,11 @@ function cygpath(paths) {
 // CLAUDE_PROJECT_DIR with it in one cygpath, so later calls start no process.
 export function toNative(posixPath) {
   if (process.platform !== 'win32') return posixPath;
+  if (posixPath === '') {
+    // dr_native_path "": cygpath refuses it, so the shell's $(…) is empty.
+    process.stderr.write("cygpath: can't convert empty path\n");
+    return '';
+  }
   if (!native.has(posixPath)) {
     const wanted = new Set([posixPath]);
     if (!batched) {
