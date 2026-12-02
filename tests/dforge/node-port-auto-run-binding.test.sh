@@ -90,13 +90,16 @@ settle_seen() {
 tree_dump() {
   local d f
   settle_seen
+  # Ordered after masking: run files whose ids share the pinned epoch sort by
+  # their pids, which Windows hands out in no order.
   for d in "${WATCH[@]}"; do
     [ -d "$d" ] || continue
     while IFS= read -r -d '' f; do
-      printf '== %s\n' "$f" | mask
-      mask < "$f"
-    done < <(find "$d" -type f -print0 | LC_ALL=C sort -z)
-  done
+      printf '== %s\n' "$f"
+      cat "$f"
+      printf '\0'
+    done < <(find "$d" -type f -print0)
+  done | mask | LC_ALL=C sort -z | tr -d '\0'
 }
 # differ_files NAME DIR ARG… — the shell and node, each from the same files,
 # give the same stdout, stderr, exit and files; node starts once. Node's
