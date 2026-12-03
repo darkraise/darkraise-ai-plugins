@@ -192,6 +192,15 @@ after(() => {
 });
 
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+// _plan_ctx of a plan argument that reads as an option: dirname refuses it, so
+// the shell's $(dirname …) is empty. dirname's diagnostic is the platform's own
+// wording (GNU, BSD or uutils), which node does not reproduce.
+const PLAN_CTX_OPTION = [
+  'e=$(mktemp); out=$(_plan_ctx --latest 2>"$e"); rc=$?; printf \'%s\\n\' "$out"',
+  `sed -e '/^dirname: /d' -e "/^Try 'dirname --help'/d" -e '/^usage: dirname /d' -e "/^error: unexpected argument '.*' found\\$/,/^For more information, try '--help'\\.\\$/d" "$e" >&2`,
+  'rm -f "$e"; (exit $rc)',
+].join('; ');
 const shapes = {
   lines: (v) => ({ stdout: v.map((l) => `${l}\n`).join(''), status: 0 }),
   line: (v) => ({ stdout: v === null ? '' : `${v}\n`, status: 0 }),
@@ -273,6 +282,7 @@ function rootCases(where) {
     ['plan_ledger', `plan_ledger ${q(F.three)}`, () => P.planLedger(F.three), 'line'],
     ['plan_ledger', `plan_ledger ${q(`${F.wt}/docs/dforge/plans/2026-01-01-alone.md`)}`, () => P.planLedger(`${F.wt}/docs/dforge/plans/2026-01-01-alone.md`), 'line'],
     ['_plan_ctx', `_plan_ctx ${q(`${tmp}/outside/note.md`)}`, () => P.planCtx(`${tmp}/outside/note.md`), 'line'],
+    ['_plan_ctx', PLAN_CTX_OPTION, () => P.planCtx('--latest'), 'line'],
     ['plan_root', `plan_root ${q(`${tmp}/outside/note.md`)}`, () => P.planRoot(`${tmp}/outside/note.md`), 'line'],
     ['plan_require_same_project', `plan_require_same_project ${q(F.three)}`, () => P.planRequireSameProject(F.three, '_'), 'none'],
     ['plan_require_same_project', `plan_require_same_project ${q(`${F.wt}/x.md`)}`, () => P.planRequireSameProject(`${F.wt}/x.md`, '_'), 'none'],
