@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -192,7 +193,7 @@ test('a suite past 75% of its limit is named in a GitHub warning that test-all p
 
 test('weights, limits and parts are keyed by repository path', () => {
   for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
-    for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/)?[^/]+$/, key);
+    for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/, key);
   }
 });
 
@@ -279,6 +280,60 @@ test('the Windows slice names the seven suites with a portability fault, and eac
     'tests/dforge/working-directory.test.sh',
   ]);
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
+});
+
+test('--impl sh lists the auto-run and next-step suites, no node-port suite, and shards that list', () => {
+  for (const plugin of [[], ['--plugin', 'dagents']]) {
+    const all = list(...plugin).filter(line => line.startsWith('tests/') && !line.includes('/core/'));
+    const want = all.filter(line => /^tests\/[a-z]+\/(auto-run|next-step)/.test(line));
+    assert.ok(want.length >= 3, plugin.join(' '));
+    assert.deepEqual(list(...plugin, '--impl', 'sh'), want, plugin.join(' '));
+    const shards = [1, 2, 3].map(i => list(...plugin, '--impl', 'sh', '--shard', `${i}/3`));
+    assert.deepEqual(shards.flat().sort(), [...want].sort(), plugin.join(' '));
+  }
+  for (const other of [['--slice'], ['--platform-only'], ['--impl', 'node']]) {
+    const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', ...other, '--list'], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 2, other.join(' '));
+  }
+});
+
+// A scratch checkout holding test-all and its tables, and the files of FILES.
+function scratch(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'test-all-scratch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(root, 'scripts', file), join(dir, 'scripts', file));
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  return dir;
+}
+const scratchEnv = () => {
+  const env = { ...process.env };
+  delete env.DFORGE_IMPL;
+  delete env.DAGENTS_IMPL;
+  return env;
+};
+
+test('--impl sh runs its jobs with DFORGE_IMPL=sh and DAGENTS_IMPL=sh', t => {
+  const dir = scratch(t, { 'tests/dforge/auto-run-impl.test.sh': 'printf \'ok   - impl %s %s\\n\' "${DFORGE_IMPL:-unset}" "${DAGENTS_IMPL:-unset}"\n' });
+  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--jobs', '1'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok {3}- impl sh sh$/m);
+});
+
+test('a checkout with core modules and no core suite fails, naming the directory', t => {
+  const dir = scratch(t, { 'tests/dagents/a.test.sh': 'echo ok\n' });
+  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  const scratchTree = listing();
+  assert.equal(scratchTree.status, 0, `a tree without the core modules lists: ${scratchTree.stderr}`);
+  mkdirSync(join(dir, 'plugins/dagents/scripts/lib/core'), { recursive: true });
+  const missing = listing();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /tests\/dagents\/core/);
+  mkdirSync(join(dir, 'tests/dagents/core'));
+  assert.equal(listing().status, 1, 'an empty tests/dagents/core fails too');
 });
 
 test('--slice lists exactly the slice, and runs alone', async () => {

@@ -191,7 +191,7 @@ printf '# Spec\n' > "$NS/docs/dagents/specs/2026-01-01-prog-design.md"
 } > "$NS/docs/dagents/plans/2026-01-01-prog.md"
 git -C "$NS" add -A && git -C "$NS" commit -qm init
 for mode in linux macos; do
-  if [ "$mode" = macos ]; then out=$(cd "$NS" && bsd bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1)
+  if [ "$mode" = macos ]; then out=$(cd "$NS" && DAGENTS_IMPL=sh bsd bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1)
   else out=$(cd "$NS" && bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1); fi
   has "A4: next-step keeps a leading and trailing t in the next: title ($mode)" "$out" "(test harness audit)"
 done
@@ -227,7 +227,7 @@ for form in bare backticked other; do
     other) line='**Spec:** docs/dagents/specs/2026-01-01-other-design.md' ;;
   esac
   printf '# Test\n\n%s\n\n### Task 1: One\n\nBody.\n' "$line" > "$NS/docs/dagents/plans/2026-01-01-test.md"
-  out=$(cd "$NS" && bsd bash "$S/next-step" --print --handoff .dagents/handoff/2026-01-01-test-design.md 2>&1); status=$?
+  out=$(cd "$NS" && DAGENTS_IMPL=sh bsd bash "$S/next-step" --print --handoff .dagents/handoff/2026-01-01-test-design.md 2>&1); status=$?
   if [ "$form" = other ]; then
     check "A5: a plan naming another spec leaves the draft handoff live" "$status" "0"
     has "A5: the live draft handoff is printed" "$out" "kind=draft key=2026-01-01-test-design"

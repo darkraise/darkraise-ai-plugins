@@ -118,7 +118,7 @@ jobs:
   validate:
     needs: scope
     if: needs.scope.outputs.run == 'true'
-    timeout-minutes: 50
+    timeout-minutes: 65
     runs-on: ${{ fromJSON((inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","linux","homelab"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v5
@@ -135,6 +135,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -189,6 +190,13 @@ jobs:
         timeout-minutes: 34
         run: timeout --kill-after=10s 1950s node scripts/test-all.mjs
 
+      # The suites of the ported entry points again, on their shell
+      # implementation (DFORGE_IMPL=sh), while it ships beside the Node port.
+      - name: Run auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() && needs.scope.outputs.split != 'true' }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --impl sh
+
   # GitHub's Linux runner has four processors, so a run there splits the
   # suites over these jobs, which start beside validate; on the homelab runner
   # validate runs them itself and this job is skipped.
@@ -197,7 +205,7 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.split == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -216,6 +224,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -225,6 +234,11 @@ jobs:
       - name: Run maintained regression suites
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
+
+      - name: Run auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --shard ${{ matrix.shard }} --impl sh
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
@@ -278,7 +292,7 @@ jobs:
   validate-dagents:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
-    timeout-minutes: 50
+    timeout-minutes: 65
     runs-on: ${{ fromJSON((inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","linux","homelab"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v5
@@ -295,6 +309,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -332,6 +347,11 @@ jobs:
         timeout-minutes: 27
         run: timeout --kill-after=10s 1500s node scripts/test-all.mjs --plugin dagents
 
+      - name: Run dagents auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() && needs.scope.outputs.split != 'true' }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --plugin dagents --impl sh
+
   # The dagents suites of a run on GitHub's runners, as validate-shards is for
   # the main suites; it runs when validate-dagents does.
   validate-dagents-shards:
@@ -339,7 +359,7 @@ jobs:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.split == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -358,6 +378,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -367,6 +388,11 @@ jobs:
       - name: Run dagents regression suites
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
+
+      - name: Run dagents auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }} --impl sh
 
   # Waiting for homelab keeps a run the fallback cancels from also starting
   # Windows jobs that the hosted run it dispatched starts again.
@@ -478,7 +504,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -515,6 +541,39 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
+      # The steps above again on the shell implementation of auto-run and
+      # next-step, before flock is installed.
+      - name: dforge smoke suite on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          DFORGE_IMPL: sh
+        run: bash tests/dforge/macos-smoke.test.sh
+      - name: dagents smoke suite on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          DAGENTS_IMPL: sh
+        run: bash tests/dagents/macos-smoke.test.sh
+      - name: macOS-only suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          DFORGE_IMPL: sh
+          DAGENTS_IMPL: sh
+        run: |
+          node scripts/test-all.mjs --platform-only
+          node scripts/test-all.mjs --platform-only --plugin dagents
+      # flock comes last: every step above must take the lock directory, as a
+      # stock macOS does; the core tests then check both lock kinds.
+      - name: Install flock
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: brew install flock
+      - name: Core node tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
 
   # ci-scope.mjs releases only a full run of main in which every job passed
   # (homelab may be skipped, as in the hosted fallback run). The dispatch

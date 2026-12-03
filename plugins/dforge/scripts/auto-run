@@ -2,6 +2,48 @@
 # An auto run's state (reference/auto-run.md).
 set -uo pipefail
 
+# Node 22 or newer runs the ported subcommands (lib/core/entry.mjs). The shell
+# below runs under DFORGE_IMPL=sh, for every other subcommand, and on a Git
+# Bash with flock, whose locks the Node port does not take. Builtins only:
+# every call passes here.
+if [ "${DFORGE_IMPL:-}" != sh ]; then
+  _w_cmd=${1:-} _w_sub=${2:-}
+  [ "$_w_cmd" != --session ] || { _w_cmd=${3:-} _w_sub=${4:-}; }
+  case $_w_cmd in decision | ruling) _w_cmd="$_w_cmd $_w_sub" ;; esac
+  case $_w_cmd in
+    status | pending | counters | list | log | cd-prefix | review-skipped | 'decision list' | 'ruling list' \
+      | start | resume | attach | setup-branch | clear | rebind | stop | preflight \
+      | phase | task-complete | 'ruling add' | 'decision add' | 'decision clear' | compacted | due | after-compact \
+      | failure | api-error | total | review-skip | switch | resumed | stalled | carried)
+      _w_node=1
+      case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DFORGE_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
+      if [ "$_w_node" = 1 ]; then
+        command -v node >/dev/null 2>&1 || { echo "auto-run: node is required but not on PATH" >&2; exit 2; }
+        _w_dir=.
+        case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
+        _w_entry=
+        case ${OSTYPE:-} in msys* | cygwin*)
+          # As in next-step: node gets its path arguments as the caller spelled
+          # them, and entry.mjs restores the caller's MSYS_NO_PATHCONV.
+          # Node also gets the root as pwd spells it: the spelling the shell prints.
+          if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+            _w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+            export DFORGE_ROOT_SPELLED=$_w_root
+          fi
+          export DFORGE_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+          ;;
+        esac
+        if [ -z "$_w_entry" ]; then
+          . "$_w_dir/lib/native-path.sh"
+          dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+        fi
+        export DFORGE_WRAPPER_PID=$$
+        exec node "$_w_entry" auto-run "$@"
+      fi
+      ;;
+  esac
+fi
+
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # With no run file and no legacy file there is no run to answer for, so

@@ -7,6 +7,8 @@
 # Row, tab-separated: time event plugin version root plan task session
 # transcript bytes context caller range deferred.
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 UM_PLUGIN=dforge
 UM_ROOT=$(cd "${BASH_SOURCE[0]%[/\\]*}/../.." && pwd)
 
@@ -57,7 +59,7 @@ um_mark() {
     version=$(ctx_jq -r '.version // empty' < "$UM_ROOT/.claude-plugin/plugin.json" | tr -d '\r')
     UM_EVENT=$1 UM_PLAN=$(_um_field "$(_um_plan_rel "$2")") UM_TASK=$3 UM_SID=$(_um_field "$sid")
     export UM_EVENT UM_PLAN UM_TASK UM_SID
-    row="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    row="$(dr_iso_now)"
     for v in "$1" "$UM_PLUGIN" "$version" "$UM_ROOT" "$UM_PLAN" "$3" "$UM_SID" "$transcript" "$bytes" \
       "${4:-}" "${5:-}"; do
       row+=$'\t'$(_um_field "$v")

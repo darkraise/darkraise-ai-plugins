@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/in-flight-live.sh"
 . "$HERE/fixtures/run-state.sh"
 SCRIPT="$HERE/../../plugins/dforge/scripts/next-step"
 
@@ -90,12 +91,11 @@ check "--print without .dforge: exits 0" "$?" 0
 check "--print without .dforge: creates nothing" "$([ -e "$REPO/.dforge" ] && echo created || echo none)" none
 
 # --- --print ignores running background work ---
-cp -R "$HERE/../../plugins/dforge/scripts" "$TMP/scripts"
-printf '#!/usr/bin/env bash\nprintf -- "- shell b1 10:00 idle 1m sleep\\n"\nexit 1\n' > "$TMP/scripts/in-flight"
-out=$(cd "$REPO" && timeout 60 bash "$TMP/scripts/next-step" --print "$PLAN" 2>&1)
+inflight_live s-live
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPT" --print "$PLAN" 2>&1)
 check "in flight: --print exits 0" "$?" 0
 has "in flight: --print prints the block" "$out" "## Next session"
-out=$(cd "$REPO" && timeout 60 bash "$TMP/scripts/next-step" "$PLAN" 2>&1)
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPT" "$PLAN" 2>&1)
 check "in flight: a plain run still refuses" "$?" 5
 
 # --- the handoff carries the marker and the block does not ---
