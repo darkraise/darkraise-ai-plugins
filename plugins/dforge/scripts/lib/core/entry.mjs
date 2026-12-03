@@ -4,6 +4,10 @@
 // Written in syntax an old node parses (no optional chaining, no nullish
 // coalescing, nothing awaited at the top level), so a node below the floor
 // reaches the version check instead of failing on a syntax error.
+//
+// DFORGE_NODE_VERSION_FOR_TEST and DFORGE_CORE_DIR_FOR_TEST are test seams read
+// from the environment: unset, they change nothing. Whoever can set them can
+// already run code through PATH, NODE_OPTIONS or DFORGE_FLOCK.
 import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
