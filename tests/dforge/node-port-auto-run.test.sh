@@ -357,5 +357,23 @@ check "internal error: the entry's line" "$(tail -n 1 "$TMP/err.node")" \
 check "internal error: the run log's row" "$(tail -n 1 "$LOG")" \
   "$(printf '2023-11-14T22:13:20Z\tinternal-error\ts-1\t%s\tstatus: seen check failed\t%s' "$(_rs_field "$RUN" phase)" "$(run_state_id "$REPO" s-1)")"
 
+# --- a darkmem config the roots cannot read: the shell's message and exit 2 ---
+. "$HERE/fixtures/darkmem-stores.sh"
+DM="$TMP/darkmem"
+repo "$DM"
+stores_home "$HOME" "$DM" proj darkmem local >/dev/null
+printf '{"darkmemEnabled":true,"darkmem":5}\n' > "$HOME/.dforge/config.json"
+beat s-dm
+side sh "$DM" --session s-dm start --spec "$SPEC"
+rm -rf "$DM/.dforge"
+beat s-dm
+side node "$DM" --session s-dm start --spec "$SPEC"
+outputs "start, a darkmem config that cannot be read"
+check "start, a darkmem config that cannot be read: the config's message, exit 2" \
+  "$(cat "$TMP/rc.node"):$(grep -c '^darkmem-config: .*darkmem must be an object$' "$TMP/err.node")" "2:1"
+check "start, a darkmem config that cannot be read: no internal-error row" \
+  "$(cat "$DM/.dforge/sdd/auto-run-log.tsv" 2>/dev/null | grep -c internal-error)" 0
+rm -f "$HOME/.dforge/config.json" "$HOME/.dforge/stores.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

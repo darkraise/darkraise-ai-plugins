@@ -1981,6 +1981,12 @@ export function main(argv) {
   try {
     return run(argv, ctx);
   } catch (error) {
+    // Where the shell exits with its message, as roots.sh does on a darkmem
+    // config it cannot read: no internal error.
+    if (error instanceof ExitError) {
+      if (error.message) warn(error.message);
+      return error.status;
+    }
     const message = error instanceof Error ? error.message : String(error);
     try {
       arLog('internal-error', `${ctx.cmd}: ${message}`);
