@@ -115,14 +115,20 @@ if [ "${DFORGE_IMPL:-}" != sh ]; then
     fi
     _w_dir=.
     case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
-    . "$_w_dir/lib/native-path.sh"
-    dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
-    case ${OSTYPE:-} in msys* | cygwin*)
-      # Unless this is set, MSYS rewrites a POSIX path in node's arguments and
-      # PWD (/tmp/x arrives as C:/Users/RUNNER~1/.../x), and next-step prints
-      # paths as its caller spelled them. entry.mjs restores the caller's value.
-      export DFORGE_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
-      ;;
+    case ${OSTYPE:-} in
+      msys*)
+        # Unless this is set, MSYS rewrites a POSIX path in node's arguments and
+        # PWD (/tmp/x arrives as C:/Users/RUNNER~1/.../x), and next-step prints
+        # paths as its caller spelled them. entry.mjs restores the caller's value.
+        # With conversion off, the entry's own path comes from pwd -W, not from
+        # a cygpath on PATH that may be a stand-in.
+        _w_entry=$(CDPATH= cd -- "$_w_dir/lib/core" && pwd -W)/entry.mjs
+        export DFORGE_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+        ;;
+      *)
+        . "$_w_dir/lib/native-path.sh"
+        dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+        ;;
     esac
     export DFORGE_WRAPPER_PID=$$
     exec node "$_w_entry" next-step "$@"
