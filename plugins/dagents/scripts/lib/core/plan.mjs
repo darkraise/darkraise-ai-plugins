@@ -7,7 +7,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { facts } from './git.mjs';
-import { commandFor, fsPath, msysDir, readLines, toNative } from './paths.mjs';
+import { fsPath, msysDir, readLines, spawnFound, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -27,8 +27,7 @@ function warn(text) {
 // ---- shell primitives -------------------------------------------------------
 
 function git(args) {
-  const [file, lead] = commandFor('git');
-  const result = childProcess.spawnSync(file, [...lead, ...args], { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8' });
   if (result.error) throw result.error;
   return result;
 }
