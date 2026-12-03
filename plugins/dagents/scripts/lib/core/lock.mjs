@@ -65,6 +65,23 @@ export function lockBase(file) {
   return `${locks}/${name}.${key.slice(0, 12)}`;
 }
 
+// renameOver(from, to) — rename FROM over TO. On win32 MoveFileEx will not
+// replace a file another process holds open, as an unlocked reader (the
+// shell's read of a run file, a session start listing handoffs) does, where
+// MSYS mv replaces it. Retry for up to 5 s, as such a read ends within it.
+const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+export function renameOver(from, to) {
+  for (let waited = 0; ; waited += 10) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!win32 || !RENAME_BUSY.has(error.code) || waited >= 5000) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
 // replace(file, text) — dr_replace: write a dotfile beside the file, then
 // rename it over the file, so a reader never sees a partial file. A link is
 // written through to its target, and an existing file keeps its mode.
@@ -89,7 +106,7 @@ export function replace(file, text) {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmp, target);
+    renameOver(tmp, target);
   } catch (error) {
     fs.rmSync(tmp, { force: true });
     throw error;

@@ -8,7 +8,7 @@ import os from 'node:os';
 import { main as autoRun } from './auto-run.mjs';
 import { isoNow, now, pause, trAlnum } from './env.mjs';
 import { inFlight } from './in-flight.mjs';
-import { LockFailed, lockBase, locked, replace } from './lock.mjs';
+import { LockFailed, lockBase, locked, renameOver, replace } from './lock.mjs';
 import { msysDir, msysPwd, msysVar, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
@@ -1214,7 +1214,7 @@ function compute(argv, opts) {
     try {
       fs.mkdirSync(fsPath(dirnameOf(f)), { recursive: true });
       fs.writeFileSync(fsPath(tmp), `status=${statusLine}\nnext=${nextLine}\n`);
-      fs.renameSync(fsPath(tmp), fsPath(f));
+      renameOver(fsPath(tmp), fsPath(f));
     } catch {
       removeFile(tmp);
       warn(`next-step: could not write the turn record ${f}`);

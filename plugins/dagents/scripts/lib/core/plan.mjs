@@ -7,6 +7,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { facts } from './git.mjs';
+import { renameOver } from './lock.mjs';
 import { fsPath, msysDir, readLines, spawnFound, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
@@ -820,7 +821,7 @@ export function planAmendmentsReady(plan, me) {
       try {
         fs.mkdirSync(fsPath(ledgerDir), { recursive: true });
         fs.copyFileSync(fsPath(old), fsPath(tmp));
-        fs.renameSync(fsPath(tmp), fsPath(file));
+        renameOver(fsPath(tmp), fsPath(file));
       } catch {
         fs.rmSync(fsPath(tmp), { force: true });
         throw new ExitError(2, `${me}: could not move ${old} beside the ledger, to ${file}`);
