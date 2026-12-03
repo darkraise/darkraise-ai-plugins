@@ -333,12 +333,12 @@ test('diff: preflight', () => {
   for (const [name, iso, env] of [['ok', 'in-place', { DFORGE_PREFLIGHT_FREE: '0' }], ['space', 'in-place', { DFORGE_PREFLIGHT_FREE: '101' }],
     ['space, a leading zero', 'worktree', { DFORGE_PREFLIGHT_FREE: '0101', TMPDIR: `${tmp}/none` }], ['space, not a number', 'in-place', { DFORGE_PREFLIGHT_FREE: '1x' }]]) {
     preflightSame(name, repo, iso, env);
+    covered.add('_preflight_space');
   }
-  covered.add('_preflight_space');
-  covered.add('_preflight_first');
   fs.mkdirSync(`${repo}/.git/refs`, { recursive: true });
   write(`${repo}/.git/refs/dforge`, 'x\n');
   assert.match(preflightSame('a refused git write', repo, 'in-place', { DFORGE_PREFLIGHT_FREE: '0' }), /^preflight: git write refused in /m);
+  covered.add('_preflight_first');
   fs.rmSync(`${repo}/.git/refs/dforge`);
   write(`${repo}/.worktrees`, 'x\n');
   assert.match(preflightSame('a refused scratch worktree', repo, 'worktree', { DFORGE_PREFLIGHT_FREE: '0' }), /^preflight: scratch worktree refused in /m);
