@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { naming, pause } from './env.mjs';
 import { facts } from './git.mjs';
-import { msysDir, strerror, toNative } from './paths.mjs';
+import { msysDir, spawnFound, strerror, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 // The variables lib/lock.sh reads.
@@ -41,7 +41,7 @@ function physicalDir(dir) {
 function repository(dir) {
   const known = facts(dir);
   if (known) return { commonDir: known.commonDir, objectFormat: known.objectFormat };
-  const result = childProcess.spawnSync('git', ['-C', toNative(dir), 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-object-format'], { encoding: 'utf8' });
+  const result = spawnFound('git', ['-C', toNative(dir), 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-object-format'], { encoding: 'utf8' });
   if (result.error) throw result.error;
   if (result.status !== 0) return null;
   const [commonDir, objectFormat] = result.stdout.split(/\r?\n/);

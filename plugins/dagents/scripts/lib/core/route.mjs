@@ -4,11 +4,10 @@
 // next-step starts. The helpers lib/route.sh takes from next-step come in as
 // HELPERS: planName(root, name), planFinished(root, name), planRoots(root),
 // executionLaunch(line), executionSkill(line) and launchFor(tier).
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { fsPath, msysVar, toNative } from './paths.mjs';
+import { fsPath, msysVar, spawnFound, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsHandoffFiles, dagentsName, dagentsNameKey, dagentsResolve, dagentsStoresInit, dirnameOf, fenceReader,
   isTask, planAmendmentsFile, planAmendmentsReady, planApplyAmendments, planCtx, planEvalLines, planHeader, planHeaderLine, planLedgerAny,
@@ -33,7 +32,7 @@ const isFile = (file) => Boolean(stat(file)?.isFile());
 const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
 
 function git(args) {
-  return childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  return spawnFound('git', args, { encoding: 'utf8' });
 }
 
 // What a command substitution keeps.

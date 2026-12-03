@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, localHm, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked, renameOver } from './lock.mjs';
-import { msysPwd, msysVar, strerror, toNative } from './paths.mjs';
+import { msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import { ExitError, captured, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
 const win32 = process.platform === 'win32';
@@ -93,7 +93,7 @@ function cutLast(s) {
 }
 
 function git(args) {
-  const result = childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8' });
   if (result.error) throw result.error;
   return result;
 }

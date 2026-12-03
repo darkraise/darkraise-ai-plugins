@@ -2,9 +2,8 @@
 // open rows of the registers it reads. The helpers lib/route.sh takes from
 // next-step come in as HELPERS: planName(root, name), planFinished(root,
 // name), executionLaunch(line) and launchFor(tier).
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
-import { fsPath, toNative } from './paths.mjs';
+import { fsPath, spawnFound, toNative } from './paths.mjs';
 import {
   basenameOf, captured, dforgeHandoffFiles, dforgeName, dforgeNameKey, dforgePath, dforgeResolve, dforgeRoots, dirnameOf,
   fenceReader, isTask, planHeaderLine, planLedgerAny, planLettered, planPrimaryRoot, planTasks,
@@ -27,7 +26,7 @@ const isFile = (file) => Boolean(stat(file)?.isFile());
 const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
 
 function git(args) {
-  return childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  return spawnFound('git', args, { encoding: 'utf8' });
 }
 
 // What a command substitution keeps.

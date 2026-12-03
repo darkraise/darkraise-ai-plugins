@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
-import { msysVar, toNative } from './paths.mjs';
+import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { planPrimaryRoot, pwd } from './plan.mjs';
 import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate } from './session.mjs';
 
@@ -164,7 +164,7 @@ function glob(dir, prefix, suffix) {
 }
 
 function git(args) {
-  const result = childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8' });
   if (result.error) throw result.error;
   return result;
 }

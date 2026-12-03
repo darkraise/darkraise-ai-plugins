@@ -3,10 +3,9 @@
 // text fl_json prints, '' for none; a run list as the array arRunsJson
 // returns. Every write runs under the run directory's lock, which the caller
 // holds.
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { holderGone, hostId, hostIsSelf, selfPid } from './lock.mjs';
-import { msysVar, toNative } from './paths.mjs';
+import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { arPrimaryRoot, arPut, arRunDir, arRunLive, arRunsJson, arStateDir } from './session.mjs';
 
 const win32 = process.platform === 'win32';
@@ -27,7 +26,7 @@ function isFile(file) {
 }
 
 function git(args) {
-  const result = childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8' });
   if (result.error) throw result.error;
   return result;
 }
