@@ -11,10 +11,13 @@ export const windowsSlice = [
 ];
 
 // Suites that stand in for one platform run only on it: test-all leaves them
-// out elsewhere, and --platform-only runs just them (the macOS CI job).
+// out elsewhere, and --platform-only runs just them (the macOS CI job). The
+// node-port-processes suites trace with strace, which only Linux has.
 export const platformSuites = {
   'tests/dforge/macos-portability.acceptance.test.sh': 'darwin',
   'tests/dagents/macos-portability.acceptance.test.sh': 'darwin',
+  'tests/dforge/node-port-processes.test.sh': 'linux',
+  'tests/dagents/node-port-processes.test.sh': 'linux',
 };
 
 // Approximate Windows seconds from recent Actions runs; this file's git history
@@ -107,6 +110,7 @@ export const windowsSeconds = {
   'tests/dforge/node-port-diff.test.sh': 2450,
   'tests/dforge/node-port-next-step-print.test.sh': 630,
   'tests/dforge/node-port-next-step.test.sh': 375,
+  'tests/dforge/node-port-processes.test.sh': 1700,
   'tests/dforge/node-missing.test.sh': 35,
   'tests/dforge/node-port-turn-end.test.sh': 30,
   'tests/dforge/per-worktree-handoff.acceptance.test.sh': 710,
@@ -246,6 +250,7 @@ export const windowsSeconds = {
   'tests/dagents/node-port-diff.test.sh': 840,
   'tests/dagents/node-port-next-step-print.test.sh': 990,
   'tests/dagents/node-port-next-step.test.sh': 375,
+  'tests/dagents/node-port-processes.test.sh': 650,
   'tests/dagents/node-missing.test.sh': 25,
   'tests/dagents/node-port-turn-end.test.sh': 15,
   'tests/dagents/per-worktree-handoff.acceptance.test.sh': 510,
@@ -401,6 +406,8 @@ export const suiteSeconds = {
   'tests/dforge/node-port-next-step-print.test.sh': 1350,
   'tests/dagents/node-port-next-step-print.test.sh': 1750,
   'tests/dforge/node-port-diff.test.sh': 900,
+  'tests/dforge/node-port-processes.test.sh': 2125,
+  'tests/dagents/node-port-processes.test.sh': 825,
 };
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.
