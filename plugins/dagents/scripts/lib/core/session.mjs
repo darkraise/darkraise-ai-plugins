@@ -716,9 +716,16 @@ export const arBeatAge = sessionBeatAge;
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 let rootSpelled = null;
 
-// AR_PLUGIN_ROOT, spelled as the shell spells it.
+// AR_PLUGIN_ROOT, spelled as the shell spells it. On Git Bash the wrapper
+// passes its pwd and pwd -W of the root, as "<pwd>\n<pwd -W>": msysPwd of the
+// native path node was started from need not be the caller's spelling.
+// An inherited value naming another root is ignored.
 export function arPluginRoot() {
-  if (rootSpelled === null) rootSpelled = win32 ? msysPwd(ROOT) : ROOT;
+  if (rootSpelled === null) {
+    const [spelled, native] = (process.env.DAGENTS_ROOT_SPELLED ?? '').split('\n');
+    if (native === ROOT && spelled) rootSpelled = spelled;
+    else rootSpelled = win32 ? msysPwd(ROOT) : ROOT;
+  }
   return rootSpelled;
 }
 

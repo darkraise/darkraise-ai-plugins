@@ -537,3 +537,13 @@ test('a run-state write that cannot make or move its temporary file says why, as
   assert.deepEqual(fs.readdirSync(dir), ['run.json'], 'the temporary file is gone');
   assert.equal(fs.readFileSync(file, 'utf8'), '{"a":1}\n');
 });
+
+test('the plugin root is spelled as the wrapper passed it, when its native half names this root', () => {
+  const root = LIB.replace(/\/scripts\/lib\/$/, '');
+  const spelled = (value) => execFileSync(process.execPath, ['--input-type=module', '-e',
+    `import { arPluginRoot } from ${JSON.stringify(MODULE)}; process.stdout.write(arPluginRoot());`],
+  { env: { ...process.env, DAGENTS_ROOT_SPELLED: value }, encoding: 'utf8' });
+  assert.equal(spelled(`/tmp/tmp.x/dagents\n${root}`), '/tmp/tmp.x/dagents');
+  assert.equal(spelled(`/tmp/tmp.x/dagents\n${root}-other`), S.arPluginRoot());
+  assert.equal(spelled(''), S.arPluginRoot());
+});
