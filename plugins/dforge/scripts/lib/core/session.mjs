@@ -220,7 +220,7 @@ function makeTemp(prefix) {
 
 // tmp=$(mktemp FILE.XXXXXX); write TEXT(); [ -s tmp ] && mv -f tmp FILE:
 // true when FILE was replaced. BEFORE runs between the write and the rename.
-function writeBeside(file, text, before = () => {}) {
+function writeBeside(file, text, before = () => {}, quiet = false) {
   let tmp;
   let fd;
   try {
@@ -234,7 +234,14 @@ function writeBeside(file, text, before = () => {}) {
     let body;
     try {
       body = text();
-      if (body) fs.writeFileSync(fd, body);
+      if (body) {
+        try {
+          fs.writeFileSync(fd, body);
+        } catch (error) {
+          if (!quiet && error instanceof Error && error.code) warn(`tr: write error: ${strerror(error)}`);
+          throw error;
+        }
+      }
     } finally {
       fs.closeSync(fd);
     }
@@ -962,7 +969,7 @@ export function arPut(path, update, pauseAt = '') {
     return v === undefined ? '' : jqPretty(update(v));
   }, () => {
     if (pauseAt) pause(pauseAt);
-  }) ? 0 : 1;
+  }, true) ? 0 : 1;
 }
 
 export function arCreate(path, state) {
