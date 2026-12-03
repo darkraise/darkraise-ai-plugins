@@ -104,6 +104,13 @@ function bashNumber(word) {
   return Number(word);
 }
 
+// What bash prints where bashNumber gives null for a word of digits: the
+// shell library LIB fails at LINE, the line of its twin that does the
+// arithmetic, sourced from the plugin's scripts directory.
+function octalError(lib, line, word) {
+  return `${arPluginRoot()}/scripts/lib/${lib}: line ${line}: ${word}: value too great for base (error token is "${word}")`;
+}
+
 // ---- what jq reads and prints ----------------------------------------------
 
 // The one JSON value FILE holds, or undefined where jq fails or prints nothing.
@@ -319,8 +326,12 @@ export function sessionBeatAge(sid) {
   } catch {
     return null;
   }
-  const beat = bashNumber(text.split('\n')[0].replace(/[^0-9]/g, ''));
-  if (beat === null) return null;
+  const word = text.split('\n')[0].replace(/[^0-9]/g, '');
+  const beat = bashNumber(word);
+  if (beat === null) {
+    if (word) warn(octalError('session-live.sh', 60, word));
+    return null;
+  }
   const age = now() - beat;
   if (age < -AR_BEAT_SECONDS) return null;
   return age < 0 ? 0 : age;

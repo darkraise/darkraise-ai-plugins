@@ -105,6 +105,13 @@ function bashNumber(word) {
   return Number(word);
 }
 
+// What bash prints where bashNumber gives null for a word of digits: the
+// shell library LIB fails at LINE, the line of its twin that does the
+// arithmetic, sourced from the plugin's scripts directory.
+function octalError(lib, line, word) {
+  return `${arPluginRoot()}/scripts/lib/${lib}: line ${line}: ${word}: value too great for base (error token is "${word}")`;
+}
+
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
 // ---- what jq reads and prints ----------------------------------------------
@@ -332,8 +339,12 @@ export function sessionBeatAge(sid) {
   } catch {
     return null;
   }
-  const beat = bashNumber(text.split('\n')[0].replace(/[^0-9]/g, ''));
-  if (beat === null) return null;
+  const word = text.split('\n')[0].replace(/[^0-9]/g, '');
+  const beat = bashNumber(word);
+  if (beat === null) {
+    if (word) warn(octalError('session-live.sh', 60, word));
+    return null;
+  }
   const age = now() - beat;
   if (age < -AR_BEAT_SECONDS) return null;
   return age < 0 ? 0 : age;
@@ -838,8 +849,10 @@ export function arSeenOk(sid) {
 export function arAckWait(sid) {
   const word = /^[0-9]+$/.test(process.env.DFORGE_BIND_WAIT || '') ? process.env.DFORGE_BIND_WAIT : '10';
   const wait = bashNumber(word);
+  // bash stops the whole command there, the binding still written.
+  if (wait === null) throw new ExitError(1, octalError('auto-run.sh', 427, word));
   const start = Math.floor(Date.now() / 1000);
-  const end = wait === 0 || wait === null ? start : start + wait + 1;
+  const end = wait === 0 ? start : start + wait + 1;
   for (;;) {
     if (arSeenOk(sid)) return true;
     if (Math.floor(Date.now() / 1000) >= end) return false;
