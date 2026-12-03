@@ -228,9 +228,11 @@ while IFS='|' read -r cmd cwd sess args; do
   if [ "$want" = 1 ]; then
     # The one usage line the port changes (the plan inventory's Changed
     # strings), and the diagnostic the platform's dirname prints for a plan
-    # argument that reads as an option, which node does not reproduce.
+    # argument that reads as an option, which node does not reproduce (GNU,
+    # BSD, and uutils's seven lines on ubuntu-latest).
     sed -e 's/1 failed (no handoff file, or jq or mktemp failed);/1 failed (no handoff file, or node failed);/' \
-      -e '/^dirname: /d' -e "/^Try 'dirname --help'/d" -e '/^usage: dirname /d' "$TMP/all.sh" > "$TMP/all.map"
+      -e '/^dirname: /d' -e "/^Try 'dirname --help'/d" -e '/^usage: dirname /d' \
+      -e "/^error: unexpected argument '.*' found\$/,/^For more information, try '--help'\.\$/d" "$TMP/all.sh" > "$TMP/all.map"
   else
     cp "$TMP/all.sh" "$TMP/all.map"
   fi

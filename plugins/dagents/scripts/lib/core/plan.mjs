@@ -490,7 +490,8 @@ export function planHeader(file) {
 }
 
 export function planCtx(plan) {
-  const dir = nativePath(dirnameOf(plan));
+  // $(dirname "$1") is empty where dirname refuses an option-like argument.
+  const dir = nativePath(/^-./.test(plan) ? '' : dirnameOf(plan));
   return topOf(dir) !== null ? dir : nativePath(pwd());
 }
 

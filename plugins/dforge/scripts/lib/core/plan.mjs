@@ -582,11 +582,12 @@ export function planIsCodex(header) {
 
 
 export function planCtx(plan) {
-  const dir = nativePath(dirnameOf(plan));
+  // $(dirname "$1") is empty where dirname refuses an option-like argument.
+  const dir = nativePath(/^-./.test(plan) ? '' : dirnameOf(plan));
   const home = process.env.HOME || '';
   if (isDir(`${home}/.dforge/mirror`)) {
     const mirror = physicalDir(`${home}/.dforge/mirror`);
-    const physical = physicalDir(dir);
+    const physical = physicalDir(dir || '.');
     if (mirror && physical && `${physical}/`.startsWith(`${mirror}/`)) return nativePath(pwd());
   }
   return topOf(dir) !== null ? dir : nativePath(pwd());
