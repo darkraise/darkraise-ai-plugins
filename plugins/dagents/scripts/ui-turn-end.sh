@@ -34,11 +34,13 @@ is_retry=$(jq -r '.stop_hook_active // false' <<<"$stdin_json" | tr -d '\r')
 # whether a run owns this stop, so it stands down; session-start.sh names
 # the requirement.
 [ "${DAGENTS_IMPL:-}" = sh ] || command -v node >/dev/null 2>&1 || exit 0
+stamp="${HOME:-}/.claude/dagents/sessions/turns/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-')"
+# A node below the floor, as session-start.sh found it, fails the same way.
+[ "${DAGENTS_IMPL:-}" = sh ] || [ ! -e "$stamp.oldnode" ] || exit 0
 [ "$is_retry" = true ] && exit 0
 root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || exit 0
 if (cd "$root" && bash "$SCRIPT_DIR/auto-run" --session "$session_id" pending >/dev/null 2>&1); then exit 0; fi
 
-stamp="${HOME:-}/.claude/dagents/sessions/turns/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-')"
 [ -f "$stamp.refs" ] || exit 0
 base=$(tail -n +3 "$stamp.refs" | tr -d '\r' | TOP=$root awk -F'\t' 'stop { next } $2 == ENVIRON["TOP"] { print $1; stop = 1 }')
 [ -n "$base" ] || exit 0

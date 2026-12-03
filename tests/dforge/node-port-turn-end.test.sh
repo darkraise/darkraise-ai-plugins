@@ -165,6 +165,39 @@ check "session-start, no node, DFORGE_IMPL=sh: no requirement line" "$(cat "$TMP
 hook none full "$SS"
 check "session-start, node on PATH: no requirement line" "$(cat "$TMP/rc"):$(lines)" "0:0"
 
+# A node below the floor: every start names the version and leaves a marker
+# beside the turn stamp, on which the Stop hooks stand down as without node.
+OLD="$HOME/.claude/dforge/sessions/turns/s-l.oldnode"
+start_payload "$RL" s-l resume
+DFORGE_NODE_VERSION_FOR_TEST=20.11.0 hook none full "$SS"
+check "session-start, node 20: exit 0, the requirement line with the version" \
+  "$(cat "$TMP/rc"):$(ctx | grep -cxF "$LINE (found 20.11.0)"):$(lines)" "0:1:0"
+check "session-start, node 20: the marker" "$([ -e "$OLD" ] && echo yes || echo no)" yes
+stop_payload "$RL" s-l 'Task 1 is done.'
+hook none full "$END"
+check "turn-end, a ledger turn, node 20: exit 0 and no output" "$(silent)" "0|0"
+hook sh full "$END"
+check "turn-end, a ledger turn, node 20, DFORGE_IMPL=sh: holds" "$(result)" "0|block"
+prompt "$RU" s-v
+printf '// another change\n' >> "$RU/src/App.tsx"
+stop_payload "$RU" s-v 'Done.'
+hook none full "$UIEND"
+check "ui-turn-end, a UI change without proof, node 22 or newer: holds" "$(result)" "0|block"
+start_payload "$RU" s-v startup
+DFORGE_NODE_VERSION_FOR_TEST=20.11.0 hook none full "$SS"
+stop_payload "$RU" s-v 'Done.'
+hook none full "$UIEND"
+check "ui-turn-end, a UI change without proof, node 20: exit 0 and no output" "$(silent)" "0|0"
+hook sh full "$UIEND"
+check "ui-turn-end, a UI change without proof, node 20, DFORGE_IMPL=sh: holds" "$(result)" "0|block"
+start_payload "$RL" s-l resume
+hook none full "$SS"
+check "session-start, node 22 or newer again: no requirement line, the marker removed" \
+  "$(lines):$([ -e "$OLD" ] && echo yes || echo no)" "0:no"
+stop_payload "$RL" s-l 'Task 1 is done.'
+hook none full "$END"
+check "turn-end, a ledger turn, node 22 or newer again: holds" "$(result)" "0|block"
+
 # With darkmem stores applied, the darkmem no-node line comes once per session
 # and the requirement line on every start.
 . "$HERE/fixtures/darkmem-stores.sh"
