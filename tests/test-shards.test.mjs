@@ -281,6 +281,21 @@ test('the Windows slice names the seven suites with a portability fault, and eac
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 
+test('--impl sh lists the auto-run and next-step suites, no node-port suite, and shards that list', () => {
+  for (const plugin of [[], ['--plugin', 'dagents']]) {
+    const all = list(...plugin).filter(line => line.startsWith('tests/') && !line.includes('/core/'));
+    const want = all.filter(line => /^tests\/[a-z]+\/(auto-run|next-step)/.test(line));
+    assert.ok(want.length >= 3, plugin.join(' '));
+    assert.deepEqual(list(...plugin, '--impl', 'sh'), want, plugin.join(' '));
+    const shards = [1, 2, 3].map(i => list(...plugin, '--impl', 'sh', '--shard', `${i}/3`));
+    assert.deepEqual(shards.flat().sort(), [...want].sort(), plugin.join(' '));
+  }
+  for (const other of [['--slice'], ['--platform-only'], ['--impl', 'node']]) {
+    const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', ...other, '--list'], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 2, other.join(' '));
+  }
+});
+
 test('--slice lists exactly the slice, and runs alone', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
   const listed = list('--slice');

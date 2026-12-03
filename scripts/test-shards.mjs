@@ -104,6 +104,7 @@ export const windowsSeconds = {
   'tests/dforge/node-port-auto-run.test.sh': 315,
   'tests/dforge/node-port-auto-run-binding.test.sh': 385,
   'tests/dforge/node-port-auto-run-budget.test.sh': 765,
+  'tests/dforge/node-port-diff.test.sh': 2450,
   'tests/dforge/node-port-next-step-print.test.sh': 630,
   'tests/dforge/node-port-next-step.test.sh': 375,
   'tests/dforge/node-missing.test.sh': 35,
@@ -242,6 +243,7 @@ export const windowsSeconds = {
   'tests/dagents/next-step-print.test.sh': 230,
   'tests/dagents/node-port-auto-run.test.sh': 505,
   'tests/dagents/node-port-auto-run-runs.test.sh': 265,
+  'tests/dagents/node-port-diff.test.sh': 840,
   'tests/dagents/node-port-next-step-print.test.sh': 990,
   'tests/dagents/node-port-next-step.test.sh': 375,
   'tests/dagents/node-missing.test.sh': 25,
@@ -398,6 +400,7 @@ export const suiteSeconds = {
   'tests/dagents/node-port-auto-run.test.sh': 900,
   'tests/dforge/node-port-next-step-print.test.sh': 1350,
   'tests/dagents/node-port-next-step-print.test.sh': 1750,
+  'tests/dforge/node-port-diff.test.sh': 900,
 };
 // faster-plans takes about 20 minutes on a Windows runner, more than a shard
 // can hold beside anything else, so it runs as three parts of its tests.
@@ -406,12 +409,14 @@ export const suiteSeconds = {
 // their scripts declare, each the sections that share a fixture, and the
 // feature-workspace QA suite as four groups of its statements: whole, each
 // took 16 to 33 minutes on a Windows runner and no shard could end sooner.
+// The node-port-diff suites run every Nth row of their tables as part K/N.
 export const suiteParts = {
   'tests/dforge/faster-plans.acceptance.test.sh': [['a2', 'a3', 'a5'], ['a11', 'a12'], ['a17', 'a19', 'a20', 'a21', 'a22', 'a23']],
   'tests/dforge/task-step.test.sh': [['start'], ['rereview'], ['verdict']],
   'tests/dforge/plan-lint.test.sh': [['one'], ['two'], ['paths']],
   'tests/dforge/auto-run.test.sh': [['start'], ['budget'], ['resume']],
   'tests/dforge/next-step.test.sh': [['plan'], ['registers'], ['worktrees'], ['finish']],
+  'tests/dforge/node-port-diff.test.sh': [['1/5'], ['2/5'], ['3/5'], ['4/5'], ['5/5']],
   'tests/dforge/feature-workspace-qa.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11'], ['A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18'], ['A20', 'A21', 'A22', 'A23'], ['A25', 'A26', 'A28', 'A27', 'A29', 'A30', 'A31', 'A32', 'A33']],
   'tests/dforge/speed-and-cost-followups.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A7', 'A8', 'A11'], ['A13', 'A14', 'A15']],
   'tests/dforge/api-decisions-keep-warm-hydrogen.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'], ['A8', 'A9', 'A10', 'A11', 'A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18', 'A25', 'A27', 'A28', 'A31']],
@@ -419,6 +424,7 @@ export const suiteParts = {
   'tests/dagents/plan-lint.test.sh': [['one'], ['two']],
   'tests/dagents/auto-run.test.sh': [['start'], ['budget'], ['resume']],
   'tests/dagents/next-step.test.sh': [['plan'], ['registers'], ['worktrees'], ['finish']],
+  'tests/dagents/node-port-diff.test.sh': [['1/2'], ['2/2']],
   'tests/dagents/feature-workspace-qa.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', 'A10', 'A11'], ['A12', 'A13', 'A14', 'A15', 'A16', 'A17', 'A18'], ['A20', 'A21', 'A22', 'A23'], ['A25', 'A26', 'A28', 'A27', 'A29', 'A30', 'A31', 'A32', 'A33']],
   'tests/dagents/speed-and-cost-followups.acceptance.test.sh': [['A1', 'A2', 'A3', 'A4', 'A7', 'A8', 'A9', 'A10', 'A11', 'A12'], ['A13', 'A14', 'A15', 'A16', 'A20', 'A23']],
   'tests/dagents/task-step.test.sh': [['start'], ['rereview'], ['group'], ['verdict']],

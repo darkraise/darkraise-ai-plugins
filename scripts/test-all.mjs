@@ -7,8 +7,21 @@ import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 import { driftWarning, guardIsolation, jobSeconds, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
 
-const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' } } });
+const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' }, impl: { type: 'string' } } });
 const platformOnly = options['platform-only'] ?? false;
+if (options.impl !== undefined && options.impl !== 'sh') {
+  console.error('test-all: --impl takes sh');
+  process.exit(2);
+}
+if (options.impl !== undefined && (options.slice || platformOnly)) {
+  console.error('test-all: --impl takes no --slice or --platform-only');
+  process.exit(2);
+}
+// The sh pass: the suites of the ported entry points run again on their shell
+// implementation. The node-port suites stay out: they pick each side's
+// implementation themselves.
+const implSh = options.impl === 'sh';
+if (implSh) process.env.DFORGE_IMPL = process.env.DAGENTS_IMPL = 'sh';
 if (options.slice && (options.shard !== undefined || options.plugin !== undefined)) {
   console.error('test-all: --slice runs alone');
   process.exit(2);
@@ -139,8 +152,8 @@ async function run(executable, args, seconds, buffered) {
   return ok;
 }
 // The cockpit's tests need the claude CLI; CI runs them in their own pinned-CLI step.
-const hasClaude = !options.list && !platformOnly && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
-if (!options.list && !platformOnly && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
+const hasClaude = !options.list && !platformOnly && !implSh && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+if (!options.list && !platformOnly && !implSh && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
 // npm installs tsc on Windows as tsc.cmd, which Node spawns only through a
 // shell (EINVAL without one since the April 2024 security releases), so there
 // both the probe and the job run it through cmd.exe.
@@ -166,8 +179,8 @@ function coreJobs(plugin, limits) {
 }
 // DR_TEST_ALL tells a suite that every other suite runs as its own job, so
 // the acceptance checks that re-run whole suites skip those re-runs.
-function shellJobs(plugin) {
-  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')).sort().flatMap(name => {
+function shellJobs(plugin, only = () => true) {
+  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => (name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')) && only(name)).sort().flatMap(name => {
     const path = `tests/${plugin}/${name}`;
     const platform = platformSuites[path];
     if (platformOnly ? platform !== process.platform : platform !== undefined && platform !== process.platform) {
@@ -177,7 +190,8 @@ function shellJobs(plugin) {
     return (suiteParts[path] ?? [[]]).map(part => [bash, [path, ...part], suiteSeconds[path] ?? 600]);
   });
 }
-const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
+const jobs = implSh ? shellJobs(options.plugin ?? 'dforge', name => /^(auto-run|next-step)/.test(name))
+  : platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
   ...coreJobs('dagents', {
       'tests/dagents/core/context.test.mjs': 730,
