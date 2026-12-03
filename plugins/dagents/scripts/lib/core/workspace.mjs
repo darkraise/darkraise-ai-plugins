@@ -292,16 +292,11 @@ export function wsLedgerOpen(file, top) {
   return n === 0;
 }
 
-// BRANCH is the one a plan is cut on in place. The slug reads as a regular
-// expression, as in the shell.
+// BRANCH is the one a plan is cut on in place. The slug matches as text, as
+// the shell's quoted slug does.
 export function wsOwnBranch(branch, plan) {
-  let re;
-  try {
-    re = new RegExp(`^(plan|auto)/${wsSlug(plan)}(-[0-9]+)?$`, 's');
-  } catch {
-    return false;
-  }
-  return re.test(branch);
+  const slug = wsSlug(plan).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^(plan|auto)/${slug}(-[0-9]+)?$`, 's').test(branch);
 }
 
 // One reason line when CHECKOUT, a workspace or a lane, is busy; null when

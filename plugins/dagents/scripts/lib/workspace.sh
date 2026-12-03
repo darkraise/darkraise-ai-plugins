@@ -157,7 +157,8 @@ _ws_ledger_open() {
 _ws_own_branch() {
   local slug
   slug=$(ws_slug "$2")
-  [[ $1 =~ ^(plan|auto)/$slug(-[0-9]+)?$ ]]
+  # Quoted, the slug matches as text: a plan's name is no pattern.
+  [[ $1 =~ ^(plan|auto)/"$slug"(-[0-9]+)?$ ]]
 }
 
 # ws_busy CHECKOUT [EXCEPT_PLAN…] — status 0 and one reason line when

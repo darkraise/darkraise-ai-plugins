@@ -457,7 +457,8 @@ function workspaceCases() {
     add('_ws_ledger_open', `_ws_ledger_open ${q(file)} ${q(F.ws)}`, () => W.wsLedgerOpen(file, F.ws), 'bool');
   }
   for (const [branch, plan] of [['plan/a', '2026-01-01-a.md'], ['auto/a-2', 'docs/dforge/plans/2026-01-01-a.md'], ['auto/a-x', '2026-01-01-a.md'],
-    ['feat/a', '2026-01-01-a.md'], ['auto/aXb', '2026-01-01-a.b.md'], ['plan/(', '2026-01-01-(.md'], ['', ''], ['plan/', '']]) {
+    ['feat/a', '2026-01-01-a.md'], ['auto/aXb', '2026-01-01-a.b.md'], ['plan/a.b', '2026-01-01-a.b.md'], ['plan/(', '2026-01-01-(.md'],
+    ['plan/aaaaaaaaaaaaaaaaaaaaaaaaaX', '2026-01-01-(a+)+$.md'], ['plan/(a+)+$-2', '2026-01-01-(a+)+$.md'], ['', ''], ['plan/', '']]) {
     add('_ws_own_branch', `_ws_own_branch ${q(branch)} ${q(plan)}`, () => W.wsOwnBranch(branch, plan), 'bool');
   }
   const a = 'docs/dforge/plans/2026-01-01-a.md';
