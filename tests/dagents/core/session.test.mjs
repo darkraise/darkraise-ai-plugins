@@ -542,7 +542,7 @@ test('the plugin root is spelled as the wrapper passed it, when its native half 
   const root = LIB.replace(/\/scripts\/lib\/$/, '');
   const spelled = (value) => execFileSync(process.execPath, ['--input-type=module', '-e',
     `import { arPluginRoot } from ${JSON.stringify(MODULE)}; process.stdout.write(arPluginRoot());`],
-  { env: { ...process.env, DAGENTS_ROOT_SPELLED: value }, encoding: 'utf8' });
+  { env: { ...process.env, DAGENTS_ROOT_SPELLED: value }, encoding: 'utf8', timeout: 30_000 });
   assert.equal(spelled(`/tmp/tmp.x/dagents\n${root}`), '/tmp/tmp.x/dagents');
   assert.equal(spelled(`/tmp/tmp.x/dagents\n${root}-other`), S.arPluginRoot());
   assert.equal(spelled(''), S.arPluginRoot());
