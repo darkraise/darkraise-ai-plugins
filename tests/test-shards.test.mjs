@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -294,6 +295,38 @@ test('--impl sh lists the auto-run and next-step suites, no node-port suite, and
     const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', ...other, '--list'], { cwd: root, encoding: 'utf8' });
     assert.equal(r.status, 2, other.join(' '));
   }
+});
+
+// A scratch checkout holding test-all and its tables, and the files of FILES.
+function scratch(t, files) {
+  const dir = mkdtempSync(join(tmpdir(), 'test-all-scratch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(root, 'scripts', file), join(dir, 'scripts', file));
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  return dir;
+}
+const scratchEnv = () => {
+  const env = { ...process.env };
+  delete env.DFORGE_IMPL;
+  delete env.DAGENTS_IMPL;
+  return env;
+};
+
+test('a checkout with core modules and no core suite fails, naming the directory', t => {
+  const dir = scratch(t, { 'tests/dagents/a.test.sh': 'echo ok\n' });
+  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  const scratchTree = listing();
+  assert.equal(scratchTree.status, 0, `a tree without the core modules lists: ${scratchTree.stderr}`);
+  mkdirSync(join(dir, 'plugins/dagents/scripts/lib/core'), { recursive: true });
+  const missing = listing();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /tests\/dagents\/core/);
+  mkdirSync(join(dir, 'tests/dagents/core'));
+  assert.equal(listing().status, 1, 'an empty tests/dagents/core fails too');
 });
 
 test('--slice lists exactly the slice, and runs alone', async () => {

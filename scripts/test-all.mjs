@@ -169,12 +169,17 @@ function tscJobs(plugin) {
   if (!options.list) console.log(`Skipped tsc --noEmit -p plugins/${plugin}: ${typesGenerated ? 'tsc not found' : `the generated types are missing (Claude Code writes them when it loads plugins/${plugin} from the folder)`}`);
   return [];
 }
-// A checkout without tests/<plugin>/core (the scratch trees the test-all
-// suites build) has no core job. Each file is its own job: one plugin's core
-// files together outlast a Windows shard.
+// A checkout without the plugin's core modules (the scratch trees the
+// test-all suites build) has no core job; one with them fails when their
+// suites are gone. Each file is its own job: one plugin's core files together
+// outlast a Windows shard.
 function coreJobs(plugin, limits) {
   const dir = resolve(root, `tests/${plugin}/core`);
   const files = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.test.mjs')).sort() : [];
+  if (files.length === 0 && existsSync(resolve(root, `plugins/${plugin}/scripts/lib/core`))) {
+    console.error(`test-all: tests/${plugin}/core has no .test.mjs suite, but plugins/${plugin}/scripts/lib/core exists`);
+    process.exit(1);
+  }
   return files.map(name => `tests/${plugin}/core/${name}`).map(path => [process.execPath, ['--test', path], limits[path] ?? 600]);
 }
 // DR_TEST_ALL tells a suite that every other suite runs as its own job, so
