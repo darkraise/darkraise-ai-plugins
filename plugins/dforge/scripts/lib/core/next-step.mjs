@@ -37,8 +37,8 @@ class Exit extends Error {
 const warn = (text) => process.stderr.write(`${text}\n`);
 // What a command substitution keeps.
 const sub = (text) => text.replace(/\n+$/, '');
-const isFile = (f) => Boolean(f) && fs.statSync(f, { throwIfNoEntry: false })?.isFile() === true;
-const isDir = (d) => Boolean(d) && fs.statSync(d, { throwIfNoEntry: false })?.isDirectory() === true;
+const isFile = (f) => Boolean(f) && fs.statSync(fsPath(f), { throwIfNoEntry: false })?.isFile() === true;
+const isDir = (d) => Boolean(d) && fs.statSync(fsPath(d), { throwIfNoEntry: false })?.isDirectory() === true;
 const lines = (text) => (text === '' ? [] : text.split('\n'));
 const absolute = (p) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
 
@@ -62,7 +62,7 @@ function gitOut(args) {
 
 function readText(file) {
   try {
-    return fs.readFileSync(file, 'utf8').replace(/\r/g, '');
+    return fs.readFileSync(fsPath(file), 'utf8').replace(/\r/g, '');
   } catch {
     return null;
   }
@@ -200,7 +200,7 @@ function planFinished(root, given) {
   if (/^(\/|[A-Za-z]:\/|[A-Za-z]:\\)/.test(name)) return false;
   const file = `${dirnameOf(resolveName(name, root))}/completed.md`;
   if (!isFile(file)) return false;
-  const text = fs.readFileSync(file, 'utf8');
+  const text = fs.readFileSync(fsPath(file), 'utf8');
   return dforgeNameSpellings(name).some((s) => text.includes(`\`${s}\``));
 }
 
@@ -552,7 +552,7 @@ function compute(argv, opts) {
       throw new Exit(0);
     };
     if (!marker) {
-      const at = Math.floor(fs.statSync(latest).mtimeMs / 1000);
+      const at = Math.floor(fs.statSync(fsPath(latest)).mtimeMs / 1000);
       marker = `<!-- next-step: kind=none subject=- at=${at} -->`;
       storedBlock();
     }
@@ -851,7 +851,7 @@ function compute(argv, opts) {
     let keptReason = '';
     if (kept === 1) {
       const record = `${planRoot || '.'}/.dforge/sdd/${slug}/finish.json`;
-      if (isFile(record) && fs.statSync(record).size > 0) {
+      if (isFile(record) && fs.statSync(fsPath(record)).size > 0) {
         const read = finishRecord(record);
         if (read === null) keptShape = 'unchosen';
         else [keptShape, keptAction, keptBase, keptCase, keptReason] = read;
@@ -1367,7 +1367,7 @@ function finishBlocked(file) {
 function finishRecord(file) {
   let v;
   try {
-    v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return null;
   }

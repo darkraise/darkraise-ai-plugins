@@ -11,6 +11,15 @@ const FLOOR = 22;
 const name = process.argv[2];
 const args = process.argv.slice(3);
 
+// A wrapper that set MSYS_NO_PATHCONV for node's own arguments saved the
+// caller's value here: the ports mimic what the caller's shell passes on.
+const pathconvWas = process.env.DAGENTS_PATHCONV_WAS;
+if (pathconvWas !== undefined) {
+  delete process.env.DAGENTS_PATHCONV_WAS;
+  if (pathconvWas.indexOf('set:') === 0) process.env.MSYS_NO_PATHCONV = pathconvWas.slice(4);
+  else delete process.env.MSYS_NO_PATHCONV;
+}
+
 // next-step's caller reads its stdout, so its refusals go to both streams.
 function fail(line, code) {
   process.stderr.write(line + '\n');

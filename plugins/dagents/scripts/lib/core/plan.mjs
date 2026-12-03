@@ -7,7 +7,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { facts } from './git.mjs';
-import { msysDir, readLines, toNative } from './paths.mjs';
+import { fsPath, msysDir, readLines, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -40,7 +40,7 @@ function gitOut(args) {
 
 function stat(file) {
   try {
-    return fs.statSync(file);
+    return fs.statSync(fsPath(file));
   } catch {
     return null;
   }
@@ -120,7 +120,7 @@ function nativePath(p) {
 // `tr -d '\r' < FILE`, split into lines; no lines when FILE cannot be read.
 function fileLines(file) {
   try {
-    return readLines(file).map((line) => line.replace(/\r/g, ''));
+    return readLines(fsPath(file)).map((line) => line.replace(/\r/g, ''));
   } catch {
     return [];
   }
@@ -155,7 +155,7 @@ const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // DIR/*.md and DIR/*/NAME as bash globs them: no dot names, sorted.
 function globNames(dir) {
   try {
-    return fs.readdirSync(dir).filter((name) => !name.startsWith('.')).sort(byCodePoint);
+    return fs.readdirSync(fsPath(dir)).filter((name) => !name.startsWith('.')).sort(byCodePoint);
   } catch {
     return [];
   }
@@ -446,7 +446,7 @@ export function ledgerDone(file) {
 export function ledgerPlan(file) {
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    text = fs.readFileSync(fsPath(file), 'utf8');
   } catch {
     return null;
   }
@@ -524,7 +524,7 @@ export function planLedgerAny(root, plan) {
 export function planItemCitations(file) {
   let lines;
   try {
-    lines = textLines(fs.readFileSync(file, 'utf8'));
+    lines = textLines(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return [];
   }
@@ -547,7 +547,7 @@ export function planItemCitations(file) {
 function jqField(file, field, fallback) {
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return null;
   }
@@ -615,7 +615,7 @@ export function planLedger(plan) {
 
 // awk's record lines: only a trailing \r is cut.
 function awkFileLines(file) {
-  return textLines(fs.readFileSync(file, 'utf8')).map((line) => line.replace(/\r$/, ''));
+  return textLines(fs.readFileSync(fsPath(file), 'utf8')).map((line) => line.replace(/\r$/, ''));
 }
 
 // Task N from its heading to the line before the next task heading, or null
@@ -733,7 +733,7 @@ function amendedRange(lines, target) {
 
 // The text plan_apply_amendments prints; ExitError 1 where it fails.
 export function planApplyAmendments(plan, amend) {
-  if (!amend || !nonEmpty(amend)) return fs.readFileSync(plan, 'utf8').replace(/\r/g, '');
+  if (!amend || !nonEmpty(amend)) return fs.readFileSync(fsPath(plan), 'utf8').replace(/\r/g, '');
   const entries = [{ old: [], new: [], closed: new Set() }];
   let mode = '';
   let section = '';
@@ -817,19 +817,19 @@ export function planAmendmentsReady(plan, me) {
     if (!nonEmpty(file) && nonEmpty(old) && ledgerDir !== workspace && !sameFile(ledgerDir, workspace)) {
       const tmp = `${file}.tmp.${process.pid}`;
       try {
-        fs.mkdirSync(ledgerDir, { recursive: true });
-        fs.copyFileSync(old, tmp);
-        fs.renameSync(tmp, file);
+        fs.mkdirSync(fsPath(ledgerDir), { recursive: true });
+        fs.copyFileSync(fsPath(old), fsPath(tmp));
+        fs.renameSync(fsPath(tmp), fsPath(file));
       } catch {
-        fs.rmSync(tmp, { force: true });
+        fs.rmSync(fsPath(tmp), { force: true });
         throw new ExitError(2, `${me}: could not move ${old} beside the ledger, to ${file}`);
       }
       try {
-        fs.rmSync(old, { force: true });
+        fs.rmSync(fsPath(old), { force: true });
       } catch {
         warn(`${me}: moved ${old} beside the ledger but could not remove it`);
       }
-      if (isFile(ledger) && !textLines(fs.readFileSync(ledger, 'utf8')).includes(moved)) fs.appendFileSync(ledger, `${moved}\n`);
+      if (isFile(ledger) && !textLines(fs.readFileSync(fsPath(ledger), 'utf8')).includes(moved)) fs.appendFileSync(fsPath(ledger), `${moved}\n`);
     }
     if (!isFile(ledger)) return;
     const headings = isFile(file) ? fileLines(file) : null;

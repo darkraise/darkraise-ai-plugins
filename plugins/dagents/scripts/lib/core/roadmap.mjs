@@ -8,10 +8,11 @@ import {
 } from './plan.mjs';
 import { readFields, registerCells, registerFiles, registerForSpec, registerRows, tableScan } from './register.mjs';
 import { wsAll, wsGet, wsPlanKey, wsTop } from './workspace.mjs';
+import { fsPath } from './paths.mjs';
 
 function isFile(file) {
   try {
-    return fs.statSync(file).isFile();
+    return fs.statSync(fsPath(file)).isFile();
   } catch {
     return false;
   }
