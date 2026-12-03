@@ -124,6 +124,10 @@ check "status, run in another repository: not bound here" "$(cat "$TMP/rc.sh")" 
 differ "status, extra argument" "$REPO" --session s-1 status x
 differ "status, --session without an id" "$REPO" --session '' status
 
+# --- a reader that closes early: node ends quietly, as bash ends on SIGPIPE ---
+(cd "$REPO" && DAGENTS_IMPL=node bash "$AR" --session s-1 status 2> "$TMP/epipe.err" | :)
+check "status, a reader that closes early: nothing on stderr" "$(cat "$TMP/epipe.err")" ""
+
 # --- a version mismatch: the same warning and the same record ---
 RUN=$(run_state_file "$REPO" s-1)
 cp "$RUN" "$TMP/run.orig"
