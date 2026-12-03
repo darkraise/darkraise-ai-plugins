@@ -1,7 +1,6 @@
 // scripts/auto-run's Node port: main(argv) with the shell body's argument
 // grammar, output and exit codes, for the subcommands the bash wrapper above
 // that body sends here.
-import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
@@ -12,7 +11,7 @@ import {
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
-import { msysVar, strerror, toNative } from './paths.mjs';
+import { msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, captured, dforgeDocsRoot, dforgeHandoffFiles, dforgeName, dforgeResolve, dforgeStoresInit,
   planLedger, planLedgerAny, planLocate,
@@ -535,7 +534,7 @@ function remove(file) {
 
 // git as the shell calls it: stderr shown, or dropped with QUIET.
 function git(args, { cwd, quietErr = false } = {}) {
-  const result = childProcess.spawnSync('git', args, {
+  const result = spawnFound('git', args, {
     encoding: 'utf8', cwd: cwd === undefined ? undefined : fsPath(cwd), stdio: ['ignore', 'pipe', quietErr ? 'ignore' : 'inherit'],
   });
   if (result.error) throw result.error;

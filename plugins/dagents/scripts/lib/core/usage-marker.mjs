@@ -1,12 +1,11 @@
 // Task markers for usage reports (lib/usage-marker.sh): one row per task open
 // and close in the primary checkout's <state>/sdd/usage-markers.tsv. A mark
 // never prints and never fails its caller.
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { ctxFindTranscript, subshell } from './context.mjs';
 import { isoNow } from './env.mjs';
 import { LockFailed, locked } from './lock.mjs';
-import { msysDir, msysVar, toNative } from './paths.mjs';
+import { msysDir, msysVar, spawnFound, toNative } from './paths.mjs';
 import { dagentsName, planPrimaryRoot } from './plan.mjs';
 import { arPluginRoot, arPluginVersion } from './session.mjs';
 
@@ -73,7 +72,7 @@ export function umField(value) {
 
 // PLAN_FILE relative to the checkout's top level, as the ledger names it.
 export function umPlanRel(file) {
-  const result = childProcess.spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const result = spawnFound('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   if (result.error) throw result.error;
   const top = result.status === 0 ? physical(sub(result.stdout)) : null;
   const dir = top === null ? null : physical(dirname(file));

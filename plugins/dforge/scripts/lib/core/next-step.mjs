@@ -1,7 +1,6 @@
 // scripts/next-step's Node port, every mode: output, files read and written
 // and exit codes follow the shell body below the wrapper, which runs under
 // DFORGE_IMPL=sh and on a Git Bash with flock.
-import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +8,7 @@ import { main as autoRun } from './auto-run.mjs';
 import { isoNow, now, pause, trAlnum } from './env.mjs';
 import { inFlight } from './in-flight.mjs';
 import { LockFailed, lockBase, locked, renameOver, replace } from './lock.mjs';
-import { msysDir, msysPwd, msysVar, toNative } from './paths.mjs';
+import { msysDir, msysPwd, msysVar, spawnFound, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
   dforgeNameSpellings, dforgePath, dforgeProgressStore, dforgeResolve, dforgeStoresInit, dforgeSubshell, dirnameOf,
@@ -43,7 +42,7 @@ const lines = (text) => (text === '' ? [] : text.split('\n'));
 const absolute = (p) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
 
 function git(args, cwd) {
-  return childProcess.spawnSync('git', args, { encoding: 'utf8', cwd });
+  return spawnFound('git', args, { encoding: 'utf8', cwd });
 }
 
 // $(git … 2>/dev/null | tr -d '\r') under set -e and pipefail: a failing git

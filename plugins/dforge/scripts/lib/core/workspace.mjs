@@ -2,9 +2,8 @@
 // roadmap or an epic register) owns for its whole life, and the lanes cut
 // from it. Which workspace a checkout belongs to, whether it is busy, and
 // which workspace's programme owns a document.
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
-import { msysVar, toNative } from './paths.mjs';
+import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { dforgeNameKey, ledgerDone, ledgerPlan, planPrimaryRoot, planTasks } from './plan.mjs';
 import { registerCells, registerCovers, registerRows } from './register.mjs';
 import { programmeCell, programmeRegisters, programmeSpec } from './roadmap.mjs';
@@ -29,7 +28,7 @@ function isFile(file) {
 }
 
 function git(args) {
-  const result = childProcess.spawnSync('git', args, { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8' });
   if (result.error) throw result.error;
   return result;
 }

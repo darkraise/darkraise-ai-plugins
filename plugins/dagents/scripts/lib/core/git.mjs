@@ -1,8 +1,7 @@
 // What one git call says about the checkout holding a directory.
-import childProcess from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { toNative } from './paths.mjs';
+import { spawnFound, toNative } from './paths.mjs';
 
 const cache = new Map();
 
@@ -18,7 +17,7 @@ function head(gitDir) {
 // or null outside any work tree (git exits 128). Cached per directory.
 export function facts(dir) {
   if (cache.has(dir)) return cache.get(dir);
-  const result = childProcess.spawnSync('git', ['-C', toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format'], { encoding: 'utf8' });
+  const result = spawnFound('git', ['-C', toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format'], { encoding: 'utf8' });
   if (result.error) throw result.error;
   let value = null;
   if (result.status !== 128) {
