@@ -24,6 +24,13 @@ if (pathconvWas !== undefined) {
   else delete process.env.MSYS_NO_PATHCONV;
 }
 
+// A reader that closes early (status | head -n 1) ends the shell silently
+// through SIGPIPE, status 141; node would print an unhandled EPIPE instead.
+process.stdout.on('error', function (error) {
+  if (error && error.code === 'EPIPE') process.exit(141);
+  throw error;
+});
+
 // next-step's caller reads its stdout, so its refusals go to both streams.
 function fail(line, code) {
   process.stderr.write(line + '\n');

@@ -140,6 +140,10 @@ read -r pass fail < "$TMP/counts"
 check "status, default settings: api rungs off" "$(tail -n 1 "$TMP/out.node")" "api rungs: off"
 rm -f "$HOME/.dforge/config.json"
 
+# --- a reader that closes early: node ends quietly, as bash ends on SIGPIPE ---
+(cd "$REPO" && DFORGE_IMPL=node bash "$AR" --session s-1 status 2> "$TMP/epipe.err" | :)
+check "status, a reader that closes early: nothing on stderr" "$(cat "$TMP/epipe.err")" ""
+
 # --- a version mismatch: the same warning and the same record ---
 RUN=$(run_state_file "$REPO" s-1)
 cp "$RUN" "$TMP/run.orig"
