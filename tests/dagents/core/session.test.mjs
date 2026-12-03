@@ -287,10 +287,12 @@ function sessionReadCases(keys) {
   ];
 }
 
-// bash names the library as the batch sourced it, LIB; the module names it as
-// the wrappers source it, from the plugin's scripts directory.
+// bash names the library as it was sourced: LIB in a batch, the native path
+// (backslashes on win32) through shellCall. The module names it as the
+// wrappers source it, from the plugin's scripts directory.
+const LIB_NATIVE = fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url));
 const libSpelling = (shell) => {
-  shell.stderr = shell.stderr.split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
+  shell.stderr = shell.stderr.split(LIB_NATIVE).join(LIB).split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
 };
 
 const SESSIONS = ['s1', 's2', 's3', 's5', 's6', 's7', 's9', 's15', 's24', 'none', ''];

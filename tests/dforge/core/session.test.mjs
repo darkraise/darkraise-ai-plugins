@@ -322,10 +322,12 @@ function sessionReadCases(keys) {
   ];
 }
 
-// bash names the library as the batch sourced it, LIB; the module names it as
-// the wrappers source it, from the plugin's scripts directory.
+// bash names the library as it was sourced: LIB in a batch, the native path
+// (backslashes on win32) through shellCall. The module names it as the
+// wrappers source it, from the plugin's scripts directory.
+const LIB_NATIVE = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/', import.meta.url));
 const libSpelling = (shell) => {
-  shell.stderr = shell.stderr.split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
+  shell.stderr = shell.stderr.split(LIB_NATIVE).join(LIB).split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
 };
 
 // FN as auto-run's main runs it: an ExitError prints its message and gives
