@@ -85,6 +85,15 @@ export function msysVar(name) {
   return msysValues.get(key)[MSYS_VARS.indexOf(name)];
 }
 
+// The path fs opens for a path the shell spells: under Git Bash a POSIX path
+// is converted, a path under HOME with HOME's one conversion.
+export function fsPath(p) {
+  if (process.platform !== 'win32' || !p.startsWith('/')) return p;
+  const home = msysVar('HOME');
+  if (home && home.startsWith('/') && (p === home || p.startsWith(`${home}/`))) return toNative(home) + p.slice(home.length);
+  return toNative(p);
+}
+
 // Files a Windows tool wrote end lines with \r\n.
 export function readLines(file) {
   const lines = readFileSync(file, 'utf8').split(/\r?\n/);

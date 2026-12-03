@@ -8,7 +8,7 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { msysVar, toNative } from './paths.mjs';
+import { fsPath, msysVar, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsHandoffFiles, dagentsName, dagentsNameKey, dagentsResolve, dagentsStoresInit, dirnameOf, fenceReader,
   isTask, planAmendmentsFile, planAmendmentsReady, planApplyAmendments, planCtx, planEvalLines, planHeader, planHeaderLine, planLedgerAny,
@@ -23,7 +23,7 @@ const RS = '\x1e';
 
 function stat(file) {
   try {
-    return fs.statSync(file);
+    return fs.statSync(fsPath(file));
   } catch {
     return null;
   }
@@ -105,7 +105,7 @@ function join(values, sep) {
 function blockedCase(file) {
   let v;
   try {
-    v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return '';
   }
@@ -127,7 +127,7 @@ function blockedCase(file) {
 // The lines awk reads from FILE: only a trailing \r cut, after Git Bash's
 // gawk has dropped the \r before each \n.
 function awkLines(file) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = fs.readFileSync(fsPath(file), 'utf8');
   const lines = (process.platform === 'win32' ? text.replace(/\r\n/g, '\n') : text).split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines.map((line) => line.replace(/\r$/, ''));
@@ -144,7 +144,7 @@ export function specPlanFiles(root, spec, roots) {
     if (!prefix || !isDir(`${dir}/plans`)) continue;
     let names = [];
     try {
-      names = fs.readdirSync(`${dir}/plans`).filter((n) => !n.startsWith('.') && n.endsWith('.md')).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      names = fs.readdirSync(fsPath(`${dir}/plans`)).filter((n) => !n.startsWith('.') && n.endsWith('.md')).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
     } catch {}
     for (const n of names) {
       const f = `${dir}/plans/${n}`;
@@ -195,7 +195,7 @@ export function routeCounted(path) {
   const pdate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/.exec(basenameOf(path))?.[0] ?? '';
   if (!pdate) return false;
   let cdate = '';
-  for (const line of fs.readFileSync(index, 'utf8').replace(/\r/g, '').split('\n')) {
+  for (const line of fs.readFileSync(fsPath(index), 'utf8').replace(/\r/g, '').split('\n')) {
     const m = /^- ([0-9]{4}-[0-9]{2}-[0-9]{2})/.exec(line);
     if (m) {
       cdate = m[1];
@@ -252,7 +252,7 @@ export function routeHeld(plan, path, ctx) {
   let sid = '';
   let where = '';
   if (isFile(claim)) {
-    const line = fs.readFileSync(claim, 'utf8').replace(/\r/g, '').split('\n').find((l) => l.startsWith('session='));
+    const line = fs.readFileSync(fsPath(claim), 'utf8').replace(/\r/g, '').split('\n').find((l) => l.startsWith('session='));
     sid = line === undefined ? '' : line.slice('session='.length);
     if (!sid || sessionGone(sid) !== null) sid = '';
   }
@@ -476,7 +476,7 @@ export function depthSpecFile(file = '') {
   let word = '';
   if (file && isFile(file)) {
     const inFence = fenceReader();
-    for (const line of fs.readFileSync(file, 'utf8').replace(/\r/g, '').split('\n')) {
+    for (const line of fs.readFileSync(fsPath(file), 'utf8').replace(/\r/g, '').split('\n')) {
       if (inFence(line)) continue;
       if (line.startsWith('## ')) break;
       if (line.startsWith('**Depth:**')) {
@@ -552,7 +552,7 @@ const jqRaw = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2).rep
 function validEntry(file, stem) {
   let id = '';
   try {
-    const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
     const field = (x, key) => {
       if (x === null) return null;
       if (jqType(x) !== 'object') throw new Error('index');
@@ -578,7 +578,7 @@ export function executorSessionField(id, key) {
   if (!isFile(file) || validEntry(file, id) === null) return null;
   let value = '';
   try {
-    let v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    let v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
     for (const part of key.split('.')) {
       if (v === null) break;
       if (jqType(v) === 'array' || jqType(v) !== 'object') throw new Error('index');

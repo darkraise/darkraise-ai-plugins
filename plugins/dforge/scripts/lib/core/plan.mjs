@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, modeLines, resolveStores } from '../darkmem-config.mjs';
 import { facts } from './git.mjs';
-import { msysDir, msysVar, readLines, toNative } from './paths.mjs';
+import { fsPath, msysDir, msysVar, readLines, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -53,7 +53,7 @@ function gitOut(args) {
 
 function stat(file) {
   try {
-    return fs.statSync(file);
+    return fs.statSync(fsPath(file));
   } catch {
     return null;
   }
@@ -133,7 +133,7 @@ function nativePath(p) {
 // `tr -d '\r' < FILE`, split into lines; no lines when FILE cannot be read.
 function fileLines(file) {
   try {
-    return readLines(file).map((line) => line.replace(/\r/g, ''));
+    return readLines(fsPath(file)).map((line) => line.replace(/\r/g, ''));
   } catch {
     return [];
   }
@@ -168,7 +168,7 @@ const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // DIR/*.md and DIR/*/NAME as bash globs them: no dot names, sorted.
 function globNames(dir) {
   try {
-    return fs.readdirSync(dir).filter((name) => !name.startsWith('.')).sort(byCodePoint);
+    return fs.readdirSync(fsPath(dir)).filter((name) => !name.startsWith('.')).sort(byCodePoint);
   } catch {
     return [];
   }
@@ -252,7 +252,7 @@ export function dforgeDarkmemPossible() {
   if (!home) return true;
   let text = '';
   try {
-    text = fs.readFileSync(`${home}/.dforge/config.json`, 'utf8');
+    text = fs.readFileSync(fsPath(`${home}/.dforge/config.json`), 'utf8');
   } catch {}
   return text.split('\n').some((line) => /"darkmem"[ \t\r\v\f]*:/.test(line)) || isFile(`${home}/.dforge/stores.json`);
 }
@@ -281,7 +281,7 @@ export function dforgeAppliedDarkmem(top) {
   };
   let data;
   try {
-    const text = fs.readFileSync(stores, 'utf8');
+    const text = fs.readFileSync(fsPath(stores), 'utf8');
     if (text.trim() === '') return unparsed();
     data = JSON.parse(text);
   } catch {
@@ -532,7 +532,7 @@ export function ledgerDone(file) {
 export function ledgerPlan(file) {
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    text = fs.readFileSync(fsPath(file), 'utf8');
   } catch {
     return null;
   }
@@ -629,7 +629,7 @@ export function planLedgerAny(root, plan) {
 export function planItemCitations(file) {
   let lines;
   try {
-    lines = textLines(fs.readFileSync(file, 'utf8'));
+    lines = textLines(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return [];
   }
@@ -652,7 +652,7 @@ export function planItemCitations(file) {
 function jqField(file, field, fallback) {
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return null;
   }
@@ -737,7 +737,7 @@ export function planLedger(plan) {
 
 // awk's record lines: only a trailing \r is cut.
 function awkFileLines(file) {
-  return textLines(fs.readFileSync(file, 'utf8')).map((line) => line.replace(/\r$/, ''));
+  return textLines(fs.readFileSync(fsPath(file), 'utf8')).map((line) => line.replace(/\r$/, ''));
 }
 
 // The awk's bounds(): [S, E], 1-based, of the header (TARGET 'H') or a task.
@@ -757,7 +757,7 @@ function amendedRange(lines, target) {
 
 // The text plan_apply_amendments prints; ExitError 1 where it fails.
 export function planApplyAmendments(plan, amend) {
-  if (!amend || !nonEmpty(amend)) return fs.readFileSync(plan, 'utf8').replace(/\r/g, '');
+  if (!amend || !nonEmpty(amend)) return fs.readFileSync(fsPath(plan), 'utf8').replace(/\r/g, '');
   const entries = [{ old: [], new: [], closed: new Set() }];
   let mode = '';
   let section = '';

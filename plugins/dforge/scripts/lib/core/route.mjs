@@ -4,7 +4,7 @@
 // name), executionLaunch(line) and launchFor(tier).
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
-import { toNative } from './paths.mjs';
+import { fsPath, toNative } from './paths.mjs';
 import {
   basenameOf, captured, dforgeHandoffFiles, dforgeName, dforgeNameKey, dforgePath, dforgeResolve, dforgeRoots, dirnameOf,
   fenceReader, isTask, planHeaderLine, planLedgerAny, planLettered, planPrimaryRoot, planTasks,
@@ -17,7 +17,7 @@ const RS = '\x1e';
 
 function stat(file) {
   try {
-    return fs.statSync(file);
+    return fs.statSync(fsPath(file));
   } catch {
     return null;
   }
@@ -99,7 +99,7 @@ function join(values, sep) {
 function blockedCase(file) {
   let v;
   try {
-    v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
   } catch {
     return '';
   }
@@ -121,7 +121,7 @@ function blockedCase(file) {
 // The lines awk reads from FILE: only a trailing \r cut, after Git Bash's
 // gawk has dropped the \r before each \n.
 function awkLines(file) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = fs.readFileSync(fsPath(file), 'utf8');
   const lines = (process.platform === 'win32' ? text.replace(/\r\n/g, '\n') : text).split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines.map((line) => line.replace(/\r$/, ''));
@@ -153,7 +153,7 @@ export function specPlanFiles(root, spec, roots = planRoots(root)) {
     if (!prefix || !isDir(`${dir}/plans`)) continue;
     let names = [];
     try {
-      names = fs.readdirSync(`${dir}/plans`).filter((n) => !n.startsWith('.') && n.endsWith('.md')).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      names = fs.readdirSync(fsPath(`${dir}/plans`)).filter((n) => !n.startsWith('.') && n.endsWith('.md')).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
     } catch {}
     for (const n of names) {
       const f = `${dir}/plans/${n}`;
@@ -204,7 +204,7 @@ export function routeCounted(path) {
   const pdate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}/.exec(basenameOf(path))?.[0] ?? '';
   if (!pdate) return false;
   let cdate = '';
-  for (const line of fs.readFileSync(index, 'utf8').replace(/\r/g, '').split('\n')) {
+  for (const line of fs.readFileSync(fsPath(index), 'utf8').replace(/\r/g, '').split('\n')) {
     const m = /^- ([0-9]{4}-[0-9]{2}-[0-9]{2})/.exec(line);
     if (m) {
       cdate = m[1];
@@ -261,7 +261,7 @@ export function routeHeld(plan, path, ctx) {
   let sid = '';
   let where = '';
   if (isFile(claim)) {
-    const line = fs.readFileSync(claim, 'utf8').replace(/\r/g, '').split('\n').find((l) => l.startsWith('session='));
+    const line = fs.readFileSync(fsPath(claim), 'utf8').replace(/\r/g, '').split('\n').find((l) => l.startsWith('session='));
     sid = line === undefined ? '' : line.slice('session='.length);
     if (!sid || sessionGone(sid) !== null) sid = '';
   }

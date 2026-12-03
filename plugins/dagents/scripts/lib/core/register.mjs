@@ -8,6 +8,7 @@ import {
   planHeaderLine, planItemCitations,
 } from './plan.mjs';
 import { programmeSpec, roadmapFile, roadmapRows } from './roadmap.mjs';
+import { fsPath } from './paths.mjs';
 
 export const REGISTER_STATES = 'open planned doing verify done deferred n/a';
 export const REGISTER_UNRESOLVED = 'open planned doing verify';
@@ -42,7 +43,7 @@ function fenceReader() {
 function fileLines(file) {
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    text = fs.readFileSync(fsPath(file), 'utf8');
   } catch {
     return [];
   }
@@ -149,14 +150,14 @@ export function registerFiles(root) {
   const dir = `${dagentsDocsRoot(root)}/registers`;
   let names;
   try {
-    names = fs.readdirSync(dir);
+    names = fs.readdirSync(fsPath(dir));
   } catch {
     return [];
   }
   return names.filter((name) => !name.startsWith('.') && name.endsWith('.md'))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((name) => `${dir}/${name}`)
-    .filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+    .filter((file) => fs.statSync(fsPath(file), { throwIfNoEntry: false })?.isFile());
 }
 
 export function registerForSpec(root, ...specs) {
@@ -192,7 +193,7 @@ export function registerSet(file, id, state, options = {}) {
   });
 }
 
-const isFile = (file) => Boolean(fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+const isFile = (file) => Boolean(fs.statSync(fsPath(file), { throwIfNoEntry: false })?.isFile());
 const unquoted = (cell) => cell.replace(/^`/, '').replace(/`$/, '');
 
 // register_plan_rows ROOT PLAN: "<register file>\t<id>" for each row PLAN
