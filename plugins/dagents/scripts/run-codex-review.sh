@@ -99,7 +99,7 @@ secs_of() { printf '%s\n' "$judge" | awk -v m="$1" -v e="$2" '$1 == m && $2 == e
 skipped_err=$( (cd "$cwd" && bash "$HERE/auto-run" review-skipped codex) 2>&1 >/dev/null)
 skipped_rc=$?
 # Without node no skip or failure could be read or recorded: codex does not run.
-if [ "$skipped_rc" -eq 2 ] && missing=$(grep -m 1 'node is required but not on PATH' <<<"$skipped_err"); then
+if [ "$skipped_rc" -eq 2 ] && missing=$(grep -m 1 -E 'node (is required but not on PATH|[0-9]+ or newer is required)' <<<"$skipped_err"); then
   printf '%s\n' "$missing" >&2
   exit 2
 fi
