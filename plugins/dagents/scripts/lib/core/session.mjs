@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
-import { LockFailed, locked } from './lock.mjs';
+import { LockFailed, locked, renameOver } from './lock.mjs';
 import { msysPwd, msysVar, toNative } from './paths.mjs';
 import { ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
@@ -194,22 +194,6 @@ function makeTemp(prefix) {
       return [name, fs.openSync(fsPath(name), 'wx', 0o600)];
     } catch (error) {
       if (error.code !== 'EEXIST' || tries >= 100) throw error;
-    }
-  }
-}
-
-// win32: MoveFileEx will not replace a file another process holds open, as
-// the shell's unlocked read of a run file does, where MSYS mv replaces it.
-// Retry for up to 5 s, as such a read ends within it.
-const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
-function renameOver(from, to) {
-  for (let waited = 0; ; waited += 10) {
-    try {
-      fs.renameSync(from, to);
-      return;
-    } catch (error) {
-      if (!win32 || !RENAME_BUSY.has(error.code) || waited >= 5000) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
 }
