@@ -26,7 +26,7 @@ mkdir -p "$HOME"
 export DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 unset DFORGE_IMPL DFORGE_FLOCK DFORGE_NOW DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT CLAUDE_CONFIG_DIR CODEX_HOME \
-  CLAUDE_PROJECT_DIR DFORGE_NEXT_STEP_HANDOFF
+  CLAUDE_PROJECT_DIR DFORGE_NEXT_STEP_HANDOFF DFORGE_NODE_VERSION_FOR_TEST
 unset CLAUDE_CODE_SESSION_ID
 unset AR_SESSION AR_VERSION_CHECKED AR_RUN_FILE AR_RUN_FILE_SESSION AR_RESOLVE AR_LOCK_PRIMARY
 . "$HERE/fixtures/cockpit-ack.sh"
@@ -64,6 +64,17 @@ nonode() {
 AR_LINE="auto-run: node is required but not on PATH"
 NS_LINE="next-step: node is required but not on PATH"
 
+# oldnode NAME DIR ARG… — as nonode, with a node below the floor on PATH: exit
+# 2, and stderr is exactly the wrapper's floor line.
+oldnode() {
+  local name=$1 dir=$2 rc
+  shift 2
+  (cd "$dir" && DFORGE_NODE_VERSION_FOR_TEST=20.11.0 "$@" > "$TMP/out" 2> "$TMP/err")
+  rc=$?
+  check "$name, node 20: exits 2" "$rc" 2
+  check "$name, node 20: stderr is the wrapper's line only" "$(cat "$TMP/err")" "auto-run: node 22 or newer is required (found 20.11.0)"
+}
+
 # --- a repository with a plan and a run bound to session s-nm ---
 SID=s-nm
 REPO="$TMP/repo"
@@ -87,6 +98,9 @@ check "fixture: task 1 is open" "$(grep -c '^Task 1: implementer inline' "$LEDGE
 nonode "task-close in a bound run" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
   bash "$P/scripts/task-close" docs/plan.md 1 'done: x; verified: x; remaining: none; discovered: none; assumptions: none'
 check "task-close: the ledger has no complete line" "$(grep -c '^Task 1: complete' "$LEDGER")" 0
+oldnode "task-close in a bound run" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
+  bash "$P/scripts/task-close" docs/plan.md 1 'done: x; verified: x; remaining: none; discovered: none; assumptions: none'
+check "task-close, node 20: the ledger has no complete line" "$(grep -c '^Task 1: complete' "$LEDGER")" 0
 
 # --- handoff claim of a key another live session holds ---
 mkdir -p "$REPO/.dforge/handoff/claims"
@@ -94,6 +108,8 @@ printf '# Handoff\n\n## Next session\n\n**Next:** x\n<!-- next-step: kind=plan k
   "$(date +%s)" > "$REPO/.dforge/handoff/plan.md"
 printf 'session=s-other\nat=%s\n' "$(date +%s)" > "$REPO/.dforge/handoff/claims/plan"
 nonode "handoff claim of a held key" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
+  bash "$P/scripts/handoff" claim "$REPO/.dforge/handoff/plan.md"
+oldnode "handoff claim of a held key" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
   bash "$P/scripts/handoff" claim "$REPO/.dforge/handoff/plan.md"
 
 # --- qa-files clean: the run's carried paths cannot be read ---

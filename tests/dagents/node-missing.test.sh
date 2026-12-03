@@ -26,7 +26,7 @@ mkdir -p "$HOME"
 export DAGENTS_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 unset DAGENTS_IMPL DAGENTS_FLOCK DAGENTS_NOW DAGENTS_PAUSE_AT DAGENTS_PAUSE_DIR DAGENTS_FAIL_AT CLAUDE_CONFIG_DIR CODEX_HOME \
-  CLAUDE_PROJECT_DIR DAGENTS_NEXT_STEP_HANDOFF
+  CLAUDE_PROJECT_DIR DAGENTS_NEXT_STEP_HANDOFF DAGENTS_NODE_VERSION_FOR_TEST
 unset CLAUDE_CODE_SESSION_ID
 unset AR_SESSION AR_VERSION_CHECKED AR_RUN_FILE AR_RUN_FILE_SESSION AR_RESOLVE AR_LOCK_PRIMARY
 . "$HERE/fixtures/workspace.sh"
@@ -63,6 +63,17 @@ nonode() {
 AR_LINE="auto-run: node is required but not on PATH"
 NS_LINE="next-step: node is required but not on PATH"
 
+# oldnode NAME DIR ARG… — as nonode, with a node below the floor on PATH: exit
+# 2, and stderr is exactly the wrapper's floor line.
+oldnode() {
+  local name=$1 dir=$2 rc
+  shift 2
+  (cd "$dir" && DAGENTS_NODE_VERSION_FOR_TEST=20.11.0 "$@" > "$TMP/out" 2> "$TMP/err")
+  rc=$?
+  check "$name, node 20: exits 2" "$rc" 2
+  check "$name, node 20: stderr is the wrapper's line only" "$(cat "$TMP/err")" "auto-run: node 22 or newer is required (found 20.11.0)"
+}
+
 # --- a repository with a plan and a run bound to session s-nm ---
 SID=s-nm
 REPO="$TMP/repo"
@@ -84,11 +95,14 @@ printf '# Handoff\n\n## Next session\n\n**Next:** x\n<!-- next-step: kind=plan k
 printf 'session=s-other\nat=%s\n' "$(date +%s)" > "$REPO/.dagents/handoff/claims/plan"
 nonode "handoff claim of a held key" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
   bash "$P/scripts/handoff" claim "$REPO/.dagents/handoff/plan.md"
+oldnode "handoff claim of a held key" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
+  bash "$P/scripts/handoff" claim "$REPO/.dagents/handoff/plan.md"
 
 # --- qa-files clean: the run's carried paths cannot be read ---
 mkdir -p "$TMP/qa"
 (cd "$REPO" && CLAUDE_CODE_SESSION_ID=$SID bash "$P/scripts/qa-files" begin "$TMP/qa" >/dev/null 2>&1)
 nonode "qa-files clean" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID bash "$P/scripts/qa-files" clean "$TMP/qa"
+oldnode "qa-files clean" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID bash "$P/scripts/qa-files" clean "$TMP/qa"
 
 # --- run-codex-review.sh: the first skip read stops it before codex ---
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" ran >> %q\n' "$TMP/gate-ran" > "$TMP/gate"
