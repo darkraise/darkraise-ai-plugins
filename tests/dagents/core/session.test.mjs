@@ -106,6 +106,7 @@ before(() => {
   beat('s9', `${NOW + 100}\n`);
   beat('s10', `${NOW + 500}\n`);
   beat('s11', 'beat 0123\n');
+  beat('s25', 'beat 0189\n');
   beat('s20', `x${NOW - 181}y\n${NOW}\n`);
   beat('s22', `${NOW - 180}\n`);
   write(`${sessions}/by-id/s12.json`, json({ transcript_path: `${tmp}/t/s12.jsonl` }));
@@ -286,16 +287,22 @@ function sessionReadCases(keys) {
   ];
 }
 
+// bash names the library as the batch sourced it, LIB; the module names it as
+// the wrappers source it, from the plugin's scripts directory.
+const libSpelling = (shell) => {
+  shell.stderr = shell.stderr.split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
+};
+
 const SESSIONS = ['s1', 's2', 's3', 's5', 's6', 's7', 's9', 's15', 's24', 'none', ''];
 
 function sessionCases() {
   const cases = [];
-  for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's.x', 'é/x', '']) {
+  for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's25', 's.x', 'é/x', '']) {
     cases.push(
-      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text'],
-      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool'],
-      ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found'],
-      ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found'],
+      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text', { normalize: libSpelling }],
+      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool', { normalize: libSpelling }],
+      ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found', { normalize: libSpelling }],
+      ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found', { normalize: libSpelling }],
       ['session_beat_file', `session_beat_file ${q(sid)}`, () => S.sessionBeatFile(sid), 'line'],
       ['session_transcript', `session_transcript ${q(sid)}`, () => S.sessionTranscript(sid), 'found'],
       ['ar_transcript', `ar_transcript ${q(sid)}`, () => S.arTranscript(sid), 'found'],

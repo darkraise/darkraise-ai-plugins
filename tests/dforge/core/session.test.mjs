@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ExitError } from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
 import { runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
 
@@ -109,6 +110,7 @@ before(() => {
   beat('s9', `${NOW + 100}\n`);
   beat('s10', `${NOW + 500}\n`);
   beat('s11', 'beat 0123\n');
+  beat('s25', 'beat 0189\n');
   beat('s20', `x${NOW - 181}y\n${NOW}\n`);
   beat('s22', `${NOW - 180}\n`);
   write(`${sessions}/by-id/s12.json`, json({ transcript_path: `${tmp}/t/s12.jsonl` }));
@@ -320,16 +322,40 @@ function sessionReadCases(keys) {
   ];
 }
 
+// bash names the library as the batch sourced it, LIB; the module names it as
+// the wrappers source it, from the plugin's scripts directory.
+const libSpelling = (shell) => {
+  shell.stderr = shell.stderr.split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
+};
+
+// FN as auto-run's main runs it: an ExitError prints its message and gives
+// its status, where bash exits.
+const exited = (fn) => {
+  try {
+    return fn();
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    process.stderr.write(`${error.message}\n`);
+    return error.status;
+  }
+};
+// The binding's nonce names the writing process.
+const nonceFree = (side) => {
+  for (const file of Object.values(side.files)) {
+    if (typeof file[1] === 'string') file[1] = file[1].replace(/"nonce": "[^"]*"/, '"nonce": "N"');
+  }
+};
+
 const SESSIONS = ['s1', 's2', 's3', 's5', 's6', 's7', 's9', 's15', 's24', 'none', ''];
 
 function sessionCases() {
   const cases = [];
-  for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's.x', 'é/x', '']) {
+  for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's25', 's.x', 'é/x', '']) {
     cases.push(
-      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text'],
-      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool'],
-      ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found'],
-      ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found'],
+      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text', { normalize: libSpelling }],
+      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool', { normalize: libSpelling }],
+      ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found', { normalize: libSpelling }],
+      ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found', { normalize: libSpelling }],
       ['session_beat_file', `session_beat_file ${q(sid)}`, () => S.sessionBeatFile(sid), 'line'],
       ['session_transcript', `session_transcript ${q(sid)}`, () => S.sessionTranscript(sid), 'found'],
       ['ar_transcript', `ar_transcript ${q(sid)}`, () => S.arTranscript(sid), 'found'],
@@ -463,6 +489,8 @@ function writeCases() {
     ['ar_bound', 'ar_bound', () => S.arBound(), 'bool', {}, F.main, { AR_SESSION: 's2', AR_RUN_FILE: F.a, AR_RUN_FILE_SESSION: 's2' }],
     ['ar_binding_around', `ar_binding_around s1 ${q(F.main)} true`, () => S.arBindingAround('s1', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '0' }],
     ['ar_binding_around', `ar_binding_around s30 ${q(F.main)} true`, () => S.arBindingAround('s30', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '00' }],
+    ['ar_binding_around', `ar_binding_around s31 ${q(F.main)} true`, () => exited(() => S.arBindingAround('s31', F.main, () => 0)), 'status',
+      { normalize: (shell, node) => [shell, node].forEach((side) => { libSpelling(side); nonceFree(side); }) }, F.main, { DFORGE_BIND_WAIT: '08' }],
     ...['n1', 'newer'].map((nonce) => ['_ar_binding_rollback', `_ar_binding_rollback "$HOME/.claude/dforge/sessions/run/s1.json" ${nonce} ''`,
       () => S.arBindingRollback(`${F.home}/.claude/dforge/sessions/run/s1.json`, nonce, ''), 'status', {}, F.main]),
   ];
