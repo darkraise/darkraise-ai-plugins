@@ -316,6 +316,13 @@ const scratchEnv = () => {
   return env;
 };
 
+test('--impl sh runs its jobs with DFORGE_IMPL=sh and DAGENTS_IMPL=sh', t => {
+  const dir = scratch(t, { 'tests/dforge/auto-run-impl.test.sh': 'printf \'ok   - impl %s %s\\n\' "${DFORGE_IMPL:-unset}" "${DAGENTS_IMPL:-unset}"\n' });
+  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--jobs', '1'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok {3}- impl sh sh$/m);
+});
+
 test('a checkout with core modules and no core suite fails, naming the directory', t => {
   const dir = scratch(t, { 'tests/dagents/a.test.sh': 'echo ok\n' });
   const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
