@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { lockBase, replace } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
+import { LockFailed, lockBase, locked, replace } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
 import { shellCall } from './shell-diff.mjs';
 
 const KINDS = {
@@ -154,4 +154,20 @@ test('replace', t => {
   t.mock.restoreAll();
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   assert.deepEqual(fs.readdirSync(dir), ['f']);
+});
+
+const noFlock = process.platform === 'win32' || spawnSync('flock', ['--version'], { stdio: 'ignore' }).status !== 0;
+test('flock: a lock file that cannot be opened fails the lock with its reason', { skip: noFlock && 'no flock on PATH' }, () => {
+  const kept = process.env.DFORGE_FLOCK;
+  delete process.env.DFORGE_FLOCK;
+  try {
+    const base = path.join(root, 'no-such-dir', 'x');
+    let ran = false;
+    assert.throws(() => locked(base, () => {
+      ran = true;
+    }), (error) => error instanceof LockFailed && error.message === `${base}.lock: No such file or directory`);
+    assert.equal(ran, false);
+  } finally {
+    if (kept !== undefined) process.env.DFORGE_FLOCK = kept;
+  }
 });

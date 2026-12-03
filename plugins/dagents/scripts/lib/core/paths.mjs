@@ -140,3 +140,13 @@ export function spawnFound(name, args, options = {}) {
   env.MSYS = `${env.MSYS ?? ''} noglob`.trim();
   return childProcess.spawnSync(file, [...lead, ...args], { ...options, env });
 }
+
+const STRERROR = {
+  EACCES: 'Permission denied', EPERM: 'Operation not permitted', EROFS: 'Read-only file system',
+  ENOSPC: 'No space left on device', ENOENT: 'No such file or directory', ENOTDIR: 'Not a directory',
+};
+
+// The text coreutils and bash print after a file name for a failed call.
+export function strerror(error) {
+  return STRERROR[error?.code] ?? (error instanceof Error ? error.message : String(error));
+}
