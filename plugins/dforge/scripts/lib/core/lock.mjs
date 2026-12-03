@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { naming, pause } from './env.mjs';
 import { facts } from './git.mjs';
-import { msysDir, toNative } from './paths.mjs';
+import { msysDir, strerror, toNative } from './paths.mjs';
 
 const win32 = process.platform === 'win32';
 // The variables lib/lock.sh reads; its wait and stale age are not prefixed.
@@ -173,7 +173,12 @@ function exitStatus(result) {
 }
 
 function flockLocked(flock, base, fn) {
-  const fd = fs.openSync(`${base}.lock`, 'a');
+  let fd;
+  try {
+    fd = fs.openSync(`${base}.lock`, 'a');
+  } catch (error) {
+    throw new LockFailed(`${base}.lock: ${strerror(error)}`);
+  }
   try {
     // flock locks the open file, which this process keeps after flock exits.
     const stdio = ['inherit', 'inherit', 'inherit', 'ignore', 'ignore', 'ignore', 'ignore', 'ignore', 'ignore', fd];

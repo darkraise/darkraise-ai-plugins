@@ -12,7 +12,7 @@ import {
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
-import { msysVar, toNative } from './paths.mjs';
+import { msysVar, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, captured, dforgeDocsRoot, dforgeHandoffFiles, dforgeName, dforgeResolve, dforgeStoresInit,
   planLedger, planLedgerAny, planLocate,
@@ -412,7 +412,8 @@ function log(args) {
   let data;
   try {
     data = fs.readFileSync(fsPath(file));
-  } catch {
+  } catch (error) {
+    warn(`${file}: ${strerror(error)}`);
     return 1;
   }
   process.stdout.write(data.filter((byte) => byte !== 0x0d));
@@ -521,10 +522,15 @@ const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
 const get = (key) => sub((arGet(key) ?? '').replace(/\r/g, ''));
 const first8 = (s) => Array.from(s).slice(0, 8).join('');
 
+// rm -f FILE, or rm -rf for a directory: false, with rm's message, where it fails.
 function remove(file) {
   try {
     fs.rmSync(fsPath(file), { force: true, recursive: true });
-  } catch {}
+    return true;
+  } catch (error) {
+    warn(`rm: cannot remove '${file}': ${strerror(error)}`);
+    return false;
+  }
 }
 
 // git as the shell calls it: stderr shown, or dropped with QUIET.
@@ -690,7 +696,7 @@ function sweepRuns() {
     const n = Number(age);
     const gone = kind === 'finished' ? n > 86400 : kind === 'stopped' ? n > 2592000 : n > 2592000 && sessionGone(sid) !== null;
     if (!gone) continue;
-    remove(file);
+    if (!remove(file)) continue;
     remove(`${file}.lock`);
     remove(`${file}.lockd`);
   }
@@ -800,11 +806,18 @@ function startBound(spec, given, force, iso) {
     register = `${dforgeName(dforgeDocsRoot(top), top)}/registers/${localDate()}-${slug}-auto.md`;
     regfile = dforgeResolve(register, top);
     if (!isFile(regfile)) {
+      const regdir = regfile.slice(0, regfile.lastIndexOf('/'));
       try {
-        fs.mkdirSync(fsPath(regfile.slice(0, regfile.lastIndexOf('/'))), { recursive: true });
+        fs.mkdirSync(fsPath(regdir), { recursive: true });
+      } catch (error) {
+        warn(`mkdir: cannot create directory '${regdir}': ${strerror(error)}`);
+        return 1;
+      }
+      try {
         fs.writeFileSync(fsPath(regfile), `# Auto run: ${slug}\n\n**Source:** items the auto run for \`${spec}\` deferred\n**Covers:** ${spec}\n\n`
           + '| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n');
-      } catch {
+      } catch (error) {
+        warn(`${regfile}: ${strerror(error)}`);
         return 1;
       }
       made = true;

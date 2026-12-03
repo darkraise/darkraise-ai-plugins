@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { failAt, isoNow, localHm, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked, renameOver } from './lock.mjs';
-import { msysPwd, msysVar, toNative } from './paths.mjs';
+import { msysPwd, msysVar, strerror, toNative } from './paths.mjs';
 import { ExitError, captured, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
 const win32 = process.platform === 'win32';
@@ -218,7 +218,8 @@ function writeBeside(file, text, before = () => {}) {
   let fd;
   try {
     [tmp, fd] = makeTemp(`${file}.`);
-  } catch {
+  } catch (error) {
+    warn(`mktemp: failed to create file via template '${file}.XXXXXX': ${strerror(error)}`);
     return false;
   }
   let done = false;
@@ -232,7 +233,12 @@ function writeBeside(file, text, before = () => {}) {
     }
     if (!body) return false;
     before();
-    renameOver(fsPath(tmp), fsPath(file));
+    try {
+      renameOver(fsPath(tmp), fsPath(file));
+    } catch (error) {
+      if (error instanceof Error && error.code) warn(`mv: cannot move '${tmp}' to '${file}': ${strerror(error)}`);
+      throw error;
+    }
     done = true;
     return true;
   } catch (error) {
@@ -523,7 +529,8 @@ export function arDirLocked(fn, { lockPrimary = process.env.AR_LOCK_PRIMARY } = 
   const rdir = arRunDir(primary);
   try {
     fs.mkdirSync(fsPath(rdir), { recursive: true });
-  } catch {
+  } catch (error) {
+    warn(`mkdir: cannot create directory '${rdir}': ${strerror(error)}`);
     return 1;
   }
   selfIgnore(arStateDir(primary));

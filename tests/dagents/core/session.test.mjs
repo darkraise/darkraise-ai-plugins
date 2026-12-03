@@ -497,3 +497,34 @@ for ((i = 0; i < $3; i++)); do ar_update '.n += 1 | .by += ["sh"]' || exit 1; do
   }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).n, 104);
 });
+
+test('a run-state write that cannot make or move its temporary file says why, as mktemp and mv do', (t) => {
+  const dir = slash(fs.mkdtempSync(`${os.tmpdir()}/core-write-`));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = `${dir}/run.json`;
+  const errors = [];
+  t.mock.method(process.stderr, 'write', (text) => {
+    errors.push(String(text));
+    return true;
+  });
+  const open = t.mock.method(fs, 'openSync', () => {
+    throw Object.assign(new Error('read-only'), { code: 'EROFS' });
+  });
+  assert.equal(S.arCreate(file, { a: 1 }), 1);
+  open.mock.restore();
+  fs.writeFileSync(file, '{"a":1}\n');
+  const rename = t.mock.method(fs, 'renameSync', () => {
+    throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+  });
+  assert.equal(S.arPut(file, (s) => s), 1);
+  rename.mock.restore();
+  t.mock.restoreAll();
+  const tmp = /^mv: cannot move '([^']*)' to /.exec(errors[1] ?? '')?.[1] ?? '';
+  assert.match(tmp, /\/run\.json\.[A-Za-z0-9]{6}$/);
+  assert.deepEqual(errors, [
+    `mktemp: failed to create file via template '${file}.XXXXXX': Read-only file system\n`,
+    `mv: cannot move '${tmp}' to '${file}': No space left on device\n`,
+  ]);
+  assert.deepEqual(fs.readdirSync(dir), ['run.json'], 'the temporary file is gone');
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"a":1}\n');
+});
