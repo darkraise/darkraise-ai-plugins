@@ -613,6 +613,7 @@ WARN="auto run: plugin version mismatch — run $VERSION at $P, this call 9.9.9 
 beat v1
 (cd "$RV" && bash "$TMP/other-9/scripts/auto-run" --session v1 status >"$TMP/v.out" 2>"$TMP/v.err")
 check "A12: an auto-run call from another version warns on stderr, naming both versions and roots" "$(grep -cxF "$WARN" "$TMP/v.err")" "1"
+grep -qxF "$WARN" "$TMP/v.err" || { printf '       want line: %s\n' "$WARN"; sed 's/^/       stderr: /' "$TMP/v.err"; }
 check "A12: the warning is not on stdout" "$(grep -c 'version mismatch' "$TMP/v.out")" "0"
 check "A12: the mismatch is recorded in auto-run.json" "$(state "$RV" | jq -c '[.. | strings | select(test("9\\.9\\.9"))] | length > 0')" "true"
 (cd "$RV" && bash "$TMP/other-same/scripts/auto-run" --session v1 status >/dev/null 2>"$TMP/v2.err")
