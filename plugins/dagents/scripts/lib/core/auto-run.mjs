@@ -4,10 +4,9 @@
 import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
   arAfter, arHoldsSession, arSettle, arVerdict, ctxBudget, ctxFindTranscript, ctxMeasure, ctxModel, ctxPinnedBudget,
-  ctxPrimaryRoot, ctxWindow, subshell,
+  ctxLine, ctxPrimaryRoot, ctxWindow, subshell,
 } from './context.mjs';
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
@@ -25,7 +24,7 @@ import {
   AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sessionGone,
 } from './session.mjs';
 import { target as nextStepTarget } from './next-step.mjs';
-import { umMark, umPlanRel } from './usage-marker.mjs';
+import { umMark, umMarkRequest, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
 const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
@@ -379,7 +378,6 @@ function arWsIsolation(isolation) {
 
 const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
 const AR_RESUME_CAP = 3;
-const SCRIPTS = fileURLToPath(new URL('../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 const win32 = process.platform === 'win32';
 const sessionId = () => process.env.AR_SESSION || '';
 const isFile = (file) => Boolean(stat(file)?.isFile());
@@ -1402,11 +1400,16 @@ function taskComplete() {
   sweepCloses();
   // The run's budget line last, so a compact verdict is the last thing the
   // session reads; its verdict never changes this exit.
-  const line = childProcess.spawnSync('bash', [toNative(`${SCRIPTS}/context-size`)], {
-    stdio: ['inherit', 'inherit', 'ignore'],
-    env: { ...process.env, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID || process.env.AR_SESSION || '' },
-  });
-  if (line.error) throw line.error;
+  // scripts/context-size, read in process: its line, then its usage mark.
+  quiet(() => subshell(() => {
+    try {
+      process.env.CLAUDE_CODE_SESSION_ID = process.env.CLAUDE_CODE_SESSION_ID || process.env.AR_SESSION || '';
+      out(`${ctxLine().line}\n`);
+      umMarkRequest(process.env.CTX_TOKENS || '');
+    } catch {
+      // context-size 2>/dev/null: its failure never changes this exit.
+    }
+  }));
   return 0;
 }
 
