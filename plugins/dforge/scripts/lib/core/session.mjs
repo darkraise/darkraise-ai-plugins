@@ -293,12 +293,16 @@ export function sessionAgeText(s) {
 
 // The session's transcript: its by-id record's transcript_path, else the
 // newest projects/*/SESSION.jsonl, or null. Under Git Bash the record's
-// native path is kept, where the shell spells it with cygpath -u.
+// path is spelled with cygpath -u, as the shell spells it.
 export function sessionTranscript(sid) {
   const rec = `${homeVar()}/${SESSIONS}/by-id/${sessionSafe(sid)}.json`;
   if (isFile(rec)) {
     const v = readJson(rec);
-    const tp = v === undefined ? '' : sub(jqText(alt(field(v, 'transcript_path'), '')).replace(/\r/g, ''));
+    let tp = v === undefined ? '' : sub(jqText(alt(field(v, 'transcript_path'), '')).replace(/\r/g, ''));
+    if (tp && win32) {
+      const result = childProcess.spawnSync('cygpath', ['-u', tp], { encoding: 'utf8' });
+      if (!result.error) tp = sub(result.stdout);
+    }
     if (tp && isFile(tp)) return tp;
   }
   // ls -t: the newest first, ties by name.

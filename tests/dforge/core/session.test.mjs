@@ -331,8 +331,8 @@ function sessionCases() {
       ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found'],
       ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found'],
       ['session_beat_file', `session_beat_file ${q(sid)}`, () => S.sessionBeatFile(sid), 'line'],
-      ['session_transcript', `session_transcript ${q(sid)}`, () => S.sessionTranscript(sid), 'found', { normalize: nativeOut }],
-      ['ar_transcript', `ar_transcript ${q(sid)}`, () => S.arTranscript(sid), 'found', { normalize: nativeOut }],
+      ['session_transcript', `session_transcript ${q(sid)}`, () => S.sessionTranscript(sid), 'found'],
+      ['ar_transcript', `ar_transcript ${q(sid)}`, () => S.arTranscript(sid), 'found'],
       ['_session_safe', `_session_safe ${q(sid)}`, () => S.sessionSafe(sid), 'raw'],
       ['ar_binding_file', `ar_binding_file ${q(sid)}`, () => S.arBindingFile(sid), 'line'],
       ['ar_seen_ok', `ar_seen_ok ${q(sid)}`, () => S.arSeenOk(sid), 'bool'],
@@ -347,13 +347,6 @@ function sessionCases() {
     cases.push(['session_age_text', `session_age_text ${s}`, () => S.sessionAgeText(s), 'line']);
   }
   return cases;
-}
-
-// Under Git Bash the shell spells a record's transcript with cygpath -u, the
-// module keeps the record's native path; a transcript found under $HOME is
-// spelled alike on both sides.
-function nativeOut(shell, node) {
-  if (win32 && shell.stdout && /^[A-Za-z]:\//.test(node.stdout)) shell.stdout = `${execFileSync('cygpath', ['-m', shell.stdout.trim()], { encoding: 'utf8' }).trim()}\n`;
 }
 
 function pathCases() {
