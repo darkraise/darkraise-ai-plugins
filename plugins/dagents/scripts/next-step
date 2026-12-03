@@ -122,7 +122,11 @@ if [ "${DAGENTS_IMPL:-}" != sh ]; then
       # paths as its caller spelled them. entry.mjs restores the caller's value.
       # With conversion off, the entry's own path comes from Git Bash's pwd -W,
       # not from a cygpath on PATH that may be a stand-in.
-      if _w_core=$(CDPATH= cd -- "$_w_dir/lib/core" 2>/dev/null && pwd -W 2>/dev/null); then _w_entry=$_w_core/entry.mjs; fi
+      # Node also gets the root as pwd spells it: the spelling the shell prints.
+      if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+        _w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+        export DAGENTS_ROOT_SPELLED=$_w_root
+      fi
       export DAGENTS_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
       ;;
     esac

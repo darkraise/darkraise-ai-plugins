@@ -25,7 +25,11 @@ if [ "${DFORGE_IMPL:-}" != sh ]; then
         case ${OSTYPE:-} in msys* | cygwin*)
           # As in next-step: node gets its path arguments as the caller spelled
           # them, and entry.mjs restores the caller's MSYS_NO_PATHCONV.
-          if _w_core=$(CDPATH= cd -- "$_w_dir/lib/core" 2>/dev/null && pwd -W 2>/dev/null); then _w_entry=$_w_core/entry.mjs; fi
+          # Node also gets the root as pwd spells it: the spelling the shell prints.
+          if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+            _w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+            export DFORGE_ROOT_SPELLED=$_w_root
+          fi
           export DFORGE_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
           ;;
         esac
