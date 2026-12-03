@@ -110,7 +110,7 @@ const commands = new Map();
 // The program and leading arguments that run NAME as bash's PATH search would.
 // On win32 node's search finds only NAME.exe, while bash takes an extensionless
 // script NAME first in each directory, as a test's stand-in is.
-export function commandFor(name) {
+function commandFor(name) {
   if (process.platform !== 'win32') return [name, []];
   const pathVar = process.env.PATH || '';
   const key = `${name}\0${pathVar}`;
@@ -128,4 +128,15 @@ export function commandFor(name) {
     commands.set(key, found);
   }
   return commands.get(key);
+}
+
+// spawnSync of NAME as bash finds it. An MSYS bash started by a native program
+// globs its unquoted arguments, braces included (HEAD^{commit} loses them),
+// unless MSYS holds noglob.
+export function spawnFound(name, args, options = {}) {
+  const [file, lead] = commandFor(name);
+  if (lead.length === 0) return childProcess.spawnSync(file, args, options);
+  const env = { ...(options.env ?? process.env) };
+  env.MSYS = `${env.MSYS ?? ''} noglob`.trim();
+  return childProcess.spawnSync(file, [...lead, ...args], { ...options, env });
 }
