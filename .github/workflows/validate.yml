@@ -135,6 +135,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -223,6 +224,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -307,6 +309,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -375,6 +378,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
