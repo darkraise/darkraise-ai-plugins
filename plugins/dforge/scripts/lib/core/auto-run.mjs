@@ -296,6 +296,7 @@ function decision(args) {
     }
     if (!given.id || !given.question) return usage();
     if (!bound()) return 3;
+    for (const key of Object.keys(given)) given[key] = jqArgPath(given[key]);
     return arUpdate((s) => {
       s.decisions = [...jqEach(alt(s.decisions, [])).filter((d) => !jqIs(jqField(d, 'id'), given.id)), {
         id: given.id, question: given.question, options: given.options, opusReason: given.opus,
@@ -307,7 +308,7 @@ function decision(args) {
   if (subcommand === 'clear') {
     let id;
     if (rest.length === 0) id = '';
-    else if (rest.length === 2 && rest[0] === '--id') id = rest[1];
+    else if (rest.length === 2 && rest[0] === '--id') id = jqArgPath(rest[1]);
     else return usage();
     if (!bound()) return 3;
     return arUpdate((s) => {
@@ -323,7 +324,7 @@ function ruling(args) {
     if (!args[1]) return usage();
     if (!bound()) return 3;
     const rc = arUpdate((s) => {
-      s.rulings = [...jqEach(alt(s.rulings, [])), args[1]];
+      s.rulings = [...jqEach(alt(s.rulings, [])), jqArgPath(args[1])];
       return s;
     });
     if (rc === 0) budgetLine();
@@ -500,7 +501,7 @@ function reviewSkipped(args) {
   for (const item of items) {
     const family = jqField(item, 'family');
     if (family === undefined) return 5;
-    if (!jqIs(family, args[0])) continue;
+    if (!jqIs(family, jqArgPath(args[0]))) continue;
     const until = jqField(item, 'until');
     if (until === undefined) return 5;
     if (until === null || jqCompare(until, at) > 0) return 0;
@@ -552,7 +553,7 @@ function withEnv(vars, fn) {
   }
 }
 
-// A path handed to jq.exe as an argument: MSYS rewrites a POSIX one to its
+// A value handed to jq.exe as an argument: MSYS rewrites a POSIX path to its
 // Windows spelling unless MSYS_NO_PATHCONV is set.
 function jqArgPath(value) {
   if (!win32 || process.env.MSYS_NO_PATHCONV !== undefined || !value.startsWith('/') || value.startsWith('//')) return value;
@@ -591,7 +592,7 @@ function requireCheckout() {
 // The update ar_stop and ar_stop_file make.
 const stopUpdate = (reason, kind, at) => (state) => {
   state.active = false;
-  state.stopped = reason === '' ? null : reason;
+  state.stopped = reason === '' ? null : jqArgPath(reason);
   state.pending = null;
   state.stoppedAt = at;
   state.stoppedKind = kind === '' ? null : kind;
@@ -1143,7 +1144,7 @@ function attach(args) {
   if (!(args.length === 2 && args[0] === '--plan' && args[1])) return usage();
   if (!bound()) return 3;
   return arUpdate((s) => {
-    s.plan = args[1];
+    s.plan = jqArgPath(args[1]);
     return s;
   });
 }
@@ -1732,7 +1733,7 @@ function failure(args) {
   if (!bound()) return 3;
   return capped('', (s, capStop) => {
     s.failures = plusOne(s.failures);
-    return capStop(s, s.failures, AR_FAILURE_CAP, reason || 'the cockpit could not compact or clear');
+    return capStop(s, s.failures, AR_FAILURE_CAP, jqArgPath(reason || 'the cockpit could not compact or clear'));
   });
 }
 
@@ -1786,7 +1787,8 @@ function total(args) {
 // of the family skips it for the rest of the run.
 function reviewSkip(args) {
   if (args.length < 1 || !args[0]) return usage();
-  const [family, ...rest] = args;
+  const [given, ...rest] = args;
+  const family = jqArgPath(given);
   let until = null;
   if (rest.length > 0) {
     if (!(rest.length === 2 && rest[0] === '--until' && DIGITS.test(rest[1]))) return usage();

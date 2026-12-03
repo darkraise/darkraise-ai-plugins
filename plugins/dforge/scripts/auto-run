@@ -21,8 +21,18 @@ if [ "${DFORGE_IMPL:-}" != sh ]; then
         command -v node >/dev/null 2>&1 || { echo "auto-run: node is required but not on PATH" >&2; exit 2; }
         _w_dir=.
         case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
-        . "$_w_dir/lib/native-path.sh"
-        dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+        _w_entry=
+        case ${OSTYPE:-} in msys* | cygwin*)
+          # As in next-step: node gets its path arguments as the caller spelled
+          # them, and entry.mjs restores the caller's MSYS_NO_PATHCONV.
+          if _w_core=$(CDPATH= cd -- "$_w_dir/lib/core" 2>/dev/null && pwd -W 2>/dev/null); then _w_entry=$_w_core/entry.mjs; fi
+          export DFORGE_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+          ;;
+        esac
+        if [ -z "$_w_entry" ]; then
+          . "$_w_dir/lib/native-path.sh"
+          dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+        fi
         export DFORGE_WRAPPER_PID=$$
         exec node "$_w_entry" auto-run "$@"
       fi

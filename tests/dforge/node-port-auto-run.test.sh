@@ -281,6 +281,20 @@ differ_files "cd-prefix, an unreadable record" "$REPO" --session s-1 cd-prefix
 rm -f "$HOME/.claude/dforge/sessions/by-id/s-1.json"
 differ_files "cd-prefix, no record" "$REPO" --session s-1 cd-prefix
 
+# Git Bash with path conversion on, as a user's shell has it: the shell
+# prints a POSIX path as given and stores it as jq.exe received it.
+unset MSYS_NO_PATHCONV
+export AR_NO_BUDGET_LINE=1
+POSIX_TMP=$(path_entry "$TMP")
+printf '{"cwd": "%s"}\n' "$(native "$TMP/elsewhere")" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+differ_files "path conversion on: cd-prefix --dir, a POSIX path" "$REPO" --session s-1 cd-prefix --dir "$POSIX_TMP/x"
+rm -f "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+differ_files "path conversion on: attach --plan, a POSIX path" "$REPO" --session s-1 attach --plan "$POSIX_TMP/plan.md"
+differ_files "path conversion on: ruling add, a POSIX path" "$REPO" --session s-1 ruling add "$POSIX_TMP/r"
+differ_files "path conversion on: decision add, a POSIX path" "$REPO" --session s-1 decision add --id d9 --question "$POSIX_TMP/q"
+unset AR_NO_BUDGET_LINE
+export MSYS_NO_PATHCONV=1
+
 # The grammar: extra and missing arguments.
 USAGE_ARGS=("pending x" "counters x" "decision list x" "ruling list x" "cd-prefix --dir" "cd-prefix --dir ''" "cd-prefix x y"
   "list x" "log x" "review-skipped" "review-skipped ''" "review-skipped a b")
