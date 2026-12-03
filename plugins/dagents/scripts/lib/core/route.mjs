@@ -71,7 +71,9 @@ const compact = (v) => JSON.stringify(v).replace(/\x7f/g, '\\u007f');
 
 // jq 1.8 (jq.exe on Git Bash, Homebrew's on macOS) cuts at 30 bytes instead,
 // first slicing a long string to 30 characters, ends on a whole character and
-// keeps the closing quote or bracket.
+// keeps the closing quote or bracket. The port starts no jq to ask its version,
+// so the text is pinned to the jq of the CI hosts: 1.7 on Linux, 1.8 on macOS
+// and Windows. A host with another jq gets the shell's other truncation.
 const JQ18 = process.platform === 'win32' || process.platform === 'darwin';
 
 function dump(v) {
