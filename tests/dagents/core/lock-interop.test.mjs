@@ -244,21 +244,24 @@ test('writers', { timeout: 480000 }, async t => {
 
 test('dead-holder', { timeout: 120000 }, async () => {
   const file = fixture()['run-state'].file;
+  // A taker that judged the holder alive would wait out 20 s and fail on its
+  // status; finishing under half that shows it took the lock without waiting.
+  const taker = { ...NO_FLOCK, DAGENTS_LOCK_TENTHS: '200' };
 
   const node = await holder(nodeSide, file, NO_FLOCK);
   await killed(node);
   assert.ok(fs.existsSync(`${lockDir(file)}/pid`), 'the killed node holder left its lock');
   const started = Date.now();
-  const shell = await shellSide(['once', file], NO_FLOCK).done;
+  const shell = await shellSide(['once', file], taker).done;
   assert.equal(shell.status, 0, shell.stderr);
-  assert.ok(Date.now() - started < 2000, `the shell took ${Date.now() - started} ms`);
+  assert.ok(Date.now() - started < 10000, `the shell took ${Date.now() - started} ms`);
 
   const shellHolder = await holder(shellSide, file, NO_FLOCK);
   await killed(shellHolder);
   assert.ok(fs.existsSync(`${lockDir(file)}/pid`), 'the killed shell holder left its lock');
-  const taken = await nodeSide(['once', file], NO_FLOCK).done;
+  const taken = await nodeSide(['once', file], taker).done;
   assert.equal(taken.status, 0, taken.stderr);
-  assert.ok(Number(taken.stdout) < 2000, `node took ${taken.stdout} ms`);
+  assert.ok(Number(taken.stdout) < 10000, `node took ${taken.stdout} ms`);
   assert.ok(!fs.existsSync(lockDir(file)));
 
   // A pid now naming a process started at another time, and an old lock
@@ -276,9 +279,9 @@ test('dead-holder', { timeout: 120000 }, async () => {
       const past = new Date(Date.now() - 60000);
       fs.utimesSync(dir, past, past);
       const started = Date.now();
-      const result = await side(['once', file], NO_FLOCK).done;
+      const result = await side(['once', file], taker).done;
       assert.equal(result.status, 0, `${name}, ${who}: ${result.stderr}`);
-      assert.ok(Date.now() - started < 2000, `${name}, ${who}: took ${Date.now() - started} ms`);
+      assert.ok(Date.now() - started < 10000, `${name}, ${who}: took ${Date.now() - started} ms`);
       assert.ok(!fs.existsSync(dir), `${name}, ${who}: released`);
     }
   }
