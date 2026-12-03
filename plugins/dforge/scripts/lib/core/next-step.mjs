@@ -1,15 +1,17 @@
-// scripts/next-step's Node port for the modes the bash wrapper sends here:
-// --target, --print and --print --handoff FILE. Output, files read and exit
-// codes follow the shell body below the wrapper; the writing modes stay there.
+// scripts/next-step's Node port, every mode: output, files read and written
+// and exit codes follow the shell body below the wrapper, which runs under
+// DFORGE_IMPL=sh and on a Git Bash with flock.
 import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import { main as autoRun } from './auto-run.mjs';
-import { now } from './env.mjs';
-import { msysDir, msysPwd, toNative } from './paths.mjs';
+import { isoNow, now, pause, trAlnum } from './env.mjs';
+import { inFlight } from './in-flight.mjs';
+import { LockFailed, lockBase, locked, replace } from './lock.mjs';
+import { msysDir, msysPwd, msysVar, toNative } from './paths.mjs';
 import {
-  ExitError, basenameOf, dforgeHandoffFile, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
+  ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
   dforgeNameSpellings, dforgePath, dforgeProgressStore, dforgeResolve, dforgeStoresInit, dforgeSubshell, dirnameOf,
   ledgerBlocked, ledgerDone, planAmendmentsFile, planApplyAmendments, planCheckout, planFinalReviewState, planHeader,
   planHeaderLine, planIsCodex, planLedgerAny, planLedgerTree, planLocate, planPrimaryRoot, planRequireSameProject,
@@ -18,7 +20,7 @@ import {
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
-import { sameFile, sessionAgeText, sessionGone } from './session.mjs';
+import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
@@ -80,10 +82,11 @@ function onPath(name) {
 }
 
 // `bash auto-run ARGS… >/dev/null 2>&1`-like, in process: { status, out }.
+// The environment is restored whole, as a child's changes never reach its
+// parent: auto-run sets AR_RUN_FILE, AR_VERSION_CHECKED and its budget caller.
 function autoRunCall(args, env = {}) {
   const write = { out: process.stdout.write, err: process.stderr.write };
-  const saved = {};
-  for (const name of ['AR_SESSION', 'AR_RESOLVE', ...Object.keys(env)]) saved[name] = process.env[name];
+  const saved = { ...process.env };
   let out = '';
   let status;
   process.stdout.write = (chunk) => {
@@ -99,12 +102,48 @@ function autoRunCall(args, env = {}) {
   } finally {
     process.stdout.write = write.out;
     process.stderr.write = write.err;
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    for (const name of Object.keys(process.env)) if (!Object.hasOwn(saved, name)) delete process.env[name];
+    Object.assign(process.env, saved);
   }
   return { status, out };
+}
+
+// `bash in-flight 2>/dev/null`, in process: { lines, status }.
+function inFlightCall() {
+  const err = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    return inFlight();
+  } finally {
+    process.stderr.write = err;
+  }
+}
+
+// rm -f FILE: false when it fails.
+function removeFile(file) {
+  try {
+    fs.rmSync(fsPath(file), { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// dforge_self_ignore DIR
+function selfIgnore(dir) {
+  const lstat = (p) => fs.lstatSync(fsPath(p), { throwIfNoEntry: false });
+  if (!lstat(dir)?.isDirectory() || lstat(`${dir}/.gitignore`)) return;
+  try {
+    fs.writeFileSync(fsPath(`${dir}/.gitignore`), '*\n', { flag: 'wx' });
+  } catch {}
+}
+
+// The records awk reads from TEXT: the last one needs no newline.
+function awkRecords(text) {
+  if (text === '') return [];
+  const records = text.split('\n');
+  if (text.endsWith('\n')) records.pop();
+  return records;
 }
 
 // $(cd DIR && pwd -P), or null.
@@ -211,6 +250,41 @@ export function main(argv) {
     }
     throw error;
   }
+}
+
+// `cd DIR && bash next-step --target PLAN` for auto-run's ar_handoff, in
+// process: { status, stdout, stderr }. A child's cd and roots never reach its
+// parent, so the working directory, PWD and the roots are restored after it.
+export function target(plan, dir) {
+  const write = { out: process.stdout.write, err: process.stderr.write };
+  const cwd = process.cwd();
+  const pwdVar = process.env.PWD;
+  let stdout = '';
+  let stderr = '';
+  let status;
+  process.stdout.write = (chunk) => {
+    stdout += String(chunk);
+    return true;
+  };
+  process.stderr.write = (chunk) => {
+    stderr += String(chunk);
+    return true;
+  };
+  try {
+    process.chdir(fsPath(dir));
+    process.env.PWD = win32 ? msysPwd(dir) : dir;
+    status = dforgeSubshell(() => main(['--target', plan]));
+  } catch (error) {
+    stderr += `next-step: internal error: ${error instanceof Error ? error.message : String(error)} (DFORGE_IMPL=sh runs the shell implementation)\n`;
+    status = 1;
+  } finally {
+    process.stdout.write = write.out;
+    process.stderr.write = write.err;
+    process.chdir(cwd);
+    if (pwdVar === undefined) delete process.env.PWD;
+    else process.env.PWD = pwdVar;
+  }
+  return { status, stdout, stderr };
 }
 
 // One next-step call; OPTS.out takes stdout, OPTS.handoff names the handoff a
@@ -958,22 +1032,27 @@ function compute(argv, opts) {
     return found === undefined ? '' : found.slice(name.length + 1);
   };
 
-  if (targetOnly === 1) {
+  // refuse_if_held — exit 7 when another live session holds the key's claim,
+  // after stopping this session's auto run, so nothing is written over the
+  // work that session resumed.
+  const refuseIfHeld = () => {
     const file = `${claims}/${key}`;
-    if (key && isFile(file)) {
-      const held = claimField(file, 'session');
-      if (held && held !== sessionId && sessionGone(held) === null) {
-        const t = now();
-        let at = claimField(file, 'at');
-        at = /^[0-9]+$/.test(at) ? Number(at) : t;
-        const held8 = [...held].slice(0, 8).join('');
-        if (autoRunCall(['status']).status === 0) {
-          const stop = autoRunCall(['stop', '--reason', `handoff ${key} is held by ${held8}`]).status;
-          if (stop !== 0) warn(`next-step: auto-run stop failed (status ${stop}); the run is still active`);
-        }
-        fail(7, `handoff ${key} is held by ${held8} (live, claimed ${sessionAgeText(t > at ? t - at : 0)} ago)`);
-      }
+    if (!key || !isFile(file)) return;
+    const held = claimField(file, 'session');
+    if (!held || held === sessionId || sessionGone(held) !== null) return;
+    const t = now();
+    let at = claimField(file, 'at');
+    at = /^[0-9]+$/.test(at) ? Number(at) : t;
+    const held8 = [...held].slice(0, 8).join('');
+    if (autoRunCall(['status']).status === 0) {
+      const stop = autoRunCall(['stop', '--reason', `handoff ${key} is held by ${held8}`]).status;
+      if (stop !== 0) warn(`next-step: auto-run stop failed (status ${stop}); the run is still active`);
     }
+    fail(7, `handoff ${key} is held by ${held8} (live, claimed ${sessionAgeText(t > at ? t - at : 0)} ago)`);
+  };
+
+  if (targetOnly === 1) {
+    refuseIfHeld();
     out(`${handoff}\n`);
     return 0;
   }
@@ -986,13 +1065,38 @@ function compute(argv, opts) {
     else if (key.startsWith('adhoc-')) claimClause = `When you hand off, pass \`--key ${key}\` to next-step. `;
     let enter = `If your working directory is not \`${dir}\`, enter it first.`;
     // --print writes nothing, so it records no version mismatch either.
-    const call = autoRunCall(['cd-prefix', '--dir', dir], { AR_VERSION_CHECKED: '1' });
+    const checked = printOnly === 1 ? '1' : (process.env.AR_VERSION_CHECKED || '');
+    const call = autoRunCall(['cd-prefix', '--dir', dir], { AR_VERSION_CHECKED: checked });
     const prefix = call.status === 0 ? sub(call.out) : '';
     if (prefix) enter = `Your session starts elsewhere: run every command as \`${prefix}…\`.`;
     prompt = `Start in \`${dir}\` (${tWhere}); its handoff is \`${handoff}\`. ${enter} ${claimClause}${prompt}`;
   }
 
+  // A block printed over running work invites ending the session it would die
+  // with, so nothing is printed while this session still has background work
+  // listed. Services alone do not stop it, since they never end; the block
+  // names them.
+  let servicesLine = '';
+  if (printOnly !== 1) {
+    const flight = inFlightCall();
+    const running = sub(flight.lines.map((line) => `${line}\n`).join(''));
+    if (flight.status === 0) {
+      const services = lines(running).map((line) => /^- ([a-z]*) ([^ ]*) [^ ]* idle [^ ]* (.*) \(service\)$/s.exec(line))
+        .filter(Boolean).map((m) => `${m[1]} ${m[2]} (${m[3]})`).join(', ');
+      if (services) servicesLine = `Still running services: ${services} — stop them with TaskStop before you end the session.`;
+    } else if (flight.status === 1) {
+      out(`${running}\n`);
+      fail(5, 'not printing the next-step block while background work runs; resolve the list above, then run next-step again');
+    } else if (flight.status === 3 && lines(running).some((line) => line.startsWith('in-flight: unknown — the transcript could not be scanned'))) {
+      // No transcript (Codex, tests) passes; one that could not be scanned
+      // says nothing about what still runs.
+      out(`${running}\n`);
+      fail(5, "not printing the next-step block: in-flight could not scan this session's transcript; check your background work by hand, then run next-step again");
+    }
+  }
+
   let block = `## Next session\n\n**Status:** ${statusLine}\n**Next:** ${nextLine}\n`;
+  if (servicesLine) block += `${servicesLine}\n`;
   if (launch === 1) {
     if (launchCmd) {
       if (!onPath('cygpath')) launchCmd = `cd '${dir.replace(/'/g, "'\\''")}' && ${launchCmd}`;
@@ -1000,8 +1104,262 @@ function compute(argv, opts) {
     } else block += `\nLaunch from \`${dir}\`: see the **Execution:** line in \`${launchPlan || rel}\`.\n`;
     block += `\nPaste as the first prompt:\n\n\`\`\`\n${prompt}\n\`\`\`\n`;
   }
-  out(`${sub(block)}\n`);
-  return 0;
+  block = sub(block);
+  if (printOnly === 1) {
+    out(`${block}\n`);
+    return 0;
+  }
+
+  const today = isoNow().slice(0, 10);
+  let markerKind;
+  let markerSubject = rel;
+  if (adhoc === 1) [markerKind, markerSubject] = ['adhoc', '-'];
+  else if (project === 1) [markerKind, markerSubject] = ['project', '-'];
+  else if (draft === 1) markerKind = 'draft';
+  else if (kept === 1 || keptShape === 'keep') {
+    markerKind = branch.startsWith('detached HEAD ') ? `kept branch=detached:${branch.slice(branch.lastIndexOf(' ') + 1)}` : `kept branch=${branch}`;
+    if (keptShape === 'keep') markerKind += ' choice=keep';
+  } else if (complete === 1) markerKind = 'complete';
+  else markerKind = 'plan';
+  if (launchIn) {
+    const markerBase = gitStrict(['-C', root, 'branch', '--show-current']);
+    if (markerBase) markerKind += ` base=${markerBase}`;
+  }
+  // handoff_counts PRIMARY: the plans completed.md records and the closed
+  // milestones of the roadmap.
+  let markerDone = 0;
+  let markerClosed = 0;
+  let docsRoot = '';
+  try {
+    docsRoot = dforgeDocsRoot(primary);
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    if (error.message) warn(error.message);
+  }
+  const index = `${docsRoot}/plans/completed.md`;
+  if (isFile(index)) markerDone = lines(sub(readText(index) ?? '')).filter((line) => /`[^`]+\.md`/.test(line)).length;
+  const map = roadmapFile(primary);
+  if (map) markerClosed = roadmapRows(map).filter((row) => row.split('\t')[4] === 'closed').length;
+  const marker = `<!-- next-step: kind=${markerKind} key=${key} session=${sessionId || '-'}${host === 'codex' ? ' host=codex' : ''} done=${markerDone} closed=${markerClosed} subject=${markerSubject} at=${now()} -->`;
+
+  // Read, merged and replaced under the handoff's lock, so a concurrent
+  // writer's notes are never overwritten with the copy read before them.
+  // Returns 0, or 1 when the handoff could not be written.
+  const writeHandoff = () => {
+    const stateAt = handoff.lastIndexOf('/.dforge/handoff/');
+    if (stateAt >= 0 && handoff.endsWith('.md') && handoff.length - stateAt - '/.dforge/handoff/'.length >= 3) {
+      selfIgnore(`${handoff.slice(0, stateAt)}/.dforge`);
+    }
+    let text;
+    try {
+      if (notesFile) {
+        // The notes as given, without their trailing blank lines, a Next
+        // session section of their own or a marker line, then the block: the
+        // handoff has one Next session, the one just computed.
+        const kept_ = [];
+        let skip = false;
+        let last = 0;
+        for (const line of awkRecords(readText(fsPath(notesFile)) ?? '')) {
+          if (/^## Next session[ \t]*$/.test(line)) {
+            skip = true;
+            continue;
+          }
+          if (skip && line.startsWith('## ')) skip = false;
+          if (skip || line.startsWith('<!-- next-step: ')) continue;
+          kept_.push(line);
+          if (/[^ \t]/.test(line)) last = kept_.length;
+        }
+        const notes = kept_.slice(0, last).map((line) => `${line}\n`).join('') + (last ? '\n' : '');
+        text = `# Handoff — ${today}\n\n${notes}${block}\n${marker}\n`;
+      } else if (!isFile(handoff) || complete === 1 || kept === 1) {
+        text = `# Handoff — ${today}\n\n${block}\n${marker}\n`;
+      } else {
+        // Replace only the Next session section; the rest is the session's own
+        // notes. Git Bash's awk drops the \r before each newline.
+        let raw = fs.readFileSync(fsPath(handoff), 'utf8');
+        if (win32) raw = raw.replace(/\r\n/g, '\n');
+        const merged = `${block}\n${marker}`;
+        let skip = false;
+        let found = false;
+        text = '';
+        for (const line of awkRecords(raw)) {
+          if (/^## Next session[ \t\r]*$/.test(line)) {
+            text += `${merged}\n`;
+            skip = true;
+            found = true;
+            continue;
+          }
+          if (skip && line.startsWith('## ')) {
+            skip = false;
+            text += '\n';
+          }
+          if (!skip) text += `${line}\n`;
+        }
+        if (!found) text += `\n${merged}\n`;
+      }
+      pause('ns-handoff-locked');
+      replace(handoff, text);
+    } catch {
+      return 1;
+    }
+    return 0;
+  };
+
+  // The turn record: the Stop hooks release a turn that ends on this block,
+  // written or not. Without a session id there is no turn to name.
+  const writeTurnRecord = () => {
+    if (!sessionId) return;
+    const f = `${msysVar('HOME') || ''}/.claude/dforge/sessions/turns/${trAlnum(sessionId)}.next`;
+    const tmp = `${f}.${process.pid}`;
+    try {
+      fs.mkdirSync(fsPath(dirnameOf(f)), { recursive: true });
+      fs.writeFileSync(fsPath(tmp), `status=${statusLine}\nnext=${nextLine}\n`);
+      fs.renameSync(fsPath(tmp), fsPath(f));
+    } catch {
+      removeFile(tmp);
+      warn(`next-step: could not write the turn record ${f}`);
+    }
+  };
+
+  // copies_of KEY — every handoff of KEY in every checkout and the mirror.
+  const copiesOf = (k) => dforgeHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
+
+  // release_claim KEY — remove this session's claim on KEY.
+  const releaseClaim = (k) => {
+    const f = `${claims}/${k}`;
+    if (sessionId && isFile(f) && claimField(f, 'session') === sessionId) removeFile(f);
+  };
+
+  // handoff_unfinished FILE — FILE's marker names a plan not in completed.md,
+  // or a draft that exists and no plan's Spec line names: work a consume must
+  // keep.
+  const handoffUnfinished = (file) => {
+    let m = (readText(fsPath(file)) ?? '').split('\n').filter((line) => /^<!-- next-step: .* -->$/s.test(line)).pop() ?? '';
+    if (m.startsWith('<!-- next-step: ')) m = m.slice('<!-- next-step: '.length);
+    if (m.endsWith(' -->')) m = m.slice(0, -' -->'.length);
+    const atAt = m.lastIndexOf(' at=');
+    if (atAt >= 0) m = m.slice(0, atAt);
+    const subjectAt = m.indexOf(' subject=');
+    const subject = subjectAt >= 0 ? m.slice(subjectAt + ' subject='.length) : m;
+    let kind = '';
+    for (const word of (subjectAt >= 0 ? m.slice(0, subjectAt) : m).split(/[ \t\n]+/).filter(Boolean)) {
+      if (word.startsWith('kind=')) kind = word.slice('kind='.length);
+    }
+    if (kind === 'plan' || kind === 'kept') return !planFinished(root, subject);
+    if (kind === 'draft') return isFile(resolveName(subject, root)) && !draftPlanned(root, subject);
+    return false;
+  };
+
+  // consume_claims — the handoffs this session claimed under other keys: with
+  // --notes the new handoff carries their open items, so they go, unless they
+  // name unfinished work; without --notes, or with `keep` (a terminal block,
+  // which writes no handoff to carry them), they stay. Either way the claim
+  // goes.
+  const consumeClaims = (force = '') => {
+    if (!sessionId) return;
+    let names = [];
+    try {
+      names = fs.readdirSync(fsPath(claims)).filter((name) => !name.startsWith('.')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    } catch {}
+    for (const k of names) {
+      const c = `${claims}/${k}`;
+      if (!isFile(c) || k === key || claimField(c, 'session') !== sessionId) continue;
+      let keep = notesFile && force !== 'keep' ? 0 : 1;
+      const paths = [];
+      for (const f of copiesOf(k)) {
+        paths.push(f);
+        if (keep === 0 && handoffUnfinished(f)) keep = 1;
+      }
+      for (const f of paths) {
+        if (keep === 1) warn(`next-step: kept ${f} (released)`);
+        else if (removeFile(f)) warn(`next-step: consumed ${f} (claimed by this session)`);
+      }
+      removeFile(c);
+    }
+  };
+
+  // A terminal block has nothing to resume: it is printed, never written.
+  const terminal = nextLine.startsWith('Nothing — ') && ((complete === 1 && keptShape !== 'keep') || project === 1);
+
+  // hand_off — run under the claims lock, from the claim check through the
+  // write, supersede, release and consume; the handoff's own lock nests
+  // inside. It ends on Exit 0, 4 or 7.
+  const handOff = () => {
+    refuseIfHeld();
+    out(`${block}\n`);
+    writeTurnRecord();
+    // The no-plan finish record has done its job once finishing has an
+    // outcome; left behind, the next unplanned finish would act on it without
+    // asking. A blocked record is kept: finishing resumes it on its branch.
+    if (complete === 1 || kept === 1 || adhoc === 1) {
+      for (const f of [`${root || '.'}/.dforge/sdd/finish.json`, `${primary || '.'}/.dforge/sdd/finish.json`]) {
+        if (isFile(f) && !finishBlocked(f)) removeFile(f);
+      }
+    }
+    if (terminal) {
+      // A finished plan's handoffs go everywhere; a terminal --project leaves
+      // the session's adhoc handoff as it was.
+      if (complete === 1) {
+        for (const f of copiesOf(key)) if (removeFile(f)) warn(`next-step: removed ${f} (terminal block)`);
+      }
+      releaseClaim(key);
+      consumeClaims('keep');
+      if (notesFile && removeFile(notesFile)) warn(`next-step: deleted notes ${notesFile} (terminal block)`);
+      throw new Exit(0);
+    }
+    let wrote = false;
+    try {
+      fs.mkdirSync(fsPath(dirnameOf(handoff)), { recursive: true });
+      wrote = locked(lockBase(handoff), writeHandoff) === 0;
+    } catch {}
+    if (!wrote) fail(4, `could not write ${handoff} — copy the block above into it by hand`);
+    if (notesFile) removeFile(notesFile);
+    // A key has one handoff: the one just written, in the checkout that
+    // resumes it. An adhoc- handoff is the exception: only a consume deletes
+    // one, since its notes are the only record of unplanned work.
+    if (!key.startsWith('adhoc-')) {
+      for (const f of copiesOf(key)) {
+        if (!sameFile(f, handoff) && removeFile(f)) warn(`next-step: superseded ${f}`);
+      }
+    }
+    releaseClaim(key);
+    consumeClaims();
+    throw new Exit(0);
+  };
+
+  try {
+    fs.mkdirSync(fsPath(claims), { recursive: true });
+  } catch {
+    out(`${block}\n`);
+    writeTurnRecord();
+    fail(4, `could not write ${handoff} (no claims directory ${claims}) — copy the block above into it by hand`);
+  }
+  selfIgnore(claims.slice(0, -'/handoff/claims'.length));
+  // The notes file is deleted once the handoff is written, so notes that are
+  // the handoff itself would delete what was just written.
+  if (notesFile && sameFile(notesFile, handoff)) fail(2, `--notes names the handoff itself: ${handoff}`);
+  try {
+    locked(`${claims}/`, handOff);
+  } catch (error) {
+    if (!(error instanceof LockFailed)) throw error;
+    warn(error.message);
+  }
+  out(`${block}\n`);
+  writeTurnRecord();
+  return fail(4, `could not write ${handoff} (the claims lock in ${claims} was not had) — copy the block above into it by hand`);
+}
+
+// jq -e '(.blocked // null) != null' on a finish record.
+function finishBlocked(file) {
+  let v;
+  try {
+    v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const blocked = Object.hasOwn(v, 'blocked') ? v.blocked : null;
+  return blocked !== null && blocked !== false;
 }
 
 // The finish record's shape and fields as next-step's jq reads them, or null

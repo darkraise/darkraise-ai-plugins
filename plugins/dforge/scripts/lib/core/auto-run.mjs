@@ -4,7 +4,6 @@
 import childProcess from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
 import {
   arAfter, arHard, arHoldsSession, arLimit, arSettle, ctxBudget, ctxFindTranscript, ctxLine, ctxMeasure, ctxModel,
@@ -29,6 +28,7 @@ import {
   arVersionCheck, arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
   sessionGone, sessionSafe,
 } from './session.mjs';
+import { target as nextStepTarget } from './next-step.mjs';
 import { umMark, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
@@ -512,7 +512,6 @@ function reviewSkipped(args) {
 
 const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
 const AR_RESUME_CAP = 3;
-const SCRIPTS = fileURLToPath(new URL('../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 const win32 = process.platform === 'win32';
 const sessionId = () => process.env.AR_SESSION || '';
 const isFile = (file) => Boolean(stat(file)?.isFile());
@@ -1379,13 +1378,8 @@ function arHandoff() {
   let why = '';
   if (plan) {
     here = planCheckout(here, plan);
-    // The shell body until next-step --target runs in process: through its
-    // wrapper it would start a second node.
-    const ns = childProcess.spawnSync('bash', [toNative(`${SCRIPTS}/next-step`), '--target', plan], {
-      cwd: fsPath(here), encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, DFORGE_IMPL: 'sh' },
-    });
-    if (ns.error) throw ns.error;
-    const said = (ns.stderr || '').split('\n').filter((line) => line.startsWith('next-step: '));
+    const ns = nextStepTarget(plan, here);
+    const said = ns.stderr.split('\n').filter((line) => line.startsWith('next-step: '));
     // 7: another live session holds the plan's handoff, and next-step has
     // stopped this session's run; its line names the holder.
     if (ns.status === 7) {
@@ -1967,6 +1961,8 @@ function run(argv, ctx) {
 // resolves, gets an internal-error row, and entry.mjs prints the error.
 export function main(argv) {
   const ctx = { cmd: '' };
+  // A call next-step makes in process inside this one keeps this budget caller.
+  const outer = command;
   try {
     return run(argv, ctx);
   } catch (error) {
@@ -1975,5 +1971,7 @@ export function main(argv) {
       arLog('internal-error', `${ctx.cmd}: ${message}`);
     } catch {}
     throw error;
+  } finally {
+    command = outer;
   }
 }
