@@ -24,6 +24,7 @@ import {
   arRunLive, arRunsJson, arSameCheckout, arSettleWorkspace, arState, arUpdate, arUseFile, arVersionCheck, arWriteOk,
   AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sessionGone,
 } from './session.mjs';
+import { target as nextStepTarget } from './next-step.mjs';
 import { umMark, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
@@ -1180,13 +1181,8 @@ function arHandoff() {
   let why = '';
   if (plan) {
     here = planCheckout(here, plan);
-    // The shell body until next-step --target runs in process: through its
-    // wrapper it would start a second node.
-    const ns = childProcess.spawnSync('bash', [toNative(`${SCRIPTS}/next-step`), '--target', plan], {
-      cwd: fsPath(here), encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, DAGENTS_IMPL: 'sh' },
-    });
-    if (ns.error) throw ns.error;
-    const said = (ns.stderr || '').split('\n').filter((line) => line.startsWith('next-step: '));
+    const ns = nextStepTarget(plan, here);
+    const said = ns.stderr.split('\n').filter((line) => line.startsWith('next-step: '));
     // 7: another live session holds the plan's handoff, and next-step has
     // stopped this session's run; its line names the holder.
     if (ns.status === 7) {

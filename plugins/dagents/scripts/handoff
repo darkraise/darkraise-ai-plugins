@@ -99,7 +99,17 @@ cmd_claim() {
   out=$(dr_locked "$dir/" take_claim "$dir/$key" "$key" "$sid")
   status=$?
   [ -n "$out" ] && printf '%s\n' "$out"
-  if [ "$status" -eq 3 ] && bash "$HERE/auto-run" status > /dev/null 2>&1; then
+  ar_status=1
+  if [ "$status" -eq 3 ]; then
+    ar_err=$(bash "$HERE/auto-run" status 2>&1 >/dev/null)
+    ar_status=$?
+    # Without node auto-run cannot say whether a run is bound to stop.
+    if [ "$ar_status" -eq 2 ] && missing=$(grep -m 1 'node is required but not on PATH' <<<"$ar_err"); then
+      printf '%s\n' "$missing" >&2
+      exit 2
+    fi
+  fi
+  if [ "$ar_status" -eq 0 ]; then
     stop_rc=0
     bash "$HERE/auto-run" stop --reason "handoff $key is held by $(sed -n 's/^held by \([^ ]*\).*/\1/p' <<<"$out")" > /dev/null || stop_rc=$?
     [ "$stop_rc" -eq 0 ] || echo "handoff: auto-run stop failed (status $stop_rc); the run is still active" >&2

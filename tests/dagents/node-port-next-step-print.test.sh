@@ -257,10 +257,12 @@ check "no node: stdout names it" "$out" "next-step: node is required but not on 
 check "no node: stderr names it" "$(cat "$TMP/err.nonode")" "next-step: node is required but not on PATH"
 out=$(cd "$REPO" && PATH="$NONODE_PATH" DAGENTS_IMPL=sh bash "$NS" --print "$(P start)" 2>/dev/null)
 check "no node, DAGENTS_IMPL=sh: the shell prints the block" "$(head -n 1 <<<"$out")" "## Next session"
-# A writing call never starts node; an option's value is not a mode flag.
+# An option's value is not a mode flag: --notes --print names a notes file,
+# so the call is a write, refused for the missing file, not a print.
 : > "$TMP/node-starts"
-(cd "$REPO" && PATH="$PROBE_PATH" CLAUDE_CODE_SESSION_ID=$S1 bash "$NS" --notes --print "$(P start)" >/dev/null 2>&1)
-check "--notes --print: the value is no mode flag, no node start" "$(grep -c . "$TMP/node-starts")" 0
+out=$(cd "$REPO" && PATH="$PROBE_PATH" CLAUDE_CODE_SESSION_ID=$S1 bash "$NS" --notes --print "$(P start)" 2>/dev/null)
+check "--notes --print: the value is no mode flag, a write refused for its notes" "$out" "next-step: no notes file at $(cd "$REPO" && pwd)/--print"
+check "--notes --print: one node start" "$(grep -c . "$TMP/node-starts")" 1
 # Without a session id --target mints a key.
 out=$(cd "$REPO" && PATH="$PROBE_PATH" bash "$NS" --target --project 2>&1)
 check "--target --project without a session mints an adhoc key" "$(grep -cE "/\.dagents/handoff/adhoc-[0-9a-f]{8}\.md$" <<<"$out")" 1

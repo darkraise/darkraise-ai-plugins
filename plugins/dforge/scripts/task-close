@@ -67,6 +67,15 @@ plan_task_text "$src" "$n" >/dev/null || die "no Task $n in $plan" 3
 
 [ -f "$ledger" ] || die "no ledger for $plan; run task-brief --open first" 3
 
+# Without node auto-run cannot say whether a run is bound, and a bound run
+# would miss this completion: nothing is written.
+ar_err=$(bash "$HERE/auto-run" status 2>&1 >/dev/null)
+ar_status=$?
+if [ "$ar_status" -eq 2 ] && missing=$(grep -m 1 'node is required but not on PATH' <<<"$ar_err"); then
+  printf '%s\n' "$missing" >&2
+  exit 2
+fi
+
 # A complete line that is still the ledger's last is a close cut short after
 # its append: the retry runs the steps after it (the auto-run record above
 # all) and writes no second line.
@@ -108,7 +117,7 @@ budget() {
 
 rc=0 auto=0 budget_out=""
 AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} ar_version_check
-if bash "$HERE/auto-run" status >/dev/null 2>&1; then
+if [ "$ar_status" -eq 0 ]; then
   auto=1
   # Measured before the completion is recorded, so the close row comes first;
   # printed last, so a compact verdict is the last thing the session reads.

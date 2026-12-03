@@ -120,6 +120,10 @@ if out=$(bash "$HERE/auto-run" carried 2>/dev/null); then
     line=${line%$'\r'}
     [ -n "$line" ] && carried+=("$line")
   done <<<"$out"
+elif [ $? -eq 2 ] && { ar_err=$(bash "$HERE/auto-run" carried 2>&1 >/dev/null); missing=$(grep -m 1 'node is required but not on PATH' <<<"$ar_err"); }; then
+  # Without node auto-run cannot read the carried paths, and nothing here can.
+  printf '%s\n' "$missing" >&2
+  exit 2
 else
   # A failed read means nothing is carried only when no run here is active: a
   # stopped run keeps its file with active false. An active run bound to

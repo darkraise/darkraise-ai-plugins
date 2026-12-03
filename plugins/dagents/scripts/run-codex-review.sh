@@ -96,7 +96,14 @@ secs_of() { printf '%s\n' "$judge" | awk -v m="$1" -v e="$2" '$1 == m && $2 == e
 # In an auto run, a family that failed on quota is skipped for the window
 # auto-run review-skip recorded; outside one nothing is recorded or read. The
 # run is the one in --cwd's checkout, not the caller's.
-if (cd "$cwd" && bash "$HERE/auto-run" review-skipped codex) >/dev/null 2>&1; then
+skipped_err=$( (cd "$cwd" && bash "$HERE/auto-run" review-skipped codex) 2>&1 >/dev/null)
+skipped_rc=$?
+# Without node no skip or failure could be read or recorded: codex does not run.
+if [ "$skipped_rc" -eq 2 ] && missing=$(grep -m 1 'node is required but not on PATH' <<<"$skipped_err"); then
+  printf '%s\n' "$missing" >&2
+  exit 2
+fi
+if [ "$skipped_rc" -eq 0 ]; then
   printf 'codex-judge none/none status=SKIPPED exit=0 out=- evidence=none reason=quota-skip\n'
   printf 'run-codex-review: codex failed on quota earlier in this auto run; skipped\n' >&2
   exit 1

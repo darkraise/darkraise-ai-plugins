@@ -101,19 +101,11 @@
 #       session's auto run is stopped first.
 set -euo pipefail
 
-# Node 22 or newer runs --print and --target (lib/core/entry.mjs); the shell
-# below runs under DFORGE_IMPL=sh, for the writing modes, and on a Git Bash
-# with flock, whose locks the Node port does not take. Builtins only: every
-# call passes here. An option's value is never read as a mode flag.
+# Node 22 or newer runs every mode (lib/core/entry.mjs); the shell below
+# runs under DFORGE_IMPL=sh, and on a Git Bash with flock, whose locks the Node
+# port does not take. Builtins only: every call passes here.
 if [ "${DFORGE_IMPL:-}" != sh ]; then
-  _w_node=0 _w_skip=0
-  for _w_arg in "$@"; do
-    if [ "$_w_skip" = 1 ]; then _w_skip=0; continue; fi
-    case $_w_arg in
-      --print | --target) _w_node=1 ;;
-      --notes | --key | --launch-in | --host) _w_skip=1 ;;
-    esac
-  done
+  _w_node=1
   case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DFORGE_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
   if [ "$_w_node" = 1 ]; then
     if ! command -v node >/dev/null 2>&1; then
