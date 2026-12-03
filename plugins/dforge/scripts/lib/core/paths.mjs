@@ -1,6 +1,6 @@
 // Path spellings across Git Bash and native Windows, and line-based files.
 import childProcess from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 
 const native = new Map();
 let batched = false;
@@ -103,4 +103,29 @@ export function readLines(file) {
 
 export function writeText(file, text) {
   writeFileSync(file, text.replace(/\r\n/g, '\n'));
+}
+
+const commands = new Map();
+
+// The program and leading arguments that run NAME as bash's PATH search would.
+// On win32 node's search finds only NAME.exe, while bash takes an extensionless
+// script NAME first in each directory, as a test's stand-in is.
+export function commandFor(name) {
+  if (process.platform !== 'win32') return [name, []];
+  const pathVar = process.env.PATH || '';
+  const key = `${name}\0${pathVar}`;
+  if (!commands.has(key)) {
+    let found = [name, []];
+    for (const entry of pathVar.split(';')) {
+      if (!entry) continue;
+      const file = `${entry.replace(/\\/g, '/')}/${name}`;
+      if (statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        found = ['bash', [file]];
+        break;
+      }
+      if (statSync(`${file}.exe`, { throwIfNoEntry: false })?.isFile()) break;
+    }
+    commands.set(key, found);
+  }
+  return commands.get(key);
 }
