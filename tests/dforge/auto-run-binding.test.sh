@@ -166,6 +166,13 @@ out1=$(a --session s-x cd-prefix --dir "$TMP/o'k"); s1=$?
 out2=$(a --session s-x cd-prefix --dir "$A/.worktrees/x"); s2=$?
 check "cd-prefix: --dir names the given directory" "$out1|$s1|$out2|$s2" "cd '$TMP/o'\''k' && |0||0"
 rm -f "$REC"
+# The pane's Resume button asks from a session that owns no run.
+NOREC="$HOME/.claude/dforge/sessions/by-id/s-norun.json"
+jq -n --arg c "$A" '{cwd: $c}' > "$NOREC"
+out1=$(a --session s-norun cd-prefix --dir "$TMP/side"); s1=$?
+out2=$(a --session s-norun cd-prefix); s2=$?
+rm -f "$NOREC"
+check "cd-prefix: --dir needs no run, the run's checkout does" "$out1|$s1|$out2|$s2" "cd '$TMP/side' && |0||3"
 
 # --- resolver: the working directory's run, and the commands that act on it ---
 ar --session s-x stop >/dev/null 2>&1
