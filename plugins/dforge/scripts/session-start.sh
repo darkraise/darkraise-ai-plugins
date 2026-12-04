@@ -79,6 +79,7 @@ if command -v jq >/dev/null 2>&1 && [ -n "$stdin_json" ] \
     cockpit_dir="$HOME/.claude/dforge/sessions/cockpit"
     mkdir -p "$cockpit_dir" 2>/dev/null || true
     find "$cockpit_dir" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
+    find "$HOME/.claude/dforge/sessions/doctor" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
   fi
   # Background work dies with the process, so a launch made before a startup or
   # resume never sends its notification. scripts/turn-end.sh counts only the
@@ -164,6 +165,63 @@ if [ -n "$settings_line" ]; then
   context="${context}\n\n$(escape_for_json "$settings_line")"
 fi
 
+# The doctor's --auto pass: stops the runs whose owner is surely dead and
+# removes retired settings, each change said as a line. It runs in the
+# directory the event names, never in the one the hook happened to start in,
+# so it judges only that checkout's runs. Its lines are fitted in bytes (at
+# least the characters), and a cut never splits a UTF-8 character.
+doctor_lines=""
+case ${source_event:-} in
+  startup | resume | clear | fork)
+    if command -v jq >/dev/null 2>&1 && [ -n "${HOME:-}" ] && [ -n "${session_id:-}" ] \
+       && [ -n "$cwd" ] && [ -d "$cwd" ]; then
+      doctor_dir="$HOME/.claude/dforge/sessions/doctor"
+      mkdir -p "$doctor_dir" 2>/dev/null || true
+      doctor_out=$(cd "$cwd" && bounded 10 bash "${DFORGE_DOCTOR:-$SCRIPT_DIR/doctor}" --auto --session "$session_id" \
+        --report "$doctor_dir/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-').json" </dev/null 2>/dev/null)
+      doctor_rc=$?
+      case $doctor_rc in
+        0 | 1 | 124 | 137 | 143)
+          doctor_lines=$(printf '%s\n' "$doctor_out" | tr -d '\001-\011\013-\037\177' \
+            | DOCTOR_TIMED_OUT=$([ "$doctor_rc" -gt 1 ] && echo 1) LC_ALL=C awk '
+              function cut(s,   t) {
+                if (length(s) <= 240) return s
+                t = substr(s, 1, 240)
+                if (t ~ /[\200-\377]$/) { sub(/[\200-\277]*$/, "", t); if (t ~ /[\300-\377]$/) t = substr(t, 1, length(t) - 1) }
+                return t
+              }
+              $0 == "" { next }
+              {
+                line[++n] = cut("dforge doctor: " $0)
+                if (index($0, "fixed: stopped auto run ") == 1) {
+                  id = substr($0, 25); sub(/ .*/, "", id)
+                  line[++n] = cut("dforge doctor: the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run " id "; do not resume it unasked")
+                }
+              }
+              END {
+                tail = ""
+                if (ENVIRON["DOCTOR_TIMED_OUT"] != "") tail = "dforge doctor: timed out after 10 s; run /dforge:doctor"
+                room = 1500 - (tail == "" ? 0 : length(tail) + 1)
+                all = 0
+                for (i = 1; i <= n; i++) all += length(line[i]) + 1
+                if (all > room) room -= 60
+                used = 0
+                for (i = 1; i <= n; i++) {
+                  if (used + length(line[i]) + 1 > room) break
+                  print line[i]; used += length(line[i]) + 1
+                }
+                if (tail != "") print tail
+                if (i <= n) print "dforge doctor: " (n - i + 1) " more lines; run /dforge:doctor"
+              }')
+          ;;
+      esac
+    fi
+    ;;
+esac
+if [ -n "$doctor_lines" ]; then
+  context="${context}\n\n$(escape_for_json "$doctor_lines")"
+fi
+
 # dforge reads none of the older names, so a repository that still has them
 # would split its work between the old directories and the new ones unnoticed.
 legacy_line=""
@@ -216,7 +274,7 @@ fi
 # seconds for the snapshot and the reply, since a killed hook injects nothing.
 darkmem_lines=""
 if [ "$darkmem_hook" = 1 ]; then
-  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} ))
+  room=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} - ${#doctor_lines} ))
   if [ "$room" -ge 100 ]; then
     darkmem_lines=$(darkmem_session_lines "${cwd:-$PWD}" "${session_id:-}" "$room" $(( 270 - SECONDS )) \
       | tr -d '\001-\010\013\014\016-\037')
@@ -236,7 +294,7 @@ dforge_stores_forget
 # point leaves, with headroom for the wrapper text.
 if grep -qE '"source"[[:space:]]*:[[:space:]]*"compact"' <<<"$stdin_json" \
    && . "${SCRIPT_DIR}/lib/snapshot.sh" 2>/dev/null; then
-  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} - ${#darkmem_lines} ))
+  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#nonode_line} - ${#timeout_line} - ${#doctor_lines} - ${#darkmem_lines} ))
   [ "$cap" -le "$SNAPSHOT_CAP" ] || cap=$SNAPSHOT_CAP
   if [ "$cap" -gt 1000 ]; then
     # Transcript text can carry raw C0 controls (pasted terminal output with
