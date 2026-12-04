@@ -585,5 +585,13 @@ check "repair k: the report" "$(jq -c '{count, keys, at: (.at | type), backup: (
 fc repair --auto --report "$TMP/report-k2.json" > /dev/null
 check "repair k: no change writes no report" "$([ -e "$TMP/report-k2.json" ] && echo written || echo no)" "no"
 
+fresh rep-inf
+seed '{"codexLane":false}'
+huge=100000000000000000000
+cp "$FILE" "$HOME/.dforge/config.json.$huge.bak"
+timeout 20 bash "$CMD" repair --auto > /dev/null 2> "$TMP/stderr"; rc=$?
+check "repair: a backup named past 2^53 is not ours: the repair ends, with a backup of its own" \
+  "$rc $(backups | grep -cE '^config\.json\.[0-9]{10}\.bak$') $(jq -c . "$FILE" | tr -d '\r')" "0 1 {}"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
