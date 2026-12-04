@@ -96,9 +96,25 @@ _fl_proc_live() {
   ! { [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]; }
 }
 
+# _fl_run_file RUNID — the path of the run's file.
+_fl_run_file() {
+  local primary
+  primary=$(_fl_primary) || return 1
+  if [ "$1" = legacy ]; then printf '%s/auto-run.json\n' "$(ar_state_dir "$primary")"; return; fi
+  printf '%s/%s.json\n' "$(ar_run_dir "$primary")" "$1"
+}
+
+# _fl_owner_live SESSION [RUNFILE] — the holder's session is live under
+# FL_JUDGE: gone (the default: take, with, resume) treats a session as live
+# until session_gone, dead (settle) until session_dead. SESSION_GONE_REASON
+# says why it is not.
+_fl_owner_live() {
+  if [ "${FL_JUDGE:-gone}" = dead ]; then ! session_dead "$1" "${2:-}"; else ar_run_live "$1"; fi
+}
+
 # _fl_holder_live JSON RUNS — the lock's holder is live: the `with` process
 # of a lock `with` took; else the run, active with a live owner session; else
-# the session.
+# the session. Sessions are judged by _fl_owner_live.
 _fl_run_file_present() { # _fl_run_file_present RUNID — a file of the run exists, parsed or not
   local primary
   primary=$(_fl_primary) || return 1
@@ -118,9 +134,11 @@ _fl_holder_live() {
         && _fl_run_file_present "$id"; then
       return 0
     fi
-    [ -n "$sid" ] && ar_run_live "$sid"
+    [ -n "$sid" ] || return 1
+    # Only the dead judge reads the run file; skipping it keeps a take poll from running git.
+    if [ "${FL_JUDGE:-gone}" = dead ]; then _fl_owner_live "$sid" "$(_fl_run_file "$id")"; else _fl_owner_live "$sid"; fi
   else
-    ar_run_live "$id"
+    _fl_owner_live "$id"
   fi
 }
 
@@ -169,6 +187,87 @@ fl_settle() {
   fi
   _fl_holder_live "$json" "$runs" && return 0
   _fl_free_or_fail "$json"
+}
+
+# fl_settled_json — the lock as fl_settle would leave it, writing nothing:
+# nothing for a free lock or a gone holder's lock that fl_frees, and a gone
+# holder's lock that it does not free as failed at the base's current head. An
+# unreadable lock reads as failed.
+fl_settled_json() {
+  local json runs
+  json=$(fl_json)
+  if [ -z "$json" ]; then
+    [ ! -f "$(fl_file)" ] || echo '{"state":"failed"}'
+    return 0
+  fi
+  if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
+    runs=$(ar_runs_json "$(_fl_primary)") || { printf '%s\n' "$json"; return 0; }
+    if ! _fl_holder_live "$json" "$runs"; then
+      fl_frees "$json" && return 0
+      ar_jq -c --arg h "$FL_FAILED_HEAD" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' <<<"$json"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$json"
+}
+
+# _fl_failed_left JSON — the doctor's line for a failed lock.
+_fl_failed_left() {
+  local checkout
+  checkout=$(ar_jq -r '.checkout // ""' <<<"$1")
+  [ -n "$checkout" ] || checkout=$(_fl_primary)
+  printf 'left: the finish lock failed at %s — finish-lock clear after checking %s\n' \
+    "$(ar_jq -r '.failedHead // "unknown"' <<<"$1")" "$checkout"
+}
+
+# fl_settle_report [--dry-run] — finish-lock settle: settles a held lock whose
+# holder is dead (session_dead, not session_gone, since nobody is waiting on
+# the lock), and says what it did or what is left. Status 0 when nothing is
+# left, 1 when a left line was printed. Under the run directory's lock;
+# --dry-run writes nothing.
+fl_settle_report() {
+  local dry=${1:-} file json runs holder settled FL_JUDGE=dead
+  if ! file=$(fl_file); then
+    echo "left: finish lock could not run: its state directory cannot be found"
+    return 1
+  fi
+  [ -f "$file" ] || return 0
+  json=$(fl_json)
+  if [ -z "$json" ]; then
+    printf 'left: %s cannot be read — finish-lock clear removes it\n' "$file"
+    return 1
+  fi
+  if ! ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
+    _fl_failed_left "$json"
+    return 1
+  fi
+  if ! runs=$(ar_runs_json "$(_fl_primary)"); then
+    echo "left: finish lock could not run: the run files cannot be read"
+    return 1
+  fi
+  holder=$(fl_holder_text "$json")
+  if _fl_holder_live "$json" "$runs"; then
+    FL_JUDGE=gone
+    _fl_holder_live "$json" "$runs" && return 0
+    printf 'left: the finish lock is held by %s, owner %s — not settled\n' "$holder" "$SESSION_GONE_REASON"
+    return 1
+  fi
+  if [ "$dry" = --dry-run ]; then
+    settled=$(fl_settled_json)
+  else
+    if ! _fl_free_or_fail "$json"; then
+      echo "left: finish lock could not run: $file could not be written"
+      return 1
+    fi
+    settled=$(fl_json)
+  fi
+  if [ -z "$settled" ]; then
+    if [ "$dry" = --dry-run ]; then printf 'would fix: free the finish lock held by %s\n' "$holder"
+    else printf 'fixed: freed the finish lock held by %s\n' "$holder"; fi
+    return 0
+  fi
+  _fl_failed_left "$settled"
+  return 1
 }
 
 # fl_settle_for_run RUNID — the freeing rule for a held lock of that run,

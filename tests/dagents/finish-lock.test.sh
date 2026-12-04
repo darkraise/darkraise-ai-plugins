@@ -251,7 +251,7 @@ fl_in "$REPO" --session s-lock-0001 release
 # --- usage ---
 err=$(fl_in "$REPO" bogus 2>&1); st=$?
 has "usage: an unknown command exits 2" "$st|$err" \
-  "2|usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | with [--wait S] -- COMMAND…"
+  "2|usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | settle [--dry-run] | with [--wait S] -- COMMAND…"
 
 # --- A28, A30: a live in-place run in the primary ---
 free_lock
@@ -580,6 +580,74 @@ whead=$(git -C "$W" rev-parse HEAD)
 check "checkout: fail defaults to the checkout's head" \
   "$st|$(lk2 .failedHead)|$([ "$whead" != "$(git -C "$R2" rev-parse HEAD)" ] && echo differs)" "0|\"$whead\"|differs"
 rm -f "$L2"
+
+# ===== settle: a dead holder's lock is freed or failed; a gone one is only reported =====
+fin_repo settle
+fl_in "$REPO" --session s-set-0001 take --base main
+beat_aged s-set-0001 1860
+before=$(sum)
+out=$(fl_in "$REPO" settle --dry-run | tr -d '\r'); st=$?
+check "settle e: --dry-run says what it would free and changes nothing" \
+  "$st|$out|$([ "$(sum)" = "$before" ] && echo same)" "0|would fix: free the finish lock held by session s-set-00|same"
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle a: a dead holder's lock is freed" \
+  "$st|$out|$([ -f "$LOCK" ] && echo present || echo absent)" "0|fixed: freed the finish lock held by session s-set-00|absent"
+
+fl_in "$REPO" --session s-set-0002 take --base main
+beat_aged s-set-0002 1860
+git -C "$REPO" commit -q --allow-empty -m 'main moved'
+moved=$(head_of main)
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle b: a dead holder's lock the base moved under is failed" \
+  "$st|$out|$(lk '[.state, .failedHead]')" \
+  "1|left: the finish lock failed at $moved — finish-lock clear after checking $REPO|[\"failed\",\"$moved\"]"
+fl_in "$REPO" clear
+
+fl_in "$REPO" --session s-set-0003 take --base main
+beat_aged s-set-0003 181
+before=$(sum)
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle c: a gone holder that is not dead is reported, not settled" \
+  "$st|$out|$([ "$(sum)" = "$before" ] && echo same)" \
+  "1|left: the finish lock is held by session s-set-00, owner beat 3m old — not settled|same"
+beat_aged s-set-0003 0
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle: a live holder and a free lock say nothing" \
+  "$st|$out|$(fl_in "$REPO" --session s-set-0003 release; fl_in "$REPO" settle; echo $?)" "0||0"
+
+mkdir -p "$(dirname "$LOCK")"
+printf '{"state":"failed","holder":{"kind":"session","id":"s-set-0004"},"failedHead":"abc1234","checkout":"%s"}\n' "$TMP/wt" > "$LOCK"
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle d: a failed lock names its recorded checkout" "$st|$out" "1|left: the finish lock failed at abc1234 — finish-lock clear after checking $TMP/wt"
+printf '{"state":"failed","holder":{"kind":"session","id":"s-set-0004"},"failedHead":"abc1234"}\n' > "$LOCK"
+out=$(fl_in "$REPO" settle | tr -d '\r')
+check "settle d: an older failed lock names the primary" "$out" "left: the finish lock failed at abc1234 — finish-lock clear after checking $REPO"
+printf 'not json\n' > "$LOCK"
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle d: an unreadable lock" "$st|$out" "1|left: $LOCK cannot be read — finish-lock clear removes it"
+rm -f "$LOCK"
+
+# A run holder is judged by its owner with the run file: no beat, no
+# transcript and a run file 25 hours old is an orphan, surely dead.
+run_in s-set-run1
+fl_in "$REPO" --session s-set-run1 take
+rm -f "$HOME/.claude/dagents/sessions/cockpit/s-set-run1"
+node -e 'const t = Date.now() / 1000 - 25 * 3600; require("fs").utimesSync(process.argv[1], t, t)' "$REPO/.dagents/sdd/auto-run/$RID.json"
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle: a run holder whose owner left only an orphan run file is freed" \
+  "$st|$out|$([ -f "$LOCK" ] && echo present || echo absent)" "0|fixed: freed the finish lock held by run $RID|absent"
+ar_in "$REPO" --session s-set-run1 stop --reason "test done" >/dev/null 2>&1
+
+# Exit 1 always comes with a left line, even when the run directory's lock cannot be taken.
+fl_in "$REPO" --session s-set-0005 take --base main
+beat_aged s-set-0005 1860
+mv "$REPO/.dagents/sdd/auto-run" "$TMP/settle-runs"
+printf 'x' > "$REPO/.dagents/sdd/auto-run"
+out=$(fl_in "$REPO" settle 2>/dev/null | tr -d '\r'); st=$?
+check "settle: a run directory that cannot be locked is said" "$st|$out" "1|left: finish lock could not run: the run directory's lock could not be taken"
+rm -f "$REPO/.dagents/sdd/auto-run"
+mv "$TMP/settle-runs" "$REPO/.dagents/sdd/auto-run"
+rm -f "$LOCK"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
