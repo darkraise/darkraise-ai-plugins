@@ -522,6 +522,10 @@ ${DP}timed out after 10 s; run /dforge:doctor"
   check "doctor (d): the doctor's own children are killed" \
     "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
   [ -z "$slow" ] || kill "$slow" 2>/dev/null
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "fixed: stopped auto run r;\$(id) (docs/dforge/specs/x-design.md) — owner session s-odd is gone (beat 31m old)" > "$TMP/odd-doctor"
+  ctx=$(d_ctx startup t9d-odd-caller DFORGE_DOCTOR="$TMP/odd-doctor")
+  check "doctor (d): a run id that is not plain gets no resume command" \
+    "$(grep -c "^${DP}fixed: stopped auto run r;" <<<"$ctx")|$(grep -c "^${DP}the owner can resume it" <<<"$ctx")" "1|0"
 
   # (e) many lines: each fitted to 240 characters, 1,500 in all, the rest counted
   d_repo
