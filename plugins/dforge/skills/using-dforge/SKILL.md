@@ -41,6 +41,7 @@ If a skill might apply to what you are doing, invoke it before any response or a
 | Session notes have accumulated | dforge:distilling-docs |
 | Slow or heavy tests | dforge:test-simplifier |
 | A repository or home on an older layout | dforge:migrate |
+| Something in the workspace is broken, or the pane warns | dforge:doctor |
 
 ## Principles
 
