@@ -345,7 +345,7 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(validateDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
   const windowsDagents = jobOf('windows-dagents');
   assert.ok(windowsDagents, 'windows-dagents job');
-  assert.match(windowsDagents, /needs: \[scope, homelab, dagents-changes\]/);
+  assert.match(windowsDagents, /needs: \[scope, dagents-changes\]/);
   assert.match(windowsDagents, /needs\.scope\.outputs\.scope == 'full'/);
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });

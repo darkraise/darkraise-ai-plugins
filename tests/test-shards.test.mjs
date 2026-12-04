@@ -262,7 +262,6 @@ test('dagents jobs run only when a change can reach them', () => {
   const windowsDagents = workflow.slice(workflow.indexOf('  windows-dagents:')).slice(0, 900);
   assert.match(windowsDagents, /needs\.scope\.outputs\.scope == 'full'/, 'windows-dagents');
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/, 'windows-dagents follows dagents-changes');
-  assert.match(workflow, /\.name == "validate-dagents"/, 'the homelab wait job watches validate-dagents');
 });
 
 test('jobs run with the guard isolated from the host', () => {
