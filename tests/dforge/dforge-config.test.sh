@@ -396,7 +396,7 @@ mkdir -p "$(dirname "$FILE")" && printf '{"layout": "full",}' > "$FILE"
 # Node names the file in its platform's own form: backslashes on Windows.
 SHOWN_FILE=$FILE
 if command -v cygpath > /dev/null 2>&1; then SHOWN_FILE=$(cygpath -w "$FILE"); fi
-check "workflow: a broken file prints the problem line" "$(fc workflow)" "dforge: $SHOWN_FILE is not a JSON object; every setting reads its default and notifyOn reads none until it parses"
+check "workflow: a broken file prints the problem line" "$(fc workflow)" "dforge: $SHOWN_FILE is not a JSON object; every setting reads its default and notifyOn reads none until it parses — fix or move aside ~/.dforge/config.json"
 
 fresh resolver
 mkdir -p "$(dirname "$FILE")" && printf '{"notifyOn": "off", "sections": "plan,unknown"}' > "$FILE"
@@ -426,6 +426,150 @@ printf 'x' | fc key-set vendor; check "key-set: an unknown budget is refused" "$
 printf '' | fc key-set openai
 check "key-set: an empty key removes it" "$(jq -c . "$KEYS" | tr -d '\r')" '{}'
 check "key-set leaves config.json alone" "$([ -e "$FILE" ] && echo yes || echo no)" "no"
+
+# --- repair: retired keys at session start, every other problem through the doctor ---
+CFG_MJS="$HERE/../../plugins/dforge/scripts/lib/dforge-config.mjs"
+DM_MJS="$HERE/../../plugins/dforge/scripts/lib/darkmem-config.mjs"
+VERSION=$(jq -r .version "$HERE/../../plugins/dforge/.claude-plugin/plugin.json" | tr -d '\r')
+CF='~/.dforge/config.json'
+on_windows() { case "$(uname -s)" in MINGW*|MSYS*) return 0 ;; esac; return 1; }
+backups() { (cd "$HOME/.dforge" 2>/dev/null && ls -1 | grep -E '^config\.json\.[0-9]+\.bak$'); }
+seed() { mkdir -p "$HOME/.dforge" && printf '%s' "$1" > "$FILE"; }
+mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+
+fresh rep-a
+seed '{"codexLane":false,"handoffMode":"strict"}'
+chmod 640 "$FILE"
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+B=$(backups)
+check "repair a: --auto exits 0" "$rc" "0"
+check "repair a: the retired key is removed" "$(jq -c . "$FILE" | tr -d '\r')" '{"handoffMode":"strict"}'
+check "repair a: one backup" "$(printf '%s\n' "$B" | grep -c .)" "1"
+check "repair a: the fixed line names the backup" "$out" "fixed: removed codexLane (retired) — backup ~/.dforge/$B"
+check "repair a: the backup holds the old bytes" "$(cat "$HOME/.dforge/$B")" '{"codexLane":false,"handoffMode":"strict"}'
+on_windows || check "repair a: the backup keeps the mode" "$(mode_of "$HOME/.dforge/$B")" "640"
+
+fresh rep-b
+seed '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope"}'
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+check "repair b: --auto leaves other problems: exit 1" "$rc" "1"
+check "repair b: the lines" "$out" "left: zzNew in $CF is not a dforge setting — run /dforge:doctor
+left: sections in $CF: unknown bogus — run /dforge:doctor
+left: handoffMode in $CF is not valid — run /dforge:doctor"
+check "repair b: the file is byte-identical" "$(cat "$FILE")" '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope"}'
+check "repair b: no backup" "$(backups | grep -c .)" "0"
+
+fresh rep-c
+mkdir -p "$TMP/stub-node"
+printf '#!/bin/sh\ntouch "%s/node-ran"\nexit 0\n' "$TMP" > "$TMP/stub-node/node"
+chmod +x "$TMP/stub-node/node"
+PATH="$TMP/stub-node:$PATH" bash "$CMD" repair --auto; rc=$?
+check "repair c: --auto with no config.json exits 0" "$rc" "0"
+check "repair c: node never started" "$([ -e "$TMP/node-ran" ] && echo started || echo no)" "no"
+
+fresh rep-d
+seed '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+out=$(fc repair | tr -d '\r'); rc=$?
+B=$(backups)
+check "repair d: default mode exits 0" "$rc" "0"
+check "repair d: the file" "$(jq -c . "$FILE" | tr -d '\r')" '{"darkmem":{},"sections":"context"}'
+check "repair d: the lines" "$out" "fixed: removed zzNew (not a setting) — backup ~/.dforge/$B
+fixed: sections: dropped bogus — backup ~/.dforge/$B
+fixed: handoffMode: removed invalid \"nope\" (default applies) — backup ~/.dforge/$B
+fixed: handoffTokens: removed invalid \"x\" (default applies) — backup ~/.dforge/$B"
+
+REPO_E="$TMP/repo-e"
+git init -q "$REPO_E" > /dev/null 2>&1
+unit_e=$(HOME="$TMP/home-rep-e" REPO="$REPO_E" CFG_MJS="$CFG_MJS" DM_MJS="$DM_MJS" node --input-type=module -e '
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const cfg = await import(pathToFileURL(process.env.CFG_MJS).href);
+const dm = await import(pathToFileURL(process.env.DM_MJS).href);
+const home = process.env.HOME;
+const env = { ...process.env, HOME: home };
+const config = path.join(home, ".dforge", "config.json");
+const sink = { write() {} };
+fs.mkdirSync(path.dirname(config), { recursive: true });
+const same = (text) => {
+  fs.writeFileSync(config, text);
+  const before = JSON.stringify(cfg.resolve(env, () => {}));
+  cfg.main(["repair"], env, sink);
+  return before === JSON.stringify(cfg.resolve(env, () => {}));
+};
+const lines = [];
+lines.push(`a ${same(JSON.stringify({ codexLane: false, handoffMode: "strict" }))}`);
+lines.push(`d ${same(JSON.stringify({ zzNew: 1, darkmem: {}, sections: "context,bogus", handoffMode: "nope", handoffTokens: "x" }))}`);
+fs.writeFileSync(config, "{}");
+const repoRoot = dm.resolveStores({ cwd: process.env.REPO, env }).repoRoot;
+fs.writeFileSync(config, JSON.stringify({ darkmemEnabled: "yes", darkmem: { url: "http://127.0.0.1:9", repos: { [repoRoot]: { project: "p" } } } }));
+fs.writeFileSync(path.join(home, ".dforge", "stores.json"), JSON.stringify({ [repoRoot]: { documents: "darkmem", progress: "darkmem", project: "p", mirror: path.join(home, ".dforge", "mirror", "p") } }));
+const pick = (r) => JSON.stringify([r.reason, r.documents.configured, r.documents.applied, r.progress.configured, r.progress.applied]);
+const before = pick(dm.resolveStores({ cwd: process.env.REPO, env }));
+cfg.main(["repair"], env, sink);
+const after = pick(dm.resolveStores({ cwd: process.env.REPO, env }));
+lines.push(`stores ${before === after} ${"darkmemEnabled" in JSON.parse(fs.readFileSync(config, "utf8"))} ${before}`);
+console.log(lines.join("\n"));
+' 2>&1 | tr -d '\r')
+check "repair e: resolve is unchanged by repairs (a) and (d), and the stores by an invalid darkmemEnabled" "$unit_e" 'a true
+d true
+stores true false ["darkmem is off by default since dforge 3.0 and darkmemEnabled is unset","darkmem","darkmem","darkmem","darkmem"]'
+
+fresh rep-f
+for _ in 1 2 3 4 5 6 7; do seed '{"codexLane":true}'; fc repair --auto > /dev/null; done
+check "repair f: seven changing repairs keep five backups" "$(backups | grep -c .)" "5"
+check "repair f: the five newest are kept" "$(backups | sed 's/^config\.json\.\([0-9]*\)\.bak$/\1/' | sort -n | awk 'NR == 1 { first = $1 } END { print $1 - first }')" "4"
+
+fresh rep-g
+seed '{"handoffMode":"relaxed"}'
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair g: a clean file: exit 0" "$rc" "0"
+check "repair g: a clean file prints nothing" "$out" ""
+check "repair g: a clean file is byte-identical" "$(cat "$FILE")" '{"handoffMode":"relaxed"}'
+check "repair g: a clean file gets no backup" "$(backups | grep -c .)" "0"
+seed '[1]'
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair g: not a JSON object: exit 1" "$rc" "1"
+check "repair g: not a JSON object: the line" "$out" "left: $CF is not a JSON object — fix or move aside $CF"
+check "repair g: not a JSON object: untouched" "$(cat "$FILE")" "[1]"
+fresh rep-g2
+out=$(DFORGE_BUDGET=zz fc repair | tr -d '\r'); rc=$?
+check "repair g: an invalid variable: exit 1" "$rc" "1"
+check "repair g: an invalid variable: the line" "$out" "left: DFORGE_BUDGET=zz is not valid — unset it in your shell profile"
+
+check "repair h: RETIRED names codexLane and no schema key" "$(node --input-type=module -e "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); console.log(m.RETIRED.includes('codexLane') + ' ' + m.RETIRED.filter(k => Object.hasOwn(m.default, k)).length)" "$SCHEMA_MJS" 2>&1)" "true 0"
+
+fresh rep-i
+seed '{"codexLane":false}'
+HOME="$HOME" CFG_MJS="$CFG_MJS" node --input-type=module -e '
+import { pathToFileURL } from "node:url";
+const cfg = await import(pathToFileURL(process.env.CFG_MJS).href);
+cfg.withHomeLock(process.env, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 8000));
+' & holder=$!
+for _ in $(seq 1 100); do [ -e "$HOME/.dforge/.lock/.sync.lock" ] && break; sleep 0.05; done
+started=$(date +%s)
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+took=$(( $(date +%s) - started ))
+check "repair i: a held lock: exit 1" "$rc" "1"
+check "repair i: a held lock: the busy line" "$out" "left: $CF is busy — run /dforge:doctor"
+check "repair i: a held lock: within 4 s" "$([ "$took" -le 4 ] && echo yes || echo "no ($took s)")" "yes"
+check "repair i: a held lock: the file is unchanged" "$(cat "$FILE")" '{"codexLane":false}'
+kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+
+fresh rep-j
+seed '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+out=$(fc repair --dry-run | tr -d '\r'); rc=$?
+check "repair j: --dry-run names a key a newer dforge may have written" "$(printf '%s\n' "$out" | grep -cxF "would fix: remove zzNew — not a setting of dforge $VERSION; a newer dforge may have written it")" "1"
+check "repair j: --dry-run prints only would-fix lines" "$(printf '%s\n' "$out" | grep -vc '^would fix: ')" "0"
+check "repair j: --dry-run changes nothing" "$(cat "$FILE")" '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+check "repair j: --dry-run writes no backup" "$(backups | grep -c .)" "0"
+
+fresh rep-k
+seed '{"codexLane":false,"handoffMode":"strict"}'
+fc repair --auto --report "$TMP/report-k.json" > /dev/null
+check "repair k: the report" "$(jq -c '{count, keys, at: (.at | type), backup: (.backup | test("config\\.json\\.[0-9]+\\.bak$"))}' "$TMP/report-k.json" | tr -d '\r')" '{"count":1,"keys":["codexLane"],"at":"number","backup":true}'
+fc repair --auto --report "$TMP/report-k2.json" > /dev/null
+check "repair k: no change writes no report" "$([ -e "$TMP/report-k2.json" ] && echo written || echo no)" "no"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
