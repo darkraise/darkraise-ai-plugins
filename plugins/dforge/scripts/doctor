@@ -30,6 +30,7 @@ done
 [ -z "$report" ] || rm -f -- "$report"
 
 . "$HERE/lib/auto-run.sh"
+. "$HERE/lib/timeout.sh"
 
 fixed=0 left=0
 say() {
@@ -174,8 +175,128 @@ check_settings() {
   say "left: settings could not run: ${line:-dforge-config exited $rc}"
 }
 
+# finding_lines OUT — say each finding line a check printed; true when one
+# was left.
+finding_lines() {
+  local line had=1
+  while IFS= read -r line; do
+    case $line in
+      'fixed: '* | 'would fix: '*) say "$line" ;;
+      'left: '*) say "$line"; had=0 ;;
+    esac
+  done <<<"$1"
+  return "$had"
+}
+
+# The housekeeping checks run outside --auto, in a repository only.
+top="" common=""
+
+check_layout() {
+  local primary legacy lh_path lh_subject out rc
+  primary=$(ar_primary_root 2>/dev/null) || primary=$top
+  legacy=$( { dforge_legacy_layout "$top"; [ "$primary" = "$top" ] || dforge_legacy_layout "$primary"; } |
+    sort -u | paste -sd, - | sed 's/,/, /g' | tr -d '\001-\037')
+  [ -z "$legacy" ] || say "left: this repository still uses an older layout ($legacy) — run /dforge:migrate"
+  out=$(cd "$top" && bash "$HERE/dforge-migrate" --legacy-handoffs 2>&1 </dev/null); rc=$?
+  if [ "$rc" -ne 0 ]; then
+    say "left: older layout could not run: $(head -n 1 <<<"$out" | tr -d '\r')"
+    return
+  fi
+  while IFS=$'\t' read -r lh_path lh_subject; do
+    [ -n "$lh_path" ] || continue
+    say "left: $lh_path is a handoff in an older layout (subject $lh_subject) — run /dforge:migrate"
+  done < <(tr -d '\r' <<<"$out")
+}
+
+check_tools() {
+  local err
+  if ! command -v node >/dev/null 2>&1; then
+    err=$( (dforge_stores_init "$top") 2>&1 >/dev/null )
+    case $err in
+      *'node is required while darkmem stores are applied'*)
+        say "left: node is required while darkmem stores are applied — install Node or set the stores local" ;;
+    esac
+  fi
+  dforge_timeout || say "left: GNU timeout is not installed — run brew install coreutils"
+}
+
+# check_worktrees — a record git worktree prune would remove: its directory
+# is gone and it is not locked. The directory is read from the record before
+# the prune deletes it.
+check_worktrees() {
+  local out line name dir names=() dirs=() i
+  out=$(git worktree prune --dry-run -v 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
+  while IFS= read -r line; do
+    case $line in 'Removing worktrees/'*:*) ;; *) continue ;; esac
+    name=${line#Removing worktrees/}
+    name=${name%%:*}
+    dir=$(tr -d '\r' < "$common/worktrees/$name/gitdir" 2>/dev/null)
+    dir=${dir%/.git}
+    names+=("$name") dirs+=("${dir:-$common/worktrees/$name}")
+  done <<<"$(tr -d '\r' <<<"$out")"
+  [ "${#names[@]}" -gt 0 ] || return 0
+  if [ "$dry" -eq 1 ]; then
+    for ((i = 0; i < ${#names[@]}; i++)); do say "would fix: pruned worktree record ${dirs[i]}"; done
+    return 0
+  fi
+  out=$(git worktree prune 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
+  for ((i = 0; i < ${#names[@]}; i++)); do
+    if [ -e "$common/worktrees/${names[i]}" ]; then say "left: worktree records could not run: ${dirs[i]} is still recorded"
+    else say "fixed: pruned worktree record ${dirs[i]}"; fi
+  done
+}
+
+# check_locks — lock directories whose owner provably exited, in every place
+# dforge keeps one; dr_lock_reclaim removes them, under its own guard.
+check_locks() {
+  local primary state roots=() d lock
+  primary=$(ar_primary_root 2>/dev/null) || primary=$top
+  roots+=("$common/dforge/locks")
+  for d in "$primary" "$top"; do
+    dforge_dir_to state state "$d"
+    roots+=("$state/sdd" "$state/handoff")
+  done
+  # The darkmem roots, when the stores resolve: in a subshell, since without
+  # node the resolver exits; that case is check_tools' line.
+  while IFS= read -r d; do roots+=("$d"); done < <( (dforge_stores_init "$top" &&
+    printf '%s\n' "$_DFORGE_LEDGER_ROOT" "$_DFORGE_HANDOFF_DIR" "$_DFORGE_DOCS_ROOT") 2>/dev/null)
+  while IFS= read -r lock; do
+    [ -n "$lock" ] && [ -d "$lock" ] || continue
+    dr_lock_reclaimable "$lock" || continue
+    if [ "$dry" -eq 1 ]; then say "would fix: removed lock $lock"
+    elif dr_lock_reclaim "$lock" && [ ! -e "$lock" ]; then say "fixed: removed lock $lock"; fi
+  done < <(for d in "${roots[@]}"; do
+      [ -n "$d" ] && [ -d "$d" ] || continue
+      find "$d" -type d \( -name .lockd -o -name '*.lockd' -o -name '*.reclaim' -o -name '*.reclaim.stale-*' \) -prune -print 2>/dev/null
+    done | tr -d '\r' | sort -u)
+}
+
+check_finish_lock() {
+  local out rc args=(settle) line
+  [ "$dry" -eq 0 ] || args+=(--dry-run)
+  out=$(bash "$HERE/finish-lock" "${args[@]}" 2>&1); rc=$?
+  out=$(tr -d '\r' <<<"$out")
+  if finding_lines "$out" && [ "$rc" -eq 1 ]; then return 0; fi
+  [ "$rc" -ne 0 ] || return 0
+  line=$(grep -Ev '^(fixed|would fix|left): ' <<<"$out" | head -n 1)
+  say "left: finish lock could not run: ${line:-finish-lock exited $rc}"
+}
+
 check_runs
 check_settings
+if [ "$auto" -eq 0 ]; then
+  if top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] &&
+     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    top=$(tr -d '\r' <<<"$top") common=$(tr -d '\r' <<<"$common")
+    check_layout
+    check_tools
+    check_worktrees
+    check_locks
+    check_finish_lock
+  else
+    dforge_timeout || say "left: GNU timeout is not installed — run brew install coreutils"
+  fi
+fi
 
 if [ "$auto" -eq 0 ]; then
   if [ "$fixed" -eq 0 ] && [ "$left" -eq 0 ]; then echo "doctor: nothing to fix"
