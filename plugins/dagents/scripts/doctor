@@ -163,7 +163,7 @@ check_runs() {
     else
       case $named in
         *" $run_id "*) stop+=(--run "$run_id") ;;
-        *) say "left: auto run $run_spec of session ${run_sid:0:8}, $run_why — run /dagents:doctor and confirm, or press ■ Stop stale run" ;;
+        *) say "left: auto run $run_spec of session ${run_sid:0:8}, $run_why — run /dagents:doctor and confirm" ;;
       esac
     fi
   done <<<"$out"
