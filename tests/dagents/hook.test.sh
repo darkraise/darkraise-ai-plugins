@@ -486,8 +486,9 @@ ${DP}timed out after 10 s; run /dagents:doctor"
 
   # bounded without GNU timeout: the watchdog kills the doctor's whole process group
   rm -f "$TMP/slow-doctor.pid"
+  nogt_path=$(without_path timeout gtimeout)
   t0=$(date +%s)
-  ctx=$(d_ctx startup t9d-nogt-caller DAGENTS_DOCTOR="$TMP/slow-doctor" PATH="$(without_path timeout gtimeout)")
+  ctx=$(d_ctx startup t9d-nogt-caller DAGENTS_DOCTOR="$TMP/slow-doctor" PATH="$nogt_path")
   took=$(( $(date +%s) - t0 ))
   check "doctor bounded without GNU timeout: the timed-out line" \
     "$(grep -cxF "${DP}timed out after 10 s; run /dagents:doctor" <<<"$ctx")" "1"
