@@ -8,12 +8,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import SCHEMA, { isValidValue, resolveStored } from "../../config/schema.mjs";
+import SCHEMA, { RETIRED, isValidValue, listNames, resolveStored } from "../../config/schema.mjs";
 import { acquireLock } from "./home-lock.mjs";
 
 export class SettingError extends Error {}
 
-const USAGE = "usage: dagents-config get KEY | get --json | set KEY VALUE | unset KEY | claude-restore JSON | drop-snapshot SESSION | workflow";
+const USAGE = "usage: dagents-config get KEY | get --json | set KEY VALUE | unset KEY | claude-restore JSON | drop-snapshot SESSION | workflow | repair [--auto] [--dry-run] [--report FILE]";
 
 function homeOf(env) {
   return env.HOME || os.homedir();
@@ -29,15 +29,15 @@ const HOME_LOCK_WAIT_MS = 10000;
 // (config.json, stores.json) takes across its read, merge and replace, so two
 // sessions changing different keys never drop each other's change. A holder
 // keeps it for milliseconds, so a wait that long means it is stuck.
-export function withHomeLock(env, change, Busy = Error) {
-  return withLock(path.join(homeOf(env), ".dagents", ".lock"), change, Busy);
+export function withHomeLock(env, change, Busy = Error, waitMs = HOME_LOCK_WAIT_MS) {
+  return withLock(path.join(homeOf(env), ".dagents", ".lock"), change, Busy, waitMs);
 }
 
-function withLock(dir, change, Busy) {
-  const deadline = Date.now() + HOME_LOCK_WAIT_MS;
+function withLock(dir, change, Busy, waitMs = HOME_LOCK_WAIT_MS) {
+  const deadline = Date.now() + waitMs;
   let release;
   while (!(release = acquireLock(dir))) {
-    if (Date.now() >= deadline) throw new Busy(`another dagents process has held ${dir} for ${HOME_LOCK_WAIT_MS / 1000} s; if none is running, remove it`);
+    if (Date.now() >= deadline) throw new Busy(`another dagents process has held ${dir} for ${waitMs / 1000} s; if none is running, remove it`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
   }
   try {
@@ -346,11 +346,191 @@ export function importLegacy(env = process.env) {
   }
 }
 
+// Session start waits this long for the settings lock, the doctor the usual 10 s.
+const AUTO_LOCK_WAIT_MS = 2000;
+const BACKUPS_KEPT = 5;
+
+class LockBusy extends Error {}
+
+// A path under the home directory as the owner writes it, ~/…; any other as is.
+function shown(file, env) {
+  const relative = path.relative(path.resolve(homeOf(env)), path.resolve(file));
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return file;
+  return `~/${relative.split(path.sep).join("/")}`;
+}
+
+function pluginVersion() {
+  const manifest = fileURLToPath(new URL("../../.claude-plugin/plugin.json", import.meta.url));
+  return JSON.parse(fs.readFileSync(manifest, "utf8")).version;
+}
+
+// Copies the file to <file>.<epoch>.bak with its mode, never over an existing
+// backup. The epoch starts past the newest backup's: repairs within one second
+// run ahead of the clock, and a name freed by the prune below them would make
+// the new backup the oldest, pruned at once. The caller holds the settings lock.
+function backUp(file) {
+  const stat = fs.statSync(file);
+  const newest = backupsOf(file)[0]?.epoch ?? 0;
+  for (let epoch = Math.max(Math.floor(Date.now() / 1000), newest + 1); ; epoch += 1) {
+    const backup = `${file}.${epoch}.bak`;
+    try {
+      fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+    } catch (error) {
+      if (error.code === "EEXIST") continue;
+      throw error;
+    }
+    fs.chmodSync(backup, stat.mode & 0o777);
+    if (process.getuid?.() === 0) fs.chownSync(backup, stat.uid, stat.gid);
+    pruneBackups(file);
+    return backup;
+  }
+}
+
+// The file's backups, newest (highest epoch, as a number) first.
+function backupsOf(file) {
+  const prefix = `${path.basename(file)}.`;
+  return fs.readdirSync(path.dirname(file))
+    .filter(name => name.startsWith(prefix) && /^[0-9]+\.bak$/.test(name.slice(prefix.length)))
+    .map(name => ({ name, epoch: Number(name.slice(prefix.length, -".bak".length)) }))
+    .sort((a, b) => b.epoch - a.epoch);
+}
+
+function pruneBackups(file) {
+  for (const { name } of backupsOf(file).slice(BACKUPS_KEPT)) fs.rmSync(path.join(path.dirname(file), name), { force: true });
+}
+
+function writeReport(target, data) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const temp = `${target}.tmp.${process.pid}`;
+  fs.writeFileSync(temp, `${JSON.stringify(data)}\n`);
+  fs.renameSync(temp, target);
+}
+
+// The settings file's problems, each as one change to make, or as a left line
+// under --auto, which removes nothing but retired keys: a key unknown here may
+// be a newer dagents's, and the doctor's preview asks before it goes.
+function planRepair(data, auto, cf, leave) {
+  const next = { ...data };
+  const changes = [];
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "darkmem") continue;
+    if (RETIRED.includes(key)) {
+      delete next[key];
+      changes.push({ key, what: `removed ${key} (retired)` });
+      continue;
+    }
+    const spec = Object.hasOwn(SCHEMA, key) ? SCHEMA[key] : undefined;
+    if (spec === undefined) {
+      if (auto) leave(`left: ${key} in ${cf} is not a dagents setting — run /dagents:doctor`);
+      else { delete next[key]; changes.push({ key, what: `removed ${key} (not a setting)`, newer: true }); }
+      continue;
+    }
+    if (isValidValue(spec, value)) continue;
+    const list = listNames(spec, value);
+    if (auto) {
+      leave(list === undefined
+        ? `left: ${key} in ${cf} is not valid — run /dagents:doctor`
+        : `left: ${key} in ${cf}: unknown ${list.unknown.join(", ")} — run /dagents:doctor`);
+      continue;
+    }
+    const newer = list !== undefined || spec.type === "enum";
+    const reading = resolveStored(key, spec, data);
+    // A keepDefault key's absence means something of its own, which a
+    // written default would erase.
+    if (spec.keepDefault || reading === spec.default) {
+      delete next[key];
+      changes.push({ key, what: `${key}: removed invalid ${JSON.stringify(value)} (default applies)`, newer });
+    } else {
+      next[key] = reading;
+      const what = list !== undefined && list.known.join(",") === reading
+        ? `${key}: dropped ${list.unknown.join(", ")}`
+        : `${key}: ${JSON.stringify(value)} → ${JSON.stringify(reading)}`;
+      changes.push({ key, what, newer });
+    }
+  }
+  return { next, changes };
+}
+
+// repair [--auto] [--dry-run] [--report FILE]: removes retired keys, and
+// outside --auto every other problem, so that the values in force stay the
+// same. Returns the exit status: 0 nothing left, 1 a left line printed.
+export function repair({ auto = false, dryRun = false, report } = {}, env = process.env, out = process.stdout) {
+  const file = configPath(env);
+  const cf = shown(file, env);
+  let left = 0;
+  const say = line => out.write(`${line}\n`);
+  const leave = line => { say(line); left += 1; };
+  if (!auto) {
+    for (const spec of Object.values(SCHEMA)) {
+      const raw = spec.env === undefined ? undefined : env[spec.env];
+      if (raw !== undefined && raw !== "" && fromText(spec, raw) === undefined) leave(`left: ${spec.env}=${raw} is not valid — unset it in your shell profile`);
+    }
+  }
+  const run = () => {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      // Under --auto the session's settings line already says it.
+      if (!auto) leave(`left: ${cf} is not a JSON object — fix or move aside ${cf}`);
+      return;
+    }
+    const { next, changes } = planRepair(data, auto, cf, leave);
+    if (changes.length === 0) return;
+    if (dryRun) {
+      const version = changes.some(change => change.newer && !auto) ? pluginVersion() : "";
+      for (const change of changes) {
+        say(change.newer && !auto
+          ? `would fix: remove ${change.key} — not a setting of dagents ${version}; a newer dagents may have written it`
+          : `would fix: ${change.what}`);
+      }
+      return;
+    }
+    const backup = backUp(file);
+    writeFile(file, next);
+    for (const change of changes) say(`fixed: ${change.what} — backup ${shown(backup, env)}`);
+    if (report) writeReport(report, { at: Math.floor(Date.now() / 1000), count: changes.length, backup, keys: changes.map(change => change.key) });
+  };
+  // Exit 1 promises a left line, and the doctor reads only stdout, so an
+  // unexpected failure (unreadable file, failed backup or write) says so there.
+  try {
+    if (!fs.existsSync(file) || dryRun) run();
+    else withHomeLock(env, run, LockBusy, auto ? AUTO_LOCK_WAIT_MS : HOME_LOCK_WAIT_MS);
+  } catch (error) {
+    leave(error instanceof LockBusy
+      ? `left: ${cf} is busy — run /dagents:doctor`
+      : `left: settings could not run: ${String(error.message).split("\n")[0]}`);
+  }
+  return left === 0 ? 0 : 1;
+}
+
+function repairOptions(args) {
+  const options = { auto: false, dryRun: false };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--auto") options.auto = true;
+    else if (args[i] === "--dry-run") options.dryRun = true;
+    else if (args[i] === "--report" && args[i + 1]) options.report = args[++i];
+    else return null;
+  }
+  return options;
+}
+
 export function main(argv, env = process.env, out = process.stdout) {
   const [command, ...rest] = argv;
   try {
-    // A script reading one setting must not be what creates the settings file.
-    if (!env.DAGENTS_NO_IMPORT) importLegacy(env);
+    // A script reading one setting must not be what creates the settings
+    // file, nor may a repair, whose dry run promises to change nothing.
+    if (!env.DAGENTS_NO_IMPORT && command !== "repair") importLegacy(env);
     if (command === "get" && rest.length === 1 && rest[0] === "--json") {
       out.write(`${JSON.stringify(resolve(env))}\n`);
       return 0;
@@ -364,6 +544,8 @@ export function main(argv, env = process.env, out = process.stdout) {
     if (command === "unset" && rest.length === 1) { unsetValue(rest[0], env); return 0; }
     if (command === "claude-restore" && rest.length === 1) { restoreClaude(rest[0], env); return 0; }
     if (command === "drop-snapshot" && rest.length === 1) { dropSnapshot(rest[0], env); return 0; }
+    const repairWith = command === "repair" ? repairOptions(rest) : null;
+    if (repairWith) return repair(repairWith, env, out);
     if (command === "workflow" && rest.length === 0) {
       const line = workflowLine(env);
       if (line) out.write(`${line}\n`);

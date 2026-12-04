@@ -412,5 +412,133 @@ mkdir -p "$HOME/.claude" && printf '{}' > "$HOME/.claude/settings.json"
 DAGENTS_CLAUDE_WRITE_DELAY_MS=1500 fc set autoCompactWindow 700000 & DAGENTS_CLAUDE_WRITE_DELAY_MS=1500 fc set autoCompactEnabled false & wait
 check "two concurrent Claude-key writes both persist" "$(jq -c '{autoCompactWindow, autoCompactEnabled}' "$HOME/.claude/settings.json")" '{"autoCompactWindow":700000,"autoCompactEnabled":false}'
 
+# --- repair: retired keys at session start, every other problem through the doctor ---
+VERSION=$(jq -r .version "$HERE/../../plugins/dagents/.claude-plugin/plugin.json" | tr -d '\r')
+CF='~/.dagents/config.json'
+on_windows() { case "$(uname -s)" in MINGW*|MSYS*) return 0 ;; esac; return 1; }
+backups() { (cd "$HOME/.dagents" 2>/dev/null && ls -1 | grep -E '^config\.json\.[0-9]+\.bak$'); }
+seed() { mkdir -p "$HOME/.dagents" && printf '%s' "$1" > "$FILE"; }
+mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+
+fresh rep-a
+seed '{"density":false,"handoffMode":"strict"}'
+chmod 640 "$FILE"
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+B=$(backups)
+check "repair a: --auto exits 0" "$rc" "0"
+check "repair a: the retired key is removed" "$(jq -c . "$FILE" | tr -d '\r')" '{"handoffMode":"strict"}'
+check "repair a: one backup" "$(printf '%s\n' "$B" | grep -c .)" "1"
+check "repair a: the fixed line names the backup" "$out" "fixed: removed density (retired) — backup ~/.dagents/$B"
+check "repair a: the backup holds the old bytes" "$(cat "$HOME/.dagents/$B")" '{"density":false,"handoffMode":"strict"}'
+on_windows || check "repair a: the backup keeps the mode" "$(mode_of "$HOME/.dagents/$B")" "640"
+
+fresh rep-b
+seed '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope"}'
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+check "repair b: --auto leaves other problems: exit 1" "$rc" "1"
+check "repair b: the lines" "$out" "left: zzNew in $CF is not a dagents setting — run /dagents:doctor
+left: sections in $CF: unknown bogus — run /dagents:doctor
+left: handoffMode in $CF is not valid — run /dagents:doctor"
+check "repair b: the file is byte-identical" "$(cat "$FILE")" '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope"}'
+check "repair b: no backup" "$(backups | grep -c .)" "0"
+
+fresh rep-c
+mkdir -p "$TMP/stub-node"
+printf '#!/bin/sh\ntouch "%s/node-ran"\nexit 0\n' "$TMP" > "$TMP/stub-node/node"
+chmod +x "$TMP/stub-node/node"
+PATH="$TMP/stub-node:$PATH" bash "$CMD" repair --auto; rc=$?
+check "repair c: --auto with no config.json exits 0" "$rc" "0"
+check "repair c: node never started" "$([ -e "$TMP/node-ran" ] && echo started || echo no)" "no"
+check "repair c: no config.json is created" "$([ -e "$FILE" ] && echo created || echo no)" "no"
+fc repair --dry-run > /dev/null
+check "repair c: a dry run through node creates no config.json" "$([ -e "$FILE" ] && echo created || echo no)" "no"
+
+fresh rep-d
+seed '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+out=$(fc repair | tr -d '\r'); rc=$?
+B=$(backups)
+check "repair d: default mode exits 0" "$rc" "0"
+check "repair d: the file" "$(jq -c . "$FILE" | tr -d '\r')" '{"sections":"context"}'
+check "repair d: the lines" "$out" "fixed: removed zzNew (not a setting) — backup ~/.dagents/$B
+fixed: sections: dropped bogus — backup ~/.dagents/$B
+fixed: handoffMode: removed invalid \"nope\" (default applies) — backup ~/.dagents/$B
+fixed: handoffTokens: removed invalid \"x\" (default applies) — backup ~/.dagents/$B"
+seed '{"darkmem":{"url":"x"},"layout":"full"}'
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair d: the reserved darkmem key is left alone" "$rc|$out|$(jq -c . "$FILE" | tr -d '\r')" '0||{"darkmem":{"url":"x"},"layout":"full"}'
+
+fresh rep-f
+made=""
+for _ in 1 2 3 4 5 6 7; do
+  seed '{"density":true}'
+  made="$made$(fc repair --auto | tr -d '\r' | sed -n 's|^fixed: .* — backup ~/\.dagents/||p')
+"
+done
+check "repair f: seven changing repairs keep five backups" "$(backups | grep -c .)" "5"
+check "repair f: the five made last are kept" "$(backups | sort)" "$(printf '%s' "$made" | sed -n '3,7p' | sort)"
+check "repair f: the two made first are gone" "$(printf '%s' "$made" | sed -n '1,2p' | while read -r name; do [ -e "$HOME/.dagents/$name" ] && echo "$name"; done)" ""
+
+fresh rep-g
+seed '{"handoffMode":"relaxed"}'
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair g: a clean file: exit 0" "$rc" "0"
+check "repair g: a clean file prints nothing" "$out" ""
+check "repair g: a clean file is byte-identical" "$(cat "$FILE")" '{"handoffMode":"relaxed"}'
+check "repair g: a clean file gets no backup" "$(backups | grep -c .)" "0"
+seed '[1]'
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair g: not a JSON object: exit 1" "$rc" "1"
+check "repair g: not a JSON object: the line" "$out" "left: $CF is not a JSON object — fix or move aside $CF"
+check "repair g: not a JSON object: untouched" "$(cat "$FILE")" "[1]"
+fresh rep-g2
+seed '{}'
+out=$(DAGENTS_BUDGET=zz fc repair | tr -d '\r'); rc=$?
+check "repair g: an invalid variable: exit 1" "$rc" "1"
+check "repair g: an invalid variable: the line" "$out" "left: DAGENTS_BUDGET=zz is not valid — unset it in your shell profile"
+
+check "repair h: RETIRED names the dropped keys and no schema key" "$(node --input-type=module -e "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); console.log(['density', 'darkmemEnabled', 'documentStore', 'progressSource'].every(k => m.RETIRED.includes(k)) + ' ' + m.RETIRED.filter(k => Object.hasOwn(m.default, k)).length + ' ' + ['codexLane', 'executionStrategy'].some(k => m.RETIRED.includes(k)))" "$SCHEMA_MJS" 2>&1)" "true 0 false"
+
+fresh rep-i
+seed '{"density":false}'
+HOME="$HOME" CFG_MJS="$HERE/../../plugins/dagents/scripts/lib/dagents-config.mjs" node --input-type=module -e '
+import { pathToFileURL } from "node:url";
+const cfg = await import(pathToFileURL(process.env.CFG_MJS).href);
+cfg.withHomeLock(process.env, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 8000));
+' & holder=$!
+for _ in $(seq 1 100); do [ -e "$HOME/.dagents/.lock/.sync.lock" ] && break; sleep 0.05; done
+started=$(date +%s)
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+took=$(( $(date +%s) - started ))
+check "repair i: a held lock: exit 1" "$rc" "1"
+check "repair i: a held lock: the busy line" "$out" "left: $CF is busy — run /dagents:doctor"
+check "repair i: a held lock: within 4 s" "$([ "$took" -le 4 ] && echo yes || echo "no ($took s)")" "yes"
+check "repair i: a held lock: the file is unchanged" "$(cat "$FILE")" '{"density":false}'
+kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+
+fresh rep-err
+mkdir -p "$HOME/.dagents/config.json"
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair: an unexpected failure: exit 1" "$rc" "1"
+check "repair: an unexpected failure says so on stdout" "$(printf '%s\n' "$out" | grep -c '^left: settings could not run: .')" "1"
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+check "repair: an unexpected failure under --auto: exit 1 and the line" "$rc $(printf '%s\n' "$out" | grep -c '^left: settings could not run: .')" "1 1"
+
+fresh rep-j
+seed '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+out=$(fc repair --dry-run | tr -d '\r'); rc=$?
+check "repair j: --dry-run names a key a newer dagents may have written" "$(printf '%s\n' "$out" | grep -cxF "would fix: remove zzNew — not a setting of dagents $VERSION; a newer dagents may have written it")" "1"
+check "repair j: --dry-run prints only would-fix lines" "$(printf '%s\n' "$out" | grep -vc '^would fix: ')" "0"
+check "repair j: --dry-run changes nothing" "$(cat "$FILE")" '{"zzNew":1,"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
+check "repair j: --dry-run writes no backup" "$(backups | grep -c .)" "0"
+
+fresh rep-k
+seed '{"density":false,"handoffMode":"strict"}'
+fc repair --auto --report "$TMP/report-k.json" > /dev/null
+check "repair k: the report" "$(jq -c '{count, keys, at: (.at | type), backup: (.backup | test("config\\.json\\.[0-9]+\\.bak$"))}' "$TMP/report-k.json" | tr -d '\r')" '{"count":1,"keys":["density"],"at":"number","backup":true}'
+fc repair --auto --report "$TMP/report-k2.json" > /dev/null
+check "repair k: no change writes no report" "$([ -e "$TMP/report-k2.json" ] && echo written || echo no)" "no"
+
+fc repair --bogus; check "repair: an unknown option is a usage error" "$?" "2"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
