@@ -659,5 +659,27 @@ out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
 check "settle d: an unreadable lock" "$st|$out" "1|left: $LOCK cannot be read — finish-lock clear removes it"
 rm -f "$LOCK"
 
+# A run holder is judged by its owner with the run file: no beat, no
+# transcript and a run file 25 hours old is an orphan, surely dead.
+run_in s-set-run1
+fl_in "$REPO" --session s-set-run1 take
+rm -f "$HOME/.claude/dforge/sessions/cockpit/s-set-run1"
+node -e 'const t = Date.now() / 1000 - 25 * 3600; require("fs").utimesSync(process.argv[1], t, t)' "$REPO/.dforge/sdd/auto-run/$RID.json"
+out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
+check "settle: a run holder whose owner left only an orphan run file is freed" \
+  "$st|$out|$([ -f "$LOCK" ] && echo present || echo absent)" "0|fixed: freed the finish lock held by run $RID|absent"
+ar_in "$REPO" --session s-set-run1 stop --reason "test done" >/dev/null 2>&1
+
+# Exit 1 always comes with a left line, even when the run directory's lock cannot be taken.
+fl_in "$REPO" --session s-set-0005 take --base main
+beat_aged s-set-0005 1860
+mv "$REPO/.dforge/sdd/auto-run" "$TMP/settle-runs"
+printf 'x' > "$REPO/.dforge/sdd/auto-run"
+out=$(fl_in "$REPO" settle 2>/dev/null | tr -d '\r'); st=$?
+check "settle: a run directory that cannot be locked is said" "$st|$out" "1|left: finish lock could not run: the run directory's lock could not be taken"
+rm -f "$REPO/.dforge/sdd/auto-run"
+mv "$TMP/settle-runs" "$REPO/.dforge/sdd/auto-run"
+rm -f "$LOCK"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

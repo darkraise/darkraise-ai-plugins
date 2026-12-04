@@ -134,7 +134,9 @@ _fl_holder_live() {
         && _fl_run_file_present "$id"; then
       return 0
     fi
-    [ -n "$sid" ] && _fl_owner_live "$sid" "$(_fl_run_file "$id")"
+    [ -n "$sid" ] || return 1
+    # Only the dead judge reads the run file; skipping it keeps a take poll from running git.
+    if [ "${FL_JUDGE:-gone}" = dead ]; then _fl_owner_live "$sid" "$(_fl_run_file "$id")"; else _fl_owner_live "$sid"; fi
   else
     _fl_owner_live "$id"
   fi
@@ -221,11 +223,14 @@ _fl_failed_left() {
 # fl_settle_report [--dry-run] — finish-lock settle: settles a held lock whose
 # holder is dead (session_dead, not session_gone, since nobody is waiting on
 # the lock), and says what it did or what is left. Status 0 when nothing is
-# left, 1 when a left line was printed. Without --dry-run, under the run
-# directory's lock; --dry-run writes nothing.
+# left, 1 when a left line was printed. Under the run directory's lock;
+# --dry-run writes nothing.
 fl_settle_report() {
   local dry=${1:-} file json runs holder settled FL_JUDGE=dead
-  file=$(fl_file) || return 1
+  if ! file=$(fl_file); then
+    echo "left: finish lock could not run: its state directory cannot be found"
+    return 1
+  fi
   [ -f "$file" ] || return 0
   json=$(fl_json)
   if [ -z "$json" ]; then
@@ -249,10 +254,11 @@ fl_settle_report() {
   fi
   if [ "$dry" = --dry-run ]; then
     settled=$(fl_settled_json)
-    # The holder came back between the two looks: nothing to settle.
-    ! ar_jq -e '.state == "held"' <<<"$settled" >/dev/null 2>&1 || return 0
   else
-    _fl_free_or_fail "$json" || return 1
+    if ! _fl_free_or_fail "$json"; then
+      echo "left: finish lock could not run: $file could not be written"
+      return 1
+    fi
     settled=$(fl_json)
   fi
   if [ -z "$settled" ]; then

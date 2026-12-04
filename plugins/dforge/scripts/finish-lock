@@ -148,11 +148,15 @@ case $cmd in
     fl_status
     ;;
   settle)
-    case $# in
-      0) ar_dir_locked fl_settle_report ;;
-      1) [ "$1" = --dry-run ] || usage; fl_settle_report --dry-run ;;
-      *) usage ;;
-    esac
+    [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --dry-run ]; } || usage
+    # A free lock needs no look under the lock, which would create the run directory.
+    file=$(fl_file) && [ ! -f "$file" ] && exit 0
+    out=$(ar_dir_locked fl_settle_report "$@")
+    rc=$?
+    # Exit 1 promises a left line: say so when the run directory's lock failed.
+    if [ "$rc" -ne 0 ] && [ -z "$out" ]; then out="left: finish lock could not run: the run directory's lock could not be taken"; rc=1; fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+    exit "$rc"
     ;;
   with)
     wait=0
