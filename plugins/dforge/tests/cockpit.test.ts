@@ -10971,6 +10971,17 @@ describe('stopped runs', () => {
     expect((await textsOf(ui)).filter(text => text.startsWith('⏹ '))).toEqual(['⏹ 12 decisions · stopped other'])
   })
 
+  test('stopped runs (d): a run stopped by the session a /clear left keeps its box', async ($, on) => {
+    const files: NonNullable<World['files']> = { ...stoppedRun('100-1-1') }
+    const { ui, clock, w } = await begin($, on, files)
+    expect((await textsOf(ui)).filter(text => text.startsWith('⏹ '))).toEqual(['⏹ 12 decisions · stopped self-heal'])
+    w.sessionId = 'sess-2'
+    files[`${RUNS}/200-2-2.json`] = { text: runText('200-2-2', { stoppedBy: 'sess-2', startedAt: '2026-12-04T11:00:00Z' }), mtimeMs: 2 }
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    await settle(clock)
+    expect((await textsOf(ui)).filter(text => text.startsWith('⏹ '))).toEqual(['⏹ 12 decisions · stopped self-heal', '⏹ 12 decisions · stopped self-heal'])
+    expect(stoppedRunBox(runText('1-1-1', { stoppedBy: 'sess-1' }), ['sess-1', 'sess-2'])).not.toBeNull()
+  })
   test('stopped runs (e): a second press while the resume is in flight submits nothing more', async ($, on) => {
     const { ui, clock, w } = await begin($, on, stoppedRun('100-1-1'), { prompts: [], autoRuns: [] })
     await ui.press({ key: 'pane-resume-run-100-1-1' })
