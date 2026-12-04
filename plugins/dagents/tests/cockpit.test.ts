@@ -9421,6 +9421,30 @@ describe('stopped runs', () => {
     expect(texts.filter(text => text.startsWith('⏹ '))).toEqual([])
   })
 
+  for (const surface of ['terminal', 'desktop'] as const)
+    test(`stopped runs (f): the ${surface} layout draws resume card, boxes, then the notice`, async ($, on) => {
+      const report = JSON.stringify({ at: 1, count: 1, backup: 'b', keys: ['density'] })
+      const first = await begin($, on, { ...stoppedRun('100-1-1'), [DOCTOR]: { text: report }, '/home/me/code/shop/.dagents/handoff/stored.md': { text: RESUMABLE, mtimeMs: 900_000 } })
+      const ui = surface === 'terminal' ? first.ui : await $.ui.mount({ ...PANE, surface })
+      const texts = await textsOf(ui)
+      const at = (pattern: RegExp) => texts.findIndex(text => pattern.test(text))
+      expect(at(/Resumable work/)).toBeGreaterThanOrEqual(0)
+      expect(at(/^⏹ 12 decisions/)).toBeGreaterThan(at(/Resumable work/))
+      expect(at(/^removed density · backup/)).toBeGreaterThan(at(/^⏹ 12 decisions/))
+    })
+
+  test('stopped runs (g): a stale run that passes 30 minutes while the session is open stays as it was', async ($, on) => {
+    const { ui, clock } = await begin($, on, {
+      ...stoppedRun('100-1-1', { active: true, stopped: null, stoppedBy: null, session: 'sess-old' }),
+      '/home/me/.claude/dagents/sessions/cockpit/sess-old': { text: '819\n' },
+    })
+    await clock.advance(30 * 60_000)
+    await settle(clock)
+    const texts = await textsOf(ui)
+    expect(texts).toContain('auto run left by a closed session — run scripts/auto-run stop --stale')
+    expect(texts.filter(text => text.startsWith('⏹ '))).toEqual([])
+  })
+
   for (const [name, report] of [['missing', undefined], ['unparsable', '{"keys":']] as const)
     test(`stopped runs (h): a ${name} report draws no notice`, async ($, on) => {
       const { ui } = await begin($, on, report === undefined ? {} : { [DOCTOR]: { text: report } })
