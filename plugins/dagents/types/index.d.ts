@@ -221,6 +221,18 @@ export type CockpitResumeOffer = {
   isRechecked: boolean
 }
 
+/** A run this cockpit's sessions stopped because its owner was gone: its pane box (C10). */
+export type CockpitStoppedRun = {
+  id: string
+  /** The spec's repository-relative path, as the run file names it. */
+  spec: string
+  /** The checkout the run works in; null when the file names none. */
+  workspace: string | null
+  startedAt: string
+  /** The box's text rows, the Resume button aside. */
+  lines: string[]
+}
+
 /** An auto run as its state file says (reference/auto-run.md), for the session it is bound to. */
 export type CockpitAutoRun = {
   active: boolean
@@ -318,6 +330,10 @@ declare module 'claude-code' {
       autoRun: CockpitAutoRun | null
       /** An active auto run another session owns and whose cockpit no longer beats: the pane names `auto-run stop --stale`. */
       autoRunLeft: boolean
+      /** Runs this cockpit's sessions stopped as left by a closed session, oldest first; empty while this session owns an active run. */
+      stoppedRuns: CockpitStoppedRun[]
+      /** What the session start's settings repair removed, as the pane's notice; null before a report or once the first turn ended. */
+      settingsNotice: string | null
       /** The plan file this session last named in a task-brief, task-step or next-step call; null before one. */
       boundPlan: string | null
       /** The session id the cockpit last read every section for; '' when the id could not be read, null before the first read. */
