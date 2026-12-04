@@ -482,7 +482,7 @@ const deadPid = () => spawnSync('sleep', ['0']).pid;
 const gitIn = (w, ...args) => spawnSync('git', args, { cwd: w.repo, env: w.env, encoding: 'utf8', timeout: 30000 });
 const worktreeList = w => gitIn(w, 'worktree', 'list', '--porcelain').stdout;
 const escRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const locksDir = w => join(w.repo, '.git', 'dforge', 'locks');
+const locksDir = w => join(w.repo, '.git', w.p.name, 'locks');
 function lockDir(path, { pid, host = HOSTNAME, start } = {}) {
   mkdirSync(path, { recursive: true });
   if (pid !== undefined) writeFileSync(join(path, 'pid'), `${pid}\n`);
@@ -818,4 +818,253 @@ test('A28: the report is {at, count, backup, keys} after a repair, an earlier re
   assert.equal(hook.status, 0, hook.stderr);
   assert.equal(existsSync(old), false);
   assert.equal(existsSync(recent), true);
+});
+
+// ---------------------------------------------------------------------------
+// Section 5: session-start.sh runs doctor --auto
+// ---------------------------------------------------------------------------
+
+function sessionStart(w, source, sid = 'new-session-0001', o = {}) {
+  const r = w.script('session-start.sh', [], { input: JSON.stringify({ session_id: sid, source, cwd: w.repo, transcript_path: join(w.dir, 't.jsonl') }), ...o });
+  let context = '';
+  try { context = JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { /* reported by the caller */ }
+  const prefix = `${w.p.name} doctor: `;
+  return { ...r, context, doctor: lines(context).filter(l => l.startsWith(prefix)).map(l => l.slice(prefix.length)) };
+}
+const stoppedRun = w => w.run('run-dead', SID.a, { branch: null });
+
+test('A29: on startup, resume, clear and fork session-start runs doctor --auto and adds each line as dforge doctor: <line>, the resume hint as information and each pending decision', t => {
+  for (const source of ['startup', 'resume', 'clear', 'fork']) {
+    const w = world(t);
+    stoppedRun(w); w.beat(SID.a, 1900);
+    w.writeConfig({ codexLane: true });
+    const r = sessionStart(w, source, 'new-session-0001');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(w.active('run-dead'), false, source);
+    assert.equal(w.read('run-dead').stoppedBy, 'new-session-0001');
+    const d = r.doctor;
+    assert.ok(d.some(l => l.startsWith('fixed: stopped auto run run-dead')), `${source}: ${d.join('\n')}`);
+    assert.ok(d.includes('the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run run-dead; do not resume it unasked'), d.join('\n'));
+    assert.ok(d.includes('pending decision: d1 — Which one?'), d.join('\n'));
+    assert.ok(d.some(l => /^fixed: removed codexLane/.test(l)), d.join('\n'));
+    assert.ok(existsSync(join(w.home, '.claude/dforge/sessions/doctor/new-session-0001.json')), 'the report is written for the session');
+  }
+  // compact does not run it
+  const w = world(t);
+  stoppedRun(w); w.beat(SID.a, 1900);
+  w.writeConfig({ codexLane: true });
+  const compact = sessionStart(w, 'compact');
+  assert.equal(compact.status, 0);
+  assert.equal(w.active('run-dead'), true);
+  assert.equal(compact.doctor.length, 0);
+  assert.equal(JSON.stringify(w.configJson()), '{"codexLane":true}');
+  // a clean workspace adds no line
+  const clean = world(t);
+  const quiet = sessionStart(clean, 'startup');
+  assert.equal(quiet.doctor.length, 0, quiet.context);
+  assert.doesNotMatch(quiet.context, /doctor: /);
+  // without jq the source is unread and the doctor does not run
+  const nojq = world(t);
+  stoppedRun(nojq); nojq.beat(SID.a, 1900);
+  const bin = toolDir(nojq, { without: ['jq'] });
+  const r2 = sessionStart(nojq, 'startup', 'new-session-0002', { env: { PATH: bin } });
+  assert.equal(r2.doctor.length, 0);
+  assert.equal(nojq.active('run-dead'), true);
+});
+
+test('A30: a doctor that stops a run and then prints a left: line (exit 1) leaves both lines in the context', t => {
+  const w = world(t);
+  stoppedRun(w); w.beat(SID.a, 1900);
+  w.writeConfig({ bogus: 1 });
+  const alone = world(t);
+  stoppedRun(alone); alone.beat(SID.a, 1900);
+  alone.writeConfig({ bogus: 1 });
+  const direct = alone.doctor(['--auto', '--session', 'new-session-0001']);
+  assert.equal(direct.status, 1, direct.stdout);
+  const r = sessionStart(w, 'startup');
+  assert.ok(r.doctor.some(l => l.startsWith('fixed: stopped auto run run-dead')), r.doctor.join('\n'));
+  assert.ok(r.doctor.some(l => /^left: bogus .* — run \/dforge:doctor$/.test(l)), r.doctor.join('\n'));
+});
+
+test('A30: a doctor killed by the 10 s bound after stopping a run leaves the stop line and a timed-out line in the context', t => {
+  const w = world(t);
+  stoppedRun(w); w.beat(SID.a, 1900);
+  w.writeConfig({ codexLane: true });
+  const pidFile = join(w.dir, 'sleeper.pid');
+  const bin = toolDir(w, { stubs: { node: `case "$*" in *dforge-config.mjs*repair*) echo $$ > '${pidFile}'; exec sleep 30 ;; esac\nexec '${REAL_NODE}' "$@"` } });
+  const t0 = Date.now();
+  const r = sessionStart(w, 'startup', 'new-session-0001', { env: { PATH: `${bin}:${process.env.PATH}` }, timeout: 90000 });
+  const elapsed = Date.now() - t0;
+  t.after(() => { try { const pid = Number(readFileSync(pidFile, 'utf8')); if (pid && /sleep/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) process.kill(pid, 'SIGKILL'); } catch { /* gone */ } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(w.active('run-dead'), false);
+  assert.ok(r.doctor.some(l => l.startsWith('fixed: stopped auto run run-dead')), r.doctor.join('\n'));
+  assert.ok(r.doctor.includes('timed out after 10 s; run /dforge:doctor'), r.doctor.join('\n'));
+  assert.ok(elapsed >= 9000 && elapsed < 20000, `session start took ${elapsed} ms: the bound did not release it`);
+});
+
+test('A31: with two stopped runs and twelve 100-character pending decisions the doctor context stays within 1,500 characters, ends with the more lines line, and the output stays under 10,000', t => {
+  const w = world(t);
+  const decisions = prefix => Array.from({ length: 12 }, (_, i) => ({ id: `${prefix}${i + 1}`, question: `${prefix}${i + 1} `.padEnd(100, 'q'), options: 'a|b', opusReason: '', task: '1' }));
+  w.run('run-1', SID.a, { decisions: decisions('x') }); w.beat(SID.a, 1900);
+  w.run('run-2', SID.b, { decisions: decisions('y') }); w.beat(SID.b, 1900);
+  const r = sessionStart(w, 'startup');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(w.active('run-1') || w.active('run-2'), false);
+  const all = lines(r.context).filter(l => l.startsWith('dforge doctor: '));
+  assert.ok(all.length > 3, r.context);
+  assert.ok(all.join('\n').length <= 1500, `${all.join('\n').length} characters`);
+  for (const l of all) assert.ok(l.length <= 240, l.length);
+  assert.match(all.at(-1), /^dforge doctor: \d+ more lines; run \/dforge:doctor$/);
+  assert.ok(r.stdout.length < 10000, `${r.stdout.length} characters`);
+});
+
+// ---------------------------------------------------------------------------
+// The routing table
+// ---------------------------------------------------------------------------
+
+test('A41: the using-dforge routing table names dforge:doctor', () => {
+  const text = readFileSync(join(PLUGINS.dforge.root, 'skills/using-dforge/SKILL.md'), 'utf8');
+  const row = text.split('\n').find(l => l.startsWith('|') && l.includes('dforge:doctor'));
+  assert.ok(row, 'a table row names dforge:doctor');
+  assert.ok(existsSync(join(PLUGINS.dforge.root, 'skills/doctor/SKILL.md')));
+});
+
+// ---------------------------------------------------------------------------
+// Section 8: dagents
+// ---------------------------------------------------------------------------
+
+test('A42: dagents auto-run stop --stale has --dead, --run, --dry-run, the reason and stoppedBy', t => {
+  const w = world(t, 'dagents');
+  w.run('run-dead', SID.a); w.beat(SID.a, 1900);
+  w.run('run-181', SID.b); w.beat(SID.b, 181);
+  w.run('run-unreadable', SID.c); w.beat(SID.c, 0, { raw: 'garbage\n' });
+  w.run('run-live', SID.d); w.beat(SID.d, 5);
+  const before = runSnapshot(w);
+  const esc = escRe(w.spec);
+  const dry = w.ar(SID.caller, 'stop', '--stale', '--dead', '--dry-run');
+  assert.match(dry.stdout, new RegExp(`^auto-run: would stop run-dead \\(${esc}\\) — owner session ${SID.a} is gone`, 'm'), dry.stdout + dry.stderr);
+  assert.match(dry.stdout, new RegExp(`^auto-run: gone, not dead: run-181 \\(${esc}\\) — owner session ${SID.b}, `, 'm'));
+  assert.deepEqual(changed(before, runSnapshot(w)), []);
+  const named = w.ar(SID.caller, 'stop', '--stale', '--run', 'run-unreadable');
+  assert.equal(w.active('run-unreadable'), true, named.stdout);
+  const dead = w.ar(SID.caller, 'stop', '--stale', '--dead');
+  assert.equal(dead.status, 0, dead.stdout + dead.stderr);
+  assert.equal(w.active('run-dead'), false);
+  for (const id of ['run-181', 'run-unreadable', 'run-live']) assert.equal(w.active(id), true, id);
+  assert.match(w.read('run-dead').stopped, new RegExp(`^owner session ${SID.a} is gone \\(.+; stopped by session ${SID.caller.slice(0, 8)}\\)$`));
+  assert.equal(w.read('run-dead').stoppedBy, SID.caller);
+  const one = w.ar(SID.caller, 'stop', '--stale', '--run', 'run-181');
+  assert.equal(one.status, 0, one.stderr);
+  assert.equal(w.active('run-181'), false);
+  assert.equal(w.active('run-live'), true);
+  const none = w.ar(SID.caller, 'stop', '--stale', '--dead');
+  assert.equal(none.status, 3);
+  w.run('run-mine', SID.caller); w.beat(SID.caller, 3600);
+  w.ar(SID.caller, 'stop', '--stale', '--dead');
+  assert.equal(w.active('run-mine'), true);
+});
+
+test('A44: dagents-config repair follows section 3 with dagents\' own RETIRED, and no dagents RETIRED name is a dagents schema key', async t => {
+  const w = world(t, 'dagents');
+  const { RETIRED, default: schema } = await schemaOf(PLUGINS.dagents);
+  assert.ok(RETIRED.length > 0);
+  for (const name of RETIRED) assert.equal(Object.hasOwn(schema, name), false, name);
+  assert.equal(RETIRED.includes('codexLane') || RETIRED.includes('executionStrategy'), false, 'live dagents settings are not retired');
+  const retired = Object.fromEntries(RETIRED.map(name => [name, 'x']));
+  w.writeConfig({ ...retired, codexLane: false, executionStrategy: 'parallel', bogus: 1, layout: 'wide' });
+  const auto = w.cfgRun(['repair', '--auto']);
+  const fixed = fixedLines(auto.stdout);
+  assert.equal(fixed.length, RETIRED.length, auto.stdout);
+  for (const line of fixed) assert.match(line, /backup ~\/\.dagents\/config\.json\.\d+\.bak$/);
+  for (const name of RETIRED) assert.ok(fixed.some(l => l.includes(name)), name);
+  assert.equal(auto.status, 1);
+  assert.ok(leftLines(auto.stdout).every(l => / — run \/dagents:doctor$/.test(l)), auto.stdout);
+  assert.deepEqual(w.configJson(), { codexLane: false, executionStrategy: 'parallel', bogus: 1, layout: 'wide' });
+  const full = w.cfgRun(['repair']);
+  assert.equal(full.status, 0, full.stdout + full.stderr);
+  assert.deepEqual(w.configJson(), { codexLane: false, executionStrategy: 'parallel' });
+  const clean = readFileSync(w.config, 'utf8');
+  const again = w.cfgRun(['repair']);
+  assert.equal(again.stdout, '');
+  assert.equal(readFileSync(w.config, 'utf8'), clean);
+  assert.equal(w.backups().length, 2);
+});
+
+test('A45: dagents doctor follows section 4 without the darkmem checks and reports the dforge 4.x layout as a left: line', t => {
+  const w = messyWorld(t, 'dagents');
+  mkdirSync(join(w.repo, '.dforge'), { recursive: true });
+  const r = w.doctor(['--session', SID.caller]);
+  const fixed = fixedLines(r.stdout); const left = leftLines(r.stdout);
+  assert.ok(fixed.some(l => /run-dead/.test(l)), r.stdout);
+  assert.ok(left.some(l => /beat 3m old/.test(l) && /run \/dagents:doctor and confirm/.test(l)), r.stdout);
+  assert.ok(left.some(l => /beat unreadable/.test(l)), r.stdout);
+  assert.ok(fixed.some(l => /density/.test(l) && /~\/\.dagents\/config\.json\.\d+\.bak/.test(l)), r.stdout);
+  assert.ok(fixed.some(l => l.includes(w.missing)), r.stdout);
+  assert.ok(fixed.some(l => l.includes(w.lockPath)), r.stdout);
+  assert.ok(fixed.some(l => /finish lock/.test(l)), r.stdout);
+  assert.ok(left.some(l => /dforge 4\.x layout found/.test(l) && /\/dagents:migrate/.test(l)), r.stdout);
+  assert.equal(r.stdout.trim().split('\n').at(-1), `doctor: ${fixed.length} fixed, ${left.length} left`);
+  assert.equal(r.status, 1);
+  // no darkmem check: no node with stores applied still raises nothing about darkmem
+  const w2 = world(t, 'dagents');
+  const repoReal = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: w2.repo, encoding: 'utf8' }).stdout.trim();
+  mkdirSync(join(w2.home, '.dforge'), { recursive: true });
+  writeFileSync(join(w2.home, '.dforge/stores.json'), JSON.stringify({ [repoReal]: { documents: 'darkmem', progress: 'darkmem', project: 'p', mirror: join(w2.home, '.dforge/mirror/p') } }));
+  const bin = toolDir(w2, { without: ['node'] });
+  const r2 = w2.doctor(['--session', SID.caller], { env: { PATH: bin } });
+  assert.doesNotMatch(r2.stdout, /darkmem|stores/i, r2.stdout);
+});
+
+test('A46: dagents session start runs its doctor as section 5 says, bounded where GNU timeout is missing', t => {
+  const w = world(t, 'dagents');
+  stoppedRun(w); w.beat(SID.a, 1900);
+  const ok = sessionStart(w, 'startup');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(w.active('run-dead'), false);
+  assert.equal(w.read('run-dead').stoppedBy, 'new-session-0001');
+  assert.ok(ok.doctor.some(l => l.startsWith('fixed: stopped auto run run-dead')), ok.context.slice(-800));
+  assert.ok(ok.doctor.some(l => /^pending decision: d1 — Which one\?$/.test(l)), ok.doctor.join('\n'));
+  const w1 = world(t, 'dagents');
+  stoppedRun(w1); w1.beat(SID.a, 1900);
+  assert.equal(sessionStart(w1, 'compact').doctor.length, 0);
+  assert.equal(w1.active('run-dead'), true);
+  // GNU timeout under neither name: the doctor is still bounded to 10 s
+  const w2 = world(t, 'dagents');
+  stoppedRun(w2); w2.beat(SID.a, 1900);
+  w2.writeConfig({ density: 'x' });
+  const pidFile = join(w2.dir, 'sleeper.pid');
+  const bin = toolDir(w2, { without: ['timeout', 'gtimeout'], stubs: { node: `case "$*" in *dagents-config.mjs*repair*) echo $$ > '${pidFile}'; exec sleep 30 ;; esac\nexec '${REAL_NODE}' "$@"` } });
+  t.after(() => { try { const pid = Number(readFileSync(pidFile, 'utf8')); if (pid && /sleep/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) process.kill(pid, 'SIGKILL'); } catch { /* gone */ } });
+  const t0 = Date.now();
+  const r = sessionStart(w2, 'startup', 'new-session-0001', { env: { PATH: bin }, timeout: 90000 });
+  const elapsed = Date.now() - t0;
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(w2.active('run-dead'), false);
+  assert.ok(r.doctor.some(l => l.startsWith('fixed: stopped auto run run-dead')), r.doctor.join('\n'));
+  assert.ok(r.doctor.includes('timed out after 10 s; run /dagents:doctor'), r.doctor.join('\n'));
+  assert.ok(elapsed >= 9000 && elapsed < 20000, `session start took ${elapsed} ms: the bound did not release it`);
+});
+
+test('A47: dagents\' migration takes a key it defines from the newest ~/.dforge/config.json.*.bak when the live file lacks it, and the live value when both hold it', t => {
+  const migrate = live => {
+    const w = world(t, 'dagents');
+    mkdirSync(join(w.repo, 'docs/dforge/plans'), { recursive: true });
+    writeFileSync(join(w.repo, 'docs/dforge/plans/p.md'), '# P\n\n### Task 1: one\n\n**Implementer:** dforge:impl-sonnet-low\n');
+    gitIn(w, 'add', 'docs'); gitIn(w, 'commit', '-q', '-m', 'docs');
+    mkdirSync(join(w.home, '.dforge'), { recursive: true });
+    writeFileSync(join(w.home, '.dforge/config.json'), JSON.stringify(live));
+    writeFileSync(join(w.home, '.dforge/config.json.100.bak'), '{"codexLane":true,"executionStrategy":"ask"}');
+    writeFileSync(join(w.home, '.dforge/config.json.200.bak'), '{"codexLane":false,"executionStrategy":"parallel"}');
+    writeFileSync(join(w.home, '.dforge/config.json.30.bak'), '{"codexLane":true,"executionStrategy":"ask"}');
+    const r = w.script('dagents-migrate', []);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(readFileSync(join(w.home, '.dagents/config.json'), 'utf8'));
+  };
+  const fromBackup = migrate({});
+  assert.equal(fromBackup.codexLane, false);
+  assert.equal(fromBackup.executionStrategy, 'parallel');
+  const both = migrate({ codexLane: true });
+  assert.equal(both.codexLane, true);
+  assert.equal(both.executionStrategy, 'parallel');
 });
