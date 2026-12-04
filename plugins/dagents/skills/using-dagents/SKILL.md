@@ -42,6 +42,7 @@ If a skill might apply to what you are doing, invoke it before any response or a
 | Session notes have accumulated | dagents:distilling-docs |
 | Slow or heavy tests | dagents:test-simplifier |
 | A repository or home on an older layout | dagents:migrate |
+| Something in the workspace is broken, or the pane warns | dagents:doctor |
 
 ## Principles
 
@@ -62,7 +63,7 @@ With the darkmem MCP, prefer its `code_search` over Explore subagents.
 
 ## Session Budget
 
-- Call every `scripts/…` command as `bash <plugin-root>/scripts/<name>`, with the working directory inside the project's worktree; a relative `PLAN_FILE` resolves against it. The plugin root is printed below this entry point (on Codex: the parent of the `skills/` directory).
+- Call every `scripts/…` command as `bash <plugin-root>/scripts/<name>` from inside the project's worktree; a relative `PLAN_FILE` resolves against it. The plugin root is printed below this entry point (on Codex: the parent of the `skills/` directory).
 - The goal is a finished plan; the budget only guards against auto-compaction. `scripts/task-brief`, `scripts/review-package` and `scripts/context-size` print a budget line. `ok`: continue at any percentage; `handoff`: finish the task in flight, then use dagents:handoff. See [session-budget.md](../../reference/session-budget.md).
 - Picking up earlier work: run `scripts/repo-audit` first; a plan with a ledger resumes through dagents:resume-execution.
 - After compaction, trust the snapshot, ledger and `git log` over the summary.

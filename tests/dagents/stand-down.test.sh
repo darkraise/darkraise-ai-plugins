@@ -52,7 +52,13 @@ with_node=$(event resume SessionStart | (cd "$TMP/project" && bash "$ROOT/script
 no_node_out=$(event resume SessionStart | (cd "$TMP/project" && PATH="$TMP/nonode" bash "$ROOT/scripts/session-start.sh" 2>"$TMP/nonode.err"))
 no_node_err=$(cat "$TMP/nonode.err")
 check "node missing: no guard output on stderr" "$(printf '%s' "$no_node_err" | grep -c 'workflow-guard\|node: command not found')" "0"
-check "node missing: the session start prints what it prints with node and no conflict" "$no_node_out" "$with_node"
+# The first start wrote ~/.dagents/config.json, so the doctor says it could
+# not check it without node (C7); nothing else differs.
+check "node missing: the session start prints what it prints with node and no conflict" \
+  "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$no_node_out")" \
+  "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$with_node")
+
+dagents doctor: left: settings could not run: node is not on PATH"
 check "node missing: the session start still injects the entry point" "$(printf '%s' "$no_node_out" | grep -c 'using-dagents')" "1"
 
 # A hung dagents-migrate --legacy-handoffs holds the session start only to its bound.
