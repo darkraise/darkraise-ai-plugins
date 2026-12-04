@@ -85,10 +85,14 @@ unreadable_left() {
 }
 
 seen=" " naming=0
-# stale_lines OUT — C7's lines for what auto-run stop --stale printed.
+# stale_lines — C7's lines for what auto-run stop --stale prints on stdin,
+# each said as it arrives; what was read is kept in out.
 stale_lines() {
   local line
+  out=""
   while IFS= read -r line; do
+    out="$out$line
+"
     case $line in
       'auto-run: stopped '* | 'auto-run: would stop '*)
         flush_decisions
@@ -109,8 +113,23 @@ stale_lines() {
         fi
         ;;
     esac
-  done <<<"$1"
+  done
   flush_decisions
+}
+
+# stale_run ARG... — auto-run ARG... through stale_lines as it runs, so a
+# doctor killed at session start's bound has said each run it stopped; sets
+# out and rc.
+stale_run() {
+  local rcf
+  rcf=$(mktemp "${TMPDIR:-/tmp}/doctor-rc.XXXXXX" 2>/dev/null) || {
+    out=$(ar_cmd "$@" 2>&1); rc=$?
+    stale_lines <<<"$out"
+    return
+  }
+  stale_lines < <(ar_cmd "$@" 2>&1; printf '%s' "$?" > "$rcf")
+  rc=$(cat "$rcf" 2>/dev/null); rm -f "$rcf"
+  rc=${rc:-1}
 }
 
 # stale_failed RC OUT — RC is neither a stop (0) nor nothing to stop (3).
@@ -125,10 +144,9 @@ check_runs() {
   local out rc line stop=()
   runs_active || return 0
   command -v "${DAGENTS_JQ:-jq}" >/dev/null 2>&1 || { say "left: auto runs could not run: jq is not on PATH"; return; }
-  if [ "$dry" -eq 1 ]; then out=$(ar_cmd stop --stale --dead --dry-run 2>&1); rc=$?
-  else out=$(ar_cmd stop --stale --dead 2>&1); rc=$?; fi
   # A run stopped before a failure is still said.
-  stale_lines "$out"
+  if [ "$dry" -eq 1 ]; then stale_run stop --stale --dead --dry-run
+  else stale_run stop --stale --dead; fi
   stale_failed "$rc" "$out" && return
   [ "$auto" -eq 0 ] || return 0
   # The gone list: every run plain stop --stale would stop, by session_gone.
@@ -150,9 +168,8 @@ check_runs() {
     fi
   done <<<"$out"
   [ "${#stop[@]}" -gt 0 ] || return 0
-  out=$(ar_cmd stop --stale "${stop[@]}" 2>&1); rc=$?
   naming=1
-  stale_lines "$out"
+  stale_run stop --stale "${stop[@]}"
   stale_failed "$rc" "$out"
 }
 

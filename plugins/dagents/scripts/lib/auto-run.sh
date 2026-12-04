@@ -414,15 +414,18 @@ ar_cd_prefix() {
   printf 'cd %s && ' "$(_ar_quote "$checkout")"
 }
 
-# ar_stop_file FILE REASON [KIND [STOPPER]] — stop the run in FILE whoever
-# owns it, under the file's lock, and settle a held finish lock of the run.
-# STOPPER, the stopping session's id, is kept as stoppedBy. The caller holds
-# the run directory's lock. A failed settle is said and does not fail the stop.
+# ar_stop_file FILE REASON [KIND [STOPPER [SAID]]] — stop the run in FILE
+# whoever owns it, under the file's lock, and settle a held finish lock of the
+# run. STOPPER, the stopping session's id, is kept as stoppedBy. SAID is printed
+# once the stop is written, before the settle, so a caller killed while git
+# settles the lock still said the stop. The caller holds the run directory's
+# lock. A failed settle is said and does not fail the stop.
 ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)
     | if $by == "" then del(.stoppedBy) else .stoppedBy = $by end' \
     --arg r "${2:-}" --arg k "${3:-}" --arg by "${4:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+  [ -z "${5:-}" ] || printf '%s\n' "$5"
   AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")" \
     || echo "auto-run: could not settle the finish lock of run $(_ar_run_id "$1"); see finish-lock status" >&2
   return 0
@@ -1022,8 +1025,7 @@ _ar_stop_stale_locked() {
     fi
     if [ -n "$by" ]; then reason="owner session $sid is gone ($why; stopped by session $by)"
     else reason="owner session $sid is gone ($why)"; fi
-    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" || return 1
-    echo "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)"
+    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)" || return 1
     ar_jq -c '(.decisions // [])[]' < "$file" | sed 's/^/pending decision: /'
     ar_jq -r '(.rulings // [])[]' < "$file" | sed 's/^/ruling: /'
   done < <(ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "")[]
