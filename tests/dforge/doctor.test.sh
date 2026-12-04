@@ -338,6 +338,20 @@ check "doctor: an unknown flag is a usage error" "$st|$(grep -c '^usage: doctor 
 out=$(doc --stop-stale 2>&1); st=$?
 check "doctor: --stop-stale needs an id" "$st" "2"
 
+# Older-layout handoffs, as dforge-migrate --legacy-handoffs lists them (CRLF on
+# Windows), and its failure: the doctor of a copy whose migrate is a stand-in.
+repo
+cp -R "$HERE/../../plugins/dforge" "$TMP/lh-plugin"
+printf '#!/usr/bin/env bash\nprintf "docs/handoff/old.md\\told work\\r\\n"\n' > "$TMP/lh-plugin/scripts/dforge-migrate"
+out=$(cd "$R" && timeout 60 bash "$TMP/lh-plugin/scripts/doctor" --session "$CALLER" 2>&1); st=$?
+check "housekeeping: an older-layout handoff is left, naming /dforge:migrate" \
+  "$(has "left: docs/handoff/old.md is a handoff in an older layout (subject old work) — run /dforge:migrate")|$st" "1|1"
+printf '#!/usr/bin/env bash\necho "migrate broke\r" >&2\nexit 3\n' > "$TMP/lh-plugin/scripts/dforge-migrate"
+out=$(cd "$R" && timeout 60 bash "$TMP/lh-plugin/scripts/doctor" --session "$CALLER" 2>&1); st=$?
+check "housekeeping: a failing migrate is left as could not run" \
+  "$(has "left: older layout could not run: migrate broke")|$st" "1|1"
+rm -rf "$TMP/lh-plugin"
+
 # A doctor killed while auto-run settles the finish lock of a run it stopped
 # has already said the stop: the line is printed before the settle's git runs.
 repo
