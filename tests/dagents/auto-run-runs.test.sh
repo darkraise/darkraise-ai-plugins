@@ -390,8 +390,8 @@ c22=$(cksum < "$(sid_file s-list-0022)")
 out=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1); st=$?
 err=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1 >/dev/null); st2=$?
 check "A12: stop --stale stops the runs whose owner is gone and no other" \
-  "$st|$(grep -cxF "auto-run: stopped $(sid_id s-list-0020) ($SP/s-list-0020-design.md) — owner session s-list-0020 is gone" <<<"$out")|$(grep -cxF "auto-run: stopped $(sid_id s-list-0021) ($SP/s-list-0021-design.md) — owner session s-list-0021 is gone" <<<"$out")|$(grep -A1 'owner session s-list-0020 is gone' <<<"$out" | tail -1)|$(field "$(sid_file s-list-0020)" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(sid_file s-list-0021)" '[.active, .stopped] | map(tostring) | join(",")')|$(cksum < "$(sid_file s-list-0022)")|$st2|$err" \
-  "0|1|1|ruling: kept ruling|false,owner session s-list-0020 is gone|false,owner session s-list-0021 is gone|$c22|3|auto-run: no auto run has a gone owner"
+  "$st|$(grep -cxF "auto-run: stopped $(sid_id s-list-0020) ($SP/s-list-0020-design.md) — owner session s-list-0020 is gone (beat 3m old)" <<<"$out")|$(grep -cxF "auto-run: stopped $(sid_id s-list-0021) ($SP/s-list-0021-design.md) — owner session s-list-0021 is gone (beat 3m old)" <<<"$out")|$(grep -A1 'owner session s-list-0020 is gone' <<<"$out" | tail -1)|$(field "$(sid_file s-list-0020)" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(sid_file s-list-0021)" '[.active, .stopped] | map(tostring) | join(",")')|$(cksum < "$(sid_file s-list-0022)")|$st2|$err" \
+  "0|1|1|ruling: kept ruling|false,owner session s-list-0020 is gone (beat 3m old; stopped by session s-list-0)|false,owner session s-list-0021 is gone (beat 3m old; stopped by session s-list-0)|$c22|3|auto-run: no auto run has a gone owner"
 
 fresh ls6
 ar_in "$R" --session s-list-0024 start --spec "$SP/l24-design.md" --isolation worktree >/dev/null 2>&1
