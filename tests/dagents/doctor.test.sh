@@ -345,5 +345,28 @@ check "doctor: an unknown flag is a usage error" "$st|$(grep -c '^usage: doctor 
 out=$(doc --stop-stale 2>&1); st=$?
 check "doctor: --stop-stale needs an id" "$st" "2"
 
+# A doctor killed while auto-run settles the finish lock of a run it stopped
+# has already said the stop: the line is printed before the settle's git runs.
+repo
+SLOW=tks-slow-settle
+start "$SLOW"
+(cd "$R" && bash "$FL" --session "$SLOW" take --base main >/dev/null 2>&1)
+beat "$SLOW" 1860
+mkdir -p "$TMP/slowgit"
+cat > "$TMP/slowgit/git" <<SLOWGIT_EOF
+#!/usr/bin/env bash
+if [ "\$(jq -r '.active | tostring' < '$(rfile "$SLOW")' | tr -d '\r')" = false ]; then
+  printf '%s\n' "\$\$" >> '$TMP/slowgit.pids'
+  sleep 30 </dev/null >/dev/null 2>&1
+fi
+exec '$(command -v git)' "\$@"
+SLOWGIT_EOF
+chmod +x "$TMP/slowgit/git"
+(cd "$R" && PATH="$(path_entry "$TMP/slowgit"):$PATH" timeout 8 bash "$DOC" --auto --session "$CALLER" > "$TMP/slow.out" 2>/dev/null)
+out=$(cat "$TMP/slow.out")
+check "doctor --auto killed during the settle: the stop was said" \
+  "$(has "fixed: $(stopped_line "$SLOW" "beat 31m old")")|$(active "$SLOW")" "1|false"
+[ ! -f "$TMP/slowgit.pids" ] || while read -r p; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done < "$TMP/slowgit.pids"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
