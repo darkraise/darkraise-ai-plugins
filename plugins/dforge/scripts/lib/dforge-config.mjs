@@ -369,11 +369,13 @@ function pluginVersion() {
 }
 
 // Copies the file to <file>.<epoch>.bak with its mode, never over an existing
-// backup: a name taken in this second moves on to the next second. The caller
-// holds the settings lock, so no other repair races for the same name.
+// backup. The epoch starts past the newest backup's: repairs within one second
+// run ahead of the clock, and a name freed by the prune below them would make
+// the new backup the oldest, pruned at once. The caller holds the settings lock.
 function backUp(file) {
   const stat = fs.statSync(file);
-  for (let epoch = Math.floor(Date.now() / 1000); ; epoch += 1) {
+  const newest = backupsOf(file)[0]?.epoch ?? 0;
+  for (let epoch = Math.max(Math.floor(Date.now() / 1000), newest + 1); ; epoch += 1) {
     const backup = `${file}.${epoch}.bak`;
     try {
       fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
@@ -388,14 +390,17 @@ function backUp(file) {
   }
 }
 
-function pruneBackups(file) {
-  const dir = path.dirname(file);
+// The file's backups, newest (highest epoch, as a number) first.
+function backupsOf(file) {
   const prefix = `${path.basename(file)}.`;
-  const epochs = fs.readdirSync(dir)
+  return fs.readdirSync(path.dirname(file))
     .filter(name => name.startsWith(prefix) && /^[0-9]+\.bak$/.test(name.slice(prefix.length)))
     .map(name => ({ name, epoch: Number(name.slice(prefix.length, -".bak".length)) }))
     .sort((a, b) => b.epoch - a.epoch);
-  for (const { name } of epochs.slice(BACKUPS_KEPT)) fs.rmSync(path.join(dir, name), { force: true });
+}
+
+function pruneBackups(file) {
+  for (const { name } of backupsOf(file).slice(BACKUPS_KEPT)) fs.rmSync(path.join(path.dirname(file), name), { force: true });
 }
 
 function writeReport(target, data) {
@@ -500,14 +505,15 @@ export function repair({ auto = false, dryRun = false, report } = {}, env = proc
     for (const change of changes) say(`fixed: ${change.what} — backup ${shown(backup, env)}`);
     if (report) writeReport(report, { at: Math.floor(Date.now() / 1000), count: changes.length, backup, keys: changes.map(change => change.key) });
   };
-  if (!fs.existsSync(file) || dryRun) run();
-  else {
-    try {
-      withHomeLock(env, run, LockBusy, auto ? AUTO_LOCK_WAIT_MS : HOME_LOCK_WAIT_MS);
-    } catch (error) {
-      if (!(error instanceof LockBusy)) throw error;
-      leave(`left: ${cf} is busy — run /dforge:doctor`);
-    }
+  // Exit 1 promises a left line, and the doctor reads only stdout, so an
+  // unexpected failure (unreadable file, failed backup or write) says so there.
+  try {
+    if (!fs.existsSync(file) || dryRun) run();
+    else withHomeLock(env, run, LockBusy, auto ? AUTO_LOCK_WAIT_MS : HOME_LOCK_WAIT_MS);
+  } catch (error) {
+    leave(error instanceof LockBusy
+      ? `left: ${cf} is busy — run /dforge:doctor`
+      : `left: settings could not run: ${String(error.message).split("\n")[0]}`);
   }
   return left === 0 ? 0 : 1;
 }

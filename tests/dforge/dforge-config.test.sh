@@ -487,7 +487,7 @@ import { pathToFileURL } from "node:url";
 const cfg = await import(pathToFileURL(process.env.CFG_MJS).href);
 const dm = await import(pathToFileURL(process.env.DM_MJS).href);
 const home = process.env.HOME;
-const env = { ...process.env, HOME: home };
+const env = { HOME: home, PATH: process.env.PATH };
 const config = path.join(home, ".dforge", "config.json");
 const sink = { write() {} };
 fs.mkdirSync(path.dirname(config), { recursive: true });
@@ -516,9 +516,15 @@ d true
 stores true false ["darkmem is off by default since dforge 3.0 and darkmemEnabled is unset","darkmem","darkmem","darkmem","darkmem"]'
 
 fresh rep-f
-for _ in 1 2 3 4 5 6 7; do seed '{"codexLane":true}'; fc repair --auto > /dev/null; done
+made=""
+for _ in 1 2 3 4 5 6 7; do
+  seed '{"codexLane":true}'
+  made="$made$(fc repair --auto | tr -d '\r' | sed -n 's|^fixed: .* — backup ~/\.dforge/||p')
+"
+done
 check "repair f: seven changing repairs keep five backups" "$(backups | grep -c .)" "5"
-check "repair f: the five newest are kept" "$(backups | sed 's/^config\.json\.\([0-9]*\)\.bak$/\1/' | sort -n | awk 'NR == 1 { first = $1 } END { print $1 - first }')" "4"
+check "repair f: the five made last are kept" "$(backups | sort)" "$(printf '%s' "$made" | sed -n '3,7p' | sort)"
+check "repair f: the two made first are gone" "$(printf '%s' "$made" | sed -n '1,2p' | while read -r name; do [ -e "$HOME/.dforge/$name" ] && echo "$name"; done)" ""
 
 fresh rep-g
 seed '{"handoffMode":"relaxed"}'
@@ -555,6 +561,14 @@ check "repair i: a held lock: the busy line" "$out" "left: $CF is busy — run /
 check "repair i: a held lock: within 4 s" "$([ "$took" -le 4 ] && echo yes || echo "no ($took s)")" "yes"
 check "repair i: a held lock: the file is unchanged" "$(cat "$FILE")" '{"codexLane":false}'
 kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+
+fresh rep-err
+mkdir -p "$HOME/.dforge/config.json"
+out=$(fc repair | tr -d '\r'); rc=$?
+check "repair: an unexpected failure: exit 1" "$rc" "1"
+check "repair: an unexpected failure says so on stdout" "$(printf '%s\n' "$out" | grep -c '^left: settings could not run: .')" "1"
+out=$(fc repair --auto | tr -d '\r'); rc=$?
+check "repair: an unexpected failure under --auto: exit 1 and the line" "$rc $(printf '%s\n' "$out" | grep -c '^left: settings could not run: .')" "1 1"
 
 fresh rep-j
 seed '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
