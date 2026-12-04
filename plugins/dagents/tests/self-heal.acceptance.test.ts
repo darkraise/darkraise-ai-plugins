@@ -2,9 +2,9 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
-// Acceptance tests for A43 of docs/dforge/specs/2026-12-04-self-heal-design.md:
-// dagents' cockpit writes the ended marker (A5) and draws the stopped-run boxes
-// and the settings notice (A30, A32-A38). They reach the cockpit
+// Acceptance tests for A43 of the self-heal spec: dagents' cockpit writes the
+// ended marker (A5) and draws the stopped-run boxes and the settings notice
+// (A30, A32-A38). They reach the cockpit
 // only through the engine's events: the files it reads and writes (the run
 // directory, the sessions' beats, the doctor report), the commands it runs and
 // the prompts it submits, and the pane it draws.
@@ -319,7 +319,7 @@ describe('A43: (A33) when no box draws', () => {
 })
 
 describe('A43: (A34) the Resume button', () => {
-  test('A43: (A34) pressing it submits the resume prompt naming scripts/auto-run resume --run and dforge:resume-execution, and the box stays until the run reads active', async ($, on) => {
+  test('A43: (A34) pressing it submits the resume prompt naming scripts/auto-run resume --run and dagents:resume-execution, and the box stays until the run reads active', async ($, on) => {
     const files: Files = runFile('100-1-1', { decisions: questions(2) })
     const { w, ui, clock } = await begin($, on, files)
     const [button] = await ui.findAll({ type: 'Button', text: '↻ Resume run' })
@@ -366,7 +366,7 @@ describe('A43: (A34) the Resume button', () => {
 describe('A43: (A35) the settings notice', () => {
   const report = (keys: string[]) => ({ [DOCTOR]: { text: JSON.stringify({ at: 1, count: keys.length, backup: `${HOME}/.${PLUGIN}/config.json.1.bak`, keys }) } })
 
-  test('A43: (A35) removed <key> · backup in ~/.dforge shows from the start and is gone after the first turn ends', async ($, on) => {
+  test('A43: (A35) removed <key> · backup in ~/.dagents shows from the start and is gone after the first turn ends', async ($, on) => {
     const { ui, clock } = await begin($, on, report(['codexLane']))
     expect(await textsOf(ui)).toContain(`removed codexLane · backup in ~/.${PLUGIN}`)
     await $.turn.start({ text: 'go', turnId: 't1' })
@@ -406,7 +406,6 @@ describe('A43: (A36) a run gone but not dead keeps today\'s line and button', ()
       const texts = await textsOf(ui)
       expect(texts.some(text => /auto run left by a closed session/.test(text))).toBe(true)
       // dagents' pane has never had the button, only the line
-      if (PLUGIN === 'dforge') expect(await ui.find({ type: 'Button', text: '■ Stop stale run' })).toBeDefined()
       expect(texts.filter(text => text.startsWith('⏹ '))).toEqual([])
       expect(await ui.find({ type: 'Button', text: '↻ Resume run' })).toBeUndefined()
       expect(w.files[`${RUNS}/100-1-1.json`]!.text).toBe(before)
