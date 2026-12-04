@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# scripts/doctor: stops runs whose owner is dead, leaves gone runs to a
+# confirmation, repairs the settings, and says each finding once.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/run-state.sh"
+DOC="$HERE/../../plugins/dforge/scripts/doctor"
+AR="$HERE/../../plugins/dforge/scripts/auto-run"
+
+pass=0 fail=0
+check() { # check <name> <got> <want>
+  if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"; pass=$((pass + 1))
+  else printf 'FAIL - %s\n       want: [%s]\n       got:  [%s]\n' "$1" "$3" "$2"; fail=$((fail + 1)); fi
+}
+
+TMP="$(mktemp -d)"
+if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
+path_entry() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+. "$HERE/fixtures/cockpit-ack.sh"
+cockpit_ack_start "$HOME"
+mkdir -p "$HOME"
+export MSYS_NO_PATHCONV=1 DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
+  GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+unset DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK DFORGE_DOCTOR CLAUDE_CONFIG_DIR CODEX_HOME CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_PROJECT_DIR
+
+CF="$HOME/.dforge/config.json"
+CALLER=t7-caller-session
+N=0
+repo() { N=$((N + 1)); R="$TMP/r-$N"; git init -q -b main "$R"; git -C "$R" commit -q --allow-empty -m init; rm -f "$CF"; }
+doc() { (cd "$R" && timeout 60 bash "$DOC" "$@"); }
+cockpit() { printf '%s/.claude/dforge/sessions/cockpit/%s' "$HOME" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"; }
+beat() { mkdir -p "$(dirname "$(cockpit "$1")")"; printf '%s\n' "$(( $(date +%s) - ${2:-0} ))" > "$(cockpit "$1")"; }
+unreadable() { printf 'abc\n' > "$(cockpit "$1")"; }
+spec() { printf 'docs/dforge/specs/2026-12-04-%s-design.md' "$1"; }
+start() { beat "$1"; (cd "$R" && bash "$AR" --session "$1" start --spec "$(spec "$1")" --isolation worktree >/dev/null 2>&1); }
+rfile() { run_state_file "$R" "$1"; }
+rid() { run_state_id "$R" "$1"; }
+active() { jq -r '.active | tostring' < "$(rfile "$1")" | tr -d '\r'; }
+edit_run() { # edit_run <session> <jq filter>
+  local f; f=$(rfile "$1")
+  jq "$2" < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+decisions() {
+  edit_run "$1" '.decisions = [{id: "d-1", question: "Pick A or B?"}, {id: "d-2", question: "Keep the cache?"}]'
+}
+settings() { mkdir -p "$HOME/.dforge"; printf '%s\n' "$1" > "$CF"; }
+sums() { local f; for f in "$R"/.dforge/sdd/auto-run/*.json "$CF"; do cksum < "$f"; done; }
+has() { grep -cxF -- "$1" <<<"$out"; }
+stopped_line() { printf 'stopped auto run %s (%s) — owner session %s is gone (%s)' "$(rid "$1")" "$(spec "$1")" "${1:0:8}" "$2"; }
+
+# (a) a dead owner's run stops with its decisions; the settings are repaired
+repo
+DEAD=t7a-dead-owner
+start "$DEAD"; decisions "$DEAD"; beat "$DEAD" 1860
+settings '{"codexLane":false,"zzNew":1}'
+out=$(doc --session "$CALLER" 2>&1); st=$?
+check "doctor (a): the dead owner's run is stopped" \
+  "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(active "$DEAD")" "1|false"
+check "doctor (a): its pending decisions follow, one line each" \
+  "$(grep '^pending decision: ' <<<"$out")" "pending decision: d-1 — Pick A or B?
+pending decision: d-2 — Keep the cache?"
+check "doctor (a): the retired and the unknown setting are removed" \
+  "$(grep -c '^fixed: removed codexLane (retired) — backup ~/.dforge/config.json\.[0-9]*\.bak$' <<<"$out")|$(grep -c '^fixed: removed zzNew (not a setting) — backup ' <<<"$out")|$(tr -d ' \r\n' < "$CF")" \
+  "1|1|{}"
+check "doctor (a): closing line and exit" "$(tail -n 1 <<<"$out")|$st" "doctor: 3 fixed, 0 left|0"
+check "doctor (a): no auto-run line is printed as it is" "$(grep -Ec '^(auto-run|ruling): ' <<<"$out")" "0"
+
+# (b) a gone owner's run waits for a confirmation, then stops by name
+repo
+GONE=t7b-gone-owner
+start "$GONE"; beat "$GONE" 181
+out=$(doc --session "$CALLER" 2>&1); st=$?
+check "doctor (b): a gone, not dead owner's run is left, said once" \
+  "$(has "left: auto run $(spec "$GONE") of session ${GONE:0:8}, beat 3m old — run /dforge:doctor and confirm, or press ■ Stop stale run")|$(active "$GONE")|$(tail -n 1 <<<"$out")|$st" \
+  "1|true|doctor: 0 fixed, 1 left|1"
+out=$(doc --session "$CALLER" --stop-stale "$(rid "$GONE")" 2>&1); st=$?
+check "doctor (b): --stop-stale stops the named run" \
+  "$(has "fixed: $(stopped_line "$GONE" "beat 3m old")")|$(active "$GONE")|$(tail -n 1 <<<"$out")|$st" \
+  "1|false|doctor: 1 fixed, 0 left|0"
+
+# (c) a run whose owner's beat is unreadable is never stopped
+repo
+UNREAD=t7c-unreadable-owner
+start "$UNREAD"; unreadable "$UNREAD"
+out=$(doc --session "$CALLER" --stop-stale "$(rid "$UNREAD")" 2>&1); st=$?
+check "doctor (c): a named run with an unreadable beat stays, said" \
+  "$(has "left: auto run $(spec "$UNREAD") of session ${UNREAD:0:8}, beat unreadable — run /dforge:doctor again")|$(grep -c '^fixed: ' <<<"$out")|$(active "$UNREAD")|$st" \
+  "1|0|true|1"
+
+# (d) --dry-run says every stop it would make, once per run, and changes nothing
+repo
+DEAD=t7d-dead-owner GONE=t7d-gone-owner UNREAD=t7d-unreadable-owner
+start "$DEAD"; decisions "$DEAD"; beat "$DEAD" 1860
+start "$GONE"; beat "$GONE" 181
+start "$UNREAD"; unreadable "$UNREAD"
+settings '{"codexLane":false,"zzNew":1}'
+before=$(sums)
+out=$(doc --session "$CALLER" --dry-run 2>&1); st=$?
+check "doctor --dry-run (d): would stop the dead and the gone run, once each" \
+  "$(has "would fix: $(stopped_line "$DEAD" "beat 31m old" | sed 's/^stopped/stop/')")|$(has "would fix: $(stopped_line "$GONE" "beat 3m old" | sed 's/^stopped/stop/')")|$(grep -c '^would fix: stop auto run ' <<<"$out")" \
+  "1|1|2"
+check "doctor --dry-run (d): the unreadable run is no would fix, and is left" \
+  "$(grep '^would fix: ' <<<"$out" | grep -c "$(rid "$UNREAD")")|$(grep -c "^left: auto run $(spec "$UNREAD") of session ${UNREAD:0:8}, beat unreadable" <<<"$out")" "0|1"
+check "doctor --dry-run (d): the settings are previewed" \
+  "$(grep -c '^would fix: removed codexLane (retired)$' <<<"$out")|$(grep -c '^would fix: remove zzNew — not a setting of dforge ' <<<"$out")" "1|1"
+check "doctor --dry-run (d): closing line and exit" "$(tail -n 1 <<<"$out")|$st" "doctor: 4 would fix, 1 left|1"
+check "doctor --dry-run (d): run files and settings byte-identical" "$(sums)" "$before"
+check "doctor --dry-run (d): no decision is printed" "$(grep -c '^pending decision: ' <<<"$out")" "0"
+
+# (e) --auto stops only a dead owner's run and removes only retired keys
+repo
+DEAD=t7e-dead-owner GONE=t7e-gone-owner
+start "$DEAD"; decisions "$DEAD"; beat "$DEAD" 1860
+start "$GONE"; beat "$GONE" 181
+settings '{"codexLane":false,"zzNew":1}'
+out=$(doc --auto --session "$CALLER" 2>&1); st=$?
+check "doctor --auto (e): the dead run stops, the gone one stays, unsaid" \
+  "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(active "$DEAD")|$(active "$GONE")|$(grep -Ec "$(rid "$GONE")|${GONE:0:8}" <<<"$out")" \
+  "1|false|true|0"
+check "doctor --auto (e): the retired key goes, the unknown one is left" \
+  "$(grep -c '^fixed: removed codexLane (retired) — backup ' <<<"$out")|$(has "left: zzNew in ~/.dforge/config.json is not a dforge setting — run /dforge:doctor")|$(tr -d ' \r\n' < "$CF")" \
+  "1|1|{\"zzNew\":1}"
+check "doctor --auto (e): no closing line, exit 1" "$(grep -c '^doctor: ' <<<"$out")|$st" "0|1"
+check "doctor --auto (e): every line is a finding or a decision" \
+  "$(grep -Evc '^(fixed|left|pending decision): ' <<<"$out")" "0"
+repo
+out=$(doc --auto --session "$CALLER" 2>&1); st=$?
+check "doctor --auto (e): a clean workspace prints nothing" "$st|$out" "0|"
+
+# (f) --auto starts no jq without an active run, and no node without settings
+repo
+STOPPED=t7f-stopped-owner
+start "$STOPPED"; edit_run "$STOPPED" '.active = false'
+STUB="$TMP/stub"; mkdir -p "$STUB"; : > "$TMP/calls"
+for p in jq node; do
+  real=$(command -v "$p")
+  printf '#!/usr/bin/env bash\necho %s >> "%s"\nexec "%s" "$@"\n' "$p" "$TMP/calls" "$real" > "$STUB/$p"
+  chmod +x "$STUB/$p"
+done
+out=$(PATH="$(path_entry "$STUB"):$PATH" doc --auto --session "$CALLER" 2>&1); st=$?
+check "doctor --auto (f): no active run, no settings: neither jq nor node starts" \
+  "$st|$out|$(grep -c . "$TMP/calls")" "0||0"
+settings '{"handoffMode":"strict"}'
+out=$(PATH="$(path_entry "$STUB"):$PATH" doc --auto --session "$CALLER" 2>&1); st=$?
+check "doctor --auto (f): clean settings: node once, jq never" \
+  "$st|$out|$(grep -c '^node$' "$TMP/calls")|$(grep -c '^jq$' "$TMP/calls")" "0||1|0"
+
+# (g) no node: the settings check says it could not run; the runs still do
+nonode_path() { # PATH with no node: a directory holding node is dropped, or stood in for by links to its other programs
+  local d f m out='' IFS=:
+  for d in $PATH; do
+    if [ -x "$d/node" ] || [ -x "$d/node.exe" ]; then
+      m="$TMP/nonode/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"
+      mkdir -p "$m"
+      for f in "$d"/*; do case ${f##*/} in node | node.exe) ;; *) ln -s "$f" "$m/" 2>/dev/null ;; esac; done
+      d=$m
+    fi
+    out=${out:+$out:}$d
+  done
+  printf '%s\n' "$out"
+}
+NONODE_PATH=$(nonode_path)
+if PATH="$NONODE_PATH" command -v node >/dev/null 2>&1; then
+  printf 'skip - doctor (g): node stays on PATH here\n'
+else
+  repo
+  DEAD=t7g-dead-owner
+  start "$DEAD"; beat "$DEAD" 1860
+  settings '{"codexLane":false}'
+  out=$(PATH="$NONODE_PATH" doc --session "$CALLER" 2>&1); st=$?
+  check "doctor (g): no node: the settings check could not run" \
+    "$(has "left: settings could not run: node is not on PATH")|$(grep -c codexLane "$CF")|$st" "1|1|1"
+  check "doctor (g): no node: the run check still runs" \
+    "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(tail -n 1 <<<"$out")" "1|doctor: 1 fixed, 1 left"
+fi
+
+# (h) --report: removed first, then written by the settings repair
+repo
+REP="$TMP/report.json"
+printf 'old\n' > "$REP"
+out=$(doc --auto --session "$CALLER" --report "$REP" 2>&1); st=$?
+check "doctor --report (h): an old report is removed with no settings" \
+  "$st|$out|$([ -e "$REP" ] && echo kept || echo removed)" "0||removed"
+settings '{"codexLane":false,"zzNew":1}'
+out=$(doc --session "$CALLER" --report "$REP" 2>&1); st=$?
+check "doctor --report (h): the report lists the removed keys" \
+  "$st|$(jq -r '"\(.count)|\(.keys | sort | join(","))"' < "$REP" 2>/dev/null | tr -d '\r')" "0|2|codexLane,zzNew"
+
+# usage
+repo
+out=$(doc --bogus 2>&1); st=$?
+check "doctor: an unknown flag is a usage error" "$st|$(grep -c '^usage: doctor ' <<<"$out")" "2|1"
+out=$(doc --stop-stale 2>&1); st=$?
+check "doctor: --stop-stale needs an id" "$st" "2"
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
