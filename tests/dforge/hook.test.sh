@@ -582,6 +582,14 @@ ${DP}timed out after 10 s; run /dforge:doctor"
   d_ctx startup t9g-caller >/dev/null
   check "doctor (g): a report 31 days old is removed, a recent one stays" \
     "$(cd "$HOME_9/.claude/dforge/sessions/doctor" && ls old.json new.json 2>/dev/null | tr '\n' ' ')" "new.json "
+
+  # (h) the injected entry point routes to the doctor skill, which exists
+  d_repo
+  ctx=$(d_ctx startup t9h-caller)
+  check "doctor routing (h): the injected routing table names dforge:doctor" \
+    "$(grep -cxF '| Something in the workspace is broken, or the pane warns | dforge:doctor |' <<<"$ctx")" "1"
+  check "doctor routing (h): skills/doctor/SKILL.md is named doctor" \
+    "$(sed -n '2p' "$HERE/../../plugins/dforge/skills/doctor/SKILL.md" 2>/dev/null)" "name: doctor"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
