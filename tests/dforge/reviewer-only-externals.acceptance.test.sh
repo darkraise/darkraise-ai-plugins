@@ -648,8 +648,10 @@ EOF
 # --- A10 ---
 t_A10() {
   local files
-  files=$(cd "$PLUGIN" && grep -rIlE 'run-codex-task\.sh|run-agy-task\.sh|lane-breaker|plan-revise|codexLane|agyLane|executor-lane\.md' \
-    scripts reference skills hooks config .claude-plugin .codex-plugin 2>/dev/null | sort)
+  # The settings repair's RETIRED list is the one line that must name them.
+  files=$(cd "$PLUGIN" && grep -rInE 'run-codex-task\.sh|run-agy-task\.sh|lane-breaker|plan-revise|codexLane|agyLane|executor-lane\.md' \
+    scripts reference skills hooks config .claude-plugin .codex-plugin 2>/dev/null \
+    | grep -v '^config/schema\.mjs:[0-9]*:export const RETIRED = ' | cut -d: -f1 | sort -u)
   check "A10: no shipped file names a retired lane name" "$files" ""
   local vr vrc
   vr=$(cd "$REPO_ROOT" && timeout 300 node scripts/validate-repository.mjs 2>&1); vrc=$?
