@@ -81,6 +81,8 @@ fi
 [ -f "$stamp" ] || [ -n "$auto_pending" ] || exit 0
 [ -n "$root" ] || exit 0
 . "${SCRIPT_DIR}/lib/roots.sh"
+# The checks below resolve the stores in subshells and scripts of their own.
+dforge_stores_share "$root"
 . "${SCRIPT_DIR}/lib/plan.sh"
 . "${SCRIPT_DIR}/lib/next-ending.sh"
 . "${SCRIPT_DIR}/lib/ask-marker.sh"
