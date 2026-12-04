@@ -472,3 +472,350 @@ test('A17: repair --auto waiting 2 s on a held ~/.dforge/.lock prints the busy l
   assert.equal(readFileSync(w.config, 'utf8'), original);
   assert.deepEqual(w.backups(), []);
 });
+
+// ---------------------------------------------------------------------------
+// Section 4: scripts/doctor
+// ---------------------------------------------------------------------------
+
+const HOSTNAME = spawnSync('uname', ['-n'], { encoding: 'utf8' }).stdout.trim();
+const deadPid = () => spawnSync('sleep', ['0']).pid;
+const gitIn = (w, ...args) => spawnSync('git', args, { cwd: w.repo, env: w.env, encoding: 'utf8', timeout: 30000 });
+const worktreeList = w => gitIn(w, 'worktree', 'list', '--porcelain').stdout;
+const escRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const locksDir = w => join(w.repo, '.git', 'dforge', 'locks');
+function lockDir(path, { pid, host = HOSTNAME, start } = {}) {
+  mkdirSync(path, { recursive: true });
+  if (pid !== undefined) writeFileSync(join(path, 'pid'), `${pid}\n`);
+  if (host !== undefined) writeFileSync(join(path, 'host'), `${host}\n`);
+  if (start !== undefined) writeFileSync(join(path, 'start'), `${start}\n`);
+}
+// A missing worktree record: a linked worktree whose directory is gone.
+function missingWorktree(w, name, { lock = false } = {}) {
+  const dir = join(w.dir, name);
+  gitIn(w, 'worktree', 'add', '-q', ...(lock ? ['--lock'] : []), '-b', name, dir);
+  rmSync(dir, { recursive: true, force: true });
+  return dir;
+}
+function finishLock(w, state, holder = SID.a, extra = {}) {
+  mkdirSync(join(w.repo, w.p.state, 'sdd'), { recursive: true });
+  const file = join(w.repo, w.p.state, 'sdd/finish-lock.json');
+  writeFileSync(file, JSON.stringify({ state, holder: { kind: 'session', id: holder }, session: holder, plan: null, base: null, baseHead: null, primaryBranch: 'main', checkout: w.repo, checkoutBranch: 'main', at: '2026-12-04T10:00:00Z', ...extra }, null, 2));
+  return file;
+}
+// Every kind of finding at once.
+function messyWorld(t, plugin = 'dforge') {
+  const w = world(t, plugin);
+  w.run('run-dead', SID.a); w.beat(SID.a, 1900);
+  w.run('run-180', SID.b); w.beat(SID.b, 181);
+  w.run('run-unreadable', SID.c); w.beat(SID.c, 0, { raw: 'garbage\n' });
+  w.writeConfig(plugin === 'dforge' ? { codexLane: true, bogus: 1, handoffMode: 'strict' } : { density: 'x', bogus: 1, handoffMode: 'strict' });
+  w.missing = missingWorktree(w, 'wt-missing');
+  w.lockPath = join(locksDir(w), 'old.lockd');
+  lockDir(w.lockPath, { pid: deadPid() });
+  w.flock = finishLock(w, 'held', SID.d);
+  w.beat(SID.d, 1900);
+  return w;
+}
+const fixedLines = out => lines(out).filter(l => l.startsWith('fixed:'));
+const leftLines = out => lines(out).filter(l => l.startsWith('left:'));
+
+test('A18: doctor runs every check of section 4, ends with the count line and exits 1 while something is left', t => {
+  const w = messyWorld(t);
+  mkdirSync(join(w.repo, 'docs/superpowers'), { recursive: true });
+  const r = w.doctor(['--session', SID.caller]);
+  const out = lines(r.stdout);
+  const fixed = fixedLines(r.stdout); const left = leftLines(r.stdout);
+  assert.ok(fixed.some(l => /run-dead/.test(l)), 'dead run');
+  assert.ok(left.some(l => /beat 3m old/.test(l) && /ownerBBB/.test(l)), '180 s run');
+  assert.ok(left.some(l => /beat unreadable/.test(l)), 'unreadable beat');
+  assert.ok(fixed.some(l => /codexLane/.test(l)), 'settings');
+  assert.ok(left.some(l => /older layout/.test(l) && /\/dforge:migrate/.test(l)), 'older layout');
+  assert.ok(fixed.some(l => l.includes(w.missing)), 'worktree record');
+  assert.ok(fixed.some(l => l.includes(w.lockPath)), 'lock directory');
+  assert.ok(fixed.some(l => /finish lock/.test(l)), 'finish lock');
+  assert.equal(out.at(-1), `doctor: ${fixed.length} fixed, ${left.length} left`);
+  assert.equal(r.status, 1);
+  // the order of section 4: runs, settings, layout, worktrees, locks, finish lock
+  const at = re => out.findIndex(l => re.test(l));
+  const order = [/run-dead/, /beat 3m old/, /codexLane/, /older layout/, new RegExp(escRe(w.missing)), new RegExp(escRe(w.lockPath)), /finish lock/].map(at);
+  assert.deepEqual([...order].sort((x, y) => x - y), order, out.join('\n'));
+});
+
+test('A18: doctor on a clean workspace prints doctor: nothing to fix and exits 0', t => {
+  const w = world(t);
+  const r = w.doctor(['--session', SID.caller]);
+  assert.equal(r.stdout.trim(), 'doctor: nothing to fix');
+  assert.equal(r.status, 0);
+});
+
+test('A18: doctor prints each finding as it happens, before a later check has finished', async t => {
+  const w = world(t);
+  w.run('run-dead', SID.a); w.beat(SID.a, 1900);
+  missingWorktree(w, 'wt-missing');
+  const bin = toolDir(w, { stubs: { git: `case "$*" in *worktree*prune*) sleep 3 ;; esac\nexec '${REAL_GIT}' "$@"` } });
+  const child = spawn('bash', [join(w.p.root, 'scripts/doctor'), '--session', SID.caller], { cwd: w.repo, env: { ...w.env, PATH: `${bin}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const t0 = Date.now(); let firstFixed = null; let buf = '';
+  child.stdout.on('data', d => { buf += d; if (firstFixed === null && /^fixed: /m.test(buf)) firstFixed = Date.now() - t0; });
+  const total = await new Promise(resolve => { child.on('close', () => resolve(Date.now() - t0)); setTimeout(() => child.kill('SIGKILL'), 60000); });
+  assert.ok(firstFixed !== null, buf);
+  assert.ok(total - firstFixed >= 2000, `first fixed line at ${firstFixed} ms, exit at ${total} ms`);
+  assert.match(buf, /run-dead/);
+});
+
+test('A18: a check that cannot run prints left: <check> could not run: <reason> and the other checks still run', t => {
+  // no node: the settings check cannot run
+  const w = world(t);
+  w.run('run-dead', SID.a); w.beat(SID.a, 1900);
+  w.writeConfig({ codexLane: true });
+  missingWorktree(w, 'wt-missing');
+  lockDir(join(locksDir(w), 'old.lockd'), { pid: deadPid() });
+  const bin = toolDir(w, { without: ['node'] });
+  const r = w.doctor(['--session', SID.caller], { env: { PATH: bin } });
+  assert.match(r.stdout, /^left: .+ could not run: .+$/m, r.stdout + r.stderr);
+  assert.ok(fixedLines(r.stdout).some(l => /run-dead/.test(l)), r.stdout);
+  assert.ok(fixedLines(r.stdout).some(l => /wt-missing/.test(l)), r.stdout);
+  assert.ok(fixedLines(r.stdout).some(l => /old\.lockd/.test(l)), r.stdout);
+  assert.equal(r.status, 1);
+  assert.equal(JSON.stringify(w.configJson()), '{"codexLane":true}');
+  // git refusing the worktree prune: that check cannot run, the lock sweep still does
+  const w2 = world(t);
+  w2.run('run-dead', SID.a); w2.beat(SID.a, 1900);
+  lockDir(join(locksDir(w2), 'old.lockd'), { pid: deadPid() });
+  const refuse = toolDir(w2, { stubs: { git: `case "$*" in *worktree*prune*) echo 'fatal: refused' >&2; exit 128 ;; esac\nexec '${REAL_GIT}' "$@"` } });
+  const r2 = w2.doctor(['--session', SID.caller], { env: { PATH: `${refuse}:${process.env.PATH}` } });
+  assert.match(r2.stdout, /^left: .+ could not run: .+$/m, r2.stdout + r2.stderr);
+  assert.ok(fixedLines(r2.stdout).some(l => /old\.lockd/.test(l)), r2.stdout);
+  assert.equal(r2.status, 1);
+});
+
+test('A19: the default mode leaves a 181 s run active unless --stop-stale names it, and prints it as a left: line', t => {
+  const w = world(t);
+  w.run('run-b', SID.b); w.beat(SID.b, 181);
+  const r = w.doctor(['--session', SID.caller]);
+  assert.equal(w.active('run-b'), true);
+  assert.match(r.stdout, new RegExp(`^left: auto run ${escRe(SPEC)} of session ${SID.b.slice(0, 8)}, beat \\S+ old — run /dforge:doctor and confirm, or press ■ Stop stale run$`, 'm'), r.stdout);
+  assert.equal(r.status, 1);
+  const named = w.doctor(['--stop-stale', 'run-b', '--session', SID.caller]);
+  assert.equal(w.active('run-b'), false, named.stdout + named.stderr);
+  assert.match(named.stdout, /^fixed: .*run-b/m);
+  // a run named that is not the stale one changes nothing
+  const w2 = world(t);
+  w2.run('run-b', SID.b); w2.beat(SID.b, 181);
+  w2.doctor(['--stop-stale', 'run-other', '--session', SID.caller]);
+  assert.equal(w2.active('run-b'), true);
+});
+
+test('A20: the doctor leaves a run active whose owner beat is unreadable even when --stop-stale names it, and --dry-run does not list it as would fix:', t => {
+  const w = world(t);
+  w.run('run-u', SID.a); w.beat(SID.a, 0, { raw: 'garbage\n' });
+  const before = runSnapshot(w);
+  const left = new RegExp(`^left: auto run ${escRe(SPEC)} of session ${SID.a.slice(0, 8)}, beat unreadable — run /dforge:doctor again$`, 'm');
+  const r = w.doctor(['--stop-stale', 'run-u', '--session', SID.caller]);
+  assert.match(r.stdout, left, r.stdout);
+  assert.deepEqual(changed(before, runSnapshot(w)), []);
+  assert.equal(w.active('run-u'), true);
+  const dry = w.doctor(['--dry-run', '--stop-stale', 'run-u', '--session', SID.caller]);
+  assert.match(dry.stdout, left);
+  assert.doesNotMatch(dry.stdout, /^would fix: .*run-u/m);
+  assert.equal(fixedLines(r.stdout).filter(l => /run-u/.test(l)).length, 0);
+});
+
+test('A21: doctor --dry-run prints would fix: lines, each 180 s run with a readable beat included, and changes no file, record or lock', t => {
+  const w = messyWorld(t);
+  const targets = () => new Map([...snapshot(w.runs, join(w.home, '.dforge'), join(w.repo, '.git', 'worktrees'), join(w.repo, '.git', 'dforge'), join(w.repo, w.p.state, 'sdd/finish-lock.json'))].filter(([path]) => !path.endsWith('/.dir.lock')));
+  const before = targets(); const listBefore = worktreeList(w);
+  const r = w.doctor(['--dry-run', '--session', SID.caller]);
+  const would = lines(r.stdout).filter(l => l.startsWith('would fix:'));
+  assert.ok(would.some(l => /run-dead/.test(l)), r.stdout);
+  assert.ok(would.some(l => /run-180/.test(l)), r.stdout);
+  assert.ok(would.some(l => /codexLane/.test(l)), r.stdout);
+  assert.ok(would.some(l => l.includes(w.missing)), r.stdout);
+  assert.ok(would.some(l => l.includes(w.lockPath)), r.stdout);
+  assert.ok(would.some(l => /finish lock/.test(l)), r.stdout);
+  assert.equal(fixedLines(r.stdout).length, 0, r.stdout);
+  assert.deepEqual(changed(before, targets()), []);
+  assert.equal(worktreeList(w), listBefore);
+  assert.ok(existsSync(w.lockPath) && existsSync(w.flock));
+  assert.deepEqual(w.backups(), []);
+});
+
+test('A22: the doctor prunes a worktree record whose directory is missing and names it, and leaves a locked record and one whose directory exists', t => {
+  const w = world(t);
+  const gone = missingWorktree(w, 'wt-gone');
+  const locked = missingWorktree(w, 'wt-locked', { lock: true });
+  const present = join(w.dir, 'wt-present');
+  gitIn(w, 'worktree', 'add', '-q', '-b', 'wt-present', present);
+  const r = w.doctor(['--session', SID.caller]);
+  assert.ok(fixedLines(r.stdout).some(l => l.includes(gone)), r.stdout);
+  assert.ok(!r.stdout.includes(locked) || !fixedLines(r.stdout).some(l => l.includes(locked)), r.stdout);
+  const list = worktreeList(w);
+  assert.ok(!list.includes(`worktree ${gone}`), list);
+  assert.ok(list.includes(`worktree ${locked}`), list);
+  assert.ok(list.includes(`worktree ${present}`), list);
+});
+
+test('A23: the doctor removes a lock directory only when its owner is on this host and gone (or another process start), or has no pid and is old; a lock of a live process or another host stays', t => {
+  const w = world(t);
+  const live = spawn('sleep', ['300'], { stdio: 'ignore' });
+  t.after(() => live.kill('SIGKILL'));
+  const lockLib = join(w.p.root, 'scripts/lib/lock.sh');
+  const startOf = pid => spawnSync('bash', ['-c', `. '${lockLib}'; dr_proc_start ${pid}`], { encoding: 'utf8' }).stdout.trim();
+  const dead = deadPid();
+  const sdd = join(w.repo, w.p.state, 'sdd');
+  const remove = {
+    'git locks, dead pid': join(locksDir(w), 'a.lockd'),
+    'dot-named lockd': join(locksDir(w), '.lockd'),
+    'deep under sdd': join(sdd, 'deep/er/x.lockd'),
+    'dot-named under sdd': join(sdd, '.lockd'),
+    'reclaim guard': join(sdd, 'f.lockd.reclaim'),
+    'stale reclaim': join(sdd, 'f.lockd.reclaim.stale-123'),
+    'handoff dir': join(w.repo, w.p.state, 'handoff', 'h.lockd'),
+    'other process start': join(sdd, 'ps.lockd'),
+    'no pid, old': join(sdd, 'old-nopid.lockd'),
+  };
+  const keep = {
+    'live process': join(sdd, 'live.lockd'),
+    'live, no start record': join(sdd, 'live-nostart.lockd'),
+    'other host': join(sdd, 'other-host.lockd'),
+    'no pid, young': join(sdd, 'young-nopid.lockd'),
+  };
+  for (const key of ['git locks, dead pid', 'dot-named lockd', 'deep under sdd', 'dot-named under sdd', 'reclaim guard', 'stale reclaim', 'handoff dir']) lockDir(remove[key], { pid: dead });
+  lockDir(remove['other process start'], { pid: live.pid, start: 'not-the-real-start' });
+  lockDir(remove['no pid, old'], {});
+  const stale = 1000;
+  w.agedFile(remove['no pid, old'], stale * 10);
+  w.agedFile(join(remove['no pid, old'], 'host'), stale * 10);
+  w.agedFile(remove['no pid, old'], stale * 10);
+  lockDir(keep['live process'], { pid: live.pid, start: startOf(live.pid) });
+  lockDir(keep['live, no start record'], { pid: live.pid });
+  lockDir(keep['other host'], { pid: dead, host: 'some-other-machine.example' });
+  lockDir(keep['no pid, young'], {});
+  const r = w.doctor(['--session', SID.caller], { env: { DR_LOCK_STALE_SECONDS: String(stale) } });
+  for (const [name, path] of Object.entries(remove)) {
+    assert.equal(existsSync(path), false, `${name} should be removed\n${r.stdout}`);
+    assert.ok(fixedLines(r.stdout).some(l => l.includes(path)), `${name} is named: ${r.stdout}`);
+  }
+  for (const [name, path] of Object.entries(keep)) assert.equal(existsSync(path), true, `${name} should stay\n${r.stdout}`);
+  // the dry run reports the same removals and writes nothing
+  const w2 = world(t);
+  const path = join(locksDir(w2), 'a.lockd');
+  lockDir(path, { pid: dead });
+  const dry = w2.doctor(['--dry-run', '--session', SID.caller]);
+  assert.ok(existsSync(path));
+  assert.ok(lines(dry.stdout).some(l => l.startsWith('would fix:') && l.includes(path)), dry.stdout);
+});
+
+test('A24: finish-lock settle frees a held lock whose holder is dead and the doctor prints fixed:; a failed lock stays and the doctor prints left: naming finish-lock clear and the recorded checkout', t => {
+  const w = world(t);
+  const file = finishLock(w, 'held', SID.a);
+  w.beat(SID.a, 1900);
+  const settle = w.script('finish-lock', ['--session', SID.caller, 'settle']);
+  assert.equal(settle.status, 0, settle.stdout + settle.stderr);
+  assert.match(settle.stdout, /^fixed: /m);
+  assert.equal(existsSync(file), false);
+  finishLock(w, 'held', SID.a);
+  const r = w.doctor(['--session', SID.caller]);
+  assert.match(r.stdout, /^fixed: .*finish lock/m, r.stdout);
+  assert.equal(existsSync(file), false);
+  // a failed lock stays; the checkout it names is the recorded one
+  const other = join(w.dir, 'other-checkout');
+  const failed = finishLock(w, 'failed', SID.a, { checkout: other, failedHead: 'abc1234' });
+  const before = readFileSync(failed, 'utf8');
+  const r2 = w.doctor(['--session', SID.caller]);
+  assert.match(r2.stdout, new RegExp(`^left: .*finish-lock clear.*${escRe(other)}`, 'm'), r2.stdout);
+  assert.equal(readFileSync(failed, 'utf8'), before);
+  assert.equal(r2.status, 1);
+  const settled = w.script('finish-lock', ['--session', SID.caller, 'settle']);
+  assert.equal(readFileSync(failed, 'utf8'), before, settled.stdout);
+});
+
+test('A25: the doctor leaves a finish lock held when its session holder beat 181 s ago and prints the not-settled left: line', t => {
+  const w = world(t);
+  const file = finishLock(w, 'held', SID.a);
+  w.beat(SID.a, 181);
+  const before = readFileSync(file, 'utf8');
+  const r = w.doctor(['--session', SID.caller]);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  assert.match(r.stdout, /^left: the finish lock is held by .*ownerAA.*, owner beat \S+ old — not settled$/m, r.stdout);
+  assert.equal(r.status, 1);
+  const settle = w.script('finish-lock', ['--session', SID.caller, 'settle']);
+  assert.equal(readFileSync(file, 'utf8'), before, settle.stdout);
+});
+
+test('A26: doctor --auto changes nothing but the dead-run stop, the retired-key removal, the backup and the report, and prints nothing on a clean workspace', t => {
+  const clean = world(t);
+  const quiet = clean.doctor(['--auto', '--session', SID.caller]);
+  assert.equal(quiet.stdout, '');
+  assert.equal(quiet.status, 0);
+  const w = messyWorld(t);
+  mkdirSync(join(w.repo, 'docs/superpowers'), { recursive: true });
+  const report = join(w.dir, 'report.json');
+  const watched = [w.home, join(w.repo, w.p.state), join(w.repo, '.git/worktrees'), join(w.repo, '.git/dforge'), w.repo + '/docs'];
+  const before = snapshot(...watched); const list = worktreeList(w);
+  const r = w.doctor(['--auto', '--session', SID.caller, '--report', report]);
+  const moved = changed(before, snapshot(...watched)).filter(p => !p.endsWith('/'));
+  const sdd = join(w.repo, w.p.state, 'sdd');
+  // the dead run's stop leaves its run file, the file's lock, the run log and the self-ignore beside it
+  const allowed = p => p === w.config || /\/\.dforge\/config\.json\.\d+\.bak$/.test(p)
+    || [join(sdd, '.gitignore'), join(sdd, 'auto-run-log.tsv'), join(w.runs, '.dir.lock'), w.runFile('run-dead'), `${w.runFile('run-dead')}.lock`].includes(p);
+  assert.deepEqual(moved.filter(p => !allowed(p)), [], r.stdout);
+  assert.equal(w.active('run-dead'), false);
+  assert.equal(w.active('run-180'), true);
+  assert.equal(w.active('run-unreadable'), true);
+  assert.deepEqual(w.configJson(), { bogus: 1, handoffMode: 'strict' });
+  assert.equal(w.backups().length, 1);
+  assert.ok(existsSync(report));
+  assert.equal(worktreeList(w), list);
+  assert.ok(existsSync(w.lockPath) && existsSync(w.flock) && existsSync(join(w.repo, 'docs/superpowers')));
+  for (const l of lines(r.stdout)) assert.match(l, /^(fixed:|left:|pending decision:)/);
+  assert.doesNotMatch(r.stdout, /worktree|lock|older layout|run-180|doctor:/);
+});
+
+test('A27: with a stopped run file and no active one, and no config.json, doctor --auto starts no jq and no node', t => {
+  const w = world(t);
+  w.run('run-stopped', SID.a, { active: false, stopped: 'stopped by hand', stoppedAt: '2026-12-04T10:00:00Z' });
+  const jqLog = join(w.dir, 'jq.log'); const nodeLog = join(w.dir, 'node.log');
+  const bin = toolDir(w, { stubs: { jq: recorder(jqLog, REAL_JQ), node: recorder(nodeLog, REAL_NODE) } });
+  const r = w.doctor(['--auto', '--session', SID.caller], { env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(existsSync(jqLog), false, existsSync(jqLog) ? readFileSync(jqLog, 'utf8') : '');
+  assert.equal(existsSync(nodeLog), false);
+  // the recorders do see a start when there is something to read
+  w.run('run-live', SID.b); w.beat(SID.b, 5);
+  w.writeConfig({});
+  w.doctor(['--auto', '--session', SID.caller], { env: { PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(existsSync(jqLog), true);
+  assert.equal(existsSync(nodeLog), true);
+});
+
+test('A28: the report is {at, count, backup, keys} after a repair, an earlier report is removed when nothing is repaired, and the doctor directory is pruned after 30 days', t => {
+  const w = world(t);
+  w.writeConfig({ codexLane: true, agyLane: 1, handoffMode: 'strict' });
+  const report = join(w.dir, 'r', 'report.json');
+  mkdirSync(join(w.dir, 'r'));
+  writeFileSync(report, '{"earlier":true}');
+  const r = w.doctor(['--auto', '--session', SID.caller, '--report', report]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const data = JSON.parse(readFileSync(report, 'utf8'));
+  assert.deepEqual(Object.keys(data).sort(), ['at', 'backup', 'count', 'keys']);
+  assert.equal(data.count, 2);
+  assert.deepEqual([...data.keys].sort(), ['agyLane', 'codexLane']);
+  assert.equal(typeof data.at, 'number');
+  assert.ok(Math.abs(data.at - now()) < 60);
+  assert.ok(existsSync(data.backup.replace(/^~/, w.home)), data.backup);
+  assert.ok(/config\.json\.\d+\.bak$/.test(data.backup));
+  // nothing repaired: the earlier report is gone and none is written
+  const again = w.doctor(['--auto', '--session', SID.caller, '--report', report]);
+  assert.equal(again.stdout, '');
+  assert.equal(existsSync(report), false);
+  // session start prunes the doctor directory after 30 days
+  const dir = join(w.home, '.claude/dforge/sessions/doctor');
+  mkdirSync(dir, { recursive: true });
+  const old = join(dir, 'old-session.json'); const recent = join(dir, 'recent-session.json');
+  writeFileSync(old, '{}'); writeFileSync(recent, '{}');
+  w.agedFile(old, 31 * 86400); w.agedFile(recent, 29 * 86400);
+  const hook = w.script('session-start.sh', [], { input: JSON.stringify({ session_id: 'sess-0001', source: 'startup', cwd: w.repo, transcript_path: join(w.dir, 't.jsonl') }) });
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.equal(existsSync(old), false);
+  assert.equal(existsSync(recent), true);
+});
