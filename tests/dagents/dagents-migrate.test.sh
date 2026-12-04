@@ -1086,5 +1086,24 @@ out=$(PATH="$TMP/noz:$PATH" migrate "$FM" "$ZR" 2>&1); code=$?
 check "worktree list: a git without -z still migrates a linked worktree" \
   "$code:$(cat "$ZW/.dagents/sdd/p/progress.md" 2>/dev/null):$(exists "$ZW/.superpowers")" "0:ledger:no"
 
+# --- A47: migration reads the newest dforge backup for a key the live file lacks ---
+# A session start's repair removes a key dforge retired; dagents may still
+# define it, so its value is read back from the newest backup that parses.
+a47() { # a47 LIVE — codexLane in the migrated settings, after one run from LIVE
+  local h="$TMP/home-a47" r="$TMP/repo-a47"
+  rm -rf "$h" "$r"; mkdir -p "$h/.dforge"
+  fixture "$r"
+  printf '%s\n' "$1" > "$h/.dforge/config.json"
+  printf '{"codexLane":true}\n' > "$h/.dforge/config.json.100.bak"
+  printf '{"codexLane":false}\n' > "$h/.dforge/config.json.200.bak"
+  printf '{"codexLane":true}\n' > "$h/.dforge/config.json.30.bak"
+  printf 'not json\n' > "$h/.dforge/config.json.300.bak"
+  HOME="$h" migrate "$FM" "$r" > "$TMP/a47.out" 2>&1
+  jq -c '.codexLane' "$h/.dagents/config.json" 2>/dev/null | tr -d '\r'
+}
+check "migration reads the newest dforge backup: the live file lacks the key" "$(a47 '{}')" "false"
+check "migration reads the newest dforge backup: the copy names the backup" "$(grep -c "copied codexLane from $TMP/home-a47/.dforge/config.json.200.bak into" "$TMP/a47.out")" "1"
+check "migration reads the newest dforge backup: the live file wins" "$(a47 '{"codexLane":true}')" "true"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
