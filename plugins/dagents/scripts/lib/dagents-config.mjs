@@ -392,6 +392,9 @@ function backupsOf(file) {
   return fs.readdirSync(path.dirname(file))
     .filter(name => name.startsWith(prefix) && /^[0-9]+\.bak$/.test(name.slice(prefix.length)))
     .map(name => ({ name, epoch: Number(name.slice(prefix.length, -".bak".length)) }))
+    // A hand-made name past 2^53 is no backup of ours: there epoch + 1 is
+    // epoch, and backUp would retry one taken name forever.
+    .filter(({ epoch }) => Number.isSafeInteger(epoch))
     .sort((a, b) => b.epoch - a.epoch);
 }
 
