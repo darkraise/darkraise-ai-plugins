@@ -142,8 +142,8 @@ fi
 bounded() { if [ "$darkmem_hook" = 1 ]; then _darkmem_bounded "$@"; else bash "${SCRIPT_DIR}/with-timeout" "$@"; fi; }
 handoffs_line=""
 if [ -n "$roadmap_root" ]; then
-  open_handoffs=$(bounded 10 bash "${SCRIPT_DIR}/handoff" list "$roadmap_root" 2>/dev/null </dev/null \
-    | tr -d '\r' | awk -F'\t' '$4 < 259200 && ($5 == "unclaimed" || $5 ~ / gone$/)' | grep -c . || true)
+  open_handoffs=$(bounded 10 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
+    | tr -d '\r' | awk -F'\t' '$5 == "unclaimed" || $5 ~ / gone$/' | grep -c . || true)
   if [ "${open_handoffs:-0}" -ge 1 ]; then
     handoffs_line="$open_handoffs open handoffs (scripts/repo-audit lists them)."
     context="${context}\n\n$(escape_for_json "$handoffs_line")"

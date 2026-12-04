@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: handoff claim FILE
-#        handoff list [--checkout] [DIR]
+#        handoff list [--checkout] [--max-age SECONDS] [DIR]
 #
 # claim: record this session (CLAUDE_CODE_SESSION_ID) as the one resuming the
 # handoff FILE, in the repository-wide claim file
@@ -15,7 +15,9 @@
 #
 # list: one tab-separated line per handoff file of every checkout (with
 # --checkout, DIR's checkout only): <path> <key> <kind> <age seconds> <claim>, the claim one of
-# unclaimed, "claimed <id8> live", "claimed <id8> gone".
+# unclaimed, "claimed <id8> live", "claimed <id8> gone". --max-age leaves out
+# a file SECONDS old or older before reading it, which session start's count
+# of open handoffs would drop anyway.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +25,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/lock.sh"
 . "$HERE/lib/session-live.sh"
 
-usage() { echo "usage: handoff claim FILE | handoff list [--checkout] [DIR]" >&2; exit 2; }
+usage() { echo "usage: handoff claim FILE | handoff list [--checkout] [--max-age SECONDS] [DIR]" >&2; exit 2; }
 
 id8() { printf '%s' "${1:0:8}"; }
 
@@ -108,10 +110,11 @@ cmd_claim() {
 }
 
 cmd_list() {
-  local checkout="" dir="$PWD" top keep="" claims f key kind age claim held now
+  local checkout="" max_age="" dir="$PWD" top keep="" claims f key kind age claim held now
   while [ $# -gt 0 ]; do
     case $1 in
       --checkout) checkout=1; shift ;;
+      --max-age) [[ ${2:-} =~ ^[0-9]+$ ]] || usage; max_age=$2; shift 2 ;;
       -*) usage ;;
       *) [ "$dir" = "$PWD" ] || usage; dir=$1; shift ;;
     esac
@@ -127,10 +130,11 @@ cmd_list() {
     if [ -n "$checkout" ]; then
       case $f in "$keep"*) ;; *) continue ;; esac
     fi
-    key=$(basename "$f" .md)
-    kind=$(tr -d '\r' < "$f" | sed -n '/^<!-- next-step: /{s/ subject=.*//;s/.* kind=\([^ ]*\).*/\1/p;}' | tail -n 1)
     age=$(mtime "$f") && age=$(( now - age )) || age=0
     [ "$age" -ge 0 ] || age=0
+    [ -z "$max_age" ] || [ "$age" -lt "$max_age" ] || continue
+    key=${f##*/} && key=${key%.md}
+    kind=$(tr -d '\r' < "$f" | sed -n '/^<!-- next-step: /{s/ subject=.*//;s/.* kind=\([^ ]*\).*/\1/p;}' | tail -n 1)
     claim=unclaimed
     if [ -n "$claims" ] && [ -f "$claims/$key" ]; then
       held=$(claim_field "$claims/$key" session)
