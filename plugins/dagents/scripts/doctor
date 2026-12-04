@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# The doctor (/dagents:doctor, and session start under --auto): finds what a
+# closed session, a crash or an older dagents left broken, fixes what is safe,
+# and says the rest, one line per finding. It holds no rule of its own: each
+# check is a script's, read from the lines that script prints.
+#   doctor [--auto] [--dry-run] [--stop-stale ID]... [--session ID] [--report FILE]
+# --auto (session start) runs only the dead-run stop and repair --auto.
+# Exit 0 nothing left, 1 something left, 2 usage.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() {
+  echo "usage: doctor [--auto] [--dry-run] [--stop-stale ID]... [--session ID] [--report FILE]" >&2
+  exit 2
+}
+
+auto=0 dry=0 session="" report="" named=" "
+while [ $# -gt 0 ]; do
+  case $1 in
+    --auto) auto=1; shift ;;
+    --dry-run) dry=1; shift ;;
+    --stop-stale) [ $# -ge 2 ] && [ -n "$2" ] || usage; named="$named$2 "; shift 2 ;;
+    --session) [ $# -ge 2 ] || usage; session=$2; shift 2 ;;
+    --report) [ $# -ge 2 ] && [ -n "$2" ] || usage; report=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+# --auto changes only what a session start may change unasked.
+[ "$auto" -eq 0 ] || { [ "$dry" -eq 0 ] && [ "$named" = " " ]; } || usage
+[ -z "$report" ] || rm -f -- "$report"
+
+. "$HERE/lib/auto-run.sh"
+. "$HERE/lib/timeout.sh"
+
+fixed=0 left=0
+say() {
+  printf '%s\n' "$1"
+  case $1 in
+    'fixed: '* | 'would fix: '*) fixed=$((fixed + 1)) ;;
+    'left: '*) left=$((left + 1)) ;;
+  esac
+}
+
+ar_cmd() {
+  if [ -n "$session" ]; then bash "$HERE/auto-run" --session "$session" "$@"
+  else bash "$HERE/auto-run" "$@"; fi
+}
+
+# runs_active — a run file here says it is active. A plain grep, so a session
+# start in a repository with no active run starts no jq.
+runs_active() {
+  local sdir f
+  sdir=$(ar_state_dir 2>/dev/null) || return 1
+  for f in "$sdir"/auto-run/*.json "$sdir/auto-run.json"; do
+    [ -f "$f" ] && grep -q '"active"[[:space:]]*:[[:space:]]*true' "$f" && return 0
+  done
+  return 1
+}
+
+# A stale-stop line's fields: <id> (<spec>) — owner session <sid> is gone (<why>)
+# or, for gone, not dead: <id> (<spec>) — owner session <sid>, <why>.
+run_id="" run_spec="" run_sid="" run_why=""
+split_run() {
+  local rest=$1
+  run_id=${rest%% *}
+  rest=${rest#* (}
+  run_spec=${rest%%) — owner session *}
+  rest=${rest#*) — owner session }
+  case $rest in
+    *' is gone ('*) run_sid=${rest%% is gone (*}; run_why=${rest#* is gone (}; run_why=${run_why%)} ;;
+    *) run_sid=${rest%%, *}; run_why=${rest#*, } ;;
+  esac
+}
+
+decisions=()
+flush_decisions() {
+  [ "${#decisions[@]}" -gt 0 ] || return 0
+  printf '%s\n' "${decisions[@]}" |
+    ar_jq -r '"pending decision: \(.id) — \(.question | tostring | gsub("[\r\n]+"; " "))"' 2>/dev/null
+  decisions=()
+}
+
+unreadable_left() {
+  say "left: auto run $run_spec of session ${run_sid:0:8}, beat unreadable — run /dagents:doctor again"
+}
+
+seen=" " naming=0
+# stale_lines OUT — C7's lines for what auto-run stop --stale printed.
+stale_lines() {
+  local line
+  while IFS= read -r line; do
+    case $line in
+      'auto-run: stopped '* | 'auto-run: would stop '*)
+        flush_decisions
+        case $line in
+          'auto-run: stopped '*) split_run "${line#auto-run: stopped }"; say "fixed: stopped auto run $run_id ($run_spec) — owner session ${run_sid:0:8} is gone ($run_why)" ;;
+          *) split_run "${line#auto-run: would stop }"; say "would fix: stop auto run $run_id ($run_spec) — owner session ${run_sid:0:8} is gone ($run_why)" ;;
+        esac
+        seen="$seen$run_id "
+        ;;
+      'pending decision: '*)
+        [ "${#decisions[@]}" -ge 5 ] || decisions+=("${line#pending decision: }")
+        ;;
+      'auto-run: gone, not dead: '*)
+        # A named run whose beat turned unreadable after the gone list read it.
+        if [ "$naming" -eq 1 ]; then
+          split_run "${line#auto-run: gone, not dead: }"
+          [ "$run_why" != "beat unreadable" ] || unreadable_left
+        fi
+        ;;
+    esac
+  done <<<"$1"
+  flush_decisions
+}
+
+# stale_failed RC OUT — RC is neither a stop (0) nor nothing to stop (3).
+stale_failed() {
+  case $1 in 0 | 3) return 1 ;; esac
+  local reason
+  reason=$(grep -Ev '^(auto-run: (stopped|would stop|gone, not dead) |pending decision: |ruling: )' <<<"$2" | head -n 1)
+  say "left: auto runs could not run: ${reason:-auto-run exited $1}"
+}
+
+check_runs() {
+  local out rc line stop=()
+  runs_active || return 0
+  command -v "${DAGENTS_JQ:-jq}" >/dev/null 2>&1 || { say "left: auto runs could not run: jq is not on PATH"; return; }
+  if [ "$dry" -eq 1 ]; then out=$(ar_cmd stop --stale --dead --dry-run 2>&1); rc=$?
+  else out=$(ar_cmd stop --stale --dead 2>&1); rc=$?; fi
+  # A run stopped before a failure is still said.
+  stale_lines "$out"
+  stale_failed "$rc" "$out" && return
+  [ "$auto" -eq 0 ] || return 0
+  # The gone list: every run plain stop --stale would stop, by session_gone.
+  out=$(ar_cmd stop --stale --dry-run 2>&1); rc=$?
+  stale_failed "$rc" "$out" && return
+  while IFS= read -r line; do
+    case $line in 'auto-run: would stop '*) ;; *) continue ;; esac
+    split_run "${line#auto-run: would stop }"
+    case $seen in *" $run_id "*) continue ;; esac
+    if [ "$run_why" = "beat unreadable" ]; then
+      unreadable_left
+    elif [ "$dry" -eq 1 ]; then
+      say "would fix: stop auto run $run_id ($run_spec) — owner session ${run_sid:0:8} is gone ($run_why)"
+    else
+      case $named in
+        *" $run_id "*) stop+=(--run "$run_id") ;;
+        *) say "left: auto run $run_spec of session ${run_sid:0:8}, $run_why — run /dagents:doctor and confirm, or press ■ Stop stale run" ;;
+      esac
+    fi
+  done <<<"$out"
+  [ "${#stop[@]}" -gt 0 ] || return 0
+  out=$(ar_cmd stop --stale "${stop[@]}" 2>&1); rc=$?
+  naming=1
+  stale_lines "$out"
+  stale_failed "$rc" "$out"
+}
+
+check_settings() {
+  local out rc line args=(repair)
+  # The wrapper itself skips node then; skipping here also spares its bash.
+  [ "$auto" -eq 0 ] || [ -e "${HOME:-}/.dagents/config.json" ] || return 0
+  command -v node >/dev/null 2>&1 || { say "left: settings could not run: node is not on PATH"; return; }
+  [ "$auto" -eq 0 ] || args+=(--auto)
+  [ "$dry" -eq 0 ] || args+=(--dry-run)
+  [ -z "$report" ] || [ "$dry" -eq 1 ] || args+=(--report "$report")
+  out=$(bash "$HERE/dagents-config" "${args[@]}" 2>&1); rc=$?
+  while IFS= read -r line; do
+    case $line in 'fixed: '* | 'would fix: '* | 'left: '*) say "$line" ;; esac
+  done <<<"$out"
+  # Exit 1 is repair's "something left" only with a left: line: node also
+  # exits 1 on an uncaught error, and dagents-config execs node.
+  if [ "$rc" -eq 0 ] || { [ "$rc" -eq 1 ] && grep -q '^left: ' <<<"$out"; }; then return 0; fi
+  line=$(grep -Ev '^(fixed|would fix|left): ' <<<"$out" | head -n 1)
+  say "left: settings could not run: ${line:-dagents-config exited $rc}"
+}
+
+# finding_lines OUT — say each finding line a check printed; true when one
+# was left.
+finding_lines() {
+  local line had=1
+  while IFS= read -r line; do
+    case $line in
+      'fixed: '* | 'would fix: '*) say "$line" ;;
+      'left: '*) say "$line"; had=0 ;;
+    esac
+  done <<<"$1"
+  return "$had"
+}
+
+# The housekeeping checks run outside --auto, in a repository only.
+top="" common=""
+
+check_layout() {
+  local legacy lh_path lh_subject out rc
+  legacy=$(dagents_legacy_layout "$top" | paste -sd, - | sed 's/,/, /g' | tr -d '\001-\037')
+  [ -z "$legacy" ] || say "left: this repository still uses an older layout ($legacy) — run /dagents:migrate"
+  ! dagents_dforge4_layout "$top" || say "left: dforge 4.x layout found (docs/dforge or .dforge) — run /dagents:migrate"
+  out=$(cd "$top" && bash "$HERE/dagents-migrate" --legacy-handoffs 2>&1 </dev/null); rc=$?
+  if [ "$rc" -ne 0 ]; then
+    say "left: older layout could not run: $(head -n 1 <<<"$out" | tr -d '\r')"
+    return
+  fi
+  while IFS=$'\t' read -r lh_path lh_subject; do
+    [ -n "$lh_path" ] || continue
+    say "left: $lh_path is a handoff in an older layout (subject $lh_subject) — run /dagents:migrate"
+  done < <(tr -d '\r' <<<"$out")
+}
+
+# check_worktrees — a record git worktree prune would remove: its directory
+# is gone and it is not locked. The directory is read from the record before
+# the prune deletes it.
+check_worktrees() {
+  local out line name dir names=() dirs=() i
+  # git translates the message, and the name is read from it.
+  out=$(LC_ALL=C git worktree prune --dry-run -v 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
+  while IFS= read -r line; do
+    case $line in 'Removing worktrees/'*:*) ;; *) continue ;; esac
+    name=${line#Removing worktrees/}
+    name=${name%%:*}
+    dir=$(tr -d '\r' < "$common/worktrees/$name/gitdir" 2>/dev/null)
+    dir=${dir%/.git}
+    names+=("$name") dirs+=("${dir:-$common/worktrees/$name}")
+  done <<<"$(tr -d '\r' <<<"$out")"
+  [ "${#names[@]}" -gt 0 ] || return 0
+  if [ "$dry" -eq 1 ]; then
+    for ((i = 0; i < ${#names[@]}; i++)); do say "would fix: pruned worktree record ${dirs[i]}"; done
+    return 0
+  fi
+  out=$(git worktree prune 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
+  for ((i = 0; i < ${#names[@]}; i++)); do
+    if [ -e "$common/worktrees/${names[i]}" ]; then say "left: worktree records could not run: ${dirs[i]} is still recorded"
+    else say "fixed: pruned worktree record ${dirs[i]}"; fi
+  done
+}
+
+# check_locks — lock directories whose owner provably exited, in every place
+# dagents keeps one; dr_lock_reclaim removes them, under its own guard.
+check_locks() {
+  local primary state roots=() d lock
+  primary=$(ar_primary_root 2>/dev/null) || primary=$top
+  roots+=("$common/dagents/locks")
+  for d in "$primary" "$top"; do
+    dagents_dir_to state state "$d"
+    roots+=("$state/sdd" "$state/handoff")
+  done
+  while IFS= read -r lock; do
+    [ -n "$lock" ] && [ -d "$lock" ] || continue
+    dr_lock_reclaimable "$lock" || continue
+    if [ "$dry" -eq 1 ]; then say "would fix: removed lock $lock"
+    elif dr_lock_reclaim "$lock" && [ ! -e "$lock" ]; then say "fixed: removed lock $lock"; fi
+  done < <(for d in "${roots[@]}"; do
+      [ -n "$d" ] && [ -d "$d" ] || continue
+      find "$d" -type d \( -name .lockd -o -name '*.lockd' -o -name '*.reclaim' -o -name '*.reclaim.stale-*' \) -prune -print 2>/dev/null
+    done | tr -d '\r' | sort -u)
+}
+
+check_finish_lock() {
+  local out rc args=(settle) line
+  [ "$dry" -eq 0 ] || args+=(--dry-run)
+  out=$(bash "$HERE/finish-lock" "${args[@]}" 2>&1); rc=$?
+  out=$(tr -d '\r' <<<"$out")
+  if finding_lines "$out" && [ "$rc" -eq 1 ]; then return 0; fi
+  [ "$rc" -ne 0 ] || return 0
+  line=$(grep -Ev '^(fixed|would fix|left): ' <<<"$out" | head -n 1)
+  say "left: finish lock could not run: ${line:-finish-lock exited $rc}"
+}
+
+check_runs
+check_settings
+if [ "$auto" -eq 0 ]; then
+  if top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] &&
+     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    top=$(tr -d '\r' <<<"$top") common=$(tr -d '\r' <<<"$common")
+    check_layout
+    dagents_timeout || say "left: GNU timeout is not installed — run brew install coreutils"
+    check_worktrees
+    check_locks
+    check_finish_lock
+  else
+    dagents_timeout || say "left: GNU timeout is not installed — run brew install coreutils"
+  fi
+fi
+
+if [ "$auto" -eq 0 ]; then
+  if [ "$fixed" -eq 0 ] && [ "$left" -eq 0 ]; then echo "doctor: nothing to fix"
+  else echo "doctor: $fixed fixed, $left left"; fi
+fi
+[ "$left" -eq 0 ]

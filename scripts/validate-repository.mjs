@@ -22,6 +22,7 @@ export const DAGENTS_DFORGE_ALLOWED = new Set([
   'tests/dagents/roots.test.sh',
   // Migrate moves a dforge 4.x project's names to dagents' and says when one is found.
   'plugins/dagents/scripts/dagents-migrate',
+  'plugins/dagents/scripts/doctor',
   'plugins/dagents/scripts/lib/dagents-dir.sh',
   'plugins/dagents/scripts/repo-audit',
   'plugins/dagents/scripts/session-start.sh',
