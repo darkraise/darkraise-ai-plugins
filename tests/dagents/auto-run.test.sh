@@ -985,6 +985,93 @@ else
   printf 'skip - stop --stale race: no flock on this host\n'
 fi
 
+# --- stop --stale --dead, --run, --dry-run and stoppedBy (T3) ---
+# Each row in its own repository; a run's owner beat is aged after its start.
+T3N=0
+t3_repo() { T3N=$((T3N + 1)); T3R="$TMP/t3-$T3N"; git init -q -b main "$T3R"; git -C "$T3R" commit -q --allow-empty -m init; }
+t3() { (cd "$T3R" && bash "$AR" "$@"); }
+t3_spec() { printf 'docs/dagents/specs/2026-12-04-%s-design.md' "$1"; }
+t3_start() { beat "$1"; t3 --session "$1" start --spec "$(t3_spec "$1")" --isolation worktree >/dev/null 2>&1; }
+t3_file() { run_state_file "$T3R" "$1"; }
+t3_id() { run_state_id "$T3R" "$1"; }
+t3_active() { jq -r '.active | tostring' < "$(t3_file "$1")" | tr -d '\r'; }
+t3_unreadable() { printf 'abc\n' > "$HOME/.claude/dagents/sessions/cockpit/$1"; }
+t3_ago() { local t=$(( $(date +%s) - $1 )); date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S; }
+t3_sums() { local f; for f in "$T3R"/.dagents/sdd/auto-run/*.json; do cksum < "$f"; done; }
+
+# (a) --dead stops the dead owner's run alone; gone runs stay, each said
+t3_repo
+t3_start t3a-dead; t3_start t3a-gone; t3_start t3a-unread
+beat t3a-dead 1800; beat t3a-gone 181; t3_unreadable t3a-unread
+out=$(t3 --session t3-caller stop --stale --dead 2>/dev/null); st=$?
+check "stop --stale --dead (a): stops the run whose owner is dead" \
+  "$st|$(grep -cxF "auto-run: stopped $(t3_id t3a-dead) ($(t3_spec t3a-dead)) — owner session t3a-dead is gone (beat 30m old)" <<<"$out")|$(t3_active t3a-dead)" "0|1|false"
+check "stop --stale --dead (a): a gone, not dead owner's runs stay active, each said" \
+  "$(grep -cxF "auto-run: gone, not dead: $(t3_id t3a-gone) ($(t3_spec t3a-gone)) — owner session t3a-gone, beat 3m old" <<<"$out")|$(grep -cxF "auto-run: gone, not dead: $(t3_id t3a-unread) ($(t3_spec t3a-unread)) — owner session t3a-unread, beat unreadable" <<<"$out")|$(t3_active t3a-gone)|$(t3_active t3a-unread)" \
+  "1|1|true|true"
+t3_repo
+t3_start t3a-only; beat t3a-only 181
+err=$(t3 --session t3-caller stop --stale --dead 2>&1 >/dev/null); st=$?
+check "stop --stale --dead (a): only a gone owner exits 3" "$st|$err|$(t3_active t3a-only)" "3|auto-run: no auto run has a gone owner|true"
+out=$(t3 --session t3-caller stop --stale 2>/dev/null); st=$?
+check "stop --stale (a): the plain stop takes the gone owner's run" \
+  "$st|$(grep -cxF "auto-run: stopped $(t3_id t3a-only) ($(t3_spec t3a-only)) — owner session t3a-only is gone (beat 3m old)" <<<"$out")|$(t3_active t3a-only)" "0|1|false"
+
+# (b) the caller's own run is never stopped, its owner dead or not
+t3_repo
+t3_start t3b-own; beat t3b-own 100000
+t3 --session t3b-own stop --stale >/dev/null 2>&1; st1=$?
+t3 --session t3b-own stop --stale --dead >/dev/null 2>&1; st2=$?
+out=$(t3 --session t3b-own stop --stale --run "$(t3_id t3b-own)" 2>/dev/null); st3=$?
+check "stop --stale (b): the caller's own run stays active" "$st1|$st2|$st3|$out|$(t3_active t3b-own)" "3|3|3||true"
+
+# (c) --run takes only the runs it names
+t3_repo
+t3_start t3c-a; t3_start t3c-b; t3_start t3c-u
+beat t3c-a 1800; beat t3c-b 1800; t3_unreadable t3c-u
+out=$(t3 --session t3-caller stop --stale --run "$(t3_id t3c-a)" 2>/dev/null); st=$?
+check "stop --stale --run (c): stops the named run and says nothing of another" \
+  "$st|$(t3_active t3c-a)|$(t3_active t3c-b)|$(grep -c "$(t3_id t3c-b)" <<<"$out")|$(grep -c 't3c-b' <<<"$out")" "0|false|true|0|0"
+out=$(t3 --session t3-caller stop --stale --run "$(t3_id t3c-u)" 2>/dev/null); st=$?
+check "stop --stale --run (c): a named run whose beat is unreadable stays, said" \
+  "$st|$(t3_active t3c-u)|$out" "3|true|auto-run: gone, not dead: $(t3_id t3c-u) ($(t3_spec t3c-u)) — owner session t3c-u, beat unreadable"
+
+# (d) --dry-run says what it would do and changes nothing
+t3_repo
+t3_start t3d-dead; t3_start t3d-gone; t3_start t3d-unread
+beat t3d-dead 1800; beat t3d-gone 181; t3_unreadable t3d-unread
+before=$(t3_sums)
+out=$(t3 --session t3-caller stop --stale --dead --dry-run 2>/dev/null); st=$?
+check "stop --stale --dead --dry-run (d): would stop the dead owner's run, says the gone ones" \
+  "$st|$(grep -cxF "auto-run: would stop $(t3_id t3d-dead) ($(t3_spec t3d-dead)) — owner session t3d-dead is gone (beat 30m old)" <<<"$out")|$(grep -c '^auto-run: gone, not dead: ' <<<"$out")|$(grep -c '^auto-run: stopped ' <<<"$out")" "0|1|2|0"
+out=$(t3 --session t3-caller stop --stale --dry-run 2>/dev/null); st=$?
+check "stop --stale --dry-run (d): would stop every gone owner's run" \
+  "$st|$(grep -cxF "auto-run: would stop $(t3_id t3d-gone) ($(t3_spec t3d-gone)) — owner session t3d-gone is gone (beat 3m old)" <<<"$out")|$(grep -c '^auto-run: would stop ' <<<"$out")" "0|1|3"
+check "stop --stale --dry-run (d): every run file is byte-identical" "$(t3_sums)" "$before"
+
+# (e) the stopper is recorded, and resume clears it
+t3_repo
+t3_start t3e-own; beat t3e-own 1800
+t3 --session s-abcdef12xyz stop --stale >/dev/null 2>&1; st=$?
+f=$(t3_file t3e-own)
+reason="owner session t3e-own is gone (beat 30m old; stopped by session s-abcdef)"
+check "stop --stale (e): the reason and stoppedBy name the stopping session" \
+  "$st|$(jq -r '"\(.stopped)|\(.stoppedBy)"' < "$f" | tr -d '\r')" "0|$reason|s-abcdef12xyz"
+beat t3e-new
+t3 --session t3e-new resume --run "$(t3_id t3e-own)" >/dev/null 2>&1; st=$?
+check "stop --stale (e): resume clears stoppedBy" "$st|$(jq -r '"\(.active)|\(has("stoppedBy"))"' < "$f" | tr -d '\r')" "0|true|false"
+
+# (f) no beat, no transcript: an orphan run file a day old is dead
+t3_repo
+t3_start t3f-old; t3_start t3f-new
+rm -f "$HOME/.claude/dagents/sessions/cockpit/t3f-old" "$HOME/.claude/dagents/sessions/cockpit/t3f-new"
+touch -t "$(t3_ago $(( 25 * 3600 )))" "$(t3_file t3f-old)"
+touch -t "$(t3_ago 300)" "$(t3_file t3f-new)"
+out=$(t3 --session t3-caller stop --stale --dead 2>/dev/null); st=$?
+check "stop --stale --dead (f): a 25 h orphan run file stops, a 5 min one stays" \
+  "$st|$(t3_active t3f-old)|$(t3_active t3f-new)|$(grep -c 'is gone (orphan run file)' <<<"$out")" "0|false|true|1"
+
+
 # --- every suite that runs the run-control scripts names its own session ---
 # A subagent's shell carries the controller's CLAUDE_CODE_SESSION_ID, so a
 # suite run there that leaves it set binds to the live auto run. A line runs a
@@ -1285,6 +1372,20 @@ check "counters_after_events: total leaves a stopped run as it is" "$(jq -r .tot
 rs "$D" --session s2 total bogus >/dev/null 2>&1; status=$?
 check "counters_after_events: an unknown total is a usage error" "$status" "2"
 fi
+
+# --- cd-prefix --dir (the Resume button's prompt) ---
+CDREC="$HOME/.claude/dagents/sessions/by-id/s-cd.json"
+mkdir -p "$TMP/cd-start/sub" "$TMP/cd-other" "$TMP/o'k" "${CDREC%/*}"
+jq -n --arg c "$TMP/cd-start" '{cwd: $c}' > "$CDREC"
+out1=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-other"); s1=$?
+out2=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-start/sub"); s2=$?
+out3=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/o'k"); s3=$?
+rm -f "$CDREC"
+out4=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-other"); s4=$?
+check "cd-prefix: --dir outside the starting directory is named, inside it is not, a quote is escaped, no record names nothing" \
+  "$out1|$s1|$out2|$s2|$out3|$s3|$out4|$s4" "cd '$TMP/cd-other' && |0||0|cd '$TMP/o'\\''k' && |0||0"
+(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir >/dev/null 2>&1); s5=$?
+check "cd-prefix: --dir with no directory is a usage error" "$s5" "2"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

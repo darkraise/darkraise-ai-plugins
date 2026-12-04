@@ -1,6 +1,6 @@
 # Sourced. Whether a Claude Code session is still live: its cockpit's
 # heartbeat, or, for a session with no cockpit, its transcript's last write.
-# Defines functions and the two thresholds only.
+# Defines functions and the thresholds only.
 
 # Scripts and libraries source one another, so one shell names this file
 # several times; it loads once for each path it is named by.
@@ -8,6 +8,9 @@
 
 AR_STALE_MINUTES=60
 AR_BEAT_SECONDS=180
+AR_DEAD_MINUTES=30
+AR_ENDED_GRACE_MINUTES=5
+AR_ORPHAN_HOURS=24
 
 # A native jq.exe ends its lines CRLF.
 _session_jq() { "${DAGENTS_JQ:-jq}" "$@" | tr -d '\r'; }
@@ -81,6 +84,53 @@ session_gone() {
   if [ -n "$mtime" ]; then age=$(session_age_text $(( $(date +%s) - mtime )))
   else age="over ${AR_STALE_MINUTES}m"; fi
   SESSION_GONE_REASON="no beat, transcript idle $age"
+  return 0
+}
+
+# session_dead SESSION [RUNFILE] — status 0 when the session is surely dead,
+# evidence an automatic stop may act on: its cockpit marked it ended at least
+# AR_ENDED_GRACE_MINUTES ago, or beat AR_DEAD_MINUTES ago or more; with no beat
+# file, its transcript idle past AR_STALE_MINUTES; with neither, RUNFILE last
+# written over AR_ORPHAN_HOURS ago. Status 1 otherwise, an unreadable beat
+# included. SESSION_GONE_REASON says why.
+session_dead() {
+  local sid=$1 runfile=${2:-} file line ended age tp mtime
+  SESSION_GONE_REASON=""
+  if [ -z "$sid" ]; then SESSION_GONE_REASON="no session"; return 0; fi
+  file=$(session_beat_file "$sid")
+  if [ -f "$file" ]; then
+    if ! age=$(session_beat_age "$sid"); then SESSION_GONE_REASON="beat unreadable"; return 1; fi
+    line=$(sed -n 2p "$file" | tr -d '\r')
+    case $line in
+      'ended '*)
+        ended=${line#ended }
+        case $ended in
+          '' | *[!0-9]*) ;;
+          *)
+            if [ $(( $(date +%s) - ended )) -ge $(( AR_ENDED_GRACE_MINUTES * 60 )) ]; then
+              SESSION_GONE_REASON="ended"
+              return 0
+            fi
+            ;;
+        esac
+        ;;
+    esac
+    [ "$age" -ge $(( AR_DEAD_MINUTES * 60 )) ] || return 1
+    SESSION_GONE_REASON="beat $(session_age_text "$age") old"
+    return 0
+  fi
+  if tp=$(session_transcript "$sid"); then
+    [ -n "$(find "$tp" -mmin +"$AR_STALE_MINUTES" 2>/dev/null)" ] || return 1
+    mtime=$(stat -c %Y "$tp" 2>/dev/null || stat -f %m "$tp" 2>/dev/null) || mtime=""
+    if [ -n "$mtime" ]; then age=$(session_age_text $(( $(date +%s) - mtime )))
+    else age="over ${AR_STALE_MINUTES}m"; fi
+    SESSION_GONE_REASON="no beat, transcript idle $age"
+    return 0
+  fi
+  [ -n "$runfile" ] && [ -f "$runfile" ] || return 1
+  mtime=$(stat -c %Y "$runfile" 2>/dev/null || stat -f %m "$runfile" 2>/dev/null) || return 1
+  [ $(( $(date +%s) - mtime )) -gt $(( AR_ORPHAN_HOURS * 3600 )) ] || return 1
+  SESSION_GONE_REASON="orphan run file"
   return 0
 }
 

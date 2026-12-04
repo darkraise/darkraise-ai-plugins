@@ -395,11 +395,28 @@ another live session holds stops the run the same way: `scripts/handoff claim`
 sends one Discord `blocked` notice when a run stops with a reason.
 
 `scripts/auto-run stop --stale` stops every active run of the repository
-whose owner session is gone, printing for each
-`auto-run: stopped <id> (<spec>) — owner session <session> is gone` and then
+whose owner session is gone, never the calling session's own, printing for each
+`auto-run: stopped <id> (<spec>) — owner session <session> is gone (<why>)` and then
 its `pending decision: …` and `ruling: …` lines; exit 3 with
-`auto-run: no auto run has a gone owner` when there is none. The cockpit's
-closed-session notice shows only in a session with no active run of its own.
+`auto-run: no auto run has a gone owner` when there is none. The run's
+`stopped` reason is `owner session <session> is gone (<why>; stopped by session <id8>)`,
+or `(<why>)` with no calling session, and `stoppedBy` holds the calling
+session's id; `auto-run resume` deletes `stoppedBy`. Its flags:
+
+- `--dead` stops only a run whose owner is surely dead (`session_dead`:
+  ended, beat 30 minutes old, transcript idle, or an orphan run file); a gone
+  run it leaves is printed `auto-run: gone, not dead: <id> (<spec>) — owner session <session>, <why>`.
+- `--run ID`, repeatable, considers only the runs named; a named run whose
+  beat is unreadable stays active, printed as a `gone, not dead` line.
+- `--dry-run` prints `auto-run: would stop <id> (<spec>) — owner session <session> is gone (<why>)`
+  for each run it would stop and changes nothing.
+
+`auto-run cd-prefix [--dir DIR]` prints `cd '<dir>' && ` when DIR (default:
+the run's checkout) is outside the directory the session started in, and
+nothing otherwise. With `--dir` it needs no run: the pane's `↻ Resume run`
+asks it for a stopped run's workspace.
+
+The cockpit's closed-session notice shows only in a session with no active run of its own.
 
 ## Resuming
 
