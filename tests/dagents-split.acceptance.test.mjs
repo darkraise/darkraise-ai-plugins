@@ -148,7 +148,10 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
   const without = run('bash', [join(ROOT, 'plugins/dagents/scripts/session-start.sh')], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(without.status, 0);
   assert.equal(without.stderr, '', 'nothing on stderr');
-  assert.equal(without.stdout, withNode.stdout, 'the output is the one a conflict-free session prints');
+  // The first start wrote ~/.dagents/config.json, so the doctor says it could
+  // not check it without node (C7); nothing else differs.
+  const doctorLine = '\\n\\ndagents doctor: left: settings could not run: node is not on PATH';
+  assert.equal(without.stdout, withNode.stdout.replace(/"\n  \}\n\}\n$/, `${doctorLine}"\n  }\n}\n`), 'the output is the one a conflict-free session prints, and the doctor line');
   assert.doesNotMatch(without.stdout, /workflow-guard\.mjs --host claude|systemMessage/);
   const guardNoNode = run('bash', ['-c', `"${join(w.dir, 'nonode/bash')}" "${join(ROOT, 'plugins/dforge/scripts/session-start.sh')}"`], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(guardNoNode.status, 0);
