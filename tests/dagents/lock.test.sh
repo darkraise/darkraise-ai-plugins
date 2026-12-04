@@ -87,6 +87,45 @@ check "an owner kill -0 cannot signal: not reclaimed" "$status:$([ -e "$LOCK" ] 
 kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
 rm -rf -- "$LOCK"
 
+# dr_lock_reclaimable DIR judges as dr_lock_reclaim would, and creates and
+# writes nothing.
+listing() {
+  local p
+  find "$TMP" | sort | while IFS= read -r p; do
+    printf '%s %s %s\n' "$p" "$(stat -c %Y -- "$p" 2>/dev/null || stat -f %m -- "$p")" \
+      "$([ -f "$p" ] && cksum < "$p")"
+  done
+}
+judge() { # judge <name> <want status>
+  local before after status
+  before="$(listing)"
+  dr_lock_reclaimable "$LOCK"; status=$?
+  after="$(listing)"
+  check "dr_lock_reclaimable: $1" "$status" "$2"
+  check "dr_lock_reclaimable: $1: nothing created or written" "$after" "$before"
+}
+owned() { # owned <pid> <host> [start]
+  rm -rf -- "$LOCK"; mkdir "$LOCK"
+  printf '%s\n' "$1" > "$LOCK/pid"
+  printf '%s\n' "$2" > "$LOCK/host"
+  [ $# -lt 3 ] || printf '%s\n' "$3" > "$LOCK/start"
+}
+sleep 30 & live=$!
+owned "$gone" "$(uname -n)"
+judge "this host, its process gone" 0
+owned "$live" "$(uname -n)" "$(dr_proc_start "$live")"
+judge "this host, live process with its start" 1
+owned "$live" "$(uname -n)" "not-the-start"
+judge "this host, live pid started at another time" 0
+owned "$gone" "another-host.invalid"
+judge "another host" 1
+rm -rf -- "$LOCK"; mkdir "$LOCK"; touch -t 200001010000 "$LOCK"
+judge "no pid, older than DR_LOCK_STALE_SECONDS" 0
+rm -rf -- "$LOCK"; mkdir "$LOCK"
+judge "no pid, fresh" 1
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+rm -rf -- "$LOCK"
+
 # A background child of the locked command must not inherit the flock
 # descriptor, or the lock is held until that child exits.
 if command -v flock >/dev/null 2>&1; then
