@@ -79,7 +79,8 @@ total adds one to a run total of an active run, bound or not (hooks book
       session's binding to a run in another checkout, as every command
       does, and otherwise act on this checkout's.
 cd-prefix prints "cd '<checkout>' && " when the run's checkout (or DIR) is
-      outside the directory this session started in, and nothing otherwise.
+      outside the directory this session started in, and nothing otherwise;
+      with --dir it needs no run.
 task-complete, phase execute|final|finish, setup-branch, clear and switch
       change nothing outside the run's repository: they exit 7 and print the
       command to run instead.
@@ -212,7 +213,10 @@ case $cmd in
     ;;
   cd-prefix)
     [ $# -eq 0 ] || { [ $# -eq 2 ] && [ "$1" = --dir ] && [ -n "$2" ]; } || usage
-    bound; ar_cd_prefix "${2:-}"
+    # A named directory needs no run: the pane's Resume button asks from a
+    # session that owns none.
+    [ $# -eq 2 ] || bound
+    ar_cd_prefix "${2:-}"
     ;;
   review-skip)
     [ $# -ge 1 ] && [ -n "$1" ] || usage
