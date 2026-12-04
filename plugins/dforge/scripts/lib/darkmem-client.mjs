@@ -2,6 +2,8 @@
 // work-log routes, POST /documents, GET /documents/by-uri, the manifest, and a
 // document's move (PATCH /documents/{id}) and revisions. Every call carries the
 // API key, names this client, and gives up after a bounded timeout.
+import net from "node:net";
+
 export class TransportError extends Error {}
 
 export class HttpError extends Error {
@@ -24,8 +26,41 @@ export function failItem(report, label, error, suffix = "") {
   report.partial = true;
 }
 
-export function createClient({ url, apiKey, runKey, timeoutMs = 10000, fetchImpl = globalThis.fetch }) {
+// Resolves true once a TCP connection to host:port opens, false when none
+// opens within timeoutMs; rejects on any other failure (refused, DNS).
+export function tcpConnect(host, port, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host, port });
+    const timer = setTimeout(() => { socket.destroy(); resolve(false); }, timeoutMs);
+    socket.once("connect", () => { clearTimeout(timer); socket.destroy(); resolve(true); });
+    socket.once("error", error => { clearTimeout(timer); reject(error); });
+  });
+}
+
+// connectTimeoutMs > 0 probes the host before the first call. A host that
+// drops the connection attempt (down, or a firewall) otherwise costs the full
+// timeoutMs on every call; a slow but live server still gets timeoutMs.
+export function createClient({ url, apiKey, runKey, timeoutMs = 10000, connectTimeoutMs = 0, connectImpl = tcpConnect, fetchImpl = globalThis.fetch }) {
+  let probe = null;
+  function reachable() {
+    if (!connectTimeoutMs) return Promise.resolve(true);
+    if (!probe) {
+      const target = new URL(url);
+      const port = Number(target.port) || (target.protocol === "https:" ? 443 : 80);
+      const host = target.hostname.replace(/^\[(.*)\]$/, "$1");
+      // A refused or unresolved probe leaves the verdict to fetch, which fails
+      // as fast and keeps its retry.
+      probe = new Promise(resolve => {
+        const timer = setTimeout(() => resolve(false), connectTimeoutMs);
+        const settle = open => { clearTimeout(timer); resolve(open); };
+        connectImpl(host, port, connectTimeoutMs).then(settle, () => settle(true));
+      });
+    }
+    return probe;
+  }
+
   async function call(method, route, { query = {}, body } = {}) {
+    if (!(await reachable())) throw new TransportError(`${method} ${route}: no connection within ${connectTimeoutMs} ms`);
     const target = new URL(`${url}${route}`);
     for (const [name, value] of Object.entries(query)) {
       if (value !== undefined && value !== null) target.searchParams.set(name, String(value));

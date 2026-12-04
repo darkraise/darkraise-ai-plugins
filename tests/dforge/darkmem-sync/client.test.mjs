@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
-import { HttpError, TransportError, createClient, failItem } from "../../../plugins/dforge/scripts/lib/darkmem-client.mjs";
+import { HttpError, TransportError, createClient, failItem, tcpConnect } from "../../../plugins/dforge/scripts/lib/darkmem-client.mjs";
 import { STUB_KEY, startStub } from "./stub-server.mjs";
 
 async function withStub(options, body) {
@@ -84,6 +84,44 @@ test("a refused connection and a silent server are TransportErrors within the ti
     silent.closeAllConnections();
     await new Promise(resolve => silent.close(resolve));
   }
+});
+
+test("a host that takes no connection fails within the connect timeout, and later calls fail at once", async () => {
+  let probes = 0;
+  let fetched = 0;
+  const client = createClient({
+    url: "http://192.0.2.1:8080", apiKey: "k", runKey: "r", timeoutMs: 5000, connectTimeoutMs: 200,
+    connectImpl: () => { probes += 1; return new Promise(() => {}); },
+    fetchImpl: async () => { fetched += 1; return new Response("{}"); },
+  });
+  const started = Date.now();
+  await assert.rejects(client.manifest("p", "dforge"),
+    error => error instanceof TransportError && /^GET \/api\/v1\/documents\/manifest: no connection within 200 ms$/.test(error.message));
+  assert.ok(Date.now() - started < 2000);
+  await assert.rejects(client.putDocument({ project: "p", uri: "dforge/a.md", content: "a" }), /POST \/api\/v1\/documents: no connection within 200 ms$/);
+  assert.equal(probes, 1);
+  assert.equal(fetched, 0);
+});
+
+test("the connection probe runs once, and a refused probe leaves the call to fetch", async () => {
+  const stub = await startStub({});
+  try {
+    let probes = 0;
+    const counting = (...args) => { probes += 1; return tcpConnect(...args); };
+    const client = createClient({ url: stub.url, apiKey: STUB_KEY, runKey: "r", timeoutMs: 3000, connectTimeoutMs: 2000, connectImpl: counting });
+    assert.deepEqual(await client.manifest("p", "dforge"), []);
+    assert.deepEqual(await client.manifest("p", "dforge"), []);
+    assert.equal(probes, 1);
+  } finally {
+    await stub.close();
+  }
+  let fetched = 0;
+  const refused = createClient({
+    url: "http://127.0.0.1:9", apiKey: "k", runKey: "r", timeoutMs: 2000, connectTimeoutMs: 2000,
+    fetchImpl: async () => { fetched += 1; return new Response(JSON.stringify({ items: [] })); },
+  });
+  assert.deepEqual(await refused.manifest("p", "dforge"), []);
+  assert.equal(fetched, 1);
 });
 
 test("an append with expected_last_seq writes only when it names the newest seq of its kind, and answers last_seq", () => withStub({}, async (stub, client) => {
