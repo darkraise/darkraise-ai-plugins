@@ -284,6 +284,8 @@ type World = {
   statErrors?: Record<string, string>
   /** What the plugin writes, by path. */
   written?: Record<string, string>
+  /** The next write to each path lands only once its gate settles, as a write held open would. */
+  writeGates?: Record<string, Promise<void>>
   /** Each request the plugin sends through $.http.fetch. */
   prompts?: string[]
   fetches?: { url: string; method: string; body: Record<string, unknown> }[]
@@ -737,6 +739,14 @@ function world(on: On, w: World) {
   })
   on('fs.write', (_$, e) => {
     if (w.isReadOnly) throw new Error('EROFS: read-only file system')
+    const gate = w.writeGates?.[e.path]
+    if (gate !== undefined) {
+      delete w.writeGates![e.path]
+      return gate.then(() => {
+        if (w.written !== undefined) w.written[e.path] = e.text
+        return { value: undefined }
+      })
+    }
     if (w.written !== undefined) w.written[e.path] = e.text
     return { value: undefined }
   })
@@ -10764,5 +10774,62 @@ describe('nested worktree guard', () => {
     expect(nestedWorktreeCall('EnterWorktree', { path: ' ' })).toBe(true)
     expect(nestedWorktreeCall('EnterWorktree', { path: '/x' })).toBe(false)
     expect(nestedWorktreeCall('Read', { command: 'git worktree add x' })).toBe(false)
+  })
+})
+
+describe('ended marker', () => {
+  const BEAT = '/home/me/.claude/dforge/sessions/cockpit/sess-1'
+
+  test('a session that ends marks its beat ended', async ($, on) => {
+    const written: Record<string, string> = {}
+    world(on, { ...SIGNED_IN, written })
+    on('session.end', (_$, e) => e as never)
+    signedIn(on, {})
+    await $.session.start(START)
+    await $.session.end({ reason: 'prompt_input_exit', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+    expect(written[BEAT]).toBe('1000\nended 1000\n')
+  })
+
+  for (const reason of ['clear', 'resume'] as const)
+    test(`a /${reason} leaves the beat without an ended line`, async ($, on) => {
+      const written: Record<string, string> = {}
+      world(on, { ...SIGNED_IN, written })
+      on('session.end', (_$, e) => e as never)
+      signedIn(on, {})
+      await $.session.start(START)
+      await $.session.end({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      expect(written[BEAT]).toBe('1000\n')
+    })
+
+  test('the next beat drops an ended line', async ($, on) => {
+    const written: Record<string, string> = {}
+    const clock = world(on, { ...SIGNED_IN, written })
+    signedIn(on, {})
+    await $.session.start(START)
+    written[BEAT] = '900\nended 900\n'
+    await clock.advance(60_000)
+    expect(written[BEAT]).toBe('1060\n')
+  })
+
+  test('the ended line lands after a beat held open when the session ends', async ($, on) => {
+    const written: Record<string, string> = {}
+    const w: World = { ...SIGNED_IN, written }
+    const clock = world(on, w)
+    on('session.end', (_$, e) => e as never)
+    signedIn(on, {})
+    await $.session.start(START)
+    let release: () => void = () => {}
+    w.writeGates = {
+      [BEAT]: new Promise<void>(resolve => {
+        release = resolve
+      }),
+    }
+    await clock.advance(60_000)
+    const end = $.session.end({ reason: 'prompt_input_exit', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+    for (let i = 0; i < 10; i++) await clock.advance(1)
+    release()
+    await end
+    for (let i = 0; i < 10; i++) await clock.advance(1)
+    expect(written[BEAT]).toBe('1060\nended 1060\n')
   })
 })

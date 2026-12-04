@@ -618,6 +618,8 @@ export const register: Register = on => {
     else {
       S.watchdog?.cancel()
       S.watchdog = null
+      await S.beating
+      await beat($, true)
       S.poll?.cancel()
       S.poll = null
       S.autoTimer?.cancel()
@@ -2932,6 +2934,8 @@ const S = {
   isKeepWarmTurn: false,
   // The watchdog's timer, every WATCHDOG_MS.
   watchdog: null as Timer | null,
+  // The beat write in flight, which the ended marker must land after.
+  beating: null as Promise<void> | null,
   // The roots --mode last named, and the checkout and the
   // modification times of stores.json and config.json they were read for.
   roots: { key: '', value: null } as { key: string; value: CockpitRoots | null },
@@ -3704,17 +3708,22 @@ async function restoreUserDefaults($: EngineInterface, saved: SavedDefaults): Pr
 
 // The heartbeat scripts/auto-run reads (reference/auto-run.md §Starting): the
 // epoch seconds of the last beat, in a file named for this session's id with
-// each character outside A-Za-z0-9 a dash.
-async function beat($: EngineInterface) {
-  try {
-    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-    if (!home) return
-    const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
-    const seconds = Math.floor((await $.clock.now()) / 1000)
-    await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, `${seconds}\n`)
-  } catch {
-    // A beat that cannot be written is skipped; the watchdog's tick goes on.
-  }
+// each character outside A-Za-z0-9 a dash. A session that ends for good adds
+// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead).
+async function beat($: EngineInterface, isEnded = false) {
+  const write = (async () => {
+    try {
+      const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+      if (!home) return
+      const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
+      const seconds = Math.floor((await $.clock.now()) / 1000)
+      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, isEnded ? `${seconds}\nended ${seconds}\n` : `${seconds}\n`)
+    } catch {
+      // A beat that cannot be written is skipped; the watchdog's tick goes on.
+    }
+  })()
+  if (!isEnded) S.beating = write
+  await write
 }
 
 // The session facts the scripts read in place of a transcript scan
