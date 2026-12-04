@@ -1999,7 +1999,8 @@ export function stoppedRunBox(text: string, sessionIds: readonly string[]): Cock
   // A repository can ship a run file, and ↻ Resume run puts its id, spec and
   // workspace in a prompt submitted as the person's own: only plain ones get a
   // box. A workspace with other characters (a space, a quote) carries no cd:
-  // auto-run resume then prints its own quoted one.
+  // resume-execution enters a same-repository worktree from its handoff, and
+  // another repository is left to the person (auto-run resume prints no cd).
   const id = runIdOf(text)
   const path = typeof spec === 'string' ? spec : ''
   const named = typeof s.workspace === 'string' && s.workspace !== '' ? s.workspace : null
