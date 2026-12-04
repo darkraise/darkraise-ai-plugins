@@ -121,6 +121,9 @@ context="You have dforge. Its entry skill, 'dforge:using-dforge', follows; load 
 # which epic is still open. Anything that fails here injects nothing extra.
 roadmap_line=""
 roadmap_root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null || true)
+# Every helper below runs in a subshell or a script of its own, so without a
+# share each would start node to resolve the same stores.
+[ -z "$roadmap_root" ] || dforge_stores_share "$roadmap_root"
 [ -z "$roadmap_root" ] || dforge_state_ignore "$roadmap_root"
 if [ -n "$roadmap_root" ] && . "${SCRIPT_DIR}/lib/roadmap.sh" 2>/dev/null \
    && [ -n "$(roadmap_file "$roadmap_root" 2>/dev/null)" ]; then
@@ -224,6 +227,8 @@ if [ "$darkmem_hook" = 1 ]; then
     context="${context}\n\n$(escape_for_json "$darkmem_lines")"
   fi
 fi
+# Reconcile may have moved a family: the snapshot resolves the stores again.
+dforge_stores_forget
 
 # The compact source is detected without jq, so a machine without jq still
 # gets the handoff and ledger sections. Hook output over 10,000 characters is
