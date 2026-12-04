@@ -233,14 +233,16 @@ hk_records() { git -C "$R" worktree list --porcelain | grep -c '^worktree '; }
 LIVE_PID=""
 hk_locks() { # a dead owner's lock, a live owner's lock, another host's lock
   LD="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)/dforge/locks"
-  mkdir -p "$LD/.x.lockd" "$R/.dforge/sdd/y.lockd" "$R/.dforge/sdd/z.lockd"
+  mkdir -p "$LD/.x.lockd" "$R/.dforge/sdd/y.lockd" "$R/.dforge/sdd/z.lockd" "$R/.dforge/sdd/w.lockd" "$R/.dforge/handoff/v.lockd"
   sleep 0 & local gone=$!; wait "$gone"
+  printf '%s\n' "$gone" > "$R/.dforge/sdd/w.lockd/pid"; uname -n > "$R/.dforge/sdd/w.lockd/host"
+  printf '%s\n' "$gone" > "$R/.dforge/handoff/v.lockd/pid"; uname -n > "$R/.dforge/handoff/v.lockd/host"
   [ -n "$LIVE_PID" ] || { sleep 300 & LIVE_PID=$!; }
   printf '%s\n' "$gone" > "$LD/.x.lockd/pid"; uname -n > "$LD/.x.lockd/host"
   printf '%s\n' "$LIVE_PID" > "$R/.dforge/sdd/y.lockd/pid"; uname -n > "$R/.dforge/sdd/y.lockd/host"
   printf '%s\n' "$gone" > "$R/.dforge/sdd/z.lockd/pid"; echo another-host.invalid > "$R/.dforge/sdd/z.lockd/host"
 }
-hk_locks_left() { local l; for l in "$LD/.x.lockd" "$R/.dforge/sdd/y.lockd" "$R/.dforge/sdd/z.lockd"; do [ -d "$l" ] && printf '%s ' "${l##*/}"; done; }
+hk_locks_left() { local l; for l in "$LD/.x.lockd" "$R/.dforge/sdd/y.lockd" "$R/.dforge/sdd/z.lockd" "$R/.dforge/sdd/w.lockd" "$R/.dforge/handoff/v.lockd"; do [ -d "$l" ] && printf '%s ' "${l##*/}"; done; }
 FLOCK_FILE() { printf '%s/.dforge/sdd/finish-lock.json' "$R"; }
 hk_finish() { # a finish lock held by a session that owns no run, its owner dead
   (cd "$R" && bash "$FL" --session t8d-dead-holder take --base main >/dev/null 2>&1)
@@ -274,15 +276,35 @@ check "housekeeping (b): the removed worktree's record is pruned, once" \
 check "housekeeping (b): the locked and the live worktree remain" \
   "$(git -C "$R" worktree list --porcelain | grep -cE "^worktree .*/wt-(locked|live)-$N\$")" "2"
 
+# git translates the prune message: the doctor reads it in the C locale
+repo
+hk_worktrees
+REAL_GIT=$(command -v git)
+DE="$TMP/de-git"; mkdir -p "$DE"
+cat > "$DE/git" <<EOS
+#!/usr/bin/env bash
+if [ "\${LC_ALL:-}" != C ] && [ "\$1 \$2" = "worktree prune" ]; then
+  "$REAL_GIT" "\$@" 2>&1 | sed 's/^Removing /Entferne /'; exit "\${PIPESTATUS[0]}"
+fi
+exec "$REAL_GIT" "\$@"
+EOS
+chmod +x "$DE/git"
+out=$(PATH="$(path_entry "$DE"):$PATH" doc --session "$CALLER" 2>&1); st=$?
+check "housekeeping (b): a translated git still has its record pruned" \
+  "$(has "fixed: pruned worktree record $REAL_TMP/wt-gone-$N")|$(hk_records)" "1|3"
+
 # (c) only the lock of a dead owner on this host is removed
 repo
 hk_locks
 out=$(doc --session "$CALLER" --dry-run 2>&1); st=$?
-check "housekeeping --dry-run (c): would remove the dead owner's lock, removes none" \
-  "$(has "would fix: removed lock $LD/.x.lockd")|$(grep -c 'removed lock' <<<"$out")|$(hk_locks_left)" "1|1|.x.lockd y.lockd z.lockd "
+SDD_TOP=$(git -C "$R" rev-parse --show-toplevel)/.dforge
+check "housekeeping --dry-run (c): would remove the dead owners' locks, removes none" \
+  "$(has "would fix: removed lock $LD/.x.lockd")|$(has "would fix: removed lock $SDD_TOP/sdd/w.lockd")|$(has "would fix: removed lock $SDD_TOP/handoff/v.lockd")|$(grep -c 'removed lock' <<<"$out")|$(hk_locks_left)" \
+  "1|1|1|3|.x.lockd y.lockd z.lockd w.lockd v.lockd "
 out=$(doc --session "$CALLER" 2>&1); st=$?
-check "housekeeping (c): the dead owner's lock is removed, the others stay" \
-  "$(has "fixed: removed lock $LD/.x.lockd")|$(grep -c 'removed lock' <<<"$out")|$(hk_locks_left)|$st" "1|1|y.lockd z.lockd |0"
+check "housekeeping (c): the dead owners' locks are removed, the others stay" \
+  "$(has "fixed: removed lock $LD/.x.lockd")|$(has "fixed: removed lock $SDD_TOP/sdd/w.lockd")|$(has "fixed: removed lock $SDD_TOP/handoff/v.lockd")|$(grep -c 'removed lock' <<<"$out")|$(hk_locks_left)|$st" \
+  "1|1|1|3|y.lockd z.lockd |0"
 
 # (d) the finish lock: a dead holder's is freed, a failed one is left
 repo
@@ -306,7 +328,7 @@ hk_worktrees; hk_locks; hk_finish
 before=$(cksum < "$(FLOCK_FILE)")
 out=$(cd "$R" && timeout 60 env PATH="$NOTIMEOUT_PATH" bash "$DOC" --auto --session "$CALLER" 2>&1); st=$?
 check "housekeeping --auto (e): no line, nothing changed" \
-  "$st|$out|$(hk_records)|$(hk_locks_left)|$(cksum < "$(FLOCK_FILE)")" "0||4|.x.lockd y.lockd z.lockd |$before"
+  "$st|$out|$(hk_records)|$(hk_locks_left)|$(cksum < "$(FLOCK_FILE)")" "0||4|.x.lockd y.lockd z.lockd w.lockd v.lockd |$before"
 [ -z "$LIVE_PID" ] || { kill "$LIVE_PID" 2>/dev/null; wait "$LIVE_PID" 2>/dev/null; }
 
 # usage
