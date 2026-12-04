@@ -49,7 +49,7 @@ usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktr
        auto-run [--session ID] decision add --id ID --question Q [--options O] [--opus-reason R] [--task N]
        auto-run [--session ID] decision list | decision clear [--id ID]
        auto-run [--session ID] ruling add TEXT | ruling list
-       auto-run [--session ID] stop [--reason TEXT] | stop --stale
+       auto-run [--session ID] stop [--reason TEXT] | stop --stale [--dead] [--run ID]... [--dry-run]
        auto-run [--session ID] after-compact
        auto-run [--session ID] due --tokens N
        auto-run [--session ID] review-skip FAMILY [--until EPOCH] | review-skipped FAMILY
@@ -62,8 +62,11 @@ clear --phase is for a phase transition (the switch or finishing) and never a
       self-resume; a plain clear is one, and the third in a row stops the run
       (exit 5).
 stop --stale stops every run here whose owner session is gone, from any
-      session, and prints each one's pending decisions and rulings; exit 3
-      when no owner is gone.
+      session but never the caller's own, and prints each one's pending
+      decisions and rulings; exit 3 when no owner is gone.
+      --dead stops only runs whose owner is surely dead (session_dead).
+      --run ID considers only the runs named; one whose beat is unreadable stays.
+      --dry-run prints what it would stop and changes nothing.
 list prints one line per run of this repository: its id, state, phase,
       isolation, owner session and liveness, workspace and spec.
 resume resumes the stopped run whose workspace (its home while it has none)
@@ -380,7 +383,16 @@ case $cmd in
     ;;
   stop)
     if [ "${1:-}" = --stale ]; then
-      [ $# -eq 1 ] || usage
+      shift
+      AR_STALE_DEAD=0 AR_STALE_DRY=0 AR_STALE_RUNS=""
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --dead) AR_STALE_DEAD=1; shift ;;
+          --dry-run) AR_STALE_DRY=1; shift ;;
+          --run) [ $# -ge 2 ] && [ -n "$2" ] || usage; AR_STALE_RUNS="$AR_STALE_RUNS $2 "; shift 2 ;;
+          *) usage ;;
+        esac
+      done
       ar_stop_stale
     else
       reason_arg "$@"; bound; ar_stop "$reason"

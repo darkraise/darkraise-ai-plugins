@@ -572,14 +572,15 @@ _ar_log_to() { # _ar_log_to FILE EVENT [DETAIL] — the row names FILE's phase a
   return 0
 }
 
-# ar_stop_file FILE REASON [KIND] — stop the run in FILE whoever owns it,
-# under the file's lock, and settle a held finish lock of the run. The caller
-# holds the run directory's lock. A failed settle is said and does not fail
-# the stop.
+# ar_stop_file FILE REASON [KIND [STOPPER]] — stop the run in FILE whoever
+# owns it, under the file's lock, and settle a held finish lock of the run.
+# STOPPER, the stopping session's id, is kept as stoppedBy. The caller holds
+# the run directory's lock. A failed settle is said and does not fail the stop.
 ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
-    | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
-    --arg r "${2:-}" --arg k "${3:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+    | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)
+    | if $by == "" then del(.stoppedBy) else .stoppedBy = $by end' \
+    --arg r "${2:-}" --arg k "${3:-}" --arg by "${4:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
   _ar_log_to "$1" stop "${2:-}"
   AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")" \
     || echo "auto-run: could not settle the finish lock of run $(_ar_run_id "$1"); see finish-lock status" >&2
@@ -997,7 +998,7 @@ _ar_resume_locked() {
   fi
   ar_put "$path" '.active = true | .session = $s | .rebind = false
     | .stopHistory = ((.stopHistory // []) + [{reason: .stopped, at: (.stoppedAt // null), resumedAt: $now}])
-    | .stopped = null | .stoppedAt = null | .stoppedKind = null
+    | .stopped = null | .stoppedAt = null | .stoppedKind = null | del(.stoppedBy)
     | .stalls = 0 | .resumes = 0 | .failures = 0 | .apiErrors = 0 | .compactionsSinceTask = 0
     | .progressMark = null | .compactionsSinceProgress = 0
     | .stalledAt = null | .pending = null | .resumePrompt = null | .launch = null
@@ -1191,19 +1192,44 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
 }
 
 # ar_stop_stale — stop, from any session, every active run here whose owner
-# is gone (session_gone), with reason `owner session <id> is gone`, and print
-# what each leaves undecided. A replaced or crashed session can never bind
-# again, so no binding check applies. Return 3 when no owner is gone.
+# is gone (session_gone), with reason `owner session <id> is gone (<why>)`,
+# and print what each leaves undecided. A replaced or crashed session can
+# never bind again, so no binding check applies. The caller's own run is never
+# stopped. AR_STALE_DEAD=1 stops only a surely dead owner's run
+# (session_dead); AR_STALE_RUNS, space-separated ids, limits the runs
+# considered and keeps a named run whose beat is unreadable; AR_STALE_DRY=1
+# says what would stop and changes nothing. A gone run left active is said
+# as `gone, not dead`. Return 3 when no run stopped or would.
 ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 
 _ar_stop_stale_locked() {
-  local file sid id spec n=0 json
+  local file sid id spec n=0 json why reason by=""
   json=$(ar_runs_json) || return 1
+  [ -z "${AR_SESSION:-}" ] || by=${AR_SESSION:0:8}
   while IFS=$'\x1f' read -r file sid id spec; do
-    [ -n "$file" ] && session_gone "$sid" || continue
-    ar_stop_file "$file" "owner session $sid is gone" || return 1
+    [ -n "$file" ] || continue
+    [ -z "$sid" ] || [ "$sid" != "${AR_SESSION:-}" ] || continue
+    [ -z "${AR_STALE_RUNS:-}" ] || case $AR_STALE_RUNS in *" $id "*) ;; *) continue ;; esac
+    if [ "${AR_STALE_DEAD:-0}" = 1 ] && session_dead "$sid" "$file"; then
+      why=$SESSION_GONE_REASON
+    elif session_gone "$sid"; then
+      why=$SESSION_GONE_REASON
+      if [ "${AR_STALE_DEAD:-0}" = 1 ] || { [ -n "${AR_STALE_RUNS:-}" ] && [ "$why" = "beat unreadable" ]; }; then
+        echo "auto-run: gone, not dead: $id ($spec) — owner session $sid, $why"
+        continue
+      fi
+    else
+      continue
+    fi
     n=$((n + 1))
-    echo "auto-run: stopped $id ($spec) — owner session $sid is gone"
+    if [ "${AR_STALE_DRY:-0}" = 1 ]; then
+      echo "auto-run: would stop $id ($spec) — owner session $sid is gone ($why)"
+      continue
+    fi
+    if [ -n "$by" ]; then reason="owner session $sid is gone ($why; stopped by session $by)"
+    else reason="owner session $sid is gone ($why)"; fi
+    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" || return 1
+    echo "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)"
     ar_jq -c '(.decisions // [])[]' < "$file" | sed 's/^/pending decision: /'
     ar_jq -r '(.rulings // [])[]' < "$file" | sed 's/^/ruling: /'
   done < <(ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "")[]
