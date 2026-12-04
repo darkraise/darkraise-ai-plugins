@@ -106,7 +106,7 @@ check "doctor --dry-run (d): the unreadable run is no would fix, and is left" \
   "$(grep '^would fix: ' <<<"$out" | grep -c "$(rid "$UNREAD")")|$(grep -c "^left: auto run $(spec "$UNREAD") of session ${UNREAD:0:8}, beat unreadable" <<<"$out")" "0|1"
 check "doctor --dry-run (d): the settings are previewed" \
   "$(grep -c '^would fix: removed codexLane (retired)$' <<<"$out")|$(grep -c '^would fix: remove zzNew — not a setting of dforge ' <<<"$out")" "1|1"
-check "doctor --dry-run (d): closing line and exit" "$(tail -n 1 <<<"$out")|$st" "doctor: 4 would fix, 1 left|1"
+check "doctor --dry-run (d): closing line and exit" "$(tail -n 1 <<<"$out")|$st" "doctor: 4 fixed, 1 left|1"
 check "doctor --dry-run (d): run files and settings byte-identical" "$(sums)" "$before"
 check "doctor --dry-run (d): no decision is printed" "$(grep -c '^pending decision: ' <<<"$out")" "0"
 
@@ -176,6 +176,17 @@ else
   check "doctor (g): no node: the run check still runs" \
     "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(tail -n 1 <<<"$out")" "1|doctor: 1 fixed, 1 left"
 fi
+
+# A repair that crashes is not a left: line: node exits 1 on an uncaught error
+repo
+settings '{"codexLane":false}'
+CRASH="$TMP/crash"; mkdir -p "$CRASH"
+printf '#!/usr/bin/env bash\necho "TypeError: boom" >&2\nexit 1\n' > "$CRASH/node"; chmod +x "$CRASH/node"
+out=$(PATH="$(path_entry "$CRASH"):$PATH" doc --session "$CALLER" 2>&1); st=$?
+check "doctor: a repair crash with exit 1 says the settings could not run" \
+  "$(has "left: settings could not run: TypeError: boom")|$(tail -n 1 <<<"$out")|$st" "1|doctor: 0 fixed, 1 left|1"
+out=$(PATH="$(path_entry "$CRASH"):$PATH" doc --auto --session "$CALLER" 2>&1); st=$?
+check "doctor --auto: a repair crash with exit 1 says the settings could not run" "$out|$st" "left: settings could not run: TypeError: boom|1"
 
 # (h) --report: removed first, then written by the settings repair
 repo
