@@ -72,7 +72,7 @@ GONE=t7b-gone-owner
 start "$GONE"; beat "$GONE" 181
 out=$(doc --session "$CALLER" 2>&1); st=$?
 check "doctor (b): a gone, not dead owner's run is left, said once" \
-  "$(has "left: auto run $(spec "$GONE") of session ${GONE:0:8}, beat 3m old — run /dagents:doctor and confirm, or press ■ Stop stale run")|$(active "$GONE")|$(tail -n 1 <<<"$out")|$st" \
+  "$(has "left: auto run $(spec "$GONE") of session ${GONE:0:8}, beat 3m old — run /dagents:doctor and confirm")|$(active "$GONE")|$(tail -n 1 <<<"$out")|$st" \
   "1|true|doctor: 0 fixed, 1 left|1"
 out=$(doc --session "$CALLER" --stop-stale "$(rid "$GONE")" 2>&1); st=$?
 check "doctor (b): --stop-stale stops the named run" \
