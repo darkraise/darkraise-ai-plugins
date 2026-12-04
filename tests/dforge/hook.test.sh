@@ -422,5 +422,163 @@ check "hooks: session-start uses the workspace roadmap — an epic-register work
   "$([ -n "$(ws_ctx "$WDW")" ] && echo context || echo none)" "context"
 check "hooks: session-start uses the workspace roadmap — the primary" "$(ws_start "$WR" | grep -c '^Roadmap: M1 Inherited')" "1"
 
+# --- session start runs the doctor (C8) ---
+if command -v node >/dev/null 2>&1; then
+  . "$HERE/fixtures/cockpit-ack.sh"
+  . "$HERE/fixtures/run-state.sh"
+  unset DFORGE_DOCTOR CLAUDE_CONFIG_DIR CODEX_HOME
+  AR="$HERE/../../plugins/dforge/scripts/auto-run"
+  HOME_9="$TMP/doctor-home"; mkdir -p "$HOME_9"
+  cockpit_ack_start "$HOME_9"
+  DP='dforge doctor: '
+  N9=0
+  d_repo() { N9=$((N9 + 1)); R9="$TMP/doctor-r-$N9"; git init -q -b main "$R9"; git -C "$R9" commit -q --allow-empty -m init; rm -f "$HOME_9/.dforge/config.json"; }
+  d_beat() { # d_beat <session> <age in seconds>
+    local f
+    f="$HOME_9/.claude/dforge/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "${f%/*}"; printf '%s\n' "$(( $(date +%s) - $2 ))" > "$f"
+  }
+  d_spec() { printf 'docs/dforge/specs/2026-12-04-%s-design.md' "$1"; }
+  d_run() { # d_run <owner> <decisions JSON> — an active run whose owner's beat is 31 min old
+    local f
+    d_beat "$1" 0
+    (cd "$R9" && HOME="$HOME_9" DFORGE_NO_SETTINGS=1 bash "$AR" --session "$1" start --spec "$(d_spec "$1")" --isolation worktree >/dev/null 2>&1)
+    f=$(run_state_file "$R9" "$1")
+    jq --argjson d "$2" '.decisions = $d' < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    d_beat "$1" 1860
+  }
+  d_active() { jq -r '.active | tostring' < "$(run_state_file "$R9" "$1")" | tr -d '\r'; }
+  d_settings() { mkdir -p "$HOME_9/.dforge"; printf '%s\n' "$1" > "$HOME_9/.dforge/config.json"; }
+  d_report() { printf '%s/.claude/dforge/sessions/doctor/%s.json' "$HOME_9" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"; }
+  d_ctx() { # d_ctx <source> <session> [VAR=value...] — the additionalContext of one start in R9
+    local src=$1 sid=$2; shift 2
+    MSYS_NO_PATHCONV=1 jq -n --arg sid "$sid" --arg cwd "$R9" --arg src "$src" \
+      '{hook_event_name:"SessionStart",session_id:$sid,transcript_path:"/tmp/doctor-transcript.jsonl",cwd:$cwd,source:$src}' \
+      | env HOME="$HOME_9" "$@" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""'
+  }
+  stop_text() { # stop_text <owner> — the doctor's stop line for <owner>'s run in R9
+    printf 'fixed: stopped auto run %s (%s) — owner session %s is gone (beat 31m old)' \
+      "$(run_state_id "$R9" "$1")" "$(d_spec "$1")" "${1:0:8}"
+  }
+  resume_text() { printf 'the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run %s; do not resume it unasked' "$1"; }
+  TWO='[{"id":"d-1","question":"Pick A or B?"},{"id":"d-2","question":"Keep the cache?"}]'
+
+  # (a) every source but compact stops the dead run, says it and removes the retired key
+  for src in startup resume clear fork; do
+    d_repo; owner="t9a-$src-owner" caller="t9a-$src-caller"
+    d_run "$owner" "$TWO"; d_settings '{"codexLane":false}'
+    id=$(run_state_id "$R9" "$owner")
+    ctx=$(d_ctx "$src" "$caller")
+    check "doctor $src (a): the stop line, then the resume line" \
+      "$(grep -A1 -xF "$DP$(stop_text "$owner")" <<<"$ctx")|$(d_active "$owner")" \
+      "$DP$(stop_text "$owner")
+$DP$(resume_text "$id")|false"
+    check "doctor $src (a): the pending decisions" \
+      "$(grep "^${DP}pending decision: " <<<"$ctx")" "${DP}pending decision: d-1 — Pick A or B?
+${DP}pending decision: d-2 — Keep the cache?"
+    check "doctor $src (a): the retired key is removed" \
+      "$(grep -c "^${DP}fixed: removed codexLane (retired) — backup ~/.dforge/config.json\.[0-9]*\.bak$" <<<"$ctx")|$(tr -d ' \r\n' < "$HOME_9/.dforge/config.json")" "1|{}"
+    check "doctor $src (a): the report names the key" "$(jq -c '.keys' < "$(d_report "$caller")" 2>/dev/null)" '["codexLane"]'
+  done
+  d_repo; owner=t9a-compact-owner caller=t9a-compact-caller
+  d_run "$owner" "$TWO"; d_settings '{"codexLane":false}'
+  ctx=$(d_ctx compact "$caller")
+  check "doctor compact (a): no doctor line, nothing changed, no report" \
+    "$(grep -c "^$DP" <<<"$ctx")|$(d_active "$owner")|$(tr -d ' \r\n' < "$HOME_9/.dforge/config.json")|$([ -e "$(d_report "$caller")" ] && echo report || echo none)" \
+    '0|true|{"codexLane":false}|none'
+
+  # (b) a clean start says nothing and writes no report
+  d_repo
+  ctx=$(d_ctx startup t9b-caller)
+  check "doctor (b): a clean start has no doctor line and no report" \
+    "$(grep -c "^$DP" <<<"$ctx")|$([ -e "$(d_report t9b-caller)" ] && echo report || echo none)" "0|none"
+
+  # (c) the doctor's exit 1 keeps its lines
+  d_repo; owner=t9c-owner
+  d_run "$owner" '[]'; d_settings '{"zzNew":1}'
+  ctx=$(d_ctx startup t9c-caller)
+  check "doctor (c): exit 1 keeps the stop line and the left line" \
+    "$(grep -cxF "$DP$(stop_text "$owner")" <<<"$ctx")|$(grep -cxF "${DP}left: zzNew in ~/.dforge/config.json is not a dforge setting — run /dforge:doctor" <<<"$ctx")" "1|1"
+
+  # (d) a doctor past its 10 s bound: what it printed stays, the timed-out line follows
+  d_repo
+  cat > "$TMP/slow-doctor" <<SLOW_EOF
+#!/usr/bin/env bash
+printf 'fixed: stopped auto run r-slow (docs/dforge/specs/x-design.md) — owner session s-slow is gone (beat 31m old)\n'
+sleep 30 &
+printf '%s\n' "\$!" > "$TMP/slow-doctor.pid"
+wait
+SLOW_EOF
+  t0=$(date +%s)
+  ctx=$(d_ctx startup t9d-caller DFORGE_DOCTOR="$TMP/slow-doctor")
+  took=$(( $(date +%s) - t0 ))
+  check "doctor (d): the stop line, its resume line and the timed-out line" \
+    "$(grep "^$DP" <<<"$ctx")" \
+    "${DP}fixed: stopped auto run r-slow (docs/dforge/specs/x-design.md) — owner session s-slow is gone (beat 31m old)
+$DP$(resume_text r-slow)
+${DP}timed out after 10 s; run /dforge:doctor"
+  check "doctor (d): the start returns within 15 s" "$([ "$took" -lt 15 ] && echo yes || echo "no: ${took}s")" "yes"
+  slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
+  check "doctor (d): the doctor's own children are killed" \
+    "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
+  [ -z "$slow" ] || kill "$slow" 2>/dev/null
+
+  # (e) many lines: each fitted to 240 characters, 1,500 in all, the rest counted
+  d_repo
+  long="Q00 $(printf 'é%.0s' $(seq 1 150))"
+  many() { # many <tag> — six decisions, the first over 240 characters
+    local i out
+    out="{\"id\":\"$1-0\",\"question\":\"$long\"}"
+    for i in 1 2 3 4 5; do out="$out,{\"id\":\"$1-$i\",\"question\":\"Q$i $(printf 'x%.0s' $(seq 1 97))\"}"; done
+    printf '[%s]' "$out"
+  }
+  d_run t9e-first-owner "$(many a)"; d_run t9e-second-owner "$(many b)"
+  ctx=$(d_ctx startup t9e-caller)
+  lines=$(grep "^$DP" <<<"$ctx")
+  check "doctor (e): every doctor line is at most 240 characters" "$(LC_ALL=C awk 'length > 240' <<<"$lines" | grep -c .)" "0"
+  check "doctor (e): the doctor lines are at most 1,500 characters in all" \
+    "$(n=$(LC_ALL=C wc -c <<<"$lines" | tr -d ' '); [ "$n" -le 1500 ] && echo yes || echo "no: $n")" "yes"
+  check "doctor (e): the last doctor line counts the rest" \
+    "$(tail -n 1 <<<"$lines" | grep -cE "^${DP}[0-9]+ more lines; run /dforge:doctor$")" "1"
+  check "doctor (e): a long line is cut whole characters only" \
+    "$(grep -c "^${DP}pending decision: [ab]-0 — Q00 é" <<<"$lines" | awk '{ print ($1 >= 1) }')|$(grep -c $'\xef\xbf\xbd' <<<"$ctx")" "1|0"
+  check "doctor (e): the whole context stays under the hook's 10,000 characters" \
+    "$([ "${#ctx}" -lt 10000 ] && echo yes || echo "no: ${#ctx}")" "yes"
+
+  # (f) no jq: the doctor does not start; neither does it for a cwd that is not a directory
+  printf '#!/usr/bin/env bash\n: > "%s"\n' "$TMP/doctor-called" > "$TMP/mark-doctor"
+  d_repo; rm -f "$TMP/doctor-called"
+  d_ctx startup t9f-caller DFORGE_DOCTOR="$TMP/mark-doctor" >/dev/null
+  check "doctor (f): with jq the override doctor starts" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "yes"
+  nojq_path() { # PATH with each directory holding jq stood in for by links to its other programs
+    local d f m out='' IFS=:
+    for d in $PATH; do
+      if [ -x "$d/jq" ]; then
+        m="$TMP/nojq/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"; mkdir -p "$m"
+        for f in "$d"/*; do [ "${f##*/}" = jq ] || ln -s "$f" "$m/" 2>/dev/null; done
+        d=$m
+      fi
+      out=${out:+$out:}$d
+    done
+    printf '%s\n' "$out"
+  }
+  rm -f "$TMP/doctor-called"
+  d_ctx startup t9f-caller DFORGE_DOCTOR="$TMP/mark-doctor" PATH="$(nojq_path)" >/dev/null
+  check "doctor (f): without jq the doctor does not start" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "no"
+  rm -f "$TMP/doctor-called"
+  payload | HOME="$HOME_9" DFORGE_DOCTOR="$TMP/mark-doctor" bash "$SCRIPT" >/dev/null 2>&1
+  check "doctor (f): a cwd that is no directory starts no doctor" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "no"
+
+  # (g) doctor reports a month old are pruned
+  mkdir -p "$HOME_9/.claude/dforge/sessions/doctor"
+  printf '{}\n' > "$HOME_9/.claude/dforge/sessions/doctor/old.json"
+  printf '{}\n' > "$HOME_9/.claude/dforge/sessions/doctor/new.json"
+  touch -t 200001010000 "$HOME_9/.claude/dforge/sessions/doctor/old.json"
+  d_repo
+  d_ctx startup t9g-caller >/dev/null
+  check "doctor (g): a report 31 days old is removed, a recent one stays" \
+    "$(cd "$HOME_9/.claude/dforge/sessions/doctor" && ls old.json new.json 2>/dev/null | tr '\n' ' ')" "new.json "
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
