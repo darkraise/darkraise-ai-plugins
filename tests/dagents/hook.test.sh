@@ -497,6 +497,13 @@ ${DP}timed out after 10 s; run /dagents:doctor"
   check "doctor bounded without GNU timeout: no sleep 30 is left running" \
     "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
   [ -z "$slow" ] || kill "$slow" 2>/dev/null
+  # A doctor that ends at once under the watchdog: its lines and exit 1 kept, no wait for the bound.
+  printf '#!/usr/bin/env bash\nprintf "left: zzFast in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor\\n"\nexit 1\n' > "$TMP/fast-doctor"
+  t0=$(date +%s)
+  ctx=$(d_ctx startup t9d-nogt-fast DAGENTS_DOCTOR="$TMP/fast-doctor" PATH="$nogt_path")
+  took=$(( $(date +%s) - t0 ))
+  check "doctor bounded without GNU timeout: a doctor that ends at once keeps its line, with no wait" \
+    "$(grep -cxF "${DP}left: zzFast in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor" <<<"$ctx")|$([ "$took" -lt 8 ] && echo yes || echo "no: ${took}s")" "1|yes"
 
   # (e) many lines: each fitted to 240 characters, 1,500 in all, the rest counted
   d_repo
