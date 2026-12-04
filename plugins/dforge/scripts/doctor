@@ -225,7 +225,8 @@ check_tools() {
 # the prune deletes it.
 check_worktrees() {
   local out line name dir names=() dirs=() i
-  out=$(git worktree prune --dry-run -v 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
+  # git translates the message, and the name is read from it.
+  out=$(LC_ALL=C git worktree prune --dry-run -v 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
   while IFS= read -r line; do
     case $line in 'Removing worktrees/'*:*) ;; *) continue ;; esac
     name=${line#Removing worktrees/}
