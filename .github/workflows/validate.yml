@@ -16,11 +16,6 @@ on:
         type: choice
         options: [slice, full]
         default: full
-      runner:
-        description: "homelab: ghr's runner, falling back to GitHub's; hosted: GitHub's"
-        type: choice
-        options: [homelab, hosted]
-        default: homelab
       from:
         description: "the commit a slice dispatch compares against"
         type: string
@@ -30,8 +25,7 @@ permissions:
   contents: read
 
 # A newer push to a pull request cancels its older run. Every other run has a
-# group of its own: a full run of main dispatches release.yml, and the homelab
-# fallback below dispatches a run on the same ref before cancelling its own.
+# group of its own: a full run of main dispatches release.yml.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -53,7 +47,6 @@ jobs:
       scope: ${{ steps.plan.outputs.scope }}
       run: ${{ steps.plan.outputs.run }}
       windows: ${{ steps.plan.outputs.windows }}
-      split: ${{ steps.plan.outputs.split }}
       linux: ${{ steps.plan.outputs.linux }}
       linux_dagents: ${{ steps.plan.outputs.linux_dagents }}
       last_full: ${{ steps.plan.outputs.last_full }}
@@ -72,54 +65,13 @@ jobs:
           SCOPE_INPUT: ${{ inputs.scope }}
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
-          # True where validate runs on GitHub's runner: the opposite of the
-          # homelab job's condition and of the choice in validate's runs-on.
-          HOSTED: ${{ inputs.runner == 'hosted' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
         run: timeout 60s node scripts/ci-scope.mjs plan
-
-  # validate runs on ghr's homelab runner, except in a dispatched fallback run
-  # and a fork's pull request: ghr refuses fork jobs, which would run their
-  # code on the homelab host. The two conditions below must stay the same,
-  # and the scope job's HOSTED is their opposite.
-  # ghr starts a runner only once it sees a queued job, and GitHub cannot
-  # withdraw a queued job. If ghr has not started validate after five minutes,
-  # this dispatches the workflow again on GitHub's runners and cancels the run.
-  homelab:
-    name: Wait for the homelab runner
-    needs: scope
-    if: ${{ needs.scope.outputs.run == 'true' && inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.head_ref || github.ref_name }}
-          FROM: ${{ github.event.before || github.event.pull_request.base.sha }}
-          SCOPE: ${{ needs.scope.outputs.scope }}
-        run: |
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-          deadline=$((SECONDS + 300))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            # validate-dagents waits on dagents-changes and may not be listed yet,
-            # so both names must be there; a skipped job reads as completed.
-            ready=$(timeout 30s gh api "$jobs" --jq '[.jobs[] | select(.name == "validate" or .name == "validate-dagents") | .status] | length == 2 and all(. != "queued" and . != "waiting" and . != "pending")' || true)
-            if [ "$ready" = true ]; then
-              echo "The homelab runner took validate and validate-dagents, or validate-dagents was skipped."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::warning::No homelab runner took validate and validate-dagents in five minutes; running again on GitHub's runners."
-          timeout 30s gh workflow run validate.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f runner=hosted -f scope="$SCOPE" -f from="$FROM"
-          timeout 30s gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   validate:
     needs: scope
     if: needs.scope.outputs.run == 'true'
-    timeout-minutes: 50
-    runs-on: ${{ fromJSON((inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","linux","homelab"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -127,7 +79,6 @@ jobs:
         with:
           node-version: "22"
 
-      # A self-hosted runner may hold the tools already and have no sudo.
       - name: Install validation prerequisites
         timeout-minutes: 3
         run: |
@@ -180,22 +131,12 @@ jobs:
           timeout 60s "$CLAUDE" plugin validate plugins/dforge
           timeout 420s "$CLAUDE" plugin test plugins/dforge
 
-      # On GitHub's runner, which a fallback run uses, the suites outgrew 690 s
-      # on 2026-10-26 and 1500 s on 2026-11-30; the homelab runner takes about
-      # two thirds as long. A run on GitHub's runners leaves them to
-      # validate-shards.
-      - name: Run maintained regression suites
-        if: needs.scope.outputs.split != 'true'
-        timeout-minutes: 34
-        run: timeout --kill-after=10s 1950s node scripts/test-all.mjs
-
-  # GitHub's Linux runner has four processors, so a run there splits the
-  # suites over these jobs, which start beside validate; on the homelab runner
-  # validate runs them itself and this job is skipped.
+  # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
+  # they run split over these jobs, which start beside validate.
   validate-shards:
     name: validate suites (${{ matrix.shard }})
     needs: scope
-    if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.split == 'true' }}
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -278,8 +219,8 @@ jobs:
   validate-dagents:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
-    timeout-minutes: 50
-    runs-on: ${{ fromJSON((inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","linux","homelab"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -287,7 +228,6 @@ jobs:
         with:
           node-version: "22"
 
-      # A self-hosted runner may hold the tools already and have no sudo.
       - name: Install validation prerequisites
         timeout-minutes: 3
         run: |
@@ -324,20 +264,12 @@ jobs:
           timeout 60s "$CLAUDE" plugin validate plugins/dagents
           timeout 420s "$CLAUDE" plugin test plugins/dagents
 
-      # dagents' suites are dforge 4.17.1's, so they take the bound dforge's
-      # suites took on GitHub's runner rather than one measured on a dev host.
-      # A run on GitHub's runners leaves them to validate-dagents-shards.
-      - name: Run dagents regression suites
-        if: needs.scope.outputs.split != 'true'
-        timeout-minutes: 27
-        run: timeout --kill-after=10s 1500s node scripts/test-all.mjs --plugin dagents
-
-  # The dagents suites of a run on GitHub's runners, as validate-shards is for
-  # the main suites; it runs when validate-dagents does.
+  # The dagents suites, as validate-shards is for the main suites; it runs
+  # when validate-dagents does.
   validate-dagents-shards:
     name: validate-dagents suites (${{ matrix.shard }})
     needs: [scope, dagents-changes]
-    if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.split == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
+    if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -368,12 +300,10 @@ jobs:
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
 
-  # Waiting for homelab keeps a run the fallback cancels from also starting
-  # Windows jobs that the hosted run it dispatched starts again.
   windows:
     name: Windows (${{ matrix.shard }})
-    needs: [scope, homelab]
-    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 75
     strategy:
@@ -423,8 +353,8 @@ jobs:
 
   windows-dagents:
     name: Windows dagents (${{ matrix.shard }}/8)
-    needs: [scope, homelab, dagents-changes]
-    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && needs.scope.outputs.scope == 'full' && needs.dagents-changes.outputs.dagents == 'true' && contains(fromJSON('["success","skipped"]'), needs.homelab.result) }}
+    needs: [scope, dagents-changes]
+    if: ${{ needs.scope.outputs.run == 'true' && needs.scope.outputs.scope == 'full' && needs.dagents-changes.outputs.dagents == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 75
     strategy:
@@ -516,11 +446,11 @@ jobs:
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
 
-  # ci-scope.mjs releases only a full run of main in which every job passed
-  # (homelab may be skipped, as in the hosted fallback run). The dispatch
-  # carries the commit, and release.mjs releases nothing if main moved past it.
+  # ci-scope.mjs releases only a full run of main in which every job passed.
+  # The dispatch carries the commit, and release.mjs releases nothing if main
+  # moved past it.
   release:
-    needs: [scope, homelab, validate, validate-shards, dagents-changes, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
+    needs: [scope, validate, validate-shards, dagents-changes, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
