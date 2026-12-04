@@ -193,6 +193,8 @@ const RELEASE_GRACE_MS = 5_000
 const NEW_CHAIN_ORIGINS = new Set<PromptOrigin['kind']>(['composer', 'bridge', 'sdk', 'channel', 'slack-ping', 'plugin'])
 // While the cockpit is drawn its files are checked every POLL_MS, git and the context breakdown every DETAIL_EVERY ticks.
 const POLL_MS = 2_000
+// How long a Resume whose prompt never ran keeps the other stopped-run boxes hidden.
+const RESUME_WAIT_MS = 10 * 60_000
 const DETAIL_EVERY = 5
 // The pending actions whose stage the watchdog arms again when no timer holds
 // it; a pending resume resubmits the run's first prompt.
@@ -721,6 +723,10 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     if (e.agentId !== undefined) return next(e)
     S.isMainTurn = true
+    if (S.resumePrompt !== null && e.text === S.resumePrompt) {
+      S.resumePrompt = null
+      S.isResumeTurn = true
+    }
     S.releaseTimer?.cancel()
     S.releaseTimer = null
     await flushSettingNote($)
@@ -801,6 +807,11 @@ export const register: Register = on => {
       S.noticeEndedFor = await $.session.id().catch(() => S.noticeEndedFor)
       if ((await read($, settingsNotice)) !== null) await update($, settingsNotice, () => null)
       await trackAutoRun($)
+      if (S.isResumeTurn) {
+        S.isResumeTurn = false
+        // The resume's own turn ended with its run never active: refused, declined or failed.
+        if (S.resumingRun !== null && !S.isResumingSeen) endResume($)
+      }
       if (e.reason === 'error') await bookApiError($)
       else if (e.reason === 'answer' && S.isApiErrorBooked) {
         S.isApiErrorBooked = false
@@ -2669,6 +2680,10 @@ const S = {
   // The stopped run ↻ Resume run was pressed for, which hides the other boxes until it runs and stops again; whether it has read active since.
   resumingRun: null as string | null,
   isResumingSeen: false,
+  // The resume prompt until its turn starts; then that turn is running.
+  resumePrompt: null as string | null,
+  isResumeTurn: false,
+  resumingSince: 0,
   // The session whose first main turn ended: its settings notice is gone for good.
   noticeEndedFor: null as string | null,
   // Whether a main-loop turn is running; a subagent's approval wait does not set it, as it does isTurnLive.
@@ -3129,17 +3144,33 @@ async function autoRunArgv($: EngineInterface, sessionId: string, args: string[]
 // What `auto-run cd-prefix --dir DIR` prints, trimmed; empty on any failure.
 async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string> {
   const ran = await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir]), { timeoutMs: 15_000 }).catch(() => null)
-  return ran?.exitCode === 0 ? ran.stdout.trim() : ''
+  const prefix = ran?.exitCode === 0 ? ran.stdout.trim() : ''
+  return /^cd '[^'\n]*' &&$/.test(prefix) ? prefix : ''
 }
 
 // ↻ Resume run: the resume prompt as the person's own, and the other boxes
 // hidden until the resumed run has run and stopped again.
 async function resumeStoppedRun($: EngineInterface, run: CockpitStoppedRun) {
-  const prefix = run.workspace === null ? '' : await autoCdPrefixFor($, run.workspace)
+  // One resume at a time: a second press while one is in flight does nothing.
+  if (S.resumingRun !== null) return
   S.resumingRun = run.id
   S.isResumingSeen = false
+  S.isResumeTurn = false
+  S.resumingSince = await $.clock.now()
   $.ui.invalidate('ui.render')
-  await $.prompt.submit({ text: stoppedRunPrompt($.plugin.root, prefix === '' ? '' : `${prefix} `, run, 'dagents:resume-execution'), asUser: true })
+  const prefix = run.workspace === null ? '' : await autoCdPrefixFor($, run.workspace)
+  const text = stoppedRunPrompt($.plugin.root, prefix === '' ? '' : `${prefix} `, run, 'dagents:resume-execution')
+  S.resumePrompt = text
+  await $.prompt.submit({ text, asUser: true }).catch(() => endResume($))
+}
+
+// The other boxes back: the resume ended, or never took.
+function endResume($: EngineInterface) {
+  S.resumingRun = null
+  S.isResumingSeen = false
+  S.resumePrompt = null
+  S.isResumeTurn = false
+  $.ui.invalidate('ui.render')
 }
 
 // The settings notice from this session's doctor report (scripts/session-start.sh),
@@ -3168,11 +3199,11 @@ async function trackAutoRun($: EngineInterface) {
   const resumed = S.resumingRun === null ? undefined : [...(mine === null ? [] : [mine.text]), ...others].find(text => runIdOf(text) === S.resumingRun)
   if (resumed !== undefined) {
     if (activeRunOwner(resumed) !== null) S.isResumingSeen = true
-    else if (S.isResumingSeen) {
-      S.resumingRun = null
-      S.isResumingSeen = false
-    }
+    else if (S.isResumingSeen) endResume($)
   }
+  // A resume whose prompt never ran (abandoned, or its run file gone) gives way after a while.
+  if (S.resumingRun !== null && !S.isResumingSeen && !S.isResumeTurn
+    && (resumed === undefined || (await $.clock.now()) - S.resumingSince > RESUME_WAIT_MS)) endResume($)
   const boxes =
     now?.active === true
       ? []
