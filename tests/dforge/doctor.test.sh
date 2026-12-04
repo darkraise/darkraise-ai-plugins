@@ -352,6 +352,26 @@ check "housekeeping: a failing migrate is left as could not run" \
   "$(has "left: older layout could not run: migrate broke")|$st" "1|1"
 rm -rf "$TMP/lh-plugin"
 
+# darkmem stores: a dead owner's lock under the mirror's ledger root is swept;
+# with no node, the doctor says node is required instead of guessing a root.
+. "$HERE/fixtures/darkmem-stores.sh"
+repo
+MIRROR=$(stores_home "$HOME" "$R" dmproj local darkmem)
+mkdir -p "$MIRROR/work/sdd/m.lockd"
+sleep 0 & gone=$!; wait "$gone"
+printf '%s\n' "$gone" > "$MIRROR/work/sdd/m.lockd/pid"; uname -n > "$MIRROR/work/sdd/m.lockd/host"
+out=$(doc --session "$CALLER" 2>&1); st=$?
+check "housekeeping: a dead owner's lock under the darkmem ledger root is removed" \
+  "$(has "fixed: removed lock $MIRROR/work/sdd/m.lockd")|$([ -d "$MIRROR/work/sdd/m.lockd" ] && echo left || echo gone)" "1|gone"
+if PATH="$NONODE_PATH" command -v node >/dev/null 2>&1; then
+  printf 'skip - housekeeping: node stays on PATH here\n'
+else
+  out=$(PATH="$NONODE_PATH" doc --session "$CALLER" 2>&1); st=$?
+  check "housekeeping: no node while darkmem stores are applied is left" \
+    "$(has "left: node is required while darkmem stores are applied — install Node or set the stores local")|$st" "1|1"
+fi
+rm -f "$HOME/.dforge/stores.json" "$HOME/.dforge/config.json"
+
 # A doctor killed while auto-run settles the finish lock of a run it stopped
 # has already said the stop: the line is printed before the settle's git runs.
 repo
