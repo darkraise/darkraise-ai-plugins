@@ -158,7 +158,13 @@ _bounded_watchdog() {
   wait "$pid" 2>/dev/null
   status=$?
   # A member of CMD's group that outlived it keeps the watchdog, so its
-  # signals still reach the survivor at the bound.
+  # signals still reach the survivor at the bound. Members TERMed with CMD
+  # may still be exiting when CMD's wait returns: give them a second.
+  local tries=0
+  while [ "$tries" -lt 10 ] && kill -0 -- "-$pid" 2>/dev/null; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
   if ! kill -0 -- "-$pid" 2>/dev/null; then
     kill -TERM -- "-$watchdog" 2>/dev/null
   fi
