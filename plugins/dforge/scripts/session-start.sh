@@ -195,7 +195,8 @@ case ${source_event:-} in
                 line[++n] = cut("dforge doctor: " $0)
                 if (index($0, "fixed: stopped auto run ") == 1) {
                   id = substr($0, 25); sub(/ .*/, "", id)
-                  line[++n] = cut("dforge doctor: the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run " id "; do not resume it unasked")
+                  # The id comes from a run file: only a plain one goes into a command.
+                  if (id ~ /^[A-Za-z0-9._-]+$/ && length(id) <= 64) line[++n] = cut("dforge doctor: the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run " id "; do not resume it unasked")
                 }
               }
               END {
