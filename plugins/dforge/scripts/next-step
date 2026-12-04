@@ -924,7 +924,12 @@ if [ -n "$prompt" ]; then
   # --print writes nothing, so it records no version mismatch either.
   ar_checked=${AR_VERSION_CHECKED:-}
   [ "$print_only" -ne 1 ] || ar_checked=1
-  prefix=$(AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" cd-prefix --dir "$dir" 2>/dev/null) || prefix=""
+  # Only an auto run's prompt goes to a cleared session that starts elsewhere;
+  # cd-prefix --dir itself answers without a run.
+  prefix=""
+  if AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status >/dev/null 2>&1; then
+    prefix=$(AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" cd-prefix --dir "$dir" 2>/dev/null) || prefix=""
+  fi
   [ -z "$prefix" ] || enter="Your session starts elsewhere: run every command as \`${prefix}…\`."
   prompt="Start in \`$dir\` ($t_where); its handoff is \`$handoff\`. $enter $claim_clause$prompt"
 fi
