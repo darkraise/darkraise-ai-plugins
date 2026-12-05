@@ -899,7 +899,7 @@ refuse_if_held() {
   ! session_gone "$held" || return 0
   now=$(date +%s) at=$(claim_field "$file" at)
   [[ $at =~ ^[0-9]+$ ]] || at=$now
-  if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status > /dev/null 2>&1; then
+  if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" bound > /dev/null 2>&1; then
     local stop_rc=0
     bash "$(cd "$(dirname "$0")" && pwd)/auto-run" stop --reason "handoff $key is held by ${held:0:8}" > /dev/null 2>&1 || stop_rc=$?
     [ "$stop_rc" -eq 0 ] || printf 'next-step: auto-run stop failed (status %s); the run is still active\n' "$stop_rc" >&2
@@ -927,7 +927,7 @@ if [ -n "$prompt" ]; then
   # Only an auto run's prompt goes to a cleared session that starts elsewhere;
   # cd-prefix --dir itself answers without a run.
   prefix=""
-  if AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status >/dev/null 2>&1; then
+  if AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" bound >/dev/null 2>&1; then
     prefix=$(AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" cd-prefix --dir "$dir" 2>/dev/null) || prefix=""
   fi
   [ -z "$prefix" ] || enter="Your session starts elsewhere: run every command as \`${prefix}…\`."

@@ -1104,6 +1104,12 @@ err=$(t3 --session t3-caller stop --stale --run "$(t3_id t3g-live)" 2>&1 >/dev/n
 check "stop --stale --run (g): a named run with a live owner says only the plain line" \
   "$st|$err" "3|auto-run: no auto run has a gone owner"
 
+# (i) bound answers with its exit alone: 0 for the run's session, 3 for another
+t3_repo
+t3_start t3i-own
+check "bound (i): the run's session is bound, another is not" \
+  "$(t3 --session t3i-own bound >/dev/null 2>&1; echo $?)|$(t3 --session t3i-other bound 2>/dev/null; echo $?)" "0|3"
+
 # (h) with no calling session the reason names no stopper and stoppedBy stays unset
 t3_repo
 t3_start t3h-own; beat t3h-own 1800
@@ -1116,7 +1122,7 @@ NORUN="$TMP/norun"; git init -q "$NORUN"
 KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$HERE/../../plugins/dforge/scripts" "$KIT/"
 printf 'exit 99\n' > "$KIT/scripts/lib/context.sh"
 # A session with a binding may have its run elsewhere, so this one has none.
-for sub in pending status; do
+for sub in pending status bound; do
   (cd "$NORUN" && bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
   check "no run: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
 done
