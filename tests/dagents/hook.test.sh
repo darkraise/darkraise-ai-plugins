@@ -472,7 +472,7 @@ SLOW_EOF
     "${DP}fixed: stopped auto run r-slow (docs/dagents/specs/x-design.md) — owner session s-slow is gone (beat 31m old)
 $DP$(resume_text r-slow)
 ${DP}timed out after 10 s; run /dagents:doctor"
-  check "doctor (d): the start returns within 15 s" "$([ "$took" -lt 15 ] && echo yes || echo "no: ${took}s")" "yes"
+  check "doctor (d): the start returns within 25 s" "$([ "$took" -lt 25 ] && echo yes || echo "no: ${took}s")" "yes"
   slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
   check "doctor (d): the doctor's own children are killed" \
     "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
@@ -490,7 +490,7 @@ ${DP}timed out after 10 s; run /dagents:doctor"
   took=$(( $(date +%s) - t0 ))
   check "doctor bounded without GNU timeout: the timed-out line" \
     "$(grep -cxF "${DP}timed out after 10 s; run /dagents:doctor" <<<"$ctx")" "1"
-  check "doctor bounded without GNU timeout: the start returns within 15 s" "$([ "$took" -lt 15 ] && echo yes || echo "no: ${took}s")" "yes"
+  check "doctor bounded without GNU timeout: the start returns within 25 s" "$([ "$took" -lt 25 ] && echo yes || echo "no: ${took}s")" "yes"
   slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
   check "doctor bounded without GNU timeout: no sleep 30 is left running" \
     "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"

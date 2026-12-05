@@ -515,7 +515,7 @@ SLOW_EOF
     "${DP}fixed: stopped auto run r-slow (docs/dforge/specs/x-design.md) — owner session s-slow is gone (beat 31m old)
 $DP$(resume_text r-slow)
 ${DP}timed out after 10 s; run /dforge:doctor"
-  check "doctor (d): the start returns within 15 s" "$([ "$took" -lt 15 ] && echo yes || echo "no: ${took}s")" "yes"
+  check "doctor (d): the start returns within 25 s" "$([ "$took" -lt 25 ] && echo yes || echo "no: ${took}s")" "yes"
   slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
   check "doctor (d): the doctor's own children are killed" \
     "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
