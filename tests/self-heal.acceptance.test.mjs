@@ -140,7 +140,12 @@ function toolDir(w, { without = [], stubs = {} } = {}) {
       try { symlinkSync(join(dir, name), join(bin, name)); } catch { /* raced */ }
     }
   }
-  if (!skip.has('node') && !('node' in stubs)) symlinkSync(REAL_NODE, join(bin, 'node'));
+  // A runner's /usr/local/bin may hold a node other than the one running
+  // these tests, already linked above.
+  if (!skip.has('node') && !('node' in stubs)) {
+    rmSync(join(bin, 'node'), { force: true });
+    symlinkSync(REAL_NODE, join(bin, 'node'));
+  }
   for (const [name, body] of Object.entries(stubs)) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
