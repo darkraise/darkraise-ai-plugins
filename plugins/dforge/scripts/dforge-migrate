@@ -59,7 +59,7 @@ dir=${1:-$PWD}
 
 if dforge_timeout; then g() { "$DFORGE_TIMEOUT" 60 git "$@"; }; else g() { git "$@"; }; fi
 
-root=$(g -C "$dir" rev-parse --show-toplevel 2>/dev/null) \
+root=$(g -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) \
   || { echo "dforge-migrate: $dir is not inside a git repository" >&2; exit 2; }
 common=$(g -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
   || { echo "dforge-migrate: cannot read the git directory of $root" >&2; exit 2; }

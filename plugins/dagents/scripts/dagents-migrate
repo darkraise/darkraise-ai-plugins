@@ -76,7 +76,7 @@ dir=${1:-$PWD}
 
 if dagents_timeout; then g() { "$DAGENTS_TIMEOUT" 60 git "$@"; }; else g() { git "$@"; }; fi
 
-root=$(g -C "$dir" rev-parse --show-toplevel 2>/dev/null) \
+root=$(g -C "$(dr_native_path "$dir")" rev-parse --show-toplevel 2>/dev/null) \
   || { echo "dagents-migrate: $dir is not inside a git repository" >&2; exit 2; }
 common=$(g -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
   || { echo "dagents-migrate: cannot read the git directory of $root" >&2; exit 2; }
