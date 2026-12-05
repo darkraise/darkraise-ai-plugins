@@ -422,7 +422,11 @@ session's id; `auto-run resume` deletes `stoppedBy`. Its flags:
 `auto-run cd-prefix [--dir DIR]` prints `cd '<dir>' && ` when DIR (default:
 the run's checkout) is outside the directory the session started in, and
 nothing otherwise. With `--dir` it needs no run: the pane's `↻ Resume run`
-asks it for a stopped run's workspace.
+asks it for a stopped run's workspace. The checkout must be the top level of
+the main checkout or of a linked worktree of the working directory's
+repository, in both forms; anything else, a subdirectory or a directory that
+only poses as a git dir included, is refused with exit 4 and no cd. The cd
+names git's own top level, so a symlinked spelling is never printed.
 
 The cockpit's closed-session notice shows only in a session with no active run of its own.
 
