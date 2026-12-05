@@ -12,7 +12,7 @@ if [ "$fast_cmd" = --session ] && [ $# -ge 3 ] && [ -n "$2" ]; then fast_cmd=$3 
 # A caller with a binding may have its run in another checkout, and outside
 # a repository only the binding can find it.
 case "$fast_cmd:$fast_n" in
-  pending:1 | status:1)
+  pending:1 | status:1 | bound:1)
     . "$HERE/lib/dforge-dir.sh"
     fast_sid=${CLAUDE_CODE_SESSION_ID:-}
     [ "${1:-}" != --session ] || fast_sid=${2:-}
@@ -37,7 +37,7 @@ usage() {
 usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
        auto-run [--session ID] resume [--run ID]
        auto-run list
-       auto-run [--session ID] status | pending | task-complete | resumed | switch | stalled | carried
+       auto-run [--session ID] bound | status | pending | task-complete | resumed | switch | stalled | carried
        auto-run [--session ID] cd-prefix [--dir DIR]
        auto-run [--session ID] setup-branch NAME
        auto-run [--session ID] compacted [--seconds N]
@@ -68,6 +68,8 @@ stop --stale stops every run here whose owner session is gone, from any
       --run ID considers only the runs named; one whose beat is unreadable stays,
       and an ID that names no run is said on stderr.
       --dry-run prints what it would stop and changes nothing.
+bound exits 0 when a run is bound to this session and 3 when none is, and
+      prints nothing: status without the status line and the settings read.
 list prints one line per run of this repository: its id, state, phase,
       isolation, owner session and liveness, workspace and spec.
 resume resumes the stopped run whose workspace (its home while it has none)
@@ -189,6 +191,7 @@ case $cmd in
     ar_resume "${2:-}"
     ;;
   list) [ $# -eq 0 ] || usage; ar_list ;;
+  bound) [ $# -eq 0 ] || usage; bound ;;
   status) [ $# -eq 0 ] || usage; bound; ar_status && api_rungs ;;
   pending) [ $# -eq 0 ] || usage; bound; ar_pending ;;
   attach)

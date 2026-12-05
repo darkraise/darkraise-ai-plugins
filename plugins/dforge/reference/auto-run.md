@@ -74,7 +74,9 @@ end as Stopping says; do not rerun `task-close`.
 
 `scripts/auto-run status` exits 0 and names the phase, the regime, the pending
 action, the plan, the base and the register, then prints `api rungs: off`
-when the Decisions API is off and every API budget cap is 0. Every `scripts/auto-run` command
+when the Decisions API is off and every API budget cap is 0.
+`scripts/auto-run bound` prints nothing and exits 0 when a run is bound, 3
+when none is: a script that needs only that answer calls it. Every `scripts/auto-run` command
 exits 0 when done, 1 when it failed (no handoff file to read, or `jq` or
 `mktemp` failed), 2 on bad usage, 3 when no run is bound to this session, 4
 when refused, 5 when the run stopped (`handoff` for `after-compact`), 6
