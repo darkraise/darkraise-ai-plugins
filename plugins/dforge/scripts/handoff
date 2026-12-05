@@ -137,14 +137,24 @@ cmd_list() {
     fi
   fi
   now=$(date +%s)
-  dforge_handoff_files "$dir" | while IFS= read -r f; do
+  local files=() times=() i
+  while IFS= read -r f; do files+=("$f"); done < <(dforge_handoff_files "$dir")
+  # One stat for every file: a process per file costs seconds under Git Bash.
+  # A file gone meanwhile makes the counts differ, and each is then read alone.
+  if [ "${#files[@]}" -gt 0 ]; then
+    while IFS= read -r age; do times+=("$age"); done < <(stat -c %Y "${files[@]}" 2>/dev/null)
+    [ "${#times[@]}" -eq "${#files[@]}" ] || times=()
+  fi
+  for i in ${files[@]+"${!files[@]}"}; do
+    f=${files[$i]}
     if [ -n "$checkout" ]; then
       case $f in
         "$keep"*) ;;
         *) [ -n "$mirror" ] && [ "${f#"$mirror"}" != "$f" ] || continue ;;
       esac
     fi
-    age=$(mtime "$f") && age=$(( now - age )) || age=0
+    age=${times[$i]:-}; age=${age%$'\r'}
+    if [[ $age =~ ^[0-9]+$ ]]; then age=$(( now - age )); else age=$(mtime "$f") && age=$(( now - age )) || age=0; fi
     [ "$age" -ge 0 ] || age=0
     [ -z "$max_age" ] || [ "$age" -lt "$max_age" ] || continue
     key=${f##*/} && key=${key%.md}

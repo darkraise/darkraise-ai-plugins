@@ -224,16 +224,24 @@ dforge_handoff_key_check() {
 # worktree list` order, then the mirror's while progress is darkmem; never the
 # claims/ or notes/ contents, nor a file whose name is no handoff key.
 dforge_handoff_files() {
-  local wt f mirror=""
+  local wt f dir mirror="" wts=() long=()
   dforge_stores_init "${1:-}"
   # From a linked worktree the handoff directory is local; the ledger root is the mirror's.
   [ "$_DFORGE_PROGRESS_STORE" = darkmem ] && mirror="${_DFORGE_LEDGER_ROOT%/*}/handoff"
   if [ -n "$_DFORGE_TOP" ]; then
-    git -C "$(dr_native_path "$_DFORGE_TOP")" worktree list --porcelain 2>/dev/null | tr -d '\r' | sed -n 's/^worktree //p' |
     while IFS= read -r wt; do
-      wt=$(_dforge_path "$wt")
-      [ -d "$wt" ] || continue
-      for f in "$(dforge_dir state "$wt")"/handoff/*.md; do
+      wt=${wt%$'\r'}
+      case $wt in "worktree "*) [ -d "${wt#worktree }" ] && wts+=("${wt#worktree }") ;; esac
+    done < <(git -C "$(dr_native_path "$_DFORGE_TOP")" worktree list --porcelain 2>/dev/null)
+    # _dforge_path for every checkout in one cygpath: a process per checkout
+    # costs seconds under Git Bash. The checkouts exist, so -l expands each whole.
+    if [ "${#wts[@]}" -gt 0 ] && command -v cygpath >/dev/null 2>&1; then
+      while IFS= read -r wt; do long+=("${wt%$'\r'}"); done < <(cygpath -m -l "${wts[@]}" 2>/dev/null)
+      [ "${#long[@]}" -ne "${#wts[@]}" ] || wts=("${long[@]}")
+    fi
+    for wt in ${wts[@]+"${wts[@]}"}; do
+      dforge_dir_to dir state "$wt"
+      for f in "$dir"/handoff/*.md; do
         _dforge_handoff_listed "$f" && printf '%s\n' "$f"
       done
     done
