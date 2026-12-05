@@ -427,6 +427,15 @@ check "housekeeping: a migrate warning on stderr is not read as a handoff" \
   "$(has "left: docs/handoff/old.md is a handoff in an older layout (subject old work) — run /dforge:migrate")|$(grep -c 'a warning' <<<"$out")" "1|0"
 rm -rf "$TMP/lw-plugin"
 
+# Under --auto a host without node says nothing of the settings.
+if PATH="$NONODE_PATH" command -v node >/dev/null 2>&1; then
+  printf 'skip - doctor --auto: node stays on PATH here\n'
+else
+  repo
+  settings '{"codexLane":false}'
+  out=$(PATH="$NONODE_PATH" doc --auto --session "$CALLER" 2>&1); st=$?
+  check "doctor --auto: no node: no settings line" "$out|$st" "|0"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
