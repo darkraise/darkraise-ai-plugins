@@ -21,22 +21,30 @@ cockpit_ack_start() {
     # writing, the FIFO never reports end of file.
     idle="" fifo="${TMPDIR:-/tmp}/cockpit-ack.$BASHPID.$RANDOM"
     if ! { mkfifo "$fifo" && exec {idle}<>"$fifo"; }; then idle=""; fi
+    log=""; if [ -n "${COCKPIT_ACK_LOG:-}" ]; then log=$COCKPIT_ACK_LOG; ! command -v cygpath >/dev/null 2>&1 || log=$(cygpath -u "$log"); log="$log.$owner.$BASHPID"; fi
+    say() { [ -z "$log" ] || printf '%(%H:%M:%S)T %s\n' -1 "$*" >> "$log"; }
+    say "start owner=$owner pid=$BASHPID home=$home fifo=${idle:-none}"
+    passes=0 beat=$SECONDS
     while [ -d "$home" ] && kill -0 "$owner" 2>/dev/null; do
+      passes=$((passes + 1))
+      if [ $((SECONDS - beat)) -ge 5 ]; then say "beat passes=$passes fifo=${idle:-none}"; beat=$SECONDS; fi
       for f in "$dir"/*.json; do
         [ -f "$f" ] || continue
         text=""
         IFS= read -r -d '' text < "$f"
         [ "${last[$f]-}" != "$text" ] || continue
-        printf '%s' "$text" > "${f%.json}.seen" && last[$f]=$text
+        if printf '%s' "$text" > "${f%.json}.seen"; then last[$f]=$text; say "ack ${f##*/}"; else say "ack-failed ${f##*/}"; fi
       done
       if [ -n "$idle" ]; then
         # Any status but a timeout means the read did not wait.
         read -r -t 0.05 -u "$idle" _
-        [ $? -gt 128 ] || idle=""
+        rs=$?
+        [ $rs -gt 128 ] || { say "fifo read status=$rs, falling back to sleep"; idle=""; }
       else
         sleep 0.05
       fi
     done
+    say "end passes=$passes home=$([ -d "$home" ] && echo y || echo n) owner=$(kill -0 "$owner" 2>/dev/null && echo y || echo n)"
     rm -f "$fifo"
-  ) >/dev/null 2>&1 </dev/null & )
+  ) >/dev/null 2>>"${COCKPIT_ACK_LOG:-/dev/null}${COCKPIT_ACK_LOG:+.$$.err}" </dev/null & )
 }

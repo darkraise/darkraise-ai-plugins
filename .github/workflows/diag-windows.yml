@@ -1,0 +1,54 @@
+name: Windows diagnostics (temporary)
+on:
+  push:
+    branches: [diag/windows-2026-12-05]
+permissions:
+  contents: read
+jobs:
+  diag:
+    name: diag (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [6a, 6b, 6c, "2", "4", "5", "8", d2, d6]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install shell prerequisites
+        timeout-minutes: 3
+        shell: pwsh
+        run: choco install jq ripgrep --yes --no-progress
+      - name: Put the real jq before its shim
+        shell: pwsh
+        run: |
+          $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Run ${{ matrix.part }}
+        timeout-minutes: 75
+        shell: pwsh
+        env:
+          DR_TEST_BASH: C:/Program Files/Git/bin/bash.exe
+          MSYS: winsymlinks:nativestrict
+        run: |
+          $env:COCKPIT_ACK_LOG = "$($env:RUNNER_TEMP -replace '\\','/')/ack"
+          $p = '${{ matrix.part }}'
+          if ($p -like 'd*') { node scripts/test-all.mjs --plugin dagents --shard "$($p.Substring(1))/8" }
+          else { node scripts/test-all.mjs --shard "$($p.Substring(0,1))/9" }
+      - name: Stand-in cockpit logs
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP" || exit 0
+          for f in ack.*; do
+            [ -s "$f" ] || continue
+            case $f in *.err) echo "== $f (stderr)"; sed 's/^/    /' "$f" | head -n 40; continue ;; esac
+            acks=$(grep -c ' ack ' "$f")
+            echo "== $f: $(head -n 1 "$f" | cut -c1-200) | acks=$acks | last: $(tail -n 1 "$f")"
+            if [ "$acks" -eq 0 ] || grep -q -e 'fifo read status' -e 'ack-failed' "$f" || ! grep -q ' end ' "$f"; then
+              sed 's/^/    /' "$f" | head -n 80
+            fi
+          done
