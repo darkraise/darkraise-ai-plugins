@@ -89,6 +89,11 @@ function removeOldLeftovers(dir, staleMs) {
 // temporary name and renamed into place. A rename replaces an empty directory
 // on POSIX, so a lock that were ever empty could be replaced by a restore;
 // one that never is cannot. False when another lock got there first.
+// Windows refuses mkdir with EPERM, not EEXIST, while a directory of that name
+// is still being deleted: a release or a takeover's claim removed it and some
+// handle (another process's stat, antivirus) still has it open.
+const lockInTheWay = error => error.code === "EEXIST" || (process.platform === "win32" && error.code === "EPERM");
+
 function placeLock(dir, lock, owner) {
   if (process.platform === "win32") {
     // A Windows rename never replaces a directory, so an empty lock is safe
@@ -97,7 +102,7 @@ function placeLock(dir, lock, owner) {
     try {
       fs.mkdirSync(lock);
     } catch (error) {
-      if (error.code === "EEXIST") return false;
+      if (lockInTheWay(error)) return false;
       throw error;
     }
     fs.writeFileSync(path.join(lock, "owner.json"), JSON.stringify(owner));
@@ -151,7 +156,7 @@ export function acquireLock(dir, { staleMs = 10 * 60 * 1000, beforeTakeover, bef
         fs.mkdirSync(claim);
       } catch (error) {
         // Another process is taking this lock over; judge what it leaves.
-        if (error.code === "EEXIST") continue;
+        if (lockInTheWay(error)) continue;
         throw error;
       }
       try {
