@@ -203,12 +203,18 @@ fl_settled_json() {
   if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
     runs=$(ar_runs_json "$(_fl_primary)") || { printf '%s\n' "$json"; return 0; }
     if ! _fl_holder_live "$json" "$runs"; then
-      fl_frees "$json" && return 0
-      ar_jq -c --arg h "$FL_FAILED_HEAD" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' <<<"$json"
+      _fl_gone_settled "$json"
       return 0
     fi
   fi
   printf '%s\n' "$json"
+}
+
+# _fl_gone_settled JSON — fl_settled_json for a held lock whose holder is
+# gone: nothing when fl_frees, else the lock failed at the base's current head.
+_fl_gone_settled() {
+  fl_frees "$1" && return 0
+  ar_jq -c --arg h "$FL_FAILED_HEAD" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' <<<"$1"
 }
 
 # _fl_failed_left JSON — the doctor's line for a failed lock.
@@ -234,6 +240,8 @@ fl_settle_report() {
   [ -f "$file" ] || return 0
   json=$(fl_json)
   if [ -z "$json" ]; then
+    # Freed since the look above: an unlocked dry run does not hold it still.
+    [ -f "$file" ] || return 0
     printf 'left: %s cannot be read — finish-lock clear removes it\n' "$file"
     return 1
   fi
@@ -249,11 +257,13 @@ fl_settle_report() {
   if _fl_holder_live "$json" "$runs"; then
     FL_JUDGE=gone
     _fl_holder_live "$json" "$runs" && return 0
-    printf 'left: the finish lock is held by %s, owner %s — not settled\n' "$holder" "$SESSION_GONE_REASON"
+    printf 'left: the finish lock is held by %s, owner session is gone (%s), not dead — not settled\n' "$holder" "$SESSION_GONE_REASON"
     return 1
   fi
+  # The dry run settles the lock and runs already read: a second read could
+  # differ, and a failed one would leave the held lock to read as failed.
   if [ "$dry" = --dry-run ]; then
-    settled=$(fl_settled_json)
+    settled=$(_fl_gone_settled "$json")
   else
     if ! _fl_free_or_fail "$json"; then
       echo "left: finish lock could not run: $file could not be written"
