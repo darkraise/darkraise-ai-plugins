@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [6a, 6b, 6c, "2", "4", "5", "8", d2, d6]
+        part: ["2", "4", "6", "8", d6]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -46,7 +46,7 @@ jobs:
           for f in ack.*; do
             [ -s "$f" ] || continue
             case $f in *.err) echo "== $f (stderr)"; sed 's/^/    /' "$f" | head -n 40; continue ;; esac
-            acks=$(grep -c ' ack ' "$f")
+            acks=$(grep -c " ack " "$f" || true)
             echo "== $f: $(head -n 1 "$f" | cut -c1-200) | acks=$acks | last: $(tail -n 1 "$f")"
             if [ "$acks" -eq 0 ] || grep -q -e 'fifo read status' -e 'ack-failed' "$f" || ! grep -q ' end ' "$f"; then
               sed 's/^/    /' "$f" | head -n 80
