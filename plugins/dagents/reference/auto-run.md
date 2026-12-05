@@ -400,12 +400,12 @@ one whole block before it settles the run's finish lock:
 `auto-run: stopped <id> (<spec>) — owner session <session> is gone (<why>)`, a
 `pending decision: <decision as compact JSON>` line per decision, a
 `ruling: <ruling>` line per ruling with every
-run of line breaks made one space, and `auto-run: end of stop <id>`, the id left out
+run of control characters made one space, and `auto-run: end of stop <id>`, the id left out
 when it is not 1 to 64 of `A-Z a-z 0-9 . _ -`. A run file's decisions or rulings
 that cannot be read still print the first and last lines, and decisions that
 cannot be read add `auto-run: decisions unreadable` before the last. The listing it works from
-makes a line break or U+001F in a run's session, id or spec a space, and leaves out a
-run whose file path holds one. Exit 3 with
+makes every run of control characters in a run's session, id or spec one space, and
+leaves out a run whose file path holds a line break or U+001F. Exit 3 with
 `auto-run: no auto run has a gone owner` when there is none. The run's
 `stopped` reason is `owner session <session> is gone (<why>; stopped by session <id8>)`,
 or `(<why>)` with no calling session, and `stoppedBy` holds the calling
