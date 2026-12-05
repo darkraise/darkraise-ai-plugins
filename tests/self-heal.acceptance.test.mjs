@@ -736,7 +736,7 @@ test('A25: the doctor leaves a finish lock held when its session holder beat 181
   const before = readFileSync(file, 'utf8');
   const r = w.doctor(['--session', SID.caller]);
   assert.equal(readFileSync(file, 'utf8'), before);
-  assert.match(r.stdout, /^left: the finish lock is held by .*ownerAA.*, owner beat \S+ old — not settled$/m, r.stdout);
+  assert.match(r.stdout, /^left: the finish lock is held by .*ownerAA.*, owner session is gone \(beat \S+ old\), not dead — not settled$/m, r.stdout);
   assert.equal(r.status, 1);
   const settle = w.script('finish-lock', ['--session', SID.caller, 'settle']);
   assert.equal(readFileSync(file, 'utf8'), before, settle.stdout);

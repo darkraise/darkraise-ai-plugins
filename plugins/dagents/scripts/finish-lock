@@ -136,8 +136,14 @@ case $cmd in
     file=$(fl_file) && [ ! -f "$file" ] && exit 0
     out=$(ar_dir_locked fl_settle_report "$@")
     rc=$?
-    # Exit 1 promises a left line: say so when the run directory's lock failed.
-    if [ "$rc" -ne 0 ] && [ -z "$out" ]; then out="left: finish lock could not run: the run directory's lock could not be taken"; rc=1; fi
+    # Exit 1 promises a left line: say so when the run directory's lock failed,
+    # or a failure printed none.
+    if [ "$rc" -ne 0 ]; then
+      if [ -z "$out" ]; then out="left: finish lock could not run: the run directory's lock could not be taken"
+      elif ! grep -q '^left: ' <<<"$out"; then out="$out
+left: finish lock could not run: settle exited $rc"; fi
+      rc=1
+    fi
     [ -z "$out" ] || printf '%s\n' "$out"
     exit "$rc"
     ;;

@@ -641,7 +641,7 @@ before=$(sum)
 out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
 check "settle c: a gone holder that is not dead is reported, not settled" \
   "$st|$out|$([ "$(sum)" = "$before" ] && echo same)" \
-  "1|left: the finish lock is held by session s-set-00, owner beat 3m old — not settled|same"
+  "1|left: the finish lock is held by session s-set-00, owner session is gone (beat 3m old), not dead — not settled|same"
 beat_aged s-set-0003 0
 out=$(fl_in "$REPO" settle | tr -d '\r'); st=$?
 check "settle: a live holder and a free lock say nothing" \
