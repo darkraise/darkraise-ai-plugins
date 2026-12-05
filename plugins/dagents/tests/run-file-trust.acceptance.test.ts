@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
+import type { TestBody } from 'claude-code/testing'
 
 // Acceptance tests for the pane statements A14 to A17 and the pane half of A22
 // of the run-file-trust design spec (2026-12-05). They reach the
@@ -163,7 +164,7 @@ const fresh = (files: Files, cd?: World['cd']): World => ({ files, sessionId: 's
 const textsOf = async (ui: { findAll: (query: { type: string }) => Promise<{ text: string }[]> }) => (await ui.findAll({ type: 'Text' })).map(one => one.text)
 const boxesOf = async (ui: { findAll: (query: { type: string }) => Promise<{ text: string }[]> }) => (await textsOf(ui)).filter(text => text.startsWith('⏹ '))
 
-type Ui = Awaited<ReturnType<Parameters<Parameters<typeof test>[1]>[0]['ui']['mount']>>
+type Ui = Awaited<ReturnType<Parameters<TestBody>[0]['ui']['mount']>>
 async function resume(ui: Ui, clock: ReturnType<typeof world>, id: string) {
   await ui.press({ key: `pane-resume-run-${id}` })
   await settle(clock)
