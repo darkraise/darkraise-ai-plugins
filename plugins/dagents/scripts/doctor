@@ -87,6 +87,26 @@ unreadable_left() {
   say "left: auto run $run_spec of session ${run_sid:0:8}, beat unreadable — run /dagents:doctor again"
 }
 
+# Under --auto a stopped run's block is said as one line at its end line, a
+# count and an id from that line alone: the run file's text never reaches
+# session start's context.
+blk=0 blk_n=0
+auto_block_say() { # auto_block_say [ID] — the open block's line; no ID, or one not plain, is the not-plain form
+  local plain='^[A-Za-z0-9._-]+$' count
+  [ "$blk" -eq 1 ] || return 0
+  blk=0
+  if [ -n "${1:-}" ] && [ "${#1}" -le 64 ] && [[ $1 =~ $plain ]]; then
+    case $blk_n in
+      0) count="no pending decisions" ;;
+      1) count="1 pending decision" ;;
+      *) count="$blk_n pending decisions" ;;
+    esac
+    say "fixed: stopped auto run $1 — its owner session is gone; $count"
+  else
+    say "fixed: stopped an auto run whose id is not plain — scripts/auto-run list names it"
+  fi
+}
+
 seen=" " naming=0
 # stale_lines — C7's lines for what auto-run stop --stale prints on stdin,
 # each said as it arrives; what was read is kept in out.
@@ -97,6 +117,15 @@ stale_lines() {
     case $line in $'\034rc '*) rc=${line#$'\034rc '}; continue ;; '') continue ;; esac
     out="$out$line
 "
+    if [ "$auto" -eq 1 ]; then
+      case $line in
+        'auto-run: stopped '*) auto_block_say; blk=1 blk_n=0 ;;
+        'pending decision: '*) [ "$blk" -eq 0 ] || blk_n=$((blk_n + 1)) ;;
+        'auto-run: end of stop') auto_block_say ;;
+        'auto-run: end of stop '*) auto_block_say "${line#auto-run: end of stop }" ;;
+      esac
+      continue
+    fi
     case $line in
       'auto-run: stopped '* | 'auto-run: would stop '*)
         flush_decisions
@@ -118,6 +147,7 @@ stale_lines() {
         ;;
     esac
   done
+  auto_block_say
   flush_decisions
 }
 
@@ -134,7 +164,11 @@ stale_run() {
 stale_failed() {
   case $1 in 0 | 3) return 1 ;; esac
   local reason
-  reason=$(grep -Ev '^(auto-run: (stopped|would stop|gone, not dead) |pending decision: |ruling: )' <<<"$2" | head -n 1)
+  if [ "$auto" -eq 1 ]; then
+    say "left: auto runs could not run (auto-run exited $1) — run /dagents:doctor"
+    return 0
+  fi
+  reason=$(grep -Ev '^(auto-run: (stopped|would stop|gone, not dead) |auto-run: end of stop( |$)|pending decision: |ruling: )' <<<"$2" | head -n 1)
   say "left: auto runs could not run: ${reason:-auto-run exited $1}"
 }
 

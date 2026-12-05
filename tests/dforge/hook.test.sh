@@ -456,9 +456,8 @@ if command -v node >/dev/null 2>&1; then
       '{hook_event_name:"SessionStart",session_id:$sid,transcript_path:"/tmp/doctor-transcript.jsonl",cwd:$cwd,source:$src}' \
       | env HOME="$HOME_9" "$@" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""'
   }
-  stop_text() { # stop_text <owner> — the doctor's stop line for <owner>'s run in R9
-    printf 'fixed: stopped auto run %s (%s) — owner session %s is gone (beat 31m old)' \
-      "$(run_state_id "$R9" "$1")" "$(d_spec "$1")" "${1:0:8}"
+  stop_text() { # stop_text <owner> <count> — the doctor's stop line for <owner>'s run in R9
+    printf 'fixed: stopped auto run %s — its owner session is gone; %s' "$(run_state_id "$R9" "$1")" "$2"
   }
   resume_text() { printf 'the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run %s; do not resume it unasked' "$1"; }
   TWO='[{"id":"d-1","question":"Pick A or B?"},{"id":"d-2","question":"Keep the cache?"}]'
@@ -470,12 +469,11 @@ if command -v node >/dev/null 2>&1; then
     id=$(run_state_id "$R9" "$owner")
     ctx=$(d_ctx "$src" "$caller")
     check "doctor $src (a): the stop line, then the resume line" \
-      "$(grep -A1 -xF "$DP$(stop_text "$owner")" <<<"$ctx")|$(d_active "$owner")" \
-      "$DP$(stop_text "$owner")
+      "$(grep -A1 -xF "$DP$(stop_text "$owner" "2 pending decisions")" <<<"$ctx")|$(d_active "$owner")" \
+      "$DP$(stop_text "$owner" "2 pending decisions")
 $DP$(resume_text "$id")|false"
-    check "doctor $src (a): the pending decisions" \
-      "$(grep "^${DP}pending decision: " <<<"$ctx")" "${DP}pending decision: d-1 — Pick A or B?
-${DP}pending decision: d-2 — Keep the cache?"
+    check "doctor $src (a): no pending decision is said" \
+      "$(grep -c "^${DP}pending decision: " <<<"$ctx")" "0"
     check "doctor $src (a): the retired key is removed" \
       "$(grep -c "^${DP}fixed: removed codexLane (retired) — backup ~/.dforge/config.json\.[0-9]*\.bak$" <<<"$ctx")|$(tr -d ' \r\n' < "$HOME_9/.dforge/config.json")" "1|{}"
     check "doctor $src (a): the report names the key" "$(jq -c '.keys' < "$(d_report "$caller")" 2>/dev/null)" '["codexLane"]'
@@ -498,7 +496,7 @@ ${DP}pending decision: d-2 — Keep the cache?"
   d_run "$owner" '[]'; d_settings '{"zzNew":1}'
   ctx=$(d_ctx startup t9c-caller)
   check "doctor (c): exit 1 keeps the stop line and the left line" \
-    "$(grep -cxF "$DP$(stop_text "$owner")" <<<"$ctx")|$(grep -cxF "${DP}left: zzNew in ~/.dforge/config.json is not a dforge setting — run /dforge:doctor" <<<"$ctx")" "1|1"
+    "$(grep -cxF "$DP$(stop_text "$owner" "no pending decisions")" <<<"$ctx")|$(grep -cxF "${DP}left: zzNew in ~/.dforge/config.json is not a dforge setting — run /dforge:doctor" <<<"$ctx")" "1|1"
 
   # (d) a doctor past its 10 s bound: what it printed stays, the timed-out line follows
   d_repo
@@ -530,14 +528,15 @@ ${DP}timed out after 10 s; run /dforge:doctor"
   # (e) many lines: each fitted to 240 characters, 1,500 in all, the rest counted
   d_repo
   long="Q00 $(printf 'é%.0s' $(seq 1 150))"
-  many() { # many <tag> — six decisions, the first over 240 characters
-    local i out
-    out="{\"id\":\"$1-0\",\"question\":\"$long\"}"
-    for i in 1 2 3 4 5; do out="$out,{\"id\":\"$1-$i\",\"question\":\"Q$i $(printf 'x%.0s' $(seq 1 97))\"}"; done
-    printf '[%s]' "$out"
+  many() { # many <tag> — a stop line and six lines, the first over 240 characters
+    local i
+    printf 'fixed: stopped auto run r-%s — its owner session is gone; 6 pending decisions\n' "$1"
+    printf 'pending decision: %s-0 — %s\n' "$1" "$long"
+    for i in 1 2 3 4 5; do printf 'pending decision: %s-%s — Q%s %s\n' "$1" "$i" "$i" "$(printf 'x%.0s' $(seq 1 97))"; done
   }
-  d_run t9e-first-owner "$(many a)"; d_run t9e-second-owner "$(many b)"
-  ctx=$(d_ctx startup t9e-caller)
+  { many a; many b; } > "$TMP/many-lines"
+  printf '#!/usr/bin/env bash\ncat %q\n' "$TMP/many-lines" > "$TMP/many-doctor"
+  ctx=$(d_ctx startup t9e-caller DFORGE_DOCTOR="$TMP/many-doctor")
   lines=$(grep "^$DP" <<<"$ctx")
   check "doctor (e): every doctor line is at most 240 characters" "$(LC_ALL=C awk 'length > 240' <<<"$lines" | grep -c .)" "0"
   check "doctor (e): the doctor lines are at most 1,500 characters in all" \
@@ -548,6 +547,32 @@ ${DP}timed out after 10 s; run /dforge:doctor"
     "$(grep -c "^${DP}pending decision: [ab]-0 — Q00 é" <<<"$lines" | awk '{ print ($1 >= 1) }')|$(grep -c $'\xef\xbf\xbd' <<<"$ctx")" "1|0"
   check "doctor (e): the whole context stays under the hook's 10,000 characters" \
     "$([ "${#ctx}" -lt 10000 ] && echo yes || echo "no: ${#ctx}")" "yes"
+
+  # (i) no run-file text reaches the context, whatever field holds it
+  d_hand() { # d_hand <file> <owner> <jq filter> — a hand-written active run in R9 whose owner beat 31 min ago
+    mkdir -p "$R9/.dforge/sdd/auto-run"
+    jq -n --arg s "$2" "{active: true, session: \$s, startedAt: \"2026-01-01T00:00:00Z\", stopped: null, spec: \"docs/x.md\",
+      phase: \"execute\", isolation: \"worktree\", startCheckout: null, plan: null} + ($3)" > "$R9/.dforge/sdd/auto-run/$1.json"
+    d_beat "$2" 1860
+  }
+  MRK_RUN='{runId: "r-mrk", spec: "MRK spec", plan: "MRK plan", base: "MRK base", workspace: "MRK workspace", stopped: "MRK stopped",
+    rulings: ["MRK ruling"], decisions: [{id: "MRK id", question: "MRK question", options: ["MRK option"], reason: "MRK reason"}]}'
+  for src in startup resume clear fork; do
+    d_repo
+    d_hand r-mrk "MRK-$src-owner" "$MRK_RUN"
+    ctx=$(d_ctx "$src" "t9i-$src-caller")
+    check "doctor $src (i): run-file text stays out" \
+      "$(grep -c MRK <<<"$ctx")|$(grep -cxF "${DP}fixed: stopped auto run r-mrk — its owner session is gone; 1 pending decision" <<<"$ctx")|$(grep -cxF "$DP$(resume_text r-mrk)" <<<"$ctx")" \
+      "0|1|1"
+  done
+
+  # (j) a not-plain id gets no resume line
+  d_repo
+  d_hand r-np t9j-owner '{runId: "r-1 x"}'
+  ctx=$(d_ctx startup t9j-caller)
+  check "doctor (j): a not-plain id gets no resume line" \
+    "$(grep -cxF "${DP}fixed: stopped an auto run whose id is not plain — scripts/auto-run list names it" <<<"$ctx")|$(grep -c "^${DP}the owner can resume it" <<<"$ctx")|$(grep -c -- '--run r-1' <<<"$ctx")" \
+    "1|0|0"
 
   # (f) no jq: the doctor does not start; neither does it for a cwd that is not a directory
   printf '#!/usr/bin/env bash\n: > "%s"\n' "$TMP/doctor-called" > "$TMP/mark-doctor"

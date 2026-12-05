@@ -223,6 +223,17 @@ EOF
 out=$(cd "$SR" && bash "$S/suite-run" --timeout 60 -- bash "$TMP/bad-suite.sh" 2>&1)
 check "suite-run counts a failure after an invalid byte" "$(grep -c '^FAIL - after$' <<<"$out")" "1"
 
+# --- doctor --auto counts a stopped run's decisions under bash 3.2 ---
+DR="$TMP/doctor-repo"
+git init -q "$DR"
+git -C "$DR" commit -q --allow-empty -m init
+mkdir -p "$DR/.dagents/sdd/auto-run" "$HOME/.claude/dagents/sessions/cockpit"
+printf '%s\n' '{"runId":"r-smoke","active":true,"session":"smoke-owner","startedAt":"2026-01-01T00:00:00Z","stopped":null,"spec":"docs/s.md","phase":"execute","isolation":"worktree","startCheckout":null,"plan":null,"decisions":[{"id":"d1"},{"id":"d2"}]}' \
+  > "$DR/.dagents/sdd/auto-run/r-smoke.json"
+printf '%s\n' "$(( $(date +%s) - 1860 ))" > "$HOME/.claude/dagents/sessions/cockpit/smoke-owner"
+out=$(cd "$DR" && DAGENTS_NO_SETTINGS=1 bash "$S/doctor" --auto --session smoke-caller 2>&1)
+check "doctor --auto gives the count line" "$out" "fixed: stopped auto run r-smoke — its owner session is gone; 2 pending decisions"
+
 # dr_host_id on the host itself: LocalHostName from the real scutil on macOS.
 want=$(uname -n)
 if [ "$(uname -s)" = Darwin ]; then
