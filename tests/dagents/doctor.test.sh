@@ -219,7 +219,9 @@ path_without() { # path_without NAME... — PATH with a stand-in directory of li
   done
   printf '%s\n' "$out"
 }
+# The form git writes into a worktree record: native on Windows.
 REAL_TMP=$(cd "$TMP" && pwd -P)
+if command -v cygpath >/dev/null 2>&1; then REAL_TMP=$(cygpath -m "$REAL_TMP"); fi
 hk_worktrees() { # three worktrees: one removed, one locked and removed, one live
   git -C "$R" worktree add -q "$TMP/wt-gone-$N" -b "gone-$N"
   git -C "$R" worktree add -q "$TMP/wt-locked-$N" -b "locked-$N"
