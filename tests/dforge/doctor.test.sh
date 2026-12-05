@@ -389,11 +389,44 @@ fi
 exec '$(command -v git)' "\$@"
 SLOWGIT_EOF
 chmod +x "$TMP/slowgit/git"
-(cd "$R" && PATH="$(path_entry "$TMP/slowgit"):$PATH" timeout 8 bash "$DOC" --auto --session "$CALLER" > "$TMP/slow.out" 2>/dev/null)
+mkdir -p "$TMP/slow-tmpdir"
+(cd "$R" && TMPDIR="$TMP/slow-tmpdir" PATH="$(path_entry "$TMP/slowgit"):$PATH" timeout 8 bash "$DOC" --auto --session "$CALLER" > "$TMP/slow.out" 2>/dev/null)
 out=$(cat "$TMP/slow.out")
 check "doctor --auto killed during the settle: the stop was said" \
   "$(has "fixed: $(stopped_line "$SLOW" "beat 31m old")")|$(active "$SLOW")" "1|false"
+check "doctor --auto killed during the settle: no doctor file is left in TMPDIR" \
+  "$(ls -A "$TMP/slow-tmpdir" | grep -c '^doctor-')" "0"
 [ ! -f "$TMP/slowgit.pids" ] || while read -r p; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done < "$TMP/slowgit.pids"
+
+# A decision that is not an object, or not JSON, hides no other decision.
+repo
+DEAD=tdq-dead-owner
+start "$DEAD"; beat "$DEAD" 1860
+edit_run "$DEAD" '.decisions = ["just text", {id: "d-2", question: "Keep the cache?"}]'
+out=$(doc --session "$CALLER" 2>&1); st=$?
+check "doctor: a decision that is not an object is said, and the next one too" \
+  "$(grep '^pending decision: ' <<<"$out")" "pending decision: just text
+pending decision: d-2 — Keep the cache?"
+
+# A dead owner's lock that cannot be removed is left, not passed over.
+repo
+NR_LOCK="$R/.dforge/sdd/n.lockd"
+mkdir -p "$NR_LOCK"
+sleep 0 & gone=$!; wait "$gone"
+printf '%s\n' "$gone" > "$NR_LOCK/pid"; uname -n > "$NR_LOCK/host"; : > "$NR_LOCK/extra"
+out=$(doc --session "$CALLER" 2>&1); st=$?
+check "housekeeping: a dead owner's lock that cannot be removed is left" \
+  "$(grep -c "^left: lock $NR_LOCK could not be removed" <<<"$out")|$(grep -c "removed lock $NR_LOCK" <<<"$out")|$st" "1|0|1"
+
+# The older-layout check reads only migrate's stdout: a warning on stderr is no handoff.
+repo
+cp -R "$HERE/../../plugins/dforge" "$TMP/lw-plugin"
+printf '#!/usr/bin/env bash\necho "a warning" >&2\nprintf "docs/handoff/old.md\\told work\\n"\n' > "$TMP/lw-plugin/scripts/dforge-migrate"
+out=$(cd "$R" && timeout 60 bash "$TMP/lw-plugin/scripts/doctor" --session "$CALLER" 2>&1); st=$?
+check "housekeeping: a migrate warning on stderr is not read as a handoff" \
+  "$(has "left: docs/handoff/old.md is a handoff in an older layout (subject old work) — run /dforge:migrate")|$(grep -c 'a warning' <<<"$out")" "1|0"
+rm -rf "$TMP/lw-plugin"
+
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

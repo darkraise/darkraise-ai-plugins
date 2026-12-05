@@ -75,8 +75,11 @@ split_run() {
 decisions=()
 flush_decisions() {
   [ "${#decisions[@]}" -gt 0 ] || return 0
+  # Line by line, so one that is not an object, or not JSON, hides no other.
   printf '%s\n' "${decisions[@]}" |
-    ar_jq -r '"pending decision: \(.id) — \(.question | tostring | gsub("[\r\n]+"; " "))"' 2>/dev/null
+    ar_jq -R -r '(try fromjson catch .) as $d | "pending decision: "
+      + (if ($d | type) == "object" then "\($d.id) — \($d.question | tostring)" else $d | tostring end
+         | gsub("[\r\n]+"; " "))' 2>/dev/null
   decisions=()
 }
 
@@ -91,6 +94,7 @@ stale_lines() {
   local line
   out=""
   while IFS= read -r line; do
+    case $line in $'\034rc '*) rc=${line#$'\034rc '}; continue ;; '') continue ;; esac
     out="$out$line
 "
     case $line in
@@ -119,17 +123,11 @@ stale_lines() {
 
 # stale_run ARG... — auto-run ARG... through stale_lines as it runs, so a
 # doctor killed at session start's bound has said each run it stopped; sets
-# out and rc.
+# out and rc. The exit status comes last on the same stream, a line of its
+# own after \034rc, so no file outlives a killed doctor.
 stale_run() {
-  local rcf
-  rcf=$(mktemp "${TMPDIR:-/tmp}/doctor-rc.XXXXXX" 2>/dev/null) || {
-    out=$(ar_cmd "$@" 2>&1); rc=$?
-    stale_lines <<<"$out"
-    return
-  }
-  stale_lines < <(ar_cmd "$@" 2>&1; printf '%s' "$?" > "$rcf")
-  rc=$(cat "$rcf" 2>/dev/null); rm -f "$rcf"
-  rc=${rc:-1}
+  rc=1
+  stale_lines < <(ar_cmd "$@" 2>&1; printf '\n\034rc %s\n' "$?")
 }
 
 # stale_failed RC OUT — RC is neither a stop (0) nor nothing to stop (3).
@@ -213,13 +211,19 @@ check_layout() {
   legacy=$(dagents_legacy_layout "$top" | paste -sd, - | sed 's/,/, /g' | tr -d '\001-\037')
   [ -z "$legacy" ] || say "left: this repository still uses an older layout ($legacy) — run /dagents:migrate"
   ! dagents_dforge4_layout "$top" || say "left: dforge 4.x layout found (docs/dforge or .dforge) — run /dagents:migrate"
-  out=$(cd "$top" && bash "$HERE/dagents-migrate" --legacy-handoffs 2>&1 </dev/null); rc=$?
+  # Its stderr lines come back marked with \037: only stdout lists handoffs,
+  # and stderr holds the reason it failed.
+  out=$(cd "$top" && { bash "$HERE/dagents-migrate" --legacy-handoffs </dev/null 2>&1 1>&3 3>&- |
+    while IFS= read -r lh_path; do printf '\037%s\n' "$lh_path"; done; exit "${PIPESTATUS[0]}"; } 3>&1); rc=$?
   if [ "$rc" -ne 0 ]; then
-    say "left: older layout could not run: $(head -n 1 <<<"$out" | tr -d '\r')"
+    lh_path=$(grep -m 1 $'^\037' <<<"$out") || lh_path=$(head -n 1 <<<"$out")
+    lh_path=${lh_path#$'\037'}
+    say "left: older layout could not run: $(tr -d '\r' <<<"$lh_path")"
     return
   fi
   while IFS=$'\t' read -r lh_path lh_subject; do
     [ -n "$lh_path" ] || continue
+    case $lh_path in $'\037'*) continue ;; esac
     say "left: $lh_path is a handoff in an older layout (subject $lh_subject) — run /dagents:migrate"
   done < <(tr -d '\r' <<<"$out")
 }
@@ -246,7 +250,7 @@ check_worktrees() {
   fi
   out=$(git worktree prune 2>&1) || { say "left: worktree records could not run: $(head -n 1 <<<"$out")"; return; }
   for ((i = 0; i < ${#names[@]}; i++)); do
-    if [ -e "$common/worktrees/${names[i]}" ]; then say "left: worktree records could not run: ${dirs[i]} is still recorded"
+    if [ -e "$common/worktrees/${names[i]}" ]; then say "left: worktree record ${dirs[i]} is still there after git worktree prune"
     else say "fixed: pruned worktree record ${dirs[i]}"; fi
   done
 }
@@ -254,7 +258,7 @@ check_worktrees() {
 # check_locks — lock directories whose owner provably exited, in every place
 # dagents keeps one; dr_lock_reclaim removes them, under its own guard.
 check_locks() {
-  local primary state roots=() d lock
+  local primary state roots=() d lock pid now
   primary=$(ar_primary_root 2>/dev/null) || primary=$top
   roots+=("$common/dagents/locks")
   for d in "$primary" "$top"; do
@@ -265,7 +269,14 @@ check_locks() {
     [ -n "$lock" ] && [ -d "$lock" ] || continue
     dr_lock_reclaimable "$lock" || continue
     if [ "$dry" -eq 1 ]; then say "would fix: removed lock $lock"
-    elif dr_lock_reclaim "$lock" && [ ! -e "$lock" ]; then say "fixed: removed lock $lock"; fi
+    else
+      pid=$(cat "$lock/pid" 2>/dev/null)
+      if dr_lock_reclaim "$lock" && [ ! -e "$lock" ]; then say "fixed: removed lock $lock"
+      # A lock another owner took since is theirs; this one the reclaim failed on.
+      elif [ -e "$lock" ] && { now=$(cat "$lock/pid" 2>/dev/null); [ -z "$now" ] || [ "$now" = "$pid" ]; }; then
+        say "left: lock $lock could not be removed — remove it once nothing uses it"
+      fi
+    fi
   done < <(for d in "${roots[@]}"; do
       [ -n "$d" ] && [ -d "$d" ] || continue
       find "$d" -type d \( -name .lockd -o -name '*.lockd' -o -name '*.reclaim' -o -name '*.reclaim.stale-*' \) -prune -print 2>/dev/null
