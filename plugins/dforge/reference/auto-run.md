@@ -527,8 +527,15 @@ sends one Discord `blocked` notice when a run stops with a reason.
 
 `scripts/auto-run stop --stale` stops every active run of the repository
 whose owner session is gone, never the calling session's own, printing for each
-`auto-run: stopped <id> (<spec>) — owner session <session> is gone (<why>)` and then
-its `pending decision: …` and `ruling: …` lines; exit 3 with
+one whole block before it settles the run's finish lock:
+`auto-run: stopped <id> (<spec>) — owner session <session> is gone (<why>)`, a
+`pending decision: <decision as compact JSON>` line per decision, a
+`ruling: <ruling>` line per ruling with every
+run of line breaks made one space, and `auto-run: end of stop <id>`, the id left out
+when it is not 1 to 64 of `A-Z a-z 0-9 . _ -`. A run file's decisions or rulings
+that cannot be read still print the first and last lines. The listing it works from
+makes a line break or U+001F in a run's session, id or spec a space, and leaves out a
+run whose file path holds one. Exit 3 with
 `auto-run: no auto run has a gone owner` when there is none. The run's
 `stopped` reason is `owner session <session> is gone (<why>; stopped by session <id8>)`,
 or `(<why>)` with no calling session, and `stoppedBy` holds the calling

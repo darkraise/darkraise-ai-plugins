@@ -1205,6 +1205,27 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
 # as `gone, not dead`. Return 3 when no run stopped or would.
 ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 
+# _ar_stale_block FILE STOPLINE — what stop --stale says for the run in FILE,
+# printed whole before the settle: STOPLINE, a line per pending decision and
+# per ruling, then an end line naming the id only when it is plain. Run-file
+# text is untrusted, so a ruling is kept to one line and a reader of the
+# stream knows where the block ends. A failed read still prints both ends.
+_ar_stale_block() {
+  local decisions rulings rid line plain='^[A-Za-z0-9._-]+$' out=$2
+  decisions=$(ar_jq -c '(.decisions // [])[]' < "$1" 2>/dev/null) || true
+  rulings=$(ar_jq -r '(.rulings // [])[] | tostring | gsub("[\r\n]+"; " ")' < "$1" 2>/dev/null) || true
+  if [ -n "$decisions" ]; then
+    while IFS= read -r line; do out+=$'\n'"pending decision: $line"; done <<<"$decisions"
+  fi
+  if [ -n "$rulings" ]; then
+    while IFS= read -r line; do out+=$'\n'"ruling: $line"; done <<<"$rulings"
+  fi
+  rid=$(_ar_run_id "$1")
+  if [ "${#rid}" -le 64 ] && [[ $rid =~ $plain ]]; then out+=$'\n'"auto-run: end of stop $rid"
+  else out+=$'\n'"auto-run: end of stop"; fi
+  printf '%s\n' "$out"
+}
+
 _ar_stop_stale_locked() {
   local file sid id spec n=0 json why reason by="" wants=()
   json=$(ar_runs_json) || return 1
@@ -1235,11 +1256,11 @@ _ar_stop_stale_locked() {
     fi
     if [ -n "$by" ]; then reason="owner session $sid is gone ($why; stopped by session $by)"
     else reason="owner session $sid is gone ($why)"; fi
-    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)" || return 1
-    ar_jq -c '(.decisions // [])[]' < "$file" | sed 's/^/pending decision: /'
-    ar_jq -r '(.rulings // [])[]' < "$file" | sed 's/^/ruling: /'
-  done < <(ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "")[]
-    | [.file, .session // "", .id, .spec // "none"] | join("\u001f")' <<<"$json")
+    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" "$(_ar_stale_block "$file" "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)")" || return 1
+  done < <(ar_jq -r 'map(select(.active) | select(.file | test("[\n\r\u001f]") | not))
+    | sort_by(.startedAt // "")[]
+    | [.file] + ([.session // "", .id, .spec // "none"] | map(tostring | gsub("[\n\r\u001f]"; " ")))
+    | join("\u001f")' <<<"$json")
   [ "$n" -gt 0 ] || { echo "auto-run: no auto run has a gone owner" >&2; return 3; }
 }
 
