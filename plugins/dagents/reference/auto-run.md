@@ -402,7 +402,8 @@ one whole block before it settles the run's finish lock:
 `ruling: <ruling>` line per ruling with every
 run of line breaks made one space, and `auto-run: end of stop <id>`, the id left out
 when it is not 1 to 64 of `A-Z a-z 0-9 . _ -`. A run file's decisions or rulings
-that cannot be read still print the first and last lines. The listing it works from
+that cannot be read still print the first and last lines, and decisions that
+cannot be read add `auto-run: decisions unreadable` before the last. The listing it works from
 makes a line break or U+001F in a run's session, id or spec a space, and leaves out a
 run whose file path holds one. Exit 3 with
 `auto-run: no auto run has a gone owner` when there is none. The run's

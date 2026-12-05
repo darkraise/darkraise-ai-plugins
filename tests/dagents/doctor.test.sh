@@ -437,10 +437,14 @@ repo
 dead_run r-a tka-a '{decisions: [range(12) | {id: "d\(.)", question: "q"}]}'
 dead_run r-b tka-b '{decisions: [{id: "d", question: "q"}]}'
 dead_run r-c tka-c '{}'
+dead_run r-d tka-d '{decisions: "oops"}'
 out=$(doc --auto --session "$CALLER" 2>&1)
 check "doctor --auto: the count forms" \
   "$(has "fixed: stopped auto run r-a — its owner session is gone; 12 pending decisions")|$(has "fixed: stopped auto run r-b — its owner session is gone; 1 pending decision")|$(has "fixed: stopped auto run r-c — its owner session is gone; no pending decisions")|$(grep -c '^pending decision:' <<<"$out")" \
   "1|1|1|0"
+check "doctor --auto: decisions that cannot be read are never said as none" \
+  "$(has "fixed: stopped auto run r-d — its owner session is gone; pending decisions unreadable")|$(grep -c 'r-d .*no pending decisions' <<<"$out")" \
+  "1|0"
 
 repo
 dead_run 'r;$(id)' tkn-1 '{}' np1

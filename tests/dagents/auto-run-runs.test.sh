@@ -458,9 +458,9 @@ check "stop --stale: the block precedes the settle" "$(cat "$TMP/gate.count" 2>/
 fresh stb5
 dead_run r-bad s-stb-0007 '{decisions: "oops"}'
 out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
-check "stop --stale: a failed decisions read keeps the stop and end lines" \
-  "$(grep -cxF "$(stopped_as r-bad docs/blk.md s-stb-0007)" <<<"$out")|$(grep -cx 'auto-run: end of stop r-bad' <<<"$out")|$(field "$R/.dagents/sdd/auto-run/r-bad.json" '.active')" \
-  "1|1|false"
+check "stop --stale: a failed decisions read keeps the stop and end lines and says so" \
+  "$(grep -cxF "$(stopped_as r-bad docs/blk.md s-stb-0007)" <<<"$out")|$(grep -cx 'auto-run: decisions unreadable' <<<"$out")|$(grep -cx 'auto-run: end of stop r-bad' <<<"$out")|$(field "$R/.dagents/sdd/auto-run/r-bad.json" '.active')" \
+  "1|1|1|false"
 
 fresh ls6
 ar_in "$R" --session s-list-0024 start --spec "$SP/l24-design.md" --isolation worktree >/dev/null 2>&1

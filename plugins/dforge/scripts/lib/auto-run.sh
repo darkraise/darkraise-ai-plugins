@@ -1239,14 +1239,16 @@ ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 # printed whole before the settle: STOPLINE, a line per pending decision and
 # per ruling, then an end line naming the id only when it is plain. Run-file
 # text is untrusted, so a ruling is kept to one line and a reader of the
-# stream knows where the block ends. A failed read still prints both ends.
+# stream knows where the block ends. A failed read still prints both ends,
+# and a failed decisions read says so, so the count is never taken as none.
 _ar_stale_block() {
-  local decisions rulings rid line plain='^[A-Za-z0-9._-]+$' out=$2
-  decisions=$(ar_jq -c '(.decisions // [])[]' < "$1" 2>/dev/null) || true
+  local decisions rulings rid line plain='^[A-Za-z0-9._-]+$' out=$2 unread=0
+  decisions=$(ar_jq -c '(.decisions // [])[]' < "$1" 2>/dev/null) || unread=1
   rulings=$(ar_jq -r '(.rulings // [])[] | tostring | gsub("[\r\n]+"; " ")' < "$1" 2>/dev/null) || true
   if [ -n "$decisions" ]; then
     while IFS= read -r line; do out+=$'\n'"pending decision: $line"; done <<<"$decisions"
   fi
+  [ "$unread" -eq 0 ] || out+=$'\n'"auto-run: decisions unreadable"
   if [ -n "$rulings" ]; then
     while IFS= read -r line; do out+=$'\n'"ruling: $line"; done <<<"$rulings"
   fi

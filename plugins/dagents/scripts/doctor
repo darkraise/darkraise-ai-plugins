@@ -97,6 +97,7 @@ auto_block_say() { # auto_block_say [ID] — the open block's line; no ID, or on
   blk=0
   if [ -n "${1:-}" ] && [ "${#1}" -le 64 ] && [[ $1 =~ $plain ]]; then
     case $blk_n in
+      -1) count="pending decisions unreadable" ;;
       0) count="no pending decisions" ;;
       1) count="1 pending decision" ;;
       *) count="$blk_n pending decisions" ;;
@@ -120,7 +121,8 @@ stale_lines() {
     if [ "$auto" -eq 1 ]; then
       case $line in
         'auto-run: stopped '*) auto_block_say; blk=1 blk_n=0 ;;
-        'pending decision: '*) [ "$blk" -eq 0 ] || blk_n=$((blk_n + 1)) ;;
+        'pending decision: '*) [ "$blk" -eq 0 ] || [ "$blk_n" -lt 0 ] || blk_n=$((blk_n + 1)) ;;
+        'auto-run: decisions unreadable') [ "$blk" -eq 0 ] || blk_n=-1 ;;
         'auto-run: end of stop') auto_block_say ;;
         'auto-run: end of stop '*) auto_block_say "${line#auto-run: end of stop }" ;;
       esac
@@ -137,6 +139,10 @@ stale_lines() {
         ;;
       'pending decision: '*)
         [ "${#decisions[@]}" -ge 5 ] || decisions+=("${line#pending decision: }")
+        ;;
+      'auto-run: decisions unreadable')
+        flush_decisions
+        say "pending decisions unreadable"
         ;;
       'auto-run: gone, not dead: '*)
         # A named run whose beat turned unreadable after the gone list read it.
@@ -168,7 +174,7 @@ stale_failed() {
     say "left: auto runs could not run (auto-run exited $1) — run /dagents:doctor"
     return 0
   fi
-  reason=$(grep -Ev '^(auto-run: (stopped|would stop|gone, not dead) |auto-run: end of stop( |$)|pending decision: |ruling: )' <<<"$2" | head -n 1)
+  reason=$(grep -Ev '^(auto-run: (stopped|would stop|gone, not dead) |auto-run: end of stop( |$)|auto-run: decisions unreadable$|pending decision: |ruling: )' <<<"$2" | head -n 1)
   say "left: auto runs could not run: ${reason:-auto-run exited $1}"
 }
 
