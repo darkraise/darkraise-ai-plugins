@@ -1126,6 +1126,21 @@ for sub in pending status bound; do
   (cd "$NORUN" && bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
   check "no run: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
 done
+# Runs of other sessions stay on disk after they stop, so a repository that
+# ever had one must not send every unbound session to the libraries.
+OTHERS="$TMP/others"; git init -q "$OTHERS"
+mkdir -p "$OTHERS/.dforge/sdd/auto-run"
+printf '{"session":"s-other","active":false}\n' > "$OTHERS/.dforge/sdd/auto-run.json"
+printf '{"session":"s-other2","active":true}\n' > "$OTHERS/.dforge/sdd/auto-run/1-1-1.json"
+for sub in pending status; do
+  (cd "$OTHERS" && bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
+  check "others' runs only: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
+done
+# A run file that names the session, in any field, still takes the full path.
+(cd "$OTHERS" && bash "$KIT/scripts/auto-run" --session s-other pending) >/dev/null 2>&1; status=$?
+check "a run naming the session: pending loads the libraries" "$status" "99"
+(cd "$OTHERS" && CLAUDE_CODE_SESSION_ID=s-other bash "$KIT/scripts/auto-run" pending) >/dev/null 2>&1; status=$?
+check "a run naming the env session: pending loads the libraries" "$status" "99"
 (cd "$NORUN" && bash "$AR" --session s-1 pending extra) >/dev/null 2>&1; status=$?
 check "no run: pending with an argument is still a usage error" "$status" "2"
 
