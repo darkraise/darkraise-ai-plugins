@@ -395,6 +395,17 @@ While the run's checkout lies outside the directory the session started in,
 the first prompt, the after-compaction prompt and the Stop hook's hold
 messages say to run every command as `cd '<checkout>' && …`.
 
+`scripts/auto-run cd-prefix [--dir DIR]` prints that `cd '<checkout>' && `
+when DIR (default: the run's checkout) is outside the directory the session
+started in, and nothing otherwise. With `--dir` it needs no run: the pane's
+`↻ Resume run` asks it for a stopped run's workspace. The checkout must be the
+top level of the main checkout or of a linked worktree of the working
+directory's repository (without `--dir`, of the run's repository); anything
+else, a subdirectory or a directory that only poses as a git dir included, is
+refused with exit 4 and no cd, and a run bound to the session logs a
+`cd-refused` row naming the refused directory. The cd names git's own top
+level, so a symlinked spelling is never printed.
+
 Apart from the wait for a background call above, nothing you started may
 still run in the background. The Stop hook holds any other ending, its
 retries included, up to three times in a row; the fourth stops the run

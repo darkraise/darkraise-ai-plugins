@@ -363,11 +363,15 @@ _ar_checkout_top() {
   return 4
 }
 
+# _ar_cd_refused DIR — a refused cd is logged in the caller's bound run.
+_ar_cd_refused() { ! ar_bound || _ar_log_to "$(ar_path)" cd-refused "$1"; }
+
 # ar_cd_prefix [DIR] — "cd '<DIR>' && " when DIR (default: the run's checkout)
 # is outside the directory the caller's session started in; nothing when inside
 # it or when that directory is unknown. The cd names git's top level of DIR,
 # which must be a top-level checkout of the working directory's repository
-# (without DIR, of the run's); otherwise exit 4 and no cd.
+# (without DIR, of the run's); otherwise exit 4 and no cd, and a bound run logs
+# a cd-refused row.
 ar_cd_prefix() {
   local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} rec cwd checkout=${1:-} primary top
   rec="${HOME:-}/.claude/dforge/sessions/by-id/$(_session_safe "$sid").json"
@@ -391,8 +395,8 @@ ar_cd_prefix() {
     done
   fi
   if [ -n "${1:-}" ]; then primary=$(ar_primary_root); else primary=$(ar_run_primary); fi \
-    || { printf 'auto-run: no repository to check %s against\n' "$checkout" >&2; return 4; }
-  top=$(_ar_checkout_top "$checkout" "$primary") || return 4
+    || { printf 'auto-run: no repository to check %s against\n' "$checkout" >&2; _ar_cd_refused "$checkout"; return 4; }
+  top=$(_ar_checkout_top "$checkout" "$primary") || { _ar_cd_refused "$checkout"; return 4; }
   printf 'cd %s && ' "$(_ar_quote "$top")"
 }
 

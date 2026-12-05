@@ -235,6 +235,20 @@ rm -f "$REC"
 cdp "$REPO" --session s-x cd-prefix --dir "$W"; o1=$out s1=$st
 cdp "$REPO" --session s-x cd-prefix --dir; s2=$st
 check "cd-prefix --dir: no session record names nothing, no directory is a usage error" "$o1|$s1|$s2" "|0|2"
+# K4: a refusal for the bound run is logged; one from an unbound session is not.
+LOGB="$REPO/.dforge/sdd/auto-run-log.tsv"
+cdrows() { awk -F'\t' '$2 == "cd-refused" { n++; d = $5 } END { print (n + 0) "|" d }' "$LOGB" 2>/dev/null | tr -d '\r'; }
+jq -n --arg c "$A" '{cwd: $c}' > "$REC"
+setf ".workspace = \"$S\""
+r0=$(cdrows)
+cdp "$A" --session s-x cd-prefix; s1=$st
+r1=$(cdrows)
+setf '.workspace = null'
+jq -n --arg c "$A" '{cwd: $c}' > "$NOREC"
+cdp "$REPO" --session s-norun cd-prefix --dir "$P"; s2=$st
+r2=$(cdrows)
+rm -f "$REC" "$NOREC"
+check "cd-prefix: a bound refusal is logged" "$s1|$(( ${r1%%|*} - ${r0%%|*} ))|${r1#*|}|$s2|$(( ${r2%%|*} - ${r1%%|*} ))" "4|1|$S|4|0"
 
 # --- resolver: the working directory's run, and the commands that act on it ---
 ar --session s-x stop >/dev/null 2>&1
