@@ -3468,17 +3468,25 @@ async function autoRunArgv($: EngineInterface, sessionId: string, args: string[]
   return ['bash', '-c', 'cd -- "$1" && shift && exec bash "$@"', 'auto-run', at, `${$.plugin.root}/scripts/auto-run`, '--session', sessionId, ...args]
 }
 
-// What auto-run cd-prefix prints for `sessionId`, trimmed; empty on any failure.
-async function autoCdPrefix($: EngineInterface, sessionId: string): Promise<string> {
-  const ran = await $.process.run(await autoRunArgv($, sessionId, ['cd-prefix']), { timeoutMs: 15_000 }).catch(() => null)
-  return ran?.exitCode === 0 ? ran.stdout.trim() : ''
+// A cd-prefix answer as a prompt may carry it (K5): the trimmed stdout of an
+// exit-0 run in the one form auto-run prints, a quoted path with no control
+// character; anything else is ''.
+function cdPrefixOf(ran: Awaited<ReturnType<EngineInterface['process']['run']>> | null): string {
+  const prefix = ran?.exitCode === 0 ? ran.stdout.trim() : ''
+  return /^cd '(?:[^'\u0000-\u001f\u007f-\u009f]|'\\'')*' &&$/.test(prefix) ? prefix : ''
 }
 
-// What `auto-run cd-prefix --dir DIR` prints, trimmed; empty on any failure.
+// What auto-run cd-prefix prints for `sessionId`, in the cd form; empty otherwise.
+async function autoCdPrefix($: EngineInterface, sessionId: string): Promise<string> {
+  return cdPrefixOf(await $.process.run(await autoRunArgv($, sessionId, ['cd-prefix']), { timeoutMs: 15_000 }).catch(() => null))
+}
+
+// What `auto-run cd-prefix --dir DIR` prints, in the cd form; empty otherwise.
+// It runs in the root the stopped-run boxes were read from (autoRunScan's), so
+// DIR is checked against the repository whose run file named it.
 async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string> {
-  const ran = await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir]), { timeoutMs: 15_000 }).catch(() => null)
-  const prefix = ran?.exitCode === 0 ? ran.stdout.trim() : ''
-  return /^cd '[^'\n]*' &&$/.test(prefix) ? prefix : ''
+  const root = S.where.primary ?? (await read($, place))?.root ?? undefined
+  return cdPrefixOf(await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir], root), { timeoutMs: 15_000 }).catch(() => null))
 }
 
 // ↻ Resume run: the resume prompt as the person's own, and the other boxes

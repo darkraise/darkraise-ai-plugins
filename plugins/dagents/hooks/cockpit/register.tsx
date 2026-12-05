@@ -3130,22 +3130,31 @@ async function autoRunCall($: EngineInterface, sessionId: string, args: string[]
   return ran?.exitCode ?? 1
 }
 
-// The argv autoRunCall runs.
-async function autoRunArgv($: EngineInterface, sessionId: string, args: string[]): Promise<string[]> {
+// The argv autoRunCall runs: in `dir` when given, else in the run's checkout.
+async function autoRunArgv($: EngineInterface, sessionId: string, args: string[], dir?: string): Promise<string[]> {
   const session = S.where.checkout
   const isGone = session !== null && session !== S.where.primary && (await $.fs.stat(session).catch(() => null))?.kind !== 'dir'
   const run = S.runPlace
   const isElsewhere = run !== null && run.primary !== S.where.primary
-  const checkout = (isElsewhere ? run.checkout : (isGone ? S.where.primary : session) ?? S.where.primary) ?? '.'
+  const checkout = dir ?? (isElsewhere ? run.checkout : (isGone ? S.where.primary : session) ?? S.where.primary) ?? '.'
   // The directory travels in argv: no cockpit call passes $.process.run a cwd.
   return ['bash', '-c', 'cd -- "$1" && shift && exec bash "$@"', 'auto-run', checkout, `${$.plugin.root}/scripts/auto-run`, '--session', sessionId, ...args]
 }
 
-// What `auto-run cd-prefix --dir DIR` prints, trimmed; empty on any failure.
-async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string> {
-  const ran = await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir]), { timeoutMs: 15_000 }).catch(() => null)
+// A cd-prefix answer as a prompt may carry it (K5): the trimmed stdout of an
+// exit-0 run in the one form auto-run prints, a quoted path with no control
+// character; anything else is ''.
+function cdPrefixOf(ran: Awaited<ReturnType<EngineInterface['process']['run']>> | null): string {
   const prefix = ran?.exitCode === 0 ? ran.stdout.trim() : ''
-  return /^cd '[^'\n]*' &&$/.test(prefix) ? prefix : ''
+  return /^cd '(?:[^'\u0000-\u001f\u007f-\u009f]|'\\'')*' &&$/.test(prefix) ? prefix : ''
+}
+
+// What `auto-run cd-prefix --dir DIR` prints, in the cd form; empty otherwise.
+// It runs in the root the stopped-run boxes were read from (autoRunScan's), so
+// DIR is checked against the repository whose run file named it.
+async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string> {
+  const root = S.where.primary ?? (await read($, place))?.root ?? undefined
+  return cdPrefixOf(await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir], root), { timeoutMs: 15_000 }).catch(() => null))
 }
 
 // ↻ Resume run: the resume prompt as the person's own, and the other boxes

@@ -2059,17 +2059,17 @@ export function stoppedRunBox(text: string, sessionIds: readonly string[]): Cock
   const { stopped, stoppedBy, spec } = s
   if (typeof stopped !== 'string' || !stopped.startsWith('owner session ') || !stopped.includes(' is gone')) return null
   if (typeof stoppedBy !== 'string' || !sessionIds.includes(stoppedBy)) return null
-  // A repository can ship a run file, and ↻ Resume run puts its id, spec and
-  // workspace in a prompt submitted as the person's own: only plain ones get a
-  // box. A workspace with other characters (a space, a quote) carries no cd:
-  // resume-execution enters a same-repository worktree from its handoff, and
-  // another repository is left to the person (auto-run resume prints no cd).
+  // A repository can ship a run file, and ↻ Resume run puts its id and spec in
+  // a prompt submitted as the person's own: only plain ones get a box, and a
+  // workspace holding a control character gets none. The workspace itself never
+  // reaches the prompt: it is only cd-prefix --dir's argument, which prints
+  // git's own spelling of a checkout of this repository, or nothing.
   const id = runIdOf(text)
   const path = typeof spec === 'string' ? spec : ''
   const named = typeof s.workspace === 'string' && s.workspace !== '' ? s.workspace : null
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(id) || !/^[A-Za-z0-9._/\\-]{0,240}$/.test(path)) return null
   if (named !== null && /[\u0000-\u001f\u007f-\u009f]/.test(named)) return null
-  const workspace = named !== null && /^(?:[A-Za-z]:)?[A-Za-z0-9._/\\~+@-]{1,1024}$/.test(named) ? named : null
+  const workspace = named !== null && named.length <= 4096 ? named : null
   const questions = (Array.isArray(s.decisions) ? s.decisions : []).map(one =>
     typeof one === 'object' && one !== null && typeof (one as Record<string, unknown>).question === 'string' ? String((one as Record<string, unknown>).question) : '',
   )
