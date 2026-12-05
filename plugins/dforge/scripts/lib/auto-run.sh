@@ -1263,7 +1263,7 @@ _ar_stop_stale_locked() {
   json=$(ar_runs_json) || return 1
   [ -z "${AR_SESSION:-}" ] || by=${AR_SESSION:0:8}
   read -ra wants <<<"${AR_STALE_RUNS:-}"
-  for id in "${wants[@]}"; do
+  for id in ${wants[@]+"${wants[@]}"}; do
     ar_jq -e --arg id "$id" 'any(.[]; .id == $id)' <<<"$json" >/dev/null 2>&1 || echo "auto-run: no auto run $id here" >&2
   done
   while IFS=$'\x1f' read -r file sid id spec; do
