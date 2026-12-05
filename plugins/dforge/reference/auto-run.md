@@ -403,7 +403,8 @@ top level of the main checkout or of a linked worktree of the working
 directory's repository (without `--dir`, of the run's repository); anything
 else, a subdirectory or a directory that only poses as a git dir included, is
 refused with exit 4 and no cd, and a run bound to the session logs a
-`cd-refused` row naming the refused directory. The cd names git's own top
+`cd-refused` row naming the refused directory, a `--dir` refusal included: a
+Resume on another run's workspace logs in the caller's own run. The cd names git's own top
 level, so a symlinked spelling is never printed.
 
 Apart from the wait for a background call above, nothing you started may
