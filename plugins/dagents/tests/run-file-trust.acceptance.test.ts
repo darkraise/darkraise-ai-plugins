@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
 // Acceptance tests for the pane statements A14 to A17 and the pane half of A22
-// of docs/dforge/specs/2026-12-05-run-file-trust-design.md. They reach the
+// of the run-file-trust design spec (2026-12-05). They reach the
 // cockpit only through the engine's events: the run files it reads, the
 // scripts/auto-run calls it makes, and the prompts it submits. The script is
 // simulated by its documented behaviour: `cd-prefix --dir DIR` run in a
