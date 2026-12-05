@@ -833,7 +833,7 @@ function sessionStart(w, source, sid = 'new-session-0001', o = {}) {
 }
 const stoppedRun = w => w.run('run-dead', SID.a, { branch: null });
 
-test('A29: on startup, resume, clear and fork session-start runs doctor --auto and adds each line as dforge doctor: <line>, the resume hint as information and each pending decision', t => {
+test('A29: on startup, resume, clear and fork session-start runs doctor --auto and adds each line as dforge doctor: <line>, the resume hint as information and a count of its pending decisions, never their text', t => {
   for (const source of ['startup', 'resume', 'clear', 'fork']) {
     const w = world(t);
     stoppedRun(w); w.beat(SID.a, 1900);
@@ -845,7 +845,8 @@ test('A29: on startup, resume, clear and fork session-start runs doctor --auto a
     const d = r.doctor;
     assert.ok(d.some(l => l.startsWith('fixed: stopped auto run run-dead')), `${source}: ${d.join('\n')}`);
     assert.ok(d.includes('the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run run-dead; do not resume it unasked'), d.join('\n'));
-    assert.ok(d.includes('pending decision: d1 — Which one?'), d.join('\n'));
+    assert.ok(d.includes('fixed: stopped auto run run-dead — its owner session is gone; 1 pending decision'), d.join('\n'));
+    assert.ok(!d.some(l => l.startsWith('pending decision:')), d.join('\n'));
     assert.ok(d.some(l => /^fixed: removed codexLane/.test(l)), d.join('\n'));
     assert.ok(existsSync(join(w.home, '.claude/dforge/sessions/doctor/new-session-0001.json')), 'the report is written for the session');
   }
@@ -903,14 +904,13 @@ test('A30: a doctor killed by the 10 s bound after stopping a run leaves the sto
   assert.ok(elapsed >= 9000 && elapsed < 20000, `session start took ${elapsed} ms: the bound did not release it`);
 });
 
-test('A31: with two stopped runs and twelve 100-character pending decisions the doctor context stays within 1,500 characters, ends with the more lines line, and the output stays under 10,000', t => {
+test('A31: with eight stopped runs the doctor context stays within 1,500 characters, ends with the more lines line, and the output stays under 10,000', t => {
   const w = world(t);
-  const decisions = prefix => Array.from({ length: 12 }, (_, i) => ({ id: `${prefix}${i + 1}`, question: `${prefix}${i + 1} `.padEnd(100, 'q'), options: 'a|b', opusReason: '', task: '1' }));
-  w.run('run-1', SID.a, { decisions: decisions('x') }); w.beat(SID.a, 1900);
-  w.run('run-2', SID.b, { decisions: decisions('y') }); w.beat(SID.b, 1900);
+  const ids = Array.from({ length: 8 }, (_, i) => `run-${i + 1}`);
+  for (const id of ids) { w.run(id, `owner-${id}`); w.beat(`owner-${id}`, 1900); }
   const r = sessionStart(w, 'startup');
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(w.active('run-1') || w.active('run-2'), false);
+  assert.equal(ids.some(id => w.active(id)), false);
   const all = lines(r.context).filter(l => l.startsWith('dforge doctor: '));
   assert.ok(all.length > 3, r.context);
   assert.ok(all.join('\n').length <= 1500, `${all.join('\n').length} characters`);
@@ -1024,7 +1024,8 @@ test('A46: dagents session start runs its doctor as section 5 says, bounded wher
   assert.equal(w.active('run-dead'), false);
   assert.equal(w.read('run-dead').stoppedBy, 'new-session-0001');
   assert.ok(ok.doctor.some(l => l.startsWith('fixed: stopped auto run run-dead')), ok.context.slice(-800));
-  assert.ok(ok.doctor.some(l => /^pending decision: d1 — Which one\?$/.test(l)), ok.doctor.join('\n'));
+  assert.ok(ok.doctor.includes('fixed: stopped auto run run-dead — its owner session is gone; 1 pending decision'), ok.doctor.join('\n'));
+  assert.ok(!ok.doctor.some(l => l.startsWith('pending decision:')), ok.doctor.join('\n'));
   const w1 = world(t, 'dagents');
   stoppedRun(w1); w1.beat(SID.a, 1900);
   assert.equal(sessionStart(w1, 'compact').doctor.length, 0);

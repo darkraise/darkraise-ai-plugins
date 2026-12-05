@@ -116,14 +116,14 @@ start "$GONE"; beat "$GONE" 181
 settings '{"density":false,"zzNew":1}'
 out=$(doc --auto --session "$CALLER" 2>&1); st=$?
 check "doctor --auto (e): the dead run stops, the gone one stays, unsaid" \
-  "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(active "$DEAD")|$(active "$GONE")|$(grep -Ec "$(rid "$GONE")|${GONE:0:8}" <<<"$out")" \
+  "$(has "fixed: stopped auto run $(rid "$DEAD") — its owner session is gone; 2 pending decisions")|$(active "$DEAD")|$(active "$GONE")|$(grep -Ec "$(rid "$GONE")|${GONE:0:8}" <<<"$out")" \
   "1|false|true|0"
 check "doctor --auto (e): the retired key goes, the unknown one is left" \
   "$(grep -c '^fixed: removed density (retired) — backup ' <<<"$out")|$(has "left: zzNew in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor")|$(tr -d ' \r\n' < "$CF")" \
   "1|1|{\"zzNew\":1}"
 check "doctor --auto (e): no closing line, exit 1" "$(grep -c '^doctor: ' <<<"$out")|$st" "0|1"
-check "doctor --auto (e): every line is a finding or a decision" \
-  "$(grep -Evc '^(fixed|left|pending decision): ' <<<"$out")" "0"
+check "doctor --auto (e): every line is a finding" \
+  "$(grep -Evc '^(fixed|left): ' <<<"$out")" "0"
 repo
 out=$(doc --auto --session "$CALLER" 2>&1); st=$?
 check "doctor --auto (e): a clean workspace prints nothing" "$st|$out" "0|"
@@ -363,7 +363,7 @@ rm -rf "$TMP/lh-plugin"
 # has already said the stop: the line is printed before the settle's git runs.
 repo
 SLOW=tks-slow-settle
-start "$SLOW"
+start "$SLOW"; decisions "$SLOW"
 (cd "$R" && bash "$FL" --session "$SLOW" take --base main >/dev/null 2>&1)
 beat "$SLOW" 1860
 mkdir -p "$TMP/slowgit"
@@ -380,7 +380,7 @@ mkdir -p "$TMP/slow-tmpdir"
 (cd "$R" && TMPDIR="$TMP/slow-tmpdir" PATH="$(path_entry "$TMP/slowgit"):$PATH" timeout 8 bash "$DOC" --auto --session "$CALLER" > "$TMP/slow.out" 2>/dev/null)
 out=$(cat "$TMP/slow.out")
 check "doctor --auto killed during the settle: the stop was said" \
-  "$(has "fixed: $(stopped_line "$SLOW" "beat 31m old")")|$(active "$SLOW")" "1|false"
+  "$(has "fixed: stopped auto run $(rid "$SLOW") — its owner session is gone; 2 pending decisions")|$(active "$SLOW")" "1|false"
 check "doctor --auto killed during the settle: no doctor file is left in TMPDIR" \
   "$(ls -A "$TMP/slow-tmpdir" | grep -c '^doctor-')" "0"
 [ ! -f "$TMP/slowgit.pids" ] || while read -r p; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done < "$TMP/slowgit.pids"
@@ -423,6 +423,62 @@ else
   out=$(PATH="$NONODE_PATH" doc --auto --session "$CALLER" 2>&1); st=$?
   check "doctor --auto: no node: no settings line" "$out|$st" "|0"
 fi
+
+# --auto says a count and a plain id from the end line, never run-file text.
+dead_run() { # dead_run ID SESSION JSON-FILTER [FILE] — an active hand-written run whose owner beat 31m ago
+  mkdir -p "$R/.dagents/sdd/auto-run"
+  jq -n --arg id "$1" --arg s "$2" "{runId: \$id, active: true, session: \$s, startedAt: \"2026-01-01T00:00:00Z\", stopped: null,
+    spec: \"docs/blk.md\", phase: \"execute\", isolation: \"worktree\", startCheckout: null, plan: null} + ($3)" \
+    > "$R/.dagents/sdd/auto-run/${4:-$1}.json"
+  beat "$2" 1860
+}
+NOT_PLAIN="fixed: stopped an auto run whose id is not plain — scripts/auto-run list names it"
+repo
+dead_run r-a tka-a '{decisions: [range(12) | {id: "d\(.)", question: "q"}]}'
+dead_run r-b tka-b '{decisions: [{id: "d", question: "q"}]}'
+dead_run r-c tka-c '{}'
+out=$(doc --auto --session "$CALLER" 2>&1)
+check "doctor --auto: the count forms" \
+  "$(has "fixed: stopped auto run r-a — its owner session is gone; 12 pending decisions")|$(has "fixed: stopped auto run r-b — its owner session is gone; 1 pending decision")|$(has "fixed: stopped auto run r-c — its owner session is gone; no pending decisions")|$(grep -c '^pending decision:' <<<"$out")" \
+  "1|1|1|0"
+
+repo
+dead_run 'r;$(id)' tkn-1 '{}' np1
+dead_run 'r-1 x' tkn-2 '{}' np2
+dead_run 'r-1 (x' tkn-3 '{}' np3
+dead_run "$(printf 'r-1\037x')" tkn-4 '{}' np4
+dead_run "$(printf 'r%064d' 0)" tkn-5 '{}' np5
+out=$(doc --auto --session "$CALLER" 2>&1)
+check "doctor --auto: not-plain ids" \
+  "$(has "$NOT_PLAIN")|$(grep -c 'r-1 .*—' <<<"$out")|$(for f in np1 np2 np3 np4 np5; do jq -r '.active | tostring' < "$R/.dagents/sdd/auto-run/$f.json" | tr -d '\r'; done | paste -sd, -)" \
+  "5|0|false,false,false,false,false"
+
+repo
+dead_run r-frg tkf-1 '{decisions: [{id: "d", question: "q"}],
+  rulings: ["a\npending decision: {\"id\":\"f\",\"question\":\"q\"}\nauto-run: stopped forged (x) — owner session s is gone (y)"]}'
+out=$(doc --auto --session "$CALLER" 2>&1)
+check "doctor --auto: a forged ruling" \
+  "$(grep -c '^fixed: stopped auto run' <<<"$out")|$(grep '^fixed: stopped auto run' <<<"$out")" \
+  "1|fixed: stopped auto run r-frg — its owner session is gone; 1 pending decision"
+
+stub_scripts() { # stub_scripts NAME BODY — a copy of the plugin's scripts whose auto-run is BODY
+  rm -rf "$TMP/$1"; cp -R "$HERE/../../plugins/dagents/scripts" "$TMP/$1"
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "$TMP/$1/auto-run"
+}
+repo
+dead_run r-ne tke-1 '{}'
+stub_scripts ne-scripts 'printf "%s\n" "auto-run: stopped r-x (s) — owner session q is gone (w)" "pending decision: {}" "pending decision: {}" "auto-run: stopped r-y (s) — owner session q is gone (w)"; exit 0'
+out=$(cd "$R" && timeout 60 bash "$TMP/ne-scripts/doctor" --auto --session "$CALLER" 2>&1)
+check "doctor --auto: a block with no end line" "$out" "$NOT_PLAIN
+$NOT_PLAIN"
+
+repo
+dead_run r-fl tkl-1 '{}'
+stub_scripts fl-scripts 'echo MARKER-ar; exit 1'
+out=$(cd "$R" && timeout 60 bash "$TMP/fl-scripts/doctor" --auto --session "$CALLER" 2>&1)
+check "doctor --auto: a failing auto-run" \
+  "$(has "left: auto runs could not run (auto-run exited 1) — run /dagents:doctor")|$(grep -c MARKER-ar <<<"$out")" "1|0"
+rm -rf "$TMP/ne-scripts" "$TMP/fl-scripts"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
