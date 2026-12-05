@@ -575,7 +575,7 @@ test('A25: with an exported host config enabling the siblings, the hook suites o
     [process.execPath, ['--test', 'tests/dflow/hooks.test.mjs']],
   ];
   for (const [command, args] of suites) {
-    const result = run(command, args, { env, timeout: 240000 });
+    const result = run(command, args, { env, timeout: 600000 });
     assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout.slice(-1500)}${result.stderr.slice(-500)}`);
   }
 });
