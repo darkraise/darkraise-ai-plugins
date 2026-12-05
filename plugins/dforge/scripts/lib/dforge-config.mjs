@@ -396,9 +396,9 @@ function backupsOf(file) {
   return fs.readdirSync(path.dirname(file))
     .filter(name => name.startsWith(prefix) && /^[0-9]+\.bak$/.test(name.slice(prefix.length)))
     .map(name => ({ name, epoch: Number(name.slice(prefix.length, -".bak".length)) }))
-    // A hand-made name past 2^53 is no backup of ours: there epoch + 1 is
-    // epoch, and backUp would retry one taken name forever.
-    .filter(({ epoch }) => Number.isSafeInteger(epoch))
+    // A hand-made name at 2^53 - 1 or past it is no backup of ours: from there
+    // epoch + 1 is no longer exact, and backUp would retry one taken name forever.
+    .filter(({ epoch }) => epoch < Number.MAX_SAFE_INTEGER)
     .sort((a, b) => b.epoch - a.epoch);
 }
 
@@ -429,7 +429,7 @@ function planRepair(data, auto, cf, leave) {
     const spec = Object.hasOwn(SCHEMA, key) ? SCHEMA[key] : undefined;
     if (spec === undefined) {
       if (auto) leave(`left: ${key} in ${cf} is not a dforge setting — run /dforge:doctor`);
-      else { delete next[key]; changes.push({ key, what: `removed ${key} (not a setting)`, newer: true }); }
+      else { delete next[key]; changes.push({ key, what: `removed ${key} (not a setting)`, newer: true, unknownKey: true }); }
       continue;
     }
     if (isValidValue(spec, value)) continue;
@@ -497,9 +497,11 @@ export function repair({ auto = false, dryRun = false, report } = {}, env = proc
     if (dryRun) {
       const version = changes.some(change => change.newer && !auto) ? pluginVersion() : "";
       for (const change of changes) {
-        say(change.newer && !auto
-          ? `would fix: remove ${change.key} — not a setting of dforge ${version}; a newer dforge may have written it`
-          : `would fix: ${change.what}`);
+        say(!change.newer || auto
+          ? `would fix: ${change.what}`
+          : change.unknownKey
+            ? `would fix: remove ${change.key} — not a setting of dforge ${version}; a newer dforge may have written it`
+            : `would fix: ${change.what} — dforge ${version} does not know this value; a newer dforge may have written it`);
       }
       return;
     }

@@ -574,6 +574,8 @@ fresh rep-j
 seed '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
 out=$(fc repair --dry-run | tr -d '\r'); rc=$?
 check "repair j: --dry-run names a key a newer dforge may have written" "$(printf '%s\n' "$out" | grep -cxF "would fix: remove zzNew — not a setting of dforge $VERSION; a newer dforge may have written it")" "1"
+check "repair j: --dry-run keeps a known key's real change and says a newer dforge may know the value" \
+  "$(printf '%s\n' "$out" | grep -cE '^would fix: handoffMode: .* — dforge [^ ]+ does not know this value; a newer dforge may have written it$')|$(printf '%s\n' "$out" | grep -c '^would fix: remove handoffMode')" "1|0"
 check "repair j: --dry-run prints only would-fix lines" "$(printf '%s\n' "$out" | grep -vc '^would fix: ')" "0"
 check "repair j: --dry-run changes nothing" "$(cat "$FILE")" '{"zzNew":1,"darkmem":{},"sections":"context,bogus","handoffMode":"nope","handoffTokens":"x"}'
 check "repair j: --dry-run writes no backup" "$(backups | grep -c .)" "0"
@@ -592,6 +594,14 @@ cp "$FILE" "$HOME/.dforge/config.json.$huge.bak"
 timeout 20 bash "$CMD" repair --auto > /dev/null 2> "$TMP/stderr"; rc=$?
 check "repair: a backup named past 2^53 is not ours: the repair ends, with a backup of its own" \
   "$rc $(backups | grep -cE '^config\.json\.[0-9]{10}\.bak$') $(jq -c . "$FILE" | tr -d '\r')" "0 1 {}"
+
+fresh rep-max
+seed '{"codexLane":false}'
+cp "$FILE" "$HOME/.dforge/config.json.9007199254740991.bak"
+timeout 20 bash "$CMD" repair --auto > /dev/null 2>&1; rc1=$?
+printf '{"codexLane":false}\n' > "$FILE"
+timeout 20 bash "$CMD" repair --auto > /dev/null 2>&1; rc2=$?
+check "repair: a backup named 2^53-1 is not ours: a second repair ends too" "$rc1 $rc2 $(jq -c . "$FILE" | tr -d '\r')" "0 0 {}"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
