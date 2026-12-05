@@ -73,12 +73,16 @@ fl_caller() {
 }
 
 # _fl_is_caller JSON CALLER — the lock in JSON is held by CALLER (fl_caller).
-# A lock `with` took belongs to that process alone: another process of the
-# same session or run is another holder.
+# A run caller is also the session that owns it, so a lock that session took
+# before starting or resuming the run stays its own. A lock `with` took
+# belongs to that process alone: another process of the same session or run
+# is another holder.
 _fl_is_caller() {
   [ -n "$2" ] || return 1
-  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(dr_host_id)" \
-    '.holder.kind == $k and .holder.id == $i and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
+  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --arg s "${AR_SESSION:-}" --argjson p "$$" --arg h "$(dr_host_id)" \
+    '((.holder.kind == $k and .holder.id == $i)
+      or ($k == "run" and $s != "" and .holder.kind == "session" and .holder.id == $s))
+     and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
     <<<"$1" >/dev/null 2>&1
 }
 
