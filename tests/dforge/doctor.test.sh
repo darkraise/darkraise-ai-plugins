@@ -206,16 +206,16 @@ path_without() { # path_without NAME... — PATH with a stand-in directory of li
   local d f m n hit out='' IFS=:
   for d in $PATH; do
     hit=0
-    for n in "$@"; do [ ! -x "$d/$n" ] || hit=1; done
+    for n in "$@"; do [ ! -x "$d/$n" ] && [ ! -x "$d/$n.exe" ] || hit=1; done
     if [ "$hit" -eq 1 ]; then
       m="$TMP/without/$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"
       mkdir -p "$m"
       for f in "$d"/*; do
         hit=0
-        for n in "$@"; do [ "${f##*/}" != "$n" ] || hit=1; done
+        for n in "$@"; do case ${f##*/} in "$n"|"$n.exe") hit=1 ;; esac; done
         [ "$hit" -eq 1 ] || ln -s "$f" "$m/" 2>/dev/null
       done
-      d=$m
+      d=$(path_entry "$m")
     fi
     out=${out:+$out:}$d
   done

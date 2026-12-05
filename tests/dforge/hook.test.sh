@@ -582,9 +582,9 @@ ${DP}timed out after 10 s; run /dforge:doctor"
   nojq_path() { # PATH with each directory holding jq stood in for by links to its other programs
     local d f m out='' IFS=:
     for d in $PATH; do
-      if [ -x "$d/jq" ]; then
+      if [ -x "$d/jq" ] || [ -x "$d/jq.exe" ]; then
         m="$TMP/nojq/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"; mkdir -p "$m"
-        for f in "$d"/*; do [ "${f##*/}" = jq ] || ln -s "$f" "$m/" 2>/dev/null; done
+        for f in "$d"/*; do case ${f##*/} in jq|jq.exe) continue ;; esac; ln -s "$f" "$m/" 2>/dev/null; done
         d=$m
       fi
       out=${out:+$out:}$d
