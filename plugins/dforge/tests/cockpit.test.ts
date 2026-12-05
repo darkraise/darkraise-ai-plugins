@@ -10982,6 +10982,25 @@ describe('stopped runs', () => {
     expect((await textsOf(ui)).filter(text => text.startsWith('⏹ '))).toEqual(['⏹ 12 decisions · stopped self-heal', '⏹ 12 decisions · stopped self-heal'])
     expect(stoppedRunBox(runText('1-1-1', { stoppedBy: 'sess-1' }), ['sess-1', 'sess-2'])).not.toBeNull()
   })
+  test('stopped runs (e): a resume whose prompt never starts its turn gives way after RESUME_WAIT_MS', async ($, on) => {
+    const files: NonNullable<World['files']> = {
+      ...stoppedRun('100-1-1'),
+      ...stoppedRun('200-2-2', { startedAt: '2026-12-04T11:00:00Z', spec: 'docs/dforge/specs/2026-12-04-other-design.md' }),
+    }
+    const { ui, clock } = await begin($, on, files, { prompts: [], autoRuns: [] })
+    const boxes = async () => (await textsOf(ui)).filter(text => text.startsWith('⏹ '))
+    await ui.press({ key: 'pane-resume-run-100-1-1' })
+    await settle(clock)
+    expect(await boxes()).toEqual(['⏹ 12 decisions · stopped self-heal'])
+    await clock.advance(9 * 60_000)
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    await settle(clock)
+    expect(await boxes()).toEqual(['⏹ 12 decisions · stopped self-heal'])
+    await clock.advance(2 * 60_000)
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    await settle(clock)
+    expect(await boxes()).toEqual(['⏹ 12 decisions · stopped self-heal', '⏹ 12 decisions · stopped other'])
+  })
   test('stopped runs (e): a second press while the resume is in flight submits nothing more', async ($, on) => {
     const { ui, clock, w } = await begin($, on, stoppedRun('100-1-1'), { prompts: [], autoRuns: [] })
     await ui.press({ key: 'pane-resume-run-100-1-1' })
