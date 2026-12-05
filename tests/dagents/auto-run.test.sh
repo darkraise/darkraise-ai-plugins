@@ -1437,6 +1437,9 @@ for d in "$P" "$S" "$W/sub"; do
   got+="[$out|$st|$(named "$d")]"
 done
 check "cd-prefix --dir: refusals" "$got" "[|4|named][|4|named][|4|named]"
+cdp "$R" --session s-cd cd-prefix --dir "$P/e$(printf '\033')[2Jx"
+check "cd-prefix --dir: a refusal names the path with its control characters made spaces" \
+  "$out|$st|$(named "$P/e [2Jx")|$(grep -c $'\033' <<<"$err")" "|4|named|0"
 # G's top is itself and its common dir the clone's, so only the git-dir test
 # can refuse it.
 poses=$( { [ "$(git -C "$GC/g" rev-parse --show-toplevel | tr -d '\r')" -ef "$GC/g" ] \

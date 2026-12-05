@@ -403,7 +403,7 @@ _ar_checkout_top() {
     dr_native_path "$top"
     return 0
   fi
-  printf 'auto-run: %s is not a checkout of %s\n' "$checkout" "$primary" >&2
+  printf 'auto-run: %s is not a checkout of %s\n' "${checkout//[[:cntrl:]]/ }" "$primary" >&2
   return 4
 }
 
@@ -435,7 +435,7 @@ ar_cd_prefix() {
     done
   fi
   primary=$(ar_primary_root) \
-    || { printf 'auto-run: no repository to check %s against\n' "$checkout" >&2; return 4; }
+    || { printf 'auto-run: no repository to check %s against\n' "${checkout//[[:cntrl:]]/ }" >&2; return 4; }
   top=$(_ar_checkout_top "$checkout" "$primary") || return 4
   printf 'cd %s && ' "$(_ar_quote "$top")"
 }
@@ -1034,7 +1034,7 @@ ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 _ar_stale_block() {
   local decisions rulings rid line plain='^[A-Za-z0-9._-]+$' out=$2 unread=0
   decisions=$(ar_jq -c '(.decisions // [])[]' < "$1" 2>/dev/null) || unread=1
-  rulings=$(ar_jq -r '(.rulings // [])[] | tostring | gsub("[\r\n]+"; " ")' < "$1" 2>/dev/null) || true
+  rulings=$(ar_jq -r '(.rulings // [])[] | tostring | gsub("[[:cntrl:]]+"; " ")' < "$1" 2>/dev/null) || true
   if [ -n "$decisions" ]; then
     while IFS= read -r line; do out+=$'\n'"pending decision: $line"; done <<<"$decisions"
   fi
@@ -1081,7 +1081,7 @@ _ar_stop_stale_locked() {
     ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" "$(_ar_stale_block "$file" "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)")" || return 1
   done < <(ar_jq -r 'map(select(.active) | select(.file | test("[\n\r\u001f]") | not))
     | sort_by(.startedAt // "")[]
-    | [.file] + ([.session // "", .id, .spec // "none"] | map(tostring | gsub("[\n\r\u001f]"; " ")))
+    | [.file] + ([.session // "", .id, .spec // "none"] | map(tostring | gsub("[[:cntrl:]]+"; " ")))
     | join("\u001f")' <<<"$json")
   [ "$n" -gt 0 ] || { echo "auto-run: no auto run has a gone owner" >&2; return 3; }
 }

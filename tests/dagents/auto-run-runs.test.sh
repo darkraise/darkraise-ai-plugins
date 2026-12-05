@@ -435,6 +435,13 @@ check "stop --stale: a forged listing record touches no file" \
   "$(cmp -s "$TMP/victim.json" "$TMP/victim.orig" && echo same)|$(field "$R/.dagents/sdd/auto-run/r-frg.json" '.active')|$(field "$R/.dagents/sdd/auto-run/r-num.json" '.active')" \
   "same|false|false"
 
+fresh stb6
+dead_run r-ctl s-stb-0009 '{spec: "docs/a\u001b[2Jb.md", rulings: ["x\u001b]0;t\u0007y\u009bz\tw"]}'
+out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
+check "stop --stale: control characters in a run's text are made spaces" "$out" "$(stopped_as r-ctl 'docs/a [2Jb.md' s-stb-0009)
+ruling: x ]0;t y z w
+auto-run: end of stop r-ctl"
+
 fresh stb4
 FLK="$HERE/../../plugins/dagents/scripts/finish-lock"
 ar_in "$R" --session s-stb-0006 start --spec "$SP/stb4-design.md" --isolation worktree >/dev/null 2>&1
