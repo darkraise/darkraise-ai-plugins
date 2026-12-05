@@ -676,10 +676,10 @@ ar_ws_isolation() {
 ar_start() {
   local spec=$1 register=$2 force=$3 iso=${4:-worktree} age primary bound_primary
   primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
-  iso=$(ar_ws_isolation "$iso")
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
+  iso=$(ar_ws_isolation "$iso")
   # A forced start that rule d or e refuses here stops no run in the primary
   # the binding names either; _ar_create_run judges them again under the lock.
   if [ "$force" = 1 ]; then ar_dir_locked _ar_lock_precheck "$iso" || return; fi
@@ -735,7 +735,7 @@ _ar_start_bound() {
   # A lane's work merges into its workspace branch, so that is the run's base.
   _ar_ws_load
   if ws_lane_plan "$top" >/dev/null 2>&1 && lws=$(ws_top "$top" 2>/dev/null); then
-    base=$(ws_get branch "$lws" 2>/dev/null) || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+    { base=$(ws_get branch "$lws" 2>/dev/null) && [ -n "$base" ]; } || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   fi
   # A start from a linked worktree is recorded: its plan may exist only there.
   local started=""
