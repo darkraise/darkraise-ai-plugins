@@ -78,8 +78,9 @@ check "primary: docs moved" "$(cat "$R/docs/dagents/plans/p.md" 2>/dev/null)" "s
 check "primary: docs/superpowers gone" "$(exists "$R/docs/superpowers")" "no"
 check "primary: the ignored file moved with the docs" "$(exists "$R/docs/dagents/scratch.tmp")" "yes"
 check "primary: the rename is staged" "$(git -C "$R" status --porcelain -- docs | cut -c1-2 | sort -u | tr -d ' ')" "R"
-check "primary: .gitignore rewritten" "$(head -n 1 "$R/.gitignore")" ".dagents/"
-check "primary: .gitattributes rewritten" "$(sed -n 2p "$R/.gitattributes")" "docs/dagents/** linguist-documentation"
+check "primary: .gitignore keeps the old line and gains the new" "$(head -n 2 "$R/.gitignore")" $'.superpowers/\n.dagents/'
+check "primary: .gitattributes keeps the old line and gains the new" "$(sed -n 2,3p "$R/.gitattributes")" \
+  $'docs/superpowers/** linguist-documentation\ndocs/dagents/** linguist-documentation'
 check "primary: info/exclude rewritten" "$(tail -n 1 "$R/.git/info/exclude")" "docs/dagents/local/"
 check "worktree: .dagents holds the handoff" "$(handoff_in "$W")" "handoff"
 check "worktree: docs moved from its own branch" "$(exists "$W/docs/dagents/plans/p.md")" "yes"
@@ -110,7 +111,7 @@ rm "$B/.superpowers/clash.md"
 out=$(migrate "$FM" "$B" 2>&1); code=$?
 check "both resolved: exit 0" "$code" "0"
 check "both resolved: .superpowers gone" "$(exists "$B/.superpowers")" "no"
-check "both resolved: the old pattern is replaced, not duplicated" "$(cat "$B/.gitignore")" ".dagents/"
+check "both resolved: the old pattern is kept, the new not duplicated" "$(cat "$B/.gitignore")" $'.superpowers/\n.dagents/'
 
 # --- .superpowers and .dagents both present: merged file by file ---
 M="$TMP/merge"
@@ -162,7 +163,7 @@ check "partial again: .gitignore not duplicated" "$(cat "$G/.gitignore")" $'.sup
 git -C "$G" checkout -q -- docs
 out=$(migrate "$FM" "$G" 2>&1); code=$?
 check "partial resolved: exit 0" "$code" "0"
-check "partial resolved: .gitignore holds only the new name" "$(cat "$G/.gitignore")" ".dagents/"
+check "partial resolved: .gitignore keeps both names" "$(cat "$G/.gitignore")" $'.superpowers/\n.dagents/'
 check "partial resolved: info/exclude holds only the new name" "$(tail -n 1 "$G/.git/info/exclude")" "docs/dagents/local/"
 check "partial resolved: info/exclude has no old line" "$(grep -c 'docs/superpowers' "$G/.git/info/exclude")" "0"
 
@@ -197,8 +198,9 @@ check "dr-forge: docs moved" "$(exists "$F/docs/dagents/specs/s.md")" "yes"
 check "dr-forge: docs/forge gone" "$(exists "$F/docs/forge")" "no"
 check "dr-forge: the rename is staged" "$(git -C "$F" status --porcelain -- docs/dagents/specs docs/forge/specs | cut -c1-2 | sort -u | tr -d ' ')" "R"
 check "dr-forge: git dir state moved" "$(exists "$F/.git/dagents/tasks")" "yes"
-check "dr-forge: .gitignore rewritten" "$(cat "$F/.gitignore")" ".dagents/"
-check "dr-forge: .gitattributes rewritten" "$(cat "$F/.gitattributes")" "docs/dagents/** linguist-documentation"
+check "dr-forge: .gitignore keeps the old line and gains the new" "$(cat "$F/.gitignore")" $'.forge/\n.dagents/'
+check "dr-forge: .gitattributes keeps the old line and gains the new" "$(cat "$F/.gitattributes")" \
+  $'docs/forge/** linguist-documentation\ndocs/dagents/** linguist-documentation'
 check "dr-forge: the active plan's prefixes rewritten" "$(cat "$F/docs/dagents/plans/active.md")" \
   $'> REQUIRED SUB-SKILL: dagents:subagent-driven-development\n**Implementer:** `dagents:impl-sonnet-low`\nsee dagents:executing-plans'
 check "dr-forge: a finished plan keeps its text" "$(cat "$F/docs/dagents/plans/done.md")" "**Implementer:** dr-forge:impl-sonnet-low"
@@ -941,7 +943,18 @@ check "a plan rewrite keeps the plan's mode" "$(stat -c %a "$KM/docs/dagents/pla
 XP="$TMP/ext-pattern"; repo "$XP"
 printf '*.forge\n.forge/\n*.dforge\n' > "$XP/.gitignore"
 HOME="$TMP/kp-home" migrate "$FM" "$XP" > /dev/null 2>&1
-check "an extension pattern keeps its text" "$(cat "$XP/.gitignore")" $'*.forge\n.dagents/\n*.dforge'
+check "an extension pattern keeps its text" "$(cat "$XP/.gitignore")" $'*.forge\n.forge/\n.dagents/\n*.dforge'
+
+# --- a comment naming an older directory is never rewritten ---
+CM="$TMP/comment-line"; repo "$CM"
+printf '# scratch; .dforge/ and .forge/ before 4.0, .superpowers/ before 2.0\n.dagents/\n.forge/\n.superpowers/\n' > "$CM/.gitignore"
+mkdir -p "$CM/.git/info"
+printf '# .superpowers/ was the old name\n.superpowers/\n' > "$CM/.git/info/exclude"
+HOME="$TMP/kp-home" migrate "$FM" "$CM" > /dev/null 2>&1
+check "a .gitignore comment and the old lines are kept" "$(cat "$CM/.gitignore")" \
+  $'# scratch; .dforge/ and .forge/ before 4.0, .superpowers/ before 2.0\n.dagents/\n.forge/\n.superpowers/'
+check "an info/exclude comment is kept as the line is renamed" "$(cat "$CM/.git/info/exclude")" \
+  $'# .superpowers/ was the old name\n.dagents/'
 
 # --- a dangling link counts as present ---
 DD="$TMP/dangling-dagents"; repo "$DD"
