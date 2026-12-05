@@ -403,12 +403,12 @@ if command -v node >/dev/null 2>&1; then
     local d f m p hit out='' IFS=:
     for d in $PATH; do
       hit=0
-      for p in "$@"; do [ ! -x "$d/$p" ] || hit=1; done
+      for p in "$@"; do [ ! -x "$d/$p" ] && [ ! -x "$d/$p.exe" ] || hit=1; done
       if [ "$hit" = 1 ]; then
         m="$TMP/without/$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"; mkdir -p "$m"
         for f in "$d"/*; do
           hit=0
-          for p in "$@"; do [ "${f##*/}" != "$p" ] || hit=1; done
+          for p in "$@"; do case ${f##*/} in "$p"|"$p.exe") hit=1 ;; esac; done
           [ "$hit" = 1 ] || ln -s "$f" "$m/" 2>/dev/null
         done
         d=$m
