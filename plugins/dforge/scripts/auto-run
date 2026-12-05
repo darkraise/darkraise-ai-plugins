@@ -4,9 +4,24 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# With no run file and no legacy file there is no run to answer for, so
+# With no run file that names the session there is no run to answer for, so
 # pending (every Stop) and status (every task-close) say so before the
-# libraries load, without jq. The paths are ar_runs_json's.
+# libraries load, without jq. The paths are ar_runs_json's. Stopped runs of
+# other sessions stay on disk, so testing for any run file at all sent every
+# session of such a repository through the libraries, seconds per Stop under
+# Git Bash. _ar_pick matches .session exactly, so a file that does not
+# contain the id cannot be the session's run; one that does, in any field,
+# still takes the full path.
+fast_no_run_names() { # fast_no_run_names SDD_DIR SID — builtins only
+  local f body
+  for f in "$1/auto-run.json" "$1"/auto-run/*.json; do
+    [ -f "$f" ] || continue
+    [ -n "$2" ] || return 1
+    IFS= read -r -d '' body < "$f" || true
+    case $body in *"$2"*) return 1 ;; esac
+  done
+  return 0
+}
 fast_cmd=${1:-} fast_n=$#
 if [ "$fast_cmd" = --session ] && [ $# -ge 3 ] && [ -n "$2" ]; then fast_cmd=$3 fast_n=$(($# - 2)); fi
 # A caller with a binding may have its run in another checkout, and outside
@@ -16,12 +31,14 @@ case "$fast_cmd:$fast_n" in
     . "$HERE/lib/dforge-dir.sh"
     fast_sid=${CLAUDE_CODE_SESSION_ID:-}
     [ "${1:-}" != --session ] || fast_sid=${2:-}
-    if fast_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r') \
-       && fast_primary=$(git -C "$(dirname "$fast_common")" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') \
-       && [ -n "$fast_primary" ] && fast_sdir="$(dforge_dir state "$fast_primary")/sdd" \
-       && [ ! -f "$fast_sdir/auto-run.json" ] && ! compgen -G "$fast_sdir/auto-run/*.json" >/dev/null \
+    if fast_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+       && fast_common=${fast_common%$'\r'} && [ -n "$fast_common" ] \
+       && fast_primary=$(git -C "${fast_common%/*}" rev-parse --show-toplevel 2>/dev/null) \
+       && fast_primary=${fast_primary%$'\r'} \
+       && [ -n "$fast_primary" ] && dforge_dir_to fast_sdir state "$fast_primary" && fast_sdir="$fast_sdir/sdd" \
+       && fast_no_run_names "$fast_sdir" "$fast_sid" \
        && { [ "${AR_RESOLVE:-}" = local ] || [ -z "$fast_sid" ] \
-            || [ ! -f "${HOME:-}/.claude/dforge/sessions/run/$(printf '%s' "$fast_sid" | tr -c 'A-Za-z0-9' '-').json" ]; }; then
+            || [ ! -f "${HOME:-}/.claude/dforge/sessions/run/${fast_sid//[^A-Za-z0-9]/-}.json" ]; }; then
       echo "auto-run: no auto run is bound to this session" >&2
       exit 3
     fi
