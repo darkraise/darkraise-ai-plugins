@@ -415,12 +415,15 @@ auto-run: end of stop r-blk"
 
 fresh stb2
 long=$(printf 'r%064d' 0)
+edge=$(printf 'r%063d' 0)
 dead_run "r-1 x" s-stb-0002 '{}' r-1x
 dead_run "$long" s-stb-0003 '{}' long
+dead_run "$edge" s-stb-0008 '{}' edge
 out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
 check "stop --stale: a not-plain id ends without one" \
   "$(grep -c '^auto-run: end of stop' <<<"$out")|$(grep -cx 'auto-run: end of stop' <<<"$out")|$(grep -A1 -F "$(stopped_as "r-1 x" docs/blk.md s-stb-0002)" <<<"$out" | tail -1)" \
-  "2|2|auto-run: end of stop"
+  "3|2|auto-run: end of stop"
+check "stop --stale: a 64-character id is plain" "$(grep -cxF "auto-run: end of stop $edge" <<<"$out")" "1"
 
 fresh stb3
 printf '{"keep":1}\n' > "$TMP/victim.json"
@@ -441,6 +444,24 @@ out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
 check "stop --stale: control characters in a run's text are made spaces" "$out" "$(stopped_as r-ctl 'docs/a [2Jb.md' s-stb-0009)
 ruling: x ]0;t y z w
 auto-run: end of stop r-ctl"
+
+fresh stb7
+nl=$'r-nl\nvictim'
+if : > "$TMP/$nl" 2>/dev/null; then
+  # Split at its line break, the listing would name two files the run did not
+  # choose: the first fails its stop and ends the whole stale stop, the second
+  # is ./victim.json.
+  printf '{"keep":1}\n' > "$R/victim.json"
+  cp "$R/victim.json" "$TMP/victim-nl.orig"
+  dead_run r-nl s-stb-0010 '{}' "$nl"
+  dead_run r-after s-stb-0011 '{startedAt: "2026-01-02T00:00:00Z"}'
+  ar_in "$R" --session s-stb-0100 stop --stale --dead >/dev/null 2>&1; st=$?
+  check "stop --stale: a run file whose path holds a line break is left alone" \
+    "$st|$(cmp -s "$R/victim.json" "$TMP/victim-nl.orig" && echo same)|$(field "$R/.dagents/sdd/auto-run/$nl.json" '.active')|$(field "$R/.dagents/sdd/auto-run/r-after.json" '.active')" \
+    "0|same|true|false"
+else
+  printf 'skip - stop --stale: a line break in a file name needs a system that allows one\n'
+fi
 
 fresh stb4
 FLK="$HERE/../../plugins/dagents/scripts/finish-lock"
