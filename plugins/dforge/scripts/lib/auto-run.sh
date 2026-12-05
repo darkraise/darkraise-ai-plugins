@@ -342,11 +342,34 @@ ar_checkout() {
 
 _ar_quote() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
 
+# _ar_checkout_top CHECKOUT PRIMARY — CHECKOUT's top level, as a native path,
+# when CHECKOUT is PRIMARY's repository's main checkout or one of its linked
+# worktrees, at its top; else return 4 naming both. A directory posing as a git
+# dir (it names the common dir and itself as its work tree) has itself as its
+# git dir, which is neither the common dir nor one of its worktrees.
+_ar_checkout_top() {
+  local checkout=$1 primary=$2 out top="" common="" gitdir="" pcommon
+  out=$(git -C "$(dr_native_path "$checkout")" rev-parse --show-toplevel --path-format=absolute \
+    --git-common-dir --absolute-git-dir 2>/dev/null | tr -d '\r')
+  { IFS= read -r top; IFS= read -r common; IFS= read -r gitdir; } <<<"$out"
+  pcommon=$(git -C "$(dr_native_path "$primary")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r')
+  if [ -n "$top" ] && ar_same_checkout "$top" "$checkout" \
+      && [ -n "$common" ] && [ -n "$pcommon" ] && [ "$common" -ef "$pcommon" ] \
+      && [ -n "$gitdir" ] && { [ "$gitdir" -ef "$common" ] || [ "${gitdir%/*}" -ef "$common/worktrees" ]; }; then
+    dr_native_path "$top"
+    return 0
+  fi
+  printf 'auto-run: %s is not a checkout of %s\n' "$checkout" "$primary" >&2
+  return 4
+}
+
 # ar_cd_prefix [DIR] — "cd '<DIR>' && " when DIR (default: the run's checkout)
 # is outside the directory the caller's session started in; nothing when inside
-# it or when that directory is unknown.
+# it or when that directory is unknown. The cd names git's top level of DIR,
+# which must be a top-level checkout of the working directory's repository
+# (without DIR, of the run's); otherwise exit 4 and no cd.
 ar_cd_prefix() {
-  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} rec cwd checkout=${1:-}
+  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} rec cwd checkout=${1:-} primary top
   rec="${HOME:-}/.claude/dforge/sessions/by-id/$(_session_safe "$sid").json"
   [ -f "$rec" ] || return 0
   cwd=$(ar_jq -r '.cwd // empty | strings' < "$rec" 2>/dev/null) || return 0
@@ -367,7 +390,10 @@ ar_cd_prefix() {
       d=$up
     done
   fi
-  printf 'cd %s && ' "$(_ar_quote "$checkout")"
+  if [ -n "${1:-}" ]; then primary=$(ar_primary_root); else primary=$(ar_run_primary); fi \
+    || { printf 'auto-run: no repository to check %s against\n' "$checkout" >&2; return 4; }
+  top=$(_ar_checkout_top "$checkout" "$primary") || return 4
+  printf 'cd %s && ' "$(_ar_quote "$top")"
 }
 
 # ar_require_checkout — return 7, naming the command's checkout, when the

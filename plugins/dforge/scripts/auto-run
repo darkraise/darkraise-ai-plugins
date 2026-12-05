@@ -83,7 +83,9 @@ total adds one to a run total of an active run, bound or not (hooks book
       does, and otherwise act on this checkout's.
 cd-prefix prints "cd '<checkout>' && " when the run's checkout (or DIR) is
       outside the directory this session started in, and nothing otherwise;
-      with --dir it needs no run.
+      with --dir it needs no run. DIR must be a top-level checkout of the
+      working directory's repository, and the run's checkout one of the run's
+      repository: otherwise exit 4 and no cd. The cd names git's top level.
 task-complete, phase execute|final|finish, setup-branch, clear and switch
       change nothing outside the run's repository: they exit 7 and print the
       command to run instead.
