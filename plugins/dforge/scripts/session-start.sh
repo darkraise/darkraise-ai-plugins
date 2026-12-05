@@ -37,10 +37,13 @@ transcript_path="" cwd=""
 
 if command -v jq >/dev/null 2>&1 && [ -n "$stdin_json" ] \
    && jq -e . >/dev/null 2>&1 <<<"$stdin_json"; then
-  session_id=$(jq -r '.session_id // empty' <<<"$stdin_json" | tr -d '\r')
-  transcript_path=$(jq -r '.transcript_path // empty' <<<"$stdin_json" | tr -d '\r')
-  cwd=$(jq -r '.cwd // empty' <<<"$stdin_json" | tr -d '\r')
-  source_event=$(jq -r '.source // empty' <<<"$stdin_json" | tr -d '\r')
+  # One jq call; \037 separates the fields, so an empty one keeps its place.
+  fields=$(jq -j '[(.session_id? // ""), (.transcript_path? // ""), (.cwd? // ""), (.source? // "")]
+    | map(tostring) | join("\u001f")' <<<"$stdin_json" 2>/dev/null) || fields=""
+  session_id="" source_event=""
+  IFS=$'\037' read -r -d '' session_id transcript_path cwd source_event <<<"$fields"
+  # The here-string adds \n; a jq that ends lines with CR adds \r before it.
+  source_event=${source_event%$'\n'} source_event=${source_event%$'\r'}
   # Every record below lives under $HOME; with HOME empty its paths would start
   # at /.claude, so nothing is persisted.
   if [ -n "${HOME:-}" ] && [ -n "$transcript_path" ] && [ -n "$cwd" ]; then
@@ -126,14 +129,12 @@ roadmap_root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null || tr
 # share each would start node to resolve the same stores.
 [ -z "$roadmap_root" ] || dforge_stores_share "$roadmap_root"
 [ -z "$roadmap_root" ] || dforge_state_ignore "$roadmap_root"
-if [ -n "$roadmap_root" ] && . "${SCRIPT_DIR}/lib/roadmap.sh" 2>/dev/null \
-   && [ -n "$(roadmap_file "$roadmap_root" 2>/dev/null)" ]; then
-  roadmap_line=$(bash "${SCRIPT_DIR}/roadmap" status --root "$roadmap_root" --line 2>/dev/null \
-    | head -n 1 | tr -d '\001-\010\013\014\016-\037' || true)
-  if [ -n "$roadmap_line" ]; then
-    context="${context}\n\n$(escape_for_json "$roadmap_line")"
-  fi
-fi
+roadmap_probe() {
+  [ -n "$roadmap_root" ] && . "${SCRIPT_DIR}/lib/roadmap.sh" 2>/dev/null \
+    && [ -n "$(roadmap_file "$roadmap_root" 2>/dev/null)" ] || return 0
+  bash "${SCRIPT_DIR}/roadmap" status --root "$roadmap_root" --line 2>/dev/null \
+    | head -n 1 | tr -d '\001-\010\013\014\016-\037' || true
+}
 
 # Open handoffs of every checkout and the mirror, counted only: unclaimed or
 # claimed by a gone session, and younger than three days. repo-audit lists,
@@ -141,26 +142,69 @@ fi
 # One bounded runner for the scripts below: with-timeout needs GNU timeout,
 # and _darkmem_bounded falls back to a watchdog without it.
 bounded() { if [ "$darkmem_hook" = 1 ]; then _darkmem_bounded "$@"; else bash "${SCRIPT_DIR}/with-timeout" "$@"; fi; }
-handoffs_line=""
-if [ -n "$roadmap_root" ]; then
-  open_handoffs=$(bounded 10 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
-    | tr -d '\r' | awk -F'\t' '$5 == "unclaimed" || $5 ~ / gone$/' | grep -c . || true)
-  if [ "${open_handoffs:-0}" -ge 1 ]; then
-    handoffs_line="$open_handoffs open handoffs (scripts/repo-audit lists them)."
-    context="${context}\n\n$(escape_for_json "$handoffs_line")"
-  fi
-fi
+handoffs_probe() {
+  [ -n "$roadmap_root" ] || return 0
+  bounded 10 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
+    | tr -d '\r' | awk -F'\t' '$5 == "unclaimed" || $5 ~ / gone$/' | grep -c . || true
+}
 
 # The workflow settings that differ from their defaults, as one line the skills
 # read where they would otherwise ask (scripts/dforge-config workflow). Without
 # Node, or with a settings file that cannot be read, nothing is added. Every key
 # the line names lives in ~/.dforge/config.json, so with no such file there is
 # nothing to report and no node to start (tests/hook.test.sh pins this).
-settings_line=""
-if [ -z "${HOME:-}" ] || [ -e "$HOME/.dforge/config.json" ]; then
-  settings_line=$(bash "${SCRIPT_DIR}/dforge-config" workflow 2>/dev/null \
-    | head -n 1 | tr -d '\001-\010\013\014\016-\037\r' || true)
+settings_probe() {
+  [ -z "${HOME:-}" ] || [ -e "$HOME/.dforge/config.json" ] || return 0
+  bash "${SCRIPT_DIR}/dforge-config" workflow 2>/dev/null \
+    | head -n 1 | tr -d '\001-\010\013\014\016-\037\r' || true
+}
+
+# A handoff an older plugin wrote, which only the migrate script names.
+legacy_handoffs_probe() {
+  [ -n "$roadmap_root" ] || return 0
+  (cd "$roadmap_root" && bounded 10 bash "$SCRIPT_DIR/dforge-migrate" --legacy-handoffs 2>/dev/null </dev/null \
+    | tr -d '\001-\010\013-\037')
+}
+
+# The probes read nothing from one another, and each costs seconds under Git
+# Bash, mostly in process starts, so they run side by side; their lines are
+# still added in this order. Without a directory for their answers they run
+# one after another.
+probe_dir=$(mktemp -d 2>/dev/null) || probe_dir=""
+probe_pids=()
+probe_read() { # probe_read NAME — its answer as $(…) gives it: no trailing newlines
+  local v=""
+  IFS= read -r -d '' v < "$probe_dir/$1" 2>/dev/null || true
+  while [[ $v == *$'\n' ]]; do v=${v%$'\n'}; done
+  printf -v "probe_$1" '%s' "$v"
+}
+for probe in roadmap handoffs settings legacy_handoffs; do
+  if [ -n "$probe_dir" ]; then
+    "${probe}_probe" > "$probe_dir/$probe" 2>/dev/null &
+    probe_pids+=($!)
+  else
+    printf -v "probe_$probe" '%s' "$("${probe}_probe" 2>/dev/null)"
+  fi
+done
+if [ -n "$probe_dir" ]; then
+  wait "${probe_pids[@]}" 2>/dev/null
+  for probe in roadmap handoffs settings legacy_handoffs; do probe_read "$probe"; done
+  rm -rf "$probe_dir"
 fi
+
+roadmap_line=$probe_roadmap
+if [ -n "$roadmap_line" ]; then
+  context="${context}\n\n$(escape_for_json "$roadmap_line")"
+fi
+
+handoffs_line=""
+open_handoffs=$probe_handoffs
+if [[ $open_handoffs =~ ^[0-9]+$ ]] && [ "$open_handoffs" -ge 1 ]; then
+  handoffs_line="$open_handoffs open handoffs (scripts/repo-audit lists them)."
+  context="${context}\n\n$(escape_for_json "$handoffs_line")"
+fi
+
+settings_line=$probe_settings
 if [ -n "$settings_line" ]; then
   context="${context}\n\n$(escape_for_json "$settings_line")"
 fi
@@ -229,11 +273,10 @@ legacy_line=""
 if [ -n "$roadmap_root" ]; then
   legacy=$(dforge_legacy_layout "$roadmap_root" | paste -sd, - | sed 's/,/, /g' | tr -d '\001-\037')
   [ -z "$legacy" ] || legacy_line="dforge: this repository still uses an older layout ($legacy); run the dforge:migrate skill (/dforge:migrate)"
-  # A handoff an older plugin wrote, which only the migrate script names.
   while IFS=$'\t' read -r lh_path lh_subject; do
     [ -n "$lh_path" ] || continue
     legacy_line="${legacy_line:+$legacy_line$'\n'}dforge: $lh_path is a handoff in an older layout (subject $lh_subject); run the dforge:migrate skill (/dforge:migrate)"
-  done < <(cd "$roadmap_root" && bounded 10 bash "$SCRIPT_DIR/dforge-migrate" --legacy-handoffs 2>/dev/null </dev/null | tr -d '\001-\010\013-\037')
+  done <<<"$probe_legacy_handoffs"
   [ -z "$legacy_line" ] || context="${context}\n\n$(escape_for_json "$legacy_line")"
 fi
 
