@@ -6,7 +6,7 @@
 // plugins/dforge/tests and plugins/dagents/tests.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -35,7 +35,8 @@ function cleanEnv(extra = {}) {
 // A repository on main with one commit, a HOME of its own and a git identity.
 function world(t, plugin = 'dforge') {
   const p = PLUGINS[plugin];
-  const dir = mkdtempSync(join(tmpdir(), 'selfheal-'));
+  // The long name: Windows hands out TEMP in its 8.3 form, git prints the long one.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'selfheal-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
   const repo = join(dir, 'repo');
@@ -414,7 +415,8 @@ test('A14: a repair that changes the file first writes config.json.<epoch>.bak w
   const fresh = names.filter(n => Number(/\.(\d+)\.bak$/.exec(n)[1]) >= t0 - 2);
   assert.equal(fresh.length, 1);
   assert.equal(readFileSync(join(w.home, '.dforge', fresh[0]), 'utf8'), original);
-  assert.equal(statSync(join(w.home, '.dforge', fresh[0])).mode & 0o777, 0o640);
+  // Windows keeps no group or other bits for node to read back.
+  if (process.platform !== 'win32') assert.equal(statSync(join(w.home, '.dforge', fresh[0])).mode & 0o777, 0o640);
   assert.deepEqual(names.filter(n => n !== fresh[0]), [4, 5, 6, 7].map(i => `config.json.${1000000000 + i * 1000}.bak`));
 });
 
@@ -486,6 +488,8 @@ const HOSTNAME = spawnSync('uname', ['-n'], { encoding: 'utf8' }).stdout.trim();
 const deadPid = () => spawnSync('sleep', ['0']).pid;
 const gitIn = (w, ...args) => spawnSync('git', args, { cwd: w.repo, env: w.env, encoding: 'utf8', timeout: 30000 });
 const worktreeList = w => gitIn(w, 'worktree', 'list', '--porcelain').stdout;
+// A path as the doctor prints it, from git: forward slashes on Windows too.
+const asShown = path => process.platform === 'win32' ? path.replace(/\\/g, '/') : path;
 const escRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const locksDir = w => join(w.repo, '.git', w.p.name, 'locks');
 function lockDir(path, { pid, host = HOSTNAME, start } = {}) {
@@ -514,8 +518,8 @@ function messyWorld(t, plugin = 'dforge') {
   w.run('run-180', SID.b); w.beat(SID.b, 181);
   w.run('run-unreadable', SID.c); w.beat(SID.c, 0, { raw: 'garbage\n' });
   w.writeConfig(plugin === 'dforge' ? { codexLane: true, bogus: 1, handoffMode: 'strict' } : { density: 'x', bogus: 1, handoffMode: 'strict' });
-  w.missing = missingWorktree(w, 'wt-missing');
-  w.lockPath = join(locksDir(w), 'old.lockd');
+  w.missing = asShown(missingWorktree(w, 'wt-missing'));
+  w.lockPath = asShown(join(locksDir(w), 'old.lockd'));
   lockDir(w.lockPath, { pid: deadPid() });
   w.flock = finishLock(w, 'held', SID.d);
   w.beat(SID.d, 1900);
@@ -567,7 +571,7 @@ test('A18: doctor prints each finding as it happens, before a later check has fi
   assert.match(buf, /run-dead/);
 });
 
-test('A18: a check that cannot run prints left: <check> could not run: <reason> and the other checks still run', t => {
+test('A18: a check that cannot run prints left: <check> could not run: <reason> and the other checks still run', { skip: process.platform === 'win32' && 'POSIX PATH surgery; doctor.test.sh covers a check that cannot run on every host' }, t => {
   // no node: the settings check cannot run
   const w = world(t);
   w.run('run-dead', SID.a); w.beat(SID.a, 1900);
@@ -646,9 +650,9 @@ test('A21: doctor --dry-run prints would fix: lines, each 180 s run with a reada
 
 test('A22: the doctor prunes a worktree record whose directory is missing and names it, and leaves a locked record and one whose directory exists', t => {
   const w = world(t);
-  const gone = missingWorktree(w, 'wt-gone');
-  const locked = missingWorktree(w, 'wt-locked', { lock: true });
-  const present = join(w.dir, 'wt-present');
+  const gone = asShown(missingWorktree(w, 'wt-gone'));
+  const locked = asShown(missingWorktree(w, 'wt-locked', { lock: true }));
+  const present = asShown(join(w.dir, 'wt-present'));
   gitIn(w, 'worktree', 'add', '-q', '-b', 'wt-present', present);
   const r = w.doctor(['--session', SID.caller]);
   assert.ok(fixedLines(r.stdout).some(l => l.includes(gone)), r.stdout);
@@ -659,7 +663,7 @@ test('A22: the doctor prunes a worktree record whose directory is missing and na
   assert.ok(list.includes(`worktree ${present}`), list);
 });
 
-test('A23: the doctor removes a lock directory only when its owner is on this host and gone (or another process start), or has no pid and is old; a lock of a live process or another host stays', t => {
+test('A23: the doctor removes a lock directory only when its owner is on this host and gone (or another process start), or has no pid and is old; a lock of a live process or another host stays', { skip: process.platform === 'win32' && 'node gives Windows pids and the doctor judges Git Bash ones; doctor.test.sh housekeeping (c) covers the locks on every host' }, t => {
   const w = world(t);
   const live = spawn('sleep', ['300'], { stdio: 'ignore' });
   t.after(() => live.kill('SIGKILL'));
@@ -761,7 +765,7 @@ test('A26: doctor --auto changes nothing but the dead-run stop, the retired-key 
   const moved = changed(before, snapshot(...watched)).filter(p => !p.endsWith('/'));
   const sdd = join(w.repo, w.p.state, 'sdd');
   // the dead run's stop leaves its run file, the file's lock, the run log and the self-ignore beside it
-  const allowed = p => p === w.config || /\/\.dforge\/config\.json\.\d+\.bak$/.test(p)
+  const allowed = p => p === w.config || /[\\/]\.dforge[\\/]config\.json\.\d+\.bak$/.test(p)
     || [join(sdd, '.gitignore'), join(sdd, 'auto-run-log.tsv'), join(w.runs, '.dir.lock'), w.runFile('run-dead'), `${w.runFile('run-dead')}.lock`].includes(p);
   assert.deepEqual(moved.filter(p => !allowed(p)), [], r.stdout);
   assert.equal(w.active('run-dead'), false);
@@ -1011,6 +1015,8 @@ test('A45: dagents doctor follows section 4 without the darkmem checks and repor
   assert.ok(left.some(l => /dforge 4\.x layout found/.test(l) && /\/dagents:migrate/.test(l)), r.stdout);
   assert.equal(r.stdout.trim().split('\n').at(-1), `doctor: ${fixed.length} fixed, ${left.length} left`);
   assert.equal(r.status, 1);
+  // POSIX PATH surgery: doctor.test.sh covers the node-missing doctor on every host.
+  if (process.platform === 'win32') return;
   // no darkmem check: no node with stores applied still raises nothing about darkmem
   const w2 = world(t, 'dagents');
   const repoReal = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: w2.repo, encoding: 'utf8' }).stdout.trim();
@@ -1035,6 +1041,8 @@ test('A46: dagents session start runs its doctor as section 5 says, bounded wher
   stoppedRun(w1); w1.beat(SID.a, 1900);
   assert.equal(sessionStart(w1, 'compact').doctor.length, 0);
   assert.equal(w1.active('run-dead'), true);
+  // POSIX PATH surgery: stand-down.test.sh bounds the doctor without GNU timeout on every host.
+  if (process.platform === 'win32') return;
   // GNU timeout under neither name: the doctor is still bounded to 10 s
   const w2 = world(t, 'dagents');
   stoppedRun(w2); w2.beat(SID.a, 1900);
