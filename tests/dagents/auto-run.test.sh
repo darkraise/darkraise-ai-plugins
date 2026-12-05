@@ -1071,6 +1071,23 @@ out=$(t3 --session t3-caller stop --stale --dead 2>/dev/null); st=$?
 check "stop --stale --dead (f): a 25 h orphan run file stops, a 5 min one stays" \
   "$st|$(t3_active t3f-old)|$(t3_active t3f-new)|$(grep -c 'is gone (orphan run file)' <<<"$out")" "0|false|true|1"
 
+# (g) a --run ID that names no run says so, apart from a run with no gone owner
+t3_repo
+t3_start t3g-live
+err=$(t3 --session t3-caller stop --stale --run no-such-run 2>&1 >/dev/null); st=$?
+check "stop --stale --run (g): an id that names no run is said" \
+  "$st|$(grep -cxF 'auto-run: no auto run no-such-run here' <<<"$err")|$(t3_active t3g-live)" "3|1|true"
+err=$(t3 --session t3-caller stop --stale --run "$(t3_id t3g-live)" 2>&1 >/dev/null); st=$?
+check "stop --stale --run (g): a named run with a live owner says only the plain line" \
+  "$st|$err" "3|auto-run: no auto run has a gone owner"
+
+# (h) with no calling session the reason names no stopper and stoppedBy stays unset
+t3_repo
+t3_start t3h-own; beat t3h-own 1800
+t3 stop --stale >/dev/null 2>&1; st=$?
+check "stop --stale (h): no calling session, no stopper in the reason or stoppedBy" \
+  "$st|$(jq -r '"\(.stopped)|\(has("stoppedBy"))"' < "$(t3_file t3h-own)" | tr -d '\r')" "0|owner session t3h-own is gone (beat 30m old)|false"
+
 
 # --- every suite that runs the run-control scripts names its own session ---
 # A subagent's shell carries the controller's CLAUDE_CODE_SESSION_ID, so a
