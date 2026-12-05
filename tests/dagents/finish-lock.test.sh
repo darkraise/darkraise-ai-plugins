@@ -473,6 +473,27 @@ err=$(fl_in "$REPO" --session s-fin-0007 release 2>&1 >/dev/null); r1=$?
 check "release: another holder's lock is left and said" "$r1|$err|$(lk .state)" \
   "0|finish-lock: nothing released: the lock is held by session s-fin-00|\"held\""
 
+# --- a session's lock stays its own once it starts or resumes a run ---
+fin_repo fin-session-run
+fl_in "$REPO" --session s-fin-0013 take
+run_in s-fin-0013
+fl_in "$REPO" --session s-fin-0013 take --wait 0 >/dev/null 2>&1; t1=$?
+holder=$(lk '[.state, .holder.kind, .holder.id]')
+err=$(fl_in "$REPO" --session s-fin-0014 release 2>&1 >/dev/null)
+check "session lock, then a run: another session still cannot release it" "$err|$(lk .state)" \
+  "finish-lock: nothing released: the lock is held by session s-fin-00|\"held\""
+err=$(fl_in "$REPO" --session s-fin-0013 release 2>&1); r1=$?
+[ -f "$LOCK" ]; e1=$?
+check "session lock, then a run: the session re-takes and releases it" "$t1|$holder|$r1|$err|$e1" \
+  "0|[\"held\",\"session\",\"s-fin-0013\"]|0||1"
+ar_in "$REPO" --session s-fin-0013 stop --reason test >/dev/null 2>&1
+fl_in "$REPO" --session s-fin-0013 take
+ar_in "$REPO" --session s-fin-0013 resume --run "$RID" >/dev/null 2>&1; s1=$?
+err=$(fl_in "$REPO" --session s-fin-0013 release 2>&1); r1=$?
+[ -f "$LOCK" ]; e1=$?
+check "session lock, then a resumed run: the session releases it" "$s1|$r1|$err|$e1" "0|0||1"
+ar_in "$REPO" --session s-fin-0013 stop --reason test >/dev/null 2>&1
+
 # --- a holder whose run file cannot be parsed is not judged gone ---
 fin_repo fin-unparsed
 run_in s-fin-0008
