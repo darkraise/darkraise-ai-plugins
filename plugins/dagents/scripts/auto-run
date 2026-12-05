@@ -45,7 +45,9 @@ stop --stale stops every run here whose owner session is gone, from any
       --dry-run prints what it would stop and changes nothing.
 cd-prefix prints "cd '<checkout>' && " when the run's checkout (or DIR) is
       outside the directory this session started in, and nothing otherwise;
-      with --dir it needs no run.
+      with --dir it needs no run. The checkout must be a top-level checkout
+      of the working directory's repository: otherwise exit 4 and no cd. The
+      cd names git's top level.
 list prints one line per run of this repository: its id, state, phase,
       isolation, owner session and liveness, workspace and spec.
 resume resumes the stopped run whose workspace (its home while it has none)

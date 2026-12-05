@@ -131,6 +131,15 @@ check "resolver: phase final elsewhere exits 7" \
   "$status|$err|$(cmp -s "$(run_state_file "$STATE_REPO")" "$TMP/b.before" && echo same)" "7|auto-run: run this from the run's checkout: cd '$REPO' && …|same"
 
 # --- cd-prefix ---
+. "$HERE/../../plugins/dforge/scripts/lib/native-path.sh"
+# gtop DIR — git's top level of DIR, the form cd-prefix prints.
+gtop() { dr_native_path "$(git -C "$1" rev-parse --show-toplevel | tr -d '\r')"; }
+cdp() { # cdp DIR ARGS… — auto-run from DIR: sets out, st and err
+  [ "${2:-}" != --session ] || beat "$3"
+  out=$(cd "$1" && bash "$AR" "${@:2}" 2>"$TMP/cdp.err"); st=$?
+  err=$(cat "$TMP/cdp.err")
+}
+named() { case $err in *"$1 is not a checkout of"*) echo named ;; *) printf '%s' "$err" ;; esac; }
 REC="$HOME/.claude/dforge/sessions/by-id/s-x.json"
 mkdir -p "$(dirname "$REC")"
 jq -n --arg c "$A" '{cwd: $c}' > "$REC"
@@ -139,7 +148,7 @@ jq -n --arg c "$REPO" '{cwd: $c}' > "$REC"
 out2=$(a --session s-x cd-prefix); s2=$?
 rm -f "$REC"
 out3=$(a --session s-x cd-prefix); s3=$?
-check "cd-prefix: outside the starting directory" "$out1|$s1|$out2|$s2|$out3|$s3" "cd '$REPO' && |0||0||0"
+check "cd-prefix: outside the starting directory" "$out1|$s1|$out2|$s2|$out3|$s3" "cd '$(gtop "$REPO")' && |0||0||0"
 # Another spelling of the same directory (an 8.3 short name under Git Bash, a
 # symlink here) is still the starting directory.
 if ln -s "$(dirname "$REPO")" "$TMP/alias" 2>/dev/null && [ -L "$TMP/alias" ]; then
@@ -159,20 +168,73 @@ git -C "$REPO" add docs/wplan.md && git -C "$REPO" commit -qm wplan
 git -C "$REPO" worktree add -q -b side "$TMP/side"
 mkdir -p "$TMP/side/.dforge/sdd/wplan"
 printf '# SDD ledger — plan: docs/wplan.md\n' > "$TMP/side/.dforge/sdd/wplan/progress.md"
+# K3's fixtures: W and Q are linked worktrees of REPO outside the starting
+# directory ($A), S a checkout of the other repository A outside it, P a plain
+# directory, L a symlink to W, and G a directory shipped in a clone that poses
+# as a git dir.
+W="$TMP/wt-w" Q="$TMP/wt q'x" S="$TMP/wt-s" P="$TMP/plain" L="$TMP/a b && c" GS="$TMP/gsrc" GC="$TMP/gclone"
+git -C "$A" worktree add -q -b wt-s "$S"
+git -C "$REPO" worktree add -q -b wt-w "$W"
+git -C "$REPO" worktree add -q -b wt-q "$Q"
+mkdir -p "$W/sub" "$P"
+git init -q -b main "$GS"
+mkdir -p "$GS/g"
+printf 'ref: refs/heads/main\n' > "$GS/g/HEAD"
+printf '../.git\n' > "$GS/g/commondir"
+printf '[core]\n\tworktree = .\n' > "$GS/g/config.worktree"
+git -C "$GS" add g && git -C "$GS" commit -qm g
+git clone -q "$GS" "$GC"
+git -C "$GC" config extensions.worktreeConfig true
 ar --session s-x attach --plan docs/wplan.md
 jq -n --arg c "$A" '{cwd: $c}' > "$REC"
-check "cd-prefix: a worktree run names the ledger's worktree" "$(a --session s-x cd-prefix)" "cd '$TMP/side' && "
-out1=$(a --session s-x cd-prefix --dir "$TMP/o'k"); s1=$?
+check "cd-prefix: a worktree run names the ledger's worktree" "$(a --session s-x cd-prefix)" "cd '$(gtop "$TMP/side")' && "
+out1=$(ar --session s-x cd-prefix --dir "$Q"); s1=$?
 out2=$(a --session s-x cd-prefix --dir "$A/.worktrees/x"); s2=$?
-check "cd-prefix: --dir names the given directory" "$out1|$s1|$out2|$s2" "cd '$TMP/o'\''k' && |0||0"
+qt=$(gtop "$Q")
+check "cd-prefix: --dir names the given directory" "$out1|$s1|$out2|$s2" "cd '${qt%/*}/wt q'\''x' && |0||0"
 rm -f "$REC"
 # The pane's Resume button asks from a session that owns no run.
 NOREC="$HOME/.claude/dforge/sessions/by-id/s-norun.json"
 jq -n --arg c "$A" '{cwd: $c}' > "$NOREC"
-out1=$(a --session s-norun cd-prefix --dir "$TMP/side"); s1=$?
+out1=$(ar --session s-norun cd-prefix --dir "$TMP/side"); s1=$?
 out2=$(a --session s-norun cd-prefix); s2=$?
 rm -f "$NOREC"
-check "cd-prefix: --dir needs no run, the run's checkout does" "$out1|$s1|$out2|$s2" "cd '$TMP/side' && |0||3"
+check "cd-prefix: --dir needs no run, the run's checkout does" "$out1|$s1|$out2|$s2" "cd '$(gtop "$TMP/side")' && |0||3"
+
+jq -n --arg c "$A" '{cwd: $c}' > "$REC"
+got=""
+for d in "$P" "$S" "$W/sub"; do
+  cdp "$REPO" --session s-x cd-prefix --dir "$d"
+  got+="[$out|$st|$(named "$d")]"
+done
+check "cd-prefix --dir: refusals" "$got" "[|4|named][|4|named][|4|named]"
+# G's top is itself and its common dir the clone's, so only the git-dir test
+# can refuse it.
+poses=$( { [ "$(git -C "$GC/g" rev-parse --show-toplevel | tr -d '\r')" -ef "$GC/g" ] \
+  && [ "$(git -C "$GC/g" rev-parse --path-format=absolute --git-common-dir | tr -d '\r')" -ef "$GC/.git" ]; } 2>/dev/null && echo poses)
+cdp "$GC" --session s-x cd-prefix --dir "$GC/g"
+check "cd-prefix --dir: a shipped git dir is refused by the git-dir test" "$poses|$out|$st|$(named "$GC/g")" "poses||4|named"
+if ln -s "$W" "$L" 2>/dev/null && [ -L "$L" ]; then
+  cdp "$REPO" --session s-x cd-prefix --dir "$L"
+  check "cd-prefix --dir: a symlink names the real top" "$out|$st" "cd '$(gtop "$W")' && |0"
+else
+  printf 'skip - cd-prefix --dir: a symlink needs a symlink this system does not make\n'
+fi
+setf ".workspace = \"$S\""
+cdp "$A" --session s-x cd-prefix; o1=$out s1=$st e1=$(named "$S")
+setf ".workspace = \"$W\""
+cdp "$A" --session s-x cd-prefix; o2=$out s2=$st
+setf '.workspace = null'
+check "cd-prefix: a bound run's workspace in another repository" "$o1|$s1|$e1|$o2|$s2" "|4|named|cd '$(gtop "$W")' && |0"
+cdp "$A" --session s-x cd-prefix --dir "$W"; o1=$out s1=$st e1=$(named "$W")
+cdp "$REPO" --session s-x cd-prefix --dir "$W"; o2=$out s2=$st
+check "cd-prefix --dir: the working directory's repository only" "$o1|$s1|$e1|$o2|$s2" "|4|named|cd '$(gtop "$W")' && |0"
+cdp "$TMP" --session s-x cd-prefix --dir "$W"
+check "cd-prefix --dir: no repository" "$out|$st|$err" "|4|auto-run: no repository to check $W against"
+rm -f "$REC"
+cdp "$REPO" --session s-x cd-prefix --dir "$W"; o1=$out s1=$st
+cdp "$REPO" --session s-x cd-prefix --dir; s2=$st
+check "cd-prefix --dir: no session record names nothing, no directory is a usage error" "$o1|$s1|$s2" "|0|2"
 
 # --- resolver: the working directory's run, and the commands that act on it ---
 ar --session s-x stop >/dev/null 2>&1

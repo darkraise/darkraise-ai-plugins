@@ -1391,18 +1391,81 @@ check "counters_after_events: an unknown total is a usage error" "$status" "2"
 fi
 
 # --- cd-prefix --dir (the Resume button's prompt) ---
+. "$HERE/../../plugins/dagents/scripts/lib/native-path.sh"
+# gtop DIR — git's top level of DIR, the form cd-prefix prints.
+gtop() { dr_native_path "$(git -C "$1" rev-parse --show-toplevel | tr -d '\r')"; }
+cdp() { # cdp DIR ARGS… — auto-run from DIR: sets out, st and err
+  [ "${2:-}" != --session ] || beat "$3"
+  out=$(cd "$1" && bash "$AR" "${@:2}" 2>"$TMP/cdp.err"); st=$?
+  err=$(cat "$TMP/cdp.err")
+}
+named() { case $err in *"$1 is not a checkout of"*) echo named ;; *) printf '%s' "$err" ;; esac; }
+cdrec() { jq -n --arg c "$TMP/cd-start" '{cwd: $c}' > "$HOME/.claude/dagents/sessions/by-id/$1.json"; }
+# K3's fixtures: R a repository with linked worktrees W and Q outside the
+# starting directory, S a second repository, P a plain directory, L a symlink
+# to W, and G a directory shipped in a clone that poses as a git dir.
+R="$TMP/cd-r" S="$TMP/cd-s" W="$TMP/cd-w" Q="$TMP/cd q'x" P="$TMP/cd-other" L="$TMP/a b && c" GS="$TMP/gsrc" GC="$TMP/gclone"
+for r in "$R" "$S"; do git init -q -b main "$r"; git -C "$r" commit -q --allow-empty -m init; done
+git -C "$R" worktree add -q -b cd-w "$W"
+git -C "$R" worktree add -q -b cd-q "$Q"
 CDREC="$HOME/.claude/dagents/sessions/by-id/s-cd.json"
-mkdir -p "$TMP/cd-start/sub" "$TMP/cd-other" "$TMP/o'k" "${CDREC%/*}"
-jq -n --arg c "$TMP/cd-start" '{cwd: $c}' > "$CDREC"
-out1=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-other"); s1=$?
-out2=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-start/sub"); s2=$?
-out3=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/o'k"); s3=$?
+mkdir -p "$TMP/cd-start/sub" "$W/sub" "$P" "${CDREC%/*}"
+git init -q -b main "$GS"
+mkdir -p "$GS/g"
+printf 'ref: refs/heads/main\n' > "$GS/g/HEAD"
+printf '../.git\n' > "$GS/g/commondir"
+printf '[core]\n\tworktree = .\n' > "$GS/g/config.worktree"
+git -C "$GS" add g && git -C "$GS" commit -qm g
+git clone -q "$GS" "$GC"
+git -C "$GC" config extensions.worktreeConfig true
+cdrec s-cd
+cdp "$R" --session s-cd cd-prefix --dir "$W"; out1=$out s1=$st
+cdp "$R" --session s-cd cd-prefix --dir "$TMP/cd-start/sub"; out2=$out s2=$st
+cdp "$R" --session s-cd cd-prefix --dir "$Q"; out3=$out s3=$st
 rm -f "$CDREC"
-out4=$(cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir "$TMP/cd-other"); s4=$?
+cdp "$R" --session s-cd cd-prefix --dir "$W"; out4=$out s4=$st
+qt=$(gtop "$Q")
 check "cd-prefix: --dir outside the starting directory is named, inside it is not, a quote is escaped, no record names nothing" \
-  "$out1|$s1|$out2|$s2|$out3|$s3|$out4|$s4" "cd '$TMP/cd-other' && |0||0|cd '$TMP/o'\\''k' && |0||0"
+  "$out1|$s1|$out2|$s2|$out3|$s3|$out4|$s4" "cd '$(gtop "$W")' && |0||0|cd '${qt%/*}/cd q'\\''x' && |0||0"
 (cd "$TMP/cd-start" && bash "$AR" --session s-cd cd-prefix --dir >/dev/null 2>&1); s5=$?
 check "cd-prefix: --dir with no directory is a usage error" "$s5" "2"
+
+cdrec s-cd
+got=""
+for d in "$P" "$S" "$W/sub"; do
+  cdp "$R" --session s-cd cd-prefix --dir "$d"
+  got+="[$out|$st|$(named "$d")]"
+done
+check "cd-prefix --dir: refusals" "$got" "[|4|named][|4|named][|4|named]"
+# G's top is itself and its common dir the clone's, so only the git-dir test
+# can refuse it.
+poses=$( { [ "$(git -C "$GC/g" rev-parse --show-toplevel | tr -d '\r')" -ef "$GC/g" ] \
+  && [ "$(git -C "$GC/g" rev-parse --path-format=absolute --git-common-dir | tr -d '\r')" -ef "$GC/.git" ]; } 2>/dev/null && echo poses)
+cdp "$GC" --session s-cd cd-prefix --dir "$GC/g"
+check "cd-prefix --dir: a shipped git dir is refused by the git-dir test" "$poses|$out|$st|$(named "$GC/g")" "poses||4|named"
+if ln -s "$W" "$L" 2>/dev/null && [ -L "$L" ]; then
+  cdp "$R" --session s-cd cd-prefix --dir "$L"
+  check "cd-prefix --dir: a symlink names the real top" "$out|$st" "cd '$(gtop "$W")' && |0"
+else
+  printf 'skip - cd-prefix --dir: a symlink needs a symlink this system does not make\n'
+fi
+cdp "$TMP" --session s-cd cd-prefix --dir "$W"
+check "cd-prefix --dir: no repository" "$out|$st|$err" "|4|auto-run: no repository to check $W against"
+rm -f "$CDREC"
+# dagents finds a session's run only in the working directory's repository, so
+# each half runs where its run lives.
+cdws() { # cdws REPO SESSION — SESSION's run in REPO, its workspace W
+  local f
+  cdrec "$2"
+  cdp "$1" --session "$2" start --spec "$SPEC"
+  f=$(run_state_file "$1" "$2")
+  jq --arg w "$W" '.workspace = $w' < "$f" > "$TMP/cdws" && mv "$TMP/cdws" "$f"
+}
+cdws "$S" s-cds
+cdp "$S" --session s-cds cd-prefix; o1=$out s1=$st e1=$(named "$W")
+cdws "$R" s-cdr
+cdp "$R" --session s-cdr cd-prefix; o2=$out s2=$st
+check "cd-prefix: no --dir checks the working directory's repository" "$o1|$s1|$e1|$o2|$s2" "|4|named|cd '$(gtop "$W")' && |0"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
