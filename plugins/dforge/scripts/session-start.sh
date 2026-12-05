@@ -140,11 +140,13 @@ roadmap_probe() {
 # claimed by a gone session, and younger than three days. repo-audit lists,
 # recomputes and cleans them; nothing here recomputes or deletes.
 # One bounded runner for the scripts below: with-timeout needs GNU timeout,
-# and _darkmem_bounded falls back to a watchdog without it.
+# and _darkmem_bounded falls back to a watchdog without it. The probes run side
+# by side, and on a slow Windows host the listing alone takes up to 8 seconds,
+# so 20 seconds keeps contention from killing it into a count of zero.
 bounded() { if [ "$darkmem_hook" = 1 ]; then _darkmem_bounded "$@"; else bash "${SCRIPT_DIR}/with-timeout" "$@"; fi; }
 handoffs_probe() {
   [ -n "$roadmap_root" ] || return 0
-  bounded 10 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
+  bounded 20 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
     | tr -d '\r' | awk -F'\t' '$5 == "unclaimed" || $5 ~ / gone$/' | grep -c . || true
 }
 
@@ -162,7 +164,7 @@ settings_probe() {
 # A handoff an older plugin wrote, which only the migrate script names.
 legacy_handoffs_probe() {
   [ -n "$roadmap_root" ] || return 0
-  (cd "$roadmap_root" && bounded 10 bash "$SCRIPT_DIR/dforge-migrate" --legacy-handoffs 2>/dev/null </dev/null \
+  (cd "$roadmap_root" && bounded 20 bash "$SCRIPT_DIR/dforge-migrate" --legacy-handoffs 2>/dev/null </dev/null \
     | tr -d '\001-\010\013-\037')
 }
 
