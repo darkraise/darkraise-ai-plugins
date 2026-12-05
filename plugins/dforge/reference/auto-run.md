@@ -533,10 +533,11 @@ or `(<why>)` with no calling session, and `stoppedBy` holds the calling
 session's id; `auto-run resume` deletes `stoppedBy`. Its flags:
 
 - `--dead` stops only a run whose owner is surely dead (`session_dead`:
-  ended, beat 30 minutes old, transcript idle, or an orphan run file); a gone
+  no session, ended, beat 30 minutes old, transcript idle, or an orphan run file); a gone
   run it leaves is printed `auto-run: gone, not dead: <id> (<spec>) — owner session <session>, <why>`.
 - `--run ID`, repeatable, considers only the runs named; a named run whose
-  beat is unreadable stays active, printed as a `gone, not dead` line.
+  beat is unreadable stays active, printed as a `gone, not dead` line, and an
+  ID that names no run prints `auto-run: no auto run <id> here` on stderr.
 - `--dry-run` prints `auto-run: would stop <id> (<spec>) — owner session <session> is gone (<why>)`
   for each run it would stop and changes nothing.
 

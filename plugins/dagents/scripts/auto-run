@@ -40,7 +40,8 @@ stop --stale stops every run here whose owner session is gone, from any
       session but never the caller's own, and prints each one's pending
       decisions and rulings; exit 3 when no owner is gone.
       --dead stops only runs whose owner is surely dead (session_dead).
-      --run ID considers only the runs named; one whose beat is unreadable stays.
+      --run ID considers only the runs named; one whose beat is unreadable stays,
+      and an ID that names no run is said on stderr.
       --dry-run prints what it would stop and changes nothing.
 cd-prefix prints "cd '<checkout>' && " when the run's checkout (or DIR) is
       outside the directory this session started in, and nothing otherwise;
