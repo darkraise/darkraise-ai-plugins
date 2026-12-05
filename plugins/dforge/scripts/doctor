@@ -175,7 +175,12 @@ check_settings() {
   local out rc line args=(repair)
   # The wrapper itself skips node then; skipping here also spares its bash.
   [ "$auto" -eq 0 ] || [ -e "${HOME:-}/.dforge/config.json" ] || return 0
-  command -v node >/dev/null 2>&1 || { say "left: settings could not run: node is not on PATH"; return; }
+  # Without node no setting is read at all: session start stays quiet, and
+  # the doctor run by hand says it.
+  if ! command -v node >/dev/null 2>&1; then
+    [ "$auto" -eq 1 ] || say "left: settings could not run: node is not on PATH"
+    return
+  fi
   [ "$auto" -eq 0 ] || args+=(--auto)
   [ "$dry" -eq 0 ] || args+=(--dry-run)
   [ -z "$report" ] || [ "$dry" -eq 1 ] || args+=(--report "$report")
