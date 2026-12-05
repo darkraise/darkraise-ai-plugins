@@ -82,7 +82,7 @@ take_claim() {
 
 cmd_claim() {
   [ $# -eq 1 ] || usage
-  local file=$1 key dir out status stop_rc sid=${CLAUDE_CODE_SESSION_ID:-}
+  local file=$1 key dir out status stop_rc outside sid=${CLAUDE_CODE_SESSION_ID:-}
   key=$(basename "$file" .md)
   if [[ ! $key =~ ^[A-Za-z0-9._-]+$ ]] || [ "$key" = latest ]; then
     echo "handoff: invalid key $key" >&2

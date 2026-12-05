@@ -596,14 +596,14 @@ sy_group() {
 }
 ws_beat s-s-00000001 0
 mkdir -p "$TMP/sg"
-printf '#!/usr/bin/env bash\ncase ${1:-} in fetch|pull) echo "$1" >> %q ;; esac\nexec %q "$@"\n' "$TMP/sg/calls" "$(command -v git)" > "$TMP/sg/git"
+printf '#!/usr/bin/env bash\necho "$*" >> %q\nexec %q "$@"\n' "$TMP/sg/calls" "$(command -v git)" > "$TMP/sg/git"
 chmod +x "$TMP/sg/git"
 
 sy_group s1
 out=$(cd "$SW" && PATH="$TMP/sg:$PATH" ws --session s-s-00000001 sync); rc=$?
 check "A13: sync merges the local feature base without fetching — merged" \
-  "$rc:$out:$(git -C "$SW" merge-base --is-ancestor "$MAINC" feat/data-programme && echo contains):$(cat "$TMP/sg/calls" 2>/dev/null | grep -c .)" \
-  "0:synced main into feat/data-programme at $(git -C "$SW" rev-parse --short=7 HEAD):contains:0"
+  "$rc:$out:$(git -C "$SW" merge-base --is-ancestor "$MAINC" feat/data-programme && echo contains):$(grep -cE '^merge ' "$TMP/sg/calls" | sed 's/^[1-9][0-9]*$/merged/'):$(grep -cwE 'fetch|pull' "$TMP/sg/calls")" \
+  "0:synced main into feat/data-programme at $(git -C "$SW" rev-parse --short=7 HEAD):contains:merged:0"
 out=$(cd "$SW" && ws --session s-s-00000001 sync); rc=$?
 check "A13: sync merges the local feature base without fetching — again" "$rc:$out:$(cd "$SP" && bash "$LOCKFL" status)" \
   "0:already up to date:finish-lock: free"
@@ -680,6 +680,17 @@ check "A12: remove after the merge deletes the workspace and parks its state —
 check "A12: remove after the merge deletes the workspace and parks its state — parked" \
   "$(cd "$PARKED" && find . -type f | sort | tr '\n' ' '):$(jq -r .branch < "$PARKED/sdd/workspace.json"):$(tail -n 1 "$PARKED/workspace.log" | cut -f 2,4)" \
   "./sdd/notes/x ./sdd/workspace.json ./workspace.log :feat/data-programme:remove	ok"
+
+fr_group f3r
+printf 'w\n' > "$FW/w.txt" && git -C "$FW" add w.txt && git -C "$FW" commit -q -m w
+git -C "$FP" merge -q --no-edit feat/data-programme
+mkdir -p "$FW/.dforge/sdd/notes" && printf 'x\n' > "$FW/.dforge/sdd/notes/x"
+git -C "$FP" worktree lock "$FW"
+err=$(cd "$FP" && ws --session s-f-00000001 remove 2>&1 >/dev/null); rc=$?
+check "remove: a removal git refuses moves the parked state back" \
+  "$rc:$(grep -c '^workspace: cannot remove ' <<<"$err"):$(kept "$FW"):$(cat "$FW/.dforge/sdd/notes/x" 2>/dev/null):$([ -e "$FP/.dforge/removed-worktrees/$(basename "$FW")" ] && echo parked || echo none):$(tail -n 1 "$FW/.dforge/workspace.log" | cut -f 4 | cut -c 1-7)" \
+  "4:1:tree branch record:x:none:exit 4:"
+git -C "$FP" worktree unlock "$FW"
 
 fr_group f4
 printf 'w\n' > "$FW/w.txt" && git -C "$FW" add w.txt && git -C "$FW" commit -q -m w
@@ -886,6 +897,12 @@ mkdir -p "$TMP/nofind"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/nofind/find" && chmod +x "$TMP/nofind/find"
 out=$(. "$HERE/../../plugins/dforge/scripts/lib/worktree-park.sh"; PATH="$TMP/nofind:$PATH" wp_park "$FW" "$FP"); rc=$?
 check "wp_park: a find that fails parks nothing and says so" "$rc:$(grep -c 'cannot list the state files' <<<"$out"):$([ -f "$FW/.dforge/sdd/notes/x" ] && echo kept)" "1:1:kept"
+mkdir -p "$TMP/wr-parked/sdd/notes"
+printf 'partial\n' > "$TMP/wr-parked/sdd/notes/x" && printf 'y\n' > "$TMP/wr-parked/sdd/notes/y"
+out=$(. "$HERE/../../plugins/dforge/scripts/lib/worktree-park.sh"; wp_restore "$FW" "$TMP/wr-parked"); rc=$?
+check "wp_restore: a parked copy never replaces an original still in place" \
+  "$rc:$(cat "$FW/.dforge/sdd/notes/x"):$(cat "$FW/.dforge/sdd/notes/y" 2>/dev/null):$(cat "$TMP/wr-parked/sdd/notes/x" 2>/dev/null)" "1:x:y:partial"
+rm -rf "$TMP/wr-parked" "$FW/.dforge/sdd/notes/y"
 
 mg_group m12
 fdir="$MW/.dforge/sdd/2026-11-29-p"

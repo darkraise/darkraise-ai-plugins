@@ -74,7 +74,13 @@ if [ -f "$stamp" ]; then
   . "$SCRIPT_DIR/lib/ask-marker.sh"
   sdd=$(dforge_ledger_root "$root") || sdd=""
   docs=$(dforge_stores_init "$root" && printf '%s' "$_DFORGE_DOCS_ROOT") || docs=""
-  ask_marker_released "$stamp" "$sdd" "$docs" && exit 0
+  # The roadmap turn-end reads: a workspace's programme, not <docs>/roadmap.md.
+  rmap=""
+  if [ -n "$docs" ]; then
+    . "$SCRIPT_DIR/lib/roadmap.sh"
+    rmap=$(roadmap_file "$root")
+  fi
+  ask_marker_released "$stamp" "$sdd" "$docs" "$rmap" && exit 0
   ws="$(dforge_dir state "$root")/sdd"
   if [ -d "$sdd" ]; then
     while IFS= read -r ledger; do

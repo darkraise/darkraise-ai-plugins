@@ -56,7 +56,13 @@ if grep -qE '^UI proof: pending[[:space:]]+(—|–|-)[[:space:]]*[^[:space:]]' 
 . "$SCRIPT_DIR/lib/ask-marker.sh"
 sdd=$(dagents_ledger_root "$root") || sdd=""
 docs=$(dagents_docs_root "$root") || docs=""
-[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" && exit 0
+# The roadmap turn-end reads: a workspace's programme, not <docs>/roadmap.md.
+rmap=""
+if [ -f "$stamp" ] && [ -n "$docs" ]; then
+  . "$SCRIPT_DIR/lib/roadmap.sh"
+  rmap=$(roadmap_file "$root")
+fi
+[ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" "$rmap" && exit 0
 if [ -f "$stamp" ] && [ -d "$sdd" ]; then
   ws="$(dagents_dir state "$root")/sdd"
   while IFS= read -r ledger; do
