@@ -3151,12 +3151,15 @@ async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string>
 // ↻ Resume run: the resume prompt as the person's own, and the other boxes
 // hidden until the resumed run has run and stopped again.
 async function resumeStoppedRun($: EngineInterface, run: CockpitStoppedRun) {
+  // Read before the claim: a scan during the await would otherwise see this
+  // resume with the previous resumingSince and give it up at once.
+  const since = await $.clock.now()
   // One resume at a time: a second press while one is in flight does nothing.
   if (S.resumingRun !== null) return
   S.resumingRun = run.id
   S.isResumingSeen = false
   S.isResumeTurn = false
-  S.resumingSince = await $.clock.now()
+  S.resumingSince = since
   $.ui.invalidate('ui.render')
   const prefix = run.workspace === null ? '' : await autoCdPrefixFor($, run.workspace)
   const text = stoppedRunPrompt($.plugin.root, prefix === '' ? '' : `${prefix} `, run, 'dagents:resume-execution')
