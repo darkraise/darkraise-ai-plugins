@@ -256,7 +256,8 @@ function resolveName(name, dir) {
 }
 
 function executionLaunch(line) {
-  const cmd = /claude --model [^ `\n]+ --effort [^ `\n]+/.exec(line)?.[0];
+  // Only launch words: a printed block is pasted, or sent to a lane's tmux.
+  const cmd = /claude --model [\][A-Za-z0-9._:@/+=-]+ --effort [a-z]+/.exec(line)?.[0];
   if (cmd) return cmd;
   const pair = /codex [a-z0-9.-]+ \/ [a-z]+/.exec(line)?.[0];
   if (!pair) return '';

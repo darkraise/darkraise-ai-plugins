@@ -870,7 +870,7 @@ function startBound(spec, given, force, iso) {
   // A lane's work merges into its workspace branch, so that is the run's base.
   if (quiet(() => wsLanePlan(top))) {
     const lws = quiet(() => wsTop(top));
-    if (lws) base = quiet(() => wsGet('branch', lws)) ?? headBranch();
+    if (lws) base = quiet(() => wsGet('branch', lws)) || headBranch();
   }
   const primary = arPrimaryRoot();
   if (!primary) return 1;
@@ -926,13 +926,13 @@ function arStart(spec, register, force, isoGiven) {
     warn('auto-run: not inside a git repository');
     return 2;
   }
-  const iso = arWsIsolation(isoGiven);
   // Nothing would compact, switch or wake the run without the cockpit.
   const age = arBeatAge(sessionId());
   if (age === null || age > AR_BEAT_SECONDS) {
     warn('auto-run: no live cockpit in this session');
     return 2;
   }
+  const iso = arWsIsolation(isoGiven);
   if (force === '1') {
     const rc = arDirLocked(() => lockPrecheck(iso));
     if (rc !== 0) return rc;
