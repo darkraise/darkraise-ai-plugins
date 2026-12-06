@@ -603,5 +603,56 @@ auto-run|repo|opt:s-none|verdict --tokens 1 --budget 1 --window 1
 auto-run|other|opt|verdict --tokens 1 --budget 1 --window 1
 TABLE
 
+# --- start in place under its own finish lock: s-lock takes the lock of a
+# scratch copy of the fixture's checkout, moves HEAD off the lock's
+# primaryBranch and starts a run in place, so it calls as that run; then it
+# starts again in place (--force), which both sides do, on HEAD's branch.
+# Part 1 only: it is no table row.
+LREPO="$W/lockrepo"
+# lock_side IMPL — that second start on IMPL; stdout, stderr, exit and the files it
+# leaves in $TMP/lock.IMPL, the lock's primaryBranch in $TMP/lock-branch.IMPL
+# and the new run's base in $TMP/lock-base.IMPL.
+lock_side() {
+  local impl=$1 rc
+  restore
+  cp -Rp "$REPO" "$LREPO"
+  rm -rf "$LREPO/.wt" "$LREPO/.git/worktrees" "$LREPO/.dforge/sdd/auto-run"
+  beat s-lock
+  (cd "$LREPO" && DFORGE_IMPL=sh bash "$SCRIPTS/finish-lock" --session s-lock take > "$TMP/take.out" 2>&1 < /dev/null) \
+    || { echo "lock check: finish-lock take failed" >&2; cat "$TMP/take.out" >&2; }
+  git -C "$LREPO" switch -q -c s-lock-head
+  (cd "$LREPO" && DFORGE_IMPL=sh bash "$SCRIPTS/auto-run" --session s-lock start --spec "$SPEC" --isolation in-place > "$TMP/take.out" 2>&1 < /dev/null) \
+    || { echo "lock check: the first start failed" >&2; cat "$TMP/take.out" >&2; }
+  : > "$TMP/node-starts"
+  (cd "$LREPO" && PATH="$PROBE_PATH" DFORGE_IMPL=$impl \
+    bash "$SCRIPTS/auto-run" --session s-lock start --spec "$SPEC" --isolation in-place --force > "$TMP/out" 2> "$TMP/err" < /dev/null)
+  rc=$?
+  {
+    printf '== stdout\n'; mask < "$TMP/out"
+    printf '== stderr\n'; mask < "$TMP/err"
+    printf '== exit %s\n' "$rc"
+    dump
+  } > "$TMP/lock.$impl"
+  jq -r '.primaryBranch // empty' < "$LREPO/.dforge/sdd/finish-lock.json" > "$TMP/lock-branch.$impl" 2>&1
+  jq -rs 'map(select(.active == true)) | if length == 1 then .[0].base // empty else "\(length) active runs" end' \
+    "$LREPO/.dforge/sdd/auto-run/"*.json > "$TMP/lock-base.$impl" 2>&1
+}
+if [ "$part" = 1 ]; then
+  name="start in place under its own finish lock"
+  lock_side sh
+  lock_side node
+  if cmp -s "$TMP/lock.sh" "$TMP/lock.node" && grep -qx '== exit 0' "$TMP/lock.sh" \
+      && [ -s "$TMP/lock-branch.sh" ] && ! grep -qx s-lock-head "$TMP/lock-branch.sh" \
+      && grep -qx s-lock-head "$TMP/lock-base.sh" && grep -qx s-lock-head "$TMP/lock-base.node"; then
+    printf 'ok   - %s\n' "$name"
+    pass=$((pass + 1))
+  else
+    printf 'FAIL - %s\n       lock primaryBranch %s, base: shell %s, node %s\n' "$name" \
+      "$(cat "$TMP/lock-branch.sh")" "$(cat "$TMP/lock-base.sh")" "$(cat "$TMP/lock-base.node")"
+    diff "$TMP/lock.sh" "$TMP/lock.node" | head -n 30 | sed 's/^/       /'
+    fail=$((fail + 1))
+  fi
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
