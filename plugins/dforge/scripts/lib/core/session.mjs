@@ -21,6 +21,9 @@ const SESSIONS = '.claude/dforge/sessions';
 
 export const AR_STALE_MINUTES = 60;
 export const AR_BEAT_SECONDS = 180;
+export const AR_DEAD_MINUTES = 30;
+export const AR_ENDED_GRACE_MINUTES = 5;
+export const AR_ORPHAN_HOURS = 24;
 
 // ---- shell primitives -------------------------------------------------------
 
@@ -349,7 +352,7 @@ export function sessionBeatAge(sid) {
   const word = text.split('\n')[0].replace(/[^0-9]/g, '');
   const beat = bashNumber(word);
   if (beat === null) {
-    if (word) warn(octalError('session-live.sh', 60, word));
+    if (word) warn(octalError('session-live.sh', 63, word));
     return null;
   }
   const age = now() - beat;
@@ -372,6 +375,41 @@ export function sessionGone(sid) {
   const st = lstat(tp);
   if (st === null || Math.floor((Date.now() - st.mtimeMs) / 60000) <= AR_STALE_MINUTES) return null;
   return `no beat, transcript idle ${sessionAgeText(now() - Math.floor(st.mtimeMs / 1000))}`;
+}
+
+// session_dead: { dead, reason } — the session is surely dead, evidence an
+// automatic stop may act on. The beat age reads now(); the ended marker, the
+// transcript and the run file read the real clock, as the shell's date +%s.
+export function sessionDead(sid, runfile = '') {
+  if (!sid) return { dead: true, reason: 'no session' };
+  const clock = () => Math.floor(Date.now() / 1000);
+  const file = sessionBeatFile(sid);
+  if (isFile(file)) {
+    const age = sessionBeatAge(sid);
+    if (age === null) return { dead: false, reason: 'beat unreadable' };
+    let line = '';
+    try {
+      line = (fs.readFileSync(fsPath(file), 'latin1').split('\n')[1] ?? '').replace(/\r/g, '');
+    } catch {
+      line = '';
+    }
+    if (line.startsWith('ended ')) {
+      const ended = bashNumber(line.slice(6));
+      if (ended !== null && clock() - ended >= AR_ENDED_GRACE_MINUTES * 60) return { dead: true, reason: 'ended' };
+    }
+    if (age < AR_DEAD_MINUTES * 60) return { dead: false, reason: '' };
+    return { dead: true, reason: `beat ${sessionAgeText(age)} old` };
+  }
+  const tp = sessionTranscript(sid);
+  if (tp !== null) {
+    const st = lstat(tp);
+    if (st === null || Math.floor((Date.now() - st.mtimeMs) / 60000) <= AR_STALE_MINUTES) return { dead: false, reason: '' };
+    return { dead: true, reason: `no beat, transcript idle ${sessionAgeText(clock() - Math.floor(st.mtimeMs / 1000))}` };
+  }
+  if (!runfile || !isFile(runfile)) return { dead: false, reason: '' };
+  const st = lstat(runfile);
+  if (st === null || clock() - Math.floor(st.mtimeMs / 1000) <= AR_ORPHAN_HOURS * 3600) return { dead: false, reason: '' };
+  return { dead: true, reason: 'orphan run file' };
 }
 
 // ---- lib/session-state.sh --------------------------------------------------
@@ -857,7 +895,7 @@ export function arAckWait(sid) {
   const word = /^[0-9]+$/.test(process.env.DFORGE_BIND_WAIT || '') ? process.env.DFORGE_BIND_WAIT : '10';
   const wait = bashNumber(word);
   // bash stops the whole command there, the binding still written.
-  if (wait === null) throw new ExitError(1, octalError('auto-run.sh', 427, word));
+  if (wait === null) throw new ExitError(1, octalError('auto-run.sh', 457, word));
   const start = Math.floor(Date.now() / 1000);
   const end = wait === 0 ? start : start + wait + 1;
   for (;;) {
