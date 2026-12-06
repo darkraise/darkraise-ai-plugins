@@ -1554,6 +1554,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
 (
   NP="$TMP/np"
   mkdir -p "$NP"
+  # git.exe opens C:/x under MSYS_NO_PATHCONV, never /tmp/x.
+  if command -v cygpath >/dev/null 2>&1; then NP=$(cygpath -m -l "$NP"); fi
   export HOME="$NP/home"
   mkdir -p "$HOME"
   unset DFORGE_IMPL DFORGE_FLOCK DFORGE_NODE_VERSION_FOR_TEST DFORGE_CORE_DIR_FOR_TEST DFORGE_NEXT_STEP_HANDOFF \

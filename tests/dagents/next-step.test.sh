@@ -1571,6 +1571,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
 (
   NP="$TMP/np"
   mkdir -p "$NP"
+  # git.exe opens C:/x under MSYS_NO_PATHCONV, never /tmp/x.
+  if command -v cygpath >/dev/null 2>&1; then NP=$(cygpath -m -l "$NP"); fi
   export HOME="$NP/home"
   mkdir -p "$HOME"
   unset DAGENTS_IMPL DAGENTS_FLOCK DAGENTS_NODE_VERSION_FOR_TEST DAGENTS_CORE_DIR_FOR_TEST DAGENTS_NEXT_STEP_HANDOFF \
