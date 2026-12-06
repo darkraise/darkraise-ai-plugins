@@ -177,11 +177,6 @@ jobs:
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
 
-      - name: Run auto-run and next-step suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 16
-        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --shard ${{ matrix.shard }} --impl sh
-
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
   # dagents job runs (its suites run test-all and validate-repository, which
@@ -344,11 +339,6 @@ jobs:
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
 
-      - name: Run dagents auto-run and next-step suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 16
-        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }} --impl sh
-
   windows:
     name: Windows (${{ matrix.shard }})
     needs: scope
@@ -494,29 +484,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
-      # The steps above again on the shell implementation of auto-run and
-      # next-step, before flock is installed.
-      - name: dforge smoke suite on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 8
-        env:
-          DFORGE_IMPL: sh
-        run: bash tests/dforge/macos-smoke.test.sh
-      - name: dagents smoke suite on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 8
-        env:
-          DAGENTS_IMPL: sh
-        run: bash tests/dagents/macos-smoke.test.sh
-      - name: macOS-only suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        env:
-          DFORGE_IMPL: sh
-          DAGENTS_IMPL: sh
-        run: |
-          node scripts/test-all.mjs --platform-only
-          node scripts/test-all.mjs --platform-only --plugin dagents
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.

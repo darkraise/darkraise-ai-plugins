@@ -609,19 +609,6 @@ fi
 
 # --- A32 ---
 if want A32; then
-  REAL_JQ=$(command -v jq)
-  mkdir -p "$TMP/jqbin"
-  printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$TMP/jq-count" "$REAL_JQ" > "$TMP/jqbin/jq"
-  chmod +x "$TMP/jqbin/jq"
-  jqbin="$TMP/jqbin"
-  if command -v cygpath >/dev/null 2>&1; then jqbin=$(cygpath -u "$jqbin"); fi
-  count_pending() { # count_pending DIR SESSION: how many jq processes the shell implementation's pending starts
-    : > "$TMP/jq-count"
-    local d=$1 s=$2
-    beat_aged "$s" 0
-    (cd "$d" && PATH="$jqbin:$PATH" DAGENTS_IMPL=sh timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
-    grep -c x "$TMP/jq-count"
-  }
   mkdir -p "$TMP/procbin"
   for prog in git node; do
     real=$(command -v "$prog") || continue
@@ -630,7 +617,7 @@ if want A32; then
   done
   procbin="$TMP/procbin"
   if command -v cygpath >/dev/null 2>&1; then procbin=$(cygpath -u "$procbin"); fi
-  count_starts() { # count_starts DIR SESSION: how many git and node processes pending starts, either implementation
+  count_starts() { # count_starts DIR SESSION: how many git and node processes pending starts
     : > "$TMP/proc-count"
     local d=$1 s=$2
     beat_aged "$s" 0
@@ -640,7 +627,6 @@ if want A32; then
   mk a32a
   sess
   ar "$REPO" $S1 start --spec "$SP/one-design.md" --isolation worktree >/dev/null
-  n1=$(count_pending "$REPO" $S1)
   m1=$(count_starts "$REPO" $S1)
   mk a32b
   sess
@@ -651,10 +637,9 @@ if want A32; then
     jq --arg id "$id" --arg s "$S2-o$i" '.runId = $id | .session = $s' < "$src" > "$RD/$id.json"
     beat_aged "$S2-o$i" 0
   done
-  n20=$(count_pending "$REPO" $S1)
   m20=$(count_starts "$REPO" $S1)
-  check "A32: pending starts the same number of jq processes with one run file and with twenty" \
-    "$(nfiles "$REPO")|$([ "$n1" -gt 0 ] && echo some)|$n20|$([ "$m1" -gt 0 ] && [ "$m1" = "$m20" ] && echo bounded)" "20|some|$n1|bounded"
+  check "A32: pending starts the same number of git and node processes with one run file and with twenty" \
+    "$(nfiles "$REPO")|$([ "$m1" -gt 0 ] && [ "$m1" = "$m20" ] && echo bounded)" "20|bounded"
 fi
 
 # --- A33, status half ---
