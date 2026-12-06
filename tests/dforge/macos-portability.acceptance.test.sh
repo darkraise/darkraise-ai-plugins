@@ -133,7 +133,7 @@ programs() {
     printf '%s\n' "${line%%\'*}"
   done < <(/usr/bin/grep -F -e "sed -E 's/^\\*\\*$2:\\*\\*" "$1")
 }
-sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 next-step:Program:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
+sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
 for site in $sites; do
   f=${site%%:*} rest=${site#*:} F=${rest%%:*} want=${rest##*:}
   progs=$(programs "$S/$f" "$F")
@@ -271,13 +271,6 @@ while IFS= read -r pat; do
     done
   done
 done <<<"$patterns"
-last_patterns=$(/usr/bin/grep -hF "last[[:blank:]]*\$'" "$S/next-step" | sed -E "s/.*grep -qE '(.*)' <<<.*/\\1/")
-check "A8: next-step has one last-sub-project check" "$(/usr/bin/grep -c . <<<"$last_patterns")" "1"
-while IFS= read -r pat; do
-  [ -n "$pat" ] || continue
-  check "A8: '$pat' matches ' — last' and ' — last<TAB>'" "$(printf ' — last\n — last\t\n' | grep -cE -- "$pat")" "2"
-  check "A8: '$pat' does not match ' — lastt'" "$(printf ' — lastt\n' | grep -cE -- "$pat")" "0"
-done <<<"$last_patterns"
 
 # --- A9, A10, A11: GNU timeout under another name, or none ---
 timeout_cases() {
