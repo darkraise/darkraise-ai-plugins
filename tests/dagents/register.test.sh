@@ -274,20 +274,37 @@ check "an unlockable register leaves no lock in the working directory" "$(ls -A 
 BR="$TMP/busy-repo"; git init -q "$BR"
 reg "$BR/r.md" '| 1 | A | - | - | open | - |'
 BASE=$(. "$HERE/../../plugins/dagents/scripts/lib/lock.sh"; dr_lock_base "$BR/r.md")
-if command -v flock >/dev/null 2>&1; then
-  flock "$BASE.lock" sleep 3 &
-  sleep 0.5
-  out=$(DAGENTS_LOCK_TENTHS=10 bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
-  wait
-  check "a busy lock: exit 1" "$rc" "1"
-  check "a busy lock: says another process holds it" "$(grep -c 'is locked by another process' <<<"$out")" "1"
+if [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then
+  # MSYS takes the lock directory, never flock: the failure seam stands in
+  # for a lock that cannot be had.
+  reg "$BR/held.md" '| 1 | A | - | - | open | - |'
+  HELD=$(. "$HERE/../../plugins/dagents/scripts/lib/lock.sh"; dr_lock_base "$BR/held.md")
+  PD="$TMP/pause-lock"; mkdir -p "$PD"
+  DAGENTS_PAUSE_AT=lock-held DAGENTS_PAUSE_DIR="$PD" bash "$REG" set "$BR/held.md" 1 done >/dev/null 2>&1 &
+  held=$!
+  for _ in $(seq 1 100); do [ -e "$PD/lock-held.reached" ] && break; sleep 0.1; done
+  taken=$([ -d "$HELD.lockd" ] && printf 'lockd')
+  : > "$PD/lock-held.go"
+  wait "$held"
+  out=$(DAGENTS_FAIL_AT=lock bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
+  check "a lock that cannot be had fails the write" \
+    "$taken|$rc|$(grep -c 'locked by another process' <<<"$out")|$(register_rows "$BR/r.md" | cut -f5)" "lockd|1|0|open"
+else
+  if command -v flock >/dev/null 2>&1; then
+    flock "$BASE.lock" sleep 3 &
+    sleep 0.5
+    out=$(DAGENTS_LOCK_TENTHS=10 bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
+    wait
+    check "a busy lock: exit 1" "$rc" "1"
+    check "a busy lock: says another process holds it" "$(grep -c 'is locked by another process' <<<"$out")" "1"
+  fi
+  printf '#!/bin/sh\nexit 64\n' > "$TMP/broken-flock"; chmod +x "$TMP/broken-flock"
+  out=$(DAGENTS_FLOCK="$TMP/broken-flock" bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
+  check "a flock that fails: exit 1" "$rc" "1"
+  check "a flock that fails: is not called a busy lock" "$(grep -c 'locked by another process' <<<"$out")" "0"
+  check "a flock that fails: names the failure" "$(grep -c 'cannot lock .*flock exited 64' <<<"$out")" "1"
+  check "a flock that fails: leaves the register unchanged" "$(register_rows "$BR/r.md" | cut -f5)" "open"
 fi
-printf '#!/bin/sh\nexit 64\n' > "$TMP/broken-flock"; chmod +x "$TMP/broken-flock"
-out=$(DAGENTS_FLOCK="$TMP/broken-flock" bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
-check "a flock that fails: exit 1" "$rc" "1"
-check "a flock that fails: is not called a busy lock" "$(grep -c 'locked by another process' <<<"$out")" "0"
-check "a flock that fails: names the failure" "$(grep -c 'cannot lock .*flock exited 64' <<<"$out")" "1"
-check "a flock that fails: leaves the register unchanged" "$(register_rows "$BR/r.md" | cut -f5)" "open"
 
 # A register reached through a symbolic link is written through it: the link
 # stays a link and its target changes.

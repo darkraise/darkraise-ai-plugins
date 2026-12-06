@@ -201,10 +201,15 @@ dr_lock_base() {
 # dr_locked BASE COMMAND [ARGS…] — run COMMAND in a subshell holding BASE's
 # lock: flock on BASE.lock, else the directory BASE.lockd. Returns COMMAND's
 # status, or 1 when the lock is not had within DR_LOCK_TENTHS tenths or flock
-# fails for another reason; the message says which.
+# fails for another reason; the message says which. DFORGE_FAIL_AT=lock fails
+# it before either lock is tried.
 dr_locked() {
   local base="$1" status i claimed=0
   shift
+  if dr_fail_at lock; then
+    echo "dforge: cannot lock $base (DFORGE_FAIL_AT)" >&2
+    return 1
+  fi
   if command -v "${DFORGE_FLOCK:-flock}" >/dev/null 2>&1; then
     (
       # 75 is no code flock itself uses, so only a timeout reads as a busy lock.

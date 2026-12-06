@@ -1,7 +1,8 @@
 # Sourced. Test seams the shell and the Node implementation both honour: a
 # fixed clock (DFORGE_NOW), a pause at a named point (DFORGE_PAUSE_AT with
-# DFORGE_PAUSE_DIR) and a failure at a named read (DFORGE_FAIL_AT). Unset,
-# each is the plain behaviour. Defines functions only; bash 3.2.
+# DFORGE_PAUSE_DIR) and a failure at a named read or, at `lock`, at taking
+# any lock (DFORGE_FAIL_AT). Unset, each is the plain behaviour. Defines
+# functions only; bash 3.2.
 
 [ "${_LOADED_SEAMS-}" != "${BASH_SOURCE[0]}" ] || return 0
 

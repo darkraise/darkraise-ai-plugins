@@ -1,7 +1,8 @@
 # Sourced. Test seams the shell and the Node implementation both honour: a
 # fixed clock (DAGENTS_NOW), a pause at a named point (DAGENTS_PAUSE_AT with
-# DAGENTS_PAUSE_DIR) and a failure at a named read (DAGENTS_FAIL_AT). Unset,
-# each is the plain behaviour. Defines functions only; bash 3.2.
+# DAGENTS_PAUSE_DIR) and a failure at a named read or, at `lock`, at taking
+# any lock (DAGENTS_FAIL_AT). Unset, each is the plain behaviour. Defines
+# functions only; bash 3.2.
 
 [ "${_LOADED_SEAMS-}" != "${BASH_SOURCE[0]}" ] || return 0
 
