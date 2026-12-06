@@ -426,7 +426,7 @@ function directoryLocked(base, fn) {
 
 // locked(base, fn) — dr_locked: run fn holding BASE's lock, flock on
 // BASE.lock where bash would find the flock program (never on win32, where
-// the wrapper sends a Git Bash with flock to the shell), else the directory
+// bash takes the directory too), else the directory
 // BASE.lockd with its owner record. Returns fn's value; throws LockBusy when
 // the lock is not had within the wait, LockFailed when flock fails otherwise
 // and when DAGENTS_FAIL_AT is `lock`, before either lock is tried.

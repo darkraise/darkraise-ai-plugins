@@ -340,6 +340,58 @@ test('record', { timeout: 120000 }, async () => {
   await released(held);
 });
 
+// A flock that leaves a marker when it runs and exits 0, on PATH and named by
+// DAGENTS_FLOCK, as a runnable stand-in is.
+function stubFlock() {
+  const dir = fs.mkdtempSync(path.join(root, 'stub-flock-'));
+  const marker = path.join(dir, 'ran');
+  const stub = path.join(dir, 'flock');
+  fs.writeFileSync(stub, `#!/bin/sh\n: > '${slash(marker)}'\nexit 0\n`, { mode: 0o755 });
+  const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
+  return { marker, env: { [pathKey]: `${dir}${path.delimiter}${process.env[pathKey]}`, DAGENTS_FLOCK: slash(stub) } };
+}
+
+// dr_locked on BASE under OSTYPE, its command passing when TEST (on $1, the
+// base) holds while the lock is held.
+function shellLocked(ostype, base, test, extra) {
+  return spawnSync('bash', ['-c', `. "$1"; dr_locked "$2" sh -c '${test}' _ "$2"`, '_', LIB, base],
+    { env: env({ ...extra, OSTYPE: ostype }), encoding: 'utf8', timeout: 60000 });
+}
+
+test('MSYS takes the lock directory even with flock', { timeout: 120000 }, () => {
+  for (const ostype of ['msys', 'cygwin']) {
+    const { marker, env: stubbed } = stubFlock();
+    const base = slash(path.join(fs.mkdtempSync(path.join(root, 'msys-')), 'base'));
+    const result = shellLocked(ostype, base, '[ -d "$1.lockd" ] && [ ! -e "$1.lock" ]', stubbed);
+    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lockd and no ${base}.lock: ${result.stderr}`);
+    assert.ok(!fs.existsSync(marker), `${ostype}: the stub flock never ran`);
+    assert.ok(!fs.existsSync(`${base}.lock`), `${ostype}: no ${base}.lock`);
+    assert.ok(!fs.existsSync(`${base}.lockd`), `${ostype}: the lock directory released`);
+  }
+});
+
+test('shell and Node exclude each other under a stub flock', { skip: !win32 && 'win32 only: elsewhere Node runs the stub flock too', timeout: 120000 }, async () => {
+  const { env: stubbed } = stubFlock();
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, stubbed);
+  const waiter = nodeSide(['once', file], stubbed);
+  await delay(1500);
+  assert.equal(waiter.exitCode, null, 'the node writer waits while the shell holds the lock');
+  await released(held);
+  const result = await waiter.done;
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Linux and macOS choice unchanged', { timeout: 120000 }, () => {
+  for (const ostype of ['linux-gnu', 'darwin23']) {
+    const { marker, env: stubbed } = stubFlock();
+    const base = slash(path.join(fs.mkdtempSync(path.join(root, 'flock-')), 'base'));
+    const result = shellLocked(ostype, base, '[ -e "$1.lock" ] && [ ! -e "$1.lockd" ]', stubbed);
+    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lock: ${result.stderr}`);
+    assert.ok(fs.existsSync(marker), `${ostype}: flock ran`);
+  }
+});
+
 test('win32-refuse', { skip: !win32 && 'win32 only: elsewhere the owner is node itself' }, () => {
   const base = path.join(root, 'refused');
   const run = () => locked(base, () => assert.fail('the command ran'));
