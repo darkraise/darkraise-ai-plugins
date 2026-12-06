@@ -511,13 +511,14 @@ jobs:
           node scripts/test-all.mjs --platform-only
           node scripts/test-all.mjs --platform-only --plugin dagents
       # flock comes last: every step above must take the lock directory, as a
-      # stock macOS does; the core tests then check both lock kinds.
+      # stock macOS does; the core tests then check both lock kinds. They run
+      # in a full run only: Linux runs them on every push.
       - name: Install flock
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         timeout-minutes: 5
         run: brew install flock
       - name: Core node tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         timeout-minutes: 15
         run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
 
