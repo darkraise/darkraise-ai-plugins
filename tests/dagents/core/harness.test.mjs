@@ -87,6 +87,7 @@ test('canonical maps each volatile value to its own placeholder', () => {
   const result = { stdout: '/tmp/a-1/x /tmp/a-1/y pid 41 pid 42', stderr: '', status: 0, files: { '/tmp/a-1/f': [0, 'pid 42'] } };
   assert.deepEqual(canonical(result, { tmp: '/tmp/a-1', pids: [41, 42] }),
     { stdout: '<TMP>/x <TMP>/y pid <PID1> pid <PID2>', stderr: '', status: 0, files: { '<TMP>/f': [0, 'pid <PID2>'] } });
+  assert.equal(canonical('mac-1.local mac-1 mac-12', { host: ['mac-1.local', 'mac-1'] }), '<HOST> <HOST> mac-12');
 });
 
 function inProcess(cwd, env, fn) {

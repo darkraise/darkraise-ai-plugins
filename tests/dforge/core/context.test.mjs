@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dforge/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dforge/scripts/lib/core/usage-marker.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -300,7 +300,7 @@ ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_fi
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dforge`] : cwd === F.wt ? [`${F.main}/.dforge`, `${F.wt}/.dforge`] : [`${F.main}/.dforge`]);
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: HOSTS, version: VERSION, root: REPO_ROOT });
 const T = twins(import.meta.url, [`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`]);
 const covered = new Set();
 

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dagents/scripts/lib/core/usage-marker.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -301,7 +301,7 @@ ctx_final_budget ctx_plan_budget`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dagents`] : cwd === F.wt ? [`${F.main}/.dagents`, `${F.wt}/.dagents`] : [`${F.main}/.dagents`]);
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: HOSTS, version: VERSION, root: REPO_ROOT });
 const T = twins(import.meta.url, [`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`]);
 const covered = new Set();
 

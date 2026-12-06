@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dforge/scripts/lib/core/register.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -254,7 +254,7 @@ function compare(cwd, home, label, script, fn, shape) {
     process.chdir(saved.cwd);
     reset(saved.env);
   }
-  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT };
+  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: HOSTS, version: VERSION, root: REPO_ROOT };
   T.check({ id: canonical(`${label}: ${script} in ${cwd} (HOME ${home})`, ctx), fn: label, node: canonical(node, ctx), shell: shell && canonical(shell, ctx) });
 }
 
