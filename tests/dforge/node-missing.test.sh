@@ -94,6 +94,9 @@ check "fixture: a run is bound" "$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=$SID bas
 LEDGER="$REPO/.dforge/sdd/plan/progress.md"
 check "fixture: task 1 is open" "$(grep -c '^Task 1: implementer inline' "$LEDGER")" 1
 
+# --- auto-run bound: the wrapper's line, not the shell's answer ---
+nonode "bound without node" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID bash "$P/scripts/auto-run" bound
+
 # --- task-close: no complete line is written ---
 nonode "task-close in a bound run" "$AR_LINE" "$REPO" env CLAUDE_CODE_SESSION_ID=$SID \
   bash "$P/scripts/task-close" docs/plan.md 1 'done: x; verified: x; remaining: none; discovered: none; assumptions: none'

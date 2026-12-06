@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
 H="$HERE/../../plugins/dforge/scripts/handoff"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
+NS="$HERE/../../plugins/dforge/scripts/next-step"
 . "$HERE/../../plugins/dforge/scripts/lib/session-live.sh"
 
 pass=0 fail=0
@@ -131,6 +132,15 @@ kill "$holder"; wait "$holder" 2>/dev/null; rm -f "$LOCKD/pid" "$LOCKD/host"; rm
 check "C16: with the run's lock held, the claim still exits 3" "$rc" "3"
 check "C16: and says the stop failed" "$(grep -c '^handoff: auto-run stop failed (status [0-9]*); the run is still active$' <<<"$out")" "1"
 check "C16: the run is still active" "$(jq -r '.active' "$(run_state_file "$TOP")")" "true"
+# next-step's held check asks bound, not status: a run whose status cannot be
+# read is still stopped before the write is refused.
+(cd "$REPO" && bash "$AR" --session "$S3" start --spec "$SPEC" --isolation in-place --force > /dev/null 2>&1)
+RF=$(run_state_file "$TOP")
+jq '.decisions = true' "$RF" > "$RF.tmp" && mv "$RF.tmp" "$RF"
+mkdir -p "$REPO/docs/dforge/specs" && printf '# W\n' > "$REPO/docs/dforge/specs/W.md"
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S3 bash "$NS" --target --draft docs/dforge/specs/W.md --next x 2>&1); rc=$?
+check "C16: a bound run whose status cannot be read: next-step exits 7" "$rc" "7"
+check "C16: a bound run whose status cannot be read is still stopped" "$(jq -r '.stopped // empty' "$RF")" "handoff W is held by $(printf '%s' "$S2" | cut -c1-8)"
 
 # list_reports_claim_states
 rm -rf "$HD" "$WT/.dforge/handoff"

@@ -1043,7 +1043,7 @@ function compute(argv, opts) {
     let at = claimField(file, 'at');
     at = /^[0-9]+$/.test(at) ? Number(at) : t;
     const held8 = [...held].slice(0, 8).join('');
-    if (autoRunCall(['status']).status === 0) {
+    if (autoRunCall(['bound']).status === 0) {
       const stop = autoRunCall(['stop', '--reason', `handoff ${key} is held by ${held8}`]).status;
       if (stop !== 0) warn(`next-step: auto-run stop failed (status ${stop}); the run is still active`);
     }
