@@ -23,7 +23,7 @@ ar_primary_root ar_run_live _ar_path_find _ar_pick ar_binding_file ar_binding_ge
 _ar_log_to ar_write ar_write_ok ar_put ar_state ar_create ar_version_check ar_plugin_version session_transcript
 _session_safe session_gone session_dead session_age_text session_beat_file session_beat_age ss_window _ss_read ss_file _ss_stamp
 _ss_log _ss_id ss_launches ar_binding_write ar_seen_ok ar_binding_around ar_path_cache ar_refusal ar_run_primary
-ar_log_file`.split(/\s+/);
+ar_log_file _ar_checkout_top`.split(/\s+/);
 
 const NOW = Math.floor(Date.now() / 1000);
 let tmp;
@@ -99,6 +99,28 @@ before(() => {
   } catch {
     F.link = null;
   }
+  // _ar_checkout_top: a linked worktree whose name holds a space and a quote,
+  // a symlink to a worktree, and a directory shipped in a clone that poses as
+  // a git dir (its top is itself and its common dir the clone's).
+  F.wtq = `${tmp}/wt q'x`;
+  git(main, 'worktree', 'add', '-q', F.wtq, '-b', 'wtq');
+  try {
+    fs.symlinkSync(F.wt, `${tmp}/wtlink`, 'junction');
+    F.wtlink = `${tmp}/wtlink`;
+  } catch {
+    F.wtlink = null;
+  }
+  const gsrc = `${tmp}/gsrc`;
+  F.gclone = `${tmp}/gclone`;
+  fs.mkdirSync(gsrc);
+  git(gsrc, 'init', '-q');
+  write(`${gsrc}/g/HEAD`, 'ref: refs/heads/main\n');
+  write(`${gsrc}/g/commondir`, '../.git\n');
+  write(`${gsrc}/g/config.worktree`, '[core]\n\tworktree = .\n');
+  git(gsrc, 'add', 'g');
+  git(gsrc, 'commit', '-q', '-m', 'g');
+  git(tmp, 'clone', '-q', gsrc, F.gclone);
+  git(F.gclone, 'config', 'extensions.worktreeConfig', 'true');
 
   const sessions = `${home}/.claude/dforge/sessions`;
   const beat = (sid, text) => write(`${sessions}/cockpit/${sid}`, text);
@@ -190,6 +212,8 @@ const shapes = {
   json: (v) => ({ stdout: v === null ? '' : `${JSON.stringify(v)}\n`, status: v === null ? 1 : 0 }),
   pretty: (v) => ({ stdout: v === null ? '' : S.jqPretty(v), status: v === null ? 1 : 0 }),
   text: (v) => ({ stdout: v, status: 0 }),
+  // dr_native_path ends its line only where cygpath prints it.
+  top: (v) => ({ stdout: v === null ? '' : win32 ? `${v}\n` : v, status: v === null ? 4 : 0 }),
 };
 
 // Every file and directory under DIRS: relative path -> [mode, bytes].
@@ -317,6 +341,10 @@ function checkoutCases() {
     ['ar_run_dir', 'ar_run_dir', () => S.arRunDir(), 'found'],
     ['ar_runs_json', 'ar_runs_json', () => S.arRunsJson(), 'json'],
     ['ar_runs_json', `ar_runs_json ${q(F.other)}`, () => S.arRunsJson(F.other), 'json'],
+    ...[[F.main, F.main], [F.wt, F.main], [F.outside, F.main], [`${F.main}/docs`, F.main], [F.other, F.main], [F.wtq, F.main],
+      [`${F.outside}/e\x1b[2Jx`, F.main], [F.wt, F.other], [`${F.gclone}/g`, F.gclone], [F.gclone, F.gclone],
+      ...(F.wtlink ? [[F.wtlink, F.main]] : [])].map(([dir, primary]) =>
+      ['_ar_checkout_top', `_ar_checkout_top ${q(dir)} ${q(primary)}`, () => S.arCheckoutTop(dir, primary), 'top']),
   ];
 }
 

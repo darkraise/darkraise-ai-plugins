@@ -20,9 +20,9 @@ import { arWsIsolation, preflight as preflightLines } from './preflight.mjs';
 import { registerField } from './register.mjs';
 import { specPlanFiles } from './route.mjs';
 import {
-  arBeatAge, arBindingAround, arBindingFile, arBindingGet, arBindingWrite, arBlockers, arBound, arCreate, arDirLocked,
-  arFilePrimary, arGet, arHere, arInPrimary, arLockNotice, arLockRefusal, arLog, arLogFile, arLogStart, arLogTo,
-  arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId, arRunLive,
+  arBeatAge, arBindingAround, arBindingFile, arBindingGet, arBindingWrite, arBlockers, arBound, arCheckoutTop, arCreate,
+  arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice, arLockRefusal, arLog, arLogFile, arLogStart,
+  arLogTo, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId, arRunLive,
   arRunPrimary, arRunsJson, arSameCheckout, arSeenOk, arSettleWorkspace, arState, arStateDir, arUpdate, arUseFile,
   arVersionCheck, arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
   sessionDead, sessionGone, sessionSafe,
@@ -455,9 +455,17 @@ function arCheckout() {
 
 const quote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
+// _ar_cd_refused: a refused cd is logged in the caller's bound run.
+function cdRefused(dir) {
+  if (arBound()) arLogTo(arPath(), 'cd-refused', dir);
+}
+
 // ar_cd_prefix: "cd '<DIR>' && " when DIR (the run's checkout by default) is
 // outside the directory the session started in; nothing when inside it or
-// when that directory is unknown.
+// when that directory is unknown. The cd names git's top level of DIR, which
+// must be a top-level checkout of the working directory's repository (without
+// DIR, of the run's); otherwise null and no cd, and a bound run logs a
+// cd-refused row.
 function cdPrefixText(dir) {
   const sid = process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
   const rec = `${msysVar('HOME') || ''}/.claude/dforge/sessions/by-id/${sessionSafe(sid)}.json`;
@@ -492,13 +500,28 @@ function cdPrefixText(dir) {
       d = up;
     }
   }
-  return `cd ${quote(checkout)} && `;
+  const primary = dir ? arPrimaryRoot() : arRunPrimary();
+  if (!primary) {
+    warn(`auto-run: no repository to check ${checkout.replace(/[\x00-\x1f\x7f]/g, ' ')} against`);
+    cdRefused(checkout);
+    return null;
+  }
+  const top = arCheckoutTop(checkout, primary);
+  if (top === null) {
+    cdRefused(checkout);
+    return null;
+  }
+  return `cd ${quote(top)} && `;
 }
 
 function cdPrefix(args) {
   if (!(args.length === 0 || (args.length === 2 && args[0] === '--dir' && args[1]))) return usage();
-  if (!bound()) return 3;
-  out(cdPrefixText(args[1] || ''));
+  // A named directory needs no run: the pane's Resume button asks from a
+  // session that owns none.
+  if (args.length !== 2 && !bound()) return 3;
+  const text = cdPrefixText(args[1] || '');
+  if (text === null) return 4;
+  out(text);
   return 0;
 }
 

@@ -576,6 +576,22 @@ export function arSameCheckout(a, b) {
   return toNative(a) === toNative(b) || sameFile(a, b);
 }
 
+// _ar_checkout_top: CHECKOUT's top level, as a native path, when CHECKOUT is
+// PRIMARY's repository's main checkout or one of its linked worktrees, at its
+// top; else null, naming both. A directory posing as a git dir (it names the
+// common dir and itself as its work tree) has itself as its git dir, which is
+// neither the common dir nor one of its worktrees.
+export function arCheckoutTop(checkout, primary) {
+  const revParse = (dir, args) => git(['-C', toNative(dir), 'rev-parse', ...args]).stdout.replace(/\r/g, '');
+  const [top = '', common = '', gitdir = ''] = sub(revParse(checkout,
+    ['--show-toplevel', '--path-format=absolute', '--git-common-dir', '--absolute-git-dir'])).split('\n');
+  const pcommon = sub(revParse(primary, ['--path-format=absolute', '--git-common-dir']));
+  if (top && arSameCheckout(top, checkout) && common && pcommon && sameFile(common, pcommon)
+      && gitdir && (sameFile(gitdir, common) || sameFile(cutLast(gitdir), `${common}/worktrees`))) return toNative(top);
+  warn(`auto-run: ${checkout.replace(/[\x00-\x1f\x7f]/g, ' ')} is not a checkout of ${primary}`);
+  return null;
+}
+
 // FN's status under the run directory's lock of LOCKPRIMARY (AR_LOCK_PRIMARY),
 // else of the working directory's repository; 1 when the lock is not had.
 // Not re-entrant: never call it with the lock held.
