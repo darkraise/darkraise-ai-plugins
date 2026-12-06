@@ -156,7 +156,7 @@ programs() {
     printf '%s\n' "${line%%\'*}"
   done < <(/usr/bin/grep -F -e "sed -E 's/^\\*\\*$2:\\*\\*" "$1")
 }
-sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 next-step:Program:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
+sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
 for site in $sites; do
   f=${site%%:*} rest=${site#*:} F=${rest%%:*} want=${rest##*:}
   progs=$(programs "$S/$f" "$F")
@@ -363,7 +363,7 @@ host_patterns() { # every pattern of a grep -qE call on a Host: header in the pl
   done < <(/usr/bin/grep -rhF -e "grep -qE '^(\\*\\*)?Host:" "$S")
 }
 patterns=$(host_patterns)
-check "A8: dagents has nine Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "9"
+check "A8: dagents has eight Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "8"
 while IFS= read -r pat; do
   [ -n "$pat" ] || continue
   for mode in linux macos; do

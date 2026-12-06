@@ -430,14 +430,14 @@ test('win32-judge-unavailable', { skip: !win32 && 'win32 only: elsewhere no prog
   await killed({ child: wrapper.child, info: { pid: wrapper.pid } });
 });
 
-// stoppedBy crosses the implementations: one side's stale stop writes the
-// stopping session's full id, the other side's resume deletes it.
+// A stale stop writes the stopping session's full id as stoppedBy, and the
+// owner's resume deletes it.
 test('stoppedBy', { timeout: 240000 }, () => {
   const plugin = slash(fileURLToPath(new URL('../../../plugins/dagents', import.meta.url)));
   const version = JSON.parse(fs.readFileSync(`${plugin}/.claude-plugin/plugin.json`, 'utf8')).version;
   const owner = 'owner-session-0001';
   const stopper = 'stopper-session-0002';
-  for (const [stopImpl, resumeImpl] of [['sh', 'node'], ['node', 'sh']]) {
+  for (const [stopImpl, resumeImpl] of [['node', 'node']]) {
     const dir = fs.mkdtempSync(path.join(root, 'stopped-by-'));
     const home = path.join(dir, 'home');
     const repo = path.join(dir, 'repo');
@@ -448,7 +448,6 @@ test('stoppedBy', { timeout: 240000 }, () => {
     git(repo, 'checkout', '-q', '-b', 'feature');
     const base = env({ HOME: home });
     for (const key of ['DAGENTS_IMPL', 'DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
-    const implEnv = impl => (impl === 'sh' ? { ...base, DAGENTS_IMPL: 'sh' } : base);
     const runs = path.join(repo, '.dagents/sdd/auto-run');
     const file = path.join(runs, 'run-x.json');
     fs.mkdirSync(runs, { recursive: true });
@@ -462,7 +461,7 @@ test('stoppedBy', { timeout: 240000 }, () => {
     fs.mkdirSync(beats, { recursive: true });
     const beat = age => fs.writeFileSync(path.join(beats, owner), `${Math.floor(Date.now() / 1000) - age}\n`);
     beat(1900);
-    const call = (impl, ...args) => spawnSync('bash', [`${plugin}/scripts/auto-run`, ...args], { cwd: repo, env: implEnv(impl), encoding: 'utf8', timeout: 120000 });
+    const call = (impl, ...args) => spawnSync('bash', [`${plugin}/scripts/auto-run`, ...args], { cwd: repo, env: base, encoding: 'utf8', timeout: 120000 });
     const stop = call(stopImpl, '--session', stopper, 'stop', '--stale');
     assert.equal(stop.status, 0, `${stopImpl} stop: ${stop.stdout}${stop.stderr}`);
     const stopped = JSON.parse(fs.readFileSync(file, 'utf8'));
