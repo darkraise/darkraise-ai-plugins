@@ -1440,5 +1440,113 @@ rs "$D" --session s2 total bogus >/dev/null 2>&1; status=$?
 check "counters_after_events: an unknown total is a usage error" "$status" "2"
 fi
 
+# --- The Node checks of the retired node-port-auto-run suite, on their own HOME ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
+(
+  NP="$TMP/np"
+  mkdir -p "$NP"
+  export HOME="$NP/home"
+  cockpit_ack_start "$HOME"
+  unset DFORGE_NOW DFORGE_IMPL AR_VERSION_CHECKED AR_NO_BUDGET_LINE
+  AR="$HERE/../../plugins/dforge/scripts/auto-run"
+  SPEC=docs/dforge/specs/2026-10-13-widget-design.md
+  np_native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+  np_beat() {
+    local f
+    f="$HOME/.claude/dforge/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "$(dirname "$f")"
+    printf '%s\n' "$(date +%s)" > "$f"
+  }
+  np_repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
+  np_ar() { # np_ar DIR ARG… — one call: stdout, stderr and exit in $NP/{out,err,rc}
+    (cd "$1" && bash "$AR" "${@:2}" > "$NP/out" 2> "$NP/err")
+    printf '%s' "$?" > "$NP/rc"
+  }
+  np_step() { # np_step DIR ARG… — a fixture step
+    (cd "$1" && AR_NO_BUDGET_LINE=1 bash "$AR" "${@:2}" >/dev/null 2>&1)
+  }
+  np_start() { np_beat "$2"; np_step "$1" --session "$2" start --spec "$SPEC"; }
+
+  REPO="$NP/repo" OTHER="$NP/other" STOPPED="$NP/stopped"
+  np_repo "$REPO"
+  np_start "$REPO" s-1
+  check "fixture: s-1's run is active" "$(_rs_field "$(run_state_file "$REPO" s-1)" active)" true
+  np_repo "$OTHER"
+  np_start "$OTHER" s-2
+  for s in s-1 s-2; do np_beat "$s"; done
+  np_ar "$REPO" --session s-2 status
+  check "status, run in another checkout: answered" "$(cat "$NP/rc")" 0
+
+  # api rungs read the settings: a cap above 0 leaves the line out.
+  mkdir -p "$HOME/.dforge"
+  printf '{"apiBudgetOpenai": 5}\n' > "$HOME/.dforge/config.json"
+  (unset DFORGE_NO_SETTINGS; np_ar "$REPO" --session s-1 status)
+  check "status, settings with an API cap: no api rungs line" "$(grep -c 'api rungs' "$NP/out")" 0
+  printf '{}\n' > "$HOME/.dforge/config.json"
+  (unset DFORGE_NO_SETTINGS; np_ar "$REPO" --session s-1 status)
+  check "status, default settings: api rungs off" "$(tail -n 1 "$NP/out")" "api rungs: off"
+  rm -f "$HOME/.dforge/config.json"
+
+  (cd "$REPO" && bash "$AR" --session s-1 status 2> "$NP/epipe.err" | :)
+  check "status, a reader that closes early: nothing on stderr" "$(cat "$NP/epipe.err")" ""
+
+  RUN=$(run_state_file "$REPO" s-1)
+  cp "$RUN" "$NP/run.orig"
+  jq '.version = "0.0.1-test"' < "$RUN" > "$NP/run.json" && cp "$NP/run.json" "$RUN"
+  DFORGE_NOW=1700000000 np_ar "$REPO" --session s-1 status
+  check "version mismatch: recorded" "$(jq -r '.mismatch.run + " " + .mismatch.at' < "$RUN" | tr -d '\r')" "0.0.1-test 2023-11-14T22:13:20Z"
+  AR_VERSION_CHECKED=1 np_ar "$REPO" --session s-1 status
+  check "version mismatch, already checked: no warning" "$(cat "$NP/err")" ""
+  cp "$NP/run.orig" "$RUN"
+
+  # The read-only subcommands.
+  np_repo "$STOPPED"
+  np_start "$STOPPED" s-3
+  np_step "$STOPPED" --session s-3 total holds
+  np_step "$STOPPED" --session s-3 stop --reason 'a test stop'
+  check "fixture: s-3's run is stopped" "$(_rs_field "$(run_state_file "$STOPPED" s-3)" active)" false
+  np_step "$REPO" --session s-1 review-skip codex
+  np_step "$REPO" --session s-1 review-skip agy --until 1000
+  mkdir -p "$HOME/.claude/dforge/sessions/by-id" "$NP/elsewhere"
+  printf '{"cwd": "%s"}\n' "$(np_native "$NP/elsewhere")" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+  printf '{"cwd": "%s"}\n' "$(np_native "$REPO")" > "$HOME/.claude/dforge/sessions/by-id/s-2.json"
+  for s in s-1 s-2 s-3; do np_beat "$s"; done
+  check "bound run: codex is skipped, agy is not" \
+    "$(np_ar "$REPO" --session s-1 review-skipped codex; cat "$NP/rc")$(np_ar "$REPO" --session s-1 review-skipped agy; cat "$NP/rc")" 01
+  # git may spell the checkout another way (macOS: /private/var for /var).
+  check "run in another checkout: cd-prefix names it" "$(np_ar "$REPO" --session s-2 cd-prefix; grep -c "^cd '.*/other' && \$" "$NP/out")" 1
+  check "stopped run: counters still read it" "$(np_ar "$STOPPED" --session s-3 counters; sed -n 2p "$NP/out")" "holds: 1"
+  jq '.version = "0.0.1-test"' < "$RUN" > "$NP/run.json" && cp "$NP/run.json" "$RUN"
+  DFORGE_NOW=1700000000 np_ar "$REPO" --session s-1 counters
+  check "version mismatch: counters name the recorded one" "$(grep -c '^version mismatch: 0.0.1-test at ' "$NP/out")" 1
+  cp "$NP/run.orig" "$RUN"
+
+  # cd-prefix: inside the start directory, and the same directory spelled through a link.
+  printf '{"cwd": "%s"}\n' "$(np_native "$REPO")" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+  np_ar "$REPO" --session s-1 cd-prefix
+  check "cd-prefix, started in the checkout: nothing" "$(cat "$NP/out")" ""
+  if ln -s "$REPO" "$NP/link" 2>/dev/null && [ -L "$NP/link" ]; then
+    printf '{"cwd": "%s"}\n' "$NP/link" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+    np_ar "$REPO" --session s-1 cd-prefix
+    check "cd-prefix, started in a link to the checkout: nothing" "$(cat "$NP/out")" ""
+  fi
+  rm -f "$HOME/.claude/dforge/sessions/by-id/s-1.json"
+
+  # A darkmem config the roots cannot read: its message and exit 2.
+  . "$HERE/fixtures/darkmem-stores.sh"
+  DM="$NP/darkmem"
+  np_repo "$DM"
+  stores_home "$HOME" "$DM" proj darkmem local >/dev/null
+  printf '{"darkmemEnabled":true,"darkmem":5}\n' > "$HOME/.dforge/config.json"
+  np_beat s-dm
+  np_ar "$DM" --session s-dm start --spec "$SPEC"
+  check "start, a darkmem config that cannot be read: the config's message, exit 2" \
+    "$(cat "$NP/rc"):$(grep -c '^darkmem-config: .*darkmem must be an object$' "$NP/err")" "2:1"
+  check "start, a darkmem config that cannot be read: no internal-error row" \
+    "$(cat "$DM/.dforge/sdd/auto-run-log.tsv" 2>/dev/null | grep -c internal-error)" 0
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np.counts"
+)
+read -r pass fail < "$TMP/np.counts"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

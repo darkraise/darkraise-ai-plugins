@@ -1549,5 +1549,241 @@ run "$MWS" --print --handoff "$MPH"
 has "UX-4: a truncated workspace record — once it parses, the block is recomputed" "$status:$out" "0:## Next session"
 fi
 
+# --- The Node checks of the retired node-port-next-step suite, on their own HOME ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
+(
+  NP="$TMP/np"
+  mkdir -p "$NP"
+  export HOME="$NP/home"
+  mkdir -p "$HOME"
+  unset DFORGE_IMPL DFORGE_FLOCK DFORGE_NODE_VERSION_FOR_TEST DFORGE_CORE_DIR_FOR_TEST DFORGE_NEXT_STEP_HANDOFF \
+    DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT CLAUDE_CODE_SESSION_ID DR_LOCK_TENTHS \
+    AR_SESSION AR_VERSION_CHECKED AR_RUN_FILE AR_RUN_FILE_SESSION AR_RESOLVE AR_LOCK_PRIMARY
+  NOW=1700000000
+  export DFORGE_NOW=$NOW MSYS_NO_PATHCONV=1 DFORGE_NO_SETTINGS=1
+  NS="$HERE/../../plugins/dforge/scripts/next-step"
+  HANDOFF="$HERE/../../plugins/dforge/scripts/handoff"
+  # np_ns NAME DIR ARG… — one call: stdout, stderr and exit in $NP/{out,err,rc};
+  # it exits want_rc.
+  want_rc=0
+  np_ns() {
+    (cd "$2" && env ${CALL_ENV[@]+"${CALL_ENV[@]}"} bash "$NS" "${@:3}" > "$NP/out" 2> "$NP/err")
+    printf '%s' "$?" > "$NP/rc"
+    check "$1: exits $want_rc" "$(cat "$NP/rc")" "$want_rc"
+    want_rc=0
+  }
+
+  REPO="$NP/repo"
+  git init -q -b main "$REPO"
+  D="$REPO/docs/dforge"
+  mkdir -p "$D/plans" "$D/specs" "$D/registers"
+  printf '.dforge/\n.wt/\n' > "$REPO/.gitignore"
+  printf '# Draft\n' > "$D/specs/draft.md"
+  printf '# Spec\n' > "$D/specs/demo.md"
+  printf '# Program\n' > "$D/specs/prog.md"
+  plan_file() { # plan_file NAME [HEADER LINE…]
+    local name=$1
+    shift
+    { printf '# %s\n\n**Spec:** docs/dforge/specs/demo.md\n' "$name"
+      printf '**Execution:** inline — `claude --model sonnet --effort high` — small\n'
+      [ $# -eq 0 ] || printf '%s\n' "$@"
+      printf '\n### Task 1: One\n\nBody.\n\n### Task 2: Two\n\nBody.\n\n### Task 3: Three\n\nBody.\n'
+    } > "$D/plans/$name.md"
+  }
+  for p in start resume final kept done; do plan_file "2026-11-0${#p}-$p"; done
+  plan_file 2026-11-10-sub '**Program:** `docs/dforge/specs/prog.md` — sub-project 1 of 3 — next: Second part'
+  plan_file 2026-11-12-codex '**Host:** codex' '**Execution:** inline — codex gpt-6.2-sol / high'
+  P() { printf 'docs/dforge/plans/%s' "$(cd "$D/plans" && ls | grep -- "-$1.md$")"; }
+  K() { basename "$(P "$1")" .md; }
+  printf '# Completed plans\n\n- 2026-10-01 — `%s` — merged\n' "$(P done)" > "$D/plans/completed.md"
+  printf '# M1\n\n**Source:** roadmap\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Epic | docs/dforge/specs/demo.md | - | open | - |\n' \
+    > "$D/registers/m1.md"
+  {
+    printf '# Shop — roadmap\n\n**Product:** a shop\n**Spec:** docs/dforge/specs/demo.md\n\n'
+    printf '| M | Name | Exit criteria | Register | State | Note |\n|---|---|---|---|---|---|\n'
+    printf '| M0 | Zero | done | - | closed | - |\n'
+    printf '| M1 | One | done | docs/dforge/registers/m1.md | open | - |\n'
+  } > "$D/roadmap.md"
+  git -C "$REPO" add -A && git -C "$REPO" commit -qm init
+  ledger() { # ledger NAME LINE… — the plan's ledger
+    local f="$REPO/.dforge/sdd/$(K "$1")/progress.md"
+    mkdir -p "${f%/*}"
+    { printf '# SDD ledger — plan: %s\n' "$(P "$1")"; shift; printf '%s\n' "$@"; } > "$f"
+  }
+  ledger resume 'Task 1: complete (commits a..b, unreviewed) — done: x' 'Task 2: implementer inline (assigned; base abc)'
+  ledger final 'Task 1: complete (commits a..b) — x' 'Task 2: complete (commits b..c) — x' 'Task 3: complete (commits c..d) — x'
+  git -C "$REPO" worktree add -q -b feature "$REPO/.wt/feature"
+  WT="$REPO/.wt/feature"
+  mkdir -p "$REPO/.dforge/sdd/$(K kept)"
+  printf '{"action":"keep","base":"main"}\n' > "$REPO/.dforge/sdd/$(K kept)/finish.json"
+
+  S1=a1111111-0000-0000-0000-000000000000
+  S2=b2222222-0000-0000-0000-000000000000
+  S3=c3333333-0000-0000-0000-000000000000
+  HO="$REPO/.dforge/handoff"
+  CLAIMS="$HO/claims"
+  safe() { printf '%s' "$1" | tr -c 'A-Za-z0-9' '-'; }
+  beat() { # beat SESSION — SESSION is live: its cockpit beat is now
+    mkdir -p "$HOME/.claude/dforge/sessions/cockpit"
+    printf '%s\n' "$NOW" > "$HOME/.claude/dforge/sessions/cockpit/$(safe "$1")"
+  }
+  claim() { # claim KEY SESSION AGE
+    mkdir -p "$CLAIMS"
+    printf 'session=%s\nat=%s\n' "$2" $((NOW - $3)) > "$CLAIMS/$1"
+  }
+  CALL_ENV=()
+
+  # --- plain: a new handoff, then one with notes of its own ---
+  CALL_ENV=(CLAUDE_CODE_SESSION_ID=$S1)
+  np_ns "plain, new handoff" "$REPO" "$(P resume)"
+  check "plain: the handoff ends on its marker" \
+    "$(tail -n 1 "$HO/$(K resume).md")" "<!-- next-step: kind=plan key=$(K resume) session=$S1 done=1 closed=1 subject=$(P resume) at=$NOW -->"
+  check "plain: the turn record" "$(head -n 1 "$HOME/.claude/dforge/sessions/turns/$(safe "$S1").next")" \
+    "$(sed -n 's/^\*\*Status:\*\* /status=/p' "$NP/out")"
+  printf '# Handoff\n\n## Notes\n\nmine\r\n\n## Next session\n\nold block\n<!-- next-step: kind=plan -->\n\n## After\n\nkept too\n' > "$HO/$(K resume).md"
+  np_ns "plain, notes kept and the block replaced" "$REPO" "$(P resume)"
+  printf '# Handoff\n\n## Notes only\n\nno block yet' > "$HO/$(K resume).md"
+  np_ns "plain, a handoff with no block gains one" "$REPO" "$(P resume)"
+
+  # --- --notes: the notes replace, the file goes ---
+  # Notes live under HOME, which each side gets back before it runs.
+  printf '# Mine\n\n## Done\n\n- a\r\n\n## Next session\n\nstale\n<!-- next-step: kind=x -->\n## Left\n\n- b\n\n \t\n\n' > "$HOME/notes.md"
+  np_ns "--notes" "$REPO" --notes "$HOME/notes.md" "$(P resume)"
+  check "--notes: the notes file is deleted" "$([ -e "$HOME/notes.md" ] && echo kept || echo deleted)" deleted
+  printf 'just one line' > "$REPO/notes-rel.md"
+  np_ns "--notes, a relative file" "$REPO" --notes notes-rel.md "$(P final)"
+  want_rc=2
+  np_ns "--notes, no such file" "$REPO" --notes "$NP/nope.md" "$(P resume)"
+  want_rc=2
+  np_ns "--notes naming the handoff itself" "$REPO" --notes "$HO/$(K resume).md" "$(P resume)"
+
+  # --- --complete, --kept and --launch-in; the finish records ---
+  mkdir -p "$WT/.dforge/sdd"
+  printf '{"answer":"merge"}\n' > "$REPO/.dforge/sdd/finish.json"
+  printf '{"blocked":{"case":"x"},"action":"pr"}\n' > "$WT/.dforge/sdd/finish.json"
+  np_ns "--complete, the record removed and a blocked one kept" "$WT" --complete "$(P start)"
+  printf '[1]\n' > "$REPO/.dforge/sdd/finish.json"
+  printf '{"blocked":false}\n' > "$WT/.dforge/sdd/finish.json"
+  np_ns "--kept, a non-object and an unblocked record removed" "$WT" --kept "$(P kept)"
+  printf 'not json\n' > "$REPO/.dforge/sdd/finish.json"
+  np_ns "--kept, unparsable record removed" "$REPO" --kept "$(P kept)"
+  np_ns "--complete --launch-in" "$REPO" --complete --launch-in "$WT" "$(P start)"
+  np_ns "--kept --launch-in" "$REPO" --kept --launch-in "$WT" "$(P kept)"
+  np_ns "--complete of a plan with a next sub-project" "$REPO" --complete "$(P sub)"
+
+  # --- draft, adhoc, project, codex ---
+  np_ns "--draft" "$REPO" --draft docs/dforge/specs/draft.md --next "Write the plan"
+  np_ns "--adhoc" "$REPO" --adhoc --phase build --next "Finish the list"
+  np_ns "--adhoc, codex host" "$REPO" --host codex --adhoc --phase design --next "Write it!"
+  np_ns "--project" "$REPO" --project
+  np_ns "codex plan" "$REPO" "$(P codex)"
+  CALL_ENV=()
+  np_ns "--adhoc --key, no session" "$REPO" --key adhoc-0123abcd --adhoc --phase build --next "Go"
+  want_rc=2
+  np_ns "--adhoc with neither session nor key" "$REPO" --adhoc --phase build --next "Go"
+  np_ns "plain, no session: no turn record or claim" "$REPO" "$(P final)"
+
+  # --- supersede, release, consume ---
+  CALL_ENV=(CLAUDE_CODE_SESSION_ID=$S1)
+  printf '# Handoff\n\nstale copy\n' > "$WT/.dforge/handoff/$(K resume).md"
+  claim "$(K resume)" "$S1" 60
+  np_ns "a copy in another checkout is superseded, the claim released" "$REPO" "$(P resume)"
+  check "supersede: the other copy goes" "$(grep -c "^next-step: superseded .*/.wt/feature/.dforge/handoff/$(K resume).md$" "$NP/err")" 1
+  # Session S1 claimed two other handoffs: one names finished work, one a plan
+  # in flight. With --notes the first is consumed and the second kept.
+  printf '# Handoff\n\n## Next session\n\nx\n<!-- next-step: kind=plan key=%s session=%s done=1 closed=0 subject=%s at=%s -->\n' \
+    "$(K done)" "$S1" "$(P done)" "$NOW" > "$HO/$(K done).md"
+  printf '# Handoff\n\n## Next session\n\nx\n<!-- next-step: kind=plan key=%s session=%s done=1 closed=0 subject=%s at=%s -->\n' \
+    "$(K resume)" "$S1" "$(P resume)" "$NOW" > "$HO/$(K resume).md"
+  printf '# Handoff\n\n## Next session\n\nx\n<!-- next-step: kind=draft key=draft session=%s done=1 closed=0 subject=docs/dforge/specs/draft.md at=%s -->\n' \
+    "$S1" "$NOW" > "$HO/draft.md"
+  claim "$(K done)" "$S1" 60
+  claim "$(K resume)" "$S1" 60
+  claim draft "$S1" 60
+  claim other "$S2" 60
+  printf 'carried\n' > "$HOME/notes.md"
+  np_ns "--notes consumes this session's finished claims, keeps unfinished ones" "$REPO" --notes "$HOME/notes.md" "$(P final)"
+  check "consume: the finished plan's handoff" "$(grep -c "^next-step: consumed .*/$(K done).md (claimed by this session)$" "$NP/err")" 1
+  check "consume: the plan in flight is kept" "$(grep -c "^next-step: kept .*/$(K resume).md (released)$" "$NP/err")" 1
+  check "consume: the unplanned draft is kept" "$(grep -c "^next-step: kept .*/draft.md (released)$" "$NP/err")" 1
+  check "consume: another session's claim stays" "$(ls "$CLAIMS" | tr '\n' ' ')" "other "
+  claim "$(K resume)" "$S1" 60
+  np_ns "without --notes the claimed handoffs are kept, the claims released" "$REPO" "$(P final)"
+
+  # --- terminal: nothing open, so the block is printed, not written ---
+  sed -i.bak 's/| open | - |$/| done | - |/' "$D/registers/m1.md" "$D/roadmap.md"
+  sed -i.bak 's/| M1 | One | done | docs\/dforge\/registers\/m1.md | done | - |$/| M1 | One | done | docs\/dforge\/registers\/m1.md | closed | - |/' "$D/roadmap.md"
+  rm -f "$D/registers/m1.md.bak" "$D/roadmap.md.bak"
+  mkdir -p "$WT/.dforge/handoff"
+  printf '# Handoff\n\nold\n' > "$WT/.dforge/handoff/$(K done).md"
+  printf '# Handoff\n\nold\n' > "$HO/$(K done).md"
+  claim "$(K done)" "$S1" 60
+  claim "$(K resume)" "$S1" 60
+  printf 'terminal notes\n' > "$HOME/notes.md"
+  np_ns "--complete, terminal: copies removed, notes deleted" "$REPO" --notes "$HOME/notes.md" --complete "$(P done)"
+  check "--complete, terminal: Next is Nothing" "$(grep -c '^\*\*Next:\*\* Nothing — ' "$NP/out")" 1
+  check "--complete, terminal: no copy of the key is left" "$(ls "$HO/$(K done).md" "$WT/.dforge/handoff/$(K done).md" 2>/dev/null | grep -c .)" 0
+  np_ns "--project, terminal: the adhoc handoff stays" "$REPO" --project
+  check "--project, terminal: Next is Nothing" "$(grep -c '^\*\*Next:\*\* Nothing — ' "$NP/out")" 1
+  CALL_ENV=()
+
+  # --- refusals: a live claim, background work ---
+  claim "$(K final)" "$S2" 7200
+  beat "$S2"
+  want_rc=7
+  np_ns "another live session's claim exits 7" "$REPO" "$(P final)"
+  check "a live claim: the holder is named" "$(grep -c "^next-step: handoff $(K final) is held by b2222222 (live, claimed 2h ago)$" "$NP/err")" 1
+  CALL_ENV=(CLAUDE_CODE_SESSION_ID=$S2)
+  np_ns "this session's own claim writes" "$REPO" "$(P final)"
+  inflight_live "$S3"
+  CALL_ENV=(CLAUDE_CODE_SESSION_ID=$S3)
+  want_rc=5
+  np_ns "background work running exits 5" "$REPO" "$(P resume)"
+  check "background work: the list is printed first" "$(head -n 1 "$NP/out")" "in-flight: 1 background launch(es) still running:"
+  want_rc=0
+  np_ns "--print with background work running" "$REPO" --print "$(P resume)"
+  CALL_ENV=()
+
+  # --- a Node next-step and a shell handoff claim race on one key ---
+  rm -rf "$CLAIMS"
+  mkdir -p "$CLAIMS"
+  beat "$S2"
+  for first in node claim; do
+    rm -rf "$NP/pause" "$CLAIMS/$(K final)"
+    mkdir -p "$NP/pause"
+    if [ "$first" = node ]; then
+      # node holds the claims lock; the shell claim of S2 waits on it.
+      (cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S1 DFORGE_PAUSE_AT=lock-held DFORGE_PAUSE_DIR="$NP/pause" \
+        bash "$NS" "$(P final)" > "$NP/race.ns" 2>&1; printf '%s' "$?" > "$NP/race.ns.rc") &
+    else
+      (cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S2 DFORGE_PAUSE_AT=lock-held DFORGE_PAUSE_DIR="$NP/pause" \
+        bash "$HANDOFF" claim "$HO/$(K final).md" > "$NP/race.claim" 2>&1; printf '%s' "$?" > "$NP/race.claim.rc") &
+    fi
+    holder=$!
+    for ((i = 0; i < 300; i++)); do [ -e "$NP/pause/lock-held.reached" ] && break; sleep 0.05; done
+    check "race, $first first: it holds the claims lock" "$([ -e "$NP/pause/lock-held.reached" ] && echo yes)" yes
+    if [ "$first" = node ]; then
+      (cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S2 bash "$HANDOFF" claim "$HO/$(K final).md" > "$NP/race.claim" 2>&1; printf '%s' "$?" > "$NP/race.claim.rc") &
+    else
+      (cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S1 bash "$NS" "$(P final)" > "$NP/race.ns" 2>&1; printf '%s' "$?" > "$NP/race.ns.rc") &
+    fi
+    second=$!
+    sleep 0.5
+    touch "$NP/pause/lock-held.go"
+    wait "$holder"
+    wait "$second"
+    check "race, $first first: S2's claim stands" "$(sed -n 's/^session=//p' "$CLAIMS/$(K final)")" "$S2"
+    check "race, $first first: the claim exits 0" "$(cat "$NP/race.claim.rc")" 0
+    if [ "$first" = node ]; then
+      check "race, node first: next-step wrote" "$(cat "$NP/race.ns.rc")" 0
+    else
+      check "race, claim first: next-step refuses the held key" "$(cat "$NP/race.ns.rc")" 7
+    fi
+  done
+
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np.counts"
+)
+read -r pass fail < "$TMP/np.counts"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

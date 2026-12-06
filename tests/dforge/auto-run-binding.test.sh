@@ -412,5 +412,154 @@ in_dir "$RA" --session s-own-0001 start --spec "$SPEC" --isolation in-place --fo
 check "own bound run: a forced start stops it, replaced by a new start" "$s3|$(rb_run '"\(.active) \(.stopped)"')" \
   "0|false replaced by a new start"
 
+# --- The Node checks of the retired node-port-auto-run-binding suite, on their own HOME ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
+(
+  NP="$TMP/np"
+  mkdir -p "$NP"
+  export HOME="$NP/home"
+  cockpit_ack_start "$HOME"
+  unset DFORGE_IMPL DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT AR_VERSION_CHECKED
+  NOW=1700000000
+  export DFORGE_NOW=$NOW AR_NO_BUDGET_LINE=1
+  AR="$HERE/../../plugins/dforge/scripts/auto-run"
+  SPEC=docs/dforge/specs/2026-10-13-widget-design.md
+  np_beat() {
+    local f
+    f="$HOME/.claude/dforge/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "$(dirname "$f")"
+    printf '%s\n' "$NOW" > "$f"
+  }
+  np_repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
+  np_mask() { sed -E -e 's/[0-9]{10}-[0-9]+-[0-9]+/RUNID/g'; }
+  np_ar() { # np_ar DIR ARG… — one call: masked stdout and stderr, and exit, in $NP/{out,err,rc}
+    (cd "$1" && bash "$AR" "${@:2}" > "$NP/raw.out" 2> "$NP/raw.err")
+    printf '%s' "$?" > "$NP/rc"
+    np_mask < "$NP/raw.out" > "$NP/out"
+    np_mask < "$NP/raw.err" > "$NP/err"
+  }
+
+  A="$NP/a" B="$NP/b" C="$NP/c" E="$NP/e" F="$NP/f" G="$NP/g"
+  for r in "$A" "$B" "$C" "$E" "$F" "$G"; do np_repo "$r"; done
+  for s in s-a s-b s-c s-d s-e s-f s-g s-gone; do np_beat "$s"; done
+
+  # start
+  np_ar "$A" --session s-a start --spec "$SPEC" --isolation in-place
+  check "start, in-place: the register is printed" "$(cat "$NP/out")" \
+    "docs/dforge/registers/$(date -d "@$NOW" +%Y-%m-%d 2>/dev/null || date -r "$NOW" +%Y-%m-%d)-widget-auto.md"
+  check "start, in-place: the run is active" "$(_rs_field "$(run_state_file "$A" s-a)" active)" true
+  np_ar "$A" --session s-a start --spec "$SPEC"
+  check "start, the session owns a run: refused" "$(cat "$NP/rc")" 4
+  np_ar "$A" --session s-a start --spec "$SPEC" --force
+  mkdir -p "$B/docs/dforge/registers"
+  printf '# Given\n\n**Covers:** -\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n' > "$B/docs/dforge/registers/given.md"
+  np_ar "$B" --session s-b start --spec "$SPEC" --register docs/dforge/registers/given.md
+  check "start --register: Covers is set" "$(grep -c "^\*\*Covers:\*\* $SPEC\$" "$B/docs/dforge/registers/given.md")" 1
+  np_ar "$C" --session s-c start --spec "$SPEC" --isolation in-place
+  np_ar "$C" --session s-d start --spec "$SPEC" --isolation in-place
+  check "start, another session's workspace: refused" "$(cat "$NP/rc")" 4
+  np_ar "$C" --session s-d start --spec "$SPEC" --isolation in-place --force
+  check "start --force, another session's workspace: s-c's run stopped" \
+    "$(cat "$C"/.dforge/sdd/auto-run/*.json | grep -c '"stopped": "replaced by session s-d')" 1
+  mkdir -p "$G/docs/dforge/registers"
+  printf '# Given\n\n**Covers:** -\n' > "$G/docs/dforge/registers/given.md"
+  DFORGE_FAIL_AT=ar-set-covers np_ar "$G" --session s-g start --spec "$SPEC" --register docs/dforge/registers/given.md
+  check "start, Covers cannot be set: said" "$(grep -c 'could not set \*\*Covers:\*\*' "$NP/err")" 1
+
+  # attach
+  np_ar "$A" --session s-a attach --plan docs/dforge/plans/p.md
+  check "attach: the plan is recorded" "$(_rs_field "$(run_state_file "$A" s-a)" plan)" docs/dforge/plans/p.md
+
+  # clear
+  mkdir -p "$F/.dforge/handoff"
+  cat > "$F/.dforge/handoff/adhoc-0a1b2c3d.md" <<'EOF'
+# Handoff
+
+Launch in `/x`:
+
+```
+cd '/x' && claude --model opus --effort high
+```
+
+Paste as the first prompt:
+
+```
+Resume the work with dforge:resume-execution.
+Second line.
+```
+<!-- next-step: kind=adhoc key=adhoc-0a1b2c3d session=s-f subject=x at=1 -->
+EOF
+  np_ar "$F" --session s-f start --spec "$SPEC" --isolation in-place
+  np_ar "$F" --session s-f clear
+  check "clear: pending clear" "$(_rs_field "$(run_state_file "$F" s-f)" pending)" clear
+  np_ar "$F" --session s-f clear --phase
+  np_ar "$F" --session s-f clear
+  np_ar "$F" --session s-f clear
+  check "clear, third self-resume stops the run: exit 5" "$(cat "$NP/rc")" 5
+  np_ar "$F" --session s-f start --spec "$SPEC" --isolation in-place
+  np_ar "$B" --session s-f clear
+  check "clear, from another checkout: exit 7" "$(cat "$NP/rc")" 7
+
+  # setup-branch
+  git -C "$F" switch -q -c feat
+  printf 'x\n' > "$F/scratch.txt"
+  printf 'y\n' > "$F/staged.txt"
+  np_ar "$F" --session s-f setup-branch feat
+  check "setup-branch: the carried paths" "$(jq -c '.carried' < "$(run_state_file "$F" s-f)" | tr -d '\r')" \
+    '[".dforge/handoff/adhoc-0a1b2c3d.md","scratch.txt","staged.txt"]'
+
+  # rebind
+  RUN=$(run_state_file "$A" s-a)
+  RID=$(run_state_id "$A" s-a)
+  jq '.rebind = true | .pending = "clear"' < "$RUN" > "$NP/run.json" && cp "$NP/run.json" "$RUN"
+  np_ar "$A" --session s-new rebind --to s-new --run "$RID"
+  check "rebind: the run's session" "$(_rs_field "$RUN" session)" s-new
+  check "rebind: the new session's binding" "$(jq -r .primary < "$HOME/.claude/dforge/sessions/run/s-new.json" | tr -d '\r')" \
+    "$(jq -r .primary < "$HOME/.claude/dforge/sessions/run/s-a.json" | tr -d '\r')"
+  np_beat s-new
+
+  # stop, resume
+  np_ar "$A" --session s-new stop --reason 'a test stop'
+  check "stop --reason: stopped" "$(_rs_field "$RUN" stopped)" "a test stop"
+  np_ar "$A" --session s-new resume --run "$RID"
+  check "resume --run: active again" "$(_rs_field "$RUN" active)" true
+
+  # stop --stale
+  np_ar "$E" --session s-gone start --spec "$SPEC"
+  np_ar "$E" --session s-gone decision add --id d1 --question 'Which one?'
+  np_ar "$E" --session s-gone ruling add $'first ruling\nsecond line'
+  rm -f "$HOME/.claude/dforge/sessions/cockpit/s-gone"
+  np_ar "$E" stop --stale
+  check "stop --stale: the stop line" "$(sed -n 1p "$NP/out")" \
+    "auto-run: stopped RUNID ($SPEC) — owner session s-gone is gone (no beat, no transcript)"
+  check "stop --stale: the decision and the ruling" "$(sed -n '2,$p' "$NP/out" | cut -c1-20)" "pending decision: {\"
+ruling: first ruling
+auto-run: end of sto"
+
+  # A ruling add during an attach paused under the run's lock.
+  np_ar "$F" --session s-f phase spec
+  PAUSE="$NP/pause"
+  mkdir -p "$PAUSE"
+  RUNF=$(run_state_file "$F" s-f)
+  (cd "$F" && DFORGE_PAUSE_AT=ar-update-locked DFORGE_PAUSE_DIR="$PAUSE" \
+    bash "$AR" --session s-f attach --plan docs/dforge/plans/q.md > "$NP/attach.out" 2>&1; echo $? > "$NP/attach.rc") &
+  apid=$!
+  i=0
+  while [ "$i" -lt 300 ] && [ ! -e "$PAUSE/ar-update-locked.reached" ]; do sleep 0.05; i=$((i + 1)); done
+  check "concurrent: the Node attach reached the pause" "$([ -e "$PAUSE/ar-update-locked.reached" ] && echo yes)" yes
+  (cd "$F" && bash "$AR" --session s-f ruling add 'a concurrent ruling' > "$NP/ruling.out" 2>&1; echo $? > "$NP/ruling.rc") &
+  rpid=$!
+  sleep 1
+  : > "$PAUSE/ar-update-locked.go"
+  wait "$apid"
+  wait "$rpid"
+  check "concurrent: attach exit" "$(cat "$NP/attach.rc")" 0
+  check "concurrent: ruling add exit" "$(cat "$NP/ruling.rc")" 0
+  check "concurrent: the plan is kept" "$(_rs_field "$RUNF" plan)" docs/dforge/plans/q.md
+  check "concurrent: the ruling is kept" "$(jq -r '.rulings[0]' < "$RUNF" | tr -d '\r')" "a concurrent ruling"
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np.counts"
+)
+read -r pass fail < "$TMP/np.counts"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
