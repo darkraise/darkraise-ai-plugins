@@ -9,7 +9,7 @@ import * as G from '../../../plugins/dagents/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dagents/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { runBatch } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, runBatch } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -25,7 +25,7 @@ programme_scope _spec_plan_files _route_counted _route_covers _route_class _rout
 _register_plan_rows depth_rank depth_spec_file depth_plan depth_plan_depth _executor_session_field executor_session_id
 executor_session_dir executor_session_file executor_session_on`.split(/\s+/).concat('review-route --task');
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 let tmp;
 const F = {};
 let BASE;
@@ -33,9 +33,11 @@ let BASE;
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
+  fs.utimesSync(file, NOW, NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
 const table = (header, rows) => `${header}\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
 const register = (covers, rows) => `# Register\n\n${covers}\n\n${table('| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|', rows)}`;
 const D = 'docs/dagents';
@@ -158,10 +160,7 @@ before(() => {
   for (const sid of ['live1', 'live2']) beat(sid, NOW);
   beat('dead1', NOW - 4000);
 
-  BASE = { ...process.env, HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' };
-  for (const key of Object.keys(BASE)) {
-    if (/^(AR_|ROUTE_|DAGENTS_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
-  }
+  BASE = caseEnv({ HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' });
 });
 
 after(() => {
@@ -246,6 +245,9 @@ const covered = new Set();
 
 // CASES from CWD: one bash sources the libraries once and runs each case in a
 // subshell; the module runs each in process. Output and status must be equal.
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, host: os.hostname() });
+
 function compareMany(cases, cwd) {
   const env = BASE;
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
@@ -255,7 +257,7 @@ function compareMany(cases, cwd) {
     covered.add(label);
     const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    assert.deepEqual(node, sh, `${label}: ${script} in ${cwd}`);
+    assert.deepEqual(canonical(node, CTX()), canonical(sh, CTX()), `${label}: ${script} in ${cwd}`);
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }

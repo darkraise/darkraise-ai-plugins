@@ -4,11 +4,114 @@
 //
 // runBatch(libs, scripts, opts) — the shell side of a batched differential
 // test; wrapperSleeper() — a live MSYS pid for in-process locking on win32.
+//
+// FIXED_NOW, caseEnv(extra) and canonical(result, ctx) make a case's result
+// independent of the day, the host environment and the temporary root.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const libDir = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/', import.meta.url));
+
+export const FIXED_NOW = 1796000000;
+
+const ENV_KEYS = new Set(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'PATHEXT',
+  'COMSPEC', 'MSYS_NO_PATHCONV', 'DFORGE_NOW', 'DFORGE_PAUSE_AT', 'DFORGE_PAUSE_DIR', 'DFORGE_FAIL_AT']);
+
+// The environment a case runs in: the allowlisted variables of this process,
+// then EXTRA, where an undefined value removes the variable.
+export function caseEnv(extra = {}) {
+  const env = {};
+  // Windows keeps the spelling a variable was set with (Path, SystemRoot).
+  for (const [key, value] of Object.entries(process.env)) if (ENV_KEYS.has(process.platform === 'win32' ? key.toUpperCase() : key)) env[key] = value;
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  return env;
+}
+
+// Every way a path can be printed, each with its tag: as given (no tag),
+// with forward or back slashes, in the MSYS /c/ form, with the other drive
+// letter case; each of those for its real and long (8.3-expanded) forms and
+// for the short form a system TEMP names; and as the project key Claude Code
+// names a transcript directory after. The first tag of a spelling wins.
+function spellings(p) {
+  const out = new Map();
+  const put = (s, tag) => {
+    if (s && !out.has(s)) out.set(s, tag);
+  };
+  const variants = (s, source) => {
+    const tag = (form) => [source, form].filter(Boolean).join('-');
+    put(s, tag(''));
+    const fwd = s.replace(/\\/g, '/');
+    put(fwd, tag('fwd'));
+    const drive = /^([A-Za-z]):\/(.*)$/.exec(fwd);
+    if (!drive) return;
+    const other = drive[1] === drive[1].toUpperCase() ? drive[1].toLowerCase() : drive[1].toUpperCase();
+    put(fwd.replace(/\//g, '\\'), tag('bs'));
+    put(`/${drive[1].toLowerCase()}/${drive[2]}`, tag('msys'));
+    put(`${other}:/${drive[2]}`, tag('drive'));
+    put(`${other}:/${drive[2]}`.replace(/\//g, '\\'), tag('drive-bs'));
+  };
+  variants(p, '');
+  for (const [real, source] of [[fs.realpathSync, 'real'], [fs.realpathSync.native, 'long']]) {
+    try {
+      variants(real(p), source);
+    } catch {}
+  }
+  try {
+    const sys = os.tmpdir();
+    const long = fs.realpathSync.native(sys).replace(/\\/g, '/');
+    const target = fs.realpathSync.native(p).replace(/\\/g, '/');
+    if (target.startsWith(`${long}/`) && sys.replace(/\\/g, '/') !== long) variants(`${sys.replace(/\\/g, '/')}${target.slice(long.length)}`, 'short');
+  } catch {}
+  for (const [s, tag] of [...out]) if (/^[/A-Za-z]/.test(s)) put(s.replace(/[^A-Za-z0-9]/g, '-'), tag ? `${tag}-key` : 'key');
+  return out;
+}
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// RESULT ({ stdout, stderr, status, files }) with each volatile value CTX
+// names replaced by its own placeholder, in every string and object key:
+// ctx.tmp <TMP>, ctx.home <HOME>, ctx.root <ROOT>, ctx.rootW <ROOT_W>, and the
+// lists ctx.pids <PID1>…, ctx.commits <COMMIT1>…, ctx.locks <LOCK1>…, with
+// ctx.host <HOST>. A path printed in another spelling than the one given
+// keeps that spelling's tag (<TMP:msys>), so a module that prints the wrong
+// spelling still differs from the shell. A longer path is replaced before the
+// one it lies under.
+export function canonical(result, ctx = {}) {
+  const pairs = [];
+  const seen = new Set();
+  const path = (value, name) => {
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    for (const [s, tag] of spellings(value)) pairs.push([new RegExp(`${escape(s)}(?![A-Za-z0-9_])`, 'g'), tag ? name.replace('>', `:${tag}>`) : name, s.length]);
+  };
+  const token = (value, name) => {
+    if (value === undefined || value === null || value === '' || seen.has(String(value))) return;
+    seen.add(String(value));
+    pairs.push([new RegExp(`(?<![A-Za-z0-9_])${escape(String(value))}(?![A-Za-z0-9_])`, 'g'), name, String(value).length]);
+  };
+  path(ctx.home, '<HOME>');
+  path(ctx.rootW, '<ROOT_W>');
+  path(ctx.root, '<ROOT>');
+  path(ctx.tmp, '<TMP>');
+  (ctx.pids ?? []).forEach((v, i) => token(v, `<PID${i + 1}>`));
+  (ctx.commits ?? []).forEach((v, i) => token(v, `<COMMIT${i + 1}>`));
+  (ctx.locks ?? []).forEach((v, i) => token(v, `<LOCK${i + 1}>`));
+  token(ctx.host, '<HOST>');
+  pairs.sort((a, b) => b[2] - a[2]);
+  const text = (s) => pairs.reduce((acc, [re, name]) => acc.replace(re, name), s);
+  const walk = (v) => {
+    if (typeof v === 'string') return text(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), walk(x)]));
+    return v;
+  };
+  return walk(result);
+}
 
 export function shellCall(lib, fn, args = [], opts = {}) {
   const result = spawnSync('bash', ['-c', '. "$1"; shift; "$@"', '_', `${libDir}${lib}.sh`, fn, ...args], {
