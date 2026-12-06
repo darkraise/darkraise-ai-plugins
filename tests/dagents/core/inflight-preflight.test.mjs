@@ -78,6 +78,8 @@ before(() => {
   write(`${tmp}/${SID}/subagents/agent-a5.jsonl`, '{}\n', NOW - 170);
   fs.symlinkSync(`${F.out}/b9.output`, `${F.out}/link.output`);
   fs.symlinkSync(`${F.out}/none`, `${F.out}/dangling.output`);
+  // BSD date -r prints a dangling link's own mtime.
+  fs.lutimesSync(`${F.out}/dangling.output`, NOW, NOW);
   fs.utimesSync(F.out, NOW, NOW);
   F.outside = `${tmp}/outside`;
   fs.mkdirSync(F.outside);
