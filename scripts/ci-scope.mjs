@@ -23,8 +23,10 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-function lastFullRun(repository) {
-  const args = ['run', 'list', '--repo', repository, '--workflow', 'validate.yml', '--branch', 'main', '--status', 'success', '--limit', '50', '--json', 'databaseId,displayTitle,headSha'];
+// The newest full run of main with STATUS: success for the commit the nightly
+// compares against, completed (any conclusion) for the release gate.
+function lastFullRun(repository, status = 'success') {
+  const args = ['run', 'list', '--repo', repository, '--workflow', 'validate.yml', '--branch', 'main', '--status', status, '--limit', '50', '--json', 'databaseId,displayTitle,headSha,conclusion'];
   const [command, argv] = process.env.CI_SCOPE_GH ? [process.execPath, [process.env.CI_SCOPE_GH, ...args]] : ['gh', args];
   const result = spawnSync(command, argv, { encoding: 'utf8', timeout: 30_000 });
   if (result.error) return { error: oneLine(result.error.message) };
@@ -84,14 +86,26 @@ function plan(env) {
   return 0;
 }
 
-function releaseBlocker({ SCOPE: scope, REF: ref }, needs) {
-  if (scope !== 'full') return `scope is ${scope || 'unset'}, not full`;
+// A full run releases when every job passed. A slice of main releases on the
+// same jobs, less the ones a slice never runs, unless the last completed full
+// run of main failed: the full Windows matrix runs only there.
+function releaseBlocker({ SCOPE: scope, REF: ref, REPOSITORY: repository = '' }, needs) {
+  if (scope !== 'full' && scope !== 'slice') return `scope is ${scope || 'unset'}, not full or slice`;
   if (ref !== 'refs/heads/main') return `ref is ${ref || 'unset'}, not refs/heads/main`;
+  const dagentsUnchanged = needs['dagents-changes']?.outputs?.dagents === 'false';
   // dagents' Windows shards are skipped when dagents-changes found no change
-  // since the last green full run, which ran them.
-  const unchanged = name => name === 'windows-dagents' && needs[name]?.result === 'skipped' && needs['dagents-changes']?.outputs?.dagents === 'false';
-  const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success' && !unchanged(name));
-  return job && `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
+  // since the last green full run, which ran them; a slice never runs them,
+  // and runs dagents' Linux jobs only when dagents changed.
+  const skippable = name => needs[name]?.result === 'skipped' && (name === 'windows-dagents'
+    ? scope === 'slice' || dagentsUnchanged
+    : scope === 'slice' && dagentsUnchanged && (name === 'validate-dagents' || name === 'validate-dagents-shards'));
+  const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success' && !skippable(name));
+  if (job) return `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
+  if (scope === 'full') return undefined;
+  const { run, error } = lastFullRun(repository, 'completed');
+  if (error) return `the last full run could not be looked up (${error})`;
+  if (run?.conclusion === 'failure') return `full run ${run.databaseId} on ${String(run.headSha).slice(0, 7)} failed; the next green full run releases`;
+  return undefined;
 }
 
 function release(env) {
@@ -107,7 +121,7 @@ function release(env) {
     return 2;
   }
   const blocker = releaseBlocker(env, needs);
-  console.log(blocker ? `No release: ${blocker}.` : 'Release: a full run of main where every job passed.');
+  console.log(blocker ? `No release: ${blocker}.` : `Release: a ${env.SCOPE} run of main where every job it runs passed.`);
   return blocker ? 1 : 0;
 }
 

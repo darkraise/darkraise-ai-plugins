@@ -77,11 +77,14 @@ suites run as three jobs beside `validate`, and dagents' as two beside
 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the Linux
 suites and every Windows shard, 9 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
-without running it), each uploading its JUnit timings as an artifact, and
-then the release when every job of a full run of `main` passed. A suite that
-fails on Windows only in a full run joins `windowsSlice`, so the next push
-catches it. A manual `release.yml` dispatch without `validated` releases
-`main` as it is, bypassing the full run. A pull request from a fork always
+without running it), each uploading its JUnit timings as an artifact. A push to `main` whose every job passed
+releases the plugins it changed, unless the last completed full run of
+`main` failed: a red full run holds every release back until a full run
+passes, which then releases (dispatch one to clear it sooner). A full run of
+`main` where every job passed releases too. A suite that fails on Windows
+only in a full run joins `windowsSlice`, so the next push catches it. A
+manual `release.yml` dispatch without `validated` releases `main` as it is,
+bypassing both. A pull request from a fork always
 runs on GitHub's hosted runners. A new shell suite is discovered
 automatically, but it needs a weight in `scripts/test-shards.mjs`:
 `tests/test-shards.test.mjs` fails without one. A weight above 80% of the
