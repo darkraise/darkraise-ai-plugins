@@ -318,6 +318,10 @@ auto-run|repo|opt|after-compact
 auto-run|repo|opt|api-error
 auto-run|repo|opt|api-error --clear
 auto-run|repo|opt|attach --plan "$PLAN"
+auto-run|repo|opt|bound
+auto-run|repo|opt|bound x
+auto-run|repo|opt:s-b|bound
+auto-run|repo|opt:s-none|bound
 auto-run|repo|opt|carried
 auto-run|repo|opt|cd-prefix
 auto-run|repo|opt|cd-prefix --dir "$QDIR"

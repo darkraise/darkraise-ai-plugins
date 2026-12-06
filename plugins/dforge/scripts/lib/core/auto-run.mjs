@@ -209,6 +209,11 @@ function bound() {
   return false;
 }
 
+function boundCmd(args) {
+  if (args.length !== 0) return usage();
+  return bound() ? 0 : 3;
+}
+
 // $(…) cuts every trailing newline.
 const sub = (text) => text.replace(/\n+$/, '');
 
@@ -2021,8 +2026,9 @@ function afterCompact(args) {
 }
 
 const COMMANDS = {
-  status, pending, counters, list, log, decision, ruling, 'cd-prefix': cdPrefix, 'review-skipped': reviewSkipped,
-  start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase, 'task-complete': taskCompleteCmd,
+  status, pending, bound: boundCmd, counters, list, log, decision, ruling, 'cd-prefix': cdPrefix,
+  'review-skipped': reviewSkipped, start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase,
+  'task-complete': taskCompleteCmd,
   compacted, failure, stalled, 'api-error': apiError, total, 'review-skip': reviewSkip, resumed, carried,
   switch: switchCmd, due, 'after-compact': afterCompact,
 };
