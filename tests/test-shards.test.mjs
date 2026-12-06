@@ -281,18 +281,16 @@ test('the Windows slice names the seven suites with a portability fault, and eac
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 
-test('--impl sh lists the auto-run and next-step suites, no node-port suite, and shards that list', () => {
+test('--impl is not an option', () => {
+  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--list'], { cwd: root, encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /ERR_PARSE_ARGS_UNKNOWN_OPTION/);
+});
+
+test('no node-port suite is listed', () => {
   for (const plugin of [[], ['--plugin', 'dagents']]) {
-    const all = list(...plugin).filter(line => line.startsWith('tests/') && !line.includes('/core/'));
-    const want = all.filter(line => /^tests\/[a-z]+\/(auto-run|next-step)/.test(line));
-    assert.ok(want.length >= 3, plugin.join(' '));
-    assert.deepEqual(list(...plugin, '--impl', 'sh'), want, plugin.join(' '));
-    const shards = [1, 2, 3].map(i => list(...plugin, '--impl', 'sh', '--shard', `${i}/3`));
-    assert.deepEqual(shards.flat().sort(), [...want].sort(), plugin.join(' '));
-  }
-  for (const other of [['--slice'], ['--platform-only'], ['--impl', 'node']]) {
-    const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', ...other, '--list'], { cwd: root, encoding: 'utf8' });
-    assert.equal(r.status, 2, other.join(' '));
+    const listed = list(...plugin).filter(line => /(^|\s)tests\/(dforge|dagents)\/node-port-/.test(line));
+    assert.deepEqual(listed, [], plugin.join(' '));
   }
 });
 
@@ -308,23 +306,9 @@ function scratch(t, files) {
   }
   return dir;
 }
-const scratchEnv = () => {
-  const env = { ...process.env };
-  delete env.DFORGE_IMPL;
-  delete env.DAGENTS_IMPL;
-  return env;
-};
-
-test('--impl sh runs its jobs with DFORGE_IMPL=sh and DAGENTS_IMPL=sh', t => {
-  const dir = scratch(t, { 'tests/dforge/auto-run-impl.test.sh': 'printf \'ok   - impl %s %s\\n\' "${DFORGE_IMPL:-unset}" "${DAGENTS_IMPL:-unset}"\n' });
-  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--jobs', '1'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^ok {3}- impl sh sh$/m);
-});
-
 test('a checkout with core modules and no core suite fails, naming the directory', t => {
   const dir = scratch(t, { 'tests/dagents/a.test.sh': 'echo ok\n' });
-  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
   const scratchTree = listing();
   assert.equal(scratchTree.status, 0, `a tree without the core modules lists: ${scratchTree.stderr}`);
   mkdirSync(join(dir, 'plugins/dagents/scripts/lib/core'), { recursive: true });
