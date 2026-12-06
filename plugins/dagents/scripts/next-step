@@ -204,7 +204,8 @@ launch_for() { # launch_for design|build
 # names; nothing when it names none.
 execution_launch() {
   local cmd pair
-  cmd=$(grep -oE 'claude --model [^ `]+ --effort [^ `]+' <<<"$1" | head -n 1 || true)
+  # Only launch words: a printed block is pasted, or sent to a lane's tmux.
+  cmd=$(grep -oE 'claude --model [][A-Za-z0-9._:@/+=-]+ --effort [a-z]+' <<<"$1" | head -n 1 || true)
   if [ -z "$cmd" ]; then
     pair=$(grep -oE 'codex [a-z0-9.-]+ / [a-z]+' <<<"$1" | head -n 1 || true)
     [ -z "$pair" ] || cmd="codex -m $(awk '{ print $2 }' <<<"$pair") -c model_reasoning_effort=$(awk '{ print $4 }' <<<"$pair")"

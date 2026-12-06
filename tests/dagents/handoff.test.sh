@@ -157,6 +157,13 @@ printf '# Handoff\n<!-- next-step: kind=plan key=K session=- done=0 closed=0 sub
 check "list: a kind= in the subject is not the kind" "$(cd "$WT" && bash "$H" list --checkout | awk -F'\t' '$2 == "K" { print $3 }')" "plan"
 rm -f "$WT/.dagents/handoff/K.md"
 
+# list --max-age leaves out a handoff at or past the age, before reading it
+touch -t 202001010000 "$WT/.dagents/handoff/Y.md"
+check "list --max-age: an old handoff is left out" "$(cd "$REPO" && bash "$H" list --max-age 3600 | grep -c 'Y.md')" "0"
+check "list --max-age: a recent one is kept" "$(cd "$REPO" && bash "$H" list --max-age 3600 | grep -c 'U.md')" "1"
+check "list --max-age: without it the old one is listed" "$(cd "$REPO" && bash "$H" list | grep -c 'Y.md')" "1"
+check "list --max-age: a value that is no number is a usage error" "$(cd "$REPO" && bash "$H" list --max-age x >/dev/null 2>&1; echo $?)" "2"
+
 # claim_cr_toplevel: Git for Windows can end its output with a carriage return
 REAL_GIT=$(command -v git)
 mkdir -p "$TMP/crbin"

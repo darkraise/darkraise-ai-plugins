@@ -70,7 +70,11 @@ the same HEAD, with a clean tree then and now, for the same command: a fix
 wave's passing run at this HEAD stands, and any other tree runs the suite.
 Its exit code is the verdict.
 
-**If tests fail**, hand off and stop:
+**If tests fail**, run `scripts/context-size --finish`. Unless it exits 5
+(`handoff`), fix them in this session: dforge:systematic-debugging finds each
+cause, dforge:test-driven-development makes each fix, then Step 1 runs again.
+Hand off only when that budget line says `handoff`, or after three fix
+attempts left the suite failing (name the failed attempts in `State`):
 dforge:handoff steps 0-3 (`State` names the failing tests), then
 
 ```bash

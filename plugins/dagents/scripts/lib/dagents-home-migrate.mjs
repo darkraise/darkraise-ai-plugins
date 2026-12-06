@@ -293,6 +293,33 @@ function variableLines(env) {
   return [...found.map(([name, where]) => `${name} is set in ${where}; dagents reads ${renamedVariable(name)}, so set that name for it`), ...unreadable];
 }
 
+// The newest ~/.dforge/config.json.<epoch>.bak holding a JSON object, as
+// { file, data }, or undefined. Newest is the highest epoch as a number, the
+// order dforge-config repair keeps its five backups in.
+function newestBackup(configFile) {
+  const prefix = `${path.basename(configFile)}.`;
+  let names;
+  try {
+    names = fs.readdirSync(path.dirname(configFile));
+  } catch {
+    return undefined;
+  }
+  const backups = names
+    .filter(name => name.startsWith(prefix) && /^[0-9]+\.bak$/.test(name.slice(prefix.length)))
+    .map(name => ({ file: path.join(path.dirname(configFile), name), epoch: Number(name.slice(prefix.length, -".bak".length)) }))
+    .sort((a, b) => b.epoch - a.epoch);
+  for (const { file } of backups) {
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (!notObject(data)) return { file, data };
+  }
+  return undefined;
+}
+
 // dforge 4.x's half, for one repository: the ~/.dforge/config.json settings
 // dagents defines, copied never over a value dagents has, and the variables
 // to rename. ~/.dforge/ itself is never changed: dforge keeps it for every
@@ -338,21 +365,32 @@ export function migrateDforge(env = process.env, { dryRun = false, root, layout 
   const settingsFile = path.join(newHome, "config.json");
   const held = readObject(settingsFile);
   if (held === UNREADABLE) return answer();
-  const settings = Object.keys(SCHEMA).filter(key => SCHEMA[key].target === "dagents" && !DARKMEM_KEYS.includes(key) && config && key in config && !(held && key in held));
-  for (const key of settings.filter(key => !isValidValue(SCHEMA[key], config[key]))) lines.push(`${configFile} sets ${key} to a value dagents does not take; it was not copied`);
-  const keys = settings.filter(key => isValidValue(SCHEMA[key], config[key]));
+  // dforge's session start removes a key dforge retired, which dagents may
+  // still define, keeping it in a backup: a key the live file lacks is read
+  // from the newest one, and the live file wins where both hold a key.
+  const backup = newestBackup(configFile);
+  const sourceOf = key => (config && key in config ? { file: configFile, data: config }
+    : backup && key in backup.data ? backup : undefined);
+  const settings = Object.keys(SCHEMA).filter(key => SCHEMA[key].target === "dagents" && !DARKMEM_KEYS.includes(key) && sourceOf(key) && !(held && key in held));
+  for (const key of settings.filter(key => !isValidValue(SCHEMA[key], sourceOf(key).data[key]))) lines.push(`${sourceOf(key).file} sets ${key} to a value dagents does not take; it was not copied`);
+  const keys = settings.filter(key => isValidValue(SCHEMA[key], sourceOf(key).data[key]));
   if (keys.length) {
     if (!dryRun) {
       withHomeLock(env, () => {
         const current = readJson(settingsFile) ?? {};
-        for (const key of keys) if (!(key in current)) current[key] = config[key];
+        for (const key of keys) if (!(key in current)) current[key] = sourceOf(key).data[key];
         fs.mkdirSync(newHome, { recursive: true });
         writeJson(settingsFile, current);
       });
     }
-    lines.push(dryRun
-      ? `would copy ${keys.join(", ")} from ${configFile} into ${settingsFile}`
-      : `copied ${keys.join(", ")} from ${configFile} into ${settingsFile}`);
+    for (const file of [configFile, backup?.file].filter(Boolean)) {
+      const from = keys.filter(key => sourceOf(key).file === file);
+      if (from.length) {
+        lines.push(dryRun
+          ? `would copy ${from.join(", ")} from ${file} into ${settingsFile}`
+          : `copied ${from.join(", ")} from ${file} into ${settingsFile}`);
+      }
+    }
   }
   return answer();
 }

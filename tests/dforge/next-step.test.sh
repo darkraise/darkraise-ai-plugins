@@ -190,6 +190,12 @@ write_plan "$PLAN" '**Execution:** inline — codex gpt-6.2-sol / high — Codex
 run "$REPO" "$PLAN_REL"
 has "codex pair: the launch command names the Codex client" "$out" "codex -m gpt-6.2-sol -c model_reasoning_effort=high"
 lacks "codex pair: no claude command" "$out" "claude --model"
+write_plan "$PLAN" '**Execution:** inline — `claude --model opus;touch${IFS}x --effort high` — all tasks' ""
+run "$REPO" "$PLAN_REL"
+lacks "an Execution line whose model is shell text: no launch command" "$out" "claude --model opus;"
+write_plan "$PLAN" '**Execution:** inline — `claude --model claude-opus-5-5[1m] --effort xhigh` — all tasks' ""
+run "$REPO" "$PLAN_REL"
+has "an Execution line with a model id: its launch command" "$out" "claude --model claude-opus-5-5[1m] --effort xhigh"
 write_plan "$PLAN" '**Execution:** inline — whatever the owner pinned' ""
 run "$REPO" "$PLAN_REL"
 has "an Execution line naming no pair: points at the Execution line" "$out" "Launch from \`$ROOT\`: see the **Execution:** line in \`$PLAN_REL\`."
@@ -1244,6 +1250,15 @@ cp "$NREPO/.dforge/sdd/2026-01-01-demo/progress.md" "$NX/.dforge/sdd/2026-01-01-
 CLAUDE_CODE_SESSION_ID=$SA run "$NX" "$PLAN_REL"
 has "auto run inside the starting directory: a worktree under it (A5)" "$(prompt_of "$out")" "If your working directory is not \`$NX\`, enter it first."
 lacks "auto run inside the starting directory: a worktree under it, no cd (A5)" "$(prompt_of "$out")" "cd '"
+# A13: a session started in the primary, its bound run's checkout a linked
+# worktree outside it, gets the worktree's own top level.
+git -C "$NREPO" worktree add -q -b y "$TMP/nwt"
+NWT="$(git -C "$TMP/nwt" rev-parse --show-toplevel)"
+mkdir -p "$NWT/.dforge/sdd/2026-01-01-demo"
+cp "$NREPO/.dforge/sdd/2026-01-01-demo/progress.md" "$NWT/.dforge/sdd/2026-01-01-demo/progress.md"
+jq -n --arg c "$NREPO" '{cwd: $c}' > "$BY"
+CLAUDE_CODE_SESSION_ID=$SA run "$NWT" "$PLAN_REL"
+has "a bound run in a linked worktree outside the start directory (A13)" "$(prompt_of "$out")" "run every command as \`cd '$NWT' && …\`"
 (cd "$NREPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session "$SA" stop >/dev/null 2>&1)
 jq -n --arg c "$TMP/elsewhere" '{cwd: $c}' > "$BY"
 rm -f "$HOME/.claude/dforge/sessions/run/$SA.json" "$HOME/.claude/dforge/sessions/run/$SA.seen"

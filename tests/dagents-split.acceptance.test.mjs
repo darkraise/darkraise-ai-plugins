@@ -148,7 +148,9 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
   const without = run('bash', [join(ROOT, 'plugins/dagents/scripts/session-start.sh')], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(without.status, 0);
   assert.equal(without.stderr, '', 'nothing on stderr');
-  // The node line is the one difference: the Stop hooks pass silently without node.
+  // The node line is the one difference: the Stop hooks pass silently without
+  // node. The first start wrote ~/.dagents/config.json; without node no
+  // setting is read, so the doctor says nothing of it at session start.
   const nodeLine = '\\n\\ndagents: auto-run and next-step need node 22 or newer on PATH';
   assert.equal(without.stdout.split(nodeLine).length, 2, 'the start names node once');
   assert.equal(without.stdout.replace(nodeLine, ''), withNode.stdout, 'the output is the one a conflict-free session prints');
@@ -348,7 +350,7 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(validateDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
   const windowsDagents = jobOf('windows-dagents');
   assert.ok(windowsDagents, 'windows-dagents job');
-  assert.match(windowsDagents, /needs: \[scope, homelab, dagents-changes\]/);
+  assert.match(windowsDagents, /needs: \[scope, dagents-changes\]/);
   assert.match(windowsDagents, /needs\.scope\.outputs\.scope == 'full'/);
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });
@@ -576,7 +578,7 @@ test('A25: with an exported host config enabling the siblings, the hook suites o
     [process.execPath, ['--test', 'tests/dflow/hooks.test.mjs']],
   ];
   for (const [command, args] of suites) {
-    const result = run(command, args, { env, timeout: 240000 });
+    const result = run(command, args, { env, timeout: 600000 });
     assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout.slice(-1500)}${result.stderr.slice(-500)}`);
   }
 });

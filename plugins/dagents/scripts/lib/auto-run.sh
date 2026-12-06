@@ -371,14 +371,92 @@ ar_beat_age() { session_beat_age "$@"; }
 # with no session counts as gone.
 ar_is_stale() { session_gone "$(ar_get session)"; }
 
-# ar_stop_file FILE REASON [KIND] — stop the run in FILE whoever owns it,
-# under the file's lock, and settle a held finish lock of the run. The caller
-# holds the run directory's lock. A failed settle is said and does not fail
-# the stop.
+# ar_checkout — where the run's steps run: its recorded workspace while that
+# exists, else the worktree holding the plan's ledger, else the primary.
+ar_checkout() {
+  local primary plan found ws
+  primary=$(ar_run_primary) || return 1
+  ws=$(ar_get workspace)
+  if [ -n "$ws" ] && [ -d "$ws" ]; then
+    printf '%s\n' "$ws"
+    return 0
+  fi
+  plan=$(ar_get plan)
+  if [ -n "$plan" ] && found=$(plan_ledger_any "$primary" "$plan" 2>/dev/null) && [ -n "${found#*$'\t'}" ]; then
+    printf '%s\n' "${found#*$'\t'}"
+  else
+    printf '%s\n' "$primary"
+  fi
+}
+
+_ar_quote() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
+
+# _ar_checkout_top CHECKOUT PRIMARY — CHECKOUT's top level, as a native path,
+# when CHECKOUT is PRIMARY's repository's main checkout or one of its linked
+# worktrees, at its top; else return 4 naming both. A directory posing as a git
+# dir (it names the common dir and itself as its work tree) has itself as its
+# git dir, which is neither the common dir nor one of its worktrees.
+_ar_checkout_top() {
+  local checkout=$1 primary=$2 out top="" common="" gitdir="" pcommon
+  out=$(git -C "$(dr_native_path "$checkout")" rev-parse --show-toplevel --path-format=absolute \
+    --git-common-dir --absolute-git-dir 2>/dev/null | tr -d '\r')
+  { IFS= read -r top; IFS= read -r common; IFS= read -r gitdir; } <<<"$out"
+  pcommon=$(git -C "$(dr_native_path "$primary")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | tr -d '\r')
+  if [ -n "$top" ] && ar_same_checkout "$top" "$checkout" \
+      && [ -n "$common" ] && [ -n "$pcommon" ] && [ "$common" -ef "$pcommon" ] \
+      && [ -n "$gitdir" ] && { [ "$gitdir" -ef "$common" ] || [ "${gitdir%/*}" -ef "$common/worktrees" ]; }; then
+    dr_native_path "$top"
+    return 0
+  fi
+  printf 'auto-run: %s is not a checkout of %s\n' "${checkout//[[:cntrl:]]/ }" "$primary" >&2
+  return 4
+}
+
+# ar_cd_prefix [DIR] — "cd '<DIR>' && " when DIR (default: the run's checkout)
+# is outside the directory the caller's session started in; nothing when inside
+# it or when that directory is unknown. The cd names git's top level of DIR,
+# which must be a top-level checkout of the working directory's repository;
+# otherwise exit 4 and no cd.
+ar_cd_prefix() {
+  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} rec cwd checkout=${1:-} primary top
+  rec="${HOME:-}/.claude/dagents/sessions/by-id/$(_session_safe "$sid").json"
+  [ -f "$rec" ] || return 0
+  cwd=$(ar_jq -r '.cwd // empty | strings' < "$rec" 2>/dev/null) || return 0
+  [ -n "$cwd" ] || return 0
+  [ -n "$checkout" ] || checkout=$(ar_checkout) || return 0
+  local d=$checkout up
+  cwd=$(dr_native_path "$cwd")
+  case $(dr_native_path "$checkout") in
+    "$cwd" | "$cwd"/*) return 0 ;;
+  esac
+  # Another spelling of the same directory (an 8.3 short name under Git Bash,
+  # a symlink) matches by identity: the checkout or one of its parents.
+  if [ -d "$cwd" ]; then
+    while [ -n "$d" ]; do
+      [ "$d" -ef "$cwd" ] && return 0
+      up=${d%/*}
+      [ "$up" != "$d" ] || break
+      d=$up
+    done
+  fi
+  primary=$(ar_primary_root) \
+    || { printf 'auto-run: no repository to check %s against\n' "${checkout//[[:cntrl:]]/ }" >&2; return 4; }
+  top=$(_ar_checkout_top "$checkout" "$primary") || return 4
+  printf 'cd %s && ' "$(_ar_quote "$top")"
+}
+
+# ar_stop_file FILE REASON [KIND [STOPPER [SAID]]] — stop the run in FILE
+# whoever owns it, under the file's lock, and settle a held finish lock of the
+# run. STOPPER, the stopping session's id, is kept as stoppedBy. SAID is printed
+# once the stop is written, before the settle, so a caller killed while git
+# settles the lock still said the stop. The caller holds the run directory's
+# lock. A failed settle is said and does not fail the stop.
 ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
-    | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
-    --arg r "${2:-}" --arg k "${3:-}" --arg now "$(dr_iso_now)" || return
+    | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)
+    | if $by == "" then del(.stoppedBy) else .stoppedBy = $by end' \
+    --arg r "${2:-}" --arg k "${3:-}" --arg by "${4:-}" --arg now "$(dr_iso_now)" || return
+  [ -z "${5:-}" ] || printf '%s\n' "$5"
   AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")" \
     || echo "auto-run: could not settle the finish lock of run $(_ar_run_id "$1"); see finish-lock status" >&2
   return 0
@@ -440,10 +518,10 @@ ar_ws_isolation() {
 ar_start() {
   local spec=$1 register=$2 force=$3 iso=${4:-worktree} top slug base regfile="" age made="" rc primary rdir runid workspace="" lws
   primary=$(ar_primary_root) || { echo "auto-run: not inside a git repository" >&2; return 2; }
-  iso=$(ar_ws_isolation "$iso")
   # Nothing would compact, switch or wake the run without the cockpit.
   age=$(ar_beat_age "$AR_SESSION") && [ "$age" -le "$AR_BEAT_SECONDS" ] \
     || { echo "auto-run: no live cockpit in this session" >&2; return 2; }
+  iso=$(ar_ws_isolation "$iso")
   unset AR_RUN_FILE AR_RUN_FILE_SESSION
   top=$(git rev-parse --show-toplevel)
   dagents_stores_init "$top"
@@ -464,7 +542,7 @@ ar_start() {
   # A lane's work merges into its workspace branch, so that is the run's base.
   _ar_ws_load
   if ws_lane_plan "$top" >/dev/null 2>&1 && lws=$(ws_top "$top" 2>/dev/null); then
-    base=$(ws_get branch "$lws" 2>/dev/null) || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+    { base=$(ws_get branch "$lws" 2>/dev/null) && [ -n "$base" ]; } || base=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
   fi
   # A start from a linked worktree is recorded: its plan may exist only there.
   local started=""
@@ -754,7 +832,7 @@ _ar_resume_locked() {
   fi
   ar_put "$path" '.active = true | .session = $s | .rebind = false
     | .stopHistory = ((.stopHistory // []) + [{reason: .stopped, at: (.stoppedAt // null), resumedAt: $now}])
-    | .stopped = null | .stoppedAt = null | .stoppedKind = null
+    | .stopped = null | .stoppedAt = null | .stoppedKind = null | del(.stoppedBy)
     | .stalls = 0 | .resumes = 0 | .failures = 0 | .apiErrors = 0 | .compactionsSinceTask = 0
     | .stalledAt = null | .pending = null | .resumePrompt = null | .launch = null
     | .version = $version | .root = $root' \
@@ -942,23 +1020,74 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
 }
 
 # ar_stop_stale — stop, from any session, every active run here whose owner
-# is gone (session_gone), with reason `owner session <id> is gone`, and print
-# what each leaves undecided. A replaced or crashed session can never bind
-# again, so no binding check applies. Return 3 when no owner is gone.
+# is gone (session_gone), with reason `owner session <id> is gone (<why>)`,
+# and print what each leaves undecided. A replaced or crashed session can
+# never bind again, so no binding check applies. The caller's own run is never
+# stopped. AR_STALE_DEAD=1 stops only a surely dead owner's run
+# (session_dead); AR_STALE_RUNS, space-separated ids, limits the runs
+# considered and keeps a named run whose beat is unreadable; AR_STALE_DRY=1
+# says what would stop and changes nothing. A gone run left active is said
+# as `gone, not dead`. Return 3 when no run stopped or would.
 ar_stop_stale() { ar_dir_locked _ar_stop_stale_locked; }
 
+# _ar_stale_block FILE STOPLINE — what stop --stale says for the run in FILE,
+# printed whole before the settle: STOPLINE, a line per pending decision and
+# per ruling, then an end line naming the id only when it is plain. Run-file
+# text is untrusted, so a ruling is kept to one line and a reader of the
+# stream knows where the block ends. A failed read still prints both ends,
+# and a failed decisions read says so, so the count is never taken as none.
+_ar_stale_block() {
+  local decisions rulings rid line plain='^[A-Za-z0-9._-]+$' out=$2 unread=0
+  decisions=$(ar_jq -c '(.decisions // [])[]' < "$1" 2>/dev/null) || unread=1
+  rulings=$(ar_jq -r '(.rulings // [])[] | tostring | gsub("[[:cntrl:]]+"; " ")' < "$1" 2>/dev/null) || true
+  if [ -n "$decisions" ]; then
+    while IFS= read -r line; do out+=$'\n'"pending decision: $line"; done <<<"$decisions"
+  fi
+  [ "$unread" -eq 0 ] || out+=$'\n'"auto-run: decisions unreadable"
+  if [ -n "$rulings" ]; then
+    while IFS= read -r line; do out+=$'\n'"ruling: $line"; done <<<"$rulings"
+  fi
+  rid=$(_ar_run_id "$1")
+  if [ "${#rid}" -le 64 ] && [[ $rid =~ $plain ]]; then out+=$'\n'"auto-run: end of stop $rid"
+  else out+=$'\n'"auto-run: end of stop"; fi
+  printf '%s\n' "$out"
+}
+
 _ar_stop_stale_locked() {
-  local file sid id spec n=0 json
+  local file sid id spec n=0 json why reason by="" wants=()
   json=$(ar_runs_json) || return 1
+  [ -z "${AR_SESSION:-}" ] || by=${AR_SESSION:0:8}
+  read -ra wants <<<"${AR_STALE_RUNS:-}"
+  for id in ${wants[@]+"${wants[@]}"}; do
+    ar_jq -e --arg id "$id" 'any(.[]; .id == $id)' <<<"$json" >/dev/null 2>&1 || echo "auto-run: no auto run $id here" >&2
+  done
   while IFS=$'\x1f' read -r file sid id spec; do
-    [ -n "$file" ] && session_gone "$sid" || continue
-    ar_stop_file "$file" "owner session $sid is gone" || return 1
+    [ -n "$file" ] || continue
+    [ -z "$sid" ] || [ "$sid" != "${AR_SESSION:-}" ] || continue
+    [ -z "${AR_STALE_RUNS:-}" ] || case $AR_STALE_RUNS in *" $id "*) ;; *) continue ;; esac
+    if [ "${AR_STALE_DEAD:-0}" = 1 ] && session_dead "$sid" "$file"; then
+      why=$SESSION_GONE_REASON
+    elif session_gone "$sid"; then
+      why=$SESSION_GONE_REASON
+      if [ "${AR_STALE_DEAD:-0}" = 1 ] || { [ -n "${AR_STALE_RUNS:-}" ] && [ "$why" = "beat unreadable" ]; }; then
+        echo "auto-run: gone, not dead: $id ($spec) — owner session $sid, $why"
+        continue
+      fi
+    else
+      continue
+    fi
     n=$((n + 1))
-    echo "auto-run: stopped $id ($spec) — owner session $sid is gone"
-    ar_jq -c '(.decisions // [])[]' < "$file" | sed 's/^/pending decision: /'
-    ar_jq -r '(.rulings // [])[]' < "$file" | sed 's/^/ruling: /'
-  done < <(ar_jq -r 'map(select(.active)) | sort_by(.startedAt // "")[]
-    | [.file, .session // "", .id, .spec // "none"] | join("\u001f")' <<<"$json")
+    if [ "${AR_STALE_DRY:-0}" = 1 ]; then
+      echo "auto-run: would stop $id ($spec) — owner session $sid is gone ($why)"
+      continue
+    fi
+    if [ -n "$by" ]; then reason="owner session $sid is gone ($why; stopped by session $by)"
+    else reason="owner session $sid is gone ($why)"; fi
+    ar_stop_file "$file" "$reason" "" "${AR_SESSION:-}" "$(_ar_stale_block "$file" "auto-run: stopped $id ($spec) — owner session $sid is gone ($why)")" || return 1
+  done < <(ar_jq -r 'map(select(.active) | select(.file | test("[\n\r\u001f]") | not))
+    | sort_by(.startedAt // "")[]
+    | [.file] + ([.session // "", .id, .spec // "none"] | map(tostring | gsub("[[:cntrl:]]+"; " ")))
+    | join("\u001f")' <<<"$json")
   [ "$n" -gt 0 ] || { echo "auto-run: no auto run has a gone owner" >&2; return 3; }
 }
 

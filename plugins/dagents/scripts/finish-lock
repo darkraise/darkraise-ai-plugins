@@ -8,7 +8,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat >&2 <<'EOF'
-usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B] | release | fail [--head SHA] | clear | status | with [--wait S] -- COMMAND…
+usage: finish-lock [--session ID] take [--wait S] [--plan P] [--base B]
+         [--checkout DIR] | release | fail [--head SHA] | clear | status
+         | settle [--dry-run] | with [--wait S] -- COMMAND…
 take records the caller (its active run, else its session) as the holder:
       at once when the lock is free, already the caller's, or held by a
       holder that is gone and can be freed. It polls every 2 seconds for up
@@ -17,9 +19,14 @@ take records the caller (its active run, else its session) as the holder:
       once on a failed lock. --plan and --base default to the caller's run.
       take --checkout DIR names the checkout the finish merges in (default
       the primary); only the primary is refused as another run's workspace.
-release removes the caller's held lock. fail marks it failed at --head (the
-      HEAD of the lock's checkout by default). clear removes a failed lock, from any
-      session. status prints the lock.
+      A re-take naming another checkout moves the caller's lock to it.
+release removes the caller's held lock. fail marks it failed at --head
+      (the HEAD of the lock's checkout by default). clear removes a failed
+      lock, from any session. status prints the lock.
+settle frees or fails a held lock whose holder is surely dead (session_dead),
+      as take does for a gone one, and prints fixed: or left: lines for the
+      doctor; --dry-run prints what it would do and writes nothing. Exit 0
+      nothing left, 1 a left: line.
 with runs COMMAND at once in a linked worktree, when the caller holds the
       lock, or on a failed lock the primary's branch has not left; otherwise
       it takes the lock as take does, runs COMMAND and releases it, on
@@ -27,7 +34,8 @@ with runs COMMAND at once in a linked worktree, when the caller holds the
       stayed held.
 With no session id (no --session, CLAUDE_CODE_SESSION_ID unset) another
       holder's lock is honoured and none is recorded.
-Exit: 0 done; 1 failed (jq, git or the run directory's lock); 2 usage; 4 refused; 5 the lock is failed.
+Exit: 0 done; 1 failed (jq, git or the run directory's lock); 2 usage;
+      4 refused; 5 the lock is failed.
 EOF
   exit 2
 }
@@ -125,6 +133,23 @@ case $cmd in
   status)
     [ $# -eq 0 ] || usage
     fl_status
+    ;;
+  settle)
+    [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --dry-run ]; } || usage
+    # A free lock needs no look under the lock, which would create the run directory.
+    file=$(fl_file) && [ ! -f "$file" ] && exit 0
+    out=$(ar_dir_locked fl_settle_report "$@")
+    rc=$?
+    # Exit 1 promises a left line: say so when the run directory's lock failed,
+    # or a failure printed none.
+    if [ "$rc" -ne 0 ]; then
+      if [ -z "$out" ]; then out="left: finish lock could not run: the run directory's lock could not be taken"
+      elif ! grep -q '^left: ' <<<"$out"; then out="$out
+left: finish lock could not run: settle exited $rc"; fi
+      rc=1
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+    exit "$rc"
     ;;
   with)
     wait=0

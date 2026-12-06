@@ -203,7 +203,8 @@ launch_for() { # launch_for design|build
 # names; nothing when it names none.
 execution_launch() {
   local cmd pair
-  cmd=$(grep -oE 'claude --model [^ `]+ --effort [^ `]+' <<<"$1" | head -n 1 || true)
+  # Only launch words: a printed block is pasted, or sent to a lane's tmux.
+  cmd=$(grep -oE 'claude --model [][A-Za-z0-9._:@/+=-]+ --effort [a-z]+' <<<"$1" | head -n 1 || true)
   if [ -z "$cmd" ]; then
     pair=$(grep -oE 'codex [a-z0-9.-]+ / [a-z]+' <<<"$1" | head -n 1 || true)
     [ -z "$pair" ] || cmd="codex -m $(awk '{ print $2 }' <<<"$pair") -c model_reasoning_effort=$(awk '{ print $4 }' <<<"$pair")"
@@ -937,7 +938,7 @@ refuse_if_held() {
   ! session_gone "$held" || return 0
   now=$(dr_now) at=$(claim_field "$file" at)
   [[ $at =~ ^[0-9]+$ ]] || at=$now
-  if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status > /dev/null 2>&1; then
+  if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" bound > /dev/null 2>&1; then
     local stop_rc=0
     bash "$(cd "$(dirname "$0")" && pwd)/auto-run" stop --reason "handoff $key is held by ${held:0:8}" > /dev/null 2>&1 || stop_rc=$?
     [ "$stop_rc" -eq 0 ] || printf 'next-step: auto-run stop failed (status %s); the run is still active\n' "$stop_rc" >&2
@@ -962,7 +963,12 @@ if [ -n "$prompt" ]; then
   # --print writes nothing, so it records no version mismatch either.
   ar_checked=${AR_VERSION_CHECKED:-}
   [ "$print_only" -ne 1 ] || ar_checked=1
-  prefix=$(AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" cd-prefix --dir "$dir" 2>/dev/null) || prefix=""
+  # Only an auto run's prompt goes to a cleared session that starts elsewhere;
+  # cd-prefix --dir itself answers without a run.
+  prefix=""
+  if AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" bound >/dev/null 2>&1; then
+    prefix=$(AR_VERSION_CHECKED=$ar_checked bash "$(cd "$(dirname "$0")" && pwd)/auto-run" cd-prefix --dir "$dir" 2>/dev/null) || prefix=""
+  fi
   [ -z "$prefix" ] || enter="Your session starts elsewhere: run every command as \`${prefix}…\`."
   prompt="Start in \`$dir\` ($t_where); its handoff is \`$handoff\`. $enter $claim_clause$prompt"
 fi

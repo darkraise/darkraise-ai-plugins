@@ -37,20 +37,22 @@ PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 command -v jq >/dev/null 2>&1 || exit 0
 stdin_json="$(cat 2>/dev/null || true)"
-jq -e . >/dev/null 2>&1 <<<"$stdin_json" || exit 0
-session_id=$(jq -r '.session_id // empty' <<<"$stdin_json" | tr -d '\r')
-cwd=$(jq -r '.cwd // empty' <<<"$stdin_json" | tr -d '\r')
-transcript_path=$(jq -r '.transcript_path // empty' <<<"$stdin_json" | tr -d '\r')
+# One jq call; \037 separates the fields, so an empty one keeps its place.
+fields=$(jq -j '[(.session_id? // ""), (.cwd? // ""), (.transcript_path? // ""), (.stop_hook_active? // false)]
+  | map(tostring) | join("\u001f")' <<<"$stdin_json" 2>/dev/null) || exit 0
+session_id="" cwd="" transcript_path="" is_retry=""
+IFS=$'\037' read -r -d '' session_id cwd transcript_path is_retry <<<"$fields"
+# The here-string adds \n; a jq that ends lines with CR adds \r before it.
+is_retry=${is_retry%$'\n'} is_retry=${is_retry%$'\r'}
 [ -n "$session_id" ] || exit 0
 . "${SCRIPT_DIR}/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
 # auto-run and next-step need node unless DFORGE_IMPL=sh, so no hold below could
 # be acted on; session-start.sh names the requirement.
 [ "${DFORGE_IMPL:-}" = sh ] || command -v node >/dev/null 2>&1 || exit 0
-stamp="${HOME:-}/.claude/dforge/sessions/turns/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-')"
+stamp="${HOME:-}/.claude/dforge/sessions/turns/${session_id//[^A-Za-z0-9]/-}"
 # A node below the floor, as session-start.sh found it, fails the same way.
 [ "${DFORGE_IMPL:-}" = sh ] || [ ! -e "$stamp.oldnode" ] || exit 0
-is_retry=$(jq -r '.stop_hook_active // false' <<<"$stdin_json" | tr -d '\r')
 
 hold() { # hold <reason> <what the user sees>
   jq -n --arg reason "$1" --arg msg "$2" '{decision: "block", reason: $reason, systemMessage: $msg}'
@@ -86,6 +88,8 @@ fi
 [ -f "$stamp" ] || [ -n "$auto_pending" ] || exit 0
 [ -n "$root" ] || exit 0
 . "${SCRIPT_DIR}/lib/roots.sh"
+# The checks below resolve the stores in subshells and scripts of their own.
+dforge_stores_share "$root"
 . "${SCRIPT_DIR}/lib/plan.sh"
 . "${SCRIPT_DIR}/lib/next-ending.sh"
 . "${SCRIPT_DIR}/lib/ask-marker.sh"

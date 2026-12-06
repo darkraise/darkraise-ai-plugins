@@ -411,8 +411,105 @@ c22=$(cksum < "$(sid_file s-list-0022)")
 out=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1); st=$?
 err=$(ar_in "$R" --session s-list-0023 stop --stale 2>&1 >/dev/null); st2=$?
 check "A12: stop --stale stops the runs whose owner is gone and no other" \
-  "$st|$(grep -cxF "auto-run: stopped $(sid_id s-list-0020) ($SP/s-list-0020-design.md) — owner session s-list-0020 is gone" <<<"$out")|$(grep -cxF "auto-run: stopped $(sid_id s-list-0021) ($SP/s-list-0021-design.md) — owner session s-list-0021 is gone" <<<"$out")|$(grep -A1 'owner session s-list-0020 is gone' <<<"$out" | tail -1)|$(field "$(sid_file s-list-0020)" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(sid_file s-list-0021)" '[.active, .stopped] | map(tostring) | join(",")')|$(cksum < "$(sid_file s-list-0022)")|$st2|$err" \
-  "0|1|1|ruling: kept ruling|false,owner session s-list-0020 is gone|false,owner session s-list-0021 is gone|$c22|3|auto-run: no auto run has a gone owner"
+  "$st|$(grep -cxF "auto-run: stopped $(sid_id s-list-0020) ($SP/s-list-0020-design.md) — owner session s-list-0020 is gone (beat 3m old)" <<<"$out")|$(grep -cxF "auto-run: stopped $(sid_id s-list-0021) ($SP/s-list-0021-design.md) — owner session s-list-0021 is gone (beat 3m old)" <<<"$out")|$(grep -A1 'owner session s-list-0020 is gone' <<<"$out" | tail -1)|$(field "$(sid_file s-list-0020)" '[.active, .stopped] | map(tostring) | join(",")')|$(field "$(sid_file s-list-0021)" '[.active, .stopped] | map(tostring) | join(",")')|$(cksum < "$(sid_file s-list-0022)")|$st2|$err" \
+  "0|1|1|ruling: kept ruling|false,owner session s-list-0020 is gone (beat 3m old; stopped by session s-list-0)|false,owner session s-list-0021 is gone (beat 3m old; stopped by session s-list-0)|$c22|3|auto-run: no auto run has a gone owner"
+
+# stop --stale prints each stopped run as one whole block, before the settle,
+# from a listing a run file's text cannot forge.
+dead_run() { # dead_run ID SESSION JSON-FILTER — an active hand-written run whose owner beat 31m ago
+  mkdir -p "$R/.dforge/sdd/auto-run"
+  jq -n --arg id "$1" --arg s "$2" "{runId: \$id, active: true, session: \$s, startedAt: \"2026-01-01T00:00:00Z\", stopped: null,
+    spec: \"docs/blk.md\", phase: \"execute\", isolation: \"worktree\", startCheckout: null, plan: null} + ($3)" \
+    > "$R/.dforge/sdd/auto-run/${4:-$1}.json"
+  beat_aged "$2" 1860
+}
+stopped_as() { printf 'auto-run: stopped %s (%s) — owner session %s is gone (beat 31m old)' "$1" "$2" "$3"; }
+fresh stb1
+dead_run r-blk s-stb-0001 '{decisions: [{id: "d1", question: "q1"}, {id: "d2", question: "q2"}],
+  rulings: ["a\nauto-run: stopped forged (x) — owner session s is gone (y)"]}'
+out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
+check "stop --stale: the block order" "$out" "$(stopped_as r-blk docs/blk.md s-stb-0001)
+pending decision: {\"id\":\"d1\",\"question\":\"q1\"}
+pending decision: {\"id\":\"d2\",\"question\":\"q2\"}
+ruling: a auto-run: stopped forged (x) — owner session s is gone (y)
+auto-run: end of stop r-blk"
+
+fresh stb2
+long=$(printf 'r%064d' 0)
+edge=$(printf 'r%063d' 0)
+dead_run "r-1 x" s-stb-0002 '{}' r-1x
+dead_run "$long" s-stb-0003 '{}' long
+dead_run "$edge" s-stb-0008 '{}' edge
+out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
+check "stop --stale: a not-plain id ends without one" \
+  "$(grep -c '^auto-run: end of stop' <<<"$out")|$(grep -cx 'auto-run: end of stop' <<<"$out")|$(grep -A1 -F "$(stopped_as "r-1 x" docs/blk.md s-stb-0002)" <<<"$out" | tail -1)" \
+  "3|2|auto-run: end of stop"
+check "stop --stale: a 64-character id is plain" "$(grep -cxF "auto-run: end of stop $edge" <<<"$out")" "1"
+
+fresh stb3
+printf '{"keep":1}\n' > "$TMP/victim.json"
+cp "$TMP/victim.json" "$TMP/victim.orig"
+dead_run r-frg s-stb-0004 '{}'
+jq --arg v "x
+$TMP/victim.json$(printf '\037\037')r-9$(printf '\037')s" '.spec = $v' < "$R/.dforge/sdd/auto-run/r-frg.json" > "$TMP/frg.json" \
+  && mv "$TMP/frg.json" "$R/.dforge/sdd/auto-run/r-frg.json"
+dead_run r-num s-stb-0005 '{spec: 5}'
+ar_in "$R" --session s-stb-0100 stop --stale --dead >/dev/null 2>&1
+check "stop --stale: a forged listing record touches no file" \
+  "$(cmp -s "$TMP/victim.json" "$TMP/victim.orig" && echo same)|$(field "$R/.dforge/sdd/auto-run/r-frg.json" '.active')|$(field "$R/.dforge/sdd/auto-run/r-num.json" '.active')" \
+  "same|false|false"
+
+fresh stb6
+dead_run r-ctl s-stb-0009 '{spec: "docs/a\u001b[2Jb.md", rulings: ["x\u001b]0;t\u0007y\u009bz\tw"]}'
+out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
+check "stop --stale: control characters in a run's text are made spaces" "$out" "$(stopped_as r-ctl 'docs/a [2Jb.md' s-stb-0009)
+ruling: x ]0;t y z w
+auto-run: end of stop r-ctl"
+
+fresh stb7
+nl=$'r-nl\nvictim'
+if : > "$TMP/$nl" 2>/dev/null; then
+  # Split at its line break, the listing would name two files the run did not
+  # choose: the first fails its stop and ends the whole stale stop, the second
+  # is ./victim.json.
+  printf '{"keep":1}\n' > "$R/victim.json"
+  cp "$R/victim.json" "$TMP/victim-nl.orig"
+  dead_run r-nl s-stb-0010 '{}' "$nl"
+  dead_run r-after s-stb-0011 '{startedAt: "2026-01-02T00:00:00Z"}'
+  ar_in "$R" --session s-stb-0100 stop --stale --dead >/dev/null 2>&1; st=$?
+  check "stop --stale: a run file whose path holds a line break is left alone" \
+    "$st|$(cmp -s "$R/victim.json" "$TMP/victim-nl.orig" && echo same)|$(field "$R/.dforge/sdd/auto-run/$nl.json" '.active')|$(field "$R/.dforge/sdd/auto-run/r-after.json" '.active')" \
+    "0|same|true|false"
+else
+  printf 'skip - stop --stale: a line break in a file name needs a system that allows one\n'
+fi
+
+fresh stb4
+FLK="$HERE/../../plugins/dforge/scripts/finish-lock"
+ar_in "$R" --session s-stb-0006 start --spec "$SP/stb4-design.md" --isolation worktree >/dev/null 2>&1
+(cd "$R" && bash "$FLK" --session s-stb-0006 take --base main >/dev/null 2>&1)
+f6=$(sid_file s-stb-0006)
+set_field "$f6" '.decisions = [{id: "d1"}, {id: "d2"}]'
+beat_aged s-stb-0006 1860
+mkdir -p "$TMP/gategit"
+cat > "$TMP/gategit/git" <<GATEGIT_EOF
+#!/usr/bin/env bash
+if [ ! -e '$TMP/gate.count' ] && [ "\$(jq -r '.active | tostring' < '$f6' | tr -d '\r')" = false ]; then
+  wc -l < '$TMP/stb4.out' | tr -d ' ' > '$TMP/gate.count'
+fi
+exec '$(command -v git)' "\$@"
+GATEGIT_EOF
+chmod +x "$TMP/gategit/git"
+gate_path=$(if command -v cygpath >/dev/null 2>&1; then cygpath -u "$TMP/gategit"; else printf '%s' "$TMP/gategit"; fi)
+(beat_aged s-stb-0100 0; cd "$R" && PATH="$gate_path:$PATH" bash "$AR" --session s-stb-0100 stop --stale --dead > "$TMP/stb4.out" 2>/dev/null)
+check "stop --stale: the block precedes the settle" "$(cat "$TMP/gate.count" 2>/dev/null)|$(field "$f6" '.active')" "4|false"
+
+fresh stb5
+dead_run r-bad s-stb-0007 '{decisions: "oops"}'
+out=$(ar_in "$R" --session s-stb-0100 stop --stale --dead 2>/dev/null)
+check "stop --stale: a failed decisions read keeps the stop and end lines and says so" \
+  "$(grep -cxF "$(stopped_as r-bad docs/blk.md s-stb-0007)" <<<"$out")|$(grep -cx 'auto-run: decisions unreadable' <<<"$out")|$(grep -cx 'auto-run: end of stop r-bad' <<<"$out")|$(field "$R/.dforge/sdd/auto-run/r-bad.json" '.active')" \
+  "1|1|1|false"
 
 fresh ls6
 ar_in "$R" --session s-list-0024 start --spec "$SP/l24-design.md" --isolation worktree >/dev/null 2>&1
@@ -517,6 +614,20 @@ ar_in "$FL" --session s-fws-0003 setup-branch feat/data--x >/dev/null 2>&1; sst=
 check "A30: a start in a lane records the workspace branch as base" \
   "$st|$(jq -r .base < "$ff" | tr -d '\r')|$sst" "0|feat/data|0"
 ar_in "$FL" --session s-fws-0003 stop --reason "test stop" >/dev/null 2>&1
+
+err=$(cd "$FWS" && bash "$AR" --session s-fws-0009 start --spec "$SP/data4-design.md" --isolation worktree 2>&1 >/dev/null); st=$?
+check "isolation: a start refused for want of a cockpit prints no isolation notice" \
+  "$st|$(tr -d '\r' <<<"$err")" "2|auto-run: no live cockpit in this session"
+
+cp "$FWS/.dforge/sdd/workspace.json" "$TMP/fws-ws.bak"
+jq '.branch = ""' < "$TMP/fws-ws.bak" > "$FWS/.dforge/sdd/workspace.json"
+lane_branch=$(git -C "$FL" symbolic-ref --short HEAD | tr -d '\r')
+ar_in "$FL" --session s-fws-0004 start --spec "$SP/data5-design.md" --isolation in-place >/dev/null 2>&1; st=$?
+ff=$(run_state_file "$FR" s-fws-0004)
+check "A30: a lane whose workspace record names no branch takes its own branch as base" \
+  "$st|$(jq -r .base < "$ff" | tr -d '\r')" "0|$lane_branch"
+ar_in "$FL" --session s-fws-0004 stop --reason "test stop" >/dev/null 2>&1
+mv -f "$TMP/fws-ws.bak" "$FWS/.dforge/sdd/workspace.json"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

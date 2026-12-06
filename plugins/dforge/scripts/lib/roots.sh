@@ -21,6 +21,38 @@ _ROOTS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 _DFORGE_KEY="" _DFORGE_ASKED="" _DFORGE_TOP="" _DFORGE_DOCS_STORE="" _DFORGE_DOCS_ROOT=""
 _DFORGE_PROGRESS_STORE="" _DFORGE_LEDGER_ROOT="" _DFORGE_HANDOFF_DIR="" _DFORGE_PROJECT=""
 
+# A resolution dforge_stores_share exported, taken as this shell's cache. It
+# still answers only for the same HOME and checkout: dforge_stores_init checks
+# the key. Fields are split on \x1f, since read merges adjacent tabs and an
+# empty field (no project, no git) would shift the rest.
+_dforge_adopt_shared() {
+  [ -n "${DFORGE_STORES_SHARED:-}" ] || return 0
+  IFS=$'\x1f' read -r _DFORGE_KEY _DFORGE_TOP _DFORGE_DOCS_STORE _DFORGE_DOCS_ROOT _DFORGE_PROGRESS_STORE \
+    _DFORGE_LEDGER_ROOT _DFORGE_HANDOFF_DIR _DFORGE_PROJECT <<<"$DFORGE_STORES_SHARED"
+  _DFORGE_ASKED=""
+}
+_dforge_adopt_shared
+
+# dforge_stores_share [DIR] — resolve DIR's stores once and export the answer,
+# so this shell's subshells and the scripts it starts do not each start node
+# for it (a hook's helpers run inside $(…), where a cache fill is lost). The
+# lookup runs in a subshell: a malformed config shares nothing and leaves the
+# shell running, and each later helper reports it as before. Once something
+# may have moved a family (darkmem-sync reconcile), dforge_stores_forget.
+dforge_stores_share() {
+  local shared
+  shared=$( (dforge_stores_init "${1:-}" && printf '%s\x1f' "$_DFORGE_KEY" "$_DFORGE_TOP" "$_DFORGE_DOCS_STORE" \
+    "$_DFORGE_DOCS_ROOT" "$_DFORGE_PROGRESS_STORE" "$_DFORGE_LEDGER_ROOT" "$_DFORGE_HANDOFF_DIR" "$_DFORGE_PROJECT") 2>/dev/null ) \
+    || return 0
+  export DFORGE_STORES_SHARED=$shared
+  _dforge_adopt_shared
+}
+
+dforge_stores_forget() {
+  unset DFORGE_STORES_SHARED
+  _DFORGE_KEY="" _DFORGE_ASKED=""
+}
+
 # Node prints native paths; Git Bash compares them in git's C:/… form, which
 # is always long: git expands an 8.3 short name such as RUNNER~1 in a TEMP
 # directory that cygpath keeps.
@@ -192,16 +224,24 @@ dforge_handoff_key_check() {
 # worktree list` order, then the mirror's while progress is darkmem; never the
 # claims/ or notes/ contents, nor a file whose name is no handoff key.
 dforge_handoff_files() {
-  local wt f mirror=""
+  local wt f dir mirror="" wts=() long=()
   dforge_stores_init "${1:-}"
   # From a linked worktree the handoff directory is local; the ledger root is the mirror's.
   [ "$_DFORGE_PROGRESS_STORE" = darkmem ] && mirror="${_DFORGE_LEDGER_ROOT%/*}/handoff"
   if [ -n "$_DFORGE_TOP" ]; then
-    git -C "$(dr_native_path "$_DFORGE_TOP")" worktree list --porcelain 2>/dev/null | tr -d '\r' | sed -n 's/^worktree //p' |
     while IFS= read -r wt; do
-      wt=$(_dforge_path "$wt")
-      [ -d "$wt" ] || continue
-      for f in "$(dforge_dir state "$wt")"/handoff/*.md; do
+      wt=${wt%$'\r'}
+      case $wt in "worktree "*) [ -d "${wt#worktree }" ] && wts+=("${wt#worktree }") ;; esac
+    done < <(git -C "$(dr_native_path "$_DFORGE_TOP")" worktree list --porcelain 2>/dev/null)
+    # _dforge_path for every checkout in one cygpath: a process per checkout
+    # costs seconds under Git Bash. The checkouts exist, so -l expands each whole.
+    if [ "${#wts[@]}" -gt 0 ] && command -v cygpath >/dev/null 2>&1; then
+      while IFS= read -r wt; do long+=("${wt%$'\r'}"); done < <(cygpath -m -l "${wts[@]}" 2>/dev/null)
+      [ "${#long[@]}" -ne "${#wts[@]}" ] || wts=("${long[@]}")
+    fi
+    for wt in ${wts[@]+"${wts[@]}"}; do
+      dforge_dir_to dir state "$wt"
+      for f in "$dir"/handoff/*.md; do
         _dforge_handoff_listed "$f" && printf '%s\n' "$f"
       done
     done

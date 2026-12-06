@@ -205,6 +205,29 @@ has "agy state lines carry a tab: a config line" "$out" "config${tab}"
 has "agy state lines carry a tab: a hook line" "$out" "hook${tab}"
 check "agy state lines carry a tab: every line" "$(grep -cvE "^(config|hook)${tab}" <<<"$out")" "0"
 
+# --- doctor --auto counts a stopped run's decisions under bash 3.2 ---
+DR="$TMP/doctor-repo"
+git init -q "$DR"
+git -C "$DR" commit -q --allow-empty -m init
+mkdir -p "$DR/.dforge/sdd/auto-run" "$HOME/.claude/dforge/sessions/cockpit"
+printf '%s\n' '{"runId":"r-smoke","active":true,"session":"smoke-owner","startedAt":"2026-01-01T00:00:00Z","stopped":null,"spec":"docs/s.md","phase":"execute","isolation":"worktree","startCheckout":null,"plan":null,"decisions":[{"id":"d1"},{"id":"d2"}]}' \
+  > "$DR/.dforge/sdd/auto-run/r-smoke.json"
+printf '%s\n' "$(( $(date +%s) - 1860 ))" > "$HOME/.claude/dforge/sessions/cockpit/smoke-owner"
+out=$(cd "$DR" && DFORGE_NO_SETTINGS=1 bash "$S/doctor" --auto --session smoke-caller 2>&1)
+check "doctor --auto gives the count line" "$out" "fixed: stopped auto run r-smoke — its owner session is gone; 2 pending decisions"
+
+# --- cd-prefix --dir under bash 3.2: git's top of a worktree, a plain directory refused ---
+CR="$TMP/cd-repo"
+git init -q "$CR"
+git -C "$CR" commit -q --allow-empty -m init
+git -C "$CR" worktree add -q "$TMP/cd-wt"
+mkdir -p "$TMP/cd-start" "$TMP/cd-plain" "$HOME/.claude/dforge/sessions/by-id"
+printf '{"cwd":"%s"}\n' "$TMP/cd-start" > "$HOME/.claude/dforge/sessions/by-id/smoke-cd.json"
+wt=$( . "$S/lib/native-path.sh"; dr_native_path "$(git -C "$TMP/cd-wt" rev-parse --show-toplevel)")
+o1=$(cd "$CR" && DFORGE_NO_SETTINGS=1 bash "$S/auto-run" --session smoke-cd cd-prefix --dir "$TMP/cd-wt" 2>/dev/null); s1=$?
+o2=$(cd "$CR" && DFORGE_NO_SETTINGS=1 bash "$S/auto-run" --session smoke-cd cd-prefix --dir "$TMP/cd-plain" 2>/dev/null); s2=$?
+check "cd-prefix --dir accepts a worktree and refuses a plain directory" "$o1|$s1|$o2|$s2" "cd '$wt' && |0||4"
+
 # dr_host_id on the host itself: LocalHostName from the real scutil on macOS.
 want=$(uname -n)
 if [ "$(uname -s)" = Darwin ]; then

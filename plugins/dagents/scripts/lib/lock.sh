@@ -89,12 +89,32 @@ dr_proc_absent() {
   fi
 }
 
-# dr_lock_reclaim DIR — remove DIR when its owner provably exited: same host,
-# and its PID is gone or names a process started at another time. A lock with
-# no pid is taken once it is old. Reclaims are serialized so one cannot remove
-# a lock another reclaimer just took.
+# dr_lock_reclaimable DIR — DIR's owner provably exited: same host, and its
+# PID is gone or names a process started at another time; a lock with no pid
+# once it is old. Creates and writes nothing.
+dr_lock_reclaimable() {
+  local pid host start now
+  pid="$(cat "$1/pid" 2>/dev/null)"
+  host="$(cat "$1/host" 2>/dev/null)"
+  start="$(cat "$1/start" 2>/dev/null)"
+  if [ -d "$1" ] && [ -z "$pid" ]; then
+    dr_lock_old "$1"
+  elif [[ "$pid" =~ ^[0-9]+$ ]] && dr_host_is_self "$host"; then
+    if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then
+      return 0
+    fi
+    now="$(dr_proc_start "$pid")"
+    [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]
+  else
+    return 1
+  fi
+}
+
+# dr_lock_reclaim DIR — remove DIR when dr_lock_reclaimable judges its owner
+# exited. Reclaims are serialized so one cannot remove a lock another
+# reclaimer just took.
 dr_lock_reclaim() {
-  local lock="$1" guard="$1.reclaim" aside pid host start now stale=1
+  local lock="$1" guard="$1.reclaim" aside pid stale=1
   if ! mkdir -- "$guard" 2>/dev/null; then
     # Set aside before it is judged, so a guard taken since is given back.
     aside="$guard.stale-$$"
@@ -108,19 +128,10 @@ dr_lock_reclaim() {
   elif ! ( set -o noclobber; : > "$guard/claim" ) 2>/dev/null; then
     return 1
   fi
+  # Read before the judge, which reads it again: a lock taken while it judges
+  # then shows a different pid below and is left alone.
   pid="$(cat "$lock/pid" 2>/dev/null)"
-  host="$(cat "$lock/host" 2>/dev/null)"
-  start="$(cat "$lock/start" 2>/dev/null)"
-  if [ -d "$lock" ] && [ -z "$pid" ]; then
-    dr_lock_old "$lock" && stale=0
-  elif [[ "$pid" =~ ^[0-9]+$ ]] && dr_host_is_self "$host"; then
-    if ! kill -0 "$pid" 2>/dev/null && dr_proc_absent "$pid"; then
-      stale=0
-    else
-      now="$(dr_proc_start "$pid")"
-      [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ] && stale=0
-    fi
-  fi
+  dr_lock_reclaimable "$lock" && stale=0
   # The owner judged may have released before it exited and another shell
   # taken DIR since; only the instance judged is removed. Its owner is gone,
   # and no shell takes DIR while it exists, so it cannot change after this.

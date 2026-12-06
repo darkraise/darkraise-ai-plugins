@@ -5,6 +5,7 @@ import type {
   CockpitAccount,
   CockpitActivity,
   CockpitAutoRun,
+  CockpitStoppedRun,
   CockpitBreakdown,
   CockpitBudget,
   CockpitFinish,
@@ -32,6 +33,9 @@ import {
   autoRunPick,
   goneRuns,
   runIdOf,
+  settingsNoticeOf,
+  stoppedRunBox,
+  stoppedRunPrompt,
   agentGroups,
   bar,
   billingLabel,
@@ -217,6 +221,8 @@ const NEW_CHAIN_ORIGINS = new Set<PromptOrigin['kind']>(['composer', 'bridge', '
 // breakdown read, every DETAIL_EVERY ticks; a drawn pane with nothing faster
 // running redraws every CLOCK_EVERY ticks, so its clocks keep moving.
 const POLL_MS = 2_000
+// How long a Resume whose prompt never ran keeps the other stopped-run boxes hidden.
+const RESUME_WAIT_MS = 10 * 60_000
 const DETAIL_EVERY = 5
 const CLOCK_EVERY = 15
 // One git status per GIT_EVERY_MS after tool calls; a shell or agent older than LIVE_MS no longer needs a once-a-second clock.
@@ -308,6 +314,8 @@ const isFastSession = atom({ plugin: 'dforge', key: 'isFastSession' } as const, 
 const isRunSession = atom({ plugin: 'dforge', key: 'isRunSession' } as const, false)
 const autoRun = atom({ plugin: 'dforge', key: 'autoRun' } as const, null)
 const autoRunLeft = atom({ plugin: 'dforge', key: 'autoRunLeft' } as const, false)
+const stoppedRuns = atom({ plugin: 'dforge', key: 'stoppedRuns' } as const, [])
+const settingsNotice = atom({ plugin: 'dforge', key: 'settingsNotice' } as const, null)
 const boundPlan = atom({ plugin: 'dforge', key: 'boundPlan' } as const, null)
 const alerted = atom({ plugin: 'dforge', key: 'alerted' } as const, [])
 const trend = atom({ plugin: 'dforge', key: 'trend' } as const, [])
@@ -618,6 +626,8 @@ export const register: Register = on => {
     else {
       S.watchdog?.cancel()
       S.watchdog = null
+      await S.beating
+      await beat($, true)
       S.poll?.cancel()
       S.poll = null
       S.autoTimer?.cancel()
@@ -795,6 +805,10 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     if (e.agentId !== undefined) return next(e)
     S.isMainTurn = true
+    if (S.resumePrompt !== null && e.text === S.resumePrompt) {
+      S.resumePrompt = null
+      S.isResumeTurn = true
+    }
     // A wake-up can start between the keep-warm submit and its turn; the
     // engine hands turn.start the submitted text, so only that turn matches.
     S.isKeepWarmTurn = S.isKeepWarmSubmitted && e.text === keepWarmPrompt()
@@ -878,6 +892,8 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId === undefined) {
       S.isMainTurn = false
+      S.noticeEndedFor = await $.session.id().catch(() => S.noticeEndedFor)
+      if ((await read($, settingsNotice)) !== null) await update($, settingsNotice, () => null)
       // The Now row leaves "running" first: the reads below can start processes.
       const stamp = await $.clock.now()
       // A keep-warm turn is no news whatever its end: the chain's held Done
@@ -901,6 +917,11 @@ export const register: Register = on => {
         detail: why,
       }))
       await trackAutoRun($)
+      if (S.isResumeTurn) {
+        S.isResumeTurn = false
+        // The resume's own turn ended with its run never active: refused, declined or failed.
+        if (S.resumingRun !== null && !S.isResumingSeen) endResume($)
+      }
       if (e.reason === 'error' && !isKeptWarm) await bookApiError($)
       else if (e.reason === 'answer' && S.isApiErrorBooked) {
         S.isApiErrorBooked = false
@@ -1214,6 +1235,30 @@ export const register: Register = on => {
     )
     const autoNow = await read($, autoRun)
     const isRunLeft = !autoNow?.active && (await read($, autoRunLeft))
+    const stopped = autoNow?.active ? [] : (await read($, stoppedRuns)).filter(run => S.resumingRun === null || run.id === S.resumingRun)
+    const stoppedBoxes = stopped.slice(0, 2).map(run => (
+      <Box key={`stopped-${run.id}`} flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
+        {run.lines.map((line, at) => (
+          <Text key={`stopped-${run.id}-${at}`} color={at === 0 ? 'warning' : undefined} bold={at === 0} wrap="truncate-end">
+            {line}
+          </Text>
+        ))}
+        <Box key={`stopped-${run.id}-actions`} flexDirection="row">
+          {button(`pane-resume-run-${run.id}`, '↻ Resume run', () => resumeStoppedRun($, run))}
+        </Box>
+      </Box>
+    ))
+    const stoppedMore = stopped.length > 2 && (
+      <Text key="stopped-more" color="warning" wrap="truncate-end">
+        {`+${stopped.length - 2} more stopped runs · scripts/auto-run list`}
+      </Text>
+    )
+    const noticeText = await read($, settingsNotice)
+    const noticeLine = noticeText !== null && (
+      <Text key="settings-notice" color="warning" wrap="truncate-end">
+        {noticeText}
+      </Text>
+    )
     const actions = (
       <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {isRunLeft && (
@@ -2482,6 +2527,9 @@ export const register: Register = on => {
       return glyphed(
         <Box flexDirection="column" gap="md">
           {resumeCard}
+          {stoppedBoxes}
+          {stoppedMore}
+          {noticeLine}
           {problemLine}
           {o.shown.includes('account') && panels.account}
           {controls}
@@ -2506,6 +2554,9 @@ export const register: Register = on => {
     return glyphed(
       <Box flexDirection="column">
         {resumeCard}
+        {stoppedBoxes}
+        {stoppedMore}
+        {noticeLine}
         {problemLine}
         <Text key="now" wrap="truncate-end">
           {drawRuns('now', nowLine(actNow, now, work, glyphs))}
@@ -2866,6 +2917,17 @@ const S = {
   waitFrom: null as CockpitActivity | null,
   ticker: null as Timer | null,
   isTurnLive: false,
+  // Every session id this process has read: a run any of them stopped draws its box after a /clear or /resume.
+  sessionIds: new Set<string>(),
+  // The stopped run ↻ Resume run was pressed for, which hides the other boxes until it runs and stops again; whether it has read active since.
+  resumingRun: null as string | null,
+  isResumingSeen: false,
+  // The resume prompt until its turn starts; then that turn is running.
+  resumePrompt: null as string | null,
+  isResumeTurn: false,
+  resumingSince: 0,
+  // The session whose first main turn ended: its settings notice is gone for good.
+  noticeEndedFor: null as string | null,
   // Whether a main-loop turn is running; a subagent's approval wait does not set it, as it does isTurnLive.
   isMainTurn: false,
   isBudgetSent: false,
@@ -2932,6 +2994,8 @@ const S = {
   isKeepWarmTurn: false,
   // The watchdog's timer, every WATCHDOG_MS.
   watchdog: null as Timer | null,
+  // The beat write in flight, which the ended marker must land after.
+  beating: null as Promise<void> | null,
   // The roots --mode last named, and the checkout and the
   // modification times of stores.json and config.json they were read for.
   roots: { key: '', value: null } as { key: string; value: CockpitRoots | null },
@@ -3404,10 +3468,66 @@ async function autoRunArgv($: EngineInterface, sessionId: string, args: string[]
   return ['bash', '-c', 'cd -- "$1" && shift && exec bash "$@"', 'auto-run', at, `${$.plugin.root}/scripts/auto-run`, '--session', sessionId, ...args]
 }
 
-// What auto-run cd-prefix prints for `sessionId`, trimmed; empty on any failure.
+// A cd-prefix answer as a prompt may carry it (K5): the trimmed stdout of an
+// exit-0 run in the one form auto-run prints, a quoted path with no control
+// character; anything else is ''.
+function cdPrefixOf(ran: Awaited<ReturnType<EngineInterface['process']['run']>> | null): string {
+  const prefix = ran?.exitCode === 0 ? ran.stdout.trim() : ''
+  return /^cd '(?:[^'\u0000-\u001f\u007f-\u009f]|'\\'')*' &&$/.test(prefix) ? prefix : ''
+}
+
+// What auto-run cd-prefix prints for `sessionId`, in the cd form; empty otherwise.
 async function autoCdPrefix($: EngineInterface, sessionId: string): Promise<string> {
-  const ran = await $.process.run(await autoRunArgv($, sessionId, ['cd-prefix']), { timeoutMs: 15_000 }).catch(() => null)
-  return ran?.exitCode === 0 ? ran.stdout.trim() : ''
+  return cdPrefixOf(await $.process.run(await autoRunArgv($, sessionId, ['cd-prefix']), { timeoutMs: 15_000 }).catch(() => null))
+}
+
+// What `auto-run cd-prefix --dir DIR` prints, in the cd form; empty otherwise.
+// It runs in the root the stopped-run boxes were read from (autoRunScan's), so
+// DIR is checked against the repository whose run file named it.
+async function autoCdPrefixFor($: EngineInterface, dir: string): Promise<string> {
+  const root = S.where.primary ?? (await read($, place))?.root ?? undefined
+  return cdPrefixOf(await $.process.run(await autoRunArgv($, await $.session.id(), ['cd-prefix', '--dir', dir], root), { timeoutMs: 15_000 }).catch(() => null))
+}
+
+// ↻ Resume run: the resume prompt as the person's own, and the other boxes
+// hidden until the resumed run has run and stopped again.
+async function resumeStoppedRun($: EngineInterface, run: CockpitStoppedRun) {
+  // Read before the claim: a scan during the await would otherwise see this
+  // resume with the previous resumingSince and give it up at once.
+  const since = await $.clock.now()
+  // One resume at a time: a second press while one is in flight does nothing.
+  if (S.resumingRun !== null) return
+  S.resumingRun = run.id
+  S.isResumingSeen = false
+  S.isResumeTurn = false
+  S.resumingSince = since
+  $.ui.invalidate('ui.render')
+  const prefix = run.workspace === null ? '' : await autoCdPrefixFor($, run.workspace)
+  const text = stoppedRunPrompt($.plugin.root, prefix === '' ? '' : `${prefix} `, run, 'dforge:resume-execution')
+  S.resumePrompt = text
+  await $.prompt.submit({ text, asUser: true }).catch(() => endResume($))
+}
+
+// The other boxes back: the resume ended, or never took.
+function endResume($: EngineInterface) {
+  S.resumingRun = null
+  S.isResumingSeen = false
+  S.resumePrompt = null
+  S.isResumeTurn = false
+  $.ui.invalidate('ui.render')
+}
+
+// The settings notice from this session's doctor report (scripts/session-start.sh),
+// until its first main turn ends; a missing or broken report draws none.
+async function readNotice($: EngineInterface) {
+  const id = await $.session.id()
+  let notice: string | null = null
+  if (S.noticeEndedFor !== id) {
+    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+    const text = home ? await $.fs.read(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/doctor/${id.replace(/[^A-Za-z0-9]/g, '-')}.json`).catch(() => null) : null
+    notice = typeof text === 'string' ? settingsNoticeOf(text, 'dforge') : null
+  }
+  if ((await read($, settingsNotice)) !== notice) await update($, settingsNotice, () => notice)
 }
 
 // Keeps the pane's copy of the bound run, and says once on Discord when the
@@ -3425,6 +3545,24 @@ async function syncAutoRun($: EngineInterface) {
   const now = mine === null ? null : autoRunFor(mine.text, id)
   const isLeft = now?.active !== true && (await isRunLeft($, others, id))
   if ((await read($, autoRunLeft)) !== isLeft) await update($, autoRunLeft, () => isLeft)
+  S.sessionIds.add(id)
+  // The resumed run may be resumed by another session, so its file is looked up among all of them.
+  const resumed = S.resumingRun === null ? undefined : [...(mine === null ? [] : [mine.text]), ...others].find(text => runIdOf(text) === S.resumingRun)
+  if (resumed !== undefined) {
+    if (activeRunOwner(resumed) !== null) S.isResumingSeen = true
+    else if (S.isResumingSeen) endResume($)
+  }
+  // A resume whose prompt never ran (abandoned, or its run file gone) gives way after a while.
+  if (S.resumingRun !== null && !S.isResumingSeen && !S.isResumeTurn
+    && (resumed === undefined || (await $.clock.now()) - S.resumingSince > RESUME_WAIT_MS)) endResume($)
+  const boxes =
+    now?.active === true
+      ? []
+      : others
+          .map(text => stoppedRunBox(text, [...S.sessionIds]))
+          .filter(box => box !== null)
+          .sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0))
+  if (JSON.stringify(boxes) !== JSON.stringify(await read($, stoppedRuns))) await update($, stoppedRuns, () => boxes)
   const stored = await read($, autoRun)
   // A hook running beside the one that wrote the atom still reads the old
   // run, so the change is judged against the last run read in this process;
@@ -3704,17 +3842,22 @@ async function restoreUserDefaults($: EngineInterface, saved: SavedDefaults): Pr
 
 // The heartbeat scripts/auto-run reads (reference/auto-run.md §Starting): the
 // epoch seconds of the last beat, in a file named for this session's id with
-// each character outside A-Za-z0-9 a dash.
-async function beat($: EngineInterface) {
-  try {
-    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-    if (!home) return
-    const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
-    const seconds = Math.floor((await $.clock.now()) / 1000)
-    await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, `${seconds}\n`)
-  } catch {
-    // A beat that cannot be written is skipped; the watchdog's tick goes on.
-  }
+// each character outside A-Za-z0-9 a dash. A session that ends for good adds
+// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead).
+async function beat($: EngineInterface, isEnded = false) {
+  const write = (async () => {
+    try {
+      const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+      if (!home) return
+      const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
+      const seconds = Math.floor((await $.clock.now()) / 1000)
+      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, isEnded ? `${seconds}\nended ${seconds}\n` : `${seconds}\n`)
+    } catch {
+      // A beat that cannot be written is skipped; the watchdog's tick goes on.
+    }
+  })()
+  if (!isEnded) S.beating = write
+  await write
 }
 
 // The session facts the scripts read in place of a transcript scan
@@ -5199,6 +5342,7 @@ async function readSession($: EngineInterface, isStart: boolean) {
   await step(() => syncBinding($))
   // The run first: the resume offer is not recomputed while one is active.
   await step(() => trackAutoRun($))
+  await step(() => readNotice($))
   await step(() => readRun($, { isOfferFull: true }))
   await step(() => beat($))
   await step(() => readRemote($))
@@ -5238,6 +5382,7 @@ async function pollTick($: EngineInterface) {
       S.sessionUnread = []
       for (const part of parts) await part().catch(() => S.sessionUnread.push(part))
     }
+    if (isSlowTick && S.noticeEndedFor !== id) await readNotice($).catch(() => undefined)
     const isShown = (await live($)).isMinimized || (await isPaneUp($))
     // The quick pace is for a turn running under a drawn cockpit; every other
     // tick waits for the slow one. A closed pane still takes the settings

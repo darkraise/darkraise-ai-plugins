@@ -319,6 +319,10 @@ check "A5: off the workspace branch prints merge and the workspace base — the 
   "$(jq -r '[.action, .base, .source] | join(" ")' "$FREC")" "merge feat/data workspace"
 rm -f "$FREC"; wfc "$FWS" set keep --plan "$FP" >/dev/null
 check "A5: off the workspace branch prints merge and the workspace base — an unanswered keep" "$(wfc "$FWS" next --plan "$FP")" "$WANT"
+rm -f "$FREC"; mkdir -p "$TMP/nomktemp" && printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/nomktemp/mktemp" && chmod +x "$TMP/nomktemp/mktemp"
+out=$(cd "$FWS" && PATH="$TMP/nomktemp:$PATH" bash "$SCRIPT" next --plan "$FP" 2>"$TMP/nomktemp.err"); rc=$?
+check "A5: off the workspace branch prints merge and the workspace base — a record it cannot write" \
+  "$rc:$out:$(grep -c 'cannot record the workspace merge' "$TMP/nomktemp.err")" "0:$WANT:1"
 rm -f "$FREC"; mkdir -p "$HOME/.dagents"; printf '{"finishAction":"pr"}\n' > "$HOME/.dagents/config.json"
 check "A5: off the workspace branch prints merge and the workspace base — no record, Finish: pr and finishAction=pr" \
   "$(env -u DAGENTS_NO_SETTINGS bash -c 'cd "$1" && shift && bash "$@"' _ "$FWS" "$SCRIPT" next --plan "$FP")" "$WANT"

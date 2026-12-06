@@ -322,6 +322,18 @@ test("the watchdog bounds a command and its children where GNU timeout is missin
   await assertGone(pidFile);
 });
 
+test("a timed-out command whose children end on SIGTERM costs no KILL grace", { skip: WATCHDOG_SKIP }, async () => {
+  const dir = scratch("dmh-wd-grace-");
+  const pidFile = path.join(dir, "child.pid");
+  const started = Date.now();
+  // The default 5 s grace: the watchdog waits for it only while a group member lives.
+  const env = { ...process.env };
+  delete env.DARKMEM_KILL_GRACE;
+  await bash(["-c", '. "$1"; _darkmem_watchdog 1 bash -c "sleep 30 & echo \\$! > \\"\\$0\\"; wait" "$2"', "hook-test", LIB, pidFile], { cwd: dir, env });
+  assert.ok(Date.now() - started < 5000, `returned after ${Date.now() - started} ms, past the bound and into the grace`);
+  await assertGone(pidFile);
+});
+
 test("_darkmem_bounded falls back to the watchdog where GNU timeout is missing", { skip: process.platform === "win32" && "file symbolic links need privileges on Windows" }, async () => {
   const dir = scratch("dmh-bin-");
   const bin = path.join(dir, "bin");

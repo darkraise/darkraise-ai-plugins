@@ -54,6 +54,32 @@ printf '{}\n' > "$HOME/.dforge/stores.json"
 check "a stores record: node decides" "$([ -e "$TMP/node-ran" ] && echo ran || echo skipped)" "ran"
 rm -rf "$TMP/node-ran" "$HOME/.dforge"
 
+# --- a shared resolution: the shell and the scripts it starts ask node once ---
+LIB="$HERE/../../plugins/dforge/scripts/lib"
+REAL_NODE=$(command -v node)
+mkdir -p "$TMP/countnode" "$HOME/.dforge"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" "$@"\n' "$TMP/node-count" "$REAL_NODE" > "$TMP/countnode/node"
+chmod +x "$TMP/countnode/node"
+printf '{"darkmemEnabled":true,"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"superpowers"}}}}\n' "$TOP" > "$HOME/.dforge/config.json"
+shared=$(cd "$WT" && PATH="$TMP/countnode:$PATH" bash -c '
+  . "$1/roots.sh"
+  dforge_stores_share "$2"
+  printf "%s|%s|%s|" "$(dforge_docs_store "$2")" "$(dforge_project "$2")" "$(bash -c ". \"\$1/roots.sh\"; dforge_ledger_root \"\$2\"" _ "$1" "$2")"
+  dforge_stores_forget
+  dforge_docs_store "$2" >/dev/null
+' _ "$LIB" "$REPO")
+check "shared: every answer, from a subshell, the shell and a child script" "$shared" "local|superpowers|$TOP/.dforge/sdd|"
+check "shared: node ran for the share and again after forget" "$(wc -l < "$TMP/node-count" | tr -d ' ')" "2"
+rm -f "$TMP/node-count"
+other=$(cd "$REPO" && PATH="$TMP/countnode:$PATH" bash -c '
+  . "$1/roots.sh"; dforge_stores_share "$2"
+  HOME=$3 bash -c ". \"\$1/roots.sh\"; dforge_docs_store \"\$2\"" _ "$1" "$2"
+' _ "$LIB" "$REPO" "$TMP/otherhome")
+check "shared: another HOME asks again" "$other:$(wc -l < "$TMP/node-count" | tr -d ' ')" "local:1"
+printf '{"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"superpowers","documentStore":"cloud"}}}}\n' "$TOP" > "$HOME/.dforge/config.json"
+check "shared: a malformed config does not stop the shell" "$(cd "$REPO" && bash -c '. "$1/roots.sh"; dforge_stores_share "$2" 2>/dev/null; echo "alive:${DFORGE_STORES_SHARED:-none}"' _ "$LIB" "$REPO")" "alive:none"
+rm -rf "$TMP/node-count" "$TMP/countnode" "$HOME/.dforge"
+
 # --- the four applied combinations, from the primary checkout and a worktree ---
 for docs in local darkmem; do
   for progress in local darkmem; do

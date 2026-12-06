@@ -43,7 +43,7 @@ printf '{"enabledPlugins":{"dforge@darkraise":false}}' > "$TMP/claude/settings.j
 mkdir -p "$TMP/nonode"
 # Wrappers, not links: Git Bash's ln copies, and a copied Chocolatey shim such
 # as jq.exe no longer finds the program it stands for.
-for tool in bash sh cat jq git sed awk tr mkdir rm date grep head tail sort uname mktemp dirname basename printf wc cut env ls find cp mv touch stat od cygpath timeout; do
+for tool in bash sh cat jq git sed awk tr mkdir rm date grep head tail sort uname mktemp dirname basename printf wc cut env ls find cp mv touch stat od cygpath timeout sleep; do
   where=$(type -P "$tool" 2>/dev/null) || continue
   printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$where" > "$TMP/nonode/$tool"
   chmod +x "$TMP/nonode/$tool"
@@ -52,11 +52,16 @@ with_node=$(event resume SessionStart | (cd "$TMP/project" && bash "$ROOT/script
 no_node_out=$(event resume SessionStart | (cd "$TMP/project" && PATH="$TMP/nonode" bash "$ROOT/scripts/session-start.sh" 2>"$TMP/nonode.err"))
 no_node_err=$(cat "$TMP/nonode.err")
 check "node missing: no guard output on stderr" "$(printf '%s' "$no_node_err" | grep -c 'workflow-guard\|node: command not found')" "0"
-# The one difference a node-less start has: the line naming node, which the
-# Stop hooks' silent pass relies on.
-node_line='\n\ndagents: auto-run and next-step need node 22 or newer on PATH'
-check "node missing: the session start names node once" "$(printf '%s' "$no_node_out" | grep -o 'dagents: auto-run and next-step need node 22 or newer on PATH' | wc -l | tr -d ' ')" "1"
-check "node missing: the session start prints what it prints with node and no conflict" "${no_node_out/"$node_line"/}" "$with_node"
+# The first start wrote ~/.dagents/config.json; without node no setting is
+# read, so the doctor says nothing of it at session start. The one difference
+# a node-less start has is the line naming node, which the Stop hooks' silent
+# pass relies on.
+node_line=$'\n\ndagents: auto-run and next-step need node 22 or newer on PATH'
+no_node_ctx=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$no_node_out")
+check "node missing: the session start names node once" "$(printf '%s' "$no_node_ctx" | grep -o 'dagents: auto-run and next-step need node 22 or newer on PATH' | wc -l | tr -d ' ')" "1"
+check "node missing: the session start prints what it prints with node and no conflict" \
+  "${no_node_ctx/"$node_line"/}" \
+  "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$with_node")"
 check "node missing: the session start still injects the entry point" "$(printf '%s' "$no_node_out" | grep -c 'using-dagents')" "1"
 
 # A hung dagents-migrate --legacy-handoffs holds the session start only to its bound.
