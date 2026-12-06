@@ -1205,7 +1205,10 @@ function stopStale(dead, dry, named) {
     const caller = process.env.AR_SESSION || '';
     const by = caller.slice(0, 8);
     for (const id of wants) if (!runs.some((run) => run.id === id)) warn(`auto-run: no auto run ${id} here`);
-    const listed = runs.filter((run) => run.active && !/[\n\r\x1f]/.test(run.file))
+    // Git Bash writes a control character of a file name as U+F000 plus its code,
+    // which is what node reads back: the shell still sees the line break.
+    const breaks = win32 ? /[\n\r\x1f\uf00a\uf00d\uf01f]/ : /[\n\r\x1f]/;
+    const listed = runs.filter((run) => run.active && !breaks.test(run.file))
       .sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
     let n = 0;
     for (const parts of joined(listed.map((run) => [run.file, fold(alt(run.session, '')), fold(run.id), fold(alt(run.spec, 'none'))]))) {
