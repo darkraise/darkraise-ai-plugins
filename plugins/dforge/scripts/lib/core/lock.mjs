@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { naming, pause } from './env.mjs';
+import { failAt, naming, pause } from './env.mjs';
 import { facts } from './git.mjs';
 import { msysDir, spawnFound, strerror, toNative } from './paths.mjs';
 
@@ -428,8 +428,10 @@ function directoryLocked(base, fn) {
 // BASE.lock where bash would find the flock program (never on win32, where
 // the wrapper sends a Git Bash with flock to the shell), else the directory
 // BASE.lockd with its owner record. Returns fn's value; throws LockBusy when
-// the lock is not had within the wait, LockFailed when flock fails otherwise.
+// the lock is not had within the wait, LockFailed when flock fails otherwise
+// and when DFORGE_FAIL_AT is `lock`, before either lock is tried.
 export function locked(base, fn) {
+  if (failAt('lock')) throw new LockFailed(`${naming.plugin}: cannot lock ${base} (DFORGE_FAIL_AT)`);
   const flock = process.env[FLOCK] || 'flock';
   if (!win32 && commandAnswers(flock)) return flockLocked(flock, base, fn);
   return directoryLocked(base, fn);
