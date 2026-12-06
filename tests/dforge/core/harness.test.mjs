@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runBatch, wrapperSleeper } from './shell-diff.mjs';
+import * as C from '../../../plugins/dforge/scripts/lib/core/context.mjs';
+import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
+import { canonical, caseEnv, FIXED_NOW, runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
 
 const slash = (p) => p.replace(/\\/g, '/');
 let tmp;
@@ -78,4 +80,64 @@ test('wrapper-pid: a live MSYS pid on win32, null elsewhere', async () => {
     sleeper.stop();
   }
   assert.equal(alive(), false);
+});
+
+test('canonical maps each volatile value to its own placeholder', () => {
+  const result = { stdout: '/tmp/a-1/x /tmp/a-1/y pid 41 pid 42', stderr: '', status: 0, files: { '/tmp/a-1/f': [0, 'pid 42'] } };
+  assert.deepEqual(canonical(result, { tmp: '/tmp/a-1', pids: [41, 42] }),
+    { stdout: '<TMP>/x <TMP>/y pid <PID1> pid <PID2>', stderr: '', status: 0, files: { '<TMP>/f': [0, 'pid <PID2>'] } });
+});
+
+function inProcess(cwd, env, fn) {
+  const saved = { ...process.env };
+  const savedCwd = process.cwd();
+  const reset = (to) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, to);
+  };
+  reset({ ...env, PWD: cwd });
+  process.chdir(cwd);
+  try {
+    return fn();
+  } finally {
+    process.chdir(savedCwd);
+    reset(saved);
+  }
+}
+
+// A context case and a session case from a root under BASE, each side canonical.
+function twinCases(base) {
+  const root = slash(fs.realpathSync(fs.mkdtempSync(`${base}/twin-`)));
+  const home = `${root}/home`;
+  const main = `${root}/main`;
+  const key = (p) => Buffer.from(p, 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
+  const transcript = `${home}/.claude/projects/${key(main)}/t1.jsonl`;
+  fs.mkdirSync(main, { recursive: true });
+  fs.mkdirSync(transcript.slice(0, transcript.lastIndexOf('/')), { recursive: true });
+  fs.writeFileSync(transcript, '{}\n');
+  fs.utimesSync(transcript, FIXED_NOW - 30, FIXED_NOW - 30);
+  const env = caseEnv({ HOME: home, TMPDIR: base, DFORGE_NOW: String(FIXED_NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' });
+  const ctx = { tmp: root, home };
+  const out = [];
+  for (const [lib, script, fn] of [
+    ['context', `ctx_find_transcript; printf '%s|%s|%s\\n' $? "$CTX_TRANSCRIPT" "$CTX_SOURCE"`,
+      () => { const found = C.ctxFindTranscript(); return `${found ? 0 : 1}|${process.env.CTX_TRANSCRIPT}|${process.env.CTX_SOURCE}\n`; }],
+    ['auto-run', 'ar_binding_file s1', () => `${S.arBindingFile('s1')}\n`],
+  ]) {
+    const shell = shellCall(lib, 'eval', [`set -uo pipefail; ${script}`], { cwd: main, env: { ...env, PWD: main } });
+    const node = inProcess(main, env, () => ({ stdout: fn(), stderr: '', status: 0 }));
+    assert.deepEqual(canonical(node, ctx), canonical(shell, ctx), script);
+    out.push(canonical(shell, ctx));
+  }
+  return out;
+}
+
+test('twin cases pass from two temporary roots', () => {
+  const [a, b] = ['ta', 'tb'].map((name) => {
+    fs.mkdirSync(`${tmp}/${name}`);
+    return twinCases(`${tmp}/${name}`);
+  });
+  assert.match(a[0].stdout, /^0\|<HOME>\/\.claude\/projects\/<TMP:key>-main\/t1\.jsonl\|/);
+  assert.equal(a[1].stdout, '<HOME>/.claude/dforge/sessions/run/s1.json\n');
+  assert.deepEqual(a, b);
 });

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { facts } from '../../../plugins/dagents/scripts/lib/core/git.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { caseEnv, shellCall } from './shell-diff.mjs';
 
 let root, primary, worktree, outside;
 // Git for Windows prints C:/x; path.join gives C:\x.
@@ -96,12 +96,12 @@ test('one-call', { skip: process.platform === 'win32' }, () => {
 test('roots-diff', () => {
   for (const dir of [primary, worktree]) {
     const known = facts(dir);
-    const shell = shellCall('dagents-dir', 'plan_primary_root', [dir]);
+    const shell = shellCall('dagents-dir', 'plan_primary_root', [dir], { env: caseEnv() });
     assert.equal(shell.status, 0, shell.stderr);
     assert.equal(shell.stdout.replace(/\n$/, ''), path.dirname(known.commonDir), dir);
-    const state = shellCall('dagents-dir', 'dagents_dir', ['state', known.top]);
+    const state = shellCall('dagents-dir', 'dagents_dir', ['state', known.top], { env: caseEnv() });
     assert.equal(state.stdout.replace(/\n$/, ''), `${known.top}/.dagents`);
   }
-  assert.equal(shellCall('dagents-dir', 'plan_primary_root', [outside]).status, 1);
+  assert.equal(shellCall('dagents-dir', 'plan_primary_root', [outside], { env: caseEnv() }).status, 1);
   assert.equal(facts(outside), null);
 });

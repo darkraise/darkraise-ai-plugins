@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dforge/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dforge/scripts/lib/core/usage-marker.mjs';
-import { runBatch, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, runBatch, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -22,7 +22,7 @@ ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation 
 ctx_auto_line ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
 ar_holds_session ar_settle ar_verdict`.split(/\s+/);
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
 let tmp;
 const F = {};
@@ -42,10 +42,11 @@ const OUT = win32 ? `"\${out//$'\\r'/}"` : '"$out"';
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
-  if (mtime !== undefined) fs.utimesSync(file, mtime, mtime);
+  fs.utimesSync(file, mtime ?? NOW, mtime ?? NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
 const key = (p) => Buffer.from(p, 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
 const lines = (...l) => `${l.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n')}\n`;
 
@@ -203,11 +204,7 @@ before(() => {
     write(`${F.homes[name]}/.dforge/config.json`, text);
   }
 
-  BASE = { ...process.env, HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' };
-  for (const k of Object.keys(BASE)) {
-    if (/^(AR_|CTX_|UM_|USAGE_MARK|DFORGE_(?!NOW$|NO_SETTINGS$))/.test(k)
-      || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR', 'CODEX_HOME', 'NODE_TEST_CONTEXT'].includes(k)) delete BASE[k];
-  }
+  BASE = caseEnv({ HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' });
   sleeper = wrapperSleeper();
   if (sleeper) BASE.DFORGE_WRAPPER_PID = sleeper.pid;
 });
@@ -302,6 +299,8 @@ ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure 
 ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dforge`] : cwd === F.wt ? [`${F.main}/.dforge`, `${F.wt}/.dforge`] : [`${F.main}/.dforge`]);
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname() });
 const covered = new Set();
 
 // CASES from CWD: one bash sources the libraries once and runs each case's
@@ -325,7 +324,7 @@ function compareMany(cases, cwd, extra = {}) {
       node.files = tree(watched);
       restore(watched, saved);
     }
-    assert.deepEqual(node, shell, `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
