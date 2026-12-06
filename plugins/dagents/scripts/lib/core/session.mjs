@@ -12,7 +12,7 @@ import { failAt, isoNow, now, pause, trAlnum } from './env.mjs';
 import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary, flStrandedJson } from './finish-lock.mjs';
 import { LockFailed, locked, renameOver } from './lock.mjs';
 import { msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
-import { ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
+import { ExitError, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dagents';
@@ -380,9 +380,12 @@ export function sessionDead(sid, runfile = '') {
     } catch {
       line = '';
     }
-    if (line.startsWith('ended ')) {
-      const ended = bashNumber(line.slice(6));
-      if (ended !== null && clock() - ended >= AR_ENDED_GRACE_MINUTES * 60) return { dead: true, reason: 'ended' };
+    const word = line.startsWith('ended ') ? line.slice(6) : '';
+    if (/^[0-9]+$/.test(word)) {
+      const ended = bashNumber(word);
+      // bash stops the whole command there.
+      if (ended === null) throw new ExitError(1, octalError('session-live.sh', 112, word));
+      if (clock() - ended >= AR_ENDED_GRACE_MINUTES * 60) return { dead: true, reason: 'ended' };
     }
     if (age < AR_DEAD_MINUTES * 60) return { dead: false, reason: '' };
     return { dead: true, reason: `beat ${sessionAgeText(age)} old` };

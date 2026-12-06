@@ -139,6 +139,9 @@ before(() => {
   beat('sd2', `${NOW - 10}\nended ${NOW}\n`);
   beat('sd3', `${NOW - 1800}\n`);
   beat('sd4', `${NOW - 1799}\n`);
+  // octal error lines: a beat and an ended marker bash cannot read.
+  beat('so1', '08\n');
+  beat('so2', `${NOW - 10}\nended 08\n`);
   write(`${sessions}/by-id/sd5.json`, json({ transcript_path: `${tmp}/t/sd5.jsonl` }));
   write(`${tmp}/t/sd5.jsonl`, '{}\n', NOW - 61 * 60);
   write(`${sessions}/by-id/sd6.json`, json({ transcript_path: `${tmp}/t/sd6.jsonl` }));
@@ -538,7 +541,10 @@ function writeCases() {
     ['ar_binding_around', `ar_binding_around s1 ${q(F.main)} true`, () => S.arBindingAround('s1', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '0' }],
     ['ar_binding_around', `ar_binding_around s30 ${q(F.main)} true`, () => S.arBindingAround('s30', F.main, () => 0), 'status', {}, F.main, { DFORGE_BIND_WAIT: '00' }],
     ['ar_binding_around', `ar_binding_around s31 ${q(F.main)} true`, () => exited(() => S.arBindingAround('s31', F.main, () => 0)), 'status',
-      { normalize: (shell, node) => [shell, node].forEach((side) => { libSpelling(side); nonceFree(side); }) }, F.main, { DFORGE_BIND_WAIT: '08' }],
+      { normalize: (shell, node) => {
+        [shell, node].forEach((side) => { libSpelling(side); nonceFree(side); });
+        assert.ok(citedLine(node.stderr).includes('$(( SECONDS + wait + 1 ))'), node.stderr);
+      } }, F.main, { DFORGE_BIND_WAIT: '08' }],
     ...['n1', 'newer'].map((nonce) => ['_ar_binding_rollback', `_ar_binding_rollback "$HOME/.claude/dforge/sessions/run/s1.json" ${nonce} ''`,
       () => S.arBindingRollback(`${F.home}/.claude/dforge/sessions/run/s1.json`, nonce, ''), 'status', {}, F.main]),
   ];
@@ -602,6 +608,27 @@ test('diff: every listed function has a case', () => {
   const covered = new Set([...readCases(), ...sessionCases(), ...pathCases(), ...stateCases(), ...writeCases()].map(([label]) => label)
     .concat(['ar_binding_write']));
   assert.deepEqual(FUNCTIONS.filter((name) => !covered.has(name)), []);
+});
+
+// The library line a shell error text cites, read from the shell file: it must
+// still hold the arithmetic the module's octalError names, or the line moved.
+function citedLine(stderr) {
+  const m = /\/scripts\/lib\/([^/]+\.sh): line ([0-9]+): /.exec(stderr);
+  assert.ok(m, `no library line in ${JSON.stringify(stderr)}`);
+  return fs.readFileSync(`${LIB_NATIVE}${m[1]}`, 'utf8').split('\n')[Number(m[2]) - 1];
+}
+
+test('octal error lines', () => {
+  const sites = [
+    ['session_beat_age so1', () => S.sessionBeatAge('so1'), 'found', '$(( $(dr_now) - beat ))'],
+    [`session_dead so2; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => exited(() => S.sessionDead('so2')), 'status',
+      '$(( $(date +%s) - ended ))'],
+  ];
+  for (const [script, fn, shape, arithmetic] of sites) {
+    let cited = '';
+    compare([script.split(' ')[0], script, fn, shape, { normalize: (shell, node) => { libSpelling(shell); cited = node.stderr; } }], F.main);
+    assert.ok(citedLine(cited).includes(arithmetic), `${script}: ${cited}`);
+  }
 });
 
 test('log-impl: the start row the module writes names node as its implementation', () => {

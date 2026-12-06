@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ExitError } from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
 import { runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
 
@@ -113,6 +114,9 @@ before(() => {
   beat('sd2', `${NOW - 10}\nended ${NOW}\n`);
   beat('sd3', `${NOW - 1800}\n`);
   beat('sd4', `${NOW - 1799}\n`);
+  // octal error lines: a beat and an ended marker bash cannot read.
+  beat('so1', '08\n');
+  beat('so2', `${NOW - 10}\nended 08\n`);
   write(`${sessions}/by-id/sd5.json`, json({ transcript_path: `${tmp}/t/sd5.jsonl` }));
   write(`${tmp}/t/sd5.jsonl`, '{}\n', NOW - 61 * 60);
   write(`${sessions}/by-id/sd6.json`, json({ transcript_path: `${tmp}/t/sd6.jsonl` }));
@@ -309,6 +313,18 @@ const libSpelling = (shell) => {
   shell.stderr = shell.stderr.split(LIB_NATIVE).join(LIB).split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
 };
 
+// FN as auto-run's main runs it: an ExitError prints its message and gives
+// its status, where bash exits.
+const exited = (fn) => {
+  try {
+    return fn();
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    process.stderr.write(`${error.message}\n`);
+    return error.status;
+  }
+};
+
 const SESSIONS = ['s1', 's2', 's3', 's5', 's6', 's7', 's9', 's15', 's24', 'none', ''];
 
 function sessionCases() {
@@ -452,6 +468,27 @@ test('diff: writes leave the same files', () => {
 test('diff: every listed function has a case', () => {
   const covered = new Set([...readCases(), ...sessionCases(), ...pathCases(), ...writeCases()].map(([label]) => label));
   assert.deepEqual(FUNCTIONS.filter((name) => !covered.has(name)), []);
+});
+
+// The library line a shell error text cites, read from the shell file: it must
+// still hold the arithmetic the module's octalError names, or the line moved.
+function citedLine(stderr) {
+  const m = /\/scripts\/lib\/([^/]+\.sh): line ([0-9]+): /.exec(stderr);
+  assert.ok(m, `no library line in ${JSON.stringify(stderr)}`);
+  return fs.readFileSync(`${LIB_NATIVE}${m[1]}`, 'utf8').split('\n')[Number(m[2]) - 1];
+}
+
+test('octal error lines', () => {
+  const sites = [
+    ['session_beat_age so1', () => S.sessionBeatAge('so1'), 'found', '$(( $(dr_now) - beat ))'],
+    [`session_dead so2; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => exited(() => S.sessionDead('so2')), 'status',
+      '$(( $(date +%s) - ended ))'],
+  ];
+  for (const [script, fn, shape, arithmetic] of sites) {
+    let cited = '';
+    compare([script.split(' ')[0], script, fn, shape, { normalize: (shell, node) => { libSpelling(shell); cited = node.stderr; } }], F.main);
+    assert.ok(citedLine(cited).includes(arithmetic), `${script}: ${cited}`);
+  }
 });
 
 // A child process taking ar_update's lock: the shell sourcing lib/auto-run.sh,
