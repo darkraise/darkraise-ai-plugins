@@ -5,6 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/in-flight-live.sh"
 SCRIPT="$HERE/../../plugins/dagents/scripts/next-step"
 
 pass=0 fail=0
@@ -89,13 +90,11 @@ check "--print without .dagents: exits 0" "$?" 0
 check "--print without .dagents: creates nothing" "$([ -e "$REPO/.dagents" ] && echo created || echo none)" none
 
 # --- --print ignores running background work ---
-cp -R "$HERE/../../plugins/dagents/scripts" "$TMP/scripts"
-cp -R "$HERE/../../plugins/dagents/config" "$TMP/config"
-printf '#!/usr/bin/env bash\nprintf -- "- shell b1 10:00 idle 1m sleep\\n"\nexit 1\n' > "$TMP/scripts/in-flight"
-out=$(cd "$REPO" && timeout 60 bash "$TMP/scripts/next-step" --print "$PLAN" 2>&1)
+inflight_live s-live
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPT" --print "$PLAN" 2>&1)
 check "in flight: --print exits 0" "$?" 0
 has "in flight: --print prints the block" "$out" "## Next session"
-out=$(cd "$REPO" && timeout 60 bash "$TMP/scripts/next-step" "$PLAN" 2>&1)
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-live timeout 60 bash "$SCRIPT" "$PLAN" 2>&1)
 check "in flight: a plain run still refuses" "$?" 5
 
 # --- the handoff carries the marker and the block does not ---

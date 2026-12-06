@@ -24,7 +24,8 @@ check 'ignore example accepts the selected ignored directory' "$?" 0
 # The Node block of Step 2, run against stub package managers.
 node_block=$(awk '/^# Node\.js$/ { on = 1; next } on && /^$/ { exit } on' "$P/skills/using-git-worktrees/SKILL.md")
 node_setup() { # node_setup <packageManager> <stub version> [nonpx] — the commands the block ran
-  local d="$TMP/node-$RANDOM" name path
+  local d name path
+  d=$(mktemp -d "$TMP/node-XXXXXX") || return 1
   mkdir -p "$d/bin" "$d/work"
   for name in npm bun pnpm yarn corepack npx; do
     printf '#!/bin/sh\nif [ "$1" = --version ]; then echo %s; exit 0; fi\necho "%s $*" >> "%s/log"\n' "$2" "$name" "$d" > "$d/bin/$name"

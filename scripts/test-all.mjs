@@ -7,8 +7,21 @@ import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 import { driftWarning, guardIsolation, jobSeconds, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
 
-const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' } } });
+const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' }, impl: { type: 'string' } } });
 const platformOnly = options['platform-only'] ?? false;
+if (options.impl !== undefined && options.impl !== 'sh') {
+  console.error('test-all: --impl takes sh');
+  process.exit(2);
+}
+if (options.impl !== undefined && (options.slice || platformOnly)) {
+  console.error('test-all: --impl takes no --slice or --platform-only');
+  process.exit(2);
+}
+// The sh pass: the suites of the ported entry points run again on their shell
+// implementation. The node-port suites stay out: they pick each side's
+// implementation themselves.
+const implSh = options.impl === 'sh';
+if (implSh) process.env.DFORGE_IMPL = process.env.DAGENTS_IMPL = 'sh';
 if (options.slice && (options.shard !== undefined || options.plugin !== undefined)) {
   console.error('test-all: --slice runs alone');
   process.exit(2);
@@ -139,8 +152,8 @@ async function run(executable, args, seconds, buffered) {
   return ok;
 }
 // The cockpit's tests need the claude CLI; CI runs them in their own pinned-CLI step.
-const hasClaude = !options.list && !platformOnly && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
-if (!options.list && !platformOnly && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
+const hasClaude = !options.list && !platformOnly && !implSh && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+if (!options.list && !platformOnly && !implSh && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
 // npm installs tsc on Windows as tsc.cmd, which Node spawns only through a
 // shell (EINVAL without one since the April 2024 security releases), so there
 // both the probe and the job run it through cmd.exe.
@@ -156,10 +169,23 @@ function tscJobs(plugin) {
   if (!options.list) console.log(`Skipped tsc --noEmit -p plugins/${plugin}: ${typesGenerated ? 'tsc not found' : `the generated types are missing (Claude Code writes them when it loads plugins/${plugin} from the folder)`}`);
   return [];
 }
+// A checkout without the plugin's core modules (the scratch trees the
+// test-all suites build) has no core job; one with them fails when their
+// suites are gone. Each file is its own job: one plugin's core files together
+// outlast a Windows shard.
+function coreJobs(plugin, limits) {
+  const dir = resolve(root, `tests/${plugin}/core`);
+  const files = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.test.mjs')).sort() : [];
+  if (files.length === 0 && existsSync(resolve(root, `plugins/${plugin}/scripts/lib/core`))) {
+    console.error(`test-all: tests/${plugin}/core has no .test.mjs suite, but plugins/${plugin}/scripts/lib/core exists`);
+    process.exit(1);
+  }
+  return files.map(name => `tests/${plugin}/core/${name}`).map(path => [process.execPath, ['--test', path], limits[path] ?? 600]);
+}
 // DR_TEST_ALL tells a suite that every other suite runs as its own job, so
 // the acceptance checks that re-run whole suites skip those re-runs.
-function shellJobs(plugin) {
-  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')).sort().flatMap(name => {
+function shellJobs(plugin, only = () => true) {
+  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => (name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')) && only(name)).sort().flatMap(name => {
     const path = `tests/${plugin}/${name}`;
     const platform = platformSuites[path];
     if (platformOnly ? platform !== process.platform : platform !== undefined && platform !== process.platform) {
@@ -169,15 +195,46 @@ function shellJobs(plugin) {
     return (suiteParts[path] ?? [[]]).map(part => [bash, [path, ...part], suiteSeconds[path] ?? 600]);
   });
 }
-const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
+const jobs = implSh ? shellJobs(options.plugin ?? 'dforge', name => /^(auto-run|next-step)/.test(name))
+  : platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
+  ...coreJobs('dagents', {
+      'tests/dagents/core/context.test.mjs': 730,
+      'tests/dagents/core/entry.test.mjs': 40,
+      'tests/dagents/core/env-paths.test.mjs': 40,
+      'tests/dagents/core/finish-workspace.test.mjs': 1280,
+      'tests/dagents/core/git.test.mjs': 40,
+      'tests/dagents/core/harness.test.mjs': 170,
+      'tests/dagents/core/inflight-preflight.test.mjs': 50,
+      'tests/dagents/core/lock-interop.test.mjs': 120,
+      'tests/dagents/core/lock-name.test.mjs': 50,
+      'tests/dagents/core/plan-register.test.mjs': 110,
+      'tests/dagents/core/roadmap-route.test.mjs': 980,
+      'tests/dagents/core/session.test.mjs': 1000,
+    }),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dagents'], 300]] : []),
   ...tscJobs('dagents'),
 ] : [
   [process.execPath, ['scripts/validate-repository.mjs'], 60],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
-  [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs'], 1200],
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
+  // The node-port acceptance file reads Linux process counts and the twin's sh
+  // pass; under Git Bash it outran this job's bound without a result.
+  [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs', ...(process.platform === 'win32' ? [] : ['tests/node-port-main-gap.acceptance.test.mjs'])], 1200],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
+  ...coreJobs('dforge', {
+      'tests/dforge/core/context.test.mjs': 1120,
+      'tests/dforge/core/entry.test.mjs': 40,
+      'tests/dforge/core/env-paths.test.mjs': 40,
+      'tests/dforge/core/finish-workspace.test.mjs': 1910,
+      'tests/dforge/core/git.test.mjs': 40,
+      'tests/dforge/core/harness.test.mjs': 170,
+      'tests/dforge/core/inflight-preflight.test.mjs': 140,
+      'tests/dforge/core/lock-interop.test.mjs': 130,
+      'tests/dforge/core/lock-name.test.mjs': 40,
+      'tests/dforge/core/plan-register.test.mjs': 290,
+      'tests/dforge/core/roadmap-route.test.mjs': 1630,
+      'tests/dforge/core/session.test.mjs': 1730,
+    }),
   ...shellJobs('dforge'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 300], ['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
   ...tscJobs('dforge'),

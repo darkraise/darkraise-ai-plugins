@@ -247,6 +247,11 @@ show_handoff() {
   else
     out="repo-audit: $f is in no checkout" rc=1
   fi
+  # Without node no handoff can be recomputed: the audit stops.
+  if [ "$rc" -eq 2 ] && missing=$(grep -m 1 -E 'node (is required but not on PATH|[0-9]+ or newer is required)' <<<"$out"); then
+    printf '%s\n' "$missing" >&2
+    exit 2
+  fi
   case $rc in
     0)
       echo "$line"

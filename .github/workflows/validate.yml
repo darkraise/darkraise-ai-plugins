@@ -86,6 +86,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -138,7 +139,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -157,6 +158,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -166,6 +168,11 @@ jobs:
       - name: Run maintained regression suites
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
+
+      - name: Run auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --shard ${{ matrix.shard }} --impl sh
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
@@ -216,6 +223,33 @@ jobs:
             echo "dagents=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # A change to a shell file the Node port mirrors must change its module too
+  # (scripts/check-twins.mjs). A schedule, or a dispatch with no from, has no
+  # range to judge. Not in release's needs: a full run skips it.
+  twins:
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.from != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - env:
+          EVENT: ${{ github.event_name }}
+          FROM: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || inputs.from }}
+          TO: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A force push leaves the old head out of the clone: no range to judge.
+          if [ "$EVENT" = push ] && ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "::notice::twins: the pushed range's old head is not in the clone; nothing to judge"
+            exit 0
+          fi
+          timeout 60s node scripts/check-twins.mjs "$FROM" "$TO"
+
   validate-dagents:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
@@ -235,6 +269,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -271,7 +306,7 @@ jobs:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -290,6 +325,7 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           command -v timeout > /dev/null || missing+=(coreutils)
+          command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
             timeout 120s sudo apt-get update
@@ -299,6 +335,11 @@ jobs:
       - name: Run dagents regression suites
         timeout-minutes: 25
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
+
+      - name: Run dagents auto-run and next-step suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 16
+        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }} --impl sh
 
   windows:
     name: Windows (${{ matrix.shard }})
@@ -408,7 +449,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -445,6 +486,39 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
+      # The steps above again on the shell implementation of auto-run and
+      # next-step, before flock is installed.
+      - name: dforge smoke suite on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          DFORGE_IMPL: sh
+        run: bash tests/dforge/macos-smoke.test.sh
+      - name: dagents smoke suite on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          DAGENTS_IMPL: sh
+        run: bash tests/dagents/macos-smoke.test.sh
+      - name: macOS-only suites on the shell implementation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          DFORGE_IMPL: sh
+          DAGENTS_IMPL: sh
+        run: |
+          node scripts/test-all.mjs --platform-only
+          node scripts/test-all.mjs --platform-only --plugin dagents
+      # flock comes last: every step above must take the lock directory, as a
+      # stock macOS does; the core tests then check both lock kinds.
+      - name: Install flock
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: brew install flock
+      - name: Core node tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
 
   # ci-scope.mjs releases only a full run of main in which every job passed.
   # The dispatch carries the commit, and release.mjs releases nothing if main

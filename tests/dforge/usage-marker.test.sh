@@ -123,7 +123,7 @@ AR="$TMP/ar"
 fixture "$AR"
 printf '# Four\n\n### Task 1: one\n\nB.\n\n### Task 2: two\n\nB.\n\n### Task 3: three\n\nB.\n\n### Task 4: four\n\nB.\n' > "$AR/docs/plans/p4.md"
 git -C "$AR" add docs && git -C "$AR" commit -q -m p4
-KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$KIT/"
+KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$P/config" "$KIT/"
 mv "$KIT/scripts/auto-run" "$KIT/scripts/auto-run.real"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = task-complete ] && cp "$UM_FILE" "$UM_COPY" 2>/dev/null; done\nexec bash "$(dirname "$0")/auto-run.real" "$@"\n' > "$KIT/scripts/auto-run"
 export UM_FILE="$AR/.dforge/sdd/usage-markers.tsv" UM_COPY="$TMP/at-task-complete.tsv"

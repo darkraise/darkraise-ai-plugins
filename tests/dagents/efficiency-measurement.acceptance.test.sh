@@ -274,7 +274,7 @@ arrun "$RV" v1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RV" v1 attach --plan docs/plans/p.md >/dev/null 2>&1
 check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$(run_state_file "$RV")")" "[\"$VERSION\",\"$P\"]"
 mkroot() { # mkroot DIR VERSION — a copy of the plugin at another root and version
-  mkdir -p "$1"; cp -R "$P/scripts" "$P/skills" "$P/reference" "$P/criteria" "$P/agents" "$P/.claude-plugin" "$1/" 2>/dev/null
+  mkdir -p "$1"; cp -R "$P/scripts" "$P/skills" "$P/reference" "$P/criteria" "$P/agents" "$P/.claude-plugin" "$P/config" "$1/" 2>/dev/null
   jq --arg v "$2" '.version = $v' "$(native "$P/.claude-plugin/plugin.json")" > "$1/.claude-plugin/plugin.json"
 }
 mkroot "$TMP/other-9" 9.9.9
@@ -283,6 +283,7 @@ WARN="auto run: plugin version mismatch — run $VERSION at $P, this call 9.9.9 
 beat v1
 (cd "$RV" && bash "$TMP/other-9/scripts/auto-run" --session v1 status >"$TMP/v.out" 2>"$TMP/v.err")
 check "A12: an auto-run call from another version warns on stderr, naming both versions and roots" "$(grep -cxF "$WARN" "$TMP/v.err")" "1"
+grep -qxF "$WARN" "$TMP/v.err" || { printf '       want line: %s\n' "$WARN"; sed 's/^/       stderr: /' "$TMP/v.err"; }
 check "A12: the warning is not on stdout" "$(grep -c 'version mismatch' "$TMP/v.out")" "0"
 check "A12: the mismatch is recorded in auto-run.json" "$(state "$RV" | jq -c '[.. | strings | select(test("9\\.9\\.9"))] | length > 0')" "true"
 (cd "$RV" && bash "$TMP/other-same/scripts/auto-run" --session v1 status >/dev/null 2>"$TMP/v2.err")

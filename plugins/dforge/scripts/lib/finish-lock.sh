@@ -15,6 +15,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_FINISH_LOCK-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 # _fl_primary [PRIMARY] — the primary the lock belongs to.
 _fl_primary() {
   if [ -n "${1:-}" ]; then printf '%s\n' "$1"
@@ -400,7 +402,7 @@ _fl_take_once() {
   if [ "$mode" = with ]; then pid=$$ host=$(dr_host_id) start=$(dr_proc_start "$$"); fi
   ar_create "$file" --arg kind "$kind" --arg id "$id" --arg s "$AR_SESSION" --arg plan "$plan" --arg base "$base" \
     --arg bh "$basehead" --arg pb "$pbranch" --arg co "$checkout" --arg cb "$(_fl_branch "$checkout")" \
-    --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg pid "$pid" --arg host "$host" --arg start "$start" \
+    --arg at "$(dr_iso_now)" --arg pid "$pid" --arg host "$host" --arg start "$start" \
     'def n: if . == "" then null else . end;
      {state: "held", holder: {kind: $kind, id: $id}, session: $s, plan: ($plan | n), base: ($base | n),
       baseHead: ($bh | n), primaryBranch: ($pb | n), checkout: $co, checkoutBranch: ($cb | n), at: $at}
@@ -487,7 +489,7 @@ fl_status() {
   if ! runs=$(ar_runs_json "$(_fl_primary)"); then live=unknown
   elif _fl_holder_live "$json" "$runs"; then live=live
   fi
-  ar_jq -r --arg holder "$(fl_holder_text "$json")" --arg live "$live" --argjson now "$(date +%s)" \
+  ar_jq -r --arg holder "$(fl_holder_text "$json")" --arg live "$live" --argjson now "$(dr_now)" \
     '"finish-lock: \(.state // "failed") — holder \($holder) \($live) — plan \(.plan // "none") — base \(.base // "none") — primary branch \(.primaryBranch // "none") — since \(.at // "unknown") (\(((.at // "") | try fromdateiso8601 catch null) as $t | if $t == null then "?" else $now - $t end) s)"' \
     <<<"$json"
 }

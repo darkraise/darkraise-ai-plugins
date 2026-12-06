@@ -598,7 +598,7 @@ check "refusing home, dry: not called unfinished" "$(grep -c 'did not finish' <<
 P="$TMP/plugin/scripts"
 mkdir -p "$P/lib"
 cp "$FM" "$P/dagents-migrate"
-for lib in native-path.sh dagents-dir.sh roots.sh timeout.sh lock.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
+for lib in native-path.sh dagents-dir.sh roots.sh timeout.sh lock.sh seams.sh; do cp "$HERE/../../plugins/dagents/scripts/lib/$lib" "$P/lib/"; done
 H="$TMP/home-step"
 repo "$H"
 check "no dagents-home-migrate: nothing to do" "$(migrate "$P/dagents-migrate" "$H")" "dagents-migrate: nothing to migrate in $H"

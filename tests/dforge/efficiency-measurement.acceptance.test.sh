@@ -101,7 +101,7 @@ check "A1: nothing written in the worktree's own state" "$([ -e "$TMP/w1/.dforge
 # --- A3: close rows, in order; a sweep closes every completed task; no extra open ---
 RA="$TMP/ra"; newrepo "$RA"
 printf 'x\n' > "$RA/x.txt"
-KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$KIT/"
+KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$P/config" "$KIT/"
 mv "$KIT/scripts/auto-run" "$KIT/scripts/auto-run.real"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = task-complete ] && cp "$UM_FILE" "$UM_COPY" 2>/dev/null; done\nexec bash "$(dirname "$0")/auto-run.real" "$@"\n' > "$KIT/scripts/auto-run"
 export UM_FILE="$RA/.dforge/sdd/usage-markers.tsv" UM_COPY="$TMP/at-task-complete.tsv"
@@ -604,7 +604,7 @@ arrun "$RV" v1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1
 arrun "$RV" v1 attach --plan docs/plans/p.md >/dev/null 2>&1
 check "A12: the run records the plugin version and root" "$(jq -c '[.version, .root]' "$(run_state_file "$RV")")" "[\"$VERSION\",\"$P\"]"
 mkroot() { # mkroot DIR VERSION — a copy of the plugin at another root and version
-  mkdir -p "$1"; cp -R "$P/scripts" "$P/.claude-plugin" "$1/"
+  mkdir -p "$1"; cp -R "$P/scripts" "$P/.claude-plugin" "$P/config" "$1/"
   jq --arg v "$2" '.version = $v' "$(native "$P/.claude-plugin/plugin.json")" > "$1/.claude-plugin/plugin.json"
 }
 mkroot "$TMP/other-9" 9.9.9
@@ -613,6 +613,7 @@ WARN="auto run: plugin version mismatch — run $VERSION at $P, this call 9.9.9 
 beat v1
 (cd "$RV" && bash "$TMP/other-9/scripts/auto-run" --session v1 status >"$TMP/v.out" 2>"$TMP/v.err")
 check "A12: an auto-run call from another version warns on stderr, naming both versions and roots" "$(grep -cxF "$WARN" "$TMP/v.err")" "1"
+grep -qxF "$WARN" "$TMP/v.err" || { printf '       want line: %s\n' "$WARN"; sed 's/^/       stderr: /' "$TMP/v.err"; }
 check "A12: the warning is not on stdout" "$(grep -c 'version mismatch' "$TMP/v.out")" "0"
 check "A12: the mismatch is recorded in auto-run.json" "$(state "$RV" | jq -c '[.. | strings | select(test("9\\.9\\.9"))] | length > 0')" "true"
 (cd "$RV" && bash "$TMP/other-same/scripts/auto-run" --session v1 status >/dev/null 2>"$TMP/v2.err")
@@ -648,7 +649,7 @@ check "A13: over budget, the line says compact and the exit code is still 0" "$s
 tscript w1 50000 >/dev/null
 rw task-brief --open docs/plans/p.md 3 >/dev/null 2>&1
 printf 'z\n' > "$RW/z.txt"; git -C "$RW" add z.txt; git -C "$RW" commit -q -m z
-KST="$TMP/kitstop"; mkdir -p "$KST"; cp -R "$P/scripts" "$P/.claude-plugin" "$KST/"
+KST="$TMP/kitstop"; mkdir -p "$KST"; cp -R "$P/scripts" "$P/.claude-plugin" "$P/config" "$KST/"
 mv "$KST/scripts/auto-run" "$KST/scripts/auto-run.real"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = task-complete ] && exit 5; done\nexec bash "$(dirname "$0")/auto-run.real" "$@"\n' > "$KST/scripts/auto-run"
 out=$(cd "$RW" && CLAUDE_CODE_SESSION_ID=w1 bash "$KST/scripts/task-close" docs/plans/p.md 3 "$CP" 2>/dev/null); st=$?

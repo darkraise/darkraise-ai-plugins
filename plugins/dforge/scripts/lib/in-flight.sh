@@ -20,6 +20,8 @@
 # notification can follow), and one made before the session last started or
 # resumed (SINCE), whose process died with the old one. A line that is not JSON is skipped.
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 # inflight_mtime FILE: the modification time of the file FILE names, in epoch
 # seconds, links followed (an agent's output file is a link to its transcript).
 # Returns 1 when there is no such file.
@@ -45,7 +47,7 @@ inflight_idle() {
     t=$(inflight_mtime "${tp%.jsonl}/subagents/agent-$id.jsonl") || t=""
   fi
   if [ -z "$t" ]; then printf 'idle -'; return 0; fi
-  now=$(date +%s)
+  now=$(dr_now)
   if [ "$now" -gt "$t" ]; then printf 'idle %sm' $(( (now - t) / 60 )); else printf 'idle 0m'; fi
 }
 
@@ -64,6 +66,7 @@ inflight_scan() {
   local -a cmds=()
   [ -n "$tp" ] || return 0
   [ -f "$tp" ] || return 1
+  ! dr_fail_at inflight-scan || return 1
   events=$(set -o pipefail; jq -rR --arg since "$since" 'def hm($t): try ($t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 | localtime | strftime("%H:%M")) catch "-";
       def path_end: sub("\\s+$"; "") | sub("\\.(\\s.*)?$"; "");
       fromjson? | select(.isSidechain? != true)

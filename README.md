@@ -74,6 +74,9 @@ client's native agent tools; see
 ### Requirements
 
 dforge needs Bash, Git and `jq` (on Windows, Git for Windows provides Bash).
+`scripts/auto-run` and `scripts/next-step` also need Node 22 or newer on PATH;
+`DFORGE_IMPL=sh` (`DAGENTS_IMPL=sh` for dagents) runs their shell
+implementation, which needs no node.
 The Claude Code versions the cockpit is tested against are listed under
 [Cockpit](plugins/dforge/README.md#cockpit) in dforge's README; the mod API it
 uses is early access and may change between releases.

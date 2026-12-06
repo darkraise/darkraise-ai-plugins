@@ -210,21 +210,14 @@ check "a run whose cockpit heartbeat is older than 180 seconds is stale" "$statu
 # A fixed clock, so the 180-second boundary cannot slip a second between
 # writing a heartbeat and reading it.
 NOW=$(date +%s)
-CLOCK="$TMP/clock"
-mkdir -p "$CLOCK"
-printf '#!/usr/bin/env bash\nif [ "$*" = +%%s ]; then echo %s; else exec %s "$@"; fi\n' "$NOW" "$(command -v date)" > "$CLOCK/date"
-chmod +x "$CLOCK/date"
 stamp() { # stamp <session> <seconds before NOW; negative is ahead of it>
   local f
   f="$HOME/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
   mkdir -p "$(dirname "$f")"
   printf '%s\n' "$(( NOW - $2 ))" > "$f"
 }
-# PATH takes the POSIX form: TMP's C:/… splits at its drive letter's colon.
-CLOCK_PATH=$CLOCK
-if command -v cygpath >/dev/null 2>&1; then CLOCK_PATH=$(cygpath -u "$CLOCK"); fi
-at_now() { (cd "$REPO" && PATH="$CLOCK_PATH:$PATH" bash "$AR" "$@"); }
-age_of() { (PATH="$CLOCK_PATH:$PATH"; . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"; ar_beat_age "$1") 2>/dev/null || echo fails; }
+at_now() { (cd "$REPO" && DAGENTS_NOW=$NOW bash "$AR" "$@"); }
+age_of() { (export DAGENTS_NOW=$NOW; . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"; ar_beat_age "$1") 2>/dev/null || echo fails; }
 stamp s-4 180
 check "a heartbeat 180 seconds old: age 180" "$(age_of s-4)" "180"
 stamp s-4 -5
@@ -236,7 +229,7 @@ check "a heartbeat 181 seconds ahead: no age" "$(age_of s-4)" "fails"
 stamp s-4 180
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with a heartbeat 180 seconds old: exit 0" "$status:$(field session)" "0:s-4"
-gone_of() { (PATH="$CLOCK_PATH:$PATH"; . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"; session_gone "$1" && echo gone || echo live) 2>/dev/null; }
+gone_of() { (export DAGENTS_NOW=$NOW; . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"; session_gone "$1" && echo gone || echo live) 2>/dev/null; }
 stamp s-3 0
 check "a run whose heartbeat is 180 seconds old is live" "$(gone_of s-4)" "live"
 stamp s-4 181
@@ -374,21 +367,27 @@ ar --session s-1 failure; ar --session s-1 failure --reason "refused twice"; sta
 check "a second failure in a row stops the run" "$status:$(field active):$(field stopped)" "5:false:refused twice"
 
 # --- concurrent counts: each increment is read and written under one lock ---
-# The wrapper slows every read of a count, so two callers that read before
-# they write both see the old value.
-SLOW_JQ="$TMP/slow-jq"
-printf '#!/usr/bin/env bash\ncase " $* " in *" f failures "*|*" f resumes "*) sleep 1 ;; esac\nexec jq "$@"\n' > "$SLOW_JQ"
-chmod +x "$SLOW_JQ"
+# The first caller pauses between its read of the count and its write, under
+# the lock; the second starts meanwhile, so it would read the old value too
+# if the two did not queue on the lock.
+# together SUB — two SUBs at once, the first held at ar-update-locked.
+together() {
+  local gate="$TMP/gate-$lock-$1" first
+  rm -rf "$gate"; mkdir -p "$gate"
+  DAGENTS_PAUSE_AT=ar-update-locked DAGENTS_PAUSE_DIR=$gate DAGENTS_FLOCK=$lock ar --session s-1 "$1" >/dev/null 2>&1 &
+  first=$!
+  for _ in $(seq 100); do [ -e "$gate/ar-update-locked.reached" ] && break; sleep 0.1; done
+  DAGENTS_FLOCK=$lock ar --session s-1 "$1" >/dev/null 2>&1 &
+  sleep 1
+  : > "$gate/ar-update-locked.go"
+  wait
+}
 for lock in flock no-such-flock; do
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  DAGENTS_JQ=$SLOW_JQ DAGENTS_FLOCK=$lock ar --session s-1 failure >/dev/null 2>&1 &
-  DAGENTS_JQ=$SLOW_JQ DAGENTS_FLOCK=$lock ar --session s-1 failure >/dev/null 2>&1 &
-  wait
+  together failure
   check "$lock: two failures at once stop the run" "$(field failures):$(field active)" "2:false"
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  DAGENTS_JQ=$SLOW_JQ DAGENTS_FLOCK=$lock ar --session s-1 clear >/dev/null 2>&1 &
-  DAGENTS_JQ=$SLOW_JQ DAGENTS_FLOCK=$lock ar --session s-1 clear >/dev/null 2>&1 &
-  wait
+  together clear
   check "$lock: two clears at once count two self-resumes" "$(field resumes):$(field pending)" "2:clear"
 done
 check "no flock: the lock directory is gone" "$([ -e "$(run_state_file "$STATE_REPO").lockd" ] && echo left || echo gone)" "gone"
@@ -917,11 +916,8 @@ ar --session s-1 start --spec "$SPEC" --register docs/r-tmp.md --force >/dev/nul
 check "start: the Covers rewrite leaves another file's .tmp alone" \
   "$(grep -c "^\*\*Covers:\*\* $SPEC$" "$REPO/docs/r-tmp.md"):$(cat "$REPO/docs/r-tmp.md.tmp")" "1:other"
 printf '# Register\n\n**Source:** a review\n**Covers:** -\n' > "$REPO/docs/r-stuck.md"
-# The Covers rewrite is the one awk given COVERS: this awk fails it.
-mkdir -p "$TMP/failawk"
-printf '#!/usr/bin/env bash\n[ -z "${COVERS:-}" ] || exit 1\nexec %s "$@"\n' "$(command -v awk)" > "$TMP/failawk/awk"
-chmod +x "$TMP/failawk/awk"
-err=$(PATH="$(path_entry "$TMP/failawk"):$PATH" ar --session s-1 start --spec "$SPEC" --register docs/r-stuck.md --force 2>&1 >/dev/null)
+# The Covers rewrite fails at its seam, as when its awk failed.
+err=$(DAGENTS_FAIL_AT=ar-set-covers ar --session s-1 start --spec "$SPEC" --register docs/r-stuck.md --force 2>&1 >/dev/null)
 check "start --register says when it cannot fill Covers" "$(grep -c 'could not set \*\*Covers:\*\*' <<<"$err"):$(grep -c '^\*\*Covers:\*\* -$' "$REPO/docs/r-stuck.md")" "1:1"
 # --- clear checks whose prompt it stores (row 32) ---
 ar --session s-1 attach --plan docs/plan.md

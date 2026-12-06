@@ -705,17 +705,33 @@ if want A32; then
   chmod +x "$TMP/jqbin/jq"
   jqbin="$TMP/jqbin"
   if command -v cygpath >/dev/null 2>&1; then jqbin=$(cygpath -u "$jqbin"); fi
-  count_pending() { # count_pending DIR SESSION: how many jq processes pending starts
+  count_pending() { # count_pending DIR SESSION: how many jq processes the shell implementation's pending starts
     : > "$TMP/jq-count"
     local d=$1 s=$2
     beat_aged "$s" 0
-    (cd "$d" && PATH="$jqbin:$PATH" timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
+    (cd "$d" && PATH="$jqbin:$PATH" DFORGE_IMPL=sh timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
     grep -c x "$TMP/jq-count"
+  }
+  mkdir -p "$TMP/procbin"
+  for prog in git node; do
+    real=$(command -v "$prog") || continue
+    printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$TMP/proc-count" "$real" > "$TMP/procbin/$prog"
+    chmod +x "$TMP/procbin/$prog"
+  done
+  procbin="$TMP/procbin"
+  if command -v cygpath >/dev/null 2>&1; then procbin=$(cygpath -u "$procbin"); fi
+  count_starts() { # count_starts DIR SESSION: how many git and node processes pending starts, either implementation
+    : > "$TMP/proc-count"
+    local d=$1 s=$2
+    beat_aged "$s" 0
+    (cd "$d" && PATH="$procbin:$PATH" timeout 60 bash "$AR" --session "$s" pending >/dev/null 2>&1)
+    grep -c x "$TMP/proc-count"
   }
   mk a32a
   sess
   ar "$REPO" $S1 start --spec "$SP/one-design.md" --isolation worktree >/dev/null
   n1=$(count_pending "$REPO" $S1)
+  m1=$(count_starts "$REPO" $S1)
   mk a32b
   sess
   ar "$REPO" $S1 start --spec "$SP/one-design.md" --isolation worktree >/dev/null
@@ -726,7 +742,9 @@ if want A32; then
     beat_aged "$S2-o$i" 0
   done
   n20=$(count_pending "$REPO" $S1)
-  check "A32: pending starts the same number of jq processes with one run file and with twenty" "$(nfiles "$REPO")|$([ "$n1" -gt 0 ] && echo some)|$n20" "20|some|$n1"
+  m20=$(count_starts "$REPO" $S1)
+  check "A32: pending starts the same number of jq processes with one run file and with twenty" \
+    "$(nfiles "$REPO")|$([ "$n1" -gt 0 ] && echo some)|$n20|$([ "$m1" -gt 0 ] && [ "$m1" = "$m20" ] && echo bounded)" "20|some|$n1|bounded"
 fi
 
 # --- A33 ---

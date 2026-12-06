@@ -18,6 +18,7 @@ export const DAGENTS_DFORGE_ALLOWED = new Set([
   'tests/dagents/typed-seats-and-drafting.acceptance.sh',
   // dforge 4.x's docs/dforge is read as an older spelling of docs/dagents.
   'plugins/dagents/scripts/lib/roots.sh',
+  'plugins/dagents/scripts/lib/core/plan.mjs',
   'plugins/dagents/hooks/cockpit/lib.ts',
   'tests/dagents/roots.test.sh',
   // Migrate moves a dforge 4.x project's names to dagents' and says when one is found.
@@ -167,6 +168,7 @@ export function validateRepository(root, { names = maintained } = {}) {
     'plugins/dforge/scripts/dforge-migrate',
     'plugins/dforge/scripts/lib/dforge-dir.sh',
     'plugins/dforge/scripts/lib/roots.sh',
+    'plugins/dforge/scripts/lib/core/plan.mjs',
     'plugins/dforge/reference/project-state.md',
     'plugins/dforge/skills/project-status/SKILL.md',
     'plugins/dforge/skills/finishing-a-development-branch/SKILL.md',
@@ -190,6 +192,7 @@ export function validateRepository(root, { names = maintained } = {}) {
     'plugins/dforge/scripts/dforge-migrate',
     'plugins/dforge/scripts/lib/dforge-dir.sh',
     'plugins/dforge/scripts/lib/roots.sh',
+    'plugins/dforge/scripts/lib/core/plan.mjs',
     'plugins/dforge/scripts/lib/dforge-home-migrate.mjs',
     'plugins/dforge/scripts/lib/darkmem-mirror.mjs',
     'plugins/dforge/scripts/lib/darkmem-sync.mjs',
