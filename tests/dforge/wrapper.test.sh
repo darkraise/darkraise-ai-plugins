@@ -157,7 +157,7 @@ LOG="$REPO/.dforge/sdd/auto-run-log.tsv"
 DFORGE_NOW=1700000000 DFORGE_CORE_DIR_FOR_TEST=$(native "$FAKE") run "$AR" "$REPO" --session s-1 status
 check "internal error: exit 1" "$(cat "$TMP/rc")" 1
 check "internal error: the entry's line" "$(tail -n 1 "$TMP/err")" \
-  "auto-run: internal error: seen check failed (DFORGE_IMPL=sh runs the shell implementation)"
+  "auto-run $(jq -r .version < "$HERE/../../plugins/dforge/.claude-plugin/plugin.json" | tr -d '\r'): internal error: seen check failed"
 check "internal error: the run log's row" "$(tail -n 1 "$LOG")" \
   "$(printf '2023-11-14T22:13:20Z\tinternal-error\ts-1\t%s\tstatus: seen check failed\t%s' "$(_rs_field "$RUN" phase)" "$(run_state_id "$REPO" s-1)")"
 
