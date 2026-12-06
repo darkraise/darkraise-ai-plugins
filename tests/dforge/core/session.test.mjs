@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ExitError } from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -286,7 +286,8 @@ function nodeCall(fn, shape) {
 }
 
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname() });
+const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, ['auto-run', 'session-state'].map((lib) => `${LIB}${lib}.sh`));
 
 const WATCHED = () => [`${F.main}/.dforge`, `${F.wt}/.dforge`, `${F.wt2}/.dforge`, `${F.norun}/.dforge`, `${F.other}/.dforge`, `${F.home}/.claude/dforge/sessions`];
 
@@ -300,14 +301,17 @@ function compare([label, script, fn, shape, opts = {}], cwd, extra = {}) {
   // Every script that sources these libraries runs under set -uo pipefail. A
   // test's caller reads only whether it holds, not jq's status.
   const run = shape === 'bool' ? `${script} || exit 1` : script;
-  const shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
-  shell.files = tree(dirs);
-  restore(dirs, saved);
+  let shell;
+  if (T.shell) {
+    shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
+    shell.files = tree(dirs);
+    restore(dirs, saved);
+  }
   const node = inProcess(cwd, env, () => nodeCall(fn, shape));
   node.files = tree(dirs);
   restore(dirs, saved);
-  if (opts.normalize) opts.normalize(shell, node);
-  assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+  if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0, files: {} }, node);
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
 }
 
 // Read-only CASES from CWD: one bash sources the library once and runs each
@@ -317,12 +321,13 @@ function compareMany(cases, cwd, extra = {}) {
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   const dir = fs.mkdtempSync(`${tmp}/batch-`);
   const scripts = cases.map(([, script, , shape]) => (shape === 'bool' ? `${script} || exit 1` : script));
-  runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
   cases.forEach(([label, script, fn, shape, opts = {}], i) => {
-    const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const shell = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    if (opts.normalize) opts.normalize(shell, node);
-    assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0 }, node);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -634,21 +639,20 @@ test('diff: writes leave the same files', () => {
 
 test('diff: a binding write prints the nonce it writes', () => {
   const file = `${F.home}/.claude/dforge/sessions/run/s40.json`;
+  // The nonce holds the writer's pid and a counter, which differ by design.
+  const written = (printed) => {
+    const nonce = printed.trim();
+    const text = fs.readFileSync(file, 'utf8');
+    const mode = fs.statSync(file).mode & 0o777;
+    fs.rmSync(file);
+    assert.match(nonce, new RegExp(`^${NOW}-[0-9]+-[0-9]+$`));
+    assert.equal(text, json({ primary: F.main, nonce, at: NOW }));
+    return { nonce: nonce.replace(/-[0-9]+-[0-9]+$/, '-<PID>-<N>'), file: text.replace(nonce, '<NONCE>'), ...(!win32 && { mode }) };
+  };
   // A primary as git prints it: on Git Bash a POSIX /p would reach jq.exe as P:/.
-  const shell = shellCall('auto-run', 'eval', [`set -uo pipefail; ar_binding_write s40 ${q(F.main)}`], { cwd: F.main, env: { ...BASE, PWD: F.main } });
-  const shellFile = fs.readFileSync(file, 'utf8');
-  const shellMode = fs.statSync(file).mode & 0o777;
-  fs.rmSync(file);
-  const nonce = inProcess(F.main, BASE, () => S.arBindingWrite('s40', F.main));
-  const nodeFile = fs.readFileSync(file, 'utf8');
-  const nodeMode = fs.statSync(file).mode & 0o777;
-  fs.rmSync(file);
-  const shellNonce = shell.stdout.trim();
-  assert.match(shellNonce, new RegExp(`^${NOW}-[0-9]+-[0-9]+$`));
-  assert.match(nonce, new RegExp(`^${NOW}-[0-9]+-[0-9]+$`));
-  assert.equal(shellFile, json({ primary: F.main, nonce: shellNonce, at: NOW }));
-  assert.equal(nodeFile, shellFile.replace(shellNonce, nonce));
-  if (!win32) assert.equal(nodeMode, shellMode);
+  const shell = T.shell ? written(shellCall('auto-run', 'eval', [`set -uo pipefail; ar_binding_write s40 ${q(F.main)}`], { cwd: F.main, env: { ...BASE, PWD: F.main } }).stdout) : undefined;
+  const node = written(inProcess(F.main, BASE, () => S.arBindingWrite('s40', F.main)));
+  T.check({ id: canonical(`ar_binding_write: ar_binding_write s40 ${F.main}`, CTX()), fn: 'ar_binding_write', node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   assert.deepEqual(fs.readdirSync(`${F.home}/.claude/dforge/sessions/run`).filter((n) => n.startsWith('s40')), []);
 });
 
@@ -684,9 +688,12 @@ test('log-impl: the start row the module writes names node as its implementation
   const saved = tree(WATCHED());
   const spec = 'docs/dforge/specs/s.md';
   const env = { ...BASE, AR_SESSION: 's1' };
-  shellCall('auto-run', 'eval', [`set -uo pipefail; ar_log start "${spec} impl=sh version=$(ar_plugin_version)"`], { cwd: F.main, env: { ...env, PWD: F.main } });
-  const shellRow = fs.readFileSync(log, 'utf8');
-  restore(WATCHED(), saved);
+  let shell;
+  if (T.shell) {
+    shellCall('auto-run', 'eval', [`set -uo pipefail; ar_log start "${spec} impl=sh version=$(ar_plugin_version)"`], { cwd: F.main, env: { ...env, PWD: F.main } });
+    shell = { row: fs.readFileSync(log, 'utf8').replace(' impl=sh ', ' impl=node ') };
+    restore(WATCHED(), saved);
+  }
   assert.equal(inProcess(F.main, env, () => S.arLogStart(spec)), 0);
   const nodeRow = fs.readFileSync(log, 'utf8');
   restore(WATCHED(), saved);
@@ -694,7 +701,7 @@ test('log-impl: the start row the module writes names node as its implementation
   assert.equal(cols.length, 6);
   assert.equal(cols[1], 'start');
   assert.match(cols[4], /^docs\/dforge\/specs\/s\.md impl=node version=[0-9]+\.[0-9]+\.[0-9]+/);
-  assert.equal(nodeRow, shellRow.replace(' impl=sh ', ' impl=node '));
+  T.check({ id: canonical(`log-impl: ar_log start ${spec} in ${F.main}`, CTX()), fn: 'ar_log', node: canonical({ row: nodeRow }, CTX()), shell: shell && canonical(shell, CTX()) });
 });
 
 // A child process taking ar_update's lock: the shell sourcing lib/auto-run.sh,

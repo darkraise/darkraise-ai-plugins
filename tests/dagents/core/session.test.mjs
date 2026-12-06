@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ExitError } from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -230,7 +230,8 @@ function nodeCall(fn, shape) {
 }
 
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname() });
+const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${LIB}auto-run.sh`]);
 
 const WATCHED = () => [`${F.main}/.dagents`, `${F.wt}/.dagents`, `${F.wt2}/.dagents`, `${F.norun}/.dagents`, `${F.other}/.dagents`, `${F.home}/.claude/dagents/sessions`];
 
@@ -244,14 +245,17 @@ function compare([label, script, fn, shape, opts = {}], cwd, extra = {}) {
   // Every script that sources these libraries runs under set -uo pipefail. A
   // test's caller reads only whether it holds, not jq's status.
   const run = shape === 'bool' ? `${script} || exit 1` : script;
-  const shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
-  shell.files = tree(dirs);
-  restore(dirs, saved);
+  let shell;
+  if (T.shell) {
+    shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
+    shell.files = tree(dirs);
+    restore(dirs, saved);
+  }
   const node = inProcess(cwd, env, () => nodeCall(fn, shape));
   node.files = tree(dirs);
   restore(dirs, saved);
-  if (opts.normalize) opts.normalize(shell, node);
-  assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+  if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0, files: {} }, node);
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
 }
 
 // Read-only CASES from CWD: one bash sources the library once and runs each
@@ -261,12 +265,13 @@ function compareMany(cases, cwd, extra = {}) {
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   const dir = fs.mkdtempSync(`${tmp}/batch-`);
   const scripts = cases.map(([, script, , shape]) => (shape === 'bool' ? `${script} || exit 1` : script));
-  runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
   cases.forEach(([label, script, fn, shape, opts = {}], i) => {
-    const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const shell = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    if (opts.normalize) opts.normalize(shell, node);
-    assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0 }, node);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }

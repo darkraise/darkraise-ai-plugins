@@ -8,7 +8,7 @@ import * as FL from '../../../plugins/dagents/scripts/lib/core/finish-lock.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
 import * as W from '../../../plugins/dagents/scripts/lib/core/workspace.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -296,7 +296,8 @@ const covered = new Set();
 // in place (`-` for none), so a read case needs no restore. The module runs
 // each case in process the same way: output, status and files must be equal.
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: [wrapper?.pid, sleeper?.pid].filter(Boolean), host: os.hostname() });
+const CTX = () => ({ tmp, home: F.home, pids: [wrapper?.pid, sleeper?.pid, F.deadPid].filter(Boolean), starts: [F.liveStart], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, ['auto-run', 'workspace', 'roadmap'].map((lib) => `${LIB}${lib}.sh`));
 
 function compareMany(cases, cwd, extra = {}) {
   const env = { ...BASE, ...extra };
@@ -306,7 +307,8 @@ function compareMany(cases, cwd, extra = {}) {
   const prelude = `lock=${q(F.lock)}
 put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi; }`;
   const scripts = cases.map(([label, lock, script, , shape]) => `${WRITES.has(label) ? '' : '#pure\n'}put ${q(lock ?? '-')}; ${script}${tail[shape] ?? ''}`);
-  runBatch([`${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched: [state], prelude });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched: [state], prelude });
   fs.rmSync(F.lock, { force: true });
   const saved = tree([state]);
   cases.forEach(([label, lock, script, fn, shape], i) => {
@@ -315,19 +317,19 @@ put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi
     // regcomp error for a slug that leaves a bracket open; node has no such line.
     // Node words jq errors as jq 1.7 does; jq 1.8 (Homebrew) brackets the key.
     // jq.exe ends its message with \r\n, which node does not write (B7).
-    const rawErr = fs.readFileSync(`${dir}/${i}.err`, 'utf8');
+    const rawErr = live ? fs.readFileSync(`${dir}/${i}.err`, 'utf8') : '';
     const shErr = (win32 ? rawErr.replace(/\r\n/g, '\n') : rawErr).replace(/^.*: line \d+: \[\[: invalid regular expression .*\n/gm, '')
       .replace(/^(jq: error \(at [^)]*\): Cannot index \w+ with \w+) \((.*)\)$/gm, '$1 $2');
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: shErr, status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: shErr, status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     if (lock === null) fs.rmSync(F.lock, { force: true });
     else fs.writeFileSync(F.lock, lock);
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
     if (WRITES.has(label)) {
-      sh.files = tree([`${dir}/${i}.f0`], [state]);
+      if (sh) sh.files = tree([`${dir}/${i}.f0`], [state]);
       node.files = tree([state]);
       restore([state], saved);
     }
-    assert.deepEqual(canonical(node, CTX()), canonical(sh, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)} and lock ${lock}`);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)} and lock ${lock}`, CTX()), fn: label, node: canonical(node, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(F.lock, { force: true });
   fs.rmSync(dir, { recursive: true, force: true });

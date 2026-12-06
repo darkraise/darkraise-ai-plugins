@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/register.mjs';
-import { canonical, caseEnv, FIXED_NOW, shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -235,10 +235,12 @@ function nodeCall(fn, shape) {
   }
 }
 
+const T = twins(import.meta.url, [`${SCRIPTS}lib/register.sh`]);
+
 // Run in CWD with HOME: the shell through shell-diff, the module in process.
 function compare(cwd, home, label, script, fn, shape) {
   const env = caseEnv({ HOME: home, PWD: cwd, DAGENTS_NOW: String(FIXED_NOW), TZ: 'UTC', ...(wrapper && { DAGENTS_WRAPPER_PID: wrapper.pid }) });
-  const shell = shellCall('register', 'eval', [script], { cwd, env });
+  const shell = T.shell ? shellCall('register', 'eval', [script], { cwd, env }) : undefined;
   const saved = { cwd: process.cwd(), env: { ...process.env } };
   const reset = (to) => {
     for (const key of Object.keys(process.env)) delete process.env[key];
@@ -253,8 +255,8 @@ function compare(cwd, home, label, script, fn, shape) {
     process.chdir(saved.cwd);
     reset(saved.env);
   }
-  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname() };
-  assert.deepEqual(canonical(node, ctx), canonical(shell, ctx), `${label} in ${cwd} (HOME ${home})`);
+  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT };
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} (HOME ${home})`, ctx), fn: label, node: canonical(node, ctx), shell: shell && canonical(shell, ctx) });
 }
 
 const roots = (s) => [s.top, s.docsRoot, s.ledgerRoot, s.handoffDir];

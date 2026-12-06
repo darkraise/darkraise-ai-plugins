@@ -5,7 +5,7 @@ import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as I from '../../../plugins/dagents/scripts/lib/core/in-flight.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -78,6 +78,7 @@ before(() => {
   write(`${tmp}/${SID}/subagents/agent-a5.jsonl`, '{}\n', NOW - 170);
   fs.symlinkSync(`${F.out}/b9.output`, `${F.out}/link.output`);
   fs.symlinkSync(`${F.out}/none`, `${F.out}/dangling.output`);
+  fs.utimesSync(F.out, NOW, NOW);
   F.outside = `${tmp}/outside`;
   fs.mkdirSync(F.outside);
   BASE = caseEnv({ HOME: home, DAGENTS_NOW: String(NOW), TZ: 'EST5EDT', CLAUDE_CODE_SESSION_ID: SID });
@@ -88,7 +89,8 @@ after(() => {
 });
 
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: BASE.HOME, host: os.hostname() });
+const CTX = () => ({ tmp, home: BASE.HOME, host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${LIB}/in-flight.sh`]);
 
 // ---- in-flight --------------------------------------------------------------
 
@@ -210,12 +212,13 @@ test('diff: in-flight over transcripts', () => {
 // the module runs each in process. Output and status must be equal.
 function compareMany(cases, cwd = F.outside) {
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
-  runBatch([`${LIB}/in-flight.sh`], cases.map(([, script]) => script), { cwd, env: { ...BASE, PWD: cwd }, dir });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}/in-flight.sh`], cases.map(([, script]) => script), { cwd, env: { ...BASE, PWD: cwd }, dir });
   cases.forEach(([label, script, fn], i) => {
     covered.add(label);
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, BASE, fn);
-    assert.deepEqual(canonical({ ...node.value, stderr: node.stderr }, CTX()), canonical(sh, CTX()), `${label}: ${script}`);
+    T.check({ id: canonical(`${label}: ${script}`, CTX()), fn: label, node: canonical({ ...node.value, stderr: node.stderr }, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
