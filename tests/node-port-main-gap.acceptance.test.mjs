@@ -940,3 +940,38 @@ test('A1: validate-repository, the auto-run suites main added and the macOS smok
     }
   }
 });
+
+// ------------------------------------------------------ the sh pass of the suites
+
+// ok/FAIL lines of a .test.sh suite, `# pass`/`# fail` of a node:test file.
+function countsOf(path, out) {
+  if (path.endsWith('.test.sh')) return { pass: (out.match(/^ok /gm) ?? []).length, fail: (out.match(/^FAIL/gm) ?? []).length };
+  const n = name => Number((new RegExp(`^(?:# |ℹ )${name} (\\d+)$`, 'm').exec(out) ?? [])[1] ?? 0);
+  return { pass: n('pass'), fail: n('fail') };
+}
+
+test('A12: the sh pass of every suite the work touched passes, and no suite has fewer checks than at f2c46917', { timeout: 3 * 3600 * 1000 }, t => {
+  const touched = spawnSync('git', ['diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n')
+    .filter(f => /\.test\.(sh|mjs)$/.test(f) && !f.includes('node-port-main-gap.acceptance'));
+  assert.ok(touched.length >= 10, `touched suites: ${touched.join(' ')}`);
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'npmg-base-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const archive = spawnSync('bash', ['-c', `git archive ${BASE} | tar -x -C '${base}'`], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+  assert.equal(archive.status, 0, archive.stderr);
+  const run = (tree, path) => {
+    const r = spawnSync(path.endsWith('.test.sh') ? BASH : 'node', path.endsWith('.test.sh') ? [path] : ['--test', path], {
+      cwd: tree, env: { ...cleanEnv({ HOME: process.env.HOME ?? '', DFORGE_IMPL: 'sh', DAGENTS_IMPL: 'sh' }), PATH: process.env.PATH }, encoding: 'utf8', timeout: 1500000, maxBuffer: 256 * 1024 * 1024, input: '',
+    });
+    return { status: r.status, out: r.stdout + r.stderr, ...countsOf(path, r.stdout + r.stderr) };
+  };
+  const problems = [];
+  for (const path of touched) {
+    const head = run(ROOT, path);
+    const before = run(base, path);
+    if (head.status !== 0 || head.fail !== 0) problems.push(`${path}: the sh pass fails at HEAD (exit ${head.status}, ${head.fail} failed)`);
+    if (head.pass < before.pass) problems.push(`${path}: ${head.pass} checks, ${before.pass} at ${BASE}`);
+    if (head.pass === 0) problems.push(`${path}: no checks counted`);
+    process.stderr.write(`A12 ${path}: ${before.pass} at ${BASE}, ${head.pass} now, ${head.fail} failing\n`);
+  }
+  assert.deepEqual(problems, []);
+});
