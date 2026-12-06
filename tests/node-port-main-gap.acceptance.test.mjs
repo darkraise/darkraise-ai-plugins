@@ -718,3 +718,225 @@ for (const p of BOTH) {
     });
   }
 }
+
+// ------------------------------------------------------------- drift guard
+
+const GUARD = join(ROOT, 'scripts/check-twins.mjs');
+const SH = 'plugins/dforge/scripts/lib/session-live.sh';
+const MOD = 'plugins/dforge/scripts/lib/core/session.mjs';
+const UNRELATED = 'plugins/dforge/scripts/lib/core/paths.mjs';
+const OTHER_MOD = 'plugins/dagents/scripts/lib/core/session.mjs';
+
+function twinsRepo(t) {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'npmg-twins-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = cleanEnv({ HOME: dir });
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8', timeout: 30000 });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const commit = (files, message) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    git('add', '-A');
+    git('commit', '-q', '--allow-empty', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const guard = (...args) => {
+    const r = spawnSync('node', [GUARD, ...args], { cwd: dir, env, encoding: 'utf8', timeout: 30000 });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+  git('init', '-q', '-b', 'main');
+  const base = commit({ [SH]: 'base\n', [MOD]: 'base\n', [UNRELATED]: 'base\n', [OTHER_MOD]: 'base\n', 'plugins/dagents/scripts/lib/session-live.sh': 'base\n' }, 'base');
+  const branch = (name, from = base) => git('switch', '-q', '-C', name, from);
+  return { dir, git, commit, guard, base, branch };
+}
+
+test('A10: check-twins exits 1 naming the shell file when the range changes a mapped shell file and none of its modules', t => {
+  const r = twinsRepo(t);
+  const expectFail = (name, to, from = r.base) => {
+    const out = r.guard(from, to);
+    assert.equal(out.status, 1, `${name}: ${out.out}`);
+    assert.ok(out.out.includes(SH), `${name} names the shell file: ${out.out}`);
+  };
+  r.branch('alone');
+  expectFail('shell alone', r.commit({ [SH]: 'changed\n' }, 'shell'));
+  r.branch('unrelated');
+  expectFail('shell and an unrelated module', r.commit({ [SH]: 'changed\n', [UNRELATED]: 'changed\n' }, 'shell and paths'));
+  r.branch('other-plugin');
+  expectFail('shell and the other plugin\'s module', r.commit({ [SH]: 'changed\n', [OTHER_MOD]: 'changed\n' }, 'shell and dagents session'));
+  r.branch('other-exempt');
+  expectFail('an exemption naming another file', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: plugins/dforge/scripts/lib/lock.sh — not this one`));
+  r.branch('no-reason');
+  expectFail('an exemption with no reason', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH}`));
+  r.branch('empty-reason');
+  expectFail('an exemption with an empty reason', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH} — `));
+  r.branch('renamed');
+  r.git('mv', SH, 'plugins/dforge/scripts/lib/session-alive.sh');
+  r.git('commit', '-q', '-m', 'rename');
+  expectFail('a renamed mapped file', r.git('rev-parse', 'HEAD'));
+  // the module a base moved later does not cover a branch's own shell change
+  r.branch('main-moves');
+  const moved = r.commit({ [MOD]: 'moved on main\n' }, 'module on main');
+  r.branch('behind');
+  const behindTip = r.commit({ [SH]: 'changed on the branch\n' }, 'shell on the branch');
+  expectFail('a branch behind its base, whose base changed the module', behindTip, moved);
+  const unknown = r.guard('deadbeef', 'HEAD');
+  assert.equal(unknown.status, 1);
+  assert.ok(unknown.out.includes('cannot read FROM'), unknown.out);
+});
+
+test('A10: check-twins exits 0 for the ranges that move a shell file with its module or move none', t => {
+  const r = twinsRepo(t);
+  const expectPass = (name, to, from = r.base) => {
+    const out = r.guard(from, to);
+    assert.deepEqual([out.status, out.out], [0, ''], name);
+  };
+  r.branch('one-commit');
+  expectPass('shell and module in one commit', r.commit({ [SH]: 'changed\n', [MOD]: 'changed\n' }, 'both'));
+  r.branch('two-commits');
+  r.commit({ [SH]: 'changed\n' }, 'shell');
+  expectPass('shell and module in two commits', r.commit({ [MOD]: 'changed\n' }, 'module'));
+  r.branch('node-only');
+  expectPass('a Node-only range', r.commit({ [MOD]: 'changed\n', [UNRELATED]: 'changed\n' }, 'node only'));
+  r.branch('side-a');
+  r.commit({ [SH]: 'changed on a\n' }, 'shell on a');
+  const a = r.git('rev-parse', 'HEAD');
+  r.branch('side-b');
+  r.commit({ [MOD]: 'changed on b\n' }, 'module on b');
+  r.git('merge', '-q', '--no-ff', '-m', 'merge a', a);
+  expectPass('a merge of a shell change and a module change', r.git('rev-parse', 'HEAD'));
+  r.branch('behind-pass');
+  const mainTip = (() => { r.branch('main-module'); return r.commit({ [MOD]: 'moved on main\n' }, 'module on main'); })();
+  r.branch('behind-node', r.base);
+  const behindTip = r.commit({ [UNRELATED]: 'changed\n' }, 'node-only on the branch');
+  expectPass('a branch behind its base, whose base changed a module', behindTip, mainTip);
+  expectPass('FROM equal to TO', r.base, r.base);
+  r.branch('exempt');
+  expectPass('an exemption naming the file with a reason', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH} — comment-only change`));
+  // an exemption in the first of two commits counts for the range
+  r.branch('exempt-first');
+  r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH} — a comment`);
+  expectPass('an exemption in an earlier commit of the range', r.commit({ [UNRELATED]: 'changed\n' }, 'later'));
+});
+
+test('A10: every shell file a module header names is a key of the map, and every path of the map exists', async () => {
+  const { MAP } = await import(GUARD);
+  const unmapped = map => {
+    const missing = [];
+    for (const plugin of ['dforge', 'dagents']) {
+      const core = join(ROOT, `plugins/${plugin}/scripts/lib/core`);
+      for (const file of readdirSync(core).filter(n => n.endsWith('.mjs'))) {
+        const text = readFileSync(join(core, file), 'utf8').split('\n');
+        const end = text.findIndex(l => !l.startsWith('//'));
+        for (const l of text.slice(0, end === -1 ? text.length : end)) {
+          for (const m of l.matchAll(/(?<![\w./-])lib\/([A-Za-z0-9_.-]+\.sh)(?![\w/-])/g)) {
+            const path = `plugins/${plugin}/scripts/lib/${m[1]}`;
+            if (!(path in map)) missing.push(`${file} names ${path}`);
+          }
+        }
+      }
+    }
+    return missing;
+  };
+  assert.deepEqual(unmapped(MAP), []);
+  const without = { ...MAP };
+  delete without['plugins/dforge/scripts/lib/session-live.sh'];
+  assert.ok(unmapped(without).length > 0, 'a header naming a shell file the map lacks is detected');
+  for (const [shell, modules] of Object.entries(MAP)) {
+    for (const path of [shell, ...modules]) assert.ok(existsSync(join(ROOT, path)), `${path} does not exist`);
+  }
+});
+
+// ------------------------------------------------------ the shell is unchanged
+
+const BASE = 'f2c46917';
+// Section 5's map (shell files) and each plugin's finish-lock script, as the spec lists them.
+const FROZEN = {
+  dforge: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/session-state.sh', 'lib/finish-lock.sh', 'lib/lock.sh',
+    'lib/roots.sh', 'lib/plan.sh', 'lib/dforge-dir.sh', 'lib/context.sh', 'lib/dforge-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/preflight.sh', 'lib/register.sh', 'lib/roadmap.sh',
+    'lib/route.sh', 'lib/usage-marker.sh', 'lib/workspace.sh'],
+  dagents: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/finish-lock.sh', 'lib/lock.sh', 'lib/roots.sh', 'lib/plan.sh',
+    'lib/dagents-dir.sh', 'lib/context.sh', 'lib/dagents-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/register.sh', 'lib/roadmap.sh', 'lib/route.sh', 'lib/usage-marker.sh',
+    'lib/workspace.sh', 'lib/depth.sh', 'lib/executor-session.sh'],
+};
+
+test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists', () => {
+  const gitShow = path => spawnSync('git', ['show', `${BASE}:${path}`], { cwd: ROOT, encoding: 'latin1', maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
+  let checked = 0;
+  for (const [plugin, files] of Object.entries(FROZEN)) {
+    for (const file of files) {
+      const path = `plugins/${plugin}/scripts/${file}`;
+      const base = gitShow(path);
+      assert.equal(base.status, 0, `${path} exists at ${BASE}`);
+      const now = readFileSync(join(ROOT, path), 'latin1');
+      checked++;
+      if (file === 'auto-run') continue;
+      assert.equal(now, base.stdout, `${path} changed since ${BASE}`);
+    }
+    // the wrapper: one line differs, the Node list gaining one subcommand
+    const wrapper = `plugins/${plugin}/scripts/auto-run`;
+    const before = gitShow(wrapper).stdout.split('\n');
+    const after = readFileSync(join(ROOT, wrapper), 'latin1').split('\n');
+    assert.equal(after.length, before.length, `${wrapper} keeps its line count`);
+    const moved = after.map((line, i) => [i, line]).filter(([i, line]) => line !== before[i]);
+    assert.equal(moved.length, 1, `${wrapper} changes one line: ${JSON.stringify(moved)}`);
+    const added = plugin === 'dforge' ? 'bound' : 'cd-prefix';
+    const [[i, line]] = moved;
+    assert.ok(line.includes(` ${added} |`), `${wrapper} line ${i + 1} gains ${added}`);
+    assert.equal(line.replace(` ${added} |`, ''), before[i], `${wrapper}: nothing else changes on that line`);
+  }
+  assert.equal(checked, FROZEN.dforge.length + FROZEN.dagents.length);
+});
+
+// ------------------------------------------------------------------ register
+
+test('A13: every row of the register is done or ruled not applicable with its evidence, and register check reports 0 errors', () => {
+  const file = join(ROOT, 'docs/dforge/registers/2026-12-06-node-port-main-gap.md');
+  assert.ok(existsSync(file), 'the register exists');
+  const rows = readFileSync(file, 'utf8').split('\n').filter(l => /^\| \d+ \|/.test(l)).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
+  assert.ok(rows.length >= 33, `rows: ${rows.length}`);
+  for (const [id, item, , , state, note] of rows) {
+    assert.ok(state === 'done' || /^(n\/a|not applicable)$/i.test(state), `row ${id} (${item.slice(0, 50)}) is ${state}`);
+    assert.ok(note.length > 0, `row ${id} has its evidence`);
+    assert.ok(/^not applicable:|Task \d|^[A-Za-z].{20}/.test(note), `row ${id}'s note reads as evidence: ${note.slice(0, 60)}`);
+  }
+  const check = spawnSync(BASH, [join(ROOT, 'plugins/dforge/scripts/register'), 'check', file], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.match(check.stdout + check.stderr, /register: 0 errors/);
+});
+
+// ------------------------------------------------- the slice run's failures
+
+function suite(command, args, { env = {}, timeout = 900000 } = {}) {
+  const clean = cleanEnv({ HOME: process.env.HOME ?? '', ...env });
+  delete clean.NODE_TEST_CONTEXT;
+  const r = spawnSync(command, args, { cwd: ROOT, env: { ...clean, PATH: process.env.PATH }, encoding: 'utf8', timeout, maxBuffer: 256 * 1024 * 1024, input: '' });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
+
+test('A1: tests/self-heal.acceptance.test.mjs passes on node with DFORGE_IMPL and DAGENTS_IMPL unset, every test of it', () => {
+  const r = suite('node', ['--test', 'tests/self-heal.acceptance.test.mjs']);
+  const count = name => Number((new RegExp(`^ℹ ${name} (\\d+)$`, 'm').exec(r.out) ?? [])[1]);
+  assert.equal(count('fail'), 0, r.out.slice(-3000));
+  assert.equal(r.status, 0);
+  assert.ok(count('tests') >= 41, `at least the 41 checks of the failing run: ${count('tests')}`);
+  assert.equal(count('pass'), count('tests'));
+});
+
+test('A1: validate-repository, the auto-run suites main added and the macOS smoke pass on node for both plugins', () => {
+  const v = suite('node', ['scripts/validate-repository.mjs']);
+  assert.equal(v.status, 0, v.out.slice(-3000));
+  for (const plugin of ['dforge', 'dagents']) {
+    for (const file of ['auto-run-runs.test.sh', 'session-live.test.sh', 'macos-smoke.test.sh']) {
+      const path = `tests/${plugin}/${file}`;
+      if (!existsSync(join(ROOT, path))) continue;
+      const r = suite(BASH, [path]);
+      assert.equal(r.status, 0, `${path}\n${r.out.split('\n').filter(l => l.startsWith('FAIL')).slice(0, 10).join('\n')}${r.out.slice(-1500)}`);
+      assert.doesNotMatch(r.out, /^FAIL/m, path);
+    }
+  }
+});
