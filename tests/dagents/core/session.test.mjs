@@ -309,8 +309,10 @@ function sessionReadCases(keys) {
 // (backslashes on win32) through shellCall. The module names it as the
 // wrappers source it, from the plugin's scripts directory.
 const LIB_NATIVE = fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url));
+// shellCall sources the library by its native path, so a library sourced from
+// it is cited as the native directory, a slash and the file name.
 const libSpelling = (shell) => {
-  shell.stderr = shell.stderr.split(LIB_NATIVE).join(LIB).split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
+  shell.stderr = shell.stderr.split(LIB_NATIVE).join(LIB).split(`${LIB_NATIVE.slice(0, -1)}/`).join(LIB).split(LIB).join(`${S.arPluginRoot()}/scripts/lib/`);
 };
 
 // FN as auto-run's main runs it: an ExitError prints its message and gives
