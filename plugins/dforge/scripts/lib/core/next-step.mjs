@@ -19,6 +19,7 @@ import {
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
+import { internalErrorLine } from './run.mjs';
 import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
@@ -275,7 +276,7 @@ export function target(plan, dir) {
     process.env.PWD = win32 ? msysPwd(dir) : dir;
     status = dforgeSubshell(() => main(['--target', plan]));
   } catch (error) {
-    stderr += `next-step: internal error: ${error instanceof Error ? error.message : String(error)} (DFORGE_IMPL=sh runs the shell implementation)\n`;
+    stderr += `${internalErrorLine('next-step', error)}\n`;
     status = 1;
   } finally {
     process.stdout.write = write.out;
