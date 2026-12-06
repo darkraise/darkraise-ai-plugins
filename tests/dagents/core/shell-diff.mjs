@@ -187,8 +187,6 @@ function writeRecording(file, data) {
 //   DR_RECORD_PLATFORM); a case whose function is gone keeps its entry.
 // - Otherwise the module must equal the recording, and on Linux, while FN is
 //   defined, so must the shell, run live.
-// - With no recording file for the platform at all, the module is compared
-//   with the shell live, as before recordings existed.
 // A repeated ID is numbered: the second is "<id> #2".
 export function twins(file, libs = []) {
   const name = path.basename(String(file)).replace(/\.test\.mjs$/, '');
@@ -209,7 +207,7 @@ export function twins(file, libs = []) {
   };
   return {
     get shell() {
-      return recording() || live() || readRecording(target()) === null;
+      return recording() || live();
     },
     check({ id, fn, node, shell }) {
       const n = (counts.get(id) ?? 0) + 1;
@@ -228,11 +226,7 @@ export function twins(file, libs = []) {
         }
         return;
       }
-      const stored = readRecording(file);
-      if (stored === null) {
-        assert.deepEqual(node, shell, key);
-        return;
-      }
+      const stored = readRecording(file) ?? {};
       if (!Object.hasOwn(stored, key)) assert.fail(`no recording for ${key}`);
       if (live() && defined(fn)) assert.deepEqual(plain(shell), stored[key], `${key}: the shell differs from its recording`);
       assert.deepEqual(plain(node), stored[key], key);
