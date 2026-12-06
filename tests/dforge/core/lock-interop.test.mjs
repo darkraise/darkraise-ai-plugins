@@ -437,3 +437,61 @@ test('stoppedBy', { timeout: 240000 }, async () => {
     assert.equal('stoppedBy' in resumed, false, `${resumeImpl} resume deletes stoppedBy`);
   }
 });
+
+// A note a shell writer appends under the handoff's lock while next-step holds
+// it, paused before its merge, lands after the merge and only once.
+test('the late note is written after the merge', { timeout: 240000 }, async t => {
+  const plugin = slash(fileURLToPath(new URL('../../../plugins/dforge', import.meta.url)));
+  const dir = fs.mkdtempSync(path.join(root, 'late-note-'));
+  const home = path.join(dir, 'home');
+  const repo = path.join(dir, 'repo');
+  const pause = path.join(dir, 'pause');
+  for (const d of [home, repo, pause]) fs.mkdirSync(d);
+  const plan = 'docs/dforge/plans/2026-11-06-resume.md';
+  fs.mkdirSync(path.join(repo, 'docs/dforge/plans'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'docs/dforge/specs'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.gitignore'), '.dforge/\n');
+  fs.writeFileSync(path.join(repo, 'docs/dforge/specs/demo.md'), '# Spec\n');
+  fs.writeFileSync(path.join(repo, plan), '# 2026-11-06-resume\n\n**Spec:** docs/dforge/specs/demo.md\n'
+    + '**Execution:** inline — `claude --model sonnet --effort high` — small\n\n'
+    + '### Task 1: One\n\nBody.\n\n### Task 2: Two\n\nBody.\n\n### Task 3: Three\n\nBody.\n');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'init');
+  const ledger = path.join(repo, '.dforge/sdd/2026-11-06-resume/progress.md');
+  fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  fs.writeFileSync(ledger, `# SDD ledger — plan: ${plan}\nTask 1: complete (commits a..b, unreviewed) — done: x\n`
+    + 'Task 2: implementer inline (assigned; base abc)\n');
+  const handoff = slash(path.join(repo, '.dforge/handoff/2026-11-06-resume.md'));
+  fs.mkdirSync(path.dirname(handoff), { recursive: true });
+  fs.writeFileSync(handoff, '# Handoff\n\n## Notes\n\nfirst\n\n## Next session\n\nold\n');
+  const base = env({ HOME: slash(home), MSYS_NO_PATHCONV: '1', DFORGE_NO_SETTINGS: '1', DFORGE_NOW: '1700000000' });
+  for (const key of ['DFORGE_IMPL', 'DFORGE_NEXT_STEP_HANDOFF', 'DFORGE_FAIL_AT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR',
+    'CODEX_HOME', 'CLAUDE_PROJECT_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
+
+  const ns = track(spawn('bash', [`${plugin}/scripts/next-step`, plan], {
+    cwd: repo, timeout: 120000,
+    env: { ...base, CLAUDE_CODE_SESSION_ID: 'a1111111-0000-0000-0000-000000000000', DFORGE_PAUSE_AT: 'ns-handoff-locked', DFORGE_PAUSE_DIR: slash(pause) },
+  }));
+  const reachedFile = path.join(pause, 'ns-handoff-locked.reached');
+  for (let i = 0; i < 300 && !fs.existsSync(reachedFile); i++) await delay(50);
+  const reached = fs.existsSync(reachedFile);
+  const late = track(spawn('bash', ['-c', `. "$1" && dr_locked "$(dr_lock_base "$2")" sh -c 'printf "late note\\n" >> "$1"' _ "$2"`, '_', LIB, handoff], {
+    cwd: repo, env: base, timeout: 120000,
+  }));
+  await delay(300);
+  fs.writeFileSync(path.join(pause, 'ns-handoff-locked.go'), '');
+  await ns.done;
+  const lateResult = await late.done;
+  const text = fs.readFileSync(handoff, 'utf8');
+  const lines = text.split('\n').filter((line, i, all) => i < all.length - 1 || line !== '');
+
+  await t.test("the write pauses under the handoff's lock", () => assert.ok(reached));
+  // A wait that ran out exits 1 naming the lock; a lock taken from a live
+  // holder exits 0, and the holder's merge then drops the note.
+  await t.test('the late writer gets the lock', () => assert.equal(
+    `${lateResult.status}${lateResult.stderr.split('\n').filter(Boolean).map(l => ` ${l}`).join('')}`, '0'));
+  await t.test('the late note is kept once', () => assert.equal(lines.filter(l => l === 'late note').length, 1));
+  await t.test('the late note is written after the merge', () => assert.equal(lines[lines.length - 1], 'late note'));
+  await t.test('one Next session block', () => assert.equal(lines.filter(l => l.startsWith('## Next session')).length, 1));
+});
