@@ -9,7 +9,7 @@ import * as G from '../../../plugins/dagents/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dagents/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -246,18 +246,22 @@ const covered = new Set();
 // CASES from CWD: one bash sources the libraries once and runs each case in a
 // subshell; the module runs each in process. Output and status must be equal.
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, host: os.hostname() });
+const CTX = () => ({ tmp, home: F.home, host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const TW = twins(import.meta.url, ['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`));
 
 function compareMany(cases, cwd) {
   const env = BASE;
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const scripts = cases.map(([, script, , shape]) => `${script}${tail[shape] ?? ''}`);
-  runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
+  const live = TW.shell;
+  if (live) runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    assert.deepEqual(canonical(node, CTX()), canonical(sh, CTX()), `${label}: ${script} in ${cwd}`);
+    // review-route is a script, not a library function.
+    const shellFn = label === 'review-route --task' ? fs.existsSync(`${LIB}../review-route`) : label;
+    TW.check({ id: canonical(`${label}: ${script} in ${cwd}`, CTX()), fn: shellFn, node: canonical(node, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dagents/scripts/lib/core/usage-marker.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -301,7 +301,8 @@ ctx_final_budget ctx_plan_budget`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dagents`] : cwd === F.wt ? [`${F.main}/.dagents`, `${F.wt}/.dagents`] : [`${F.main}/.dagents`]);
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname() });
+const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`]);
 const covered = new Set();
 
 // CASES from CWD: one bash sources the libraries once and runs each case's
@@ -314,18 +315,19 @@ function compareMany(cases, cwd, extra = {}) {
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const watched = WATCHED(cwd);
   const scripts = cases.map(([label, script, , shape]) => `${PURE.has(label) ? '#pure\n' : ''}${shape === 'bool' ? `${script} || exit 1` : script}`);
-  runBatch([`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched, fixtures: FIXTURES });
+  const live = T.shell;
+  if (live) runBatch([`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched, fixtures: FIXTURES });
   const saved = tree(watched);
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
-    const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const shell = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
     if (!PURE.has(label)) {
-      shell.files = tree(watched.map((_, k) => `${dir}/${i}.f${k}`), watched);
+      if (shell) shell.files = tree(watched.map((_, k) => `${dir}/${i}.f${k}`), watched);
       node.files = tree(watched);
       restore(watched, saved);
     }
-    assert.deepEqual(canonical(node, CTX()), canonical(shell, CTX()), `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }

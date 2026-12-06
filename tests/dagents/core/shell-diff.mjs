@@ -6,15 +6,23 @@
 // test; wrapperSleeper() — a live MSYS pid for in-process locking on win32.
 //
 // FIXED_NOW, caseEnv(extra) and canonical(result, ctx) make a case's result
-// independent of the day, the host environment and the temporary root.
+// independent of the day, the host environment and the temporary root;
+// twins(file, libs) checks a core file's cases against recordings of the shell.
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const libDir = fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url));
 
 export const FIXED_NOW = 1796000000;
+
+// The checkout these tests run from, which a plugin path names.
+export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/[\\/]$/, '');
+
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../../../plugins/dagents/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version;
 
 const ENV_KEYS = new Set(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'PATHEXT',
   'COMSPEC', 'MSYS_NO_PATHCONV', 'DAGENTS_NOW', 'DAGENTS_PAUSE_AT', 'DAGENTS_PAUSE_DIR', 'DAGENTS_FAIL_AT']);
@@ -76,9 +84,11 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // RESULT ({ stdout, stderr, status, files }) with each volatile value CTX
 // names replaced by its own placeholder, in every string and object key:
 // ctx.tmp <TMP>, ctx.home <HOME>, ctx.root <ROOT>, ctx.rootW <ROOT_W>, and the
-// lists ctx.pids <PID1>…, ctx.commits <COMMIT1>…, ctx.locks <LOCK1>…, with
-// ctx.host <HOST>. A path printed in another spelling than the one given
-// keeps that spelling's tag (<TMP:msys>), so a module that prints the wrong
+// lists ctx.pids <PID1>… (a pid keeps the zeros written before it),
+// ctx.commits <COMMIT1>…, ctx.locks <LOCK1>…, ctx.starts <START1>… (process
+// start times), with ctx.host <HOST> and the plugin version ctx.version
+// <VERSION>. A path printed in another spelling than the one given keeps
+// that spelling's tag (<TMP:msys>), so a module that prints the wrong
 // spelling still differs from the shell. A longer path is replaced before the
 // one it lies under.
 export function canonical(result, ctx = {}) {
@@ -89,19 +99,21 @@ export function canonical(result, ctx = {}) {
     seen.add(value);
     for (const [s, tag] of spellings(value)) pairs.push([new RegExp(`${escape(s)}(?![A-Za-z0-9_])`, 'g'), tag ? name.replace('>', `:${tag}>`) : name, s.length]);
   };
-  const token = (value, name) => {
+  const token = (value, name, zeros = false) => {
     if (value === undefined || value === null || value === '' || seen.has(String(value))) return;
     seen.add(String(value));
-    pairs.push([new RegExp(`(?<![A-Za-z0-9_])${escape(String(value))}(?![A-Za-z0-9_])`, 'g'), name, String(value).length]);
+    pairs.push([new RegExp(`(?<![A-Za-z0-9_])${zeros ? '(0*)' : '()'}${escape(String(value))}(?![A-Za-z0-9_])`, 'g'), `$1${name}`, String(value).length]);
   };
   path(ctx.home, '<HOME>');
   path(ctx.rootW, '<ROOT_W>');
   path(ctx.root, '<ROOT>');
   path(ctx.tmp, '<TMP>');
-  (ctx.pids ?? []).forEach((v, i) => token(v, `<PID${i + 1}>`));
+  (ctx.pids ?? []).forEach((v, i) => token(v, `<PID${i + 1}>`, true));
   (ctx.commits ?? []).forEach((v, i) => token(v, `<COMMIT${i + 1}>`));
   (ctx.locks ?? []).forEach((v, i) => token(v, `<LOCK${i + 1}>`));
+  (ctx.starts ?? []).forEach((v, i) => token(v, `<START${i + 1}>`));
   token(ctx.host, '<HOST>');
+  token(ctx.version, '<VERSION>');
   pairs.sort((a, b) => b[2] - a[2]);
   const text = (s) => pairs.reduce((acc, [re, name]) => acc.replace(re, name), s);
   const walk = (v) => {
@@ -111,6 +123,104 @@ export function canonical(result, ctx = {}) {
     return v;
   };
   return walk(result);
+}
+
+const recordedDir = fileURLToPath(new URL('./fixtures/recorded/', import.meta.url));
+
+function sorted(v) {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]));
+  return v;
+}
+
+// A result as its recording holds it: JSON values, keys sorted.
+const plain = (v) => (v === undefined ? undefined : sorted(JSON.parse(JSON.stringify(v))));
+
+// Parsed once per text, so a file edited under the same name is read again.
+const loaded = new Map();
+function readRecording(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const hit = loaded.get(file);
+  if (hit && hit.text === text) return hit.data;
+  const data = JSON.parse(text);
+  loaded.set(file, { text, data });
+  return data;
+}
+
+function writeRecording(file, data) {
+  const text = `${JSON.stringify(sorted(data), null, 2)}\n`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  loaded.set(file, { text, data });
+}
+
+// The twin cases of one core FILE (its name or URL), whose shell side sources
+// LIBS. `shell` says whether this run needs a case's shell result at all;
+// check({ id, fn, node, shell }) takes both sides canonical, FN being the
+// shell function the case calls (the first word of its label) or a boolean
+// saying whether its shell still exists.
+// - DR_SHELL_RECORD=1: the shell result is stored under ID in
+//   fixtures/recorded/<file>.<platform>.json (DR_RECORD_DIR,
+//   DR_RECORD_PLATFORM); a case whose function is gone keeps its entry.
+// - Otherwise the module must equal the recording, and on Linux, while FN is
+//   defined, so must the shell, run live.
+// - With no recording file for the platform at all, the module is compared
+//   with the shell live, as before recordings existed.
+// A repeated ID is numbered: the second is "<id> #2".
+export function twins(file, libs = []) {
+  const name = path.basename(String(file)).replace(/\.test\.mjs$/, '');
+  const counts = new Map();
+  let functions = null;
+  const platform = () => process.env.DR_RECORD_PLATFORM || process.platform;
+  const target = () => path.join(process.env.DR_RECORD_DIR || recordedDir, `${name}.${platform()}.json`);
+  const recording = () => process.env.DR_SHELL_RECORD === '1';
+  const live = () => platform() === 'linux' && process.platform === 'linux';
+  const defined = (fn) => {
+    if (typeof fn === 'boolean') return fn;
+    if (!functions) {
+      const r = spawnSync('bash', ['-c', 'for l; do . "$l" >/dev/null 2>&1; done; declare -F', '_', ...libs], { env: caseEnv(), encoding: 'utf8', timeout: 30000 });
+      if (r.error) throw r.error;
+      functions = new Set(r.stdout.split('\n').map((line) => line.trim().split(' ')[2]).filter(Boolean));
+    }
+    return functions.has(String(fn).split(' ')[0]);
+  };
+  return {
+    get shell() {
+      return recording() || live() || readRecording(target()) === null;
+    },
+    check({ id, fn, node, shell }) {
+      const n = (counts.get(id) ?? 0) + 1;
+      counts.set(id, n);
+      const key = n > 1 ? `${id} #${n}` : id;
+      const file = target();
+      if (recording()) {
+        const data = { ...(readRecording(file) ?? {}) };
+        if (defined(fn)) {
+          data[key] = plain(shell);
+          writeRecording(file, data);
+        } else if (Object.hasOwn(data, key)) {
+          process.stderr.write(`kept recording: ${key} (shell function gone)\n`);
+        } else {
+          assert.fail(`no recording for ${key} (shell function ${fn} is not defined)`);
+        }
+        return;
+      }
+      const stored = readRecording(file);
+      if (stored === null) {
+        assert.deepEqual(node, shell, key);
+        return;
+      }
+      if (!Object.hasOwn(stored, key)) assert.fail(`no recording for ${key}`);
+      if (live() && defined(fn)) assert.deepEqual(plain(shell), stored[key], `${key}: the shell differs from its recording`);
+      assert.deepEqual(plain(node), stored[key], key);
+    },
+  };
 }
 
 export function shellCall(lib, fn, args = [], opts = {}) {
