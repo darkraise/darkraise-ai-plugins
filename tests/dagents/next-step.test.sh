@@ -1287,10 +1287,24 @@ count_in() { # count_in TEXT NEEDLE — how many times NEEDLE occurs in TEXT
 fi
 
 if want registers; then
+# plan_roots DIR — next-step.mjs's planRoots for DIR, one root per line.
+plan_roots() {
+  local core="$HERE/../../plugins/dagents/scripts/lib/core" dir=$1
+  if command -v cygpath >/dev/null 2>&1; then core=$(cygpath -m "$core") dir=$(cygpath -m "$dir"); fi
+  node --input-type=module -e '
+    const { pathToFileURL } = await import("node:url");
+    const [plan, nextStep, dir] = process.argv.slice(1);
+    const { dagentsStoresInit } = await import(pathToFileURL(plan).href);
+    const { planRoots } = await import(pathToFileURL(nextStep).href);
+    dagentsStoresInit(dir);
+    process.stdout.write(planRoots(dir).map((r) => r + "\n").join(""));
+  ' "$core/plan.mjs" "$core/next-step.mjs" "$dir"
+}
+
 # --- a worktree whose path holds a newline is one plan root ---
 NLW="$TMP/roots"$'\n'"wt"
 git -C "$GREPO" worktree add -q -b roots-newline "$NLW"
-roots=$(cd "$GREPO" && bash -c '. "$1/lib/plan.sh"; dagents_stores_init "$2" 2>/dev/null; eval "$(sed -n "/^_plan_roots() {\$/,/^}\$/p" "$1/next-step")"; _plan_roots "$2"' _ "$HERE/../../plugins/dagents/scripts" "$GREPO" 2>&1)
+roots=$(cd "$GREPO" && plan_roots "$GREPO" 2>&1)
 # Read as its readers read it, line by line: no fragment of the path is a root.
 check "worktree list: a path with a newline gives no bogus root" \
   "$(grep -c "$TMP/roots" <<<"$roots"):$(awk -F'\t' '$1 !~ /^(\/|[A-Za-z]:)/' <<<"$roots" | grep -c .)" "0:0"
@@ -1304,7 +1318,7 @@ git -C "$GREPO" branch -q -D roots-newline
 git_without_z "$TMP/noz"
 PLW="$TMP/roots-plain"
 git -C "$GREPO" worktree add -q -b roots-plain "$PLW"
-roots=$(cd "$GREPO" && PATH="$TMP/noz:$PATH" bash -c '. "$1/lib/plan.sh"; dagents_stores_init "$2" 2>/dev/null; eval "$(sed -n "/^_plan_roots() {\$/,/^}\$/p" "$1/next-step")"; _plan_roots "$2"' _ "$HERE/../../plugins/dagents/scripts" "$GREPO" 2>&1)
+roots=$(cd "$GREPO" && PATH="$TMP/noz:$PATH" plan_roots "$GREPO" 2>&1)
 check "worktree list: a git without -z still lists a worktree as a plan root" "$(awk -F'\t' '$2 == "" && $1 ~ /\/roots-plain$/' <<<"$roots" | grep -c .)" "1"
 git -C "$GREPO" worktree remove --force "$PLW"
 git -C "$GREPO" branch -q -D roots-plain

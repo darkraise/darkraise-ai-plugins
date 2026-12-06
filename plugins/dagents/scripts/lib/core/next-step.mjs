@@ -150,7 +150,7 @@ function awkRecords(text) {
 // read from: the docs root in use, then the docs directory and top level of
 // the checkout and of every worktree; a worktree path holding a newline is
 // left out.
-function planRoots(root) {
+export function planRoots(root) {
   const roots = dagentsRoots();
   const top = roots.top || root;
   const out = [`${roots.docsRoot}\tdocs/dagents`];
