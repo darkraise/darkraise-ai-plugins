@@ -59,6 +59,11 @@ export function resolveStored(key, spec, file) {
   return key === "notifyOn" ? "none" : spec.default;
 }
 
+// Keys the schema once had and dropped. `dagents-config repair --auto` removes
+// them at session start without asking, which is safe only because a retired
+// name is never reused as a setting.
+export const RETIRED = ["darkmemEnabled", "density", "documentStore", "progressSource"];
+
 export default {
   openAtStart: {
     type: 'boolean', default: true, group: 'Cockpit', target: 'dagents',

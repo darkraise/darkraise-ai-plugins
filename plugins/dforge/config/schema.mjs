@@ -60,6 +60,11 @@ export function resolveStored(key, spec, file) {
   return key === "notifyOn" ? "none" : spec.default;
 }
 
+// Keys the schema once had and dropped. `dforge-config repair --auto` removes
+// them at session start without asking, which is safe only because a retired
+// name is never reused as a setting.
+export const RETIRED = ["agyLane", "codexLane", "density", "executionMode", "executionStrategy", "finishTimeout", "warnAt"];
+
 export default {
   openAtStart: {
     type: 'boolean', default: true, group: 'Cockpit', target: 'dforge', inertWhen: { key: 'layout', value: 'compact', words: 'no effect while the layout is compact' },

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: handoff claim FILE
-#        handoff list [--checkout] [DIR]
+#        handoff list [--checkout] [--max-age SECONDS] [DIR]
 #
 # claim: record this session (CLAUDE_CODE_SESSION_ID) as the one resuming the
 # handoff FILE, in the repository-wide claim file
@@ -16,7 +16,9 @@
 # list: one tab-separated line per handoff file of every checkout and the
 # mirror (with --checkout, DIR's checkout only, plus the mirror for the
 # primary): <path> <key> <kind> <age seconds> <claim>, the claim one of
-# unclaimed, "claimed <id8> live", "claimed <id8> gone".
+# unclaimed, "claimed <id8> live", "claimed <id8> gone". --max-age leaves out
+# a file SECONDS old or older before reading it, which session start's count
+# of open handoffs would drop anyway.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +26,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/lock.sh"
 . "$HERE/lib/session-live.sh"
 
-usage() { echo "usage: handoff claim FILE | handoff list [--checkout] [DIR]" >&2; exit 2; }
+usage() { echo "usage: handoff claim FILE | handoff list [--checkout] [--max-age SECONDS] [DIR]" >&2; exit 2; }
 
 id8() { printf '%s' "${1:0:8}"; }
 
@@ -81,7 +83,7 @@ take_claim() {
 
 cmd_claim() {
   [ $# -eq 1 ] || usage
-  local file=$1 key dir out status stop_rc sid=${CLAUDE_CODE_SESSION_ID:-}
+  local file=$1 key dir out status stop_rc outside sid=${CLAUDE_CODE_SESSION_ID:-}
   key=$(basename "$file" .md)
   if [[ ! $key =~ ^[A-Za-z0-9._-]+$ ]] || [ "$key" = latest ]; then
     echo "handoff: invalid key $key" >&2
@@ -125,10 +127,11 @@ cmd_claim() {
 }
 
 cmd_list() {
-  local checkout="" dir="$PWD" top primary keep="" mirror="" claims f key kind age claim held now
+  local checkout="" max_age="" dir="$PWD" top primary keep="" mirror="" claims f key kind age claim held now
   while [ $# -gt 0 ]; do
     case $1 in
       --checkout) checkout=1; shift ;;
+      --max-age) [[ ${2:-} =~ ^[0-9]+$ ]] || usage; max_age=$2; shift 2 ;;
       -*) usage ;;
       *) [ "$dir" = "$PWD" ] || usage; dir=$1; shift ;;
     esac
@@ -144,17 +147,28 @@ cmd_list() {
     fi
   fi
   now=$(date +%s)
-  dforge_handoff_files "$dir" | while IFS= read -r f; do
+  local files=() times=() i
+  while IFS= read -r f; do files+=("$f"); done < <(dforge_handoff_files "$dir")
+  # One stat for every file: a process per file costs seconds under Git Bash.
+  # A file gone meanwhile makes the counts differ, and each is then read alone.
+  if [ "${#files[@]}" -gt 0 ]; then
+    while IFS= read -r age; do times+=("$age"); done < <(stat -c %Y "${files[@]}" 2>/dev/null)
+    [ "${#times[@]}" -eq "${#files[@]}" ] || times=()
+  fi
+  for i in ${files[@]+"${!files[@]}"}; do
+    f=${files[$i]}
     if [ -n "$checkout" ]; then
       case $f in
         "$keep"*) ;;
         *) [ -n "$mirror" ] && [ "${f#"$mirror"}" != "$f" ] || continue ;;
       esac
     fi
-    key=$(basename "$f" .md)
-    kind=$(tr -d '\r' < "$f" | sed -n '/^<!-- next-step: /{s/ subject=.*//;s/.* kind=\([^ ]*\).*/\1/p;}' | tail -n 1)
-    age=$(mtime "$f") && age=$(( now - age )) || age=0
+    age=${times[$i]:-}; age=${age%$'\r'}
+    if [[ $age =~ ^[0-9]+$ ]]; then age=$(( now - age )); else age=$(mtime "$f") && age=$(( now - age )) || age=0; fi
     [ "$age" -ge 0 ] || age=0
+    [ -z "$max_age" ] || [ "$age" -lt "$max_age" ] || continue
+    key=${f##*/} && key=${key%.md}
+    kind=$(tr -d '\r' < "$f" | sed -n '/^<!-- next-step: /{s/ subject=.*//;s/.* kind=\([^ ]*\).*/\1/p;}' | tail -n 1)
     claim=unclaimed
     if [ -n "$claims" ] && [ -f "$claims/$key" ]; then
       held=$(claim_field "$claims/$key" session)

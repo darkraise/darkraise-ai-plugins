@@ -10,13 +10,11 @@ export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validat
 // Windows jobs then all start at once under GitHub's limit of 20 running
 // jobs, where 33 smaller shards left the last of them queued for 20 minutes.
 const WINDOWS_SHARDS = Array.from({ length: 9 }, (_, i) => i + 1);
-// GitHub's Linux runner has four processors, so there each plugin's suites run
-// as this many jobs beside validate and validate-dagents. The homelab runner
-// takes them in those two jobs themselves.
+// GitHub's Linux runner has four processors, so each plugin's suites run as
+// this many jobs beside validate and validate-dagents.
 const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };
-const SHARD_JOBS = ['validate-shards', 'validate-dagents-shards'];
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
-const RELEASE_GATE = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
 
 const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
@@ -79,12 +77,9 @@ function plan(env) {
   }
   const decision = decide(env);
   const windows = decision.scope === 'full' ? WINDOWS_SHARDS : ['slice'];
-  const split = env.HOSTED === 'true';
-  const linux = Object.entries(LINUX_SHARDS).map(([name, count]) => {
-    const total = split ? count : 1;
-    return `${name}=${JSON.stringify(Array.from({ length: total }, (_, i) => `${i + 1}/${total}`))}\n`;
-  }).join('');
-  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\nsplit=${split}\n${linux}last_full=${decision.lastFull}\n`);
+  const linux = Object.entries(LINUX_SHARDS)
+    .map(([name, count]) => `${name}=${JSON.stringify(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`))}\n`).join('');
+  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\n${linux}last_full=${decision.lastFull}\n`);
   console.log(`::notice::scope ${decision.scope}, run ${decision.run}: ${decision.why}`);
   return 0;
 }
@@ -92,18 +87,11 @@ function plan(env) {
 function releaseBlocker({ SCOPE: scope, REF: ref }, needs) {
   if (scope !== 'full') return `scope is ${scope || 'unset'}, not full`;
   if (ref !== 'refs/heads/main') return `ref is ${ref || 'unset'}, not refs/heads/main`;
-  const homelab = needs.homelab?.result;
-  if (homelab !== 'success' && homelab !== 'skipped') return `homelab is ${homelab ?? 'missing'}, not success or skipped`;
   // dagents' Windows shards are skipped when dagents-changes found no change
   // since the last green full run, which ran them.
   const unchanged = name => name === 'windows-dagents' && needs[name]?.result === 'skipped' && needs['dagents-changes']?.outputs?.dagents === 'false';
   const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success' && !unchanged(name));
-  if (job) return `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
-  // A shard job ran the suites where the run split them, and was skipped
-  // where validate and validate-dagents ran them.
-  const split = needs.scope?.outputs?.split === 'true';
-  const shard = SHARD_JOBS.find(name => needs[name]?.result !== 'success' && (split || (needs[name]?.result ?? 'skipped') !== 'skipped'));
-  return shard && `${shard} is ${needs[shard]?.result ?? 'missing'}, not ${split ? 'success' : 'success or skipped'}`;
+  return job && `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
 }
 
 function release(env) {

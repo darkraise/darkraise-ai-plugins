@@ -80,19 +80,15 @@ const dagentsMatrix = outputs => {
   return key === undefined ? undefined : outputs[key];
 };
 
-const RELEASE_JOBS = ['scope', 'validate', 'dagents-changes', 'validate-dagents', 'windows', 'windows-dagents', 'macos'];
-const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(['homelab', ...RELEASE_JOBS].map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
+const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(RELEASE_JOBS.map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
 const releaseGate = (env, needs) => spawnSync(process.execPath, [join(ROOT, 'scripts/ci-scope.mjs'), 'release'], {
   encoding: 'utf8', timeout: 60000,
   env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT ?? '', SCOPE: 'full', REF: 'refs/heads/main', NEEDS: needs, ...env },
 }).status;
 
-test('A11: ci-scope release exits 0 for a full run of main where homelab succeeded and every other job succeeded', () => {
+test('A11: ci-scope release exits 0 for a full run of main where every job succeeded', () => {
   assert.equal(releaseGate({}, needsJson()), 0);
-});
-
-test('A11: ci-scope release exits 0 when homelab was skipped, as in the hosted fallback run', () => {
-  assert.equal(releaseGate({}, needsJson({ homelab: 'skipped' })), 0);
 });
 
 test('A12: ci-scope release exits non-zero for a slice run, whatever else passed', () => {
@@ -108,10 +104,6 @@ test('A12: ci-scope release exits non-zero when any needed job failed, was cance
   for (const job of RELEASE_JOBS) {
     for (const result of ['failure', 'cancelled', 'skipped']) assert.notEqual(releaseGate({}, needsJson({ [job]: result })), 0, `${job} ${result}`);
   }
-});
-
-test('A12: ci-scope release exits non-zero when homelab failed or was cancelled', () => {
-  for (const result of ['failure', 'cancelled']) assert.notEqual(releaseGate({}, needsJson({ homelab: result })), 0, `homelab ${result}`);
 });
 
 test('A14: ci-scope plan gives slice for a push or a pull request, with the one-job Windows slice matrix', t => {
@@ -305,16 +297,6 @@ test('A10: release.yml has no workflow_run trigger and is dispatched', () => {
 });
 
 // --- the workflow's wiring (A17, A27, A29) ---
-test('A17: the homelab fallback re-dispatches with -f scope= and -f from=, taken from the scope job and the push base', () => {
-  const homelab = jobBlock('homelab');
-  const dispatch = /^.*gh workflow run validate\.yml.*$/m.exec(homelab)?.[0] ?? '';
-  assert.ok(dispatch, 'the fallback dispatches validate.yml');
-  assert.match(dispatch, /-f scope=\S*SCOPE/);
-  assert.match(dispatch, /-f from=\S*FROM/);
-  assert.match(homelab, /^ +SCOPE: \$\{\{ needs\.scope\.outputs\.scope \}\}$/m);
-  assert.match(homelab, /^ +FROM: \$\{\{ github\.event\.before \|\| github\.event\.pull_request\.base\.sha \}\}$/m);
-});
-
 test('A17: the dagents filter compares a dispatch against its from input', () => {
   const filter = jobBlock('dagents-changes');
   assert.match(filter, /FROM: \$\{\{ inputs\.from \}\}/);
@@ -336,15 +318,9 @@ test('A27: full-scope Windows jobs pass --junit and upload that directory as an 
   }
 });
 
-test('A29: every Windows job needs homelab and runs when its result is success or skipped', () => {
-  for (const name of ['windows', 'windows-dagents']) {
-    assert.ok(needsOf(name).includes('homelab'), `${name} needs homelab`);
-    const condition = /^ {4}if: (.*)$/m.exec(jobBlock(name))?.[1] ?? '';
-    assert.match(condition, /needs\.homelab\.result/, name);
-    assert.match(condition, /'success'|"success"/, name);
-    assert.match(condition, /'skipped'|"skipped"/, name);
-    assert.match(condition, /!cancelled\(\)/, `${name}: a skipped homelab must not skip the job`);
-  }
+test('A29: every Windows job waits on no job but scope and the dagents filter', () => {
+  assert.deepEqual(needsOf('windows'), ['scope']);
+  assert.deepEqual(needsOf('windows-dagents'), ['scope', 'dagents-changes']);
 });
 
 // --- the dagents path filter (A19, A20) ---

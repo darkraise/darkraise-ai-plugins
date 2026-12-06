@@ -32,7 +32,8 @@ fl_file() { # fl_file [PRIMARY]
   printf '%s/finish-lock.json\n' "$sdir"
 }
 
-# fl_json [PRIMARY] — the lock's JSON, or nothing when it is free or unreadable.
+# fl_json [PRIMARY] — the lock's JSON, or nothing when it is free or
+# unreadable.
 fl_json() {
   local file
   file=$(fl_file "${1:-}") || return 1
@@ -74,12 +75,16 @@ fl_caller() {
 }
 
 # _fl_is_caller JSON CALLER — the lock in JSON is held by CALLER (fl_caller).
-# A lock `with` took belongs to that process alone: another process of the
-# same session or run is another holder.
+# A run caller is also the session that owns it, so a lock that session took
+# before starting or resuming the run stays its own. A lock `with` took
+# belongs to that process alone: another process of the same session or run
+# is another holder.
 _fl_is_caller() {
   [ -n "$2" ] || return 1
-  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --argjson p "$$" --arg h "$(dr_host_id)" \
-    '.holder.kind == $k and .holder.id == $i and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
+  ar_jq -e --arg k "${2%% *}" --arg i "${2#* }" --arg s "${AR_SESSION:-}" --argjson p "$$" --arg h "$(dr_host_id)" \
+    '((.holder.kind == $k and .holder.id == $i)
+      or ($k == "run" and $s != "" and .holder.kind == "session" and .holder.id == $s))
+     and ((has("with") | not) or (.with.pid == $p and .with.host == $h))' \
     <<<"$1" >/dev/null 2>&1
 }
 
@@ -98,9 +103,25 @@ _fl_proc_live() {
   ! { [ -n "$start" ] && [ -n "$now" ] && [ "$now" != "$start" ]; }
 }
 
+# _fl_run_file RUNID — the path of the run's file.
+_fl_run_file() {
+  local primary
+  primary=$(_fl_primary) || return 1
+  if [ "$1" = legacy ]; then printf '%s/auto-run.json\n' "$(ar_state_dir "$primary")"; return; fi
+  printf '%s/%s.json\n' "$(ar_run_dir "$primary")" "$1"
+}
+
+# _fl_owner_live SESSION [RUNFILE] — the holder's session is live under
+# FL_JUDGE: gone (the default: take, with, resume) treats a session as live
+# until session_gone, dead (settle) until session_dead. SESSION_GONE_REASON
+# says why it is not.
+_fl_owner_live() {
+  if [ "${FL_JUDGE:-gone}" = dead ]; then ! session_dead "$1" "${2:-}"; else ar_run_live "$1"; fi
+}
+
 # _fl_holder_live JSON RUNS — the lock's holder is live: the `with` process
 # of a lock `with` took; else the run, active with a live owner session; else
-# the session.
+# the session. Sessions are judged by _fl_owner_live.
 _fl_run_file_present() { # _fl_run_file_present RUNID — a file of the run exists, parsed or not
   local primary
   primary=$(_fl_primary) || return 1
@@ -120,9 +141,11 @@ _fl_holder_live() {
         && _fl_run_file_present "$id"; then
       return 0
     fi
-    [ -n "$sid" ] && ar_run_live "$sid"
+    [ -n "$sid" ] || return 1
+    # Only the dead judge reads the run file; skipping it keeps a take poll from running git.
+    if [ "${FL_JUDGE:-gone}" = dead ]; then _fl_owner_live "$sid" "$(_fl_run_file "$id")"; else _fl_owner_live "$sid"; fi
   else
-    ar_run_live "$id"
+    _fl_owner_live "$id"
   fi
 }
 
@@ -173,6 +196,97 @@ fl_settle() {
   _fl_free_or_fail "$json"
 }
 
+# fl_settled_json — the lock as fl_settle would leave it, writing nothing:
+# nothing for a free lock or a gone holder's lock that fl_frees, and a gone
+# holder's lock that it does not free as failed at the base's current head. An
+# unreadable lock reads as failed.
+fl_settled_json() {
+  local json runs
+  json=$(fl_json)
+  if [ -z "$json" ]; then
+    [ ! -f "$(fl_file)" ] || echo '{"state":"failed"}'
+    return 0
+  fi
+  if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
+    runs=$(ar_runs_json "$(_fl_primary)") || { printf '%s\n' "$json"; return 0; }
+    if ! _fl_holder_live "$json" "$runs"; then
+      _fl_gone_settled "$json"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$json"
+}
+
+# _fl_gone_settled JSON — fl_settled_json for a held lock whose holder is
+# gone: nothing when fl_frees, else the lock failed at the base's current head.
+_fl_gone_settled() {
+  fl_frees "$1" && return 0
+  ar_jq -c --arg h "$FL_FAILED_HEAD" '.state = "failed" | .failedHead = (if $h == "" then null else $h end)' <<<"$1"
+}
+
+# _fl_failed_left JSON — the doctor's line for a failed lock.
+_fl_failed_left() {
+  local checkout
+  checkout=$(ar_jq -r '.checkout // ""' <<<"$1")
+  [ -n "$checkout" ] || checkout=$(_fl_primary)
+  printf 'left: the finish lock failed at %s — finish-lock clear after checking %s\n' \
+    "$(ar_jq -r '.failedHead // "unknown"' <<<"$1")" "$checkout"
+}
+
+# fl_settle_report [--dry-run] — finish-lock settle: settles a held lock whose
+# holder is dead (session_dead, not session_gone, since nobody is waiting on
+# the lock), and says what it did or what is left. Status 0 when nothing is
+# left, 1 when a left line was printed. Under the run directory's lock;
+# --dry-run writes nothing.
+fl_settle_report() {
+  local dry=${1:-} file json runs holder settled FL_JUDGE=dead
+  if ! file=$(fl_file); then
+    echo "left: finish lock could not run: its state directory cannot be found"
+    return 1
+  fi
+  [ -f "$file" ] || return 0
+  json=$(fl_json)
+  if [ -z "$json" ]; then
+    # Freed since the look above: an unlocked dry run does not hold it still.
+    [ -f "$file" ] || return 0
+    printf 'left: %s cannot be read — finish-lock clear removes it\n' "$file"
+    return 1
+  fi
+  if ! ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
+    _fl_failed_left "$json"
+    return 1
+  fi
+  if ! runs=$(ar_runs_json "$(_fl_primary)"); then
+    echo "left: finish lock could not run: the run files cannot be read"
+    return 1
+  fi
+  holder=$(fl_holder_text "$json")
+  if _fl_holder_live "$json" "$runs"; then
+    FL_JUDGE=gone
+    _fl_holder_live "$json" "$runs" && return 0
+    printf 'left: the finish lock is held by %s, owner session is gone (%s), not dead — not settled\n' "$holder" "$SESSION_GONE_REASON"
+    return 1
+  fi
+  # The dry run settles the lock and runs already read: a second read could
+  # differ, and a failed one would leave the held lock to read as failed.
+  if [ "$dry" = --dry-run ]; then
+    settled=$(_fl_gone_settled "$json")
+  else
+    if ! _fl_free_or_fail "$json"; then
+      echo "left: finish lock could not run: $file could not be written"
+      return 1
+    fi
+    settled=$(fl_json)
+  fi
+  if [ -z "$settled" ]; then
+    if [ "$dry" = --dry-run ]; then printf 'would fix: free the finish lock held by %s\n' "$holder"
+    else printf 'fixed: freed the finish lock held by %s\n' "$holder"; fi
+    return 0
+  fi
+  _fl_failed_left "$settled"
+  return 1
+}
+
 # fl_settle_for_run RUNID — the freeing rule for a held lock of that run,
 # whatever its liveness (auto-run stop). Under the run directory's lock.
 fl_settle_for_run() {
@@ -207,15 +321,16 @@ _fl_failed_line() { # _fl_failed_line JSON — JSON empty: the lock file cannot 
   ar_jq -r '"finish-lock: the base \(.base // "none") holds a failed merge of \(.plan // "none") at \(.failedHead // "unknown")"' <<<"$1"
 }
 
-# _fl_take_once MODE PLAN BASE [CHECKOUT] — one look at the lock for `take` (MODE take)
-# or `with` (MODE with), under the run directory's lock. Status 0: the lock
-# was granted, or with no session id would be, and nothing was written; 3
-# (with): run the command without taking the lock; 4: refused, printing the
-# holder text and then the refusal line; 5 (take): the lock is failed,
-# printing its line.
+# _fl_take_once MODE PLAN BASE [CHECKOUT] — one look at the lock for `take`
+# (MODE take) or `with` (MODE with), under the run directory's lock. Status
+# 0: the lock was granted, or with no session id would be, and nothing was
+# written; 3 (with): run the command without taking the lock; 4: refused,
+# printing the holder text and then the refusal line; 5 (take): the lock is
+# failed, printing its line. A holder's re-take naming another CHECKOUT
+# moves the lock to it.
 _fl_take_once() {
-  local mode=$1 plan=$2 base=$3 checkout=${4:-} primary file runs caller json ws basehead pbranch kind id pid host start \
-    rid rsid rws rspec
+  local mode=$1 plan=$2 base=$3 checkout=${4:-} named=${4:-} primary file runs caller json ws basehead pbranch kind id \
+    pid host start rid rsid rws rspec held_at
   primary=$(_fl_primary) || return 1
   [ -n "$checkout" ] || checkout=$(dr_native_path "$primary")
   file=$(fl_file "$primary") || return 1
@@ -229,7 +344,14 @@ _fl_take_once() {
     if [ "$(fl_state "$primary")" = held ]; then
       if _fl_is_caller "$json" "$caller"; then
         [ "$mode" = with ] && return 3
-        ar_put "$file" '.session = $s' --arg s "$AR_SESSION"
+        held_at=$(ar_jq -r '.checkout // empty' <<<"$json")
+        [ -n "$held_at" ] || held_at=$(dr_native_path "$primary")
+        if [ -n "$named" ] && ! ar_same_checkout "$checkout" "$held_at"; then
+          ar_put "$file" '.session = $s | .checkout = $co | .checkoutBranch = (if $cb == "" then null else $cb end)' \
+            --arg s "$AR_SESSION" --arg co "$checkout" --arg cb "$(_fl_branch "$checkout")"
+        else
+          ar_put "$file" '.session = $s' --arg s "$AR_SESSION"
+        fi
         return
       fi
       if ! _fl_holder_live "$json" "$runs"; then
@@ -318,7 +440,8 @@ _fl_release_with() {
 }
 
 # _fl_fail [HEAD] — mark the caller's held lock failed at HEAD (default the
-# HEAD of the lock's checkout, the primary for older locks), printing the head. Under the run directory's lock.
+# HEAD of the lock's checkout, the primary for older locks), printing the
+# head. Under the run directory's lock.
 _fl_fail() {
   local head=${1:-} primary file json checkout
   primary=$(_fl_primary) || return 1

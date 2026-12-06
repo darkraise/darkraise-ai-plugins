@@ -41,6 +41,29 @@ test("the lock admits one holder, waits on a live one however old, and takes ove
   assert.deepEqual(fs.readdirSync(root), [], "no side directory is left behind");
 });
 
+test("on Windows a lock directory still being deleted is a lock in the way, not an error", t => {
+  const { root } = lockDir();
+  const lock = path.join(root, ".sync.lock");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const mkdirSync = fs.mkdirSync;
+  t.mock.method(fs, "mkdirSync", (dir, ...rest) => {
+    if (dir === lock || dir.startsWith(`${lock}.claim-`)) throw Object.assign(new Error(`EPERM: operation not permitted, mkdir '${dir}'`), { code: "EPERM" });
+    return mkdirSync(dir, ...rest);
+  });
+  assert.equal(acquireLock(root), null);
+  mkdirSync(lock);
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  fs.writeFileSync(path.join(lock, "owner.json"), JSON.stringify({ pid: dead, host: os.hostname(), token: "t" }));
+  assert.equal(acquireLock(root), null, "a takeover whose claim is still being deleted waits");
+  t.mock.restoreAll();
+  const release = acquireLock(root);
+  assert.equal(typeof release, "function");
+  release();
+  assert.deepEqual(fs.readdirSync(root), [], "no side directory is left behind");
+});
+
 test("two takeovers of one abandoned lock leave exactly one holder", () => {
   const { root } = lockDir();
   const lock = path.join(root, ".sync.lock");

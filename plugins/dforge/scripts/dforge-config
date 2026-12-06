@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# dforge's settings: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | key-status | key-set BUDGET < KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex]
+# dforge's settings: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | key-status | key-set BUDGET < KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex] | repair [--auto] [--dry-run] [--report FILE]
 # The schema is config/schema.mjs; values live in ~/.dforge/config.json.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Every session start runs repair --auto: with no settings file there is
+# nothing to repair, so it starts no node.
+[ "${1:-}" = repair ] && [ "${2:-}" = --auto ] && [ ! -e "${HOME:-}/.dforge/config.json" ] && exit 0
 command -v node > /dev/null 2>&1 || { echo "dforge-config: node is required but not on PATH" >&2; exit 2; }
 . "$HERE/lib/native-path.sh"
 # With path conversion off (MSYS_NO_PATHCONV=1, as the budget tests export), Git

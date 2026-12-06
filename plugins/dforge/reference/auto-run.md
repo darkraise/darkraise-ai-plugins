@@ -74,7 +74,9 @@ end as Stopping says; do not rerun `task-close`.
 
 `scripts/auto-run status` exits 0 and names the phase, the regime, the pending
 action, the plan, the base and the register, then prints `api rungs: off`
-when the Decisions API is off and every API budget cap is 0. Every `scripts/auto-run` command
+when the Decisions API is off and every API budget cap is 0.
+`scripts/auto-run bound` prints nothing and exits 0 when a run is bound, 3
+when none is: a script that needs only that answer calls it. Every `scripts/auto-run` command
 exits 0 when done, 1 when it failed (no handoff file to read, or `jq` or
 `mktemp` failed), 2 on bad usage, 3 when no run is bound to this session, 4
 when refused, 5 when the run stopped (`handoff` for `after-compact`), 6
@@ -396,6 +398,18 @@ While the run's checkout lies outside the directory the session started in,
 the first prompt, the after-compaction prompt and the Stop hook's hold
 messages say to run every command as `cd '<checkout>' && …`.
 
+`scripts/auto-run cd-prefix [--dir DIR]` prints that `cd '<checkout>' && `
+when DIR (default: the run's checkout) is outside the directory the session
+started in, and nothing otherwise. With `--dir` it needs no run: the pane's
+`↻ Resume run` asks it for a stopped run's workspace. The checkout must be the
+top level of the main checkout or of a linked worktree of the working
+directory's repository (without `--dir`, of the run's repository); anything
+else, a subdirectory or a directory that only poses as a git dir included, is
+refused with exit 4 and no cd, and a run bound to the session logs a
+`cd-refused` row naming the refused directory, a `--dir` refusal included: a
+Resume on another run's workspace logs in the caller's own run. The cd names git's own top
+level, so a symlinked spelling is never printed.
+
 Apart from the wait for a background call above, nothing you started may
 still run in the background. The Stop hook holds any other ending, its
 retries included, up to three times in a row; the fourth stops the run
@@ -527,11 +541,32 @@ another live session holds stops the run the same way: `scripts/handoff claim`
 sends one Discord `blocked` notice when a run stops with a reason.
 
 `scripts/auto-run stop --stale` stops every active run of the repository
-whose owner session is gone, printing for each
-`auto-run: stopped <id> (<spec>) — owner session <session> is gone` and then
-its `pending decision: …` and `ruling: …` lines; exit 3 with
-`auto-run: no auto run has a gone owner` when there is none. The cockpit's
-closed-session notice shows only in a session with no active run of its own.
+whose owner session is gone, never the calling session's own, printing for each
+one whole block before it settles the run's finish lock:
+`auto-run: stopped <id> (<spec>) — owner session <session> is gone (<why>)`, a
+`pending decision: <decision as compact JSON>` line per decision, a
+`ruling: <ruling>` line per ruling with every
+run of control characters made one space, and `auto-run: end of stop <id>`, the id left out
+when it is not 1 to 64 of `A-Z a-z 0-9 . _ -`. A run file's decisions or rulings
+that cannot be read still print the first and last lines, and decisions that
+cannot be read add `auto-run: decisions unreadable` before the last. The listing it works from
+makes every run of control characters in a run's session, id or spec one space, and
+leaves out a run whose file path holds a line break or U+001F. Exit 3 with
+`auto-run: no auto run has a gone owner` when there is none. The run's
+`stopped` reason is `owner session <session> is gone (<why>; stopped by session <id8>)`,
+or `(<why>)` with no calling session, and `stoppedBy` holds the calling
+session's id; `auto-run resume` deletes `stoppedBy`. Its flags:
+
+- `--dead` stops only a run whose owner is surely dead (`session_dead`:
+  no session, ended, beat 30 minutes old, transcript idle, or an orphan run file); a gone
+  run it leaves is printed `auto-run: gone, not dead: <id> (<spec>) — owner session <session>, <why>`.
+- `--run ID`, repeatable, considers only the runs named; a named run whose
+  beat is unreadable stays active, printed as a `gone, not dead` line, and an
+  ID that names no run prints `auto-run: no auto run <id> here` on stderr.
+- `--dry-run` prints `auto-run: would stop <id> (<spec>) — owner session <session> is gone (<why>)`
+  for each run it would stop and changes nothing.
+
+The cockpit's closed-session notice shows only in a session with no active run of its own.
 
 ## Resuming
 

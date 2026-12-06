@@ -9,15 +9,22 @@ set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
 stdin_json="$(cat 2>/dev/null || true)"
-session_id=$(jq -r '.session_id // empty' 2>/dev/null <<<"$stdin_json" | tr -d '\r' || true)
+# One jq call; \037 separates the fields, so an empty one keeps its place.
+fields=$(jq -j '[(.session_id? // ""), (.cwd? // "")] | map(tostring) | join("\u001f")' <<<"$stdin_json" 2>/dev/null) || exit 0
+session_id="" cwd=""
+IFS=$'\037' read -r -d '' session_id cwd <<<"$fields"
+# The here-string adds \n; a jq that ends lines with CR adds \r before it.
+cwd=${cwd%$'\n'} cwd=${cwd%$'\r'}
 [ -n "$session_id" ] || exit 0
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/stand-down.sh"
+SCRIPT_DIR=${BASH_SOURCE[0]%/*}
+[ "$SCRIPT_DIR" != "${BASH_SOURCE[0]}" ] || SCRIPT_DIR=.
+SCRIPT_DIR="$(cd "$SCRIPT_DIR" && pwd)"
+. "$SCRIPT_DIR/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
-cwd=$(jq -r '.cwd // empty' 2>/dev/null <<<"$stdin_json" | tr -d '\r' || true)
 
 turns_dir="${HOME:-}/.claude/dforge/sessions/turns"
 mkdir -p "$turns_dir" 2>/dev/null || exit 0
-stamp="${turns_dir}/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-')"
+stamp="${turns_dir}/${session_id//[^A-Za-z0-9]/-}"
 touch "$stamp" 2>/dev/null || true
 rm -f "$stamp.asked" 2>/dev/null || true
 # The resume time session-start.sh wrote is read for the whole session; a
@@ -26,7 +33,7 @@ rm -f "$stamp.asked" 2>/dev/null || true
 # The once-per-session markers are kept the same way.
 [ ! -f "$stamp.ui-ux" ] || touch "$stamp.ui-ux" 2>/dev/null || true
 [ ! -f "$stamp.nonode" ] || touch "$stamp.nonode" 2>/dev/null || true
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/turn-refs.sh"
+. "$SCRIPT_DIR/lib/turn-refs.sh"
 if [ -n "$cwd" ] && turn_refs "$cwd" > "$stamp.refs.tmp" 2>/dev/null; then
   mv "$stamp.refs.tmp" "$stamp.refs" 2>/dev/null || true
 elif [ -n "$cwd" ] && [ ! -d "$cwd" ] && primary=$(turn_primary "$(head -n 1 "$stamp.refs" 2>/dev/null | tr -d '\r')") \
@@ -46,7 +53,7 @@ fi
 rm -f "$stamp.closed" 2>/dev/null || true
 if [ -n "$cwd" ]; then
   (
-    lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
+    lib="$SCRIPT_DIR/lib"
     root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) \
       || root=$(turn_primary "$(head -n 1 "$stamp.refs" 2>/dev/null | tr -d '\r')") || exit 0
     . "$lib/roots.sh"

@@ -36,6 +36,13 @@ _darkmem_watchdog() {
   # SIGTERM and SIGKILL still reach the survivor at the bound. The caller then
   # waits the full bound plus the grace, where GNU timeout returns when CMD
   # exits and leaves the survivor running; no darkmem-sync run leaves one.
+  # Members TERMed with CMD may still be exiting when CMD's wait returns:
+  # give them a second.
+  local tries=0
+  while [ "$tries" -lt 10 ] && kill -0 -- "-$pid" 2>/dev/null; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
   if ! kill -0 -- "-$pid" 2>/dev/null; then
     kill -TERM -- "-$watchdog" 2>/dev/null
   fi

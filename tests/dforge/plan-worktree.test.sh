@@ -417,7 +417,7 @@ commit_in "$LANE" lane.txt
 merge_in "$WS" feat/data--lane
 out=$(cd "$WS" && pw close "$LANE" --branch feat/data--lane --base feat/data --plan "$LP" 2>&1); rc=$?
 parked="$PR/.dforge/removed-worktrees/$(basename "$LANE")"
-check "workspace: a lane close parks its state and keeps the plan's record" \
+check "workspace: a lane close parks its state but not the plan's own" \
   "$rc:$(gone "$LANE"):$(ref "$PR" feat/data--lane):$(gone "$parked/sdd/other/x"):$(gone "$parked/sdd/2026-11-29-lane")" \
   "0:gone:deleted:present:gone"
 has "workspace: a lane close names the parked state" "$out" "state moved to $parked (1 files)"

@@ -363,5 +363,225 @@ check "hooks: session-start uses the workspace roadmap — an epic-register work
   "$([ -n "$(ws_ctx "$WDW")" ] && echo context || echo none)" "context"
 check "hooks: session-start uses the workspace roadmap — the primary" "$(ws_start "$WR" | grep -c '^Roadmap: M1 Inherited')" "1"
 
+# --- session start runs the doctor (C8) ---
+if command -v node >/dev/null 2>&1; then
+  . "$HERE/fixtures/run-state.sh"
+  unset DAGENTS_DOCTOR CLAUDE_CONFIG_DIR CODEX_HOME
+  AR="$HERE/../../plugins/dagents/scripts/auto-run"
+  HOME_9="$TMP/doctor-home"; mkdir -p "$HOME_9"
+  DP='dagents doctor: '
+  N9=0
+  d_repo() { N9=$((N9 + 1)); R9="$TMP/doctor-r-$N9"; git init -q -b main "$R9"; git -C "$R9" commit -q --allow-empty -m init; rm -f "$HOME_9/.dagents/config.json"; }
+  d_beat() { # d_beat <session> <age in seconds>
+    local f
+    f="$HOME_9/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "${f%/*}"; printf '%s\n' "$(( $(date +%s) - $2 ))" > "$f"
+  }
+  d_spec() { printf 'docs/dagents/specs/2026-12-04-%s-design.md' "$1"; }
+  d_run() { # d_run <owner> <decisions JSON> — an active run whose owner's beat is 31 min old
+    local f
+    d_beat "$1" 0
+    (cd "$R9" && HOME="$HOME_9" DAGENTS_NO_SETTINGS=1 bash "$AR" --session "$1" start --spec "$(d_spec "$1")" --isolation worktree >/dev/null 2>&1)
+    f=$(run_state_file "$R9" "$1")
+    jq --argjson d "$2" '.decisions = $d' < "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    d_beat "$1" 1860
+  }
+  d_active() { jq -r '.active | tostring' < "$(run_state_file "$R9" "$1")" | tr -d '\r'; }
+  d_settings() { mkdir -p "$HOME_9/.dagents"; printf '%s\n' "$1" > "$HOME_9/.dagents/config.json"; }
+  d_report() { printf '%s/.claude/dagents/sessions/doctor/%s.json' "$HOME_9" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"; }
+  d_ctx() { # d_ctx <source> <session> [VAR=value...] — the additionalContext of one start in R9
+    local src=$1 sid=$2; shift 2
+    MSYS_NO_PATHCONV=1 jq -n --arg sid "$sid" --arg cwd "$R9" --arg src "$src" \
+      '{hook_event_name:"SessionStart",session_id:$sid,transcript_path:"/tmp/doctor-transcript.jsonl",cwd:$cwd,source:$src}' \
+      | env HOME="$HOME_9" "$@" bash "$SCRIPT" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // ""'
+  }
+  stop_text() { # stop_text <owner> <count> — the doctor's stop line for <owner>'s run in R9
+    printf 'fixed: stopped auto run %s — its owner session is gone; %s' "$(run_state_id "$R9" "$1")" "$2"
+  }
+  resume_text() { printf 'the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run %s; do not resume it unasked' "$1"; }
+  without_path() { # without_path <program>... — PATH with each directory holding one stood in for by links to its other programs
+    local d f m p hit out='' IFS=:
+    for d in $PATH; do
+      hit=0
+      for p in "$@"; do [ ! -x "$d/$p" ] && [ ! -x "$d/$p.exe" ] || hit=1; done
+      if [ "$hit" = 1 ]; then
+        m="$TMP/without/$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"; mkdir -p "$m"
+        for f in "$d"/*; do
+          hit=0
+          for p in "$@"; do case ${f##*/} in "$p"|"$p.exe") hit=1 ;; esac; done
+          [ "$hit" = 1 ] || ln -s "$f" "$m/" 2>/dev/null
+        done
+        d=$m
+      fi
+      out=${out:+$out:}$d
+    done
+    printf '%s\n' "$out"
+  }
+  TWO='[{"id":"d-1","question":"Pick A or B?"},{"id":"d-2","question":"Keep the cache?"}]'
+
+  # (a) every source but compact stops the dead run, says it and removes the retired key
+  for src in startup resume clear fork; do
+    d_repo; owner="t9a-$src-owner" caller="t9a-$src-caller"
+    d_run "$owner" "$TWO"; d_settings '{"density":false}'
+    id=$(run_state_id "$R9" "$owner")
+    ctx=$(d_ctx "$src" "$caller")
+    check "doctor $src (a): the stop line, then the resume line" \
+      "$(grep -A1 -xF "$DP$(stop_text "$owner" "2 pending decisions")" <<<"$ctx")|$(d_active "$owner")" \
+      "$DP$(stop_text "$owner" "2 pending decisions")
+$DP$(resume_text "$id")|false"
+    check "doctor $src (a): no pending decision is said" \
+      "$(grep -c "^${DP}pending decision: " <<<"$ctx")" "0"
+    check "doctor $src (a): the retired key is removed" \
+      "$(grep -c "^${DP}fixed: removed density (retired) — backup ~/.dagents/config.json\.[0-9]*\.bak$" <<<"$ctx")|$(tr -d ' \r\n' < "$HOME_9/.dagents/config.json")" "1|{}"
+    check "doctor $src (a): the report names the key" "$(jq -c '.keys' < "$(d_report "$caller")" 2>/dev/null)" '["density"]'
+  done
+  d_repo; owner=t9a-compact-owner caller=t9a-compact-caller
+  d_run "$owner" "$TWO"; d_settings '{"density":false}'
+  ctx=$(d_ctx compact "$caller")
+  check "doctor compact (a): no doctor line, nothing changed, no report" \
+    "$(grep -c "^$DP" <<<"$ctx")|$(d_active "$owner")|$(tr -d ' \r\n' < "$HOME_9/.dagents/config.json")|$([ -e "$(d_report "$caller")" ] && echo report || echo none)" \
+    '0|true|{"density":false}|none'
+
+  # (b) a clean start says nothing and writes no report
+  d_repo
+  ctx=$(d_ctx startup t9b-caller)
+  check "doctor (b): a clean start has no doctor line and no report" \
+    "$(grep -c "^$DP" <<<"$ctx")|$([ -e "$(d_report t9b-caller)" ] && echo report || echo none)" "0|none"
+
+  # (c) the doctor's exit 1 keeps its lines
+  d_repo; owner=t9c-owner
+  d_run "$owner" '[]'; d_settings '{"zzNew":1}'
+  ctx=$(d_ctx startup t9c-caller)
+  check "doctor (c): exit 1 keeps the stop line and the left line" \
+    "$(grep -cxF "$DP$(stop_text "$owner" "no pending decisions")" <<<"$ctx")|$(grep -cxF "${DP}left: zzNew in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor" <<<"$ctx")" "1|1"
+
+  # (d) a doctor past its 10 s bound: what it printed stays, the timed-out line follows
+  d_repo
+  cat > "$TMP/slow-doctor" <<SLOW_EOF
+#!/usr/bin/env bash
+printf 'fixed: stopped auto run r-slow (docs/dagents/specs/x-design.md) — owner session s-slow is gone (beat 31m old)\n'
+sleep 30 &
+printf '%s\n' "\$!" > "$TMP/slow-doctor.pid"
+wait
+SLOW_EOF
+  t0=$(date +%s)
+  ctx=$(d_ctx startup t9d-caller DAGENTS_DOCTOR="$TMP/slow-doctor")
+  took=$(( $(date +%s) - t0 ))
+  check "doctor (d): the stop line, its resume line and the timed-out line" \
+    "$(grep "^$DP" <<<"$ctx")" \
+    "${DP}fixed: stopped auto run r-slow (docs/dagents/specs/x-design.md) — owner session s-slow is gone (beat 31m old)
+$DP$(resume_text r-slow)
+${DP}timed out after 10 s; run /dagents:doctor"
+  check "doctor (d): the start returns within 25 s" "$([ "$took" -lt 25 ] && echo yes || echo "no: ${took}s")" "yes"
+  slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
+  check "doctor (d): the doctor's own children are killed" \
+    "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
+  [ -z "$slow" ] || kill "$slow" 2>/dev/null
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "fixed: stopped auto run r;\$(id) (docs/dagents/specs/x-design.md) — owner session s-odd is gone (beat 31m old)" > "$TMP/odd-doctor"
+  ctx=$(d_ctx startup t9d-odd-caller DAGENTS_DOCTOR="$TMP/odd-doctor")
+  check "doctor (d): a run id that is not plain gets no resume command" \
+    "$(grep -c "^${DP}fixed: stopped auto run r;" <<<"$ctx")|$(grep -c "^${DP}the owner can resume it" <<<"$ctx")" "1|0"
+
+  # bounded without GNU timeout: the watchdog kills the doctor's whole process group
+  rm -f "$TMP/slow-doctor.pid"
+  nogt_path=$(without_path timeout gtimeout)
+  t0=$(date +%s)
+  ctx=$(d_ctx startup t9d-nogt-caller DAGENTS_DOCTOR="$TMP/slow-doctor" PATH="$nogt_path")
+  took=$(( $(date +%s) - t0 ))
+  check "doctor bounded without GNU timeout: the timed-out line" \
+    "$(grep -cxF "${DP}timed out after 10 s; run /dagents:doctor" <<<"$ctx")" "1"
+  check "doctor bounded without GNU timeout: the start returns within 25 s" "$([ "$took" -lt 25 ] && echo yes || echo "no: ${took}s")" "yes"
+  slow=$(cat "$TMP/slow-doctor.pid" 2>/dev/null)
+  check "doctor bounded without GNU timeout: no sleep 30 is left running" \
+    "$([ -n "$slow" ] && ! kill -0 "$slow" 2>/dev/null && echo gone || echo running)" "gone"
+  [ -z "$slow" ] || kill "$slow" 2>/dev/null
+  # A doctor that ends at once under the watchdog: its lines and exit 1 kept, no wait for the bound.
+  printf '#!/usr/bin/env bash\nprintf "left: zzFast in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor\\n"\nexit 1\n' > "$TMP/fast-doctor"
+  t0=$(date +%s)
+  ctx=$(d_ctx startup t9d-nogt-fast DAGENTS_DOCTOR="$TMP/fast-doctor" PATH="$nogt_path")
+  took=$(( $(date +%s) - t0 ))
+  check "doctor bounded without GNU timeout: a doctor that ends at once keeps its line, with no wait" \
+    "$(grep -cxF "${DP}left: zzFast in ~/.dagents/config.json is not a dagents setting — run /dagents:doctor" <<<"$ctx")|$([ "$took" -lt 8 ] && echo yes || echo "no: ${took}s")" "1|yes"
+
+  # (e) many lines: each fitted to 240 characters, 1,500 in all, the rest counted
+  d_repo
+  long="Q00 $(printf 'é%.0s' $(seq 1 150))"
+  many() { # many <tag> — a stop line and six lines, the first over 240 characters
+    local i
+    printf 'fixed: stopped auto run r-%s — its owner session is gone; 6 pending decisions\n' "$1"
+    printf 'pending decision: %s-0 — %s\n' "$1" "$long"
+    for i in 1 2 3 4 5; do printf 'pending decision: %s-%s — Q%s %s\n' "$1" "$i" "$i" "$(printf 'x%.0s' $(seq 1 97))"; done
+  }
+  { many a; many b; } > "$TMP/many-lines"
+  printf '#!/usr/bin/env bash\ncat %q\n' "$TMP/many-lines" > "$TMP/many-doctor"
+  ctx=$(d_ctx startup t9e-caller DAGENTS_DOCTOR="$TMP/many-doctor")
+  lines=$(grep "^$DP" <<<"$ctx")
+  check "doctor (e): every doctor line is at most 240 characters" "$(LC_ALL=C awk 'length > 240' <<<"$lines" | grep -c .)" "0"
+  check "doctor (e): the doctor lines are at most 1,500 characters in all" \
+    "$(n=$(LC_ALL=C wc -c <<<"$lines" | tr -d ' '); [ "$n" -le 1500 ] && echo yes || echo "no: $n")" "yes"
+  check "doctor (e): the last doctor line counts the rest" \
+    "$(tail -n 1 <<<"$lines" | grep -cE "^${DP}[0-9]+ more lines; run /dagents:doctor$")" "1"
+  check "doctor (e): a long line is cut whole characters only" \
+    "$(grep -c "^${DP}pending decision: [ab]-0 — Q00 é" <<<"$lines" | awk '{ print ($1 >= 1) }')|$(grep -c $'\xef\xbf\xbd' <<<"$ctx")" "1|0"
+  check "doctor (e): the whole context stays under the hook's 10,000 characters" \
+    "$([ "${#ctx}" -lt 10000 ] && echo yes || echo "no: ${#ctx}")" "yes"
+
+  # (i) no run-file text reaches the context, whatever field holds it
+  d_hand() { # d_hand <file> <owner> <jq filter> — a hand-written active run in R9 whose owner beat 31 min ago
+    mkdir -p "$R9/.dagents/sdd/auto-run"
+    jq -n --arg s "$2" "{active: true, session: \$s, startedAt: \"2026-01-01T00:00:00Z\", stopped: null, spec: \"docs/x.md\",
+      phase: \"execute\", isolation: \"worktree\", startCheckout: null, plan: null} + ($3)" > "$R9/.dagents/sdd/auto-run/$1.json"
+    d_beat "$2" 1860
+  }
+  MRK_RUN='{runId: "r-mrk", spec: "MRK spec", plan: "MRK plan", base: "MRK base", workspace: "MRK workspace", stopped: "MRK stopped",
+    rulings: ["MRK ruling"], decisions: [{id: "MRK id", question: "MRK question", options: ["MRK option"], reason: "MRK reason"}]}'
+  for src in startup resume clear fork; do
+    d_repo
+    d_hand r-mrk "MRK-$src-owner" "$MRK_RUN"
+    ctx=$(d_ctx "$src" "t9i-$src-caller")
+    check "doctor $src (i): run-file text stays out" \
+      "$(grep -c MRK <<<"$ctx")|$(grep -cxF "${DP}fixed: stopped auto run r-mrk — its owner session is gone; 1 pending decision" <<<"$ctx")|$(grep -cxF "$DP$(resume_text r-mrk)" <<<"$ctx")" \
+      "0|1|1"
+  done
+
+  # (j) a not-plain id gets no resume line
+  d_repo
+  d_hand r-np t9j-owner '{runId: "r-1 x"}'
+  ctx=$(d_ctx startup t9j-caller)
+  check "doctor (j): a not-plain id gets no resume line" \
+    "$(grep -cxF "${DP}fixed: stopped an auto run whose id is not plain — scripts/auto-run list names it" <<<"$ctx")|$(grep -c "^${DP}the owner can resume it" <<<"$ctx")|$(grep -c -- '--run r-1' <<<"$ctx")" \
+    "1|0|0"
+
+  # (f) no jq: the doctor does not start; neither does it for a cwd that is not a directory
+  printf '#!/usr/bin/env bash\n: > "%s"\n' "$TMP/doctor-called" > "$TMP/mark-doctor"
+  d_repo; rm -f "$TMP/doctor-called"
+  d_ctx startup t9f-caller DAGENTS_DOCTOR="$TMP/mark-doctor" >/dev/null
+  check "doctor (f): with jq the override doctor starts" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "yes"
+  rm -f "$TMP/doctor-called"
+  d_ctx startup t9f-caller DAGENTS_DOCTOR="$TMP/mark-doctor" PATH="$(without_path jq)" >/dev/null
+  check "doctor (f): without jq the doctor does not start" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "no"
+  rm -f "$TMP/doctor-called"
+  payload | HOME="$HOME_9" DAGENTS_DOCTOR="$TMP/mark-doctor" bash "$SCRIPT" >/dev/null 2>&1
+  check "doctor (f): a cwd that is no directory starts no doctor" "$([ -e "$TMP/doctor-called" ] && echo yes || echo no)" "no"
+
+  # (g) doctor reports a month old are pruned
+  mkdir -p "$HOME_9/.claude/dagents/sessions/doctor"
+  printf '{}\n' > "$HOME_9/.claude/dagents/sessions/doctor/old.json"
+  printf '{}\n' > "$HOME_9/.claude/dagents/sessions/doctor/new.json"
+  touch -t 200001010000 "$HOME_9/.claude/dagents/sessions/doctor/old.json"
+  d_repo
+  d_ctx startup t9g-caller >/dev/null
+  check "doctor (g): a report 31 days old is removed, a recent one stays" \
+    "$(cd "$HOME_9/.claude/dagents/sessions/doctor" && ls old.json new.json 2>/dev/null | tr '\n' ' ')" "new.json "
+
+  # (h) the injected entry point routes to the doctor skill, which exists
+  d_repo
+  ctx=$(d_ctx startup t9h-caller)
+  check "doctor routing (h): the injected routing table names dagents:doctor" \
+    "$(grep -cxF '| Something in the workspace is broken, or the pane warns | dagents:doctor |' <<<"$ctx")" "1"
+  check "doctor routing (h): skills/doctor/SKILL.md is named doctor" \
+    "$(sed -n '2p' "$HERE/../../plugins/dagents/skills/doctor/SKILL.md" 2>/dev/null)" "name: doctor"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

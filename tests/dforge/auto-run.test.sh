@@ -1002,15 +1002,141 @@ else
   printf 'skip - stop --stale race: no flock on this host\n'
 fi
 
+# --- stop --stale --dead, --run, --dry-run and stoppedBy (T3) ---
+# Each row in its own repository; a run's owner beat is aged after its start.
+T3N=0
+t3_repo() { T3N=$((T3N + 1)); T3R="$TMP/t3-$T3N"; git init -q -b main "$T3R"; git -C "$T3R" commit -q --allow-empty -m init; }
+t3() { (cd "$T3R" && bash "$AR" "$@"); }
+t3_spec() { printf 'docs/dforge/specs/2026-12-04-%s-design.md' "$1"; }
+t3_start() { beat "$1"; t3 --session "$1" start --spec "$(t3_spec "$1")" --isolation worktree >/dev/null 2>&1; }
+t3_file() { run_state_file "$T3R" "$1"; }
+t3_id() { run_state_id "$T3R" "$1"; }
+t3_active() { jq -r '.active | tostring' < "$(t3_file "$1")" | tr -d '\r'; }
+t3_unreadable() { printf 'abc\n' > "$HOME/.claude/dforge/sessions/cockpit/$1"; }
+t3_ago() { local t=$(( $(date +%s) - $1 )); date -d "@$t" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S; }
+t3_sums() { local f; for f in "$T3R"/.dforge/sdd/auto-run/*.json; do cksum < "$f"; done; }
+
+# (a) --dead stops the dead owner's run alone; gone runs stay, each said
+t3_repo
+t3_start t3a-dead; t3_start t3a-gone; t3_start t3a-unread
+beat t3a-dead 1800; beat t3a-gone 181; t3_unreadable t3a-unread
+out=$(t3 --session t3-caller stop --stale --dead 2>/dev/null); st=$?
+check "stop --stale --dead (a): stops the run whose owner is dead" \
+  "$st|$(grep -cxF "auto-run: stopped $(t3_id t3a-dead) ($(t3_spec t3a-dead)) — owner session t3a-dead is gone (beat 30m old)" <<<"$out")|$(t3_active t3a-dead)" "0|1|false"
+check "stop --stale --dead (a): a gone, not dead owner's runs stay active, each said" \
+  "$(grep -cxF "auto-run: gone, not dead: $(t3_id t3a-gone) ($(t3_spec t3a-gone)) — owner session t3a-gone, beat 3m old" <<<"$out")|$(grep -cxF "auto-run: gone, not dead: $(t3_id t3a-unread) ($(t3_spec t3a-unread)) — owner session t3a-unread, beat unreadable" <<<"$out")|$(t3_active t3a-gone)|$(t3_active t3a-unread)" \
+  "1|1|true|true"
+t3_repo
+t3_start t3a-only; beat t3a-only 181
+err=$(t3 --session t3-caller stop --stale --dead 2>&1 >/dev/null); st=$?
+check "stop --stale --dead (a): only a gone owner exits 3" "$st|$err|$(t3_active t3a-only)" "3|auto-run: no auto run has a gone owner|true"
+out=$(t3 --session t3-caller stop --stale 2>/dev/null); st=$?
+check "stop --stale (a): the plain stop takes the gone owner's run" \
+  "$st|$(grep -cxF "auto-run: stopped $(t3_id t3a-only) ($(t3_spec t3a-only)) — owner session t3a-only is gone (beat 3m old)" <<<"$out")|$(t3_active t3a-only)" "0|1|false"
+
+# (b) the caller's own run is never stopped, its owner dead or not
+t3_repo
+t3_start t3b-own; beat t3b-own 100000
+t3 --session t3b-own stop --stale >/dev/null 2>&1; st1=$?
+t3 --session t3b-own stop --stale --dead >/dev/null 2>&1; st2=$?
+out=$(t3 --session t3b-own stop --stale --run "$(t3_id t3b-own)" 2>/dev/null); st3=$?
+check "stop --stale (b): the caller's own run stays active" "$st1|$st2|$st3|$out|$(t3_active t3b-own)" "3|3|3||true"
+
+# (c) --run takes only the runs it names
+t3_repo
+t3_start t3c-a; t3_start t3c-b; t3_start t3c-u
+beat t3c-a 1800; beat t3c-b 1800; t3_unreadable t3c-u
+out=$(t3 --session t3-caller stop --stale --run "$(t3_id t3c-a)" 2>/dev/null); st=$?
+check "stop --stale --run (c): stops the named run and says nothing of another" \
+  "$st|$(t3_active t3c-a)|$(t3_active t3c-b)|$(grep -c "$(t3_id t3c-b)" <<<"$out")|$(grep -c 't3c-b' <<<"$out")" "0|false|true|0|0"
+out=$(t3 --session t3-caller stop --stale --run "$(t3_id t3c-u)" 2>/dev/null); st=$?
+check "stop --stale --run (c): a named run whose beat is unreadable stays, said" \
+  "$st|$(t3_active t3c-u)|$out" "3|true|auto-run: gone, not dead: $(t3_id t3c-u) ($(t3_spec t3c-u)) — owner session t3c-u, beat unreadable"
+
+# (d) --dry-run says what it would do and changes nothing
+t3_repo
+t3_start t3d-dead; t3_start t3d-gone; t3_start t3d-unread
+beat t3d-dead 1800; beat t3d-gone 181; t3_unreadable t3d-unread
+before=$(t3_sums)
+out=$(t3 --session t3-caller stop --stale --dead --dry-run 2>/dev/null); st=$?
+check "stop --stale --dead --dry-run (d): would stop the dead owner's run, says the gone ones" \
+  "$st|$(grep -cxF "auto-run: would stop $(t3_id t3d-dead) ($(t3_spec t3d-dead)) — owner session t3d-dead is gone (beat 30m old)" <<<"$out")|$(grep -c '^auto-run: gone, not dead: ' <<<"$out")|$(grep -c '^auto-run: stopped ' <<<"$out")" "0|1|2|0"
+out=$(t3 --session t3-caller stop --stale --dry-run 2>/dev/null); st=$?
+check "stop --stale --dry-run (d): would stop every gone owner's run" \
+  "$st|$(grep -cxF "auto-run: would stop $(t3_id t3d-gone) ($(t3_spec t3d-gone)) — owner session t3d-gone is gone (beat 3m old)" <<<"$out")|$(grep -c '^auto-run: would stop ' <<<"$out")" "0|1|3"
+check "stop --stale --dry-run (d): every run file is byte-identical" "$(t3_sums)" "$before"
+
+# (e) the stopper is recorded, and resume clears it
+t3_repo
+t3_start t3e-own; beat t3e-own 1800
+t3 --session s-abcdef12xyz stop --stale >/dev/null 2>&1; st=$?
+f=$(t3_file t3e-own)
+reason="owner session t3e-own is gone (beat 30m old; stopped by session s-abcdef)"
+check "stop --stale (e): the reason and stoppedBy name the stopping session" \
+  "$st|$(jq -r '"\(.stopped)|\(.stoppedBy)"' < "$f" | tr -d '\r')" "0|$reason|s-abcdef12xyz"
+check "stop --stale (e): the run log's stop row carries the reason" \
+  "$(awk -F'\t' -v r="$reason" '$2 == "stop" && index($5, r) { n++ } END { print n + 0 }' "$T3R/.dforge/sdd/auto-run-log.tsv")" "1"
+beat t3e-new
+t3 --session t3e-new resume --run "$(t3_id t3e-own)" >/dev/null 2>&1; st=$?
+check "stop --stale (e): resume clears stoppedBy" "$st|$(jq -r '"\(.active)|\(has("stoppedBy"))"' < "$f" | tr -d '\r')" "0|true|false"
+
+# (f) no beat, no transcript: an orphan run file a day old is dead
+t3_repo
+t3_start t3f-old; t3_start t3f-new
+rm -f "$HOME/.claude/dforge/sessions/cockpit/t3f-old" "$HOME/.claude/dforge/sessions/cockpit/t3f-new"
+touch -t "$(t3_ago $(( 25 * 3600 )))" "$(t3_file t3f-old)"
+touch -t "$(t3_ago 300)" "$(t3_file t3f-new)"
+out=$(t3 --session t3-caller stop --stale --dead 2>/dev/null); st=$?
+check "stop --stale --dead (f): a 25 h orphan run file stops, a 5 min one stays" \
+  "$st|$(t3_active t3f-old)|$(t3_active t3f-new)|$(grep -c 'is gone (orphan run file)' <<<"$out")" "0|false|true|1"
+
+# (g) a --run ID that names no run says so, apart from a run with no gone owner
+t3_repo
+t3_start t3g-live
+err=$(t3 --session t3-caller stop --stale --run no-such-run 2>&1 >/dev/null); st=$?
+check "stop --stale --run (g): an id that names no run is said" \
+  "$st|$(grep -cxF 'auto-run: no auto run no-such-run here' <<<"$err")|$(t3_active t3g-live)" "3|1|true"
+err=$(t3 --session t3-caller stop --stale --run "$(t3_id t3g-live)" 2>&1 >/dev/null); st=$?
+check "stop --stale --run (g): a named run with a live owner says only the plain line" \
+  "$st|$err" "3|auto-run: no auto run has a gone owner"
+
+# (i) bound answers with its exit alone: 0 for the run's session, 3 for another
+t3_repo
+t3_start t3i-own
+check "bound (i): the run's session is bound, another is not" \
+  "$(t3 --session t3i-own bound >/dev/null 2>&1; echo $?)|$(t3 --session t3i-other bound 2>/dev/null; echo $?)" "0|3"
+
+# (h) with no calling session the reason names no stopper and stoppedBy stays unset
+t3_repo
+t3_start t3h-own; beat t3h-own 1800
+t3 stop --stale >/dev/null 2>&1; st=$?
+check "stop --stale (h): no calling session, no stopper in the reason or stoppedBy" \
+  "$st|$(jq -r '"\(.stopped)|\(has("stoppedBy"))"' < "$(t3_file t3h-own)" | tr -d '\r')" "0|owner session t3h-own is gone (beat 30m old)|false"
+
 # --- with no run, pending and status answer before the libraries load ---
 NORUN="$TMP/norun"; git init -q "$NORUN"
 KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$HERE/../../plugins/dforge/scripts" "$KIT/"
 printf 'exit 99\n' > "$KIT/scripts/lib/context.sh"
 # A session with a binding may have its run elsewhere, so this one has none.
-for sub in pending status; do
+for sub in pending status bound; do
   (cd "$NORUN" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
   check "no run: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
 done
+# Runs of other sessions stay on disk after they stop, so a repository that
+# ever had one must not send every unbound session to the libraries.
+OTHERS="$TMP/others"; git init -q "$OTHERS"
+mkdir -p "$OTHERS/.dforge/sdd/auto-run"
+printf '{"session":"s-other","active":false}\n' > "$OTHERS/.dforge/sdd/auto-run.json"
+printf '{"session":"s-other2","active":true}\n' > "$OTHERS/.dforge/sdd/auto-run/1-1-1.json"
+for sub in pending status; do
+  (cd "$OTHERS" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
+  check "others' runs only: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
+done
+# A run file that names the session, in any field, still takes the full path.
+(cd "$OTHERS" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-other pending) >/dev/null 2>&1; status=$?
+check "a run naming the session: pending loads the libraries" "$status" "99"
+(cd "$OTHERS" && DFORGE_IMPL=sh CLAUDE_CODE_SESSION_ID=s-other bash "$KIT/scripts/auto-run" pending) >/dev/null 2>&1; status=$?
+check "a run naming the env session: pending loads the libraries" "$status" "99"
 (cd "$NORUN" && bash "$AR" --session s-1 pending extra) >/dev/null 2>&1; status=$?
 check "no run: pending with an argument is still a usage error" "$status" "2"
 

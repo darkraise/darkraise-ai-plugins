@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # lib/session-live.sh: a session is live while its cockpit beats, or, with no
-# cockpit, while its transcript is written; gone otherwise, with a reason.
+# cockpit, while its transcript is written; gone otherwise, with a reason;
+# surely dead only on stronger evidence (session_dead).
 set -uo pipefail
 unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ID
 
@@ -56,6 +57,32 @@ check "no session is gone" "$(gone '' | cut -d'|' -f1)" "0"
 # a beat file outranks the transcript: a fresh transcript with an old beat is gone
 transcript s-old
 check "an old beat outranks a fresh transcript" "$(gone s-old | cut -d'|' -f1)" "0"
+
+# session_dead: surely dead, never on an unreadable beat
+dead() { session_dead "$@"; printf '%s|%s' "$?" "$SESSION_GONE_REASON"; } # dead <session> [run file]: status|reason
+now=$(date +%s)
+beat d-29m $(( now - 29 * 60 ))
+check "session_dead: a beat 29 min old is not dead" "$(dead d-29m | cut -d'|' -f1)" "1"
+beat d-30m $(( now - 30 * 60 ))
+check "session_dead: a beat 30 min old is dead" "$(dead d-30m)" "0|beat 30m old"
+beat d-181s $(( now - 181 ))
+check "session_dead: a beat 181 s old is gone, not dead" "$(dead d-181s | cut -d'|' -f1)" "1"
+beat d-abc abc
+check "session_dead: an unreadable beat is never dead" "$(dead d-abc | cut -d'|' -f1)" "1"
+printf '%s\nended %s\n' "$now" $(( now - 4 * 60 )) > "$HOME/.claude/dforge/sessions/cockpit/d-end4"
+check "session_dead: ended 4 min ago with a fresh beat is not dead" "$(dead d-end4 | cut -d'|' -f1)" "1"
+printf '%s\nended %s\n' $(( now - 5 * 60 )) $(( now - 5 * 60 )) > "$HOME/.claude/dforge/sessions/cockpit/d-end5"
+check "session_dead: ended 5 min ago is dead" "$(dead d-end5)" "0|ended"
+transcript d-idle $(( 61 * 60 ))
+check "session_dead: no beat, transcript idle 61 min is dead" "$(dead d-idle)" "0|no beat, transcript idle 1h"
+run="$TMP/run.json"
+printf '{}\n' > "$run"
+touch -t "$(ago $(( 5 * 60 )))" "$run"
+check "session_dead: no beat, no transcript, a run file 5 min old is not dead" "$(dead d-none "$run" | cut -d'|' -f1)" "1"
+touch -t "$(ago $(( 25 * 3600 )))" "$run"
+check "session_dead: no beat, no transcript, a run file 25 h old is dead" "$(dead d-none "$run")" "0|orphan run file"
+check "session_dead: the orphan rule needs the run file" "$(dead d-none | cut -d'|' -f1)" "1"
+check "session_dead: no session is dead" "$(dead '')" "0|no session"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

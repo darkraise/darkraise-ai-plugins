@@ -147,7 +147,7 @@ STUB_AGY_MODE=error STUB_AGY_ERROR='Individual quota reached. Please upgrade you
 t1=$(date -u +%s)
 until_at=$(sed -n 's/.* reason=quota until=\([0-9][0-9]*\)$/\1/p' <<<"$out")
 check "quota_until: the status line ends reason=quota until=<epoch>" "$([ -n "$until_at" ] && echo yes || echo "[$out]")" "yes"
-check "quota_until: until is the reset, 71h34m17s after a clock read during the run" \
+check "quota_until: until is the reset, 71h34m17s ahead of the run" \
   "$([ -n "$until_at" ] && [ "$until_at" -ge $((t0 + 257657)) ] && [ "$until_at" -le $((t1 + 257657)) ] && echo yes || echo "$until_at")" "yes"
 rm -rf "$DR_AGY_SESSION_DIR"; STUB_AGY_MODE=error STUB_AGY_ERROR='RESOURCE_EXHAUSTED quota' run --kind task --tier heavy --prompt "$TMP/prompt.md"
 lacks "quota_until: a quota with no reset prints no until=" "$out" "until="

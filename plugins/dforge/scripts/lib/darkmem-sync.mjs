@@ -323,11 +323,13 @@ async function main(argv, {
         throw new StateError(unsaved(cfg.statePath, error));
       }
     };
+    const timeoutMs = Number(env.DARKMEM_SYNC_TIMEOUT_MS) || 10000;
     const client = createClient({
       url: cfg.url,
       apiKey: cfg.apiKey,
       runKey: runKey({ cwd, env }),
-      timeoutMs: Number(env.DARKMEM_SYNC_TIMEOUT_MS) || 10000,
+      timeoutMs,
+      connectTimeoutMs: Math.min(Number(env.DARKMEM_CONNECT_TIMEOUT_MS) || 3000, timeoutMs),
     });
     const roots = { docsRoot: cfg.documents.root, workRoot: path.join(cfg.mirror, "work"), worktreeRoot: cfg.worktreeRoot, families };
     // darkmem's older (superpowers/ or forge/) uris move before anything

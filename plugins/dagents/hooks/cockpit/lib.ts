@@ -1,4 +1,4 @@
-import type { CockpitAutoRun, CockpitFinish } from '../../types'
+import type { CockpitAutoRun, CockpitFinish, CockpitStoppedRun } from '../../types'
 
 // Pure helpers, kept apart from the hooks so tests can reach them directly.
 
@@ -1979,6 +1979,65 @@ export function goneRuns(texts: string[], isAlive: (session: string) => boolean 
     const owner = activeRunOwner(text)
     return owner !== null && isAlive(owner) === false
   })
+}
+
+/** A spec path as the pane names it: the file name without its `YYYY-MM-DD-` prefix and `-design.md`. */
+export function specName(spec: string): string {
+  return (spec.split(/[\\/]/).pop() ?? spec).replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/-design\.md$/, '')
+}
+
+/**
+ * A run file's box when one of `sessionIds` stopped it because its owner was
+ * gone (scripts/auto-run stop --stale): C10's rows; null otherwise.
+ */
+export function stoppedRunBox(text: string, sessionIds: readonly string[]): CockpitStoppedRun | null {
+  const s = runFields(text)
+  if (s === null || s.active === true) return null
+  const { stopped, stoppedBy, spec } = s
+  if (typeof stopped !== 'string' || !stopped.startsWith('owner session ') || !stopped.includes(' is gone')) return null
+  if (typeof stoppedBy !== 'string' || !sessionIds.includes(stoppedBy)) return null
+  // A repository can ship a run file, and ↻ Resume run puts its id and spec in
+  // a prompt submitted as the person's own: only plain ones get a box, and a
+  // workspace holding a control character gets none. The workspace itself never
+  // reaches the prompt: it is only cd-prefix --dir's argument, which prints
+  // git's own spelling of a checkout of this repository, or nothing.
+  const id = runIdOf(text)
+  const path = typeof spec === 'string' ? spec : ''
+  const named = typeof s.workspace === 'string' && s.workspace !== '' ? s.workspace : null
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(id) || !/^[A-Za-z0-9._/\\-]{0,240}$/.test(path)) return null
+  if (named !== null && /[\u0000-\u001f\u007f-\u009f]/.test(named)) return null
+  const workspace = named !== null && named.length <= 4096 ? named : null
+  const questions = (Array.isArray(s.decisions) ? s.decisions : []).map(one =>
+    typeof one === 'object' && one !== null && typeof (one as Record<string, unknown>).question === 'string' ? String((one as Record<string, unknown>).question) : '',
+  )
+  const n = questions.length
+  const name = specName(path)
+  return {
+    id,
+    spec: path,
+    workspace,
+    startedAt: typeof s.startedAt === 'string' ? s.startedAt : '',
+    lines: [
+      n === 0 ? `⏹ stopped ${name}` : `⏹ ${n} decision${n === 1 ? '' : 's'} · stopped ${name}`,
+      'left by a closed session',
+      ...questions.slice(0, 3).map(question => `· ${question.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ')}`),
+      ...(n > 3 ? [`+${n - 3} more`] : []),
+    ],
+  }
+}
+
+/** The prompt `↻ Resume run` submits (C9); `prefix` is what `auto-run cd-prefix --dir` printed. */
+export function stoppedRunPrompt(root: string, prefix: string, run: { id: string; spec: string }, resumeSkill: string): string {
+  return `Resume the stopped auto run ${run.id} (${run.spec}): run ${prefix}bash ${root}/scripts/auto-run resume --run ${run.id}, then continue it with ${resumeSkill}.`
+}
+
+/** The settings notice from a doctor report (`{at, count, backup, keys}`); null when it names no key or does not parse. */
+export function settingsNoticeOf(text: string, plugin: string): string | null {
+  const keys = runFields(text)?.keys
+  if (!Array.isArray(keys)) return null
+  const named = keys.filter((key): key is string => typeof key === 'string' && key !== '')
+  if (named.length === 0) return null
+  return `removed ${named[0]}${named.length > 1 ? ` +${named.length - 1} more` : ''} · backup in ~/.${plugin}`
 }
 
 /** A run file's id: its runId, `legacy` without one. */

@@ -66,6 +66,7 @@ if command -v jq >/dev/null 2>&1 && [ -n "$stdin_json" ] \
     cockpit_dir="$HOME/.claude/dagents/sessions/cockpit"
     mkdir -p "$cockpit_dir" 2>/dev/null || true
     find "$cockpit_dir" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
+    find "$HOME/.claude/dagents/sessions/doctor" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
   fi
   # Background work dies with the process, so a launch made before a startup or
   # resume never sends its notification. scripts/turn-end.sh counts only the
@@ -123,8 +124,8 @@ fi
 # recomputes and cleans them; nothing here recomputes or deletes.
 handoffs_line=""
 if [ -n "$roadmap_root" ]; then
-  open_handoffs=$(bash "${SCRIPT_DIR}/with-timeout" 10 bash "${SCRIPT_DIR}/handoff" list "$roadmap_root" 2>/dev/null </dev/null \
-    | tr -d '\r' | awk -F'\t' '$4 < 259200 && ($5 == "unclaimed" || $5 ~ / gone$/)' | grep -c . || true)
+  open_handoffs=$(bash "${SCRIPT_DIR}/with-timeout" 10 bash "${SCRIPT_DIR}/handoff" list --max-age 259200 "$roadmap_root" 2>/dev/null </dev/null \
+    | tr -d '\r' | awk -F'\t' '$5 == "unclaimed" || $5 ~ / gone$/' | grep -c . || true)
   if [ "${open_handoffs:-0}" -ge 1 ]; then
     handoffs_line="$open_handoffs open handoffs (scripts/repo-audit lists them)."
     context="${context}\n\n$(escape_for_json "$handoffs_line")"
@@ -138,6 +139,103 @@ settings_line=$(bash "${SCRIPT_DIR}/dagents-config" workflow 2>/dev/null \
   | head -n 1 | tr -d '\001-\010\013\014\016-\037\r' || true)
 if [ -n "$settings_line" ]; then
   context="${context}\n\n$(escape_for_json "$settings_line")"
+fi
+
+# bounded SECONDS CMD... — CMD under GNU timeout (timeout or gtimeout), else a
+# watchdog. Only GNU timeout will do: it signals CMD's whole process group,
+# where uutils' timeout signals CMD alone and leaves its children running.
+# The watchdog starts CMD under set -m, in its own process group, which the
+# kill takes whole: SIGTERM at the bound, SIGKILL 2 s later.
+_bounded_watchdog() {
+  local seconds=$1 pid watchdog status monitor=1
+  case $- in *m*) ;; *) monitor=0 ;; esac
+  shift
+  set -m
+  "$@" &
+  pid=$!
+  (sleep "$seconds"; kill -TERM -- "-$pid"; sleep 2; kill -KILL -- "-$pid") >/dev/null 2>&1 &
+  watchdog=$!
+  wait "$pid" 2>/dev/null
+  status=$?
+  # A member of CMD's group that outlived it keeps the watchdog, so its
+  # signals still reach the survivor at the bound. Members TERMed with CMD
+  # may still be exiting when CMD's wait returns: give them a second.
+  local tries=0
+  while [ "$tries" -lt 10 ] && kill -0 -- "-$pid" 2>/dev/null; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  if ! kill -0 -- "-$pid" 2>/dev/null; then
+    kill -TERM -- "-$watchdog" 2>/dev/null
+  fi
+  wait "$watchdog" 2>/dev/null
+  [ "$monitor" = 1 ] || set +m
+  return "$status"
+}
+bounded() {
+  if dagents_timeout && "$DAGENTS_TIMEOUT" --version 2>/dev/null | grep -q 'GNU coreutils'; then
+    "$DAGENTS_TIMEOUT" -k 2 "$@"
+  else
+    _bounded_watchdog "$@"
+  fi
+}
+
+# The doctor's --auto pass: stops the runs whose owner is surely dead and
+# removes retired settings, each change said as a line. It runs in the
+# directory the event names, never in the one the hook happened to start in,
+# so it judges only that checkout's runs. Its lines are fitted in bytes (at
+# least the characters), and a cut never splits a UTF-8 character.
+doctor_lines=""
+case ${source_event:-} in
+  startup | resume | clear | fork)
+    if command -v jq >/dev/null 2>&1 && [ -n "${HOME:-}" ] && [ -n "${session_id:-}" ] \
+       && [ -n "$cwd" ] && [ -d "$cwd" ]; then
+      doctor_dir="$HOME/.claude/dagents/sessions/doctor"
+      mkdir -p "$doctor_dir" 2>/dev/null || true
+      doctor_out=$(cd "$cwd" && bounded 10 bash "${DAGENTS_DOCTOR:-$SCRIPT_DIR/doctor}" --auto --session "$session_id" \
+        --report "$doctor_dir/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-').json" </dev/null 2>/dev/null)
+      doctor_rc=$?
+      case $doctor_rc in
+        0 | 1 | 124 | 137 | 143)
+          doctor_lines=$(printf '%s\n' "$doctor_out" | tr -d '\001-\011\013-\037\177' \
+            | DOCTOR_TIMED_OUT=$([ "$doctor_rc" -gt 1 ] && echo 1) LC_ALL=C awk '
+              function cut(s,   t) {
+                if (length(s) <= 240) return s
+                t = substr(s, 1, 240)
+                if (t ~ /[\200-\377]$/) { sub(/[\200-\277]*$/, "", t); if (t ~ /[\300-\377]$/) t = substr(t, 1, length(t) - 1) }
+                return t
+              }
+              $0 == "" { next }
+              {
+                line[++n] = cut("dagents doctor: " $0)
+                if (index($0, "fixed: stopped auto run ") == 1) {
+                  id = substr($0, 25); sub(/ .*/, "", id)
+                  # The id comes from a run file: only a plain one goes into a command.
+                  if (id ~ /^[A-Za-z0-9._-]+$/ && length(id) <= 64) line[++n] = cut("dagents doctor: the owner can resume it: ↻ Resume run in the pane, or scripts/auto-run resume --run " id "; do not resume it unasked")
+                }
+              }
+              END {
+                tail = ""
+                if (ENVIRON["DOCTOR_TIMED_OUT"] != "") tail = "dagents doctor: timed out after 10 s; run /dagents:doctor"
+                room = 1500 - (tail == "" ? 0 : length(tail) + 1)
+                all = 0
+                for (i = 1; i <= n; i++) all += length(line[i]) + 1
+                if (all > room) room -= 60
+                used = 0
+                for (i = 1; i <= n; i++) {
+                  if (used + length(line[i]) + 1 > room) break
+                  print line[i]; used += length(line[i]) + 1
+                }
+                if (tail != "") print tail
+                if (i <= n) print "dagents doctor: " (n - i + 1) " more lines; run /dagents:doctor"
+              }')
+          ;;
+      esac
+    fi
+    ;;
+esac
+if [ -n "$doctor_lines" ]; then
+  context="${context}\n\n$(escape_for_json "$doctor_lines")"
 fi
 
 # dagents reads none of the older names, so a repository that still has them
@@ -206,7 +304,7 @@ fi
 # point leaves, with headroom for the wrapper text.
 if grep -qE '"source"[[:space:]]*:[[:space:]]*"compact"' <<<"$stdin_json" \
    && . "${SCRIPT_DIR}/lib/snapshot.sh" 2>/dev/null; then
-  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#dforge_line} - ${#node_line} - ${#timeout_line} ))
+  cap=$(( 9500 - ${#content} - 400 - ${#roadmap_line} - ${#handoffs_line} - ${#settings_line} - ${#legacy_line} - ${#dforge_line} - ${#node_line} - ${#timeout_line} - ${#doctor_lines} ))
   [ "$cap" -le "$SNAPSHOT_CAP" ] || cap=$SNAPSHOT_CAP
   if [ "$cap" -gt 1000 ]; then
     # Transcript text can carry raw C0 controls (pasted terminal output with
