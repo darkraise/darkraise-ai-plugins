@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ExitError } from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -286,7 +286,7 @@ function nodeCall(fn, shape) {
 }
 
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: HOSTS, version: VERSION, root: REPO_ROOT });
 const T = twins(import.meta.url, ['auto-run', 'session-state'].map((lib) => `${LIB}${lib}.sh`));
 
 const WATCHED = () => [`${F.main}/.dforge`, `${F.wt}/.dforge`, `${F.wt2}/.dforge`, `${F.norun}/.dforge`, `${F.other}/.dforge`, `${F.home}/.claude/dforge/sessions`];

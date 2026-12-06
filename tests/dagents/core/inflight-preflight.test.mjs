@@ -5,7 +5,7 @@ import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as I from '../../../plugins/dagents/scripts/lib/core/in-flight.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -89,7 +89,7 @@ after(() => {
 });
 
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: BASE.HOME, host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: BASE.HOME, host: HOSTS, version: VERSION, root: REPO_ROOT });
 const T = twins(import.meta.url, [`${LIB}/in-flight.sh`]);
 
 // ---- in-flight --------------------------------------------------------------

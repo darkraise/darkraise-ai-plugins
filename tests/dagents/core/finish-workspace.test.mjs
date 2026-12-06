@@ -8,7 +8,7 @@ import * as FL from '../../../plugins/dagents/scripts/lib/core/finish-lock.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
 import * as W from '../../../plugins/dagents/scripts/lib/core/workspace.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -296,7 +296,7 @@ const covered = new Set();
 // in place (`-` for none), so a read case needs no restore. The module runs
 // each case in process the same way: output, status and files must be equal.
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, pids: [wrapper?.pid, sleeper?.pid, F.deadPid].filter(Boolean), starts: [F.liveStart], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: F.home, pids: [wrapper?.pid, sleeper?.pid, F.deadPid].filter(Boolean), starts: [F.liveStart], host: HOSTS, version: VERSION, root: REPO_ROOT });
 const T = twins(import.meta.url, ['auto-run', 'workspace', 'roadmap'].map((lib) => `${LIB}${lib}.sh`));
 
 function compareMany(cases, cwd, extra = {}) {

@@ -23,6 +23,14 @@ export const FIXED_NOW = 1796000000;
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/[\\/]$/, '');
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../../../plugins/dforge/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version;
+// Every name this host goes by: a Mac's lock records carry its LocalHostName
+// (dr_host_id, hostId), which differs from os.hostname().
+export const HOSTS = [os.hostname()];
+if (process.platform === 'darwin') {
+  const r = spawnSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 30000 });
+  const name = r.status === 0 ? r.stdout.trim() : '';
+  if (name && !HOSTS.includes(name)) HOSTS.push(name);
+}
 
 const ENV_KEYS = new Set(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'PATHEXT',
   'COMSPEC', 'MSYS_NO_PATHCONV', 'DFORGE_NOW', 'DFORGE_PAUSE_AT', 'DFORGE_PAUSE_DIR', 'DFORGE_FAIL_AT']);
@@ -95,7 +103,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // ctx.tmp <TMP>, ctx.home <HOME>, ctx.root <ROOT>, ctx.rootW <ROOT_W>, and the
 // lists ctx.pids <PID1>… (a pid keeps the zeros written before it),
 // ctx.commits <COMMIT1>…, ctx.locks <LOCK1>…, ctx.starts <START1>… (process
-// start times), with ctx.host <HOST> and the plugin version ctx.version
+// start times), with ctx.host (a name or a list) <HOST> and the plugin version ctx.version
 // <VERSION>. A path printed in another spelling than the one given keeps
 // that spelling's tag (<TMP:msys>), so a module that prints the wrong
 // spelling still differs from the shell. A longer path is replaced before the
@@ -121,7 +129,7 @@ export function canonical(result, ctx = {}) {
   (ctx.commits ?? []).forEach((v, i) => token(v, `<COMMIT${i + 1}>`));
   (ctx.locks ?? []).forEach((v, i) => token(v, `<LOCK${i + 1}>`));
   (ctx.starts ?? []).forEach((v, i) => token(v, `<START${i + 1}>`));
-  token(ctx.host, '<HOST>');
+  for (const host of [].concat(ctx.host ?? [])) token(host, '<HOST>');
   token(ctx.version, '<VERSION>');
   pairs.sort((a, b) => b[2] - a[2]);
   const text = (s) => pairs.reduce((acc, [re, name]) => acc.replace(re, name), s);

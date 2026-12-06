@@ -9,7 +9,7 @@ import * as G from '../../../plugins/dagents/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dagents/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -246,7 +246,7 @@ const covered = new Set();
 // CASES from CWD: one bash sources the libraries once and runs each case in a
 // subshell; the module runs each in process. Output and status must be equal.
 // The values a case's result holds that differ from one run to the next.
-const CTX = () => ({ tmp, home: F.home, host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const CTX = () => ({ tmp, home: F.home, host: HOSTS, version: VERSION, root: REPO_ROOT });
 const TW = twins(import.meta.url, ['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`));
 
 function compareMany(cases, cwd) {
