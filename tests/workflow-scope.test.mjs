@@ -89,8 +89,18 @@ test('the macos job runs both smoke suites under bash 3.2 and BSD sed', () => {
   assert.doesNotMatch(block, /continue-on-error/);
 });
 
+test('the macos job runs the core node tests, and the flock they need, only in a full run', () => {
+  const steps = job('macos').split(/\n {6}- /).slice(1);
+  for (const name of ['Install flock', 'Core node tests']) {
+    const step = steps.find(text => text.startsWith(`name: ${name}\n`)) ?? '';
+    assert.ok(step, `${name} exists`);
+    assert.match(step, /^ {8}if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.scope == 'full' \}\}$/m, name);
+  }
+});
+
 test('the release job needs every job and dispatches through ci-scope', () => {
   const block = job('release');
+  assert.match(block, /REPOSITORY: \$\{\{ github\.repository \}\}/);
   assert.match(block, /if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(block, /actions: write/);
   assert.match(block, /node scripts\/ci-scope\.mjs release/);
