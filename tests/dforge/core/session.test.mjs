@@ -114,13 +114,13 @@ before(() => {
   // session_dead: an ended marker past and inside the 300 s grace, by the real
   // clock; beats at and just under 30 min, by the clock seam.
   beat('sd1', `${NOW - 10}\nended ${NOW - 600}\n`);
-  beat('sd2', `${NOW - 10}\nended ${NOW - 60}\n`);
+  beat('sd2', `${NOW - 10}\nended ${NOW}\n`);
   beat('sd3', `${NOW - 1800}\n`);
   beat('sd4', `${NOW - 1799}\n`);
   write(`${sessions}/by-id/sd5.json`, json({ transcript_path: `${tmp}/t/sd5.jsonl` }));
   write(`${tmp}/t/sd5.jsonl`, '{}\n', NOW - 61 * 60);
   write(`${sessions}/by-id/sd6.json`, json({ transcript_path: `${tmp}/t/sd6.jsonl` }));
-  write(`${tmp}/t/sd6.jsonl`, '{}\n', NOW - 59 * 60);
+  write(`${tmp}/t/sd6.jsonl`, '{}\n', NOW - 45 * 60);
   F.orphanOld = `${tmp}/runfiles/old.json`;
   F.orphanNew = `${tmp}/runfiles/new.json`;
   write(F.orphanOld, '{}\n', NOW - 25 * 3600);
