@@ -10,7 +10,7 @@ import {
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
-import { spawnFound, strerror, toNative } from './paths.mjs';
+import { msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, planLedger, planLedgerAny,
   planLocate,
@@ -19,9 +19,9 @@ import { registerField } from './register.mjs';
 import {
   arBeatAge, arBlockers, arBound, arCreate, arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice,
   arLockRefusal, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId,
-  arRunLive, arRunsJson, arSameCheckout, arSettleWorkspace, arState, arUpdate, arUseFile, arVersionCheck, arWriteOk,
-  AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sessionDead,
-  sessionGone,
+  arRunLive, arRunPrimary, arRunsJson, arSameCheckout, arSettleWorkspace, arState, arUpdate, arUseFile, arVersionCheck,
+  arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile, sessionDead,
+  sessionGone, sessionSafe,
 } from './session.mjs';
 import { target as nextStepTarget } from './next-step.mjs';
 import { umMark, umMarkRequest, umPlanRel } from './usage-marker.mjs';
@@ -326,6 +326,105 @@ function listLines(runs) {
       + ` — workspace ${ws || 'none'} — spec ${parts.slice(6).join('\x1f')}`);
   }
   return lines;
+}
+
+const quote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
+
+// ar_checkout: where the run's steps run — its recorded workspace while that
+// exists, else the worktree holding the plan's ledger, else the run's primary.
+function arCheckout() {
+  const primary = arRunPrimary();
+  if (primary === null) return null;
+  const ws = get('workspace');
+  if (ws && isDir(ws)) return ws;
+  const plan = get('plan');
+  if (plan) {
+    let found = null;
+    try {
+      found = quiet(() => planLedgerAny(primary, plan));
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    if (found !== null && found[1]) return found[1];
+  }
+  return primary;
+}
+
+// _ar_checkout_top: CHECKOUT's top level, as a native path, when CHECKOUT is
+// PRIMARY's repository's main checkout or one of its linked worktrees, at its
+// top; else null, naming both. A directory posing as a git dir (it names the
+// common dir and itself as its work tree) has itself as its git dir, which is
+// neither the common dir nor one of its worktrees.
+function checkoutTop(checkout, primary) {
+  const revParse = (dir, args) => git(['-C', toNative(dir), 'rev-parse', ...args], { quietErr: true }).stdout.replace(/\r/g, '');
+  const [top = '', common = '', gitdir = ''] = sub(revParse(checkout,
+    ['--show-toplevel', '--path-format=absolute', '--git-common-dir', '--absolute-git-dir'])).split('\n');
+  const pcommon = sub(revParse(primary, ['--path-format=absolute', '--git-common-dir']));
+  const slash = gitdir.lastIndexOf('/');
+  const gitdirUp = slash < 0 ? gitdir : gitdir.slice(0, slash);
+  if (top && arSameCheckout(top, checkout) && common && pcommon && sameFile(common, pcommon)
+      && gitdir && (sameFile(gitdir, common) || sameFile(gitdirUp, `${common}/worktrees`))) return toNative(top);
+  warn(`auto-run: ${checkout.replace(/[\x00-\x1f\x7f]/g, ' ')} is not a checkout of ${primary}`);
+  return null;
+}
+
+// ar_cd_prefix: "cd '<DIR>' && " when DIR (the run's checkout by default) is
+// outside the directory the caller's session started in; nothing when inside
+// it or when that directory is unknown. The cd names git's top level of DIR,
+// which must be a top-level checkout of the working directory's repository;
+// otherwise null and no cd.
+function cdPrefixText(dir) {
+  const sid = process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
+  const rec = `${msysVar('HOME') || ''}/.claude/dagents/sessions/by-id/${sessionSafe(sid)}.json`;
+  if (!isFile(rec)) return '';
+  let record;
+  try {
+    record = JSON.parse(fs.readFileSync(fsPath(rec), 'utf8'));
+  } catch {
+    return '';
+  }
+  // .cwd // empty | strings
+  const value = jqField(record, 'cwd');
+  if (value === undefined || typeof value !== 'string') return '';
+  let cwd = sub(value.replace(/\r/g, ''));
+  if (!cwd) return '';
+  const checkout = dir || arCheckout();
+  if (!checkout) return '';
+  cwd = toNative(cwd);
+  const spelled = toNative(checkout);
+  if (spelled === cwd || spelled.startsWith(`${cwd}/`)) return '';
+  // Another spelling of the same directory (an 8.3 short name under Git Bash,
+  // a symlink) matches by identity: the checkout or one of its parents.
+  if (isDir(cwd)) {
+    let d = checkout;
+    while (d) {
+      // A bare drive is its root to MSYS; node would stat its own working
+      // directory on that drive.
+      if (sameFile(win32 && /^[A-Za-z]:$/.test(d) ? `${d}/` : d, cwd)) return '';
+      const i = d.lastIndexOf('/');
+      const up = i < 0 ? d : d.slice(0, i);
+      if (up === d) break;
+      d = up;
+    }
+  }
+  const primary = arPrimaryRoot();
+  if (!primary) {
+    warn(`auto-run: no repository to check ${checkout.replace(/[\x00-\x1f\x7f]/g, ' ')} against`);
+    return null;
+  }
+  const top = checkoutTop(checkout, primary);
+  return top === null ? null : `cd ${quote(top)} && `;
+}
+
+function cdPrefix(args) {
+  if (!(args.length === 0 || (args.length === 2 && args[0] === '--dir' && args[1]))) return usage();
+  // A named directory needs no run: the pane's Resume button asks from a
+  // session that owns none.
+  if (args.length !== 2 && !bound()) return 3;
+  const text = cdPrefixText(args[1] || '');
+  if (text === null) return 4;
+  out(text);
+  return 0;
 }
 
 // ar_review_skipped: 0 while FAMILY's recorded skip lasts, 1 when it does
@@ -1716,7 +1815,7 @@ function afterCompact(args) {
 }
 
 const COMMANDS = {
-  status, pending, counters, list, decision, ruling, 'review-skipped': reviewSkipped,
+  status, pending, counters, list, 'cd-prefix': cdPrefix, decision, ruling, 'review-skipped': reviewSkipped,
   start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase, 'task-complete': taskCompleteCmd,
   compacted, failure, stalled, 'api-error': apiError, total, 'review-skip': reviewSkip, resumed, carried,
   switch: switchCmd, verdict, 'after-compact': afterCompact,

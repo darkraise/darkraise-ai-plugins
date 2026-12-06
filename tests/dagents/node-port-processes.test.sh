@@ -56,7 +56,7 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${2:-}" >> %q\nexec %q "$@"\n' "$T
 chmod +x "$TMP/probe/node"
 PROBE_PATH="$TMP/probe:$PATH"
 # The subcommands the auto-run wrapper leaves to the shell.
-SHELL_ONLY=' cd-prefix log due preflight '
+SHELL_ONLY=' log due preflight '
 FORBIDDEN='jq|tr|awk|gawk|mawk|nawk|sed|gsed|grep|egrep|fgrep|dirname|basename|date|mktemp|stat'
 
 # section START END — the lines of the diff suite from the one that starts
