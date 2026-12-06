@@ -144,9 +144,8 @@ test('release: dagents\' Windows shards may be skipped only where dagents-change
   }
 });
 
-test('release: a slice, another ref, or any job not passing does not', () => {
+test('release: another ref, or any job of a full run not passing, does not', () => {
   const cases = [
-    ['slice', { SCOPE: 'slice', NEEDS: needs() }],
     ['a branch', { REF: 'refs/heads/feature', NEEDS: needs() }],
     ['validate failed', { NEEDS: needs({ validate: 'failure' }) }],
     ['a Windows shard cancelled', { NEEDS: needs({ windows: 'cancelled' }) }],
@@ -161,4 +160,52 @@ test('release: a slice, another ref, or any job not passing does not', () => {
     assert.ok(r.stdout.trim().length > 0, `${name}: says why`);
   }
   assert.equal(release({ NEEDS: 'not json' }).status, 2);
+});
+
+// A push slice: windows-dagents never runs, and the dagents Linux jobs run only
+// when dagents-changes found a change.
+const sliceNeeds = (dagents, over = {}) => {
+  const all = JSON.parse(needs({ 'windows-dagents': 'skipped', ...(dagents === 'false' ? { 'validate-dagents': 'skipped', 'validate-dagents-shards': 'skipped' } : {}), ...over }));
+  all['dagents-changes'].outputs = { dagents };
+  return JSON.stringify(all);
+};
+const lastFull = (conclusion, sha = 'f'.repeat(40)) => ({ databaseId: 31, displayTitle: 'Validate marketplace (full)', headSha: sha, conclusion });
+const sliceRelease = (t, runs, env = {}) => {
+  const { gh } = scratch(t);
+  return release({ SCOPE: 'slice', REPOSITORY: 'o/r', CI_SCOPE_GH: runs === 'fail' ? gh([], true) : gh(runs), NEEDS: sliceNeeds('true'), ...env });
+};
+
+test('release: a green slice of main releases when the last full run passed', t => {
+  const r = sliceRelease(t, [{ ...lastFull('failure'), displayTitle: 'Validate marketplace (slice)' }, lastFull('success')]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(sliceRelease(t, [lastFull('success')], { NEEDS: sliceNeeds('false') }).status, 0, 'dagents unchanged, its Linux jobs skipped');
+});
+
+test('release: a failed last full run holds a green slice back, naming the run', t => {
+  const r = sliceRelease(t, [lastFull('failure', 'abcdef1'.padEnd(40, '0')), lastFull('success')]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /No release: full run 31 on abcdef1 failed; the next green full run releases\./);
+});
+
+test('release: a slice whose full-run lookup fails does not release', t => {
+  const r = sliceRelease(t, 'fail');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /No release: .*HTTP 403/);
+});
+
+test('release: a slice needs its dagents Linux jobs unless dagents is unchanged', t => {
+  for (const [name, needsJson, job] of [
+    ['changed dagents, its jobs skipped', sliceNeeds('true', { 'validate-dagents': 'skipped' }), 'validate-dagents'],
+    ['no answer, its jobs skipped', sliceNeeds(undefined, { 'validate-dagents': 'skipped', 'validate-dagents-shards': 'skipped' }), 'validate-dagents'],
+    ['the Windows slice failed', sliceNeeds('true', { windows: 'failure' }), 'windows'],
+    ['macos failed', sliceNeeds('true', { macos: 'failure' }), 'macos'],
+  ]) {
+    const r = sliceRelease(t, [lastFull('success')], { NEEDS: needsJson });
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout, new RegExp(`${job} is `), name);
+  }
+});
+
+test('release: a slice on any ref but main does not', t => {
+  for (const REF of ['refs/heads/feature', 'refs/pull/7/merge', '']) assert.equal(sliceRelease(t, [lastFull('success')], { REF }).status, 1, REF);
 });
