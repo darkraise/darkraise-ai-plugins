@@ -25,7 +25,7 @@ import {
   arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId, arRunLive,
   arRunPrimary, arRunsJson, arSameCheckout, arSeenOk, arSettleWorkspace, arState, arStateDir, arUpdate, arUseFile,
   arVersionCheck, arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
-  sessionGone, sessionSafe,
+  sessionDead, sessionGone, sessionSafe,
 } from './session.mjs';
 import { target as nextStepTarget } from './next-step.mjs';
 import { umMark, umPlanRel } from './usage-marker.mjs';
@@ -34,7 +34,7 @@ import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]
        auto-run [--session ID] resume [--run ID]
        auto-run list
-       auto-run [--session ID] status | pending | task-complete | resumed | switch | stalled | carried
+       auto-run [--session ID] bound | status | pending | task-complete | resumed | switch | stalled | carried
        auto-run [--session ID] cd-prefix [--dir DIR]
        auto-run [--session ID] setup-branch NAME
        auto-run [--session ID] compacted [--seconds N]
@@ -46,7 +46,7 @@ const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--i
        auto-run [--session ID] decision add --id ID --question Q [--options O] [--opus-reason R] [--task N]
        auto-run [--session ID] decision list | decision clear [--id ID]
        auto-run [--session ID] ruling add TEXT | ruling list
-       auto-run [--session ID] stop [--reason TEXT] | stop --stale
+       auto-run [--session ID] stop [--reason TEXT] | stop --stale [--dead] [--run ID]... [--dry-run]
        auto-run [--session ID] after-compact
        auto-run [--session ID] due --tokens N
        auto-run [--session ID] review-skip FAMILY [--until EPOCH] | review-skipped FAMILY
@@ -59,8 +59,14 @@ clear --phase is for a phase transition (the switch or finishing) and never a
       self-resume; a plain clear is one, and the third in a row stops the run
       (exit 5).
 stop --stale stops every run here whose owner session is gone, from any
-      session, and prints each one's pending decisions and rulings; exit 3
-      when no owner is gone.
+      session but never the caller's own, and prints each one's pending
+      decisions and rulings; exit 3 when no owner is gone.
+      --dead stops only runs whose owner is surely dead (session_dead).
+      --run ID considers only the runs named; one whose beat is unreadable stays,
+      and an ID that names no run is said on stderr.
+      --dry-run prints what it would stop and changes nothing.
+bound exits 0 when a run is bound to this session and 3 when none is, and
+      prints nothing: status without the status line and the settings read.
 list prints one line per run of this repository: its id, state, phase,
       isolation, owner session and liveness, workspace and spec.
 resume resumes the stopped run whose workspace (its home while it has none)
@@ -73,7 +79,10 @@ total adds one to a run total of an active run, bound or not (hooks book
       session's binding to a run in another checkout, as every command
       does, and otherwise act on this checkout's.
 cd-prefix prints "cd '<checkout>' && " when the run's checkout (or DIR) is
-      outside the directory this session started in, and nothing otherwise.
+      outside the directory this session started in, and nothing otherwise;
+      with --dir it needs no run. DIR must be a top-level checkout of the
+      working directory's repository, and the run's checkout one of the run's
+      repository: otherwise exit 4 and no cd. The cd names git's top level.
 task-complete, phase execute|final|finish, setup-branch, clear and switch
       change nothing outside the run's repository: they exit 7 and print the
       command to run instead.
@@ -594,22 +603,28 @@ function requireCheckout() {
   return 7;
 }
 
-// The update ar_stop and ar_stop_file make.
-const stopUpdate = (reason, kind, at) => (state) => {
+// The update ar_stop and ar_stop_file make; ar_stop_file's also keeps BY, the
+// stopping session, as stoppedBy, and deletes the field when BY is empty.
+const stopUpdate = (reason, kind, at, by) => (state) => {
   state.active = false;
   state.stopped = reason === '' ? null : jqArgPath(reason);
   state.pending = null;
   state.stoppedAt = at;
   state.stoppedKind = kind === '' ? null : kind;
+  if (by === '') delete state.stoppedBy;
+  else if (by !== undefined) state.stoppedBy = jqArgPath(by);
   return state;
 };
 
 // ar_stop_file: stop the run in FILE whoever owns it, under the file's lock,
-// and settle a held finish lock of the run. The caller holds the run
-// directory's lock.
-function arStopFile(file, reason, kind = '') {
-  const rc = lockedStatus(file, () => arPut(file, stopUpdate(reason, kind, isoNow())));
+// and settle a held finish lock of the run. STOPPER is kept as stoppedBy.
+// SAID is printed once the stop is written, before the settle, so a caller
+// killed while git settles the lock still said the stop. The caller holds the
+// run directory's lock.
+function arStopFile(file, reason, kind = '', stopper = '', said = '') {
+  const rc = lockedStatus(file, () => arPut(file, stopUpdate(reason, kind, isoNow(), stopper)));
   if (rc !== 0) return rc;
+  if (said) out(`${said}\n`);
   arLogTo(file, 'stop', reason);
   if (withEnv({ AR_LOCK_PRIMARY: arFilePrimary(file) }, () => flSettleForRun(arRunId(file))) !== 0) {
     warn(`auto-run: could not settle the finish lock of run ${arRunId(file)}; see finish-lock status`);
@@ -1056,6 +1071,7 @@ function resumeLocked(path) {
     s.session = sessionId();
     s.rebind = false;
     s.stopHistory = [...alt(s.stopHistory, []), { reason: field(s, 'stopped'), at: alt(field(s, 'stoppedAt'), null), resumedAt: at }];
+    delete s.stoppedBy;
     Object.assign(s, {
       stopped: null, stoppedAt: null, stoppedKind: null, stalls: 0, resumes: 0, failures: 0, apiErrors: 0,
       compactionsSinceTask: 0, progressMark: null, compactionsSinceProgress: 0, stalledAt: null, pending: null,
@@ -1229,29 +1245,78 @@ function setupBranch(args) {
   });
 }
 
+// jq's gsub("[[:cntrl:]]+"; " ") on a value's tostring.
+const fold = (v) => (typeof v === 'string' ? v : compactText(v)).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');
+
+// $(…)'s lines: every trailing newline cut, nothing when empty.
+const subLines = (items) => {
+  const text = sub(items.map((item) => `${item}\n`).join(''));
+  return text === '' ? [] : text.split('\n');
+};
+
+// _ar_stale_block: what stop --stale says for the run in FILE, printed whole
+// before the settle: STOPLINE, a line per pending decision and per ruling,
+// then an end line naming the id only when it is plain. A failed decisions
+// read is said, so the count is never taken as none.
+function staleBlock(file, stopLine) {
+  const v = readJson(file);
+  const each = (key) => {
+    const value = jqField(v, key);
+    return value === undefined ? undefined : jqEach(alt(value, []));
+  };
+  const decisions = each('decisions');
+  const rulings = each('rulings');
+  const lines = [stopLine];
+  if (decisions !== undefined) for (const line of subLines(decisions.map(compactText))) lines.push(`pending decision: ${line}`);
+  else lines.push('auto-run: decisions unreadable');
+  if (rulings !== undefined) for (const line of subLines(rulings.map(fold))) lines.push(`ruling: ${line}`);
+  const rid = arRunId(file);
+  lines.push(rid.length <= 64 && /^[A-Za-z0-9._-]+$/.test(rid) ? `auto-run: end of stop ${rid}` : 'auto-run: end of stop');
+  return lines.join('\n');
+}
+
 // ar_stop_stale: stop, from any session, every active run here whose owner
-// is gone, and print what each leaves undecided; 3 when no owner is gone.
-function stopStale() {
+// is gone, and print what each leaves undecided. The caller's own run is
+// never stopped. DEAD stops only a surely dead owner's run; NAMED, each --run
+// id padded with spaces (AR_STALE_RUNS), limits the runs considered and keeps
+// a named run whose beat is unreadable; DRY says what would stop and changes
+// nothing. 3 when no run stopped or would.
+function stopStale(dead, dry, named) {
+  const wants = named.split(/[ \t\n]+/).filter(Boolean);
   return arDirLocked(() => {
     const runs = arRunsJson();
     if (runs === null) return 1;
-    const active = runs.filter((run) => run.active).sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
+    const caller = process.env.AR_SESSION || '';
+    const by = caller.slice(0, 8);
+    for (const id of wants) if (!runs.some((run) => run.id === id)) warn(`auto-run: no auto run ${id} here`);
+    const listed = runs.filter((run) => run.active && !/[\n\r\x1f]/.test(run.file))
+      .sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
     let n = 0;
-    for (const parts of joined(active.map((run) => [run.file, alt(run.session, ''), run.id, alt(run.spec, 'none')]))) {
+    for (const parts of joined(listed.map((run) => [run.file, fold(alt(run.session, '')), fold(run.id), fold(alt(run.spec, 'none'))]))) {
       const [file = '', sid = '', id = ''] = parts;
-      if (!file || sessionGone(sid) === null) continue;
-      if (arStopFile(file, `owner session ${sid} is gone`) !== 0) return 1;
+      const spec = rest(parts, 3);
+      if (!file) continue;
+      if (sid !== '' && sid === caller) continue;
+      if (named && !named.includes(` ${id} `)) continue;
+      let why;
+      const judged = dead ? sessionDead(sid, file) : null;
+      if (judged?.dead) why = judged.reason;
+      else {
+        why = sessionGone(sid);
+        if (why === null) continue;
+        if (dead || (named && why === 'beat unreadable')) {
+          out(`auto-run: gone, not dead: ${id} (${spec}) — owner session ${sid}, ${why}\n`);
+          continue;
+        }
+      }
       n += 1;
-      out(`auto-run: stopped ${id} (${rest(parts, 3)}) — owner session ${sid} is gone\n`);
-      const v = readJson(file);
-      const prefixed = (prefix, key, text) => {
-        const items = isObject(v) ? jqEach(alt(field(v, key), [])) : undefined;
-        if (items === undefined) return;
-        const body = items.map((item) => `${text(item)}\n`).join('').replace(/\r/g, '');
-        out(body.split('\n').slice(0, -1).map((line) => `${prefix}${line}\n`).join(''));
-      };
-      prefixed('pending decision: ', 'decisions', compactText);
-      prefixed('ruling: ', 'rulings', rawText);
+      if (dry) {
+        out(`auto-run: would stop ${id} (${spec}) — owner session ${sid} is gone (${why})\n`);
+        continue;
+      }
+      const reason = by ? `owner session ${sid} is gone (${why}; stopped by session ${by})` : `owner session ${sid} is gone (${why})`;
+      const said = staleBlock(file, `auto-run: stopped ${id} (${spec}) — owner session ${sid} is gone (${why})`);
+      if (arStopFile(file, reason, '', caller, said) !== 0) return 1;
     }
     if (n > 0) return 0;
     warn('auto-run: no auto run has a gone owner');
@@ -1260,7 +1325,18 @@ function stopStale() {
 }
 
 function stop(args) {
-  if (args[0] === '--stale') return args.length === 1 ? stopStale() : usage();
+  if (args[0] === '--stale') {
+    let dead = false;
+    let dry = false;
+    let runs = '';
+    for (let i = 1; i < args.length; i += 1) {
+      if (args[i] === '--dead') dead = true;
+      else if (args[i] === '--dry-run') dry = true;
+      else if (args[i] === '--run' && i + 1 < args.length && args[i + 1] !== '') runs += ` ${args[(i += 1)]} `;
+      else return usage();
+    }
+    return stopStale(dead, dry, runs);
+  }
   let reason = '';
   if (args[0] === '--reason') {
     if (args.length !== 2) return usage();
