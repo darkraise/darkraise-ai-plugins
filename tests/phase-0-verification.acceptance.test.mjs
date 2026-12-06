@@ -91,8 +91,14 @@ test('A11: ci-scope release exits 0 for a full run of main where every job succe
   assert.equal(releaseGate({}, needsJson()), 0);
 });
 
-test('A12: ci-scope release exits non-zero for a slice run, whatever else passed', () => {
-  assert.notEqual(releaseGate({ SCOPE: 'slice' }, needsJson()), 0);
+// Owner ruling 2026-12-06: a green push slice of main releases, so A12 now
+// holds a slice back only while the last full run of main is red.
+test('A12: ci-scope release exits non-zero for a slice run of main whose last full run failed, whatever else passed', t => {
+  const { gh } = scope(t);
+  const sliceNeeds = JSON.parse(needsJson({ 'windows-dagents': 'skipped' }));
+  sliceNeeds['dagents-changes'].outputs = { dagents: 'true' };
+  const failed = gh([{ ...FULL_RUN(41, 'a'.repeat(40)), conclusion: 'failure' }]);
+  assert.notEqual(releaseGate({ SCOPE: 'slice', REPOSITORY: 'o/r', CI_SCOPE_GH: failed }, JSON.stringify(sliceNeeds)), 0);
   assert.notEqual(releaseGate({ SCOPE: '' }, needsJson()), 0);
 });
 

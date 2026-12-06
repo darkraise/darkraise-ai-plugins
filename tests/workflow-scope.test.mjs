@@ -91,6 +91,7 @@ test('the macos job runs both smoke suites under bash 3.2 and BSD sed', () => {
 
 test('the release job needs every job and dispatches through ci-scope', () => {
   const block = job('release');
+  assert.match(block, /REPOSITORY: \$\{\{ github\.repository \}\}/);
   assert.match(block, /if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(block, /actions: write/);
   assert.match(block, /node scripts\/ci-scope\.mjs release/);
