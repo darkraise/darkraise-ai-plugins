@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dforge/scripts/lib/core/register.mjs';
-import { shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -92,8 +92,10 @@ const F = {};
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
+  fs.utimesSync(file, FIXED_NOW, FIXED_NOW);
 };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
 const commit = (cwd, file, text, message) => {
   write(`${cwd}/${file}`, text);
   git(cwd, 'add', file);
@@ -232,22 +234,28 @@ function nodeCall(fn, shape) {
   }
 }
 
+const T = twins(import.meta.url, [`${SCRIPTS}lib/register.sh`]);
+
 // Run in CWD with HOME: the shell through shell-diff, the module in process.
 function compare(cwd, home, label, script, fn, shape) {
-  const env = { ...process.env, HOME: home, PWD: cwd };
-  delete env.NODE_TEST_CONTEXT;
-  const shell = shellCall('register', 'eval', [script], { cwd, env });
-  const saved = { cwd: process.cwd(), PWD: process.env.PWD, HOME: process.env.HOME };
+  const env = caseEnv({ HOME: home, PWD: cwd, DFORGE_NOW: String(FIXED_NOW), TZ: 'UTC', ...(wrapper && { DFORGE_WRAPPER_PID: wrapper.pid }) });
+  const shell = T.shell ? shellCall('register', 'eval', [script], { cwd, env }) : undefined;
+  const saved = { cwd: process.cwd(), env: { ...process.env } };
+  const reset = (to) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, to);
+  };
   process.chdir(cwd);
-  Object.assign(process.env, { PWD: cwd, HOME: home });
+  reset(env);
   let node;
   try {
     node = nodeCall(fn, shape);
   } finally {
     process.chdir(saved.cwd);
-    Object.assign(process.env, { PWD: saved.PWD, HOME: saved.HOME });
+    reset(saved.env);
   }
-  assert.deepEqual(node, shell, `${label} in ${cwd} (HOME ${home})`);
+  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT };
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} (HOME ${home})`, ctx), fn: label, node: canonical(node, ctx), shell: shell && canonical(shell, ctx) });
 }
 
 const roots = (s) => [s.top, s.docsStore, s.docsRoot, s.progressStore, s.ledgerRoot, s.handoffDir, s.project];

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ExitError } from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { runBatch, shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -22,7 +22,7 @@ ar_primary_root ar_run_live _ar_path_find ar_state_dir _ar_runs_ledgers ar_run_d
 ar_create ar_version_check ar_plugin_version session_transcript _session_safe session_gone session_dead session_age_text
 session_beat_file session_beat_age ar_path_cache ar_refusal ar_run_primary`.split(/\s+/);
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 let tmp;
 const F = {};
 let BASE;
@@ -31,10 +31,11 @@ let wrapper;
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
-  if (mtime !== undefined) fs.utimesSync(file, mtime, mtime);
+  fs.utimesSync(file, mtime ?? NOW, mtime ?? NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
 
 before(() => {
   tmp = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/session-`)));
@@ -136,10 +137,7 @@ before(() => {
   write(`${home}/.claude/projects/.p0/s14.jsonl`, '{}\n', NOW);
   write(`${sessions}/by-id/s.x.json`, '[1]\n');
 
-  BASE = { ...process.env, HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' };
-  for (const key of Object.keys(BASE)) {
-    if (/^(AR_|DAGENTS_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
-  }
+  BASE = caseEnv({ HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' });
   wrapper = wrapperSleeper();
   if (wrapper) BASE.DAGENTS_WRAPPER_PID = wrapper.pid;
 });
@@ -231,6 +229,10 @@ function nodeCall(fn, shape) {
   }
 }
 
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, pids: wrapper ? [wrapper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${LIB}auto-run.sh`]);
+
 const WATCHED = () => [`${F.main}/.dagents`, `${F.wt}/.dagents`, `${F.wt2}/.dagents`, `${F.norun}/.dagents`, `${F.other}/.dagents`, `${F.home}/.claude/dagents/sessions`];
 
 // The shell function in bash and the module's twin in process, from CWD with
@@ -243,14 +245,17 @@ function compare([label, script, fn, shape, opts = {}], cwd, extra = {}) {
   // Every script that sources these libraries runs under set -uo pipefail. A
   // test's caller reads only whether it holds, not jq's status.
   const run = shape === 'bool' ? `${script} || exit 1` : script;
-  const shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
-  shell.files = tree(dirs);
-  restore(dirs, saved);
+  let shell;
+  if (T.shell) {
+    shell = shellCall(opts.lib ?? 'auto-run', 'eval', [`set -uo pipefail; ${run}`], { cwd, env: { ...env, PWD: cwd } });
+    shell.files = tree(dirs);
+    restore(dirs, saved);
+  }
   const node = inProcess(cwd, env, () => nodeCall(fn, shape));
   node.files = tree(dirs);
   restore(dirs, saved);
-  if (opts.normalize) opts.normalize(shell, node);
-  assert.deepEqual(node, shell, `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+  if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0, files: {} }, node);
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
 }
 
 // Read-only CASES from CWD: one bash sources the library once and runs each
@@ -260,12 +265,13 @@ function compareMany(cases, cwd, extra = {}) {
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   const dir = fs.mkdtempSync(`${tmp}/batch-`);
   const scripts = cases.map(([, script, , shape]) => (shape === 'bool' ? `${script} || exit 1` : script));
-  runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}auto-run.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir });
   cases.forEach(([label, script, fn, shape, opts = {}], i) => {
-    const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const shell = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    if (opts.normalize) opts.normalize(shell, node);
-    assert.deepEqual(node, shell, `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    if (opts.normalize) opts.normalize(shell ?? { stdout: '', stderr: '', status: 0 }, node);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -329,13 +335,55 @@ const exited = (fn) => {
 
 const SESSIONS = ['s1', 's2', 's3', 's5', 's6', 's7', 's9', 's15', 's24', 'none', ''];
 
+// The rows the shell judges by the real clock (date +%s, find -mmin) against
+// a fixture's time, and what each prints then: a recording would change with
+// the day it is replayed, so the module alone answers them, from fixtures
+// moved onto the real clock.
+const line = (text) => ({ stdout: `${text}\n`, status: 0, stderr: '' });
+const REAL_CLOCK = {
+  'session_gone s12': line('1|'), 'session_gone s13': line('0|no beat, transcript idle 2h'), 'session_gone s14': line('1|'),
+  'ar_run_live s12': { stdout: '', status: 0, stderr: '' }, 'ar_run_live s13': { stdout: '', status: 1, stderr: '' },
+  'ar_run_live s14': { stdout: '', status: 0, stderr: '' },
+  'session_dead s12': line('1|'), 'session_dead s13': line('0|no beat, transcript idle 2h'), 'session_dead s14': line('1|'),
+  'session_dead sd1': line('0|ended'), 'session_dead sd2': line('1|'), 'session_dead sd5': line('0|no beat, transcript idle 1h'),
+  'session_dead sd6': line('1|'), 'session_dead sd7 old': line('0|orphan run file'), 'session_dead sd7 new': line('1|'),
+};
+const clock = (key) => (key in REAL_CLOCK ? { clock: key } : {});
+
+// The REAL_CLOCK rows of CASES, with every fixture they read moved by the
+// distance from NOW to the real clock and DAGENTS_NOW unset, as a live session
+// reads them; the fixtures are put back afterwards.
+function byRealClock(cases) {
+  const shift = Math.floor(Date.now() / 1000) - NOW;
+  const files = [...['sd1', 'sd2'].map((sid) => `${F.home}/.claude/dagents/sessions/cockpit/${sid}`),
+    ...['s12', 'sd5', 'sd6'].map((sid) => `${tmp}/t/${sid}.jsonl`),
+    ...['p1/s13', 'p1/s14', 'p2/s14', '.p0/s14'].map((name) => `${F.home}/.claude/projects/${name}.jsonl`), F.orphanOld, F.orphanNew];
+  const saved = files.map((file) => [file, fs.readFileSync(file, 'latin1'), fs.statSync(file).mtimeMs / 1000]);
+  const env = { ...BASE };
+  delete env.DAGENTS_NOW;
+  try {
+    for (const [file, text, mtime] of saved) {
+      fs.writeFileSync(file, text.replace(/\b[0-9]{10}\b/g, (n) => String(Number(n) + shift)), 'latin1');
+      fs.utimesSync(file, mtime + shift, mtime + shift);
+    }
+    for (const [label, script, fn, shape, opts] of cases) {
+      assert.deepEqual(inProcess(F.main, env, () => nodeCall(fn, shape)), REAL_CLOCK[opts.clock], `${label}: ${script} by the real clock`);
+    }
+  } finally {
+    for (const [file, text, mtime] of saved) {
+      fs.writeFileSync(file, text, 'latin1');
+      fs.utimesSync(file, mtime, mtime);
+    }
+  }
+}
+
 function sessionCases() {
   const cases = [];
   for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's25', 's.x', 'é/x', '']) {
     cases.push(
-      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text', { normalize: libSpelling }],
-      ['session_dead', `session_dead ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling }],
-      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool', { normalize: libSpelling }],
+      ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text', { normalize: libSpelling, ...clock(`session_gone ${sid}`) }],
+      ['session_dead', `session_dead ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling, ...clock(`session_dead ${sid}`) }],
+      ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool', { normalize: libSpelling, ...clock(`ar_run_live ${sid}`) }],
       ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found', { normalize: libSpelling }],
       ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found', { normalize: libSpelling }],
       ['session_beat_file', `session_beat_file ${q(sid)}`, () => S.sessionBeatFile(sid), 'line'],
@@ -345,7 +393,8 @@ function sessionCases() {
     );
   }
   for (const [sid, runfile = ''] of [['sd1'], ['sd2'], ['sd3'], ['sd4'], ['sd5'], ['sd6'], ['sd7', F.orphanOld], ['sd7', F.orphanNew], ['sd7', ''], ['s8', F.orphanOld], ['', F.orphanOld]]) {
-    cases.push(['session_dead', `session_dead ${q(sid)} ${q(runfile)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid, runfile); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling }]);
+    const name = runfile === F.orphanOld ? ' old' : runfile === F.orphanNew ? ' new' : '';
+    cases.push(['session_dead', `session_dead ${q(sid)} ${q(runfile)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid, runfile); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling, ...clock(`session_dead ${sid}${name}`) }]);
   }
   for (const s of [0, 1, 59, 60, 3599, 3600, 86399, 86400, 200000, -5]) {
     cases.push(['session_age_text', `session_age_text ${s}`, () => S.sessionAgeText(s), 'line']);
@@ -458,7 +507,9 @@ test('diff: run paths, state and blockers read as the shell reads them', () => {
 });
 
 test('diff: sessions, their beats, transcripts and bindings', () => {
-  compareMany(sessionCases(), F.main);
+  const cases = sessionCases();
+  compareMany(cases.filter(([, , , , opts]) => !opts?.clock), F.main);
+  byRealClock(cases.filter(([, , , , opts]) => opts?.clock));
 });
 
 test('diff: writes leave the same files', () => {

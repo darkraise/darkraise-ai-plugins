@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dforge/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dforge/scripts/lib/core/usage-marker.mjs';
-import { runBatch, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -22,7 +22,7 @@ ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation 
 ctx_auto_line ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
 ar_holds_session ar_settle ar_verdict`.split(/\s+/);
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
 let tmp;
 const F = {};
@@ -42,10 +42,11 @@ const OUT = win32 ? `"\${out//$'\\r'/}"` : '"$out"';
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
-  if (mtime !== undefined) fs.utimesSync(file, mtime, mtime);
+  fs.utimesSync(file, mtime ?? NOW, mtime ?? NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
 const key = (p) => Buffer.from(p, 'utf8').toString('latin1').replace(/[^A-Za-z0-9]/g, '-');
 const lines = (...l) => `${l.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n')}\n`;
 
@@ -203,11 +204,7 @@ before(() => {
     write(`${F.homes[name]}/.dforge/config.json`, text);
   }
 
-  BASE = { ...process.env, HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' };
-  for (const k of Object.keys(BASE)) {
-    if (/^(AR_|CTX_|UM_|USAGE_MARK|DFORGE_(?!NOW$|NO_SETTINGS$))/.test(k)
-      || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR', 'CODEX_HOME', 'NODE_TEST_CONTEXT'].includes(k)) delete BASE[k];
-  }
+  BASE = caseEnv({ HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' });
   sleeper = wrapperSleeper();
   if (sleeper) BASE.DFORGE_WRAPPER_PID = sleeper.pid;
 });
@@ -302,6 +299,9 @@ ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure 
 ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dforge`] : cwd === F.wt ? [`${F.main}/.dforge`, `${F.wt}/.dforge`] : [`${F.main}/.dforge`]);
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, pids: sleeper ? [sleeper.pid] : [], host: os.hostname(), version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`]);
 const covered = new Set();
 
 // CASES from CWD: one bash sources the libraries once and runs each case's
@@ -314,18 +314,19 @@ function compareMany(cases, cwd, extra = {}) {
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const watched = WATCHED(cwd);
   const scripts = cases.map(([label, script, , shape]) => `${PURE.has(label) ? '#pure\n' : ''}${shape === 'bool' ? `${script} || exit 1` : script}`);
-  runBatch([`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched, fixtures: FIXTURES });
+  const live = T.shell;
+  if (live) runBatch([`${SCRIPTS}lib/context.sh`, `${SCRIPTS}lib/usage-marker.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched, fixtures: FIXTURES });
   const saved = tree(watched);
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
-    const shell = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const shell = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
     if (!PURE.has(label)) {
-      shell.files = tree(watched.map((_, k) => `${dir}/${i}.f${k}`), watched);
+      if (shell) shell.files = tree(watched.map((_, k) => `${dir}/${i}.f${k}`), watched);
       node.files = tree(watched);
       restore(watched, saved);
     }
-    assert.deepEqual(node, shell, `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)}`, CTX()), fn: label, node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
