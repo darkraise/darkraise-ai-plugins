@@ -290,12 +290,17 @@ for impl in sh node; do
   for ((i = 0; i < 300; i++)); do [ -e "$TMP/pause/ns-handoff-locked.reached" ] && break; sleep 0.05; done
   check "$impl: the write pauses under the handoff's lock" "$([ -e "$TMP/pause/ns-handoff-locked.reached" ] && echo yes)" yes
   (cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/lock.sh" \
-    && dr_locked "$(dr_lock_base "$HO/$(K resume).md")" sh -c 'printf "late note\n" >> "$1"' _ "$HO/$(K resume).md") &
+    && dr_locked "$(dr_lock_base "$HO/$(K resume).md")" sh -c 'printf "late note\n" >> "$1"' _ "$HO/$(K resume).md") 2> "$TMP/late.err" &
   late=$!
   sleep 0.3
   touch "$TMP/pause/ns-handoff-locked.go"
   wait "$writer"
   wait "$late"
+  late_rc=$?
+  # A wait that ran out exits 1 naming the lock; a lock taken from a live
+  # holder exits 0, and the holder's merge then drops the note.
+  check "$impl: the late writer gets the lock" "$late_rc$(sed 's/^/ /' "$TMP/late.err" | tr -d '\n')" 0
+  check "$impl: the late note is kept once" "$(grep -c '^late note$' "$HO/$(K resume).md")" 1
   check "$impl: the late note is written after the merge" "$(tail -n 1 "$HO/$(K resume).md")" "late note"
   check "$impl: one Next session block" "$(grep -c '^## Next session' "$HO/$(K resume).md")" 1
 done
