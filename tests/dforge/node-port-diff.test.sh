@@ -132,6 +132,19 @@ fixture "worktree" git -C "$REPO" worktree add -q -b feature "$WT"
 fixture "other" git init -q -b main "$OTHER"
 fixture "other commit" git -C "$OTHER" commit -q --allow-empty -m init
 mkdir -p "$PLAIN" "$QDIR"
+# cd-prefix's checkouts: a linked worktree whose name holds a space and a
+# quote, a symlink to a worktree, and a directory shipped in OTHER that poses
+# as its git dir (its top is itself and its common dir OTHER's).
+WTQ="$W/wt q'x" WTLINK="$W/wtlink" ESC=$'\033'
+fixture "quoted worktree" git -C "$REPO" worktree add -q -b wtq "$WTQ"
+ln -s "$WT" "$WTLINK" 2>/dev/null || :
+mkdir -p "$OTHER/g" "$W/start"
+printf 'ref: refs/heads/main\n' > "$OTHER/g/HEAD"
+printf '../.git\n' > "$OTHER/g/commondir"
+printf '[core]\n\tworktree = .\n' > "$OTHER/g/config.worktree"
+fixture "other g" git -C "$OTHER" add g
+fixture "other g commit" git -C "$OTHER" commit -qm g
+fixture "other worktree config" git -C "$OTHER" config extensions.worktreeConfig true
 printf '# Mine\n\n## Done\n\n- a\n' > "$NOTES"
 for s in s-a s-b s-none s-new; do beat "$s"; done
 # Stale-stop runs: owners dead (beat 1800 s old), gone but not dead (200 s)
@@ -163,6 +176,16 @@ fixture "long run" stale_run "$LONG_ID" s-dead 08
 fixture "control run" stale_run r-ctl s-dead 09 '.spec = "docs/a\tb\u0001c\u007fd.md"'
 transcript s-a 100000
 transcript s-b 100000
+# s-a, s-none and s-ws started in $W/start, outside every checkout; s-ws's run
+# (its owner dead) has its workspace in another repository.
+started() { # started SESSION — its record names $W/start as its cwd
+  local rec="$HOME/.claude/dforge/sessions/by-id/$1.json"
+  mkdir -p "${rec%/*}"
+  [ -f "$rec" ] || printf '{"session_id":"%s"}\n' "$1" > "$rec"
+  jq --arg c "$W/start" '.cwd = $c' "$rec" > "$rec.tmp" && mv "$rec.tmp" "$rec"
+}
+for s in s-a s-none s-ws; do started "$s"; done
+fixture "workspace run" stale_run r-ws s-ws 10 ".isolation = \"worktree\" | .workspace = \"$OTHER\""
 fixture "s-b start" sh_ar --session s-b start --spec "$SPEC" --isolation in-place
 fixture "s-b stop" sh_ar --session s-b stop --reason 'set aside'
 RUN_B=$(run_state_id "$REPO" s-b)
@@ -326,6 +349,25 @@ auto-run|repo|opt|carried
 auto-run|repo|opt|cd-prefix
 auto-run|repo|opt|cd-prefix --dir "$QDIR"
 auto-run|repo|opt|cd-prefix --dir "$WT"
+auto-run|repo|opt|cd-prefix --dir
+auto-run|repo|opt|cd-prefix x
+auto-run|repo|opt|cd-prefix --dir "$PLAIN"
+auto-run|repo|opt|cd-prefix --dir "$REPO/docs"
+auto-run|repo|opt|cd-prefix --dir "$OTHER"
+auto-run|repo|opt|cd-prefix --dir "$WTQ"
+auto-run|repo|opt|cd-prefix --dir "$PLAIN/e${ESC}[2Jx"
+auto-run|repo|opt|cd-prefix --dir "$WTLINK"
+auto-run|other|opt|cd-prefix --dir "$OTHER/g"
+auto-run|repo|opt:s-ws|cd-prefix
+auto-run|repo|opt:s-none|cd-prefix --dir "$WT"
+auto-run|repo|opt:s-none|cd-prefix --dir "$QDIR"
+auto-run|repo|opt:s-none|cd-prefix --dir "$PLAIN"
+auto-run|repo|opt:s-none|cd-prefix --dir "$REPO/docs"
+auto-run|repo|opt:s-none|cd-prefix --dir "$OTHER"
+auto-run|repo|opt:s-none|cd-prefix --dir "$WTQ"
+auto-run|repo|opt:s-none|cd-prefix --dir "$PLAIN/e${ESC}[2Jx"
+auto-run|repo|opt:s-none|cd-prefix --dir "$WTLINK"
+auto-run|other|opt:s-none|cd-prefix --dir "$OTHER/g"
 auto-run|repo|opt|clear
 auto-run|repo|opt|clear --phase
 auto-run|repo|opt|compacted

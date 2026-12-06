@@ -1065,8 +1065,13 @@ function compute(argv, opts) {
     let enter = `If your working directory is not \`${dir}\`, enter it first.`;
     // --print writes nothing, so it records no version mismatch either.
     const checked = printOnly === 1 ? '1' : (process.env.AR_VERSION_CHECKED || '');
-    const call = autoRunCall(['cd-prefix', '--dir', dir], { AR_VERSION_CHECKED: checked });
-    const prefix = call.status === 0 ? sub(call.out) : '';
+    // Only an auto run's prompt goes to a cleared session that starts
+    // elsewhere; cd-prefix --dir itself answers without a run.
+    let prefix = '';
+    if (autoRunCall(['bound'], { AR_VERSION_CHECKED: checked }).status === 0) {
+      const call = autoRunCall(['cd-prefix', '--dir', dir], { AR_VERSION_CHECKED: checked });
+      prefix = call.status === 0 ? sub(call.out) : '';
+    }
     if (prefix) enter = `Your session starts elsewhere: run every command as \`${prefix}…\`.`;
     prompt = `Start in \`${dir}\` (${tWhere}); its handoff is \`${handoff}\`. ${enter} ${claimClause}${prompt}`;
   }
