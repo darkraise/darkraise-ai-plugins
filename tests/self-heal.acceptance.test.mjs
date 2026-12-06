@@ -913,9 +913,12 @@ test('A30: a doctor killed by the 10 s bound after stopping a run leaves the sto
   assert.ok(elapsed >= 9000 && elapsed < 20000, `session start took ${elapsed} ms: the bound did not release it`);
 });
 
-test('A31: with eight stopped runs the doctor context stays within 1,500 characters, ends with the more lines line, and the output stays under 10,000', t => {
+// Five runs with 64-character ids overflow the 1,500 characters as eight short
+// ones did: each stop costs about a second on a Windows runner, and eight came
+// within reach of the doctor's 10 s bound.
+test('A31: with five stopped runs the doctor context stays within 1,500 characters, ends with the more lines line, and the output stays under 10,000', t => {
   const w = world(t);
-  const ids = Array.from({ length: 8 }, (_, i) => `run-${i + 1}`);
+  const ids = Array.from({ length: 5 }, (_, i) => `run-${i + 1}-`.padEnd(64, 'x'));
   for (const id of ids) { w.run(id, `owner-${id}`); w.beat(`owner-${id}`, 1900); }
   const r = sessionStart(w, 'startup');
   assert.equal(r.status, 0, r.stderr);
