@@ -797,7 +797,9 @@ function recorderControl(jqLog, bin, impl) {
     return;
   }
   assert.equal(existsSync(jqLog), false, existsSync(jqLog) ? readFileSync(jqLog, 'utf8') : '');
-  spawnSync('jq', ['-n', '1'], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  // Through bash, as the doctor starts it: on Windows node cannot run the
+  // recorder script or read a colon-separated PATH.
+  spawnSync('bash', ['-c', 'jq -n 1'], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(existsSync(jqLog), true);
 }
 
