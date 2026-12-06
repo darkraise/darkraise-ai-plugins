@@ -209,3 +209,43 @@ test('release: a slice needs its dagents Linux jobs unless dagents is unchanged'
 test('release: a slice on any ref but main does not', t => {
   for (const REF of ['refs/heads/feature', 'refs/pull/7/merge', '']) assert.equal(sliceRelease(t, [lastFull('success')], { REF }).status, 1, REF);
 });
+
+const WORKFLOW = fileURLToPath(new URL('../.github/workflows/validate.yml', import.meta.url));
+// The top-level block of KEY at INDENT spaces: its line and every deeper one.
+const block = (text, key, indent) => {
+  const lines = text.split('\n');
+  const start = lines.findIndex(line => line === `${' '.repeat(indent)}${key}:`);
+  if (start < 0) return '';
+  const end = lines.findIndex((line, i) => i > start && line.trim() !== '' && line.length - line.trimStart().length <= indent);
+  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+};
+
+test('the workflow titles a record dispatch (record)', async () => {
+  const text = readFileSync(WORKFLOW, 'utf8');
+  const { RUN_TITLES } = await import('../scripts/ci-scope.mjs');
+  assert.equal(RUN_TITLES.record, `${/^name: (.*)$/m.exec(text)[1]} (record)`);
+  const inputs = block(block(text, 'workflow_dispatch', 2), 'inputs', 4);
+  const record = block(inputs, 'record', 6);
+  assert.ok(record, 'workflow_dispatch.inputs.record exists');
+  assert.match(record, /^ {8}type: boolean$/m);
+  assert.match(record, /^ {8}default: false$/m);
+  const runName = /^run-name: (.*)$/m.exec(text)[1];
+  const recordAt = runName.indexOf("inputs.record && 'record'");
+  assert.ok(recordAt >= 0, `run-name selects (record) by inputs.record: ${runName}`);
+  assert.ok(recordAt < runName.indexOf("'full'"), 'the (record) branch comes ahead of the full branch');
+  const releaseIf = /^ {4}if: (.*)$/m.exec(block(block(text, 'jobs', 0), 'release', 2));
+  assert.ok(releaseIf, 'the release job has an if');
+  assert.match(releaseIf[1], /!inputs\.record\b/);
+});
+
+test('a record run is never the last full run', t => {
+  const record = { databaseId: 41, displayTitle: 'Validate marketplace (record)', headSha: 'e'.repeat(40), conclusion: 'success' };
+  const r = sliceRelease(t, [record, lastFull('failure', 'abcdef1'.padEnd(40, '0'))]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /No release: full run 31 on abcdef1 failed/);
+  const { commit, gh, plan } = scratch(t);
+  const sha = commit('a.txt', 'feat: a');
+  const nightly = plan({ EVENT: 'schedule', SHA: sha, CI_SCOPE_GH: gh([{ ...record, headSha: sha }]) });
+  assert.equal(nightly.outputs.run, 'true', 'a nightly does not skip a commit only a record run saw');
+  assert.equal(nightly.outputs.last_full, '');
+});

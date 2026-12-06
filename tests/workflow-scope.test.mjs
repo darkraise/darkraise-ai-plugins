@@ -101,7 +101,8 @@ test('the macos job runs the core node tests, and the flock they need, only in a
 test('the release job needs every job and dispatches through ci-scope', () => {
   const block = job('release');
   assert.match(block, /REPOSITORY: \$\{\{ github\.repository \}\}/);
-  assert.match(block, /if: \$\{\{ !cancelled\(\) \}\}/);
+  // A failed job still reaches release, which decides; a record dispatch skips it.
+  assert.match(block, /if: \$\{\{ !cancelled\(\) && !inputs\.record \}\}/);
   assert.match(block, /actions: write/);
   assert.match(block, /node scripts\/ci-scope\.mjs release/);
   assert.match(block, /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
