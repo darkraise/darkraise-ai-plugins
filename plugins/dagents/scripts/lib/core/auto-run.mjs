@@ -1834,5 +1834,13 @@ export function main(argv) {
   const cmd = args.shift();
   arPathCache();
   if (!['start', 'stop', 'resume'].includes(cmd)) arVersionCheck();
-  return Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd](args) : usage();
+  try {
+    return Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd](args) : usage();
+  } catch (error) {
+    // Where the shell exits with bash's own message, as on an ended marker
+    // its arithmetic cannot read: no internal error.
+    if (!(error instanceof ExitError)) throw error;
+    if (error.message) warn(error.message);
+    return error.status;
+  }
 }

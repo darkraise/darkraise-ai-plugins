@@ -448,13 +448,6 @@ auto-run|repo|opt|stop --stale --run r-nope
 auto-run|repo|opt|stop --stale --run r-gone --run r-dead
 auto-run|repo|opt|stop --stale --dry-run
 auto-run|repo|opt|stop --stale --dead --dry-run
-auto-run|repo|env|stop --stale --dead
-auto-run|repo|env|stop --stale --run r-gone
-auto-run|repo|env|stop --stale --run r-unread
-auto-run|repo|env|stop --stale --run r-nope
-auto-run|repo|env|stop --stale --run r-gone --run r-dead
-auto-run|repo|env|stop --stale --dry-run
-auto-run|repo|env|stop --stale --dead --dry-run
 auto-run|repo|env|stop --stale
 auto-run|repo|opt|stop --stale x
 auto-run|repo|opt|stop x
@@ -661,14 +654,15 @@ LREPO="$W/lockrepo"
 lock_side() {
   local impl=$1 rc
   restore
+  : > "$TMP/lock-setup.$impl"
   cp -Rp "$REPO" "$LREPO"
   rm -rf "$LREPO/.wt" "$LREPO/.git/worktrees" "$LREPO/.dforge/sdd/auto-run"
   beat s-lock
   (cd "$LREPO" && DFORGE_IMPL=sh bash "$SCRIPTS/finish-lock" --session s-lock take > "$TMP/take.out" 2>&1 < /dev/null) \
-    || { echo "lock check: finish-lock take failed" >&2; cat "$TMP/take.out" >&2; }
+    || { echo "finish-lock take failed:"; cat "$TMP/take.out"; } >> "$TMP/lock-setup.$impl"
   git -C "$LREPO" switch -q -c s-lock-head
   (cd "$LREPO" && DFORGE_IMPL=sh bash "$SCRIPTS/auto-run" --session s-lock start --spec "$SPEC" --isolation in-place > "$TMP/take.out" 2>&1 < /dev/null) \
-    || { echo "lock check: the first start failed" >&2; cat "$TMP/take.out" >&2; }
+    || { echo "the first start failed:"; cat "$TMP/take.out"; } >> "$TMP/lock-setup.$impl"
   : > "$TMP/node-starts"
   (cd "$LREPO" && PATH="$PROBE_PATH" DFORGE_IMPL=$impl \
     bash "$SCRIPTS/auto-run" --session s-lock start --spec "$SPEC" --isolation in-place --force > "$TMP/out" 2> "$TMP/err" < /dev/null)
@@ -687,7 +681,10 @@ if [ "$part" = 1 ]; then
   name="start in place under its own finish lock"
   lock_side sh
   lock_side node
-  if cmp -s "$TMP/lock.sh" "$TMP/lock.node" && grep -qx '== exit 0' "$TMP/lock.sh" \
+  # A failed setup would leave the --force start as the session's first, which
+  # passes on the old caller check too.
+  if [ ! -s "$TMP/lock-setup.sh" ] && [ ! -s "$TMP/lock-setup.node" ] \
+      && cmp -s "$TMP/lock.sh" "$TMP/lock.node" && grep -qx '== exit 0' "$TMP/lock.sh" \
       && [ -s "$TMP/lock-branch.sh" ] && ! grep -qx s-lock-head "$TMP/lock-branch.sh" \
       && grep -qx s-lock-head "$TMP/lock-base.sh" && grep -qx s-lock-head "$TMP/lock-base.node"; then
     printf 'ok   - %s\n' "$name"
@@ -695,6 +692,7 @@ if [ "$part" = 1 ]; then
   else
     printf 'FAIL - %s\n       lock primaryBranch %s, base: shell %s, node %s\n' "$name" \
       "$(cat "$TMP/lock-branch.sh")" "$(cat "$TMP/lock-base.sh")" "$(cat "$TMP/lock-base.node")"
+    cat "$TMP/lock-setup.sh" "$TMP/lock-setup.node" | head -n 20 | sed 's/^/       setup: /'
     diff "$TMP/lock.sh" "$TMP/lock.node" | head -n 30 | sed 's/^/       /'
     fail=$((fail + 1))
   fi
