@@ -43,8 +43,10 @@ export function caseEnv(extra = {}) {
 // Every way a path can be printed, each with its tag: as given (no tag),
 // with forward or back slashes, in the MSYS /c/ form, with the other drive
 // letter case; each of those for its real and long (8.3-expanded) forms and
-// for the short form a system TEMP names; and as the project key Claude Code
-// names a transcript directory after. The first tag of a spelling wins.
+// for the short form a system TEMP names; on Windows, under /tmp, where Git
+// Bash mounts the user's TEMP and prints HOME (usertemp); and as the project
+// key Claude Code names a transcript directory after. The first tag of a
+// spelling wins.
 function spellings(p) {
   const out = new Map();
   const put = (s, tag) => {
@@ -75,6 +77,13 @@ function spellings(p) {
     const target = fs.realpathSync.native(p).replace(/\\/g, '/');
     if (target.startsWith(`${long}/`) && sys.replace(/\\/g, '/') !== long) variants(`${sys.replace(/\\/g, '/')}${target.slice(long.length)}`, 'short');
   } catch {}
+  if (process.platform === 'win32') {
+    try {
+      const temp = fs.realpathSync.native(process.env.TEMP || os.tmpdir()).replace(/\\/g, '/');
+      const target = fs.realpathSync.native(p).replace(/\\/g, '/');
+      if (target.toLowerCase().startsWith(`${temp.toLowerCase()}/`)) variants(`/tmp${target.slice(temp.length)}`, 'usertemp');
+    } catch {}
+  }
   for (const [s, tag] of [...out]) if (/^[/A-Za-z]/.test(s)) put(s.replace(/[^A-Za-z0-9]/g, '-'), tag ? `${tag}-key` : 'key');
   return out;
 }
