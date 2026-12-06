@@ -515,8 +515,12 @@ test('the late note is written after the merge', { timeout: 240000 }, async t =>
   const reachedFile = path.join(pause, 'ns-handoff-locked.reached');
   for (let i = 0; i < 300 && !fs.existsSync(reachedFile); i++) await delay(50);
   const reached = fs.existsSync(reachedFile);
+  // dr_lock_base hands git.exe a /d/... path, which it opens only with path
+  // conversion on: under MSYS_NO_PATHCONV the shell would lock beside the file.
+  const lateEnv = { ...base };
+  delete lateEnv.MSYS_NO_PATHCONV;
   const late = track(spawn('bash', ['-c', `. "$1" && dr_locked "$(dr_lock_base "$2")" sh -c 'printf "late note\\n" >> "$1"' _ "$2"`, '_', LIB, handoff], {
-    cwd: repo, env: base, timeout: 120000,
+    cwd: repo, env: lateEnv, timeout: 120000,
   }));
   await delay(300);
   fs.writeFileSync(path.join(pause, 'ns-handoff-locked.go'), '');
