@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Fails a range that changes a shell file the Node port mirrors without
+// changing one of its modules: node scripts/check-twins.mjs FROM [TO].
+// The range is judged by its net change since the merge base, so a port split
+// over commits, a merge or a branch behind its base is judged by what the
+// branch itself changed. Delete this script and its map with the last shell
+// implementation.
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+function pluginMap(plugin, entries) {
+  const map = {};
+  for (const [shells, modules] of entries) {
+    for (const shell of shells) map[`plugins/${plugin}/scripts/${shell}`] = modules.map(name => `plugins/${plugin}/scripts/lib/core/${name}.mjs`);
+  }
+  return map;
+}
+
+const same = names => names.map(name => [[`lib/${name}.sh`], [name]]);
+
+export const MAP = {
+  ...pluginMap('dforge', [
+    [['auto-run'], ['auto-run']],
+    [['next-step'], ['next-step']],
+    [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
+    [['lib/auto-run.sh'], ['auto-run', 'session', 'context', 'preflight']],
+    [['lib/session-live.sh', 'lib/session-state.sh'], ['session']],
+    [['lib/finish-lock.sh'], ['finish-lock']],
+    [['lib/lock.sh'], ['lock']],
+    [['lib/roots.sh', 'lib/plan.sh', 'lib/dforge-dir.sh'], ['plan']],
+    [['lib/context.sh', 'lib/dforge-env.sh'], ['context']],
+    [['lib/seams.sh'], ['env']],
+    [['lib/native-path.sh'], ['paths']],
+    [['lib/preflight.sh'], ['preflight']],
+    ...same(['register', 'roadmap', 'route', 'usage-marker', 'workspace']),
+  ]),
+  ...pluginMap('dagents', [
+    [['auto-run'], ['auto-run']],
+    [['next-step'], ['next-step']],
+    [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
+    [['lib/auto-run.sh'], ['auto-run', 'session', 'context']],
+    [['lib/session-live.sh'], ['session']],
+    [['lib/finish-lock.sh'], ['finish-lock']],
+    [['lib/lock.sh'], ['lock']],
+    [['lib/roots.sh', 'lib/plan.sh', 'lib/dagents-dir.sh'], ['plan']],
+    [['lib/context.sh', 'lib/dagents-env.sh'], ['context']],
+    [['lib/seams.sh'], ['env']],
+    [['lib/native-path.sh'], ['paths']],
+    [['lib/depth.sh', 'lib/executor-session.sh'], ['route']],
+    ...same(['register', 'roadmap', 'route', 'usage-marker', 'workspace']),
+  ]),
+};
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
+
+const EXEMPT = /^Twin-exempt: (\S+) — (.*\S.*)$/;
+
+export function check(from, to = 'HEAD') {
+  let changed, messages;
+  try {
+    const base = git('merge-base', '--end-of-options', `${from}^{commit}`, `${to}^{commit}`).trim();
+    changed = new Set(git('diff', '--name-only', '--no-renames', '-z', '--end-of-options', base, to).split('\0').filter(Boolean));
+    messages = git('log', '--format=%B', '--end-of-options', `${from}..${to}`);
+  } catch {
+    return { status: 1, lines: [`check-twins: cannot read FROM ${from}`] };
+  }
+  const exempt = new Set(messages.split('\n').map(line => EXEMPT.exec(line.replace(/\s+$/, ''))?.[1]).filter(Boolean));
+  const lines = Object.entries(MAP)
+    .filter(([shell, modules]) => changed.has(shell) && !exempt.has(shell) && !modules.some(path => changed.has(path)))
+    .map(([shell, modules]) => `check-twins: ${shell} changed without ${modules.join(', ')}`);
+  return { status: lines.length ? 1 : 0, lines };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [from, to, extra] = process.argv.slice(2);
+  if (!from || extra !== undefined) {
+    process.stderr.write('usage: check-twins.mjs FROM [TO]\n');
+    process.exitCode = 2;
+  } else {
+    const { status, lines } = check(from, to);
+    for (const line of lines) process.stdout.write(`${line}\n`);
+    process.exitCode = status;
+  }
+}
