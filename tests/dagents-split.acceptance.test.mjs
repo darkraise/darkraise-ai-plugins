@@ -148,9 +148,12 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
   const without = run('bash', [join(ROOT, 'plugins/dagents/scripts/session-start.sh')], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(without.status, 0);
   assert.equal(without.stderr, '', 'nothing on stderr');
-  // The first start wrote ~/.dagents/config.json; without node no setting is
-  // read, so the doctor says nothing of it at session start.
-  assert.equal(without.stdout, withNode.stdout, 'the output is the one a conflict-free session prints');
+  // The node line is the one difference: the Stop hooks pass silently without
+  // node. The first start wrote ~/.dagents/config.json; without node no
+  // setting is read, so the doctor says nothing of it at session start.
+  const nodeLine = '\\n\\ndagents: auto-run and next-step need node 22 or newer on PATH';
+  assert.equal(without.stdout.split(nodeLine).length, 2, 'the start names node once');
+  assert.equal(without.stdout.replace(nodeLine, ''), withNode.stdout, 'the output is the one a conflict-free session prints');
   assert.doesNotMatch(without.stdout, /workflow-guard\.mjs --host claude|systemMessage/);
   const guardNoNode = run('bash', ['-c', `"${join(w.dir, 'nonode/bash')}" "${join(ROOT, 'plugins/dforge/scripts/session-start.sh')}"`], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
   assert.equal(guardNoNode.status, 0);
@@ -289,7 +292,7 @@ test('A22: a dagents suite sharing a dforge suite\'s basename has its own limit,
   }
   assert.ok(differing > 0, 'at least one shared basename is limited, split or weighed differently per plugin');
   for (const map of [shards.windowsSeconds, shards.suiteSeconds, shards.suiteParts]) {
-    for (const key of Object.keys(map)) assert.match(key, /^tests\/([a-z0-9-]+\/)?[^/]+$/, `${key} is keyed by repository path`);
+    for (const key of Object.keys(map)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/,`${key} is keyed by repository path`);
   }
   for (const [path, entry] of agents) assert.equal(shards.checkShellWeights([[ 'bash', [path, ...entry.parts[0]], entry.seconds ]]).filter(problem => problem.includes('no weight')).length, 0, path);
 });

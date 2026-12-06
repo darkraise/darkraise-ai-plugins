@@ -101,6 +101,44 @@
 #       session's auto run is stopped first.
 set -euo pipefail
 
+# Node 22 or newer runs every mode (lib/core/entry.mjs); the shell below
+# runs under DAGENTS_IMPL=sh, and on a Git Bash with flock, whose locks the Node
+# port does not take. Builtins only: every call passes here.
+if [ "${DAGENTS_IMPL:-}" != sh ]; then
+  _w_node=1
+  case ${OSTYPE:-} in msys* | cygwin*) ! command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1 || _w_node=0 ;; esac
+  if [ "$_w_node" = 1 ]; then
+    if ! command -v node >/dev/null 2>&1; then
+      echo "next-step: node is required but not on PATH"
+      echo "next-step: node is required but not on PATH" >&2
+      exit 2
+    fi
+    _w_dir=.
+    case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
+    _w_entry=
+    case ${OSTYPE:-} in msys* | cygwin*)
+      # Unless this is set, MSYS rewrites a POSIX path in node's arguments and
+      # PWD (/tmp/x arrives as C:/Users/RUNNER~1/.../x), and next-step prints
+      # paths as its caller spelled them. entry.mjs restores the caller's value.
+      # With conversion off, the entry's own path comes from Git Bash's pwd -W,
+      # not from a cygpath on PATH that may be a stand-in.
+      # Node also gets the root as pwd spells it: the spelling the shell prints.
+      if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+        _w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+        export DAGENTS_ROOT_SPELLED=$_w_root
+      fi
+      export DAGENTS_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+      ;;
+    esac
+    if [ -z "$_w_entry" ]; then
+      . "$_w_dir/lib/native-path.sh"
+      dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+    fi
+    export DAGENTS_WRAPPER_PID=$$
+    exec node "$_w_entry" next-step "$@"
+  fi
+fi
+
 # Failures print on stdout as well as stderr. A session that surfaces only
 # stdout would otherwise get an empty result from the one script whose whole
 # job is saying what happens next.
@@ -1035,7 +1073,7 @@ refuse_if_held() {
   held=$(claim_field "$file" session)
   [ -n "$held" ] && [ "$held" != "$session_id" ] || return 0
   ! session_gone "$held" || return 0
-  now=$(date +%s) at=$(claim_field "$file" at)
+  now=$(dr_now) at=$(claim_field "$file" at)
   [[ $at =~ ^[0-9]+$ ]] || at=$now
   if bash "$(cd "$(dirname "$0")" && pwd)/auto-run" status > /dev/null 2>&1; then
     local stop_rc=0
@@ -1096,7 +1134,7 @@ block=$(
 )
 if [ "$print_only" -eq 1 ]; then printf '%s\n' "$block"; exit 0; fi
 
-today=$(date -u +%Y-%m-%d)
+today=$(dr_date -u +%Y-%m-%d)
 if [ "$adhoc" -eq 1 ]; then marker_kind=adhoc marker_subject=-
 elif [ "$project" -eq 1 ]; then marker_kind=project marker_subject=-
 elif [ "$draft" -eq 1 ]; then marker_kind=draft marker_subject=$rel
@@ -1113,7 +1151,7 @@ if [ -n "$launch_in" ]; then
 fi
 read -r marker_done marker_closed < <(handoff_counts "$primary")
 marker_host=""; [ "$host" != codex ] || marker_host=" host=codex"
-marker="<!-- next-step: kind=$marker_kind key=$key session=${session_id:--}$marker_host done=$marker_done closed=$marker_closed subject=$marker_subject at=$(date +%s) -->"
+marker="<!-- next-step: kind=$marker_kind key=$key session=${session_id:--}$marker_host done=$marker_done closed=$marker_closed subject=$marker_subject at=$(dr_now) -->"
 # Read, merged and replaced under the handoff's lock, so a concurrent writer's
 # notes are never overwritten with the copy read before them.
 write_handoff() {
@@ -1145,6 +1183,7 @@ write_handoff() {
       END { if (!found) { print ""; print ENVIRON["BLOCK"] } }
     ' "$handoff" > "$tmp" || status=1
   fi
+  [ "$status" -ne 0 ] || dr_pause ns-handoff-locked
   [ "$status" -ne 0 ] || dr_replace "$handoff" "$tmp" || status=1
   rm -f "$tmp"
   return "$status"

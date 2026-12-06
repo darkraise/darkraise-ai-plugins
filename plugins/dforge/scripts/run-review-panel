@@ -124,7 +124,14 @@ trap '[ -z "$gate_pid" ] || kill -"$gate_sig" -- "$gate_pid" 2>/dev/null; exit 1
 open_ids=() lines_by_id=()
 bound=0
 for id in $ids; do
-  if (cd "$cwd" && bash "$HERE/auto-run" review-skipped "$id") >/dev/null 2>&1; then
+  skipped_err=$( (cd "$cwd" && bash "$HERE/auto-run" review-skipped "$id") 2>&1 >/dev/null)
+  skipped_rc=$?
+  # Without node no skip or failure could be read or recorded: no family runs.
+  if [ "$skipped_rc" -eq 2 ] && missing=$(grep -m 1 -E 'node (is required but not on PATH|[0-9]+ or newer is required)' <<<"$skipped_err"); then
+    printf '%s\n' "$missing" >&2
+    exit 2
+  fi
+  if [ "$skipped_rc" -eq 0 ]; then
     rm -f "$out_dir/$id.$ext"
     lines_by_id+=("$id|$id-judge none/none status=SKIPPED exit=0 out=- evidence=none reason=quota-skip")
     continue

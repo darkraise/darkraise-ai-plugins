@@ -339,7 +339,11 @@ for argv in "task-brief|--open|docs/plan.md|1" "next-step|docs/plan.md" "task-cl
   IFS='|' read -r -a a <<<"$argv"
   run bash -c "cd '$R13' && PATH='$NB' bash '$S/${a[0]}' \"\${@:1}\"" _ "${a[@]:1}"
   check "A13: ${a[0]} exits 2 without node" "$rc" "2"
-  has "A13: ${a[0]} names the node requirement" "$out$err" "node is required while darkmem stores are applied"
+  # next-step runs on node in every mode, so its wrapper names the requirement
+  # before roots.sh can.
+  want="node is required while darkmem stores are applied"
+  [ "${a[0]}" != next-step ] || want="next-step: node is required but not on PATH"
+  has "A13: ${a[0]} names the node requirement" "$out$err" "$want"
 done
 check "A13: no script wrote the local ledger" "$(cmp -s "$R13/.dforge/sdd/plan/progress.md" "$TMP/ledger13.before" && echo same || echo changed)" "same"
 check "A13: no script wrote a ledger line into the mirror" "$([ -e "$M13/work/sdd/plan/progress.md" ] && echo written || echo none)" "none"

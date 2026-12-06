@@ -11,6 +11,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_AUTO_RUN-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 # plan.sh brings roots.sh, and the plan and ledger readers ar_enter_final uses.
 . "${BASH_SOURCE[0]%[/\\]*}/plan.sh"
 . "${BASH_SOURCE[0]%[/\\]*}/lock.sh"
@@ -295,6 +297,7 @@ ar_state() {
 # ar_bound — true when an active run is bound to AR_SESSION.
 ar_bound() {
   [ -n "${AR_SESSION:-}" ] || return 1
+  ! dr_fail_at ar-state-read || return 1
   ar_state | ar_jq -e --arg s "$AR_SESSION" '.active == true and .session == $s' >/dev/null 2>&1
 }
 
@@ -316,7 +319,7 @@ ar_update() {
 # still be the one of that id; a state written before run ids skips that.
 ar_write() {
   ar_write_ok "$1" || return
-  ar_put "$@"
+  AR_PUT_PAUSE=ar-update-locked ar_put "$@"
 }
 
 # ar_write_ok PATH — ar_write's binding check, for a locked write that reads
@@ -332,6 +335,8 @@ ar_put() { # ar_put PATH FILTER [jq options…] — ar_write without the binding
   shift 2
   tmp=$(mktemp "$path.XXXXXX") || return 1
   if ar_jq "$@" "$filter" < "$path" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+    # A run-state update (ar_write) pauses here: read, not yet written.
+    [ -z "${AR_PUT_PAUSE:-}" ] || dr_pause "$AR_PUT_PAUSE"
     mv -f "$tmp" "$path"
   else
     rm -f "$tmp"
@@ -450,7 +455,7 @@ ar_stop_file() {
   dr_locked "$1" ar_put "$1" '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)
     | if $by == "" then del(.stoppedBy) else .stoppedBy = $by end' \
-    --arg r "${2:-}" --arg k "${3:-}" --arg by "${4:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+    --arg r "${2:-}" --arg k "${3:-}" --arg by "${4:-}" --arg now "$(dr_iso_now)" || return
   [ -z "${5:-}" ] || printf '%s\n' "$5"
   AR_LOCK_PRIMARY=$(_ar_file_primary "$1") fl_settle_for_run "$(_ar_run_id "$1")" \
     || echo "auto-run: could not settle the finish lock of run $(_ar_run_id "$1"); see finish-lock status" >&2
@@ -524,7 +529,7 @@ ar_start() {
     slug=$(basename "$spec" .md)
     slug=${slug%-design}
     slug=$(sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//' <<<"$slug")
-    register="$(dagents_name "$(dagents_docs_root "$top")" "$top")/registers/$(date +%Y-%m-%d)-$slug-auto.md"
+    register="$(dagents_name "$(dagents_docs_root "$top")" "$top")/registers/$(dr_date +%Y-%m-%d)-$slug-auto.md"
     regfile=$(dagents_resolve "$register" "$top")
     if [ ! -f "$regfile" ]; then
       mkdir -p "$(dirname "$regfile")" || return 1
@@ -548,11 +553,11 @@ ar_start() {
   elif [ "$iso" = in-place ]; then workspace=$(dr_native_path "$primary")
   fi
   rdir=$(ar_run_dir "$primary") || return 1
-  runid="$(date +%s)-$$-$RANDOM"
+  runid="$(dr_now)-$$-$RANDOM"
   # Under the run directory's lock, so two starts of one session never both
   # find no run of it.
   ar_dir_locked _ar_create_run "$force" "$iso" "$rdir/$runid.json" --arg s "$AR_SESSION" --arg spec "$spec" --arg reg "$register" --arg base "$base" \
-    --arg iso "$iso" --arg started "$started" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+    --arg iso "$iso" --arg started "$started" --arg now "$(dr_iso_now)" '{
     active: true, session: $s, runId: $runId, rebind: false, stopped: null, startedAt: $now,
     spec: $spec, plan: null, register: $reg, base: (if $base == "" then null else $base end),
     phase: "spec", regime: "normal", pending: null, resumePrompt: null, launch: null,
@@ -637,7 +642,7 @@ ar_sweep_runs() {
   [ -n "$primary" ] || primary=$(ar_primary_root) || return 1
   json=$(ar_runs_json "$primary") || return 1
   [ "$json" != '[]' ] || return 0
-  now=$(date +%s)
+  now=$(dr_now)
   while IFS=$'\x1f' read -r file kind age sid; do
     [ -n "$file" ] && [ -f "$file" ] || continue
     if [ -z "$age" ] || [ "$kind" = active ]; then
@@ -663,7 +668,7 @@ _ar_set_covers() {
   local tmp rc
   [ "$(register_field "$1" Covers)" = - ] || return 0
   tmp=$(mktemp) || return 1
-  COVERS="**Covers:** $2" awk '
+  ! dr_fail_at ar-set-covers && COVERS="**Covers:** $2" awk '
     !done && /^\*\*Covers:\*\*[ \t]*-[ \t\r]*$/ { print ENVIRON["COVERS"]; done = 1; next }
     { print }' "$1" > "$tmp" && dr_replace "$1" "$tmp"
   rc=$?
@@ -693,7 +698,7 @@ ar_version_check() {
   printf 'auto run: plugin version mismatch — run %s at %s, this call %s at %s\n' \
     "$run" "$(ar_jq -r '.root // "unknown"' < "$path" 2>/dev/null)" "$mine" "$AR_PLUGIN_ROOT" >&2
   dr_locked "$path" ar_put "$path" 'if .mismatch then . else .mismatch = {run: .version, root: .root, call: $v, callRoot: $r, at: $now} end' \
-    --arg v "$mine" --arg r "$AR_PLUGIN_ROOT" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >/dev/null 2>&1 || true
+    --arg v "$mine" --arg r "$AR_PLUGIN_ROOT" --arg now "$(dr_iso_now)" >/dev/null 2>&1 || true
 }
 
 # ar_resume — reactivate the stopped run for AR_SESSION (reference/auto-run.md
@@ -831,7 +836,7 @@ _ar_resume_locked() {
     | .stalls = 0 | .resumes = 0 | .failures = 0 | .apiErrors = 0 | .compactionsSinceTask = 0
     | .stalledAt = null | .pending = null | .resumePrompt = null | .launch = null
     | .version = $version | .root = $root' \
-    --arg s "$AR_SESSION" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg version "$(ar_plugin_version)" --arg root "$AR_PLUGIN_ROOT"
+    --arg s "$AR_SESSION" --arg now "$(dr_iso_now)" --arg version "$(ar_plugin_version)" --arg root "$AR_PLUGIN_ROOT"
 }
 
 # ar_review_skip FAMILY [UNTIL] — record a review family's quota failure in
@@ -843,12 +848,12 @@ ar_review_skip() {
     | if any($s[]; .family == $f)
       then $s | map(if .family == $f then .failedAt = $now | .until = null else . end)
       else $s + [{family: $f, failedAt: $now, until: ($until // ($now + 18000)), kind: "quota"}] end)' \
-    --arg f "$1" --argjson now "$(date +%s)" --argjson until "${2:-null}"
+    --arg f "$1" --argjson now "$(dr_now)" --argjson until "${2:-null}"
 }
 
 # ar_review_skipped FAMILY — true while the family's recorded skip lasts.
 ar_review_skipped() {
-  ar_state | ar_jq -e --arg f "$1" --argjson now "$(date +%s)" \
+  ar_state | ar_jq -e --arg f "$1" --argjson now "$(dr_now)" \
     'any((.reviewSkips // [])[]; .family == $f and (.until == null or .until > $now))' >/dev/null 2>&1
 }
 
@@ -1010,7 +1015,7 @@ ar_stop() { # ar_stop [REASON [KIND]] — KIND guard or carried marks a stop res
   path=$(ar_path) || path=""
   ar_update '.active = false | .stopped = (if $r == "" then null else $r end) | .pending = null
     | .stoppedAt = $now | .stoppedKind = (if $k == "" then null else $k end)' \
-    --arg r "${1:-}" --arg k "${2:-}" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return
+    --arg r "${1:-}" --arg k "${2:-}" --arg now "$(dr_iso_now)" || return
   _ar_settle_run_lock "$path"
 }
 
@@ -1400,7 +1405,7 @@ ar_resumed() {
 ar_capped() {
   local filter=$1 at
   shift
-  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  at=$(dr_iso_now)
   ar_update 'def cap_stop($n; $cap; $r): if $n >= $cap
       then .active = false | .stopped = $r | .stoppedAt = $at | .stoppedKind = null | .pending = null
       else . end; '"$filter" --arg at "$at" "$@" || return
@@ -1438,7 +1443,7 @@ ar_failure() { # ar_failure [REASON] — return 5 when this failure stops the ru
 ar_stalled() {
   ar_capped '.stalls = ((.stalls // 0) + 1) | .stalledAt = $now | .totals.stalls = ((.totals.stalls // 0) + 1)
     | cap_stop(.stalls; $cap; "\($cap) stalls without a completed task")' \
-    --argjson now "$(date +%s)" --argjson cap "$AR_STALL_CAP"
+    --argjson now "$(dr_now)" --argjson cap "$AR_STALL_CAP"
 }
 
 # ar_api_error [--clear] — count a turn that ended on an API error, apart from

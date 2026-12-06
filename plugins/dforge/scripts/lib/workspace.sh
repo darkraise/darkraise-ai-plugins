@@ -6,6 +6,8 @@
 # several times; it loads once for each path it is named by.
 [ "${_LOADED_WORKSPACE-}" != "${BASH_SOURCE[0]}" ] || return 0
 
+. "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
+
 _WS_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 # shellcheck source=plan.sh
 . "$_WS_LIB_DIR/plan.sh"
@@ -155,7 +157,8 @@ _ws_ledger_open() {
 _ws_own_branch() {
   local slug
   slug=$(ws_slug "$2")
-  [[ $1 =~ ^(plan|auto)/$slug(-[0-9]+)?$ ]]
+  # Quoted, the slug matches as text: a plan's name is no pattern.
+  [[ $1 =~ ^(plan|auto)/"$slug"(-[0-9]+)?$ ]]
 }
 
 # ws_busy CHECKOUT [EXCEPT_PLAN…] — status 0 and one reason line when
@@ -230,7 +233,7 @@ ws_log() {
   local dir
   dir=$(dforge_dir state "$1")
   [ -d "$dir" ] || return 0
-  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}" "$3" \
+  printf '%s\t%s\t%s\t%s\n' "$(dr_iso_now)" "$2" "${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}" "$3" \
     >> "$dir/workspace.log" 2>/dev/null || true
 }
 

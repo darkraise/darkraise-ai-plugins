@@ -47,12 +47,17 @@ is_retry=${is_retry%$'\n'} is_retry=${is_retry%$'\r'}
 [ -n "$session_id" ] || exit 0
 . "${SCRIPT_DIR}/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
+# auto-run and next-step need node unless DFORGE_IMPL=sh, so no hold below could
+# be acted on; session-start.sh names the requirement.
+[ "${DFORGE_IMPL:-}" = sh ] || command -v node >/dev/null 2>&1 || exit 0
+stamp="${HOME:-}/.claude/dforge/sessions/turns/${session_id//[^A-Za-z0-9]/-}"
+# A node below the floor, as session-start.sh found it, fails the same way.
+[ "${DFORGE_IMPL:-}" = sh ] || [ ! -e "$stamp.oldnode" ] || exit 0
 
 hold() { # hold <reason> <what the user sees>
   jq -n --arg reason "$1" --arg msg "$2" '{decision: "block", reason: $reason, systemMessage: $msg}'
 }
 
-stamp="${HOME:-}/.claude/dforge/sessions/turns/${session_id//[^A-Za-z0-9]/-}"
 # Set while a session-ending message over running work has been held; a stop
 # that is no retry starts a fresh count.
 [ "$is_retry" = true ] || rm -f "$stamp.bg-held" 2>/dev/null

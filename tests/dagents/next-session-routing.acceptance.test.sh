@@ -6,6 +6,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/in-flight-live.sh"
 . "$HERE/fixtures/run-state.sh"
 SCRIPTS="$HERE/../../plugins/dagents/scripts"
 NS="$SCRIPTS/next-step"
@@ -299,11 +300,8 @@ snap() { # snap — the tree outside .git and the home directory, with digests a
     find "$f" -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r g; do printf '%s %s %s\n' "$g" "$(digest "$g")" "$(mtime "$g")"; done
   done
 }
-# A stub in-flight reporting running work: a plain run refuses with exit 5, --print must not look.
-rm -rf "$TMP/stubscripts" && cp -R "$SCRIPTS" "$TMP/stubscripts"
-# dagents' scripts read their settings through ../config/schema.mjs.
-rm -rf "$TMP/config" && cp -R "$SCRIPTS/../config" "$TMP/config"
-printf '#!/usr/bin/env bash\nprintf -- "- shell b1 10:00 idle 1m sleep\\n"\nexit 1\n' > "$TMP/stubscripts/in-flight"
+# A session with running work (fixtures/in-flight-live.sh): a plain run refuses with exit 5, --print must not look.
+inflight_live s-live
 modes=(
   "plan|$P6"
   "complete|--complete $P6"
@@ -339,7 +337,7 @@ for entry in "${modes[@]}"; do
   before=$(snap)
   digest_before=$(digest "$LATEST"); mtime_before=$(mtime "$LATEST")
   # shellcheck disable=SC2086
-  (cd "$R" && timeout 90 bash "$TMP/stubscripts/next-step" --print $args >"$TMP/o6" 2>"$TMP/e6"); rc=$?
+  (cd "$R" && CLAUDE_CODE_SESSION_ID=s-live timeout 90 bash "$SCRIPTS/next-step" --print $args >"$TMP/o6" 2>"$TMP/e6"); rc=$?
   case $rc in 0|6) ok=ok ;; *) ok="exit $rc" ;; esac
   check "A6: --print $name exits 0 (or 6 for --handoff), never 5" "$ok" ok
   check "A6: --print $name leaves every file and mtime alone" "$(snap)" "$before"
@@ -353,13 +351,13 @@ before=$(snap)
 for entry in "plan|$P6" "complete|--complete $P6" "project|--project" "adhoc|--adhoc --phase build --next x" "handoff|--handoff $LATEST"; do
   name=${entry%%|*}; args=${entry#*|}
   # shellcheck disable=SC2086
-  (cd "$R" && timeout 90 bash "$TMP/stubscripts/next-step" --print $args >/dev/null 2>&1); rc=$?
+  (cd "$R" && CLAUDE_CODE_SESSION_ID=s-live timeout 90 bash "$SCRIPTS/next-step" --print $args >/dev/null 2>&1); rc=$?
   check "A6: --print $name with no .dagents creates nothing" "$([ -e "$R/.dagents" ] && echo created || echo none)" none
   case $rc in 5) echo "FAIL - A6: --print $name exited 5"; fail=$((fail + 1)) ;; *) pass=$((pass + 1)); echo "ok   - A6: --print $name with no .dagents does not exit 5" ;; esac
 done
 check "A6: --print with no .dagents changes no file" "$(snap)" "$before"
-# Control: the same stub refuses a plain run, so the stub can fail the check.
-(cd "$R" && timeout 90 bash "$TMP/stubscripts/next-step" "$P6" >/dev/null 2>&1); check "A6: the in-flight stub makes a plain run exit 5" "$?" 5
+# Control: the same session refuses a plain run, so its running work can fail the check.
+(cd "$R" && CLAUDE_CODE_SESSION_ID=s-live timeout 90 bash "$SCRIPTS/next-step" "$P6" >/dev/null 2>&1); check "A6: the in-flight stub makes a plain run exit 5" "$?" 5
 rm -rf "$R/.dagents"
 
 # ---------------------------------------------------------------- A11

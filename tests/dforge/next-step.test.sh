@@ -25,6 +25,7 @@ want() { case " $sel " in *" $1 "*) return 0 ;; esac; return 1; }
 unset CLAUDE_CODE_SESSION_ID AR_SESSION
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/fixtures/in-flight-live.sh"
 SCRIPT="$HERE/../../plugins/dforge/scripts/next-step"
 
 pass=0 fail=0
@@ -521,23 +522,15 @@ wait
 check "handoff: concurrent writers leave one Next session block" "$(grep -c '^## Next session' "$BLK_H")" "1"
 check "handoff: no temporary file is left beside it" "$(ls -A "$REPO/.dforge/handoff" | grep -cvE '\.md$|^claims$')" "0"
 # A note another writer adds to the handoff while next-step holds its copy must
-# survive: the slowed awk delivers the merged copy two seconds after it read
-# the file, and the other writer appends under the same lock meanwhile.
-REAL_AWK=$(command -v awk)
-SLOW_BIN="$TMP/slow-awk"; mkdir -p "$SLOW_BIN"
-cat > "$SLOW_BIN/awk" <<SLOW
-#!/usr/bin/env bash
-case "\$*" in
-  *'## Next session'*) "$REAL_AWK" "\$@" > "$TMP/awk-out"; touch "$TMP/awk-read"; sleep 2; cat "$TMP/awk-out" ;;
-  *) exec "$REAL_AWK" "\$@" ;;
-esac
-SLOW
-chmod +x "$SLOW_BIN/awk"
-rm -f "$TMP/awk-read"
-(cd "$REPO" && PATH="$SLOW_BIN:$PATH" bash "$SCRIPT" docs/plans/2026-01-01-blocked.md >/dev/null 2>&1) &
-for _ in $(seq 100); do [ -e "$TMP/awk-read" ] && break; sleep 0.1; done
+# survive: next-step pauses at ns-handoff-locked with the merged copy read and
+# not yet written, and the other writer appends under the same lock meanwhile.
+GATE="$TMP/ns-gate"; rm -rf "$GATE"; mkdir -p "$GATE"
+(cd "$REPO" && DFORGE_PAUSE_AT=ns-handoff-locked DFORGE_PAUSE_DIR="$GATE" bash "$SCRIPT" docs/plans/2026-01-01-blocked.md >/dev/null 2>&1) &
+for _ in $(seq 100); do [ -e "$GATE/ns-handoff-locked.reached" ] && break; sleep 0.1; done
 ( . "$HERE/../../plugins/dforge/scripts/lib/lock.sh"
-  dr_locked "$(dr_lock_base "$BLK_H")" bash -c 'printf "\n## Notes\nkept by the other writer\n" >> "$1"' _ "$BLK_H" )
+  dr_locked "$(dr_lock_base "$BLK_H")" bash -c 'printf "\n## Notes\nkept by the other writer\n" >> "$1"' _ "$BLK_H" ) &
+sleep 1
+: > "$GATE/ns-handoff-locked.go"
 wait
 check "handoff: a note added during the write is kept" "$(grep -c 'kept by the other writer' "$BLK_H")" "1"
 check "handoff: and one Next session block remains" "$(grep -c '^## Next session' "$BLK_H")" "1"
@@ -1094,13 +1087,11 @@ for args in "$PLAN_REL" "--complete $PLAN_REL" "--kept $PLAN_REL" "--draft $OTHE
   check "A13: --target names the file written ($args)" "$(written)" "$t "
 done
 clear_handoffs
-# A13: background work running never stops --target (the stub in-flight reports a live launch).
-rm -rf "$TMP/stubscripts" && cp -R "$(dirname "$SCRIPT")" "$TMP/stubscripts"
-printf '#!/usr/bin/env bash\nprintf -- "- shell b1 10:00 idle 1m sleep\\n"\nexit 1\n' > "$TMP/stubscripts/in-flight"
-(cd "$WA" && bash "$TMP/stubscripts/next-step" "$PLAN_REL" >/dev/null 2>&1); check "A13: the in-flight stub makes a plain run exit 5" "$?" "5"
-t=$(cd "$WA" && bash "$TMP/stubscripts/next-step" --target "$PLAN_REL" 2>/dev/null); status=$?
+# A13: background work running never stops --target (the session's transcript holds a live launch).
+inflight_live s-live
+(cd "$WA" && CLAUDE_CODE_SESSION_ID=s-live bash "$SCRIPT" "$PLAN_REL" >/dev/null 2>&1); check "A13: the in-flight stub makes a plain run exit 5" "$?" "5"
+t=$(cd "$WA" && CLAUDE_CODE_SESSION_ID=s-live bash "$SCRIPT" --target "$PLAN_REL" 2>/dev/null); status=$?
 check "A13: --target with background work running exits 0 and names the path" "$status:$t" "0:$WA_H"
-rm -rf "$TMP/stubscripts"
 rm -f "$HANDOFF" "$WA_H"
 run "$WA" --complete "$PLAN_REL"
 has "A6: --complete launches in the primary" "$out" "Launch in \`$ROOT\`:"
