@@ -138,8 +138,10 @@ test('twin cases pass from two temporary roots', () => {
     fs.mkdirSync(`${tmp}/${name}`);
     return twinCases(`${tmp}/${name}`);
   });
-  assert.match(a[0].stdout, /^0\|<HOME>\/\.claude\/projects\/<TMP:key>-main\/t1\.jsonl\|/);
-  assert.equal(a[1].stdout, '<HOME>/.claude/dagents/sessions/cockpit/s1\n');
+  // Git Bash prints HOME under its /tmp mount of TEMP, and the modules read it from bash.
+  const home = process.platform === 'win32' ? '<HOME:usertemp>' : '<HOME>';
+  assert.match(a[0].stdout, new RegExp(`^0\\|${home}/\\.claude/projects/<TMP:key>-main/t1\\.jsonl\\|`));
+  assert.equal(a[1].stdout, `${home}/.claude/dagents/sessions/cockpit/s1\n`);
   assert.deepEqual(a, b);
 });
 
