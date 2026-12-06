@@ -177,6 +177,7 @@ export const windowsSeconds = {
   'tests/dforge/workflow-ab.test.sh': 10,
   'tests/dforge/worktree-snapshot.test.sh': 20,
   'tests/dforge/workspace.test.sh': 605,
+  'tests/dforge/wrapper.test.sh': 60,
   'tests/dforge/feature-workspace.acceptance.test.sh': 195,
   'tests/dforge/feature-workspace-qa.acceptance.test.sh': { 'A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11': 485, 'A12 A13 A14 A15 A16 A17 A18': 270, 'A20 A21 A22 A23': 430, 'A25 A26 A28 A27 A29 A30 A31 A32 A33': 420 },
   'tests/dagents/agy-gate.test.sh': 35,
@@ -319,6 +320,7 @@ export const windowsSeconds = {
   'tests/dagents/working-directory.test.sh': 45,
   'tests/dagents/workspace.test.sh': 365,
   'tests/dagents/worktree-instructions.test.sh': 10,
+  'tests/dagents/wrapper.test.sh': 45,
 };
 
 // plan-lint runs about 320 checks of a few processes each, which take over

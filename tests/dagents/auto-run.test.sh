@@ -1466,5 +1466,186 @@ cdws "$R" s-cdr
 cdp "$R" --session s-cdr cd-prefix; o2=$out s2=$st
 check "cd-prefix: no --dir checks the working directory's repository" "$o1|$s1|$e1|$o2|$s2" "|4|named|cd '$(gtop "$W")' && |0"
 
+# --- The Node checks of the retired node-port-auto-run suite, on their own HOME ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
+(
+  NP="$TMP/np"
+  mkdir -p "$NP/home"
+  export HOME="$NP/home"
+  unset DAGENTS_NOW DAGENTS_IMPL DAGENTS_PAUSE_AT DAGENTS_PAUSE_DIR AR_VERSION_CHECKED AR_NO_BUDGET_LINE
+  AR="$HERE/../../plugins/dagents/scripts/auto-run"
+  SPEC=docs/dagents/specs/2026-10-13-widget-design.md
+  np_beat() {
+    local f
+    f="$HOME/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
+    mkdir -p "$(dirname "$f")"
+    printf '%s\n' "${DAGENTS_NOW:-$(date +%s)}" > "$f"
+  }
+  np_repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
+  np_ar() { # np_ar DIR ARG… — one call: stdout, stderr and exit in $NP/{out,err,rc}
+    (cd "$1" && bash "$AR" "${@:2}" > "$NP/out" 2> "$NP/err")
+    printf '%s' "$?" > "$NP/rc"
+  }
+  np_step() { # np_step DIR ARG… — a fixture step
+    (cd "$1" && bash "$AR" "${@:2}" >/dev/null 2>&1)
+  }
+  np_start() { np_beat "$2"; np_step "$1" --session "$2" start --spec "$SPEC"; }
+
+  REPO="$NP/repo" OTHER="$NP/other" STOPPED="$NP/stopped"
+  np_repo "$REPO"
+  np_start "$REPO" s-1
+  check "fixture: s-1's run is active" "$(_rs_field "$(run_state_file "$REPO" s-1)" active)" true
+  git -C "$REPO" worktree add -q -b side "$NP/side"
+  np_repo "$OTHER"
+  np_start "$OTHER" s-2
+  for s in s-1 s-2; do np_beat "$s"; done
+  np_ar "$REPO" --session s-1 status
+  check "status, bound run: one line" "$(grep -c . "$NP/out")" 1
+  np_ar "$NP/side" --session s-1 status
+  check "status, bound run from a linked worktree: answered" "$(cat "$NP/rc")" 0
+  np_ar "$REPO" --session s-2 status
+  check "status, run in another repository: not bound here" "$(cat "$NP/rc")" 3
+
+  (cd "$REPO" && bash "$AR" --session s-1 status 2> "$NP/epipe.err" | :)
+  check "status, a reader that closes early: nothing on stderr" "$(cat "$NP/epipe.err")" ""
+
+  RUN=$(run_state_file "$REPO" s-1)
+  cp "$RUN" "$NP/run.orig"
+  jq '.version = "0.0.1-test"' < "$RUN" > "$NP/run.json" && cp "$NP/run.json" "$RUN"
+  DAGENTS_NOW=1700000000 np_ar "$REPO" --session s-1 status
+  check "version mismatch: recorded" "$(jq -r '.mismatch.run + " " + .mismatch.at' < "$RUN" | tr -d '\r')" "0.0.1-test 2023-11-14T22:13:20Z"
+  AR_VERSION_CHECKED=1 np_ar "$REPO" --session s-1 status
+  check "version mismatch, already checked: no warning" "$(cat "$NP/err")" ""
+  cp "$NP/run.orig" "$RUN"
+
+  # The read-only subcommands.
+  np_repo "$STOPPED"
+  np_start "$STOPPED" s-3
+  np_step "$STOPPED" --session s-3 total holds
+  np_step "$STOPPED" --session s-3 stop --reason 'a test stop'
+  check "fixture: s-3's run is stopped" "$(_rs_field "$(run_state_file "$STOPPED" s-3)" active)" false
+  np_step "$REPO" --session s-1 review-skip codex
+  np_step "$REPO" --session s-1 review-skip agy --until 1000
+  for s in s-1 s-2 s-3; do np_beat "$s"; done
+  check "bound run: codex is skipped, agy is not" \
+    "$(np_ar "$REPO" --session s-1 review-skipped codex; cat "$NP/rc")$(np_ar "$REPO" --session s-1 review-skipped agy; cat "$NP/rc")" 01
+  check "stopped run: counters still read it" "$(np_ar "$STOPPED" --session s-3 counters; sed -n 2p "$NP/out")" "holds: 1"
+  jq '.version = "0.0.1-test"' < "$RUN" > "$NP/run.json" && cp "$NP/run.json" "$RUN"
+  DAGENTS_NOW=1700000000 np_ar "$REPO" --session s-1 counters
+  check "version mismatch: counters name the recorded one" "$(grep -c '^version mismatch: 0.0.1-test at ' "$NP/out")" 1
+  cp "$NP/run.orig" "$RUN"
+
+  # The task, phase and budget subcommands.
+  export DAGENTS_NOW=1700000000
+  D="$NP/d"
+  np_repo "$D"
+  np_start "$D" s-4
+  setf() { # setf FILTER — a fixture edit of D's run
+    local f
+    f=$(run_state_file "$D" s-4)
+    jq "$1" < "$f" > "$NP/state.json" && cp "$NP/state.json" "$f"
+  }
+  mkdir -p "$HOME/.claude/dagents/sessions/by-id" "$HOME/.claude/projects/p"
+  transcript() { # transcript <tokens> — s-4's transcript and its by-id record
+    local tp="$HOME/.claude/projects/p/s-4.jsonl"
+    printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" > "$tp"
+    jq -n --arg s s-4 --arg tp "$tp" '{session_id: $s, transcript_path: $tp}' > "$HOME/.claude/dagents/sessions/by-id/s-4.json"
+  }
+  transcript 100000
+  PLAN=docs/dagents/plans/2026-10-14-widget.md
+  mkdir -p "$D/docs/dagents/specs" "$D/docs/dagents/plans" "$D/.dagents/sdd/2026-10-14-widget"
+  printf '# Widget\n' > "$D/$SPEC"
+  printf '# Widget Plan\n\n**Spec:** `%s`\n**Execution:** inline — `claude --model opus --effort high` — small\n\n### Task 1: One\n\nBody.\n\n### Task 2: Two\n\nBody.\n\n### Task 3: Three\n\nBody.\n' "$SPEC" > "$D/$PLAN"
+  printf '# SDD ledger — plan: %s\nTask 1: complete (commits abc1234..def5678, unreviewed) — done: one\nTask 2: complete (deferred by the auto run) — x\n' "$PLAN" \
+    > "$D/.dagents/sdd/2026-10-14-widget/progress.md"
+  np_beat s-4
+
+  np_ar "$D" --session s-4 phase spec
+  np_ar "$D" --session s-4 phase plan
+  np_ar "$D" --session s-4 phase execute
+  check "phase execute, no branch recorded: refused" "$(cat "$NP/rc")" 4
+  np_ar "$D" --session s-4 ruling add $'a ruling\non two lines'
+  setf '.pending = "resume" | .failures = 1'
+  np_ar "$D" --session s-4 resumed
+  np_ar "$D" --session s-4 failure
+  np_ar "$D" --session s-4 failure --reason 'the cockpit gave up'
+  check "failure, the cap stops the run: exit 5" "$(cat "$NP/rc")" 5
+  np_start "$D" s-4
+  setf '.stalls = 2'
+  np_ar "$D" --session s-4 stalled
+  check "stalled, the third stops the run: exit 5" "$(cat "$NP/rc")" 5
+  np_start "$D" s-4
+  np_step "$D" --session s-4 attach --plan "$PLAN"
+  (cd "$D" && CLAUDE_CODE_SESSION_ID=s-4 timeout 120 bash "$HERE/../../plugins/dagents/scripts/next-step" "$PLAN" >/dev/null 2>&1)
+  np_ar "$D" --session s-4 switch
+  check "switch: pending switch" "$(_rs_field "$(run_state_file "$D" s-4)" pending)" switch
+  setf '.pending = null | .phase = "final"'
+  np_ar "$D" --session s-4 compacted --seconds 30
+  check "compacted, in final: recorded" "$(_rs_field "$(run_state_file "$D" s-4)" finalCompacted)" true
+  setf '.phase = "execute" | .compactionsSinceTask = 1'
+  np_ar "$D" --session s-4 compacted
+  np_ar "$D" --session s-4 compacted
+  check "compacted, the third without a task stops the run: exit 5" "$(cat "$NP/rc")" 5
+  np_start "$D" s-4
+  np_step "$D" --session s-4 attach --plan "$PLAN"
+  printf 'scratch\n' > "$D/scratch.txt"
+  git -C "$D" switch -q -c auto/w
+  setf '.isolation = "in-place"'
+  np_step "$D" --session s-4 setup-branch auto/w
+  np_ar "$D" --session s-4 phase execute
+  setf '.compactionsSinceTask = 2 | .resumes = 2 | .setupDue = true'
+  np_ar "$D" --session s-4 task-complete
+  check "task-complete: close markers for tasks 1 and 2" "$(cut -f2 "$D/.dagents/sdd/usage-markers.tsv" | grep -c '^close')" 2
+  check "task-complete: the budget line last" "$(cut -c1-14 "$NP/out")" "budget (auto):"
+  np_ar "$D" --session s-4 phase final
+  git -C "$D" add scratch.txt
+  git -C "$D" commit -q -m scratch
+  np_ar "$D" --session s-4 phase finish
+  setf '.phase = "execute"'
+  np_ar "$D" --session s-4 task-complete
+  check "task-complete, a carried path committed: exit 5" "$(cat "$NP/rc")" 5
+  np_start "$D" s-4
+  setf '.phase = "execute"'
+  setf '.pending = "clear"'
+  np_ar "$D" --session s-4 verdict --tokens 1 --budget 465000 --window 800000
+  check "verdict, a clear in progress: exit 5" "$(cat "$NP/rc")" 5
+  setf '.pending = "after-compact"'
+  np_ar "$D" --session s-4 verdict --tokens 700000 --budget 465000 --window 800000
+  setf '.pending = "clear"'
+  np_ar "$D" --session s-4 after-compact
+  setf '.pending = "after-compact" | .setupDue = true'
+  np_ar "$D" --session s-4 after-compact
+  setf '.pending = "after-compact"'
+  transcript 900000
+  np_ar "$D" --session s-4 after-compact
+  check "after-compact, a handoff: exit 5" "$(cat "$NP/rc")" 5
+  setf '.pending = "resume" | .phase = "final"'
+  np_ar "$D" --session s-4 after-compact
+  transcript 100000
+
+  # An attach during a ruling add paused under the run's lock.
+  PAUSE="$NP/pause"
+  mkdir -p "$PAUSE"
+  RUND=$(run_state_file "$D" s-4)
+  (cd "$D" && DAGENTS_PAUSE_AT=ar-update-locked DAGENTS_PAUSE_DIR="$PAUSE" \
+    bash "$AR" --session s-4 ruling add 'a paused ruling' > "$NP/ruling.out" 2>&1; echo $? > "$NP/ruling.rc") &
+  rpid=$!
+  i=0
+  while [ "$i" -lt 300 ] && [ ! -e "$PAUSE/ar-update-locked.reached" ]; do sleep 0.05; i=$((i + 1)); done
+  check "concurrent: the Node ruling add reached the pause" "$([ -e "$PAUSE/ar-update-locked.reached" ] && echo yes)" yes
+  (cd "$D" && bash "$AR" --session s-4 attach --plan docs/dagents/plans/q.md > "$NP/attach.out" 2>&1; echo $? > "$NP/attach.rc") &
+  apid=$!
+  sleep 1
+  : > "$PAUSE/ar-update-locked.go"
+  wait "$rpid"
+  wait "$apid"
+  check "concurrent: ruling add exit" "$(cat "$NP/ruling.rc")" 0
+  check "concurrent: attach exit" "$(cat "$NP/attach.rc")" 0
+  check "concurrent: the ruling is kept" "$(jq -r '.rulings[-1]' < "$RUND" | tr -d '\r')" "a paused ruling"
+  check "concurrent: the plan is kept" "$(_rs_field "$RUND" plan)" docs/dagents/plans/q.md
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np.counts"
+)
+read -r pass fail < "$TMP/np.counts"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
