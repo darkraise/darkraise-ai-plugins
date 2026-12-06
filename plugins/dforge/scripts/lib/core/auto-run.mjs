@@ -1,6 +1,5 @@
-// scripts/auto-run's Node port: main(argv) with the shell body's argument
-// grammar, output and exit codes, for the subcommands the bash wrapper above
-// that body sends here.
+// auto-run, every subcommand: scripts/auto-run is only the node entry that
+// runs main(argv) here.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
