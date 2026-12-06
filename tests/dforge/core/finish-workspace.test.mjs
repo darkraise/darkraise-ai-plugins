@@ -418,6 +418,13 @@ test('diff: the lock helpers', () => {
   ];
   for (const [cwd, extra] of [[F.main, {}], [F.main, { AR_SESSION: 'live1' }], [F.main, { AR_SESSION: 'live2' }], [F.wt, { AR_SESSION: 'live9' }],
     [F.outside, {}], [F.outside, { AR_LOCK_PRIMARY: F.main, AR_SESSION: 'live1' }]]) compareMany(cases, cwd, extra);
+  // A run's caller also holds a lock its session took: callerSession and
+  // callerWith are held by session live3, callerRun by run r1.
+  const callers = ['callerSession', 'callerRun', 'callerWith'].flatMap((name) => ['run r1', 'session live3'].map((caller) =>
+    k('_fl_is_caller', null, `_fl_is_caller ${q(L[name])} ${q(caller)}`, () => FL.flIsCaller(L[name], caller), 'bool')));
+  for (const session of ['live3', 'live9']) compareMany(callers, F.main, { AR_SESSION: session });
+  assert.equal(inProcess(F.main, { ...BASE, AR_SESSION: 'live3' }, () => FL.flIsCaller(L.callerSession, 'run r1')), true);
+  assert.equal(inProcess(F.main, { ...BASE, AR_SESSION: 'live9' }, () => FL.flIsCaller(L.callerSession, 'run r1')), false);
 });
 
 // The workspace functions from CWD.

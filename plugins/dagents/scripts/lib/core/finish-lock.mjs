@@ -248,17 +248,23 @@ export function flCaller(...args) {
   return id ? `run ${id}` : `session ${sid}`;
 }
 
-// The lock in JSON is held by CALLER. A lock `with` took belongs to that
-// process alone.
+// The lock in JSON is held by CALLER. A run's caller also holds the lock its
+// session (AR_SESSION) took. A lock `with` took belongs to that process alone.
 export function flIsCaller(json, caller) {
   if (!caller) return false;
   const space = caller.indexOf(' ');
   const kind = space < 0 ? caller : caller.slice(0, space);
   const id = space < 0 ? caller : caller.slice(space + 1);
+  const session = process.env.AR_SESSION || '';
   const pid = Number(selfPid());
   const host = hostId();
-  return holds(json, (v) => field(field(v, 'holder'), 'kind') === kind && field(field(v, 'holder'), 'id') === id
-    && (!has(v, 'with') || (field(field(v, 'with'), 'pid') === pid && field(field(v, 'with'), 'host') === host)));
+  return holds(json, (v) => {
+    const holderKind = field(field(v, 'holder'), 'kind');
+    const holderId = field(field(v, 'holder'), 'id');
+    return ((holderKind === kind && holderId === id)
+      || (kind === 'run' && session !== '' && holderKind === 'session' && holderId === session))
+      && (!has(v, 'with') || (field(field(v, 'with'), 'pid') === pid && field(field(v, 'with'), 'host') === host));
+  });
 }
 
 export const flBranch = (dir) => gitText(['-C', dir, 'symbolic-ref', '-q', '--short', 'HEAD']);
