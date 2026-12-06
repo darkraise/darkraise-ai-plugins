@@ -239,9 +239,16 @@ jobs:
         with:
           node-version: "22"
       - env:
+          EVENT: ${{ github.event_name }}
           FROM: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || inputs.from }}
           TO: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: timeout 60s node scripts/check-twins.mjs "$FROM" "$TO"
+        run: |
+          # A force push leaves the old head out of the clone: no range to judge.
+          if [ "$EVENT" = push ] && ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "::notice::twins: the pushed range's old head is not in the clone; nothing to judge"
+            exit 0
+          fi
+          timeout 60s node scripts/check-twins.mjs "$FROM" "$TO"
 
   validate-dagents:
     needs: [scope, dagents-changes]
