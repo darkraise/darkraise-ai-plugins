@@ -18,7 +18,7 @@ const MODULE = new URL('../../../plugins/dagents/scripts/lib/core/session.mjs', 
 const FUNCTIONS = `ar_transcript ar_bound ar_get ar_enter_final ar_update ar_settle_workspace ar_in_primary ar_here
 ar_same_checkout ar_dir_locked ar_runs_json ar_path _ar_file_primary _ar_record_workspace ar_blockers _ar_run_id
 ar_primary_root ar_run_live _ar_path_find ar_state_dir _ar_runs_ledgers ar_run_dir ar_write ar_write_ok ar_put ar_state
-ar_create ar_version_check ar_plugin_version session_transcript _session_safe session_gone session_age_text
+ar_create ar_version_check ar_plugin_version session_transcript _session_safe session_gone session_dead session_age_text
 session_beat_file session_beat_age ar_path_cache ar_refusal ar_run_primary`.split(/\s+/);
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -107,6 +107,20 @@ before(() => {
   beat('s10', `${NOW + 500}\n`);
   beat('s11', 'beat 0123\n');
   beat('s25', 'beat 0189\n');
+  // session_dead: an ended marker past and inside the 300 s grace, by the real
+  // clock; beats at and just under 30 min, by the clock seam.
+  beat('sd1', `${NOW - 10}\nended ${NOW - 600}\n`);
+  beat('sd2', `${NOW - 10}\nended ${NOW - 60}\n`);
+  beat('sd3', `${NOW - 1800}\n`);
+  beat('sd4', `${NOW - 1799}\n`);
+  write(`${sessions}/by-id/sd5.json`, json({ transcript_path: `${tmp}/t/sd5.jsonl` }));
+  write(`${tmp}/t/sd5.jsonl`, '{}\n', NOW - 61 * 60);
+  write(`${sessions}/by-id/sd6.json`, json({ transcript_path: `${tmp}/t/sd6.jsonl` }));
+  write(`${tmp}/t/sd6.jsonl`, '{}\n', NOW - 59 * 60);
+  F.orphanOld = `${tmp}/runfiles/old.json`;
+  F.orphanNew = `${tmp}/runfiles/new.json`;
+  write(F.orphanOld, '{}\n', NOW - 25 * 3600);
+  write(F.orphanNew, '{}\n', NOW - 5 * 60);
   beat('s20', `x${NOW - 181}y\n${NOW}\n`);
   beat('s22', `${NOW - 180}\n`);
   write(`${sessions}/by-id/s12.json`, json({ transcript_path: `${tmp}/t/s12.jsonl` }));
@@ -302,6 +316,7 @@ function sessionCases() {
   for (const sid of ['s1', 's2', 's3', 's4', 's7', 's8', 's9', 's10', 's11', 's12', 's13', 's14', 's20', 's22', 's25', 's.x', 'é/x', '']) {
     cases.push(
       ['session_gone', `session_gone ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionGone(sid); return `${r === null ? 1 : 0}|${r ?? ''}\n`; }, 'text', { normalize: libSpelling }],
+      ['session_dead', `session_dead ${q(sid)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling }],
       ['ar_run_live', `ar_run_live ${q(sid)}`, () => S.arRunLive(sid), 'bool', { normalize: libSpelling }],
       ['session_beat_age', `session_beat_age ${q(sid)}`, () => S.sessionBeatAge(sid), 'found', { normalize: libSpelling }],
       ['ar_beat_age', `ar_beat_age ${q(sid)}`, () => S.arBeatAge(sid), 'found', { normalize: libSpelling }],
@@ -310,6 +325,9 @@ function sessionCases() {
       ['ar_transcript', `ar_transcript ${q(sid)}`, () => S.arTranscript(sid), 'found'],
       ['_session_safe', `_session_safe ${q(sid)}`, () => S.sessionSafe(sid), 'raw'],
     );
+  }
+  for (const [sid, runfile = ''] of [['sd1'], ['sd2'], ['sd3'], ['sd4'], ['sd5'], ['sd6'], ['sd7', F.orphanOld], ['sd7', F.orphanNew], ['sd7', ''], ['s8', F.orphanOld], ['', F.orphanOld]]) {
+    cases.push(['session_dead', `session_dead ${q(sid)} ${q(runfile)}; printf '%s|%s\\n' $? "$SESSION_GONE_REASON"`, () => { const r = S.sessionDead(sid, runfile); return `${r.dead ? 0 : 1}|${r.reason}\n`; }, 'text', { normalize: libSpelling }]);
   }
   for (const s of [0, 1, 59, 60, 3599, 3600, 86399, 86400, 200000, -5]) {
     cases.push(['session_age_text', `session_age_text ${s}`, () => S.sessionAgeText(s), 'line']);
