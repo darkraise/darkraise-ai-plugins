@@ -243,7 +243,8 @@ read_only() { # read_only SCENARIO DIR SESSION — every read-only subcommand
   for args in "${READ_ONLY[@]}"; do
     [ -z "${RESET_RUN:-}" ] || cp "$RESET_RUN" "$RUN"
     case $args in
-      "cd-prefix --dir"*) differ_files "$args, $1" "$2" --session "$3" cd-prefix --dir "$TMP/it's here" ;;
+      # A refused directory in a bound run logs a timestamped cd-refused row.
+      "cd-prefix --dir"*) DFORGE_NOW=1700000000 differ_files "$args, $1" "$2" --session "$3" cd-prefix --dir "$TMP/it's here" ;;
       # shellcheck disable=SC2086 # the words are the arguments
       *) differ_files "$args, $1" "$2" --session "$3" $args ;;
     esac
@@ -269,6 +270,8 @@ check "version mismatch: counters name the recorded one" "$(grep -c '^version mi
 unset DFORGE_NOW
 cp "$TMP/run.ro" "$RUN"
 
+# A refused directory in a bound run logs a timestamped cd-refused row.
+export DFORGE_NOW=1700000000
 # cd-prefix: inside the start directory, and the same directory spelled through a link.
 printf '{"cwd": "%s"}\n' "$(native "$REPO")" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
 differ_files "cd-prefix, started in the checkout" "$REPO" --session s-1 cd-prefix
@@ -292,6 +295,7 @@ export AR_NO_BUDGET_LINE=1
 POSIX_TMP=$(path_entry "$TMP")
 printf '{"cwd": "%s"}\n' "$(native "$TMP/elsewhere")" > "$HOME/.claude/dforge/sessions/by-id/s-1.json"
 differ_files "path conversion on: cd-prefix --dir, a POSIX path" "$REPO" --session s-1 cd-prefix --dir "$POSIX_TMP/x"
+unset DFORGE_NOW
 rm -f "$HOME/.claude/dforge/sessions/by-id/s-1.json"
 differ_files "path conversion on: attach --plan, a POSIX path" "$REPO" --session s-1 attach --plan "$POSIX_TMP/plan.md"
 differ_files "path conversion on: ruling add, a POSIX path" "$REPO" --session s-1 ruling add "$POSIX_TMP/r"
