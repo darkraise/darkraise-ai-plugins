@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # The auto-run and next-step wrappers: one node start per call, node missing
-# or too old, and a subcommand the wrapper keeps from node.
+# or too old, an unknown subcommand, DAGENTS_IMPL ignored, and the wrapper
+# holding nothing but the node entry.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
 AR="$HERE/../../plugins/dagents/scripts/auto-run"
 NS="$HERE/../../plugins/dagents/scripts/next-step"
+CORE="$HERE/../../plugins/dagents/scripts/lib/core"
 
 pass=0 fail=0
 check() { # check <name> <got> <want>
@@ -20,6 +22,7 @@ TMP="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
 # A PATH entry takes the POSIX form: Git Bash splits a C:/ path at its colon.
 path_entry() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
@@ -128,15 +131,102 @@ check "node 20: nothing on stdout" "$(cat "$TMP/out")" ""
 check "node 20: exit 2" "$(cat "$TMP/rc")" 2
 check "node 20: one node start" "$starts" "auto-run "
 
-# --- a subcommand outside the wrapper's list never starts node ---
-mkdir -p "$TMP/node99"
-printf '#!/usr/bin/env bash\n: > %q\nexit 99\n' "$TMP/node99-ran" > "$TMP/node99/node"
-chmod +x "$TMP/node99/node"
+# --- a subcommand outside the old wrapper list: node answers it ---
 for args in "no-such-subcommand" "--session s-1 no-such-subcommand"; do
   # shellcheck disable=SC2086 # the words are the arguments
-  (cd "$REPO" && PATH="$(path_entry "$TMP/node99"):$PATH" bash "$AR" $args 2>/dev/null); rc=$?
-  check "outside the list ($args): exit 2" "$rc" 2
-  check "outside the list ($args): node is never started" "$([ -e "$TMP/node99-ran" ] && echo started || echo no)" no
+  run "$AR" "$REPO" $args
+  check "outside the list ($args): exit 2" "$(cat "$TMP/rc")" 2
+  check "outside the list ($args): one node start" "$starts" "auto-run "
+done
+
+# --- usage on a missing or unknown subcommand: node's text, exit 2, no files ---
+UREPO="$TMP/usage-repo"
+repo "$UREPO"
+want_usage=$(cd "$UREPO" && node "$(native "$CORE/entry.mjs")" auto-run 2>&1 >/dev/null)
+check "usage on a missing or unknown subcommand: node's text" "${want_usage%%$'\n'*}" \
+  "usage: auto-run [--session ID] start --spec P [--register R] [--isolation worktree|in-place] [--force]"
+for args in "" nope --session; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  run "$AR" "$UREPO" $args
+  check "usage on a missing or unknown subcommand ($args): node's usage on stderr" "$(cat "$TMP/err")" "$want_usage"
+  check "usage on a missing or unknown subcommand ($args): nothing on stdout" "$(cat "$TMP/out")" ""
+  check "usage on a missing or unknown subcommand ($args): exit 2" "$(cat "$TMP/rc")" 2
+  check "usage on a missing or unknown subcommand ($args): no files" "$(git -C "$UREPO" status --porcelain --ignored)" ""
+done
+
+# --- DAGENTS_IMPL=sh changes nothing ---
+snapshot() { # every file under the repository and HOME, with its checksum
+  (cd "$REPO" && find . "$HOME" -name .git -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done)
+}
+for args in "auto-run --session s-1 status" "auto-run --session s-1 counters" "next-step --print $PLAN"; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  set -- $args
+  script=$AR
+  [ "$1" = auto-run ] || script=$NS
+  shift
+  DAGENTS_NOW=1700000000 CLAUDE_CODE_SESSION_ID=s-1 run "$script" "$REPO" "$@"
+  a_out=$(cat "$TMP/out") a_err=$(cat "$TMP/err") a_rc=$(cat "$TMP/rc") a_files=$(snapshot)
+  DAGENTS_IMPL=sh DAGENTS_NOW=1700000000 CLAUDE_CODE_SESSION_ID=s-1 run "$script" "$REPO" "$@"
+  check "DAGENTS_IMPL=sh changes nothing ($args): stdout" "$(cat "$TMP/out")" "$a_out"
+  check "DAGENTS_IMPL=sh changes nothing ($args): stderr" "$(cat "$TMP/err")" "$a_err"
+  check "DAGENTS_IMPL=sh changes nothing ($args): status" "$(cat "$TMP/rc")" "$a_rc"
+  check "DAGENTS_IMPL=sh changes nothing ($args): files" "$(snapshot)" "$a_files"
+  check "DAGENTS_IMPL=sh changes nothing ($args): one node start" "$starts" "${args%% *} "
+done
+set --
+
+# --- old node names its version with DAGENTS_IMPL=sh ---
+mkdir -p "$TMP/node20"
+printf '#!/usr/bin/env bash\n[ "${1:-}" != --version ] || { echo v20.0.0; exit 0; }\nDAGENTS_NODE_VERSION_FOR_TEST=20.0.0 exec %q "$@"\n' \
+  "$REAL_NODE" > "$TMP/node20/node"
+chmod +x "$TMP/node20/node"
+check "old node names its version with DAGENTS_IMPL=sh: the stub reports v20.0.0" "$(PATH="$(path_entry "$TMP/node20"):$PATH" node --version)" v20.0.0
+for args in "auto-run --session s-1 status" "next-step --print $PLAN"; do
+  # shellcheck disable=SC2086 # the words are the arguments
+  set -- $args
+  script=$AR
+  [ "$1" = auto-run ] || script=$NS
+  shift
+  (cd "$REPO" && DAGENTS_IMPL=sh PATH="$(path_entry "$TMP/node20"):$PATH" bash "$script" "$@" > "$TMP/out" 2> "$TMP/err"); rc=$?
+  check "old node names its version with DAGENTS_IMPL=sh ($args): exit 2" "$rc" 2
+  check "old node names its version with DAGENTS_IMPL=sh ($args): stderr" "$(cat "$TMP/err")" \
+    "${args%% *}: node 22 or newer is required (found 20.0.0)"
+done
+set --
+
+# --- the wrapper is only the node entry: every line below the header ---
+# The header runs through the first set line; comments and blank lines aside,
+# each later line is the node check, the MSYS spelling, the wrapper pid or the
+# exec, which is last.
+cat > "$TMP/wrapper-lines" <<'EOF'
+command -v node >/dev/null 2>&1 || { echo "auto-run: node is required but not on PATH" >&2; exit 2; }
+if ! command -v node >/dev/null 2>&1; then
+echo "next-step: node is required but not on PATH"
+echo "next-step: node is required but not on PATH" >&2
+exit 2
+fi
+_w_dir=.
+case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
+_w_entry=
+case ${OSTYPE:-} in msys* | cygwin*)
+if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+_w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+export DAGENTS_ROOT_SPELLED=$_w_root
+export DAGENTS_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+;;
+esac
+if [ -z "$_w_entry" ]; then
+. "$_w_dir/lib/native-path.sh"
+dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+export DAGENTS_WRAPPER_PID=$$
+EOF
+for name in auto-run next-step; do
+  tr -d '\r' < "$HERE/../../plugins/dagents/scripts/$name" \
+    | awk 'body { sub(/^[ \t]+/, ""); if ($0 != "" && $0 !~ /^#/) print; next } /^set -/ { body = 1 }' > "$TMP/wrapper-body"
+  check "the wrapper is only the node entry: scripts/$name ends on the exec" "$(tail -n 1 "$TMP/wrapper-body")" \
+    "exec node \"\$_w_entry\" $name \"\$@\""
+  check "the wrapper is only the node entry: scripts/$name has no other line" \
+    "$(sed '$d' "$TMP/wrapper-body" | grep -vxF -f "$TMP/wrapper-lines")" ""
 done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

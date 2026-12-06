@@ -197,6 +197,11 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "turn-end, a ledger turn, node on PATH: holds" "$(result)" "0|block"
   hook nonode "$END"
   check "turn-end, a ledger turn, no node: exit 0 and no output" "$(silent)" "0|0"
+  DAGENTS_IMPL=sh hook nonode "$END"
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: turn-end, a ledger turn" "$(silent)" "0|0"
+  err=$(cd "$RL" && DAGENTS_IMPL=sh PATH="$NONODE_PATH" bash "$AR" --session s-l status 2>&1 >/dev/null); rc=$?
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: auto-run status names node" "$rc:$err" \
+    "2:auto-run: node is required but not on PATH"
 
   # turn-end.sh: a session bound to an auto run
   RA="$TE/run-repo"; repo "$RA"
@@ -227,6 +232,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "ui-turn-end, a UI change without proof, node on PATH: holds" "$(result)" "0|block"
   hook nonode "$UIEND"
   check "ui-turn-end, a UI change without proof, no node: exit 0 and no output" "$(silent)" "0|0"
+  DAGENTS_IMPL=sh hook nonode "$UIEND"
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: ui-turn-end, a UI change without proof" "$(silent)" "0|0"
   beat s-u
   (cd "$RU" && bash "$AR" --session s-u start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
   hook full "$UIEND"
@@ -251,6 +258,16 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "session-start, no node, a later start of the session: the line again" "$(lines)" "1"
   hook full "$SS"
   check "session-start, node on PATH: no requirement line" "$(cat "$TE/rc"):$(lines)" "0:0"
+  NOTICE='dagents: DAGENTS_IMPL is no longer read; auto-run and next-step run on node'
+  start_payload "$RL" s-n startup
+  DAGENTS_IMPL=sh hook full "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: one notice line" "$(cat "$TE/rc"):$(ctx | grep -cxF "$NOTICE")" "0:1"
+  check "session start notes DAGENTS_IMPL is no longer read: no other line names it" "$(ctx | grep -c 'DAGENTS_IMPL')" 1
+  hook full "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: absent without it" "$(cat "$TE/rc"):$(ctx | grep -c 'DAGENTS_IMPL')" "0:0"
+  DAGENTS_IMPL=sh hook nonode "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: no node, the requirement line too" \
+    "$(ctx | grep -cxF "$NOTICE"):$(lines)" "1:1"
 
   # A node below the floor: every start names the version and leaves a marker
   # beside the turn stamp, on which the Stop hooks stand down as without node.

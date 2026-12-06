@@ -1,6 +1,5 @@
-// scripts/next-step's Node port, every mode: output, files read and written
-// and exit codes follow the shell body below the wrapper, which runs under
-// DAGENTS_IMPL=sh and on a Git Bash with flock.
+// next-step, every mode: scripts/next-step is only the node entry that runs
+// main(argv) here.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
