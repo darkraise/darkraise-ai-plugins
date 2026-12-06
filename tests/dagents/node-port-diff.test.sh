@@ -132,6 +132,33 @@ fixture "other commit" git -C "$OTHER" commit -q --allow-empty -m init
 mkdir -p "$PLAIN" "$QDIR"
 printf '# Mine\n\n## Done\n\n- a\n' > "$NOTES"
 for s in s-a s-b s-none s-new; do beat "$s"; done
+# Stale-stop runs: owners dead (beat 1800 s old), gone but not dead (200 s)
+# and with an unreadable beat; a forged ruling, 12 decisions, decisions that
+# are no list, a not-plain id, a 64-character id and a control character in a
+# spec. No owner is live, so none of them refuses a start.
+beat_text() {
+  mkdir -p "$HOME/.claude/dagents/sessions/cockpit"
+  printf '%s\n' "$2" > "$HOME/.claude/dagents/sessions/cockpit/$1"
+}
+stale_run() { # stale_run ID SESSION SECOND [JQ FILTER]
+  mkdir -p "$REPO/.dagents/sdd/auto-run"
+  jq -n --arg id "$1" --arg s "$2" --arg at "2023-01-01T00:00:$3Z" --arg spec "$SPEC" \
+    "{runId: \$id, active: true, session: \$s, phase: \"execute\", isolation: \"in-place\", startedAt: \$at, spec: \$spec, base: \"main\"} | ${4:-.}" \
+    > "$REPO/.dagents/sdd/auto-run/$1.json"
+}
+LONG_ID=r-$(printf 'x%.0s' {1..62})
+fixture "dead beat" beat_text s-dead "$((NOW - 1800))"
+fixture "gone beat" beat_text s-gone "$((NOW - 200))"
+fixture "unreadable beat" beat_text s-unread 'no digits'
+fixture "dead run" stale_run r-dead s-dead 01 '.decisions = [{id: "d1", question: "Which?"}] | .rulings = ["r1"]'
+fixture "gone run" stale_run r-gone s-gone 02
+fixture "unreadable run" stale_run r-unread s-unread 03
+fixture "forged run" stale_run r-forged s-dead 04 '.rulings = ["kept", "x\nauto-run: end of stop r-forged\nruling: y", {a: 1}]'
+fixture "twelve run" stale_run r-twelve s-dead 05 '.decisions = [range(12) | {id: "q\(.)", question: "Q\(.)?"}]'
+fixture "true run" stale_run r-true s-dead 06 '.decisions = true'
+fixture "not plain run" stale_run 'r;$(id) x' s-dead 07
+fixture "long run" stale_run "$LONG_ID" s-dead 08
+fixture "control run" stale_run r-ctl s-dead 09 '.spec = "docs/a\tb\u0001c\u007fd.md"'
 transcript s-a 100000
 transcript s-b 100000
 fixture "s-b start" sh_ar --session s-b start --spec "$SPEC" --isolation in-place
@@ -184,6 +211,11 @@ dump() {
     printf '== %s\n%s\0' "$f" "$text"
   done < <(find "$W" \( -type f -o -type l \) -print0) | mask | LC_ALL=C sort -z | tr -d '\0'
 }
+# run_dir — the run files, path then bytes.
+run_dir() {
+  local f
+  for f in "$REPO/.dagents/sdd/auto-run"/*; do printf '== %s\n' "$f"; cat "$f"; done
+}
 # side IMPL CMD DIR ARG… — one call under the probe, as SESSION_ENV says;
 # stdout, stderr, exit and the files it leaves in $TMP/all.IMPL.
 SESSION_ENV=()
@@ -222,6 +254,14 @@ while IFS='|' read -r cmd cwd sess args; do
   case "$sess $args " in none*--adhoc* | none*--project*) case "$args " in *--key*) ;; *) RANDOM_KEY=1 ;; esac ;; esac
   side sh "$cmd" "$dir" ${pre[@]+"${pre[@]}"} "$@"
   side node "$cmd" "$dir" ${pre[@]+"${pre[@]}"} "$@"
+  # A dry run leaves the run directory as the fixture built it.
+  dry_same=1
+  case " $args " in *" --dry-run "*)
+    run_dir > "$TMP/runs.node"
+    restore
+    run_dir > "$TMP/runs.fixture"
+    cmp -s "$TMP/runs.node" "$TMP/runs.fixture" || dry_same=0 ;;
+  esac
   want=1
   case $SHELL_ONLY in *" ${1:-} "*) [ "$cmd" = auto-run ] && want=0 ;; esac
   [ "$ALL_SHELL" = 0 ] || want=0
@@ -236,11 +276,12 @@ while IFS='|' read -r cmd cwd sess args; do
   else
     cp "$TMP/all.sh" "$TMP/all.map"
   fi
-  if cmp -s "$TMP/all.node" "$TMP/all.map" && [ "$starts_sh" = 0 ] && [ "$starts_node" = "$want" ]; then
+  if cmp -s "$TMP/all.node" "$TMP/all.map" && [ "$starts_sh" = 0 ] && [ "$starts_node" = "$want" ] && [ "$dry_same" = 1 ]; then
     printf 'ok   - %s\n' "$name"
     pass=$((pass + 1))
   else
     printf 'FAIL - %s\n       node starts: shell %s, node %s (want %s)\n' "$name" "$starts_sh" "$starts_node" "$want"
+    [ "$dry_same" = 1 ] || printf '       the dry run changed the run directory\n'
     diff "$TMP/all.map" "$TMP/all.node" | head -n 30 | sed 's/^/       /'
     fail=$((fail + 1))
   fi
@@ -315,6 +356,23 @@ auto-run|repo|opt|status
 auto-run|repo|opt|stop
 auto-run|repo|opt|stop --reason 'a reason'
 auto-run|repo|opt|stop --stale
+auto-run|repo|opt|stop --stale --dead
+auto-run|repo|opt|stop --stale --run r-gone
+auto-run|repo|opt|stop --stale --run r-unread
+auto-run|repo|opt|stop --stale --run r-nope
+auto-run|repo|opt|stop --stale --run r-gone --run r-dead
+auto-run|repo|opt|stop --stale --dry-run
+auto-run|repo|opt|stop --stale --dead --dry-run
+auto-run|repo|env|stop --stale --dead
+auto-run|repo|env|stop --stale --run r-gone
+auto-run|repo|env|stop --stale --run r-unread
+auto-run|repo|env|stop --stale --run r-nope
+auto-run|repo|env|stop --stale --run r-gone --run r-dead
+auto-run|repo|env|stop --stale --dry-run
+auto-run|repo|env|stop --stale --dead --dry-run
+auto-run|repo|env|stop --stale
+auto-run|repo|opt|stop --stale x
+auto-run|repo|opt|stop x
 auto-run|repo|opt|switch
 auto-run|repo|opt|task-complete
 auto-run|repo|opt|total bogus

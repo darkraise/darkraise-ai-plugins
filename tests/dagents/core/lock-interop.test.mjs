@@ -377,3 +377,50 @@ test('win32-judge-unavailable', { skip: !win32 && 'win32 only: elsewhere no prog
   // Ending the Windows bash would leave its exec'd sleep holding the test's pipes.
   await killed({ child: wrapper.child, info: { pid: wrapper.pid } });
 });
+
+// stoppedBy crosses the implementations: one side's stale stop writes the
+// stopping session's full id, the other side's resume deletes it.
+test('stoppedBy', { timeout: 240000 }, () => {
+  const plugin = slash(fileURLToPath(new URL('../../../plugins/dagents', import.meta.url)));
+  const version = JSON.parse(fs.readFileSync(`${plugin}/.claude-plugin/plugin.json`, 'utf8')).version;
+  const owner = 'owner-session-0001';
+  const stopper = 'stopper-session-0002';
+  for (const [stopImpl, resumeImpl] of [['sh', 'node'], ['node', 'sh']]) {
+    const dir = fs.mkdtempSync(path.join(root, 'stopped-by-'));
+    const home = path.join(dir, 'home');
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(home);
+    fs.mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(repo, 'checkout', '-q', '-b', 'feature');
+    const base = env({ HOME: home });
+    for (const key of ['DAGENTS_IMPL', 'DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
+    const implEnv = impl => (impl === 'sh' ? { ...base, DAGENTS_IMPL: 'sh' } : base);
+    const runs = path.join(repo, '.dagents/sdd/auto-run');
+    const file = path.join(runs, 'run-x.json');
+    fs.mkdirSync(runs, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({
+      runId: 'run-x', active: true, session: owner, rebind: false, stopped: null, startedAt: '2026-12-04T10:00:00Z',
+      spec: 'docs/dagents/specs/2026-12-01-widget-design.md', plan: null, register: null, base: 'main', phase: 'execute',
+      regime: 'normal', pending: null, decisions: [], rulings: [], setupDue: false, isolation: 'in-place', branch: 'feature',
+      workspace: slash(repo), version, root: plugin,
+    }, null, 2)}\n`);
+    const beats = path.join(home, '.claude/dagents/sessions/cockpit');
+    fs.mkdirSync(beats, { recursive: true });
+    const beat = age => fs.writeFileSync(path.join(beats, owner), `${Math.floor(Date.now() / 1000) - age}\n`);
+    beat(1900);
+    const call = (impl, ...args) => spawnSync('bash', [`${plugin}/scripts/auto-run`, ...args], { cwd: repo, env: implEnv(impl), encoding: 'utf8', timeout: 120000 });
+    const stop = call(stopImpl, '--session', stopper, 'stop', '--stale');
+    assert.equal(stop.status, 0, `${stopImpl} stop: ${stop.stdout}${stop.stderr}`);
+    const stopped = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(stopped.active, false, `${stopImpl} stop`);
+    assert.equal(stopped.stoppedBy, stopper, `${stopImpl} stop writes stoppedBy`);
+    beat(0);
+    const resume = call(resumeImpl, '--session', owner, 'resume', '--run', 'run-x');
+    assert.equal(resume.status, 0, `${resumeImpl} resume: ${resume.stdout}${resume.stderr}`);
+    const resumed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(resumed.active, true, `${resumeImpl} resume`);
+    assert.equal('stoppedBy' in resumed, false, `${resumeImpl} resume deletes stoppedBy`);
+  }
+});

@@ -186,6 +186,44 @@ count "auto-run status" 4 'auto run: ' auto-run status
 count "next-step PLAN" 12 '## Next session' next-step "$SPLAN"
 SESSION_ENV=()
 
+# --- counts: pending with no run bound, before and after two other sessions'
+# runs stop: no more processes with them than without, nor than status ---
+NREPO="$TMP/norun/repo"
+git init -q -b main "$NREPO"
+printf '.dagents/\n' > "$NREPO/.gitignore"
+fixture "norun commit" git -C "$NREPO" add -A
+fixture "norun commit" git -C "$NREPO" commit -qm init
+# no_run_pending — pending from s-n, bound to no run, in NREPO: true on exit 3
+# with the no-run line and one node start; NR_FORKS is its process count.
+no_run_pending() {
+  local rc starts line
+  SESSION_ENV=(CLAUDE_CODE_SESSION_ID=s-n)
+  traced "$TMP/trace" "$NREPO" auto-run pending
+  rc=$?
+  SESSION_ENV=()
+  NR_FORKS=$(forks "$TMP/trace")
+  starts=$(grep -c . "$TMP/node-starts")
+  IFS= read -r line < "$TMP/err" || :
+  NR_SAID="exit $rc, node starts $starts, stderr [$line]"
+  [ "$rc" = 3 ] && [ "$starts" = 1 ] && [ "$line" = "auto-run: no auto run is bound to this session" ]
+}
+no_run_pending
+nr_none=$? forks_none=$NR_FORKS said_none=$NR_SAID
+mkdir -p "$NREPO/.dagents/sdd/auto-run"
+for s in s-o1 s-o2; do
+  jq -n --arg s "$s" '{runId: ("r-" + $s), active: false, session: $s, stopped: "set aside", stoppedAt: "2023-01-01T00:00:00Z",
+    phase: "execute", isolation: "in-place", startedAt: "2023-01-01T00:00:00Z", spec: "docs/s.md", base: "main"}' \
+    > "$NREPO/.dagents/sdd/auto-run/r-$s.json"
+done
+no_run_pending
+nr_two=$? forks_two=$NR_FORKS said_two=$NR_SAID
+if [ "$nr_none" = 0 ] && [ "$nr_two" = 0 ] && [ "$forks_two" -le "$forks_none" ] && [ "$forks_two" -le 4 ]; then
+  ok "counts: no-run pending starts $forks_two processes with two stopped runs, $forks_none with none (at most 4)"
+else
+  bad "counts: no-run pending starts no more processes with stopped runs, nor than status (4)" \
+    "with none: $said_none, processes $forks_none" "with two: $said_two, processes $forks_two"
+fi
+
 # --- formats: one scripted run on the real clock, per implementation ---
 RUNID_RE='^([0-9]{10})-([1-9][0-9]*)-(0|[1-9][0-9]{0,4})$'
 ISO_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
