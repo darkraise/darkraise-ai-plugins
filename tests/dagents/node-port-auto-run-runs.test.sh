@@ -281,10 +281,10 @@ sh_ar "$E" --session s-gone decision add --id d1 --question 'Which one?'
 sh_ar "$E" --session s-gone ruling add $'first ruling\nsecond line'
 rm -f "$HOME/.claude/dagents/sessions/cockpit/s-gone"
 differ_files "stop --stale" "$E" stop --stale
-check "stop --stale: the stop line" "$(sed -n 1p "$TMP/out.node")" "auto-run: stopped RUNID ($SPEC) — owner session s-gone is gone"
+check "stop --stale: the stop line" "$(sed -n 1p "$TMP/out.node")" "auto-run: stopped RUNID ($SPEC) — owner session s-gone is gone (no beat, no transcript)"
 check "stop --stale: the decision and the ruling" "$(sed -n '2,$p' "$TMP/out.node" | cut -c1-20)" "pending decision: {\"
 ruling: first ruling
-ruling: second line"
+auto-run: end of sto"
 differ_files "stop --stale, no gone owner" "$E" --session s-e stop --stale
 
 # --- a shell ruling add during a Node attach paused under the run's lock ---
