@@ -32,7 +32,7 @@ export const platformSuites = {
 // plan-lint's do: task-step's start and verdict parts together overran one
 // shard at an even split, and plan-lint's paths part is a small fraction of it.
 export const windowsSeconds = {
-  'tests/ci-scope.test.mjs': 120,
+  'tests/check-twins.test.mjs': 130,
   'tests/guard-isolation.test.mjs': 470,
   'tests/dflow/board.test.mjs': 315,
   'tests/dforge/agy-gate.test.sh': 55,

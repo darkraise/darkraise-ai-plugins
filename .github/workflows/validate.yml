@@ -223,6 +223,26 @@ jobs:
             echo "dagents=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # A change to a shell file the Node port mirrors must change its module too
+  # (scripts/check-twins.mjs). A schedule, or a dispatch with no from, has no
+  # range to judge. Not in release's needs: a full run skips it.
+  twins:
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.from != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - env:
+          FROM: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || inputs.from }}
+          TO: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: timeout 60s node scripts/check-twins.mjs "$FROM" "$TO"
+
   validate-dagents:
     needs: [scope, dagents-changes]
     if: ${{ needs.scope.outputs.run == 'true' && (needs.scope.outputs.scope == 'full' || needs.dagents-changes.outputs.dagents == 'true') }}
