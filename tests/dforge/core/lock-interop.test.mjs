@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { LockBusy, lockBase, locked } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { shellCall } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 // Git Bash reads C:/x as a path, C:\x not always.

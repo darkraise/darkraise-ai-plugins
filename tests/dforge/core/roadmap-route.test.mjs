@@ -9,7 +9,7 @@ import * as G from '../../../plugins/dforge/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dforge/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dforge/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -178,23 +178,6 @@ const shapes = {
   text: (v) => ({ stdout: v, status: 0 }),
 };
 const tail = { bool: ' || exit 1', lines: ' || exit 1', opt: ' || true', rows: ' || true' };
-
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, to);
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return fn();
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-  }
-}
 
 function nodeCall(fn, shape) {
   let stderr = '';

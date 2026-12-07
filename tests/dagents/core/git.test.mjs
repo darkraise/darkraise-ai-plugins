@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { facts } from '../../../plugins/dagents/scripts/lib/core/git.mjs';
-import { canonical, caseEnv, REPO_ROOT, shellCall, twins } from './shell-diff.mjs';
+import { canonical, caseEnv, REPO_ROOT, shellCall, twins } from './core-harness.mjs';
 
 const T = twins(import.meta.url, [fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/dagents-dir.sh', import.meta.url))]);
 
