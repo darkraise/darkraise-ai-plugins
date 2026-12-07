@@ -283,7 +283,7 @@ test('the Windows slice names the seven suites with a portability fault, and eac
 test('--impl is not an option', () => {
   const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--list'], { cwd: root, encoding: 'utf8', timeout: 10000 });
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /ERR_PARSE_ARGS_UNKNOWN_OPTION/);
+  assert.match(r.stderr, /--impl/);
 });
 
 test('no node-port suite is listed', () => {

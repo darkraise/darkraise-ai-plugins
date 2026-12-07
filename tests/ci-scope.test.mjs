@@ -230,9 +230,19 @@ test('the workflow titles a record dispatch (record)', async () => {
   assert.match(record, /^ {8}type: boolean$/m);
   assert.match(record, /^ {8}default: false$/m);
   const runName = /^run-name: (.*)$/m.exec(text)[1];
-  const recordAt = runName.indexOf("inputs.record && 'record'");
-  assert.ok(recordAt >= 0, `run-name selects (record) by inputs.record: ${runName}`);
-  assert.ok(recordAt < runName.indexOf("'full'"), 'the (record) branch comes ahead of the full branch');
+  // The expression uses only what JavaScript reads the same way: &&, ||, ==,
+  // != and single-quoted strings.
+  const expression = /^[^$]* \(\$\{\{ (.*) \}\}\)$/.exec(runName);
+  assert.ok(expression, `run-name is one expression in the title: ${runName}`);
+  const kind = new Function('inputs', 'github', `return ${expression[1]};`);
+  for (const [inputs, event, want] of [
+    [{ record: true, scope: 'full' }, 'workflow_dispatch', 'record'],
+    [{ record: true, scope: 'slice' }, 'workflow_dispatch', 'record'],
+    [{ record: false, scope: 'full' }, 'workflow_dispatch', 'full'],
+    [{ record: false, scope: 'slice' }, 'workflow_dispatch', 'slice'],
+    [{}, 'schedule', 'full'],
+    [{}, 'push', 'slice'],
+  ]) assert.equal(kind(inputs, { event_name: event }), want, `${event} ${JSON.stringify(inputs)}`);
   const releaseIf = /^ {4}if: (.*)$/m.exec(block(block(text, 'jobs', 0), 'release', 2));
   assert.ok(releaseIf, 'the release job has an if');
   assert.match(releaseIf[1], /!inputs\.record\b/);
