@@ -67,6 +67,20 @@ test('a recorded shell change needs its module, recording or exemption', () => {
   }
 });
 
+test('a plugin with core tests and no recordings stops the check', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-twins-bare-'));
+  try {
+    mkdirSync(join(dir, 'scripts'));
+    mkdirSync(join(dir, 'tests/dforge/core'), { recursive: true });
+    writeFileSync(join(dir, 'scripts/check-twins.mjs'), readFileSync(script));
+    const r = spawnSync(process.execPath, [join(dir, 'scripts/check-twins.mjs'), 'HEAD'], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    assert.notEqual(r.status, 0, r.stdout);
+    assert.match(r.stderr, /check-twins: tests\/dforge\/core\/fixtures\/recorded is missing/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('no row is keyed by the entry scripts', () => {
   for (const plugin of ['dforge', 'dagents']) {
     for (const name of ['auto-run', 'next-step']) assert.equal(MAP[`plugins/${plugin}/scripts/${name}`], undefined, `${plugin} ${name}`);
