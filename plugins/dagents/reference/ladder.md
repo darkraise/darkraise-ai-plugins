@@ -352,21 +352,23 @@ onto another quota, so even a score-0 task it takes is Claude quota saved.
 ### Agy assignment
 
 ```agy-assignment
-0 gemini-3.8-flash medium
-1 gemini-3.8-flash medium
-2 gemini-3.8-flash medium
-3 gemini-4-argon low
-4 gemini-4-argon low
-5 gemini-4-argon high
-6 gemini-4-argon high
-7 gemini-4-argon high
-8 gemini-4-argon high
+0 gemini-4-hydrogen medium
+1 gemini-4-hydrogen medium
+2 gemini-4-hydrogen medium
+3 gemini-4-carbon low
+4 gemini-4-carbon low
+5 gemini-4-carbon high
+6 gemini-4-carbon high
+7 gemini-4-carbon high
+8 gemini-4-carbon high
 ```
 
-Totals 3 to 8 come from the replayed runs of the 2026-11-03 calibration:
-Argon at `low` passed all three tasks scored 3-4, and Argon at `high` passed all three scored 6-7.
-Total 5 runs Argon at `high` because that is the only rung measured on all
-three high tasks. The models are those `agy models` lists.
+The rows are an owner ruling of 2026-12-07 and are not measured. The replayed
+calibrations of 2026-11-02 and 2026-11-03 chose `gemini-3.8-flash` at `medium`
+for totals 0-2 and `gemini-4-argon` at `low` for 3-4 and at `high` for 5-8;
+`agy` no longer lists either model, so Hydrogen takes the Flash band and Carbon
+the Argon bands, each at the effort its band had. The models are those
+`agy models` lists.
 
 No row starts on Claude. The Claude quota on Antigravity is small (the
 calibration drained it after about 500k tokens), so it is spent only on the
@@ -375,9 +377,9 @@ single retry after a Gemini run fails.
 ### Agy successor
 
 ```agy-successor
-gemini-3.8-flash/medium claude-sonnet-5-5/medium
-gemini-4-argon/low claude-sonnet-5-5/medium
-gemini-4-argon/high claude-sonnet-5-5/high
+gemini-4-hydrogen/medium claude-sonnet-5-5/medium
+gemini-4-carbon/low claude-sonnet-5-5/medium
+gemini-4-carbon/high claude-sonnet-5-5/high
 claude-sonnet-5-5/medium HANDBACK
 claude-sonnet-5-5/high HANDBACK
 ```
@@ -400,14 +402,16 @@ its source, so the column is acyclic and every walk reaches `HANDBACK`.
 ### Agy timeout
 
 ```agy-timeout
-gemini-3.8-flash/medium 900
-gemini-4-argon/low 900
-gemini-4-argon/high 1500
+gemini-4-hydrogen/medium 900
+gemini-4-carbon/low 900
+gemini-4-carbon/high 1500
 claude-sonnet-5-5/medium 1200
 claude-sonnet-5-5/high 1800
 ```
 
-The values are seconds. The Argon rows follow the 2026-11-02 rule, the larger
-of 900 and three times the slowest passing run rounded up to a multiple of 300:
-at `low`, 3 × 137 s = 411 s, so 900; at `high`, 3 × 426 s = 1278 s, so 1500.
+The values are seconds. The Gemini rows keep the bounds of the rows they
+replace, which followed the 2026-11-02 rule, the larger of 900 and three times
+the slowest passing run rounded up to a multiple of 300: Argon at `low`,
+3 × 137 s = 411 s, so 900; at `high`, 3 × 426 s = 1278 s, so 1500. No run of
+Hydrogen or Carbon has been timed.
 The Claude rows keep their values.
