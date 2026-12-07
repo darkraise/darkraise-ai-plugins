@@ -434,21 +434,19 @@ test('A7: every function deleted from lib/*.sh had no remaining caller', () => {
 
 test('A7: no remaining script, hook or test sources a file that no longer exists', () => {
   const offenders = [];
+  let scanned = 0;
   for (const p of PLUGINS) {
     const exists = new Set(listTree(`plugins/${p.name}/scripts`, 'HEAD'));
     const files = [...shellFilesAt('HEAD', p), ...listTree('tests', 'HEAD').filter(f => f.endsWith('.sh') && f.startsWith(`tests/${p.name}/`))];
     for (const f of files) {
       const text = codeLines(read(f)).join('\n');
-      for (const m of text.matchAll(/(?:^|[;&|(]\s*|\bsource\s+|^\s*\.\s+)["']?(?:\$\{?[A-Za-z_]+\}?|\.\.?|[^\s"'$]*)\/lib\/([\w.-]+\.sh)\b/gm)) {
-        if (!/(^|[\s;&(])(\.|source)\s+["']?[^\n]*$/m.test(m[0] + ' ') && !/\b(source|\.)\s/.test(m[0])) continue;
+      for (const m of text.matchAll(/(?:^|[\s;&|(])(?:\.|source)\s+["']?[^\s"']*\/lib\/([\w.-]+\.sh)/gm)) {
+        scanned++;
         if (!exists.has(`plugins/${p.name}/scripts/lib/${m[1]}`)) offenders.push(`${f} sources lib/${m[1]}`);
-      }
-      for (const m of text.matchAll(/^\s*(?:\.|source)\s+["']?[^\n"']*\/lib\/([\w.-]+\.sh)["']?/gm)) {
-        if (!exists.has(`plugins/${p.name}/scripts/lib/${m[1]}`) && !exists.has(`plugins/${p.name === 'dforge' ? 'dagents' : 'dforge'}/scripts/lib/${m[1]}`)) offenders.push(`${f} sources lib/${m[1]}`);
-        else if (!exists.has(`plugins/${p.name}/scripts/lib/${m[1]}`)) offenders.push(`${f} sources lib/${m[1]} that ${p.name} lacks`);
       }
     }
   }
+  assert.ok(scanned > 100, `the scan saw ${scanned} sourcing lines`);
   assert.deepEqual([...new Set(offenders)], []);
 });
 
