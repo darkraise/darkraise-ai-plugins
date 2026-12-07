@@ -10797,7 +10797,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, wave of 2): unknown of 460k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a150\n"
+    "stdout": "budget (wave of 2): unknown of 460k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a150\n"
   },
   "ctx_line: export AR_SESSION='a240'; export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='600000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10868,7 +10868,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high, wave of 2): unknown of 760k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a240\n"
+    "stdout": "budget (wave of 2): unknown of 460k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a240\n"
   },
   "ctx_line: export AR_SESSION='ap'; export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='600000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10939,7 +10939,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high, wave of 2): unknown of 760k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||ap\n"
+    "stdout": "budget (wave of 2): unknown of 460k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='170000'; export DAGENTS_BUDGET_CALLER='direct'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11018,7 +11018,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='170000'; export DAGENTS_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11097,7 +11097,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='170000'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11176,7 +11176,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11334,7 +11334,165 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t150000\tdirect\ta150\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (last 2 tasks): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t150000\tdirect\ta150\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (wave of 2): 150k of 160k (93%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11413,7 +11571,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11492,7 +11650,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11571,7 +11729,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11650,7 +11808,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11808,7 +11966,165 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\tdirect\ta240\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\tdirect\ta240\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11887,7 +12203,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11966,7 +12282,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12045,7 +12361,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12124,7 +12440,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12157,12 +12473,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
         420,
@@ -12207,7 +12519,165 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 375k of 900k (41%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (final): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t375000\tdirect\ta375\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (last 2 tasks): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t375000\tdirect\ta375\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (wave of 2): 375k of 160k (234%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12240,12 +12710,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
         420,
@@ -12290,7 +12756,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 375k of 900k (41%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12323,12 +12789,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
         420,
@@ -12373,7 +12835,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12406,12 +12868,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
         420,
@@ -12456,7 +12914,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12489,12 +12947,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
         420,
@@ -12539,7 +12993,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12610,7 +13064,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget (final): unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12681,7 +13135,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12752,7 +13206,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12823,7 +13277,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget (final): unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12894,7 +13348,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12973,7 +13427,165 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\tdirect\taf\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dagents/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dagents/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/auto-run/rl.json": [
+        420,
+        "{\n  \"runId\": \"rl\",\n  \"active\": true,\n  \"session\": \"afc\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"finalCompacted\": true\n}\n"
+      ],
+      "<TMP>/main/.dagents/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\tdirect\taf\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13052,7 +13664,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13131,7 +13743,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13210,7 +13822,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13289,7 +13901,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13368,7 +13980,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 900k of 300k (300%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget (final): 900k of 300k (300%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13447,7 +14059,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 900k of 300k (300%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 300k (300%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13526,7 +14138,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13605,7 +14217,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget (final): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13684,7 +14296,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13767,7 +14379,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13846,7 +14458,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13925,7 +14537,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14008,7 +14620,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14087,7 +14699,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14166,7 +14778,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 900k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14245,7 +14857,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 900k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14324,7 +14936,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 900k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14403,7 +15015,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 900k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14482,7 +15094,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 900k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14598,12 +15210,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/re.json": [
         420,
@@ -14644,7 +15252,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14681,12 +15289,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/re.json": [
         420,
@@ -14727,7 +15331,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14764,12 +15368,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/re.json": [
         420,
@@ -14810,7 +15410,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14847,12 +15447,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/re.json": [
         420,
@@ -14893,7 +15489,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14930,12 +15526,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/re.json": [
         420,
@@ -14976,7 +15568,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15037,12 +15629,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
         420,
@@ -15059,7 +15647,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 900k (77%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget (final): 700k of 300k (233%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15120,12 +15708,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
         420,
@@ -15142,7 +15726,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 900k (77%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 300k (233%) — handoff — source: record\n5\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15203,12 +15787,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
         420,
@@ -15225,7 +15805,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 900k (77%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15286,12 +15866,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
         420,
@@ -15308,7 +15884,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 900k (77%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget (final): 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15369,12 +15945,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dagents/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rk.json": [
         420,
@@ -15391,7 +15963,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 900k (77%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15436,12 +16008,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
         420,
@@ -15474,7 +16042,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15519,12 +16087,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
         420,
@@ -15557,7 +16121,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15602,12 +16166,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
         420,
@@ -15640,7 +16200,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15685,12 +16245,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
         420,
@@ -15723,7 +16279,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15768,12 +16324,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rg.json": [
         420,
@@ -15806,7 +16358,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15859,12 +16411,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
         420,
@@ -15889,7 +16437,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15942,12 +16490,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
         420,
@@ -15972,7 +16516,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16025,12 +16569,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
         420,
@@ -16055,7 +16595,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16108,12 +16648,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
         420,
@@ -16138,7 +16674,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16191,12 +16727,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dagents/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dagents/sdd/auto-run/ri.json": [
         420,
@@ -16221,7 +16753,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -29180,6 +29712,36 @@
     "status": 0,
     "stderr": "",
     "stdout": "1\n"
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/none.md' '<TMP>/pm/l2.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/gone.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l0.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l2.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--tail 2\n"
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l3.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--tail 1\n"
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l4.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--final\n"
   },
   "ctx_posix:  ctx_posix '<TMP>/main' in <TMP>/main with {}": {
     "status": 0,

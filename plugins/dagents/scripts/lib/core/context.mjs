@@ -13,7 +13,7 @@ import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
-import { planPrimaryRoot, pwd } from './plan.mjs';
+import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
 import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate } from './session.mjs';
 
 const win32 = process.platform === 'win32';
@@ -175,19 +175,6 @@ function selfIgnore(dir) {
   try {
     fs.writeFileSync(fsPath(`${dir}/.gitignore`), '*\n', { flag: 'wx' });
   } catch {}
-}
-
-// read -r A B … <<<LINE: the first line split on blanks, the last name taking the rest.
-function readWords(text, count) {
-  let line = text.split('\n')[0].replace(/^[ \t]+/, '');
-  const out = [];
-  while (out.length < count - 1) {
-    const m = /^([^ \t]*)[ \t]*/.exec(line);
-    out.push(m[1]);
-    line = line.slice(m[0].length);
-  }
-  out.push(line.replace(/[ \t]+$/, ''));
-  return out;
 }
 
 // ---- what jq reads and prints ----------------------------------------------
@@ -644,6 +631,17 @@ export function ctxPinnedBudget() {
   return /^[0-9]+$/.test(pinned) && pinned !== '0' ? pinned : '';
 }
 
+// ctx_plan_mode PLAN_SRC LEDGER: [] where the shell prints nothing,
+// ['tail', R] for --tail R, ['final'] for --final.
+export function ctxPlanMode(planSrc, ledger) {
+  const done = new Set(isFile(ledger) ? ledgerDone(ledger) : []);
+  const tasks = new Set(planTasks(planSrc).map((row) => row.split('\t')[0]));
+  if (tasks.size === 0) return [];
+  const remaining = [...tasks].filter((n) => !done.has(n)).length;
+  if (remaining === 0) return ['final'];
+  return remaining <= CTX_TAIL_TASKS ? ['tail', String(remaining)] : [];
+}
+
 export function ctxPlanBudget(model, mode = '') {
   let task = '';
   if ((mode || 'strict') !== 'relaxed') task = ctxPinnedBudget();
@@ -687,28 +685,9 @@ export function ctxLogObservation(tokens) {
   return 0;
 }
 
-export function ctxAutoLabel(regime, width) {
-  let label = 'budget (auto';
-  if (regime === 'high') label += ', high';
-  if (num(width) > 1) label += `, wave of ${width}`;
-  return `${label})`;
-}
-
-// The budget line while an auto run is bound to this session.
-export function ctxAutoLine(tokens, model, width) {
-  let task = subshell(() => ctxPinnedBudget());
-  if (!task) task = subshell(() => ctxBudget(model));
-  const window = subshell(() => ctxWindow(model));
-  const verdict = subshell(() => arVerdict(tokens, task, window, width));
-  if (verdict.status !== 0) return { line: "budget (auto): unknown — unknown — the run's state could not be updated", status: 3 };
-  const [word, limit, regime] = readWords(verdict.out, 3);
-  const line = `${ctxAutoLabel(regime, width)}: ${kilo(tokens)}k of ${kilo(limit)}k (${div(num(tokens) * 100, num(limit))}%) — ${word} — source: ${env('CTX_SOURCE')}`;
-  return { line, status: word === 'compact' ? 6 : word === 'handoff' ? 5 : 0 };
-}
-
 // ctx_line [final | tail R | plan | wave W]: { line, status } — 0 ok,
-// 5 handoff, 6 compact (an auto run only), 3 unknown.
-export function ctxLine(kind = '', count = '') {
+// 5 handoff, 3 unknown. moveToFinal false leaves a bound run in its phase.
+export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
   let budget = '';
   let model = '';
   let found = 0;
@@ -717,8 +696,6 @@ export function ctxLine(kind = '', count = '') {
   let label = 'budget';
   let extra = 0;
   let limit = 'task';
-  let auto = 0;
-  let width = '1';
   let finishing = 0;
   process.env.CTX_TOKENS = '';
   const mode = subshell(() => dagentsSetting('handoffMode', 'strict'));
@@ -739,15 +716,10 @@ export function ctxLine(kind = '', count = '') {
   if (kind === 'wave') {
     label = `budget (wave of ${count || '1'})`;
     extra = (num(count || '1') - 1) * CTX_TASK_MARGIN;
-    width = count || '1';
   }
   if (kind !== 'plan') {
     process.env.AR_SESSION = env('AR_SESSION') || env('CLAUDE_CODE_SESSION_ID');
-    if (arBound()) {
-      auto = 1;
-      if (kind === 'final') arEnterFinal();
-      label = ctxAutoLabel('normal', width);
-    }
+    if (kind === 'final' && moveToFinal && arBound()) arEnterFinal();
   }
   if (limit === 'task' && mode === 'relaxed') {
     limit = 'relaxed';
@@ -781,20 +753,12 @@ export function ctxLine(kind = '', count = '') {
     if (!budget) budget = $(() => ctxBudget(model));
     budget = String(atLeastOne(num(budget) - extra));
   }
-  if (auto === 1) {
-    const regime = sub($(() => arGet('regime')) ?? '') || 'normal';
-    budget = $(() => ctxPinnedBudget());
-    if (!budget) budget = $(() => ctxBudget(model));
-    budget = $(() => arLimit(budget, ctxWindow(model), width, regime));
-    label = ctxAutoLabel(regime, width);
-  }
   const bk = kilo(budget);
   if (found === 0) return { line: `${label}: unknown of ${bk}k — unknown — no transcript found`, status: 3 };
   const tokens = $(() => ctxMeasure(env('CTX_TRANSCRIPT')));
   if (tokens === null) return { line: `${label}: unknown of ${bk}k — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
   process.env.CTX_TOKENS = tokens;
   ctxLogObservation(tokens);
-  if (auto === 1) return ctxAutoLine(tokens, model, width);
   const tk = kilo(tokens);
   const pct = div(num(tokens) * 100, num(budget));
   const past = num(tokens) >= num(budget) && finishing === 0;

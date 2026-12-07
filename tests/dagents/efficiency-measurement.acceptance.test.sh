@@ -335,7 +335,7 @@ check "A18: a report that cannot be made exits 0 and names why in one line" "$st
 check "A18: nothing is saved when the report is missing" "$(ls "$RC3/.dagents/sdd"/usage-report-*.json 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 ARUN_BAD=$((fail - G1))
-# --- A13: task-complete prints the auto budget line after every task of an auto run ---
+# --- A13: task-complete prints the budget line after every task of an auto run ---
 G2=$fail
 RW="$TMP/rw"; newrepo "$RW"
 tscript w1 50000 >/dev/null
@@ -346,11 +346,11 @@ LW=$(find "$RW/.dagents/sdd" -name progress.md | head -1)
 printf 'Task 1: complete (commits aaa1111..bbb2222, unreviewed) — x\n' >> "$LW"
 out=$(CLAUDE_CODE_SESSION_ID=w1 arrun "$RW" w1 task-complete 2>/dev/null); st=$?
 check "A13: task 1 of 4 completes with exit 0" "$st" "0"
-check "A13: the last line is the auto budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
+check "A13: the last line is the budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(plan\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
 tscript w1 3000000 >/dev/null
 printf 'Task 2: complete (commits bbb2222..ccc3333, unreviewed) — x\n' >> "$LW"
 out=$(CLAUDE_CODE_SESSION_ID=w1 arrun "$RW" w1 task-complete 2>/dev/null); st=$?
-check "A13: over budget the line says compact and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): .* — compact — ')" "0:1"
+check "A13: over budget the line says handoff and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(plan\): .* — handoff — ')" "0:1"
 # a stop: the task is completed off the run's branch
 RS="$TMP/rs"; newrepo "$RS"; tscript s1 50000 >/dev/null
 arrun "$RS" s1 start --spec docs/s.md --register docs/r.md --isolation in-place >/dev/null 2>&1
@@ -383,7 +383,7 @@ arrun "$RQ" sess-q attach --plan docs/plans/p.md >/dev/null 2>&1
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$P/scripts/task-brief" docs/plans/p.md 1 >"$TMP/q1.out" 2>&1)
 tscript sess-q 75000 >/dev/null
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$P/scripts/task-brief" docs/plans/p.md 2 >"$TMP/q2.out" 2>&1)
-check "A27: auto path: the briefs printed the auto budget line" "$(grep -hc '^budget (auto' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
+check "A27: auto path: the briefs printed the budget line" "$(grep -hc '^budget' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
 OBSQ=$(cd "$RQ" && bash "$P/scripts/context-size" --observations 2>&1)
 check "A27: auto path: the growth between two task briefs of a Claude session" "$(grep -c '^sess-q  Task 1 -> Task 2  +45k$' <<<"$OBSQ")" "1"
 OBS_BAD=$((fail - G3))

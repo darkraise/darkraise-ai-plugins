@@ -449,7 +449,7 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   setf({ compactionsSinceTask: 2, resumes: 2, setupDue: true });
   r = await npAr(D, ['--session', 's-4', 'task-complete']);
   check('task-complete: close markers for tasks 1 and 2', grepC(read(`${D}/.dagents/sdd/usage-markers.tsv`), (l) => (l.split('\t')[1] ?? '').startsWith('close')), '2');
-  check('task-complete: the budget line last', lines(r.stdout).map((l) => l.slice(0, 14)).join('\n'), 'budget (auto):');
+  check('task-complete: the budget line last', lines(r.stdout).map((l) => l.slice(0, 19)).join('\n'), 'budget (last task):');
   await npAr(D, ['--session', 's-4', 'phase', 'final']);
   git('-C', D, 'add', 'scratch.txt');
   git('-C', D, 'commit', '-q', '-m', 'scratch');
