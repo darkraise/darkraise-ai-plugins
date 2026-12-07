@@ -488,6 +488,7 @@ test('A8: no recording holds a per-run temporary root, a home or a clock value',
 
 test('A8: outside the live files no core test file starts bash for a twin case', () => {
   const offenders = [];
+  const exempt = [];
   for (const p of PLUGINS) {
     const live = new Set(['lock-interop.test.mjs', 'lock-name.test.mjs', 'harness.test.mjs']);
     for (const f of listTree(`tests/${p.name}/core`, 'HEAD').filter(f => f.endsWith('.test.mjs'))) {
@@ -495,12 +496,17 @@ test('A8: outside the live files no core test file starts bash for a twin case',
       const text = codeLines(read(f)).join('\n');
       // A bash that runs a tier-2 or twin script, or sources a library, beside a module: a twin case started live on every platform.
       for (const m of text.matchAll(/(?:spawnSync|execFileSync|spawn)\(\s*['"`]bash['"`]\s*,\s*(\[[^\n]*)/g)) {
-        if (/scripts\/in-flight|SCRIPTS\}(context-size|in-flight)|scripts\/(register|roadmap|workspace|task-step|context-size)/.test(m[1])) offenders.push(`${f}: ${m[0].slice(0, 110)}`);
+        if (!/scripts\/in-flight|SCRIPTS\}(context-size|in-flight)|scripts\/(register|roadmap|workspace|task-step|context-size)/.test(m[1])) continue;
+        // Register row 6: a tier-2 script run as a program beside its module is not a twin case of a sourced shell function, and stays live.
+        const live = (basename(f) === 'inflight-preflight.test.mjs' && m[1].startsWith('[`${plugin}/scripts/in-flight`'))
+          || (basename(f) === 'context.test.mjs' && m[1].startsWith('[`${SCRIPTS}context-size`'));
+        (live ? exempt : offenders).push(`${f}: ${m[0].slice(0, 110)}`);
       }
       if (/\bshellCall\(|\brunBatch\(/.test(text) && !/twins\(/.test(text)) offenders.push(`${f}: shellCall/runBatch with no recording`);
     }
   }
   assert.deepEqual(offenders, [], 'a core file starts bash for a twin case on every platform');
+  assert.equal(exempt.length, 4, `register row 6 keeps one live script comparison in inflight-preflight and one in context, per plugin: ${exempt.join('; ')}`);
 });
 
 test('A8: a missing recording fails naming the case', { skip: HEAVY }, t => {
