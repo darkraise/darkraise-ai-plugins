@@ -203,6 +203,7 @@ export const windowsSeconds = {
   'tests/dagents/core/lock-interop.test.mjs': 30,
   'tests/dagents/core/lock-name.test.mjs': 30,
   'tests/dagents/core/plan-register.test.mjs': 85,
+  'tests/dagents/core/reset.test.mjs': 30,
   'tests/dagents/core/roadmap-route.test.mjs': 692,
   'tests/dagents/core/session.test.mjs': 793,
   'tests/dagents/criteria.test.sh': 10,

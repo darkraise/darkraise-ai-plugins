@@ -8,8 +8,10 @@
 // version check.
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
+import { registerReset } from './reset.mjs';
 
 let version;
+registerReset(() => { version = undefined; });
 
 function pluginVersion() {
   if (version === undefined) {

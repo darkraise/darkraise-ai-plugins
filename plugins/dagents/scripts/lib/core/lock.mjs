@@ -8,6 +8,7 @@ import path from 'node:path';
 import { failAt, naming, pause } from './env.mjs';
 import { facts } from './git.mjs';
 import { msysDir, spawnFound, strerror, toNative } from './paths.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 // The variables lib/lock.sh reads.
@@ -233,6 +234,7 @@ export function selfPid() {
 }
 
 let owner;
+registerReset(() => { owner = undefined; });
 
 // This process's pid and start as dr_lock_claim records them. On win32 the
 // owner is the bash wrapper, whose MSYS pid the shell's judges see, with the
@@ -258,6 +260,7 @@ function ownerRecord() {
 }
 
 let hostName;
+registerReset(() => { hostName = undefined; });
 
 // dr_host_id: on macOS LocalHostName, which stays put when the network
 // renames the machine, else uname -n.
