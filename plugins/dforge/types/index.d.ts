@@ -248,9 +248,8 @@ export type CockpitStoppedRun = {
 export type CockpitAutoRun = {
   active: boolean
   phase: string
-  regime: string
-  /** `compact`, `after-compact`, `clear`, `resume`, `switch`, `handoff`, or null. */
-  pending: string | null
+  /** The stage that is due; any other stored value reads as null. */
+  pending: 'clear' | 'resume' | 'switch' | null
   /** The plan's repository-relative path, once attached. */
   plan: string | null
   compactions: number

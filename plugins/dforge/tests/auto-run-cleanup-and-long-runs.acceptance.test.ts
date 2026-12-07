@@ -24,7 +24,6 @@ const BINDING = (id: string) => `${HOME}/.claude/dforge/sessions/run/${id}.json`
 const AUTO = `${B_ROOT}/.dforge/sdd/auto-run.json`
 const FIRST_PROMPT = 'Execute docs/plan.md with dforge:executing-plans.'
 const SENTINEL = (stage: string) => `Stage done.\n\nAuto run: ${stage}`
-const CD_B = `cd '${B_ROOT}' &&`
 
 type World = {
   /** Where the session started and the root of the repository it started in. */
@@ -52,7 +51,6 @@ const runState = (fields: Record<string, unknown> = {}) => ({
     active: true,
     session: 'sess-1',
     phase: 'execute',
-    regime: 'normal',
     pending: null,
     plan: 'docs/plan.md',
     compactions: 0,
@@ -167,7 +165,7 @@ function world(on: On, w: World) {
         return finish(isDue ? 6 : 0, `due: limit=${w.due.limit} hard=${w.due.hard} pending=${String(state.pending ?? 'none')}\n`)
       }
       if (verb === 'compacted') {
-        Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+        state.compactions = Number(state.compactions) + 1
         save()
         return finish(0)
       }
@@ -188,11 +186,6 @@ function world(on: On, w: World) {
         if (state.pending === 'resume') state.pending = null
         save()
         return finish(0)
-      }
-      if (verb === 'after-compact') {
-        state.pending = null
-        save()
-        return finish(0, 'continue — 100k after compaction; regime normal\n')
       }
       return finish(0)
     }
@@ -262,24 +255,24 @@ async function begin($: Parameters<TestBody>[0], on: On, w: World) {
 
 describe('auto-run-cleanup-and-long-runs: the cockpit follows the binding (A2)', () => {
   test('A2: a main turn ending on the pending sentinel schedules the stage while the session is in another repository', async ($, on) => {
-    const w = fresh({ tokens: 310_000 }, runState({ pending: 'compact' }))
+    const w = fresh({ tokens: 310_000 }, runState({ pending: 'clear', rebind: true }))
     const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
+    await answer($, SENTINEL('clearing'))
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    const compacted = callsOf(w, 'compacted')
-    expect(compacted).toHaveLength(1)
-    expect(compacted[0]!.exit).toBe(0)
-    expect(stateOf(w).compactions).toBe(1)
+    expect(w.commands).toEqual(['/clear'])
+    const rebound = callsOf(w, 'rebind')
+    expect(rebound).toHaveLength(1)
+    expect(rebound[0]!.exit).toBe(0)
+    expect(stateOf(w).pending).toBeNull()
   })
 
   test("A2: the cockpit's run read returns B's run: the same turn, with the binding removed, schedules nothing", async ($, on) => {
-    const w = fresh({ tokens: 310_000 }, runState({ pending: 'compact' }))
+    const w = fresh({ tokens: 310_000 }, runState({ pending: 'clear', rebind: true }))
     delete w.files[BINDING('sess-1')]
     const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
+    await answer($, SENTINEL('clearing'))
     await settle(clock)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
     expect(w.calls).toEqual([])
   })
 
@@ -349,9 +342,9 @@ describe('auto-run-cleanup-and-long-runs: the note at the limit (A10)', () => {
     const clock = await begin($, on, w)
     await bash($)
     expect(notes(w)).toHaveLength(1)
-    await answer($, SENTINEL('compacting'))
+    await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] } as never)
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(callsOf(w, 'compacted')).toHaveLength(1)
     const state = stateOf(w)
     w.files[AUTO] = { text: JSON.stringify({ ...state, pending: null }) }
     w.tokens = 320_000
@@ -360,7 +353,7 @@ describe('auto-run-cleanup-and-long-runs: the note at the limit (A10)', () => {
   })
 
   test('A10: the limit in the note follows the script when it changes with the phase', async ($, on) => {
-    const w = fresh({ tokens: 380_000, due: { limit: 375_000, hard: 375_000 } }, runState({ phase: 'plan', regime: 'high' }))
+    const w = fresh({ tokens: 380_000, due: { limit: 375_000, hard: 375_000 } }, runState({ phase: 'plan' }))
     await begin($, on, w)
     await bash($)
     expect(notes(w)).toHaveLength(1)
@@ -456,32 +449,5 @@ describe('auto-run-cleanup-and-long-runs: notes only when due (A14)', () => {
     w.tokens = 900_000
     await bash($)
     expect(notes(w).length).toBeGreaterThanOrEqual(1)
-  })
-})
-
-describe('auto-run-cleanup-and-long-runs: prompts name the run\'s checkout (A44)', () => {
-  const afterCompaction = async ($: Parameters<TestBody>[0], on: On, w: World) => {
-    const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
-    await settle(clock)
-    await clock.advance(5_000)
-    await settle(clock)
-    return w.prompts
-  }
-
-  test("A44: with the run bound and its checkout outside the session's starting directory the after-compaction prompt contains cd '<checkout>' &&", async ($, on) => {
-    const w = fresh({ tokens: 310_000, cdPrefix: `${CD_B} ` }, runState({ pending: 'compact' }))
-    const prompts = await afterCompaction($, on, w)
-    expect(w.compacts).toHaveLength(1)
-    expect(prompts.length).toBeGreaterThanOrEqual(1)
-    expect(prompts.some(prompt => prompt.includes(CD_B))).toBe(true)
-  })
-
-  test("A44: with the checkout inside the session's starting directory the prompt has no cd prefix", async ($, on) => {
-    const w = fresh({ cwd: B_CWD, root: B_ROOT, tokens: 310_000, cdPrefix: '' }, runState({ pending: 'compact' }))
-    const prompts = await afterCompaction($, on, w)
-    expect(w.compacts).toHaveLength(1)
-    expect(prompts.length).toBeGreaterThanOrEqual(1)
-    expect(prompts.some(prompt => prompt.includes(CD_B))).toBe(false)
   })
 })
