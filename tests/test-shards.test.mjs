@@ -59,6 +59,13 @@ test('each node --test job is scheduled by the weight of its first test file', (
   assert.deepEqual(selectShard([heavy, light, suite], '2/2', weights), [light, suite]);
 });
 
+test('a node --test file listed twice weighs its whole entry each time', () => {
+  const plain = ['node', ['--test', 'tests/dforge/a.test.mjs'], 600];
+  const spawned = ['node', ['--test', 'tests/dforge/a.test.mjs'], 600, { DR_RUN_SPAWNED: '1' }];
+  const weight = sched.jobSeconds([plain, spawned], { 'tests/dforge/a.test.mjs': 80 });
+  assert.deepEqual([weight.get(plain), weight.get(spawned)], [80, 80]);
+});
+
 test('a suite with per-part weights schedules each part by its own weight', () => {
   const part = name => ['bash', ['tests/dforge/a.test.sh', name], 900];
   const jobs = ['start', 'verdict', 'x', 'y'].map(part);

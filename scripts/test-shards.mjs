@@ -461,12 +461,13 @@ function partWeight(entry, part, parts) {
 }
 
 // Each job's weight. A suite's parts are counted over every job given, so
-// the jobs are weighed before a shard is taken from them.
+// the jobs are weighed before a shard is taken from them. A node --test file
+// listed twice is run twice in full (its spawned pass), never in parts.
 export function jobSeconds(jobs, weights = windowsSeconds) {
   const name = job => suiteName(job[1]);
   const parts = new Map();
   for (const job of jobs) parts.set(name(job), (parts.get(name(job)) ?? 0) + 1);
-  return new Map(jobs.map(job => [job, partWeight(weights[name(job)], suitePart(job[1]), parts.get(name(job)))]));
+  return new Map(jobs.map(job => [job, partWeight(weights[name(job)], suitePart(job[1]), nodeTest(job[1]) ? 1 : parts.get(name(job)))]));
 }
 
 export function selectShard(jobs, shard, weights = windowsSeconds) {
