@@ -9,6 +9,11 @@
 // directory those of a call from CWD with ENV; collectStderr(fn) — what FN
 // returns and what it wrote on stderr.
 //
+// runMain(plugin, name, argv, { cwd, env }) — { stdout, stderr, status } of
+// the command NAME (auto-run, next-step, or a module under
+// <PLUGIN>_CORE_DIR_FOR_TEST): main() in this process, or the real wrapper
+// spawned when DR_RUN_SPAWNED=1.
+//
 // FIXED_NOW, caseEnv(extra) and canonical(result, ctx) make a case's result
 // independent of the day, the host environment and the temporary root;
 // twins(file, libs) checks a core file's cases against recordings of the shell.
@@ -17,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const libDir = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/', import.meta.url));
 
@@ -378,4 +383,98 @@ export function wrapperSleeper() {
   const pid = (r.stdout || '').trim();
   if (!/^[0-9]+$/.test(pid)) throw new Error(`wrapperSleeper: no pid (${r.stderr})`);
   return { pid, stop: () => spawnSync('bash', ['-c', 'kill -9 "$1" 2>/dev/null; exit 0', '_', pid], { timeout: 30000 }) };
+}
+
+// One owner pid serves every in-process call of a suite: node's own, or on
+// win32 one sleeper standing in for the wrapper's MSYS pid. A check that needs
+// the owner to exit stays spawned.
+let sleeper;
+function ownerPid() {
+  if (process.platform !== 'win32') return String(process.pid);
+  if (!sleeper) {
+    sleeper = wrapperSleeper();
+    process.once('exit', () => sleeper.stop());
+  }
+  return sleeper.pid;
+}
+
+// win32: the plugin root as the wrapper spells it, from the wrapper's own
+// lines, run once per plugin. Its path-conversion values need no stand-in:
+// entry.mjs restores the caller's MSYS_NO_PATHCONV before main runs.
+const spelled = new Map();
+function rootSpelled(plugin, prefix) {
+  if (process.platform !== 'win32') return undefined;
+  if (!spelled.has(plugin)) {
+    const wrapper = fileURLToPath(new URL(`../../../plugins/${plugin}/scripts/auto-run`, import.meta.url));
+    const text = fs.readFileSync(wrapper, 'utf8');
+    const block = /^_w_dir=\.$[\s\S]*?^esac$/m.exec(text);
+    if (!block) throw new Error(`runMain: no spelling block in ${wrapper}`);
+    const script = `${block[0].split('BASH_SOURCE[0]').join('1')}\nprintf '%s' "\${${prefix}_ROOT_SPELLED-}"`;
+    const r = spawnSync('bash', ['-c', script, '_', wrapper], { encoding: 'utf8', timeout: 30000 });
+    if (r.error || r.status !== 0 || !r.stdout) throw new Error(`runMain: the spelling block failed (${r.error ?? r.status}): ${r.stderr}`);
+    spelled.set(plugin, r.stdout);
+  }
+  return spelled.get(plugin);
+}
+
+function collector(sink, key) {
+  return (chunk, encoding, callback) => {
+    sink[key] += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    const done = typeof encoding === 'function' ? encoding : callback;
+    if (typeof done === 'function') done();
+    return true;
+  };
+}
+
+function spawned(plugin, name, argv, cwd, env) {
+  const scripts = fileURLToPath(new URL(`../../../plugins/${plugin}/scripts/`, import.meta.url));
+  const wrapper = path.join(scripts, name);
+  const [command, args] = fs.existsSync(wrapper) ? ['bash', [wrapper, ...argv]] : [process.execPath, [path.join(scripts, 'lib', 'core', 'entry.mjs'), name, ...argv]];
+  const r = spawnSync(command, args, { cwd, env: { ...env, PWD: cwd }, encoding: 'utf8', timeout: 120000 });
+  if (r.error) throw r.error;
+  return { stdout: r.stdout, stderr: r.stderr, status: r.status };
+}
+
+export async function runMain(plugin, name, argv = [], { cwd = process.cwd(), env = process.env } = {}) {
+  const prefix = plugin.toUpperCase();
+  if (process.env.DR_RUN_SPAWNED === '1') return spawned(plugin, name, argv, cwd, env);
+  const core = new URL(`../../../plugins/${plugin}/scripts/lib/core/`, import.meta.url);
+  // URLs, not paths: the core modules' own, so resetForTest() clears the instance main() uses.
+  const [{ resetForTest }, { reportInternalError, runEntry }] = await Promise.all([import(new URL('reset.mjs', core).href), import(new URL('run.mjs', core).href)]); // portability: ok — a file URL from import.meta.url
+  const vars = { ...env, PWD: cwd, [`${prefix}_WRAPPER_PID`]: ownerPid() };
+  const root = rootSpelled(plugin, prefix);
+  if (root !== undefined) vars[`${prefix}_ROOT_SPELLED`] = root;
+  const dir = vars[`${prefix}_CORE_DIR_FOR_TEST`];
+  const url = dir ? pathToFileURL(path.resolve(dir, `${name}.mjs`)).href : new URL(`${name}.mjs`, core).href;
+
+  const saved = { env: { ...process.env }, cwd: process.cwd(), argv: process.argv, exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write };
+  const setEnv = (to) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, to);
+  };
+  const sink = { stdout: '', stderr: '' };
+  let status;
+  try {
+    setEnv(vars);
+    process.chdir(cwd);
+    process.argv = [process.execPath, fileURLToPath(new URL('entry.mjs', core)), name, ...argv];
+    process.exitCode = undefined;
+    process.stdout.write = collector(sink, 'stdout');
+    process.stderr.write = collector(sink, 'stderr');
+    resetForTest();
+    try {
+      const module = await import(url); // portability: ok — url is a file URL, built by pathToFileURL or from import.meta.url
+      status = await runEntry(name, module.main, argv);
+    } catch (error) {
+      status = reportInternalError(name, error);
+    }
+  } finally {
+    process.stdout.write = saved.out;
+    process.stderr.write = saved.err;
+    process.exitCode = saved.exitCode;
+    process.argv = saved.argv;
+    process.chdir(saved.cwd);
+    setEnv(saved.env);
+  }
+  return { stdout: sink.stdout, stderr: sink.stderr, status: status === undefined || status === null ? 0 : status };
 }

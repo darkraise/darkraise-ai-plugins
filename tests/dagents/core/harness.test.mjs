@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, inProcess, runBatch, shellCall, twins, wrapperSleeper } from './core-harness.mjs';
+import { canonical, caseEnv, FIXED_NOW, inProcess, runBatch, runMain, shellCall, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const slash = (p) => p.replace(/\\/g, '/');
 let tmp;
@@ -216,4 +216,89 @@ test('Linux live twin fails when shell and recording disagree', { skip: process.
   const node = { ...ECHO, stdout: 'echo A\n' };
   twinCase(lib, 'twin_echo', node, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'win32' });
   assert.throws(() => twinCase(lib, 'twin_echo', node, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'linux' }), /the shell differs from its recording/);
+});
+
+const MODULES = fileURLToPath(new URL('fixtures/modules/', import.meta.url));
+
+test('runMain restores the globals', async () => {
+  const cwd = fs.mkdtempSync(`${tmp}/globals-`);
+  const before = { env: process.env, vars: { ...process.env }, cwd: process.cwd(), argv: process.argv, args: [...process.argv], exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write };
+  const result = await runMain('dagents', 'auto-run', ['status'], { cwd, env: caseEnv({ HOME: cwd, DAGENTS_NOW: String(FIXED_NOW) }) });
+  assert.equal(result.status, 3);
+  assert.equal(process.env, before.env);
+  assert.deepEqual({ ...process.env }, before.vars);
+  assert.equal(process.cwd(), before.cwd);
+  assert.equal(process.argv, before.argv);
+  assert.deepEqual(process.argv, before.args);
+  assert.equal(process.exitCode, before.exitCode);
+  assert.equal(process.stdout.write, before.out);
+  assert.equal(process.stderr.write, before.err);
+});
+
+test('env assignments read back as strings', async () => {
+  const result = await runMain('dagents', 'assigns-env', [], { cwd: tmp, env: caseEnv({ DAGENTS_CORE_DIR_FOR_TEST: MODULES }) });
+  assert.deepEqual(result, { stdout: 'string 1\n', stderr: '', status: 0 });
+  assert.equal(process.env.X, undefined);
+});
+
+test('a throw gives status 1 and the internal-error line', async () => {
+  const result = await runMain('dagents', 'throws', [], { cwd: tmp, env: caseEnv({ DAGENTS_CORE_DIR_FOR_TEST: MODULES }) });
+  assert.deepEqual(result, { stdout: '', stderr: `throws ${VERSION}: internal error: boom\n`, status: 1 });
+});
+
+// Ten calls from a fresh repository: a run started, read, ruled on and
+// stopped, and next-step before and after its handoff exists.
+async function transcript(spawned) {
+  const root = slash(fs.realpathSync(fs.mkdtempSync(`${tmp}/both-`)));
+  const home = `${root}/home`;
+  const repo = `${root}/repo`;
+  const env = caseEnv({ HOME: home, TZ: 'UTC', DAGENTS_NOW: String(FIXED_NOW), DAGENTS_NO_SETTINGS: '1', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' });
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: repo, env, encoding: 'utf8', timeout: 30000 }).status, 0);
+  const plan = 'docs/dagents/plans/2026-01-01-widget.md';
+  const spec = 'docs/dagents/specs/2026-01-01-widget-design.md';
+  fs.mkdirSync(`${repo}/docs/dagents/plans`, { recursive: true });
+  fs.mkdirSync(`${repo}/docs/dagents/specs`);
+  fs.writeFileSync(`${repo}/${plan}`, '# Widget Implementation Plan\n\n### Task 1: One\n\n- [ ] **Step 1: do**\n\n### Task 2: Two\n\n- [ ] **Step 1: do**\n');
+  fs.writeFileSync(`${repo}/${spec}`, '# Widget design\n');
+  // The cockpit's heartbeat for the session, as of the fixed clock.
+  fs.mkdirSync(`${home}/.claude/dagents/sessions/cockpit`, { recursive: true });
+  fs.writeFileSync(`${home}/.claude/dagents/sessions/cockpit/s-h1`, `${FIXED_NOW}\n`);
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  const calls = [
+    ['auto-run', ['status']],
+    ['auto-run', ['--session', 's-h1', 'start', '--spec', spec, '--isolation', 'in-place']],
+    ['auto-run', ['--session', 's-h1', 'status']],
+    ['auto-run', ['--session', 's-h1', 'ruling', 'add', 'one ruling']],
+    ['auto-run', ['--session', 's-h1', 'ruling', 'list']],
+    ['auto-run', ['--session', 's-h1', 'frob']],
+    ['next-step', ['--print', plan]],
+    ['next-step', [plan]],
+    ['auto-run', ['--session', 's-h1', 'stop', '--reason', 'done']],
+    ['auto-run', ['list']],
+  ];
+  const saved = process.env.DR_RUN_SPAWNED;
+  if (spawned) process.env.DR_RUN_SPAWNED = '1';
+  else delete process.env.DR_RUN_SPAWNED;
+  const out = [];
+  try {
+    for (const [name, argv] of calls) out.push({ name, argv, ...(await runMain('dagents', name, argv, { cwd: repo, env })) });
+  } finally {
+    if (saved === undefined) delete process.env.DR_RUN_SPAWNED;
+    else process.env.DR_RUN_SPAWNED = saved;
+  }
+  // A run id holds the starting pid and a random number.
+  const runs = fs.readdirSync(`${repo}/.dagents/sdd/auto-run`).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
+  assert.equal(runs.length, 1);
+  return canonical(JSON.parse(JSON.stringify(out).split(runs[0]).join('<RUN1>')), { tmp: root, home });
+}
+
+test('both back ends give the same transcript', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
+  const here = await transcript(false);
+  assert.match(here[2].stdout, /^auto run: spec — /);
+  assert.equal(here[4].stdout, 'one ruling\n');
+  assert.match(here[9].stdout, /^<RUN1> — stopped — /);
+  assert.deepEqual(await transcript(true), here);
 });
