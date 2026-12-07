@@ -22,7 +22,9 @@ const REFUSAL = 'dagents: no wrapper process id; run through the bash wrapper';
 // Both writers take FILE's lock (a FILE ending in / is the base itself, as the
 // claims directory's is) for: count (a JSON counter), row (a row appended),
 // claim (a file named after the claims already there), hold (pause at
-// lock-held, after writing who holds it to INFO), once (one empty command).
+// lock-held, after writing who holds it to INFO), once (one empty command;
+// the Node writer leaves the file N, when given, before it asks for the lock
+// and prints the milliseconds from then until it had it).
 const SHELL_WRITER = `. "$1"; shift
 op=$1 file=$2 n=$3 go=$4 who=$5
 case $file in */) base=$file ;; *) base=$(dr_lock_base "$file") || exit 1 ;; esac
@@ -59,6 +61,7 @@ try {
     locked(base, () => {});
   } else if (op === 'once') {
     const started = Date.now();
+    if (n) fs.writeFileSync(n, '');
     locked(base, () => {});
     process.stdout.write(String(Date.now() - started));
   } else {
@@ -374,12 +377,17 @@ test('shell and Node exclude each other under a stub flock', { skip: !win32 && '
   const { env: stubbed } = stubFlock();
   const file = fixture()['run-state'].file;
   const held = await holder(shellSide, file, stubbed);
-  const waiter = nodeSide(['once', file], stubbed);
-  await delay(1500);
-  assert.equal(waiter.exitCode, null, 'the node writer waits while the shell holds the lock');
+  const asked = path.join(fs.mkdtempSync(path.join(root, 'once-')), 'asked');
+  const waiter = nodeSide(['once', file, slash(asked)], stubbed);
+  await waitFor(asked);
+  const seen = Date.now();
+  await delay(200);
+  const freed = Date.now();
   await released(held);
   const result = await waiter.done;
   assert.equal(result.status, 0, result.stderr);
+  // The writer asked before `seen`, so a lock had only after `freed` took it at least this long.
+  assert.ok(Number(result.stdout) >= freed - seen, `the node writer had the lock after ${result.stdout} ms, less than the ${freed - seen} ms the shell still held it`);
 });
 
 test('Linux and macOS choice unchanged', { timeout: 120000 }, () => {
