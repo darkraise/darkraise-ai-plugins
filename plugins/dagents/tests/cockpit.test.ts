@@ -6,7 +6,6 @@ import {
   accountColor,
   accountKey,
   agentGroups,
-  autoLimitFor,
   autoRunFor,
   autoRunPick,
   goneRuns,
@@ -63,6 +62,7 @@ import {
   repoFromPorcelain,
   repoName,
   resumeOfferOf,
+  runLimits,
   runList,
   runsWidth,
   runsCut,
@@ -353,6 +353,8 @@ type World = {
   isUserSettingsUnreadable?: boolean
   /** How long each compaction takes, in the clock's milliseconds; at once unless said. */
   compactMs?: number
+  /** How long each slash command takes, in the clock's milliseconds; at once unless said. */
+  commandMs?: number
   /** `git status` outruns its timeout, or cannot start. */
   gitStatusOut?: 'timeout' | 'missing'
   /** The name of each command the plugin registers. */
@@ -524,7 +526,7 @@ function world(on: On, w: World) {
     if (e.command === 'effort' && w.userSettings !== undefined) {
       w.userSettings = { ...w.userSettings, modelSettings: { ...(w.userSettings.modelSettings as object | undefined), 'claude-sonnet-5-5': { effortLevel: e.args } } }
     }
-    return { text: '' } as never
+    return (w.commandMs === undefined ? { text: '' } : clock.sleep(w.commandMs).then(() => ({ text: '' }))) as never
   })
   on('session.measure', (_$, e) => ({ changed: e.changed }))
   on('process.run', (_$, e) => {
@@ -564,13 +566,12 @@ function world(on: On, w: World) {
       const exitCode = w.autoRunExits?.[word] ?? 0
       if (w.autoFile !== undefined) {
         const state = JSON.parse(w.autoFile.text) as Record<string, unknown>
-        if (exitCode === 0 && word === 'compacted') Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+        if (exitCode === 0 && word === 'compacted') state.compactions = Number(state.compactions) + 1
         if (exitCode === 0 && word === 'clear') Object.assign(state, { pending: 'clear', rebind: true })
-        if (exitCode === 0 && word === 'rebind') Object.assign(state, { session: words[4], pending: 'resume', regime: 'normal' })
+        if (exitCode === 0 && word === 'rebind') Object.assign(state, { session: words[4], pending: 'resume' })
         if (exitCode === 0 && word === 'resumed' && state.pending === 'resume') state.pending = null
         if (exitCode === 0 && word === 'stop') Object.assign(state, { active: false, stopped: call.split(' --reason ')[1] ?? null, pending: null })
-        if (exitCode === 5 && word === 'failure') Object.assign(state, { active: false, stopped: 'the cockpit could not compact twice', pending: null })
-        if (exitCode === 5 && word === 'compacted') Object.assign(state, { active: false, stopped: '3 compactions without a completed task', pending: null })
+        if (exitCode === 5 && word === 'failure') Object.assign(state, { active: false, stopped: 'the cockpit could not clear twice', pending: null })
         if (exitCode === 0 && word === 'stalled') Object.assign(state, { stalls: Number(state.stalls ?? 0) + 1, stalledAt: Math.floor(clock.now() / 1000) })
         if (exitCode === 5 && word === 'stalled') Object.assign(state, { active: false, stopped: '3 stalls without a completed task', pending: null })
         w.autoFile.text = JSON.stringify(state)
@@ -7080,7 +7081,7 @@ describe('settings held outside the file', () => {
 
 // An auto run's state file in the primary checkout the world names.
 const AUTO = '/home/me/code/shop/.dagents/sdd/auto-run.json'
-const SENTINEL = 'Task 3: complete.\n\nAuto run: compacting'
+const SENTINEL = 'Task 3: complete.\n\nAuto run: clearing'
 function autoFiles(fields: Record<string, unknown> = {}): NonNullable<World['files']> {
   return {
     [AUTO]: {
@@ -7088,8 +7089,7 @@ function autoFiles(fields: Record<string, unknown> = {}): NonNullable<World['fil
         active: true,
         session: 'sess-1',
         phase: 'execute',
-        regime: 'normal',
-        pending: 'compact',
+        pending: 'clear',
         plan: 'docs/plan.md',
         compactions: 0,
         resumes: 0,
@@ -7124,34 +7124,16 @@ describe('auto run', () => {
     /^Background work has run 20 minutes since the last turn with no notification\. Run `bash "[^"]*\/scripts\/in-flight"`\. Stop with TaskStop each launch idle 30 minutes or more, and record a `Ruling:` line naming the task it served and that its result is void; leave the others running\. Then continue the run, and end the turn again if only waiting remains\.$/
 
   test('compaction books seconds', async ($, on) => {
-    const files = autoFiles()
+    const files = autoFiles({ pending: null })
     const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], compactMs: 117_000 }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    const compacted = $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
     await clock.advance(117_000)
-    await settle(clock)
+    await compacted
     expect(w.autoRuns?.filter(call => call.includes(' compacted'))).toEqual(['--session sess-1 compacted --seconds 117'])
-  })
-
-  test('compacts on the sentinel, books it and submits the continue prompt', async ($, on) => {
-    const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    expect(w.compacts?.[0]).toMatch(/Ruling: line/)
-    expect(w.autoRuns).toContain('--session sess-1 compacted')
-    expect(w.prompts).toHaveLength(1)
-    expect(w.prompts?.[0]).toMatch(/`bash "[^"]*\/scripts\/auto-run" after-compact`/)
-    expect(w.prompts?.[0]).toMatch(/`bash "[^"]*\/scripts\/auto-run" status` names/)
-    expect(w.prompts?.[0]).toMatch(/docs\/plan\.md/)
-    expect(pendingOf(files)).toBe('after-compact')
   })
 
   test('passes the session checkout to every auto-run call (spec A8)', async ($, on) => {
@@ -7161,7 +7143,7 @@ describe('auto run', () => {
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
     expect(w.autoRuns).toContain('--session sess-1 compacted')
     const calls = (w.processRuns ?? []).filter(argv => argv.includes('/scripts/auto-run '))
@@ -7175,7 +7157,7 @@ describe('auto run', () => {
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
     expect(w.autoRuns).toContain('--session sess-1 compacted')
     const calls = (w.processRuns ?? []).filter(argv => argv.includes('/scripts/auto-run '))
@@ -7184,7 +7166,7 @@ describe('auto run', () => {
   })
 
   test('stays still without the sentinel, on an interrupted turn, or for another session', async ($, on) => {
-    const w: World = { ...SIGNED_IN, compacts: [], prompts: [] }
+    const w: World = { ...SIGNED_IN, commands: [], prompts: [] }
     const clock = world(on, w)
     const files = autoFiles()
     signedIn(on, files)
@@ -7194,12 +7176,12 @@ describe('auto run', () => {
     files[AUTO] = autoFiles({ session: 'another' })[AUTO]!
     await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't3', reason: 'answer' })
     await settle(clock)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
     expect(w.prompts).toEqual([])
   })
 
   test('waits while a subagent runs', async ($, on) => {
-    const w: World = { ...SIGNED_IN, compacts: [] }
+    const w: World = { ...SIGNED_IN, commands: [] }
     const clock = world(on, w)
     signedIn(on, autoFiles())
     await $.session.start(START)
@@ -7217,22 +7199,22 @@ describe('auto run', () => {
     await settle(clock)
     await clock.advance(5_000)
     await settle(clock)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
   })
 
-  test('waits for a turn that started first, then compacts', async ($, on) => {
-    const w: World = { ...SIGNED_IN, compacts: [] }
+  test('waits for a turn that started first, then clears', async ($, on) => {
+    const w: World = { ...SIGNED_IN, commands: [] }
     const clock = world(on, w)
     signedIn(on, autoFiles())
     await $.session.start(START)
     await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await $.turn.start({ text: 'How is it going?', turnId: 't2' })
     await settle(clock)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
     await $.turn.complete({ answer: 'Going well.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
     await clock.advance(5_000)
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.commands).toEqual(['/clear'])
   })
 
   test('clears, binds the cleared session, sets its model and submits its first prompt', async ($, on) => {
@@ -7424,7 +7406,7 @@ describe('auto run', () => {
 
   test('a cd into another repository keeps auto-run calls in the run\'s primary', async ($, on) => {
     const DEPOT = '/home/me/code/depot'
-    const files = autoFiles({ pending: 'compact' })
+    const files = autoFiles({ pending: null })
     const w: World = { ...SIGNED_IN, autoRuns: [], autoRunDirs: [], compacts: [], prompts: [], autoFile: files[AUTO] }
     let cwd = '/home/me/code/shop/web'
     const clock = world(on, w)
@@ -7437,7 +7419,7 @@ describe('auto run', () => {
     w.primary = DEPOT
     await $.tool.call({ tool: 'Bash', command: `cd ${DEPOT}` } as never)
     const from = w.autoRunDirs!.length
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
     const after = w.autoRunDirs!.slice(from)
     expect(after.length).toBeGreaterThan(0)
@@ -7496,16 +7478,16 @@ describe('auto run', () => {
   })
 
   test('shows the cleared session\'s run at once', async ($, on) => {
-    const files = autoFiles({ pending: 'clear', regime: 'high', resumePrompt: 'Execute docs/plan.md.' })
+    const files = autoFiles({ pending: 'clear', resumePrompt: 'Execute docs/plan.md.' })
     const w: World = { ...SIGNED_IN, commands: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /Auto run · execute · high/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Auto run · execute · 0 compactions/ })).toBeDefined()
     await $.turn.complete({ answer: 'Handed off.\n\nAuto run: clearing', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await settle(clock)
-    expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Auto run · execute/ })).toBeDefined()
   })
 
   test('run row shows mismatch', async ($, on) => {
@@ -7538,15 +7520,15 @@ describe('auto run', () => {
   })
 
   test('shows the compaction at once', async ($, on) => {
-    const files = autoFiles()
+    const files = autoFiles({ pending: null })
     const w: World = { ...SIGNED_IN, compacts: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
-    expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 1 compaction · 0 resumes/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Auto run · execute · 1 compaction · 0 resumes/ })).toBeDefined()
   })
 
   test('stops the run when the cleared session cannot be bound', async ($, on) => {
@@ -7560,26 +7542,6 @@ describe('auto run', () => {
     expect(w.autoRuns).toContain('--session sess-1 stop --reason the cleared session could not be bound')
     expect(w.prompts).toHaveLength(1)
     expect(w.prompts?.[0]).toMatch(/could not be bound/)
-  })
-
-  test('retries the stage that failed', async ($, on) => {
-    const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], submitFailures: 1 }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await settle(clock)
-    expect(w.prompts).toEqual([])
-    expect(w.autoRuns?.filter(call => call.includes(' failure '))).toHaveLength(1)
-    await clock.advance(5_000)
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    expect(w.prompts).toHaveLength(1)
-    expect(w.prompts?.[0]).toMatch(/after-compact/)
-    // The submitted retry clears the booked failure, so a later one does not stop the run.
-    expect(w.autoRuns?.at(-1)).toBe('--session sess-1 resumed')
-    expect(pendingOf(files)).toBe('after-compact')
   })
 
   test('retries the first prompt after /clear without clearing again', async ($, on) => {
@@ -7601,25 +7563,10 @@ describe('auto run', () => {
     expect(pendingOf(files)).toBeNull()
   })
 
-  test('books a refused compaction and retries it once', async ($, on) => {
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], isCompactVetoed: true }
-    const clock = world(on, w)
-    signedIn(on, autoFiles())
-    await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    expect(w.autoRuns?.filter(call => call.includes(' failure '))).toHaveLength(1)
-    await clock.advance(5_000)
-    await settle(clock)
-    expect(w.compacts).toHaveLength(2)
-    expect(w.prompts).toEqual([])
-  })
-
   test('at the second failure, says so once and asks for the ending', async ($, on) => {
     const fetches: World['fetches'] = []
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, fetches, compacts: [], prompts: [], isCompactVetoed: true, autoRunExits: { failure: 5 }, autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, fetches, autoRuns: [], prompts: [], refusedCommands: ['clear'], autoRunExits: { failure: 5 }, autoFile: files[AUTO] }
     const clock = world(on, w)
     mock.store(on, { notifyUrl: WEBHOOK })
     signedIn(on, files)
@@ -7628,7 +7575,7 @@ describe('auto run', () => {
     await settle(clock)
     await clock.advance(5_000)
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.autoRuns?.filter(call => call.includes(' failure '))).toHaveLength(1)
     expect(w.prompts).toHaveLength(1)
     expect(w.prompts?.[0]).toMatch(/auto run stopped/i)
     const titles = fetches.map(one => (one.body.embeds as Record<string, unknown>[] | undefined)?.[0]?.title)
@@ -7638,7 +7585,7 @@ describe('auto run', () => {
   test('stops the run when a failure cannot be booked', async ($, on) => {
     const fetches: World['fetches'] = []
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, fetches, autoRuns: [], prompts: [], isCompactVetoed: true, autoRunExits: { failure: 1 }, autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, fetches, autoRuns: [], prompts: [], refusedCommands: ['clear'], autoRunExits: { failure: 1 }, autoFile: files[AUTO] }
     const clock = world(on, w)
     mock.store(on, { notifyUrl: WEBHOOK })
     signedIn(on, files)
@@ -7673,41 +7620,13 @@ describe('auto run', () => {
     expect(w.autoRuns).toEqual(['--session sess-1 compacted'])
   })
 
-  test("satisfies a pending compact stage with the pane's Compact, once", async ($, on) => {
-    const files = autoFiles({ pending: 'compact' })
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pane-compact' })
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    expect(w.autoRuns?.filter(call => call.endsWith(' compacted'))).toHaveLength(1)
-    expect(pendingOf(files)).toBe('after-compact')
-    expect(w.prompts).toHaveLength(1)
-  })
-
-  test('stops the run when a pane compaction cannot be booked', async ($, on) => {
-    const files = autoFiles({ pending: 'compact' })
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], autoRunExits: { compacted: 1 } }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pane-compact' })
-    await settle(clock)
-    expect(w.autoRuns).toContain('--session sess-1 stop --reason the cockpit compacted from the pane but could not book it (exit 1)')
-    expect(w.prompts).toContain('The auto run stopped: the cockpit compacted from the pane but could not book it (exit 1). End as reference/auto-run.md §Stopping says.')
-  })
-
-  test('books no engine compaction over a pending clear', async ($, on) => {
+  test('books an engine compaction over a pending clear', async ($, on) => {
     const w: World = { ...SIGNED_IN, autoRuns: [] }
     world(on, w)
     signedIn(on, autoFiles({ pending: 'clear' }))
     await $.session.start(START)
     await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
-    expect(w.autoRuns).toEqual([])
+    expect(w.autoRuns).toEqual(['--session sess-1 compacted'])
   })
 
   test('switches by clearing: no compaction, the launch model, then the first prompt', async ($, on) => {
@@ -7760,13 +7679,13 @@ describe('auto run', () => {
     expect(pendingOf(files)).toBeNull()
   })
 
-  test('books no engine compaction over a pending switch', async ($, on) => {
+  test('books an engine compaction over a pending switch', async ($, on) => {
     const w: World = { ...SIGNED_IN, autoRuns: [] }
     world(on, w)
     signedIn(on, autoFiles({ pending: 'switch' }))
     await $.session.start(START)
     await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
-    expect(w.autoRuns).toEqual([])
+    expect(w.autoRuns).toEqual(['--session sess-1 compacted'])
   })
 
   test('books nothing without a run', async ($, on) => {
@@ -7777,41 +7696,6 @@ describe('auto run', () => {
     await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     expect(w.autoRuns).toEqual([])
   })
-
-  test('ends the run when its compaction reaches the cap', async ($, on) => {
-    const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], autoRunExits: { compacted: 5 } }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    expect(w.prompts).toEqual(['The auto run stopped: 3 compactions without a completed task. End as reference/auto-run.md §Stopping says.'])
-    expect(w.autoRuns?.some(call => call.includes(' stop '))).toBe(false)
-  })
-
-  test('ends the run when an engine compaction reaches the cap', async ($, on) => {
-    const files = autoFiles({ pending: null })
-    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO], autoRunExits: { compacted: 5 } }
-    world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
-    expect(w.autoRuns).toContain('--session sess-1 compacted')
-    expect(w.prompts).toEqual(['The auto run stopped: 3 compactions without a completed task. End as reference/auto-run.md §Stopping says.'])
-  })
-
-  for (const pending of ['handoff', 'compact']) {
-    test(`books no engine compaction over a pending ${pending}`, async ($, on) => {
-      const w: World = { ...SIGNED_IN, autoRuns: [] }
-      world(on, w)
-      signedIn(on, autoFiles({ pending }))
-      await $.session.start(START)
-      await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
-      expect(w.autoRuns).toEqual([])
-    })
-  }
 
   test('writes the heartbeat at the start and on every watchdog tick', async ($, on) => {
     const written: Record<string, string> = {}
@@ -7825,7 +7709,7 @@ describe('auto run', () => {
 
   test('books a failure once background work has deferred a stage for 30 minutes', { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
@@ -7844,25 +7728,25 @@ describe('auto run', () => {
     await clock.advance(1_795_000)
     expect(w.autoRuns?.filter(call => call.includes(' failure '))).toEqual([])
     await clock.advance(10_000)
-    expect(w.autoRuns?.filter(call => call.includes(' failure '))).toEqual(['--session sess-1 failure --reason a background launch kept the compact waiting 30 minutes'])
-    expect(w.compacts).toEqual([])
+    expect(w.autoRuns?.filter(call => call.includes(' failure '))).toEqual(['--session sess-1 failure --reason a background launch kept the clear waiting 30 minutes'])
+    expect(w.commands).toEqual([])
   })
 
   test('a dev server left running in the background defers no stage', async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], autoFile: files[AUTO], tools: { Bash: () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7k2' }, text: 'Running in the background' }) } }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], autoFile: files[AUTO], tools: { Bash: () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7k2' }, text: 'Running in the background' }) } }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     await $.tool.call({ tool: 'Bash', command: 'npm run dev', run_in_background: true })
     await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.commands).toEqual(['/clear'])
   })
 
   test('a live turn restarts the deferral, so the cap counts background work alone', { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
@@ -7883,16 +7767,16 @@ describe('auto run', () => {
     await $.turn.complete({ answer: 'Still running.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
     await clock.advance(10_000)
     expect(w.autoRuns?.filter(call => call.includes(' failure '))).toEqual([])
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
   })
 
   for (const [code, prompt] of [
-    [5, 'The auto run stopped: the cockpit could not compact twice. End as reference/auto-run.md §Stopping says.'],
-    [1, 'The auto run stopped: a background launch kept the compact waiting 30 minutes, and the failure could not be booked (exit 1). End as reference/auto-run.md §Stopping says.'],
+    [5, 'The auto run stopped: the cockpit could not clear twice. End as reference/auto-run.md §Stopping says.'],
+    [1, 'The auto run stopped: a background launch kept the clear waiting 30 minutes, and the failure could not be booked (exit 1). End as reference/auto-run.md §Stopping says.'],
   ] as const) {
     test(`ends the run when the deferral cap's failure exits ${code}`, { timeoutMs: 30_000 }, async ($, on) => {
       const files = autoFiles()
-      const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], autoRunExits: { failure: code } }
+      const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], autoFile: files[AUTO], autoRunExits: { failure: code } }
       const clock = world(on, w)
       signedIn(on, files)
       await $.session.start(START)
@@ -7910,16 +7794,16 @@ describe('auto run', () => {
       await settle(clock)
       await clock.advance(1_805_000)
       expect(w.prompts).toEqual([expect.stringMatching(RECONCILE_PROMPT), prompt])
-      expect(w.compacts).toEqual([])
+      expect(w.commands).toEqual([])
       if (code === 1) {
-        expect(w.autoRuns).toContain('--session sess-1 stop --reason a background launch kept the compact waiting 30 minutes, and the failure could not be booked (exit 1)')
+        expect(w.autoRuns).toContain('--session sess-1 stop --reason a background launch kept the clear waiting 30 minutes, and the failure could not be booked (exit 1)')
       }
     })
   }
 
   test("starts a new run's deferral afresh after the last one stopped", { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
@@ -8209,17 +8093,17 @@ describe('auto run', () => {
   })
 
   test('arms a pending stage that no timer holds', async ($, on) => {
-    const files = autoFiles({ pending: 'compact' })
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const files = autoFiles({ pending: 'clear' })
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     await $.turn.complete({ answer: 'Task 3: complete.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await clock.advance(240_000)
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.commands).toEqual(['/clear'])
     expect(w.autoRuns?.filter(call => call.includes(' stalled'))).toEqual([])
-    expect(pendingOf(files)).toBe('after-compact')
+    expect(pendingOf(files)).toBeNull()
   })
 
   test('resubmits the first prompt of a pending resume that no timer holds', async ($, on) => {
@@ -8265,15 +8149,15 @@ describe('auto run', () => {
   })
 
   test('waits STALL_MS after a stage before it nudges', async ($, on) => {
-    const files = autoFiles({ pending: 'compact' })
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const files = autoFiles({ pending: 'clear' })
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     await $.turn.complete({ answer: 'Task 3: complete.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await clock.advance(240_000)
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.commands).toEqual(['/clear'])
     expect(w.prompts).toHaveLength(1)
     await clock.advance(60_000)
     expect(w.autoRuns?.filter(call => call.includes(' stalled'))).toEqual([])
@@ -8433,7 +8317,7 @@ describe('auto run', () => {
 
   test("a pending stage's reconcile prompt comes before its 30-minute failure", { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
@@ -8445,7 +8329,7 @@ describe('auto run', () => {
     expect(w.autoRuns?.filter(call => call.includes(' failure '))).toEqual([])
     await clock.advance(545_000)
     expect(w.autoRuns?.filter(call => call.includes(' failure '))).toHaveLength(1)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
   })
 
   test('leaves the run alone while a turn runs', async ($, on) => {
@@ -8461,16 +8345,16 @@ describe('auto run', () => {
     expect(w.prompts).toEqual([])
   })
 
-  test('arms nothing while a stage runs, a long compaction included', { timeoutMs: 30_000 }, async ($, on) => {
+  test('arms nothing while a stage runs, a long clear included', { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles()
-    const w: World = { ...SIGNED_IN, compacts: [], autoRuns: [], prompts: [], autoFile: files[AUTO], compactMs: 240_000 }
+    const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], autoFile: files[AUTO], commandMs: 240_000 }
     const clock = world(on, w)
     signedIn(on, files)
     await $.session.start(START)
     await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
     await settle(clock)
     await clock.advance(250_000)
-    expect(w.compacts).toHaveLength(1)
+    expect(w.commands).toEqual(['/clear'])
     expect(w.autoRuns?.filter(call => call.includes(' stalled'))).toEqual([])
   })
 
@@ -8529,20 +8413,41 @@ describe('auto run', () => {
     expect(autoRunFor(autoFiles({ session: 'b', stalledAt: 1240 })[AUTO]!.text, 'b')?.stalledAt).toBe(1240)
     expect(autoRunFor(text, 'a')).toBeNull()
     expect(autoRunFor('not json', 'b')).toBeNull()
-    expect(endsOnSentinel('x\n\nAuto run: compacting  \n\n', 'compact')).toBe(true)
-    expect(endsOnSentinel('Auto run: compacting\nmore', 'compact')).toBe(false)
-    expect(endsOnSentinel('Auto run: clearing', 'compact')).toBe(false)
-    expect(endsOnSentinel('Auto run: clearing', 'clear')).toBe(true)
-    expect(endsOnSentinel('Auto run: compacting', null)).toBe(false)
+    expect(endsOnSentinel('x\n\nAuto run: clearing  \n\n', 'clear')).toBe(true)
+    expect(endsOnSentinel('Auto run: clearing\nmore', 'clear')).toBe(false)
+    expect(endsOnSentinel('Auto run: clearing', 'switch')).toBe(false)
+    expect(endsOnSentinel('Auto run: switching', 'switch')).toBe(true)
+    expect(endsOnSentinel('Auto run: compacting', 'compact')).toBe(false)
+    expect(endsOnSentinel('Auto run: clearing', null)).toBe(false)
   })
 })
 
 describe('auto run in the pane', () => {
-  test('the limit follows the regime', () => {
-    expect(autoLimitFor('normal', 465_000, 1_000_000, 800_000)).toBe(465_000)
-    expect(autoLimitFor('normal', 0, 1_000_000, 800_000)).toBe(604_000)
-    expect(autoLimitFor('high', 465_000, 1_000_000, 800_000)).toBe(720_000)
-    expect(autoLimitFor('high', 0, 650_000)).toBe(585_000)
+  test('runLimits gives the limit of the line each phase prints', () => {
+    // Window 1,000,000, autoCompactWindow 800,000, handoffTokens 300,000: the
+    // task budget is 300,000, the plan line's limit 450,000 and the final-phase limit 680,000.
+    const strict = (phase: string, plan = { isTail: false, isDone: false }) => runLimits(phase, plan, false, 300_000, 1_000_000, 800_000)
+    const relaxed = (phase: string, plan = { isTail: false, isDone: false }) => runLimits(phase, plan, true, 300_000, 1_000_000, 800_000)
+    const TAIL = { isTail: true, isDone: false }
+    const DONE = { isTail: true, isDone: true }
+    expect(strict('spec')).toEqual({ limit: 450_000, note: 450_000, hard: null })
+    expect(strict('plan')).toEqual({ limit: 450_000, note: 450_000, hard: null })
+    expect(strict('execute')).toEqual({ limit: 300_000, note: 300_000, hard: null })
+    expect(strict('execute', TAIL)).toEqual({ limit: 300_000, note: null, hard: null })
+    expect(strict('execute', { isTail: false, isDone: true })).toEqual({ limit: 300_000, note: null, hard: null })
+    expect(strict('final')).toEqual({ limit: 300_000, note: null, hard: null })
+    expect(strict('finish')).toEqual({ limit: 300_000, note: null, hard: null })
+    // The plan line never passes the final-phase limit.
+    expect(runLimits('plan', { isTail: false, isDone: false }, false, 500_000, 1_000_000, 800_000)).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    // Relaxed: the plan lines take 150% of the computed task budget (604,000), capped at the final-phase limit.
+    expect(relaxed('spec')).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(relaxed('plan')).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(runLimits('plan', { isTail: false, isDone: false }, true, 300_000, 400_000)).toEqual({ limit: 340_000, note: 340_000, hard: null })
+    expect(relaxed('execute')).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(relaxed('execute', TAIL)).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(relaxed('execute', DONE)).toEqual({ limit: 680_000, note: null, hard: null })
+    expect(relaxed('final')).toEqual({ limit: 680_000, note: null, hard: null })
+    expect(relaxed('finish')).toEqual({ limit: 680_000, note: null, hard: null })
   })
 
   test('shows the run and stops it from the pane', async ($, on) => {
@@ -8552,7 +8457,7 @@ describe('auto run in the pane', () => {
     signedIn(on, files)
     await $.session.start(START)
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 2 compactions · 0 resumes/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Auto run · execute · 2 compactions · 0 resumes/ })).toBeDefined()
     await ui.press({ key: 'pane-stop-auto' })
     expect(w.autoRuns).toContain('--session sess-1 stop --reason owner pressed Stop auto')
   })
@@ -8631,7 +8536,7 @@ describe('auto run in the pane', () => {
     expect(sent()).toBe(2)
   })
 
-  test('picks up a run started during the turn, and mutes the handoff note', async ($, on) => {
+  test("picks up a run started during the turn, and sends the run's note in place of the attended one", async ($, on) => {
     const notes: string[] = []
     world(on, { ...SIGNED_IN, tokens: 470_000, notes })
     const files: NonNullable<World['files']> = {}
@@ -8640,7 +8545,7 @@ describe('auto run in the pane', () => {
     files[AUTO] = autoFiles({ pending: null })[AUTO]!
     await $.tool.call({ tool: 'Skill', skill: 'dagents:subagent-driven-development' })
     await $.tool.call({ tool: 'Bash', command: 'ls' })
-    expect(notes).toEqual([])
+    expect(notes).toEqual(['dagents: budget: 470k of 465k — handoff. Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.'])
   })
 
   for (const [beat, isNamed] of [[undefined, true], ['700\n', true], ['950\n', false]] as const)
@@ -8700,8 +8605,8 @@ describe('auto run in the pane', () => {
     })
 
     for (const [session, shown, hidden] of [
-      ['sess-1', /Auto run · execute · normal · 1 compaction · 0 resumes/, /Auto run · plan /],
-      ['sess-2', /Auto run · plan · normal · 2 compactions · 0 resumes/, /Auto run · execute /],
+      ['sess-1', /Auto run · execute · 1 compaction · 0 resumes/, /Auto run · plan /],
+      ['sess-2', /Auto run · plan · 2 compactions · 0 resumes/, /Auto run · execute /],
     ] as const)
       test(`A17: each session's pane shows its own run among two (${session})`, async ($, on) => {
         const files: NonNullable<World['files']> = {
@@ -8726,7 +8631,7 @@ describe('auto run in the pane', () => {
       await $.session.start(START)
       await settle(clock)
       const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-      expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 4 compactions · 0 resumes/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute · 4 compactions · 0 resumes/ })).toBeDefined()
     })
 
     for (const [name, beat, own, isNamed] of [
@@ -8779,12 +8684,12 @@ describe('auto run in the pane', () => {
       await $.session.start(START)
       await settle(clock)
       const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-      expect(await ui.find({ type: 'Text', text: /Auto run · execute · normal · 1 compaction/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Auto run · execute · 1 compaction/ })).toBeDefined()
       files[OLD] = { text: JSON.stringify({ ...(JSON.parse(files[OLD]!.text) as object), active: false, stopped: 'replaced by a new start' }), mtimeMs: 5 }
       Object.assign(files, runFile('400-4-4', { session: 'sess-1', phase: 'plan', plan: 'docs/plan-new.md', compactions: 0, startedAt: '2026-11-29T12:00:00Z' }, 6))
       await $.tool.call({ tool: 'Bash', command: 'ls' })
       await settle(clock)
-      expect(await ui.find({ type: 'Text', text: /Auto run · plan · normal · 0 compactions/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /Auto run · plan · 0 compactions/ })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: /Auto run · execute / })).toBeUndefined()
     })
 
@@ -8833,14 +8738,6 @@ describe('auto run in the pane', () => {
     })
   })
 
-  test('measures against the high regime', async ($, on) => {
-    world(on, { ...SIGNED_IN, tokens: 470_000 })
-    signedIn(on, autoFiles({ pending: null, regime: 'high' }))
-    await $.session.start(START)
-    await $.tool.call({ tool: 'Bash', command: 'ls' })
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /80% of handoff/ })).toBeDefined()
-  })
 })
 
 describe('A5: the judge write guard (speed-and-cost-followups acceptance)', () => {
@@ -9268,7 +9165,6 @@ describe('stopped runs', () => {
       active: false,
       session: 'sess-x',
       phase: 'execute',
-      regime: 'normal',
       pending: null,
       plan: 'docs/plan.md',
       compactions: 0,

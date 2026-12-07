@@ -143,7 +143,6 @@ const runBody = (id: string, fields: Record<string, unknown> = {}) =>
     active: false,
     session: 'sess-x',
     phase: 'execute',
-    regime: 'normal',
     pending: null,
     plan: 'docs/plan.md',
     compactions: 0,

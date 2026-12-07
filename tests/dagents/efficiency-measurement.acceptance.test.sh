@@ -24,10 +24,8 @@ check "lookups_block_early: no claim that the session has read the code" \
   "$(has "$(flat < "$SKILL")" 'session has read the code')" "no"
 
 # --- compact_instructions_bounded ---
-COCKPIT=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | awk '/^const AUTO_COMPACT_INSTRUCTIONS =/ { f = 1; next } f { print; exit }' | flat)
 BUDGET=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
 for phrase in 'at most 1,500 words' 'rulings only for the task in flight and plan-wide rulings' 'one line per finished task'; do
-  check "compact_instructions_bounded: the cockpit says '$phrase'" "$(has "$COCKPIT" "$phrase")" "yes"
   check "compact_instructions_bounded: session-budget.md says '$phrase'" "$(has "$BUDGET" "$phrase")" "yes"
 done
 
@@ -758,9 +756,8 @@ mirrored() { # mirrored ITEM BAD — ok when BAD is 0, else when an n/a row with
   else echo "missing"; fi
 }
 SB=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
-CK=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | grep -A1 '^const AUTO_COMPACT_INSTRUCTIONS' | flat)
 COMPACT_BAD=0
-for t in "$SB" "$CK"; do
+for t in "$SB"; do
   [ "$(has "$t" '1,500 words')/$(has "$t" 'task in flight')/$(has "$t" 'plan-wide')" = "yes/yes/yes" ] || COMPACT_BAD=1
 done
 check "A19: polish 1 (bounded summary) is mirrored" "$(mirrored 1 "$COMPACT_BAD")" "mirrored"
