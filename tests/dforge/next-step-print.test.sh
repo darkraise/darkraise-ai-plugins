@@ -164,11 +164,21 @@ lacks "worktree ledger: the reviewed head is not taken as rewritten" "$out" "no 
 
 # --- the auto run still reads the first prompt ---
 out=$(cd "$REPO" && timeout 60 bash "$SCRIPT" "$PLAN" 2>&1)
-. "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh"
+# fenced FILE HEADING — auto-run.mjs's reader of the block clear takes.
+fenced() {
+  local m="$HERE/../../plugins/dforge/scripts/lib/core/auto-run.mjs" f=$1
+  if command -v cygpath >/dev/null 2>&1; then m=$(cygpath -m "$m") f=$(cygpath -m "$f"); fi
+  node --input-type=module -e '
+    const { pathToFileURL } = await import("node:url");
+    const [m, f, h] = process.argv.slice(1);
+    const { fenced } = await import(pathToFileURL(m).href);
+    process.stdout.write(fenced(f, h));
+  ' "$m" "$f" "$2"
+}
 prompt=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (f) exit; f = 1; next } f' <<<"$out")
 launch=$(awk '/^Launch in / { on = 1; next } on && /^```$/ { if (f) exit; f = 1; next } f' <<<"$out")
-check "auto run: the first prompt reads unchanged" "$(ar_fenced "$REPO/.dforge/handoff/2026-11-01-demo.md" 'Paste as the first prompt:')" "$prompt"
-check "auto run: the launch command reads unchanged" "$(ar_fenced "$REPO/.dforge/handoff/2026-11-01-demo.md" 'Launch in ')" "$launch"
+check "auto run: the first prompt reads unchanged" "$(fenced "$REPO/.dforge/handoff/2026-11-01-demo.md" 'Paste as the first prompt:')" "$prompt"
+check "auto run: the launch command reads unchanged" "$(fenced "$REPO/.dforge/handoff/2026-11-01-demo.md" 'Launch in ')" "$launch"
 has "auto run: the launch command is the plan's" "$launch" "claude --model sonnet --effort high"
 
 # --- --print --handoff on a stored block in the plan's handoff file ---

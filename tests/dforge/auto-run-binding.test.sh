@@ -59,12 +59,6 @@ cp "$RUN/s-b3.json" "$TMP/b3.before"
 ar --session s-b3 start --spec "$SPEC" >/dev/null 2>&1; status=$?
 check "binding: a refused start leaves it" "$status|$(cmp -s "$RUN/s-b3.json" "$TMP/b3.before" && echo same)" "4|same"
 
-# The command rewrote the binding (a newer write of the same session's): the
-# rollback leaves it.
-newer() { jq -n --arg p "$REPO" '{primary: $p, nonce: "newer", at: 0}' > "$RUN/s-b9.json"; return 1; }
-rc=$( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && ar_binding_around s-b9 "$REPO" newer >/dev/null 2>&1; echo $? )
-check "binding: a failed call keeps a newer binding" "$rc|$(bfield s-b9 nonce)" "1|newer"
-
 jq '.rebind = true' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
 ar --session s-b2 rebind --to s-b2 --run "$(run_state_id "$STATE_REPO")" >/dev/null 2>&1
 check "binding: rebind writes the new session's" "$(bfield s-b2 primary)|$(jq -r .session "$(run_state_file "$STATE_REPO")")" "$REPO|s-b2"

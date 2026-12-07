@@ -232,14 +232,14 @@ const covered = new Set();
 // subshell; the module runs each in process. Output and status must be equal.
 // The values a case's result holds that differ from one run to the next.
 const CTX = () => ({ tmp, home: F.home, host: HOSTS, version: VERSION, root: REPO_ROOT });
-const TW = twins(import.meta.url, ['auto-run', 'workspace', 'register', 'roadmap', 'route'].map((lib) => `${LIB}${lib}.sh`));
+const TW = twins(import.meta.url, ['auto-run', 'workspace', 'register', 'roadmap'].map((lib) => `${LIB}${lib}.sh`));
 
 function compareMany(cases, cwd) {
   const env = BASE;
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const scripts = cases.map(([, script, , shape]) => `${script}${tail[shape] ?? ''}`);
   const live = TW.shell;
-  if (live) runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'route'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
+  if (live) runBatch(['auto-run', 'workspace', 'register', 'roadmap'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
     const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;

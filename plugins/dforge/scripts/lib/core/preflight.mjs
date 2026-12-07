@@ -1,7 +1,6 @@
 // What would stop an unattended run, checked before the spec review while the
-// owner is present (lib/preflight.sh). df, git, scripts/executors and the
-// review gates are started as the shell starts them; the rest is read in
-// process.
+// owner is present. df, git, scripts/executors and the review gates are
+// started as programs; the rest is read in process.
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';

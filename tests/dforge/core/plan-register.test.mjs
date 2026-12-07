@@ -494,3 +494,25 @@ for (let id = 21; id <= 40; id++) { registerSet(file, String(id), 'done'); Atomi
   assert.deepEqual(await Promise.all([paused, waiting]), [{ status: 0, stderr: '' }, { status: 0, stderr: '' }]);
   assert.deepEqual(R.registerRows(file).slice(0, 2).map((row) => row.split('\t')[4]), ['doing', 'doing']);
 });
+
+// ledger_blocked's shell checks (plan-lib.test.sh, phase-0-verification A6),
+// on Node: the shell function went with the shell body of next-step.
+const LEDGER_BLOCKED = [
+  ['ledger_blocked: a terminal BLOCKED', 'Task 2: BLOCKED — ruling seat — what to do\n', '2 '],
+  ['ledger_blocked: a BLOCKED a later complete superseded', 'Task 6: BLOCKED — ruling seat — quota\nTask 6: implementer inline (assigned; base abc1234)\nTask 6: complete (def5678, unreviewed) — done: x\n', ''],
+  ['ledger_blocked: a BLOCKED a later assignment superseded', 'Task 4: BLOCKED — ruling seat — what\nTask 4: implementer inline (assigned; base abc1234)\n', ''],
+  ['ledger_blocked: non-terminal lines do not clear it', 'Task 3: BLOCKED — ruling seat — what\nTask 3: minor (deferred): a wart\nTask 3: parked — f — Ruling: why\nTask 3: Ruling: a call — why — cost\nRuling: a bare ruling — why — cost\nTask 3: waiting — which way?\n', '3 '],
+  ...['—', '–', '-'].map((dash) => [`ledger_blocked: a waiting line with '${dash}' does not clear it`, `Task 3: BLOCKED — ruling seat — what\nTask 3: waiting ${dash} which way?\n`, '3 ']),
+  ['ledger_blocked: unique and numerically sorted', 'Task 10: BLOCKED — a\nTask 2: BLOCKED — b\nTask 10: BLOCKED — c\n', '2 10 '],
+  ['ledger_blocked: CRLF', 'Task 6: BLOCKED — ruling seat — quota\r\nTask 6: implementer inline (assigned; base abc1234)\r\nTask 6: complete (def5678, unreviewed) — done: x\r\n', ''],
+  ['ledger_blocked: nothing blocked', 'Task 3: fix round 1/5 (x)\n', ''],
+  ...['—', '–', '-'].map((dash) => [`A6: ledger_blocked steps over a waiting line with '${dash}'`, `Task 2: BLOCKED — needs a ruling\nTask 2: waiting ${dash} which colour?\n`, '2 ']),
+  ['A6: ledger_blocked: a later task line that is not a waiting line clears the block', 'Task 2: BLOCKED — needs a ruling\nTask 2: implementer inline (assigned; base abc1234)\n', ''],
+];
+for (const [name, body, want] of LEDGER_BLOCKED) {
+  test(name, () => {
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/ledger-blocked-`)}/progress.md`;
+    fs.writeFileSync(file, `# SDD ledger — plan: x${body.includes('\r') ? '\r' : ''}\n${body}`);
+    assert.equal(P.ledgerBlocked(file).map((n) => `${n} `).join(''), want);
+  });
+}
