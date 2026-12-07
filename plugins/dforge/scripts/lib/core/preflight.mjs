@@ -44,7 +44,7 @@ function quiet(fn) {
   }
 }
 
-// ar_ws_isolation ISOLATION [DIR]: in-place in a feature workspace, which runs
+// arWsIsolation ISOLATION [DIR]: in-place in a feature workspace, which runs
 // in place, else ISOLATION.
 export function arWsIsolation(isolation, dir = '') {
   if (isolation === 'worktree') {
