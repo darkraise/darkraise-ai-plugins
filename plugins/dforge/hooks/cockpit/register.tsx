@@ -27,7 +27,6 @@ import {
   asciiTree,
   attributionIn,
   nestedWorktreeCall,
-  autoLimitFor,
   activeRunOwner,
   autoRunFor,
   autoRunPick,
@@ -41,7 +40,6 @@ import {
   billingLabel,
   bindingOf,
   budgetFor,
-  dueOf,
   collapsedFrom,
   collapsedToggled,
   commandLine,
@@ -50,6 +48,7 @@ import {
   endsOnSentinel,
   finalLimitFor,
   hardFor,
+  runLimits,
   finishLine,
   fitBand,
   folderRuns,
@@ -154,6 +153,8 @@ const HANDOFF_PROMPT =
 // At the hard limit the final phase has a step in hand and no task.
 const HARD_HANDOFF_PROMPT =
   'Finish the task or step in hand through its ledger line, then hand off with the dforge handoff skill. Start nothing new.'
+// An auto run hands off by its own clear, in any phase.
+const RUN_HANDOFF_PROMPT = 'Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.'
 function resumePrompt(): string {
   if (S.latestName === null) return `Resume the work with the dforge resume-execution skill. Before anything else, claim the handoff it reads with dforge's \`scripts/handoff claim\`.`
   return `Resume the work in ${S.latestName} with the dforge resume-execution skill. Before anything else, claim it with dforge's \`scripts/handoff claim\` on that file.`
@@ -2925,12 +2926,6 @@ const S = {
   // Whether a main-loop turn is running; a subagent's approval wait does not set it, as it does isTurnLive.
   isMainTurn: false,
   isBudgetSent: false,
-  // What auto-run due last answered for the bound run: `key` is the phase
-  // and compaction count it was asked under, and `isNoted` whether the
-  // note at the limit went out since the compaction `compactions` counts.
-  autoDue: null as { key: string; limit: number; hard: number; isNoted: boolean; compactions: number } | null,
-  // When auto-run due last gave no answer: asked again a minute later, not at every reading.
-  autoDueFailedAt: null as number | null,
   // The note at hard in a plan's tail or final phase, once per crossing.
   isHardNoted: false,
   // The handoff mark last written beside the turn stamp, as `<session>:<due>`.
@@ -4779,7 +4774,7 @@ async function readSenderNow($: EngineInterface) {
 async function onBudget($: EngineInterface, reading: { now: CockpitBudget; isPast: boolean } | undefined) {
   if (reading === undefined) return
   if ((await read($, autoRun))?.active) {
-    // A run compacts at its own limit: the crossing it passes does not count.
+    // A run is told by its own note and hands off by itself: the crossing it passes does not count.
     S.isBudgetSent = false
     return
   }
@@ -4877,22 +4872,16 @@ async function refresh(
   // Only a session running the plan: a darkmem pull at the start writes the
   // ledgers of a finished plan anew, and the newest one then reads as this session's.
   const isTail = summary !== null && isPlanTail(summary) && (await read($, isRunSession))
-  if (!isAuto) S.autoDue = null
-  const due = isAuto && !isShownOnly ? await autoDue($, auto, tokens) : null
-  // The script owns a run's limit: the estimate stands in until it has answered for this phase.
-  const limit = isAuto
-    ? S.autoDue !== null && S.autoDue.key === autoDueKey(auto)
-      ? S.autoDue.limit
-      : autoLimitFor('normal', handoffTokens, window, compactWindow)
-    : tuning.isRelaxed
-      ? finalLimitFor(window, compactWindow)
-      : budgetFor(handoffTokens, window, compactWindow)
+  const isDone = isTail && (summary?.isFinished === true || (summary !== null && summary.isPlanRead && summary.total > 0 && summary.done >= summary.total))
+  // A run is measured as the budget line of its phase measures it.
+  const ran = isAuto ? runLimits(auto.phase, { isTail, isDone }, tuning.isRelaxed, handoffTokens, window, compactWindow) : null
+  const limit = ran !== null ? ran.limit : tuning.isRelaxed ? finalLimitFor(window, compactWindow) : budgetFor(handoffTokens, window, compactWindow)
   // Relaxed mode measures the tail against the final-phase limit, but a plan
   // with every task complete is in its final phase, which never hands off
   // there. In strict mode the tail and the final phase hand off at hard.
-  const isFinishing = !isAuto && isTail && (!tuning.isRelaxed || summary?.isFinished === true || (summary !== null && summary.isPlanRead && summary.total > 0 && summary.done >= summary.total))
+  const isFinishing = ran !== null ? ran.note === null : isTail && (!tuning.isRelaxed || isDone)
   // Strict mode finishes a plan's tail and final phase past the budget, up to hard.
-  const hard = isFinishing && !tuning.isRelaxed ? hardFor(handoffTokens, window, compactWindow) : null
+  const hard = ran !== null ? ran.hard : isFinishing && !tuning.isRelaxed ? hardFor(handoffTokens, window, compactWindow) : null
   const isHandoffDue = hard !== null && tokens >= hard
   const usd = figures.cost?.usd ?? null
   const before = await read($, budget)
@@ -4911,24 +4900,23 @@ async function refresh(
   }
 
   if (isShownOnly) return
-  // The run's own note, in any mode: the script booked the compaction.
-  if (due !== null) await tell($, `dforge: budget: ${kTokens(tokens)} of ${kTokens(due.limit)} — compact. Finish the step in hand, record it, then end the turn on \`Auto run: compacting\`.`)
   const level = levelOf(tokens, limit)
   // Finishing the plan past the budget is no handoff.
   const isPast = level === 'handoff' && !isFinishing
   const reading = { now: { tokens, limit, window, compactWindow: compactWindow ?? null, usd, isFinishing, isHandoffDue }, isPast }
   const isToldHere = nudgeModel && (await read($, isPlanSession)) && !(await read($, isFastMode))
+  // A run is told in any mode: nobody else reads its budget.
+  const isTold = isAuto || isToldHere
   if (hard === null || tokens < hard) S.isHardNoted = false
-  else if (!S.isHardNoted && isToldHere) {
+  else if (!S.isHardNoted && isTold) {
     S.isHardNoted = true
-    await tell($, `dforge: budget: ${kTokens(tokens)} of ${kTokens(hard)} — handoff. ${HARD_HANDOFF_PROMPT}`)
+    await tell($, `dforge: budget: ${kTokens(tokens)} of ${kTokens(hard)} — handoff. ${isAuto ? RUN_HANDOFF_PROMPT : HARD_HANDOFF_PROMPT}`)
   }
   if (!isPast) {
     if (await read($, isNudged)) await update($, isNudged, () => false)
-  } else if (!isAuto && !(await read($, isNudged)) && isToldHere) {
-    // An auto run compacts at its limit rather than handing off: no handoff note.
+  } else if (!(await read($, isNudged)) && isTold) {
     await update($, isNudged, () => true)
-    await tell($, `dforge: budget: ${kTokens(tokens)} of ${kTokens(limit)} — handoff. ${HANDOFF_PROMPT}`)
+    await tell($, `dforge: budget: ${kTokens(tokens)} of ${kTokens(limit)} — handoff. ${isAuto ? RUN_HANDOFF_PROMPT : HANDOFF_PROMPT}`)
   }
   await markHandoff($, isToldHere && !isAuto && ((await read($, isNudged)) || S.isHardNoted))
   return reading
@@ -4958,36 +4946,6 @@ async function tell($: EngineInterface, note: string) {
     // The host would not take the row: say it to the person instead.
     $.ui.toast(note)
   }
-}
-
-const AUTO_DUE_RETRY_MS = 60_000
-function autoDueKey(auto: CockpitAutoRun): string {
-  return `${auto.phase}|${auto.compactions}`
-}
-
-// Asks scripts/auto-run due for the run's limit and hard, and lets it book a
-// compaction, when the phase or compaction count changed since the
-// last answer, or at the limit with nothing pending and no note since the
-// last compaction. Resolves the answer when this call booked the compaction
-// and the note is owed, else null.
-async function autoDue($: EngineInterface, auto: CockpitAutoRun, tokens: number): Promise<{ limit: number; hard: number } | null> {
-  const key = autoDueKey(auto)
-  const last = S.autoDue
-  const wasNoted = last !== null && last.isNoted && last.compactions === auto.compactions
-  if (last !== null && last.key === key && !(tokens >= last.limit && auto.pending === null && !wasNoted)) return null
-  const stamp = await $.clock.now()
-  if (S.autoDueFailedAt !== null && stamp - S.autoDueFailedAt < AUTO_DUE_RETRY_MS) return null
-  const ran = await $.process.run(await autoRunArgv($, await $.session.id(), ['due', '--tokens', String(tokens)]), { timeoutMs: 15_000 }).catch(() => null)
-  const answer = ran === null ? null : dueOf(ran.stdout)
-  // No answer: an unknown window, or a run that ended.
-  S.autoDueFailedAt = answer === null ? stamp : null
-  if (answer === null) return null
-  // Read again: a reading taken beside this one may have sent the note.
-  const now = S.autoDue
-  const isNoted = now !== null && now.isNoted && now.compactions === auto.compactions
-  const isBooked = ran?.exitCode === 6 && !isNoted
-  S.autoDue = { key, limit: answer.limit, hard: answer.hard, isNoted: isNoted || isBooked, compactions: auto.compactions }
-  return isBooked ? answer : null
 }
 
 /** What the pane asks the surface for under a layout: the band's rows unless it is full. */
@@ -5263,8 +5221,6 @@ async function engineSettings($: EngineInterface): Promise<string> {
 // permission mode the last hook reported.
 function resetSessionGuards() {
   S.keepWarmCount = 0
-  S.autoDue = null
-  S.autoDueFailedAt = null
   S.isHardNoted = false
   S.reconcileSeen = { key: '', count: 0 }
   S.autoDeferredSince = null
