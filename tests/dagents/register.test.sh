@@ -287,8 +287,10 @@ if [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then
   : > "$PD/lock-held.go"
   wait "$held"
   out=$(DAGENTS_FAIL_AT=lock bash "$REG" set "$BR/r.md" 1 done 2>&1); rc=$?
-  check "a lock that cannot be had fails the write" \
-    "$taken|$rc|$(grep -c 'locked by another process' <<<"$out")|$(register_rows "$BR/r.md" | cut -f5)" "lockd|1|0|open"
+  check "a lock that cannot be had fails the write" "$taken|$rc" "lockd|1"
+  check "a flock that fails: exit 1" "$rc" "1"
+  check "a flock that fails: is not called a busy lock" "$(grep -c 'locked by another process' <<<"$out")" "0"
+  check "a flock that fails: leaves the register unchanged" "$(register_rows "$BR/r.md" | cut -f5)" "open"
 else
   if command -v flock >/dev/null 2>&1; then
     flock "$BASE.lock" sleep 3 &
