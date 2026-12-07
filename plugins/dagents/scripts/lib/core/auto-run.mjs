@@ -11,10 +11,11 @@ import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState
 import { lockBase, replace } from './lock.mjs';
 import { msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
-  ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, planLedger, planLedgerAny,
-  planLocate,
+  ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, dagentsStoresInit, planLedger,
+  planLedgerAny, planLocate,
 } from './plan.mjs';
 import { registerField } from './register.mjs';
+import { specPlanFiles } from './route.mjs';
 import {
   arBeatAge, arBlockers, arBound, arCreate, arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice,
   arLockRefusal, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId,
@@ -22,7 +23,7 @@ import {
   arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile, sessionDead,
   sessionGone, sessionSafe,
 } from './session.mjs';
-import { target as nextStepTarget } from './next-step.mjs';
+import { planRoots, target as nextStepTarget } from './next-step.mjs';
 import { umMark, umMarkRequest, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
@@ -52,7 +53,9 @@ pending prints compact, after-compact, handoff, clear, resume, switch or none.
 clear --phase is for a phase transition (the switch, finishing, or a plan that
       left inline mode before this change: a ledger executing-plans' recovery.md
       sends to subagent-driven-development) and never a self-resume; a plain
-      clear is one, and the third in a row stops the run (exit 5).
+      clear is one, and the run stops (exit 5) at the third in a row without a
+      completed task (execute) or without progress (other phases), or at the
+      sixth in one phase outside execute.
 stop --stale stops every run here whose owner session is gone, from any
       session but never the caller's own, and prints each one's pending
       decisions and rulings; exit 3 when no owner is gone.
@@ -487,6 +490,7 @@ function arWsIsolation(isolation) {
 
 const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
 const AR_RESUME_CAP = 3;
+const AR_RESUME_CEILING = 6;
 const win32 = process.platform === 'win32';
 const sessionId = () => process.env.AR_SESSION || '';
 const isFile = (file) => Boolean(stat(file)?.isFile());
@@ -786,6 +790,7 @@ function startBound(spec, given, force, iso) {
     phase: 'spec', regime: 'normal', pending: null, resumePrompt: null, launch: null,
     failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [],
     setupDue: false, stalls: 0, stalledAt: null, compactionsSinceTask: 0,
+    progressMark: null, resumePhase: null, phaseResumes: 0,
     totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
     isolation: iso, branch: null, branchBase: null, carried: null,
     startCheckout: started === '' ? null : started,
@@ -992,8 +997,8 @@ function resumeLocked(path) {
     delete s.stoppedBy;
     Object.assign(s, {
       stopped: null, stoppedAt: null, stoppedKind: null, stalls: 0, resumes: 0, failures: 0, apiErrors: 0,
-      compactionsSinceTask: 0, stalledAt: null, pending: null,
-      resumePrompt: null, launch: null, version, root,
+      compactionsSinceTask: 0, progressMark: null, stalledAt: null, pending: null,
+      resumePhase: null, phaseResumes: 0, resumePrompt: null, launch: null, version, root,
     });
     return s;
   });
@@ -1430,11 +1435,22 @@ function arClear(isPhase) {
     return 4;
   }
   if (!isPhase) {
+    const mark = get('phase') === 'execute' ? '' : progressMark();
     const rc = capped((s, capStop) => {
-      s.resumes = alt(s.resumes, 0) + 1;
-      return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      if (field(s, 'resumePhase') !== s.phase) Object.assign(s, { resumes: 0, phaseResumes: 0, resumePhase: s.phase });
+      if (s.phase === 'execute') {
+        s.resumes = alt(s.resumes, 0) + 1;
+        return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      }
+      const phase = jqText(field(s, 'phase'));
+      s.phaseResumes = alt(s.phaseResumes, 0) + 1;
+      s.resumes = s.progressMark === mark ? alt(s.resumes, 0) + 1 : 1;
+      s.progressMark = mark;
+      // Without progress wins when both limits are reached at once.
+      if (s.resumes >= AR_RESUME_CAP) return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes in ${phase} without progress`);
+      return capStop(s, s.phaseResumes, AR_RESUME_CEILING, `${AR_RESUME_CEILING} self-resumes in ${phase}`);
     });
-    if (rc === 5) warn(`auto-run: stopped — ${AR_RESUME_CAP} self-resumes in a row without a completed task`);
+    if (rc === 5) warn(`auto-run: stopped — ${get('stopped')}`);
     if (rc !== 0) return rc;
   }
   return arUpdate((s) => {
@@ -1610,6 +1626,50 @@ function taskCompleteCmd(args) {
   if (args.length !== 0) return usage();
   if (!bound()) return 3;
   return taskComplete();
+}
+
+// progressMark: "<ledger lines>|<HEAD>|<newest mtime>" — the attached
+// plan's ledger line count, HEAD of the run's checkout, and the newest
+// modification time of the spec and of the plans whose Spec line names it.
+function progressMark() {
+  const primary = arRunPrimary() ?? '';
+  const plan = get('plan');
+  const spec = get('spec');
+  const checkout = quiet(() => arCheckout()) ?? '';
+  const rev = git(['-C', checkout, 'rev-parse', 'HEAD'], { quietErr: true });
+  const head = rev.status === 0 ? sub(rev.stdout.replace(/\r/g, '')) : '';
+  let lines = 0;
+  if (!primary) return `${lines}|${head}|`;
+  if (plan) {
+    let found = null;
+    try {
+      found = quiet(() => planLedgerAny(primary, plan));
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    const file = found === null ? '' : found[0];
+    if (file && isFile(file)) lines = fs.readFileSync(fsPath(file)).reduce((n, byte) => n + (byte === 10), 0);
+  }
+  let newest = '';
+  if (spec) {
+    // The spec's plan files; an exit ends the list where it stands.
+    const files = [];
+    try {
+      quiet(() => {
+        files.push(dagentsResolve(spec, primary));
+        dagentsStoresInit(primary);
+        for (const row of specPlanFiles(primary, spec, planRoots(primary))) files.push(row.split('\t')[1] ?? '');
+      });
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    for (const file of files) {
+      if (!file || !isFile(file)) continue;
+      const mt = Math.floor(stat(file).mtimeMs / 1000);
+      if (newest === '' || newest < mt) newest = mt;
+    }
+  }
+  return `${lines}|${head}|${newest}`;
 }
 
 // compacted: book a compaction; the cap stops a run that compacts again and
