@@ -7,26 +7,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { S, beat, call, edit, git, gitRepo, json, lines, now, read, runStateFile, setup, teardown, touch, trim, write } from './auto-run-parts.mjs';
+import { S, beat, call, edit, git, gitRepo, json, lines, now, read, runStateFile, script, setup, teardown, touch, trim, write } from './auto-run-parts.mjs';
 
 setup();
 after(teardown);
 const TMP = S.TMP;
-const E = (extra = {}) => ({ LC_ALL: 'C', DAGENTS_BIND_WAIT: undefined, CLAUDE_PLUGIN_DATA: undefined, ...extra });
+// The budget fixture: a compaction window of 800,000 and a pinned task budget
+// of 300,000 give a task budget of 300k, a plan limit of 450k and a final-phase
+// limit of 680k; a wave of 2 reserves 140k. Relaxed mode is read only by a call
+// that drops DAGENTS_NO_SETTINGS.
+fs.mkdirSync(`${S.HOME}/.claude/dagents/sessions/by-id`, { recursive: true });
+write(`${S.HOME}/.claude/settings.json`, '{"autoCompactWindow":800000}\n');
+write(`${S.HOME}/.dagents/config.json`, '{"handoffMode":"relaxed"}\n');
+const RELAXED = { DAGENTS_NO_SETTINGS: undefined };
+const E = (extra = {}) => ({ LC_ALL: 'C', DAGENTS_BUDGET: '300000', DAGENTS_BIND_WAIT: undefined, CLAUDE_PLUGIN_DATA: undefined, ...extra });
 
 const SPEC = 'docs/dagents/specs/2026-12-07-widget-design.md';
 const PLAN = 'docs/dagents/plans/2026-12-07-widget.md';
 const WRITING = 'Continue dagents:writing-plans for the auto run `scripts/auto-run status` names';
 
-// repo: a fresh repository holding the spec and a two-task plan, committed
-function repo() {
+// repo TASKS: a fresh repository holding the spec and a plan of that many tasks, committed
+function repo(tasks) {
   const d = fs.mkdtempSync(`${TMP}/r.`).replace(/\\/g, '/');
   fs.rmdirSync(d);
   gitRepo(d);
   write(`${d}/${SPEC}`, '# Spec\n');
   let text = `# Widget Implementation Plan\n\n**Spec:** \`${SPEC}\`\n\n`;
-  text += '**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 4\n\n## Task index\n\n1. Task 1\n2. Task 2\n';
-  for (const i of [1, 2]) text += `\n### Task ${i}: Task ${i}\n\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n\nBody.\n`;
+  text += '**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 4\n\n## Task index\n\n';
+  for (let i = 1; i <= tasks; i++) text += `${i}. Task ${i}\n`;
+  for (let i = 1; i <= tasks; i++) text += `\n### Task ${i}: Task ${i}\n\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n\nBody.\n`;
   write(`${d}/${PLAN}`, text);
   git('-C', d, 'add', '-A');
   git('-C', d, 'commit', '-q', '-m', 'plan');
@@ -58,8 +67,8 @@ async function ok(pending, what) {
 // state's phase is set, since no case here exercises the workspace. A run that
 // is resumed or completes tasks works on a branch of its own.
 let runs = 0;
-async function started(phase, { draft = null, isBranch = false } = {}) {
-  const d = repo();
+async function started(phase, { draft = null, isBranch = false, tasks = 2 } = {}) {
+  const d = repo(tasks);
   const s = `s-${phase}-${++runs}`;
   const notes = `${TMP}/notes-${runs}.md`;
   write(notes, '## State\n- stopped for the test\n');
@@ -88,6 +97,25 @@ async function started(phase, { draft = null, isBranch = false } = {}) {
   assert.equal(state(d).phase, phase);
   return { d, s, handoff, clear: (args = []) => ar(d, s, ['clear', ...args]) };
 }
+// size SESSION TOKENS CWD: the session's record and a transcript at that size
+function size(sid, tokens, cwd) {
+  const tp = `${TMP}/tr-${sid}.jsonl`;
+  write(tp, `${JSON.stringify({ type: 'assistant', isSidechain: false, message: { model: 'claude-opus-5-5', usage: { input_tokens: tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })}\n`);
+  write(`${S.HOME}/.claude/dagents/sessions/by-id/${sid}.json`, `${JSON.stringify({ session_id: sid, transcript_path: tp, cwd })}\n`);
+}
+// ctx DIR SESSION TOKENS ARGS: context-size as that session at that size, "<status>|<line>"
+function ctx(d, s, tokens, args = [], extra = {}) {
+  size(s, tokens, d);
+  const r = script('context-size', args, { cwd: d, extra: E({ CLAUDE_CODE_SESSION_ID: s, ...extra }) });
+  return `${r.status}|${trim(r.stdout)}`;
+}
+// The line before its source, which the fixture decides.
+function body(out) {
+  const at = out.indexOf(' — source: ');
+  assert.ok(at >= 0, out);
+  return out.slice(0, at);
+}
+const draftOf = (phase) => (phase === 'spec' ? { draft: SPEC } : phase === 'plan' ? { draft: PLAN } : {});
 const counts = (d) => {
   const v = state(d);
   return `${v.resumes}:${v.phaseResumes}`;
@@ -219,4 +247,108 @@ test('the progress mark names the ledger, HEAD and the newest draft', async () =
   touch(`${run.d}/${PLAN}`, at);
   assert.equal((await run.clear()).status, 0);
   assert.equal(state(run.d).progressMark, `3|${trim(git('-C', run.d, 'rev-parse', 'HEAD'))}|${at}`);
+});
+
+// --- A1, A2, A14: a run reads the attended budget line ---
+const KINDS = [[], ['--tail', '2'], ['--final'], ['--plan'], ['--wave', '2']];
+// Each kind at each size, in a run of each phase, against the same call from a session with no run bound.
+async function sameAsNoRun(sizes, extra, literal) {
+  const none = `s-none-${++runs}`;
+  const attended = new Map();
+  for (const phase of ['spec', 'plan', 'execute', 'final', 'finish']) {
+    const run = await started(phase, draftOf(phase));
+    for (const kind of KINDS) {
+      for (const tokens of sizes) {
+        const cell = `${kind.join(' ')} at ${tokens}`;
+        if (!attended.has(cell)) attended.set(cell, ctx(run.d, none, tokens, kind, extra));
+        const want = attended.get(cell);
+        assert.match(want, /^[05]\|budget[^|]*: \d+k of \d+k \(\d+%\) — (ok|handoff) — source: /, cell);
+        assert.equal(ctx(run.d, run.s, tokens, kind, extra), want, `${phase}: ${cell}`);
+      }
+    }
+    assert.equal(`${state(run.d).phase}:${state(run.d).pending}`, `${phase}:null`);
+  }
+  for (const [cell, want] of Object.entries(literal)) assert.equal(body(attended.get(cell)), want, cell);
+}
+
+test('A1, A2: with a run bound each kind prints the no-run line', async () => {
+  await sameAsNoRun([250000, 380000], {}, {
+    ' at 250000': '0|budget: 250k of 300k (83%) — ok',
+    ' at 380000': '5|budget: 380k of 300k (126%) — handoff',
+    '--final at 380000': '0|budget (final): 380k of 300k (126%) — ok',
+    '--plan at 380000': '0|budget (plan): 380k of 450k (84%) — ok',
+  });
+  await sameAsNoRun([600000, 690000], RELAXED, {
+    ' at 600000': '0|budget (relaxed): 600k of 680k (88%) — ok',
+    ' at 690000': '5|budget (relaxed): 690k of 680k (101%) — handoff',
+  });
+});
+
+test('A1: a wave line keeps its attended limit and says handoff', async () => {
+  const run = await started('execute');
+  assert.equal(body(ctx(run.d, run.s, 170000, ['--wave', '2'])), '5|budget (wave of 2): 170k of 160k (106%) — handoff');
+  assert.equal(body(ctx(run.d, run.s, 150000, ['--wave', '2'])), '0|budget (wave of 2): 150k of 160k (93%) — ok');
+});
+
+test('A18: a final or tail line never hands off in strict mode', async () => {
+  for (const phase of ['execute', 'final']) {
+    const run = await started(phase);
+    for (const tokens of [380000, 790000]) {
+      for (const kind of [['--final'], ['--tail', '2']]) {
+        const got = ctx(run.d, run.s, tokens, kind);
+        assert.match(got, /^0\|budget \((final|last 2 tasks)\): \d+k of 300k \(\d+%\) — ok — source: /, `${phase}: ${kind.join(' ')} at ${tokens}`);
+        assert.equal(got, ctx(run.d, 's-none-a18', tokens, kind), `${phase}: ${kind.join(' ')} at ${tokens}`);
+      }
+    }
+  }
+});
+
+test('there is no early boundary', async () => {
+  const run = await started('execute');
+  assert.equal(body(ctx(run.d, run.s, 250000, [], { DAGENTS_BUDGET_CALLER: 'task-brief:1' })), '0|budget: 250k of 300k (83%) — ok');
+});
+
+// --- A5: a budget line writes nothing to the run ---
+test('A5: a budget line leaves pending as it was', async () => {
+  for (const pending of ['switch', 'resume', 'clear', null]) {
+    const run = await started('execute');
+    edit(runStateFile(run.d), (v) => {
+      v.pending = pending;
+    });
+    for (const tokens of [100000, 400000]) {
+      for (const kind of [[], ['--final']]) {
+        assert.match(ctx(run.d, run.s, tokens, kind), /^[05]\|budget/);
+        assert.equal(state(run.d).pending, pending, `${pending}: ${kind.join(' ')} at ${tokens}`);
+      }
+    }
+  }
+});
+
+// --- A19: the run's own line takes the kind of its phase ---
+// ledger DIR DONE: the plan's ledger with that many tasks complete
+function ledger(d, done) {
+  let text = `# SDD ledger — plan: ${PLAN}\n`;
+  for (let i = 1; i <= done; i++) text += `Task ${i}: complete (commits a..b, unreviewed) — done: x\n`;
+  write(`${d}/.dagents/sdd/${path.basename(PLAN, '.md')}/progress.md`, text);
+}
+
+test("A19: task-complete's line takes the kind of the run's phase", async () => {
+  for (const [phase, opts, done, kind, want] of [
+    ['spec', draftOf('spec'), null, ['--plan'], 'budget (plan): 360k of 450k (80%) — ok'],
+    ['plan', draftOf('plan'), null, ['--plan'], 'budget (plan): 360k of 450k (80%) — ok'],
+    ['execute', { tasks: 5 }, 1, [], 'budget: 360k of 300k (120%) — handoff'],
+    ['execute', { tasks: 5 }, 3, ['--tail', '2'], 'budget (last 2 tasks): 360k of 300k (120%) — ok'],
+    ['execute', {}, 2, ['--final'], 'budget (final): 360k of 300k (120%) — ok'],
+    ['final', { isBranch: true }, null, ['--final'], 'budget (final): 360k of 300k (120%) — ok'],
+    ['finish', {}, null, ['--final'], 'budget (final): 360k of 300k (120%) — ok'],
+  ]) {
+    const run = await started(phase, opts);
+    const cell = `${phase}, ${done} complete`;
+    if (done !== null) ledger(run.d, done);
+    size(run.s, 360000, run.d);
+    const got = lines(trim((await ok(ar(run.d, run.s, ['task-complete']), 'task-complete')).stdout)).at(-1) ?? '';
+    assert.equal(body(got), want, cell);
+    assert.equal(state(run.d).phase, phase, cell);
+    assert.equal(got, ctx(run.d, run.s, 360000, kind).replace(/^\d\|/, ''), `${cell}: context-size ${kind.join(' ')}`);
+  }
 });

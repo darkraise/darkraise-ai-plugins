@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
   arAfter, arHoldsSession, arSettle, arVerdict, ctxBudget, ctxFindTranscript, ctxMeasure, ctxModel, ctxPinnedBudget,
-  ctxLine, ctxPrimaryRoot, ctxWindow, subshell,
+  ctxLine, ctxPlanMode, ctxPrimaryRoot, ctxWindow, subshell,
 } from './context.mjs';
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
@@ -1573,6 +1573,23 @@ function sweepCloses() {
   }
 }
 
+// The kind and count of the run's own line: those of its phase. In execute
+// the attached plan's remaining tasks decide; a plan that is not attached or
+// cannot be read gives none.
+function lineKind(phase) {
+  if (phase === 'spec' || phase === 'plan') return ['plan'];
+  if (phase === 'final' || phase === 'finish') return ['final'];
+  const stored = phase === 'execute' ? get('plan') : '';
+  if (!stored) return [];
+  try {
+    const plan = planLocate(stored);
+    return isFile(plan) ? ctxPlanMode(plan, planLedger(plan) ?? '') : [];
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    return [];
+  }
+}
+
 // taskComplete: the progress counts start again, then the run's budget
 // line; 5 when the task landed where the run must not commit, or a carried
 // path was committed.
@@ -1607,13 +1624,15 @@ function taskComplete() {
   }));
   if (rc !== 0) return rc;
   sweepCloses();
-  // The run's budget line last, so a compact verdict is the last thing the
-  // session reads; its verdict never changes this exit.
+  // The run's budget line last, so a handoff verdict is the last thing the
+  // session reads; its verdict never changes this exit, and printing it never
+  // moves the phase.
   // scripts/context-size, read in process: its line, then its usage mark.
   quiet(() => subshell(() => {
     try {
       process.env.CLAUDE_CODE_SESSION_ID = process.env.CLAUDE_CODE_SESSION_ID || process.env.AR_SESSION || '';
-      out(`${ctxLine().line}\n`);
+      const [kind = '', count = ''] = lineKind(p);
+      out(`${ctxLine(kind, count, { moveToFinal: false }).line}\n`);
       umMarkRequest(process.env.CTX_TOKENS || '');
     } catch {
       // context-size 2>/dev/null: its failure never changes this exit.

@@ -370,38 +370,8 @@ ctx_log_observation() {
     >> "$base/budget-log.tsv" 2>/dev/null || return 0
 }
 
-ctx_auto_label() { # ctx_auto_label REGIME WIDTH
-  local label="budget (auto"
-  [ "$1" = high ] && label="$label, high"
-  [ "$2" -gt 1 ] && label="$label, wave of $2"
-  printf '%s)' "$label"
-}
-
-# ctx_auto_line TOKENS MODEL WIDTH — the budget line while an auto run is bound
-# to this session (reference/auto-run.md): the run's rule replaces the task
-# budget, the tail, the final-phase limit and relaxed mode. Returns 0 ok,
-# 6 compact, 5 handoff, 3 when the run cannot be read.
-ctx_auto_line() {
-  local tokens=$1 task window out verdict limit regime label
-  task=$(ctx_pinned_budget)
-  [ -n "$task" ] || task=$(ctx_budget "$2")
-  window=$(ctx_window "$2")
-  if ! out=$(ar_verdict "$tokens" "$task" "$window" "$3"); then
-    echo "budget (auto): unknown — unknown — the run's state could not be updated"
-    return 3
-  fi
-  read -r verdict limit regime <<<"$out"
-  label=$(ctx_auto_label "$regime" "$3")
-  echo "$label: $(( (tokens + 500) / 1000 ))k of $(( (limit + 500) / 1000 ))k ($(( tokens * 100 / limit ))%) — $verdict — source: $CTX_SOURCE"
-  case $verdict in
-    compact) return 6 ;;
-    handoff) return 5 ;;
-  esac
-  return 0
-}
-
 # ctx_line [final | tail R | plan | wave W] — print the budget line; return 0 ok, 5
-# handoff, 6 compact (an auto run only), 3 unknown. With final, the plan's final
+# handoff, 3 unknown. With final, the plan's final
 # phase: measured against the task budget, it never hands off. tail R does the
 # same before one of a plan's last R tasks (CTX_TAIL_TASKS), so the plan
 # finishes in this session past its budget. With the handoffMode setting at
@@ -412,14 +382,13 @@ ctx_auto_line() {
 # (reference/parallel-waves.md). With the handoffMode setting at relaxed, a
 # plain task and a wave measure against the final-phase limit too, and the
 # label says so. An auto run bound to the session (AR_SESSION, else
-# CLAUDE_CODE_SESSION_ID) replaces every limit but the plan's with its own
-# (ar_verdict, reference/auto-run.md): 6 asks for a compaction and 5 for a
-# handoff. With final it first moves the run to its final phase once the
-# ledger has every task complete (ar_enter_final).
+# CLAUDE_CODE_SESSION_ID) reads the same line (reference/auto-run.md). With
+# final the run first moves to its final phase once the ledger has every task
+# complete (ar_enter_final).
 ctx_line() {
   local budget="" model="" tokens bk tk pct found=0 claude="" rollout=""
   local label=budget extra=0
-  local limit=task auto=0 width=1 regime mode finishing=0
+  local limit=task mode finishing=0
   CTX_TOKENS=""
   mode=$(dagents_setting handoffMode strict)
   if [ "${1:-}" = final ]; then
@@ -435,16 +404,10 @@ ctx_line() {
     label="budget (wave of ${2:-1})"
     extra=$(( (${2:-1} - 1) * CTX_TASK_MARGIN ))
   fi
-  [ "${1:-}" = wave ] && width=${2:-1}
-  # An auto run bound to this session replaces every limit but the plan's.
   if [ "${1:-}" != plan ]; then
     AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
-    if ar_bound; then
-      auto=1
-      # The check after the last task's complete line starts the final phase.
-      [ "${1:-}" != final ] || ar_enter_final || true
-      label=$(ctx_auto_label normal "$width")
-    fi
+    # The check after the last task's complete line starts a run's final phase.
+    if [ "${1:-}" = final ] && ar_bound; then ar_enter_final || true; fi
   fi
   if [ "$limit" = task ] && [ "$mode" = relaxed ]; then
     limit=relaxed
@@ -494,15 +457,6 @@ ctx_line() {
     budget=$(( budget - extra ))
     [ "$budget" -gt 0 ] || budget=1
   fi
-  # A size that cannot be read still names the run's own limit.
-  if [ "$auto" = 1 ]; then
-    regime=$(ar_get regime)
-    regime=${regime:-normal}
-    budget=$(ctx_pinned_budget)
-    [ -n "$budget" ] || budget=$(ctx_budget "$model")
-    budget=$(ar_limit "$budget" "$(ctx_window "$model")" "$width" "$regime")
-    label=$(ctx_auto_label "$regime" "$width")
-  fi
   bk=$(( (budget + 500) / 1000 ))
   if ! ctx_have_jq; then echo "$label: unknown of ${bk}k — unknown — no jq"; return 3; fi
   if [ "$found" -eq 0 ]; then echo "$label: unknown of ${bk}k — unknown — no transcript found"; return 3; fi
@@ -511,10 +465,6 @@ ctx_line() {
   fi
   export CTX_TOKENS=$tokens
   ctx_log_observation "$tokens"
-  if [ "$auto" = 1 ]; then
-    ctx_auto_line "$tokens" "$model" "$width"
-    return
-  fi
   tk=$(( (tokens + 500) / 1000 ))
   pct=$(( tokens * 100 / budget ))
   # The final phase never hands off (reference/session-budget.md §Stops), nor in
