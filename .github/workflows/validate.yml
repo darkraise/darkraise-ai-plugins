@@ -230,9 +230,11 @@ jobs:
             echo "dagents=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # A change to a shell file the Node port mirrors must change its module too
-  # (scripts/check-twins.mjs). A schedule, or a dispatch with no from, has no
-  # range to judge. Not in release's needs: a full run skips it.
+  # A change to a shell file the Node port mirrors must change one of its
+  # modules or recordings too, unless a commit message of the range carries a
+  # Twin-exempt line for the file (scripts/check-twins.mjs). A schedule, or a
+  # dispatch with no from, has no range to judge. Not in release's needs: a
+  # full run skips it.
   twins:
     needs: scope
     if: needs.scope.outputs.run == 'true' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.from != '')
