@@ -10,7 +10,7 @@ starts one. The designs are
 dagents repository; this file is the contract the skills cite. Every
 `scripts/…` command runs as `bash <plugin-root>/scripts/<name>`.
 
-Claude Code only: the cockpit mod compacts, switches and clears the session.
+Claude Code only: the cockpit mod switches and clears the session.
 No run starts on Codex, where `autoRun=on` behaves as `off`.
 
 ## Starting
@@ -62,12 +62,12 @@ end as Stopping says.
 
 ## While a run is bound to this session
 
-`scripts/auto-run status` exits 0 and names the phase, the regime, the pending
-action, the plan, the base and the register. Every `scripts/auto-run` command
+`scripts/auto-run status` exits 0 and names the phase, the pending action,
+the compactions and resumes counted, the plan, the base and the register.
+Every `scripts/auto-run` command
 exits 0 when done, 1 when it failed (no handoff file to read, or `jq` or
 `mktemp` failed), 2 on bad usage, 3 when no run is bound to this session, 4
-when refused, 5 when the run stopped (`handoff` for `verdict` and
-`after-compact`) and 6 for `compact`. Then:
+when refused and 5 when the run stopped. Then:
 
 - **Ask nothing.** No clarifying question, approval or menu. What you would
   have asked goes to the ladder under Rulings.
@@ -220,41 +220,68 @@ performed only when the header line carries `— consented <YYYY-MM-DD>`.
 
 ## The budget line
 
-While a run is bound to this session, every budget line but
-`scripts/context-size --plan` prints the run's own verdict:
+While a run is bound to this session, every budget line is the one an
+attended session gets for the same kind, size, window and settings
+([session-budget.md](session-budget.md)): the same label, limit and verdict,
+`ok`, `handoff` or `unknown`, and `scripts/context-size` exits 0, 5 or 3.
 
-    budget (auto): 312k of 465k (67%) — ok — source: record
-    budget (auto): 471k of 465k (101%) — compact — source: record
-    budget (auto, high): 724k of 720k (101%) — compact — source: record
-    budget (auto, wave of 3): 190k of 185k (103%) — compact — source: record
+    budget: 312k of 465k (67%) — ok — source: record
+    budget: 470k of 465k (101%) — handoff — source: record
+    budget (wave of 3): 190k of 185k (103%) — handoff — source: record
+    budget (last task): 512k of 465k (110%) — ok — source: record
 
-- `ok`, or `unknown`: carry on; on `unknown`, record that with
-  `scripts/auto-run ruling add`.
-- `compact` (`scripts/context-size` exit 6): finish the task in flight through
-  its `Task N: complete` line (a wave through its merge), run
-  `scripts/auto-run task-complete`, then end the turn as Ending a turn says.
-  In the wave loop, lower the width while `--wave` says `compact`, as on
-  `handoff`; at width 1, compact.
-  `scripts/auto-run task-complete` prints the run's line last (exit 0
-  whatever the verdict): `compact` there means ending the turn on
-  `Auto run: compacting` before the next task opens.
-- `handoff` (exit 5): the last compaction left too much behind. Finish the
-  task in flight, then follow Clears.
+- `ok`: carry on, however high the percentage.
+- `unknown`: carry on, and record it with `scripts/auto-run ruling add`.
+- `handoff` (exit 5): finish the step in hand, then follow Clears. In the
+  wave loop, lower the width while `--wave` says `handoff`
+  ([parallel-waves.md](parallel-waves.md) §Auto run); at width 1, hand off.
 
-The rules: compact at the task budget in the normal regime, or at 90% of the
-compaction window in the high one, less 140k for each task of a wave beyond
-the first. After a compaction of size P: P at 85% of the window or more hands
-off; P at 85% of the task budget or more switches to the high regime;
-anything smaller returns to the normal one. In the `plan`, `final` and
-`finish` phases P never hands off, and once a compaction has run in `final` or
-`finish` every budget line says `ok`. The tail rule, the final-phase
-limit and relaxed mode do not apply. Finishing is never measured.
+The run changes one thing, the kind of its own line. A line asked for by kind
+(`--final`, `--tail R`, `--plan`, `--wave W`, or none) keeps that kind. The
+line `scripts/auto-run task-complete` prints last, with exit 0 whatever the
+verdict, takes the kind of the run's phase: `plan` in `spec` and `plan`,
+`final` in `final` and `finish`, and in `execute` the kind the attached plan's
+remaining tasks give (none, `tail R` in the last two tasks, `final` once every
+task is complete). So it never says `handoff` where the brief of the same
+task says `ok`. `scripts/auto-run phase` and `ruling add` print no budget
+line.
+
+There is no early boundary and no hard limit. In strict mode the lines of a
+plan's last two tasks and of its final phase never say `handoff`, so a run
+there does not hand off, and a plain line saying `handoff` inside the final
+phase does not stop it ([session-budget.md](session-budget.md) §Stops):
+Claude Code's own compaction is the backstop, and the run carries on from
+the compaction snapshot (§After a compaction). In
+relaxed mode a tail task past the final-phase limit hands off, as it does in
+an attended session. Finishing is never measured.
+
+A budget line reads the run only to learn that one is bound and its phase,
+and writes nothing to it. The one exception is `--final`, which moves a run
+in `execute` to `final` when a caller asks for it
+(`scripts/context-size --final` after the last task); the run's own line
+never moves the phase.
+
+The cockpit measures each main response as well. At the limit of the line
+the run's phase prints, it appends one note, in any mode, fast mode included,
+and no second one until the size has been below that limit again:
+
+    dagents: budget: 470k of 465k — handoff. Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.
+
+In strict mode a plan's last two tasks, the final phase and finishing get no
+note, and in relaxed mode the final phase and finishing get none, since
+their lines never say `handoff`. In `spec` and `plan` the note uses the plan
+line's limit, so it never asks for a handoff while every line says `ok`.
+
+A step is in hand until its durable record is current: a task through its
+`Task N: complete` line (a wave through its merge); a final-review step
+through its ledger line; a plan draft or review round through the saved
+file; a finishing step through its commit or ledger line. No note asks for a
+handoff in the middle of a step.
 
 ## Ending a turn
 
-A run's turn ends only with one of three lines as the last line of the message:
+A run's turn ends only with one of two lines as the last line of the message:
 
-- `Auto run: compacting` when `scripts/auto-run pending` says `compact`;
 - `Auto run: clearing` after `scripts/auto-run clear` exits 0;
 - `Auto run: switching` after `scripts/auto-run switch` exits 0.
 
@@ -265,39 +292,34 @@ review's Codex runner, `scripts/ci-mirror` or the integration check. It
 carries no next-step block either. `turn-end.sh` lets a plain stop through
 while that work is listed (`scripts/in-flight`).
 
-`scripts/auto-run pending` prints `compact`, `after-compact`, `handoff`,
-`clear`, `resume`, `switch` or `none`. `handoff` is a
-compaction that left too much
-behind; it stays until `scripts/auto-run clear` turns it into `clear`, and the
-Stop hook holds a turn that tries to end before that.
+`scripts/auto-run pending` prints `clear`, `resume`, `switch` or `none`: the
+stage the cockpit performs next. A budget line sets none of them, and a run
+file an older version left with another value reads as `none`.
 
 Apart from the wait for a background call above, nothing you started may
 still run in the background. The Stop hook holds any other ending, its retries included, up to three times in a row; the fourth
 stops the run (`the turn ended 3 times in a row without its sentinel line`)
-and is held once more to end as Stopping says. The cockpit then compacts, or
-clears the session and binds the new one, and submits the next prompt itself.
+and is held once more to end as Stopping says. After a sentinel line the
+cockpit clears the session, binds the new one and submits the next prompt
+itself.
 
 ## After a compaction
 
-Run `scripts/auto-run after-compact` first after any compaction, whether or
-not a prompt asks for it: the cockpit's prompt asks after the compactions it
-runs, but a compaction Claude Code starts on its own comes with no prompt.
-It prints `continue` (exit 0) or `handoff` (exit 5); in the `plan`, `final`
-and `finish` phases it always prints `continue`, since the plan and the final
-review stay in this session and finishing runs in one of its own. It settles only a
-compaction that was booked (`pending` is `after-compact`): while a `clear` or
-`handoff` is pending it prints `handoff` and changes nothing.
-
-- `continue`: carry on with the phase `scripts/auto-run status` names. In
-  `plan`, resume dagents:writing-plans from the spec and the plan file on disk
-  (before `attach`, the newest file in the plans directory whose `**Spec:**`
-  line names the spec). In
-  `execute` and `final`, follow the After compaction steps of the execution
-  skill the plan's Execution line names, for the plan `status` names: its
-  workspace, ledger and `git log` are the authority. A handoff in this
-  checkout can predate the run, so do not resume from it. When the line says the size
-  is unknown, record that with `scripts/auto-run ruling add`.
-- `handoff`: follow Clears.
+A compaction changes nothing for the run. Claude Code may compact a run's
+session on its own, a person may type `/compact`, and the pane keeps its
+`⇣ Compact` button; in each case the cockpit calls
+`scripts/auto-run compacted [--seconds N]`, which adds one to the run's
+`compactions` and N to its compaction seconds. It sets nothing pending,
+resets nothing and has no cap, and the cockpit submits no prompt after it.
+Carry on from the compaction snapshot: in `plan`, resume
+dagents:writing-plans from the spec and the plan file on disk (before
+`attach`, the newest file in the plans directory whose `**Spec:**` line names
+the spec); in `execute` and `final`, follow the After compaction steps of the
+execution skill the plan's Execution line names, for the plan
+`scripts/auto-run status` names. Its workspace, ledger and `git log` are the
+authority; a handoff in this checkout can predate the run, so do not resume
+from it. The next budget line measures the smaller session against the same
+limit. A run that compacts again and again shows in `scripts/auto-run counters`.
 
 ## The switch
 
@@ -336,17 +358,55 @@ either stage is retried once in that stage; the second stops the run.
 
 ## Clears
 
-The step that hands off owns the clear; dagents:handoff itself never runs it.
-Run dagents:handoff first (`scripts/auto-run clear` reads the first prompt
-and launch command `scripts/next-step` wrote to the attached plan's handoff,
-the file `scripts/next-step --target` names: the checkout the next session
-works in, its first prompt naming that checkout; with no plan attached, the
-newest handoff whose marker names this run's session), then:
+In every phase a `handoff` budget line, or the cockpit's note, means the
+same: finish the step in hand through its durable record (§The budget line),
+run dagents:handoff, then `scripts/auto-run clear`, and end the turn on `Auto run: clearing`.
+No phase holds the session. The step that hands off
+owns the clear; dagents:handoff itself never runs it.
 
-- **A compaction that left too much:** `scripts/auto-run clear`.
-- **A plan that left inline mode before this change** (a ledger dagents:executing-plans' recovery.md sends to dagents:subagent-driven-development): `scripts/auto-run clear --phase`. A phase clear never counts as a self-resume.
+- **`execute`, `final` and `finish`:** the handoff is the attached plan's,
+  written by `scripts/next-step --notes <notes> PLAN_FILE`; its first prompt
+  names dagents:resume-execution and the Next line. The lines of `final` and
+  `finish` never say `handoff` (§The budget line); a clear from them works
+  the same way.
+- **`spec` and `plan`, before `attach`:** dagents:handoff writes a draft
+  handoff, whose draft is the plan file once one is saved and the spec before
+  that, and whose next action names the run:
+
+      scripts/next-step --notes <notes> --draft DRAFT_FILE --next 'Continue dagents:writing-plans for the auto run `scripts/auto-run status` names'
+
+  In `spec` the step in hand is the review round: its rulings recorded, its
+  undecided items on the register and the spec saved, so a handoff never
+  skips the rest of the spec review.
+- **`plan`, after `attach`:** the switch follows at once and answers the
+  `handoff` line (§The switch).
+
+`scripts/auto-run clear` reads the first prompt and launch command
+`scripts/next-step` wrote to the attached plan's handoff, the file
+`scripts/next-step --target` names: the checkout the next session works in,
+its first prompt naming that checkout. With no plan attached it reads the
+newest handoff whose marker names this run's session.
+
+A clear is one of four:
+
+- **A handoff:** `scripts/auto-run clear`, a plain clear. It counts as a
+  self-resume.
+- **A plan that left inline mode before this change** (a ledger dagents:executing-plans' recovery.md sends to dagents:subagent-driven-development): `scripts/auto-run clear --phase`.
 - **The switch** (§The switch): the cockpit runs `scripts/auto-run clear --phase` itself.
 - **Finishing** (§Finishing): `scripts/auto-run clear --phase`.
+
+The last three are phase transitions and never count.
+
+**The self-resume cap** is the run's only loop guard. In `execute` the third
+plain clear in a row without a completed task stops the run
+(`3 self-resumes without a completed task`). In `spec`, `plan`, `final` and
+`finish` no task completes, so a plain clear counts only when nothing
+progressed since the previous one: no new ledger line, no new commit and no
+newer saved draft. The third such clear stops the run
+(`3 self-resumes in <phase> without progress`). A handoff's own writes count
+as progress, so the sixth plain clear in one of those phases stops the run
+whatever progressed (`6 self-resumes in <phase>`). Both counts restart when
+the phase changes.
 
 After the clear the cockpit binds the new session to the run the cleared one
 owned: `scripts/auto-run rebind --to <new session> --run <run id>`; without
@@ -370,9 +430,8 @@ and ends as Stopping says; do not run `scripts/auto-run clear`.
 When `scripts/auto-run clear` exits 0, end the turn with `Auto run: clearing`
 as the last line, below the next-step block. The cleared session runs on the
 launch command's model and effort: the cockpit sends its main-loop requests on
-them and never writes them to the user settings. On exit 5 the run has stopped (the
-third self-resume in a row without a completed task): end with the next-step
-block alone, as Stopping says.
+them and never writes them to the user settings. On exit 5 the run has stopped
+at the self-resume cap: end with the next-step block alone, as Stopping says.
 
 ## Stopping
 
@@ -436,8 +495,8 @@ The cockpit's closed-session notice shows only in a session with no active run o
 `scripts/auto-run resume [--run ID]` reactivates a stopped run and binds it to the
 calling session, which needs a live cockpit, as `start` does. It keeps the
 phase, base branch, plan, register, isolation, branch and run totals, sets the
-stall, resume, failure and API-error counts and `compactionsSinceTask` to 0,
-clears the pending stage, and moves the stop to `stopHistory`
+stall, resume, failure and API-error counts to 0, starts the self-resume
+cap again, clears the pending stage, and moves the stop to `stopHistory`
 (`{reason, at, resumedAt}`). It records the resuming plugin's version and root
 and prints the status line. Without `--run` it takes the one stopped run
 this checkout can resume; with none here or several, it exits 4 with

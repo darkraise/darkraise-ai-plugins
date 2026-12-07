@@ -13,14 +13,11 @@ of the work being done.
   `ok` past either; a plain budget line saying `handoff` here does not stop it.
   Once the review is clean, finishing follows with no budget check.
   In an auto run finishing clears the session first (auto-run.md §Finishing).
-- **In an auto run** ([auto-run.md](auto-run.md)) the budget line prints the
-  run's verdict, and a `compact` line does end the turn here: finish the step
-  in flight, with no reviewer or fixer still running, and end the turn as
-  auto-run.md §Ending a turn says. After the compaction,
-  `scripts/auto-run after-compact` prints `continue` in this phase: resume the
-  review from the ledger as the execution skill's After compaction section
-  says. It never hands off, and once a compaction has run in this phase every
-  budget line says `ok`.
+- **In an auto run** ([auto-run.md](auto-run.md)) the budget line is the
+  same `budget (final)` line, which never says `handoff`: the run does not
+  hand off here, whatever a plain budget line says. A compaction changes
+  nothing: the cockpit counts it, and the review resumes from the ledger as
+  the execution skill's After compaction section says.
 - **Either mode:** point the reviewer at the ledger's deferred-minor and
   parked lines, the complete lines' `discovered:` fields, every borderline
   (9-13) score, and every `(unseated)` ruling, so it can triage what must be

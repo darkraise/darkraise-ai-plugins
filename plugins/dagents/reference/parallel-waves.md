@@ -26,8 +26,7 @@ Serialize the rest of a wave, logging `Wave <k>: serialized — <reason>` and a
   such option (a Codex host never reaches this file: plan-lint refuses waves
   there);
 - the base proof fails on a failure the baseline does not hold (§1);
-- `scripts/context-size --wave 2` says `handoff`, or `compact` in an auto run
-  (§1);
+- `scripts/context-size --wave 2` says `handoff` (§1);
 - your human partner says so.
 
 Tasks already running in worktrees finish and merge as below; the tasks not
@@ -92,8 +91,8 @@ every earlier wave closed by its `integrated` or `merged` line:
    `grep -E '^[[:space:]]*(not ok|\(fail\)|FAIL)' <log> | cut -c1-200`; empty
    on a pass.
 3. **Size it.** `c` starts at the smaller of the wave's width and 3. Run
-   `scripts/context-size --wave <c>` and lower `c` while it exits 5 (or 6, an
-   auto run's `compact`); it reserves one task's worst growth for every task
+   `scripts/context-size --wave <c>` and lower `c` while it exits 5; it
+   reserves one task's worst growth for every task
    beside the first. `c = 1` serializes the wave, and `scripts/context-size`
    alone then decides between the next task and a handoff, exactly as in
    sequential mode: within the plan's last two tasks that is
@@ -361,10 +360,11 @@ says.
 
 ## Auto run
 
-In an auto run ([auto-run.md](auto-run.md)) `--wave` prints the run's verdict.
-Lower the width while it says `compact`, as on `handoff`; a narrower width that
-fits cancels the compaction. At width 1 a `compact` verdict means finishing
-the task in flight and ending the turn with `Auto run: compacting`. A task the
+In an auto run ([auto-run.md](auto-run.md)) `--wave` prints the attended
+line, with the same limit, and says `handoff` past it. Lower the width while
+it does not say `ok`; a narrower width that fits needs no handoff. At width 1
+a `handoff` verdict means finishing the task in flight and handing off as
+auto-run.md §Clears says. A task the
 run defers is not merged, and `scripts/wave clean` keeps its ref: its deferred
 ledger line and register row name that unmerged task ref
 (`scripts/wave ref PLAN_FILE <N>`), since its commits lie outside the final
