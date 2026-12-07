@@ -1,5 +1,5 @@
 // Acceptance checks for docs/dforge/specs/2026-11-25-auto-run-cleanup-and-long-runs-design.md,
-// plan 1's script statements (A1, A3-A7, A9-A14, A41, A44, A49; the cockpit
+// plan 1's script statements (A1, A3-A7, A9, A11-A14, A41, A44, A49; the cockpit
 // statements are in auto-run-cleanup-and-long-runs.acceptance.test.ts): a run
 // follows its session out of the directory it started in, and the budget acts
 // in every phase. Every expectation is a literal from the spec's text. Once
@@ -13,8 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  PROOT, S, both, call, check, env, exists, git, gitRepo, grepC, json, jqType, lines, now, read, runStateFile, runStateId, script, setup, teardown,
-  touch, trim, unbeat, write,
+  PROOT, S, both, call, check, edit, env, exists, git, gitRepo, grepC, json, jqType, lines, now, read, runStateFile, runStateId, script, setup, teardown,
+  trim, unbeat, write,
 } from './auto-run-parts.mjs';
 
 setup();
@@ -81,7 +81,6 @@ const lastMatch = (s, re) => {
   return got;
 };
 const verdict = (s) => lastMatch(s, /.* — (ok|compact|handoff) — source/);
-const limitk = (s) => lastMatch(s, / of ([0-9]+)k \(/);
 const state = (d) => runStateFile(d);
 const ts = (v) => (typeof v === 'string' ? v : JSON.stringify(v === undefined ? null : v));
 const jfield = (file, f) => {
@@ -137,12 +136,12 @@ const b1 = repo();
 const a1 = repo();
 await ar(b1, 's-a1', ['start', '--spec', SPEC]);
 size('s-a1', 400000, a1);
-await ar(b1, 's-a1', ['due', '--tokens', '400000']);
-check('A1: setup, the run in B is pending compact', trim((await ar(b1, 's-a1', ['pending'])).stdout), 'compact');
+edit(state(b1), (v) => ({ ...v, pending: 'clear' }));
+check('A1: setup, the run in B is pending clear', trim((await ar(b1, 's-a1', ['pending'])).stdout), 'clear');
 out = hook('s-a1', a1, 'Still working on it.');
 check('A1: a turn that ends without the pending sentinel is held', hookKey(out, 'decision', 'none'), 'block');
 has("A44: the hook's hold message names the run's checkout", hookKey(out, 'reason', ''), `cd '${b1}' &&`);
-out = hook('s-a1', a1, 'Compacting now.\n\nAuto run: compacting');
+out = hook('s-a1', a1, 'Clearing now.\n\nAuto run: clearing');
 check('A1: a turn that ends on the pending sentinel passes', out, '');
 size('s-a1', 400000, b1);
 out = hook('s-a1', b1, 'Still working on it.');
@@ -161,10 +160,8 @@ await ar(b2, 's-a2', ['start', '--spec', SPEC, '--isolation', 'in-place']);
 await ar(b2, 's-a2', ['attach', '--plan', PLAN]);
 await nextStep(b2, [PLAN]);
 size('s-a2', 400000, a2);
-await ar(a2, 's-a2', ['due', '--tokens', '400000']);
-check("A2: due from A books the stage on B's run", field(b2, 'pending'), 'compact');
 r = await ar(a2, 's-a2', ['compacted']);
-check("A2: compacted from A succeeds and counts on B's run", `${r.status}|${field(b2, 'compactions')}|${field(b2, 'pending')}`, '0|1|after-compact');
+check("A2: compacted from A succeeds and counts on B's run", `${r.status}|${field(b2, 'compactions')}|${field(b2, 'pending')}`, '0|1|null');
 r = await ar(b2, 's-a2', ['clear', '--phase']);
 check("A2: clear --phase in the run's checkout succeeds for the session started in A", `${r.status}|${field(b2, 'pending')}`, '0|clear');
 r = await ar(b2, 's-a2', ['rebind', '--to', 's-a2b', '--run', runStateId(b2)]);
@@ -362,75 +359,21 @@ check('A6: setup, a later start replaces the state file', `${r.status}|${field(b
   check('A7: with --isolation in-place no worktree line is printed', worktreeLines(p.out), '0');
 }
 
-// --- A9: the limit holds in every phase ---
+// --- A9: a compaction is counted in every phase and stops no run ---
 // newrun DIR SESSION PHASE: a fresh run in that phase
 async function newrun(d, s, ph) {
   await ar(d, s, ['start', '--spec', SPEC, '--force']);
   if (ph !== 'spec') await ar(d, s, ['phase', ph]);
 }
-const compactions = async (d, s, n) => {
-  let rcs = '';
-  for (let i = 0; i < n; i++) rcs += (await ar(d, s, ['compacted'])).status;
-  return rcs;
-};
 const b9 = repo();
 for (const ph of ['spec', 'plan', 'final', 'finish']) {
   const s = `s-a9-cap-${ph}`;
   await newrun(b9, s, ph);
   size(s, 310000, b9);
-  const rcs = await compactions(b9, s, 3);
-  matches(`A9: in ${ph} the run stops at the cap with its reason`, `${rcs}|${field(b9, 'active')}|${field(b9, 'stopped')}`,
-    new RegExp(`^[0-9]*5[|]false[|][0-9]+ compactions in ${ph} without progress$`));
-}
-// progress restarts the count: two compactions, progress, two more
-const plan9 = repo();
-mkplan(plan9, 2);
-git('-C', plan9, 'checkout', '-q', '-b', 'auto/widget');
-async function progressCase(name, ph, progress) {
-  const s = `s-a9-pg-${name}`;
-  await ar(plan9, s, ['start', '--spec', SPEC, '--isolation', 'in-place', '--force']);
-  await ar(plan9, s, ['attach', '--plan', PLAN]);
-  if (ph !== 'spec') await ar(plan9, s, ['phase', ph]);
-  size(s, 310000, plan9);
-  const first = await compactions(plan9, s, 2);
-  progress();
-  const second = await compactions(plan9, s, 2);
-  check(`A9: ${name} between two compactions restarts the count`, `${first}${second}|${field(plan9, 'active')}`, '0000|true');
-}
-const LEDGER = `${plan9}/.dforge/sdd/2026-11-26-widget/progress.md`;
-write(LEDGER, `# SDD ledger — plan: ${PLAN}\n`);
-await progressCase('a ledger line', 'final', () => fs.appendFileSync(LEDGER, 'Task 1: implementer inline (assigned; base abc1234)\n'));
-await progressCase('a commit', 'final', () => git('-C', plan9, 'commit', '-q', '--allow-empty', '-m', 'progress'));
-await progressCase('a saved draft (the spec)', 'spec', () => touch(`${plan9}/${SPEC}`, new Date(2031, 0, 2, 3, 4, 5).getTime() / 1000));
-await progressCase('a saved draft (the plan)', 'plan', () => touch(`${plan9}/${PLAN}`, new Date(2032, 0, 2, 3, 4, 5).getTime() / 1000));
-await ar(plan9, 's-a9-nop', ['start', '--spec', SPEC, '--isolation', 'in-place', '--force']);
-await ar(plan9, 's-a9-nop', ['attach', '--plan', PLAN]);
-await ar(plan9, 's-a9-nop', ['phase', 'final']);
-size('s-a9-nop', 310000, plan9);
-{
-  const rcs = await compactions(plan9, 's-a9-nop', 3);
-  check('A9: the same three compactions with no progress stop the run', `${rcs}|${field(plan9, 'active')}`, '005|false');
-}
-
-// --- A10 (script half): due books compact at the limit and prints the limit the next budget line uses ---
-const dueLimit = (s) => {
-  for (const l of lines(s)) {
-    const m = /.*limit[= ]*([0-9]+)/.exec(l);
-    if (m) return m[1];
-  }
-  return '';
-};
-const thousands = (n) => String(Math.trunc(Number(n || 0) / 1000));
-const b10 = repo();
-for (const ph of ['spec', 'plan', 'final', 'finish']) {
-  const s = `s-a10-${ph}`;
-  await newrun(b10, s, ph);
-  size(s, 300000, b10);
-  const due = out2(await ar(b10, s, ['due', '--tokens', '300000']));
-  check(`A10: in ${ph} due at the limit books compact`, out2(await ar(b10, s, ['pending'])), 'compact');
-  const dl = dueLimit(due);
-  const bl = limitk(ctx(b10, s).out);
-  check(`A10: in ${ph} the limit due prints is the limit of the next budget line`, `${dl}|${thousands(dl)}`, `300000|${bl}`);
+  let rcs = '';
+  for (let i = 0; i < 3; i++) rcs += (await ar(b9, s, ['compacted'])).status;
+  check(`A9: in ${ph} three compactions without progress are counted and the run goes on`,
+    `${rcs}|${field(b9, 'active')}|${field(b9, 'compactions')}`, '000|true|3');
 }
 
 // --- A11: early handoff at a task boundary, in execute ---
@@ -512,17 +455,15 @@ for (const ph of ['spec', 'plan', 'final', 'finish']) {
   check('A13: phase finish prints no budget line and exits 0', `${nobudget(x.o)}|${x.rc}`, 'none|0');
 }
 
-// --- A14 (script half): below the limit nothing is booked ---
+// --- A14 (script half): below the limit the budget line books nothing ---
 {
   const b14 = repo();
   for (const ph of ['spec', 'plan', 'final', 'finish']) {
     const s = `s-a14-${ph}`;
     await newrun(b14, s, ph);
     size(s, 299999, b14);
-    await ar(b14, s, ['due', '--tokens', '299999']);
-    check(`A14: in ${ph} below the limit due books nothing`, `${out2(await ar(b14, s, ['pending']))}|${field(b14, 'pending')}`, 'none|null');
     ctx(b14, s);
-    check(`A14: in ${ph} below the limit the budget line books nothing either`, `${out2(await ar(b14, s, ['pending']))}|${field(b14, 'pending')}`, 'none|null');
+    check(`A14: in ${ph} below the limit the budget line books nothing`, `${out2(await ar(b14, s, ['pending']))}|${field(b14, 'pending')}`, 'none|null');
   }
 }
 
@@ -538,12 +479,8 @@ for (const ph of ['spec', 'plan', 'final', 'finish']) {
   check("A41: status from A acts on B's run and exits as it does in B", `${rA.status}|${out2(rA)}`, `${rB.status}|${out2(rB)}`);
   has("A41: ... and it names B's run", out2(rA), SPEC);
   check('A41: A has no state file of its own after it', sum(state(a41)), 'absent');
-  await ar(b41, 's-a41', ['compacted']);
-  rA = await ar(a41, 's-a41', ['after-compact']);
-  await ar(b41, 's-a41', ['compacted']);
-  rB = await ar(b41, 's-a41', ['after-compact']);
-  check("A41: after-compact from A acts on B's run and exits as it does in B", `${rA.status}|${out2(rA)}`, `${rB.status}|${out2(rB)}`);
-  check('A41: ... and it found the run (not exit 3)', rA.status !== 3 ? 'found' : '', 'found');
+  rA = await ar(a41, 's-a41', ['compacted']);
+  check("A41: compacted from A counts on B's run (not exit 3)", `${rA.status}|${field(b41, 'compactions')}`, '0|1');
   let before = sum(state(b41));
   r = await ar(a41, 's-a41', ['task-complete']);
   check("A41: task-complete from A exits 7 and names B's checkout", `${r.status}|${out2(r)}`, fromB);

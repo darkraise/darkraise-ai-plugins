@@ -1,17 +1,16 @@
 // The resume part of the auto-run checks: Setup after the switch, the
-// progress caps, Covers, clears that read a handoff, stop --stale, the scan
+// compaction count and the stall cap, Covers, clears that read a handoff, stop --stale, the scan
 // of the suites, keyed handoffs, resume, plugin versions and counters.
 import fs from 'node:fs';
 import {
-  AR, HAS_FLOCK, HERE, PROOT, S, SPEC, ar, asst, after, background, beat, both, call, check, edit, exists, field, git, gitRepo, gitTry, grepC, jf,
+  AR, HAS_FLOCK, HERE, PROOT, S, SPEC, ar, background, beat, both, call, check, edit, exists, field, git, gitRepo, gitTry, grepC, jf,
   jqType, json, lines, live, now, partFixtures, pick, read, runStateFile, runStateId, script, setup, sh, side, sleep, stateFile, teardown, touch,
-  transcript, trim, waitFor, write,
+  trim, waitFor, write,
 } from './auto-run-parts.mjs';
 
 setup();
 partFixtures('side', 'stored', 'measured');
 const startS1 = () => ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);
-const T = transcript();
 let r;
 
 // --- Setup after the switch: setupDue and the primary-checkout guard ---
@@ -22,10 +21,6 @@ await ar(['--session', 's-1', 'phase', 'plan']);
 await ar(['--session', 's-1', 'switch']);
 check('switch: setup is due', field('setupDue'), 'true');
 check('status: says setup is due', grepC((await ar(['--session', 's-1', 'status'])).stdout, / — setup due$/), '1');
-await ar(['--session', 's-1', 'compacted']);
-write(T, asst(30000));
-r = await after();
-check('after a switch, continue names Setup', `${r.status}:${trim(r.stdout)}`, '0:continue — 30k after compaction; regime normal; setup due: begin at the execution skill\'s Setup, workspace first');
 r = await ar(['--session', 's-1', 'phase', 'execute']);
 check('phase execute in the primary checkout keeps setup due', `${r.status}:${field('setupDue')}`, '4:true');
 await side(['--session', 's-1', 'phase', 'execute']);
@@ -54,25 +49,24 @@ await ar(['--session', 's-1', 'switch']);
 r = await ar(['--session', 's-1', 'task-complete']);
 check('task-complete in the primary checkout in the execute phase stops the run', `${r.status}:${field('phase')}:${field('active')}`, '5:execute:false');
 
-// --- progress caps: compactions and stalls without a completed task ---
+// --- compactions are counted and stop no run; stalls without a completed task do ---
 await startS1();
 await ar(['--session', 's-1', 'attach', '--plan', 'docs/plan.md']);
 await ar(['--session', 's-1', 'phase', 'plan']);
 await ar(['--session', 's-1', 'compacted']);
+await ar(['--session', 's-1', 'compacted']);
 r = await ar(['--session', 's-1', 'compacted']);
-check('plan-phase compactions count toward progress, not tasks',
-  `${r.status}:${field('active')}:${field('compactionsSinceTask')}:${field('compactionsSinceProgress')}`, '0:true:0:2');
+check('three plan-phase compactions without progress: counted, the run goes on', `${r.status}:${field('active')}:${field('compactions')}`, '0:true:3');
 await ar(['--session', 's-1', 'switch']);
 await side(['--session', 's-1', 'phase', 'execute']);
 await ar(['--session', 's-1', 'compacted']);
 await ar(['--session', 's-1', 'compacted']);
-check('two execute compactions: counted, the run goes on', `${field('compactionsSinceTask')}:${field('active')}`, '2:true');
+check('two execute compactions: counted, the run goes on', `${field('compactions')}:${field('active')}`, '5:true');
 await side(['--session', 's-1', 'task-complete']);
-check('task-complete resets the compaction count', field('compactionsSinceTask'), '0');
 await ar(['--session', 's-1', 'compacted']);
 await ar(['--session', 's-1', 'compacted']);
 r = await ar(['--session', 's-1', 'compacted']);
-check('the third execute compaction without a completed task stops the run', `${r.status}:${field('active')}:${field('stopped')}`, '5:false:3 compactions without a completed task');
+check('a third execute compaction without a completed task: counted, the run goes on', `${r.status}:${field('active')}:${field('compactions')}`, '0:true:8');
 await startS1();
 const before = now();
 r = await ar(['--session', 's-1', 'stalled']);
@@ -97,31 +91,20 @@ await side(['--session', 's-1', 'phase', 'execute']);
 edit(stateFile(), (v) => {
   delete v.stalls;
   delete v.stalledAt;
-  delete v.compactionsSinceTask;
+  delete v.compactions;
 });
 r = await ar(['--session', 's-1', 'stalled']);
 check('a state without the progress fields: a stall counts from zero', `${r.status}:${field('stalls')}`, '0:1');
 r = await ar(['--session', 's-1', 'compacted']);
-check('a state without the progress fields: a compaction counts from zero', `${r.status}:${field('compactionsSinceTask')}`, '0:1');
+check('a state without the progress fields: a compaction counts from zero', `${r.status}:${field('compactions')}`, '0:1');
 for (const phase of ['final', 'finish']) {
   await startS1();
   await ar(['--session', 's-1', 'phase', phase]);
   await ar(['--session', 's-1', 'compacted']);
+  await ar(['--session', 's-1', 'compacted']);
   r = await ar(['--session', 's-1', 'compacted']);
-  check(`${phase}-phase compactions count toward progress, not tasks`,
-    `${r.status}:${field('active')}:${field('compactionsSinceTask')}:${field('compactionsSinceProgress')}`, '0:true:0:2');
+  check(`three ${phase}-phase compactions without progress: counted, the run goes on`, `${r.status}:${field('active')}:${field('compactions')}`, '0:true:3');
 }
-
-// --- after-compact: an unknown size still names a due Setup ---
-await startS1();
-await ar(['--session', 's-1', 'attach', '--plan', 'docs/plan.md']);
-await ar(['--session', 's-1', 'phase', 'plan']);
-await ar(['--session', 's-1', 'switch']);
-await ar(['--session', 's-1', 'compacted']);
-write(T, '{}\n');
-r = await after();
-check('after-compact: an unknown size with setup due names Setup', `${r.status}:${trim(r.stdout)}:${field('pending')}`,
-  '0:continue — the size after compaction is unknown; record that with auto-run ruling add, and Claude Code\'s own compaction stays the backstop; setup due: begin at the execution skill\'s Setup, workspace first:null');
 
 // --- start --register fills an empty Covers (row 54) ---
 const covers = (file) => grepC(read(file), (l) => l === `**Covers:** ${SPEC}`);
@@ -460,8 +443,8 @@ const rsRepo = (dir) => {
 const rsState = (dir, fn = (v) => v) => {
   const v = {
     active: true, session: 's1', rebind: true, stopped: null, startedAt: '2026-01-01T00:00:00Z', spec: SPEC, plan: 'docs/p.md', register: 'docs/r.md',
-    base: 'main', phase: 'execute', regime: 'normal', pending: 'compact', resumePrompt: 'p', launch: { at: 1 }, failures: 1, compactions: 7, resumes: 2,
-    decisions: [], rulings: [], setupDue: false, stalls: 3, stalledAt: '2026-01-01T00:00:00Z', compactionsSinceTask: 2, apiErrors: 4,
+    base: 'main', phase: 'execute', pending: 'clear', resumePrompt: 'p', launch: { at: 1 }, failures: 1, compactions: 7, resumes: 2,
+    decisions: [], rulings: [], setupDue: false, stalls: 3, stalledAt: '2026-01-01T00:00:00Z', apiErrors: 4,
     isolation: 'in-place', branch: 'b', branchBase: null, carried: null,
   };
   write(`${dir}/.dforge/sdd/auto-run.json`, `${JSON.stringify(fn(v) ?? v, null, 2)}\n`);
@@ -492,8 +475,8 @@ let st = json(runStateFile(D));
 check('resume_reactivates: the run is kept and bound to s2', pick(st, ['active', 'session', 'phase', 'base', 'plan', 'register', 'isolation', 'compactions', 'branch']),
   '[true,"s2","execute","main","docs/p.md","docs/r.md","in-place",7,"b"]');
 check('resume_reactivates: the cap counters reset',
-  pick(st, ['stalls', 'resumes', 'failures', 'apiErrors', 'compactionsSinceTask', 'stalledAt', 'pending', 'resumePrompt', 'launch', 'rebind', 'stopped']),
-  '[0,0,0,0,0,null,null,null,null,false,null]');
+  pick(st, ['stalls', 'resumes', 'failures', 'apiErrors', 'stalledAt', 'pending', 'resumePrompt', 'launch', 'rebind', 'stopped']),
+  '[0,0,0,0,null,null,null,null,false,null]');
 const sh0 = st.stopHistory?.[0] ?? {};
 check('resume_reactivates: the stop moves to stopHistory',
   JSON.stringify([(st.stopHistory ?? []).length, sh0.reason ?? null, jqType(sh0.at), jqType(sh0.resumedAt)]), '[1,"x","string","string"]');
@@ -601,7 +584,7 @@ const vrepo = (dir, fn = (v) => v) => {
   write(`${dir}/docs/p.md`, '# V\n\n**Goal:** v.\n\n**Execution:** inline — `claude --model opus --effort high` — v\n\n**Task check:** none — full suite every 3 tasks\n\n### Task 1: one\n\n**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0\n\n### Task 2: two\n\n**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0\n');
   git('-C', dir, 'add', 'docs/p.md');
   git('-C', dir, 'commit', '-q', '-m', 'plan');
-  rsState(dir, (v) => fn({ ...v, pending: null, launch: null, stalls: 0, compactionsSinceTask: 0, version: '5.1.1', root: 'R1' }));
+  rsState(dir, (v) => fn({ ...v, pending: null, launch: null, stalls: 0, version: '5.1.1', root: 'R1' }));
 };
 // vcall DIR ROOT SCRIPT ARGS…: its stdout, stderr and the count of warnings.
 const vcall = (d, root, name, args) => {
@@ -676,7 +659,7 @@ D = `${S.TMP}/ct1`;
 rsRepo(D);
 rsState(D, (v) => {
   delete v.totals;
-  return { ...v, pending: null, compactions: 0, stalls: 0, apiErrors: 0, compactionsSinceTask: 0 };
+  return { ...v, pending: null, compactions: 0, stalls: 0, apiErrors: 0 };
 });
 await rs(D, ['--session', 's1', 'compacted', '--seconds', '120']);
 await rs(D, ['--session', 's1', 'stalled']);

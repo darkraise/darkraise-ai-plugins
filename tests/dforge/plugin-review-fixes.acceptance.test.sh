@@ -416,7 +416,7 @@ put_state "$(now_ms)" s-ss 800000
 bl
 check "A16: a different window changes the budget" "$([ "$out" != "$b650" ] && echo differs || echo same)" "differs"
 rm -f "$SS/state/s-ss.json"
-# the auto run: unknown, exit 3, nothing pending, and a pending after-compact settles
+# the auto run: unknown, exit 3, nothing pending
 printf '# Spec\n' > "$R14/docs/spec16.md"; printf '# P\n\n### Task 1: x\n\nb\n' > "$R14/docs/p16.md"
 git -C "$R14" add -A && git -C "$R14" commit -qm docs
 beat s-ss 2>/dev/null || { mkdir -p "$SS/cockpit"; date +%s > "$SS/cockpit/s-ss"; }
@@ -425,9 +425,6 @@ bl
 check "A16: the auto line exits 3 for an unlisted model" "$rc" "3"
 has "A16: the auto line prints the unknown verdict" "$out" "unknown"
 check "A16: it sets no pending" "$(cd "$R14" && bash "$S/auto-run" --session s-ss pending)" "none"
-(cd "$R14" && bash "$S/auto-run" --session s-ss compacted >/dev/null 2>&1)
-bl
-check "A16: a pending after-compact settles (no pending left)" "$(cd "$R14" && bash "$S/auto-run" --session s-ss pending)" "none"
 (cd "$R14" && bash "$S/auto-run" --session s-ss stop >/dev/null 2>&1)
 
 # --- A15: a running service does not pass a mid-plan summary stop ---
