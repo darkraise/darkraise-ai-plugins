@@ -827,8 +827,9 @@ test('A11: lock-interop and lock-name pass on this platform', { skip: HEAVY }, (
 test('A13: the change releases dforge and dagents as a minor version whose notes name the removals', { skip: NO_BASE }, t => {
   const r = spawnSync(process.execPath, ['scripts/release.mjs', '--dry-run'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
   assert.equal(r.status, 0, r.stderr);
-  // The statement is about this change's own release: once that is cut, nothing is pending.
-  if (!PLUGINS.some(p => r.stdout.includes(`release ${p.name} `))) return t.skip('no release is pending: the change is released');
+  // The statement is about this change's own release: it is cut once a version has moved past the base commit's, and what is
+  // pending then belongs to later commits.
+  if (PLUGINS.some(p => version(p) !== JSON.parse(show(`plugins/${p.name}/.claude-plugin/plugin.json`)).version)) return t.skip('the change is released: a plugin version has moved since the base commit');
   for (const p of PLUGINS) {
     const m = new RegExp(`release ${p.name} (\\d+)\\.(\\d+)\\.(\\d+) -> (\\d+)\\.(\\d+)\\.(\\d+)\\n((?:- .*\\n?)+)`).exec(r.stdout);
     assert.ok(m, `${p.name}: a release is pending:\n${r.stdout}`);
