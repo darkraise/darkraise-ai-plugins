@@ -150,7 +150,7 @@ check('resumed resets the failures', `${field('failures')}:${field('pending')}`,
 // --- the switch (reference/auto-run.md §The switch) ---
 const stored = `${S.REPO}/.dagents/handoff/stored.md`;
 const launch = () => {
-  const l = json(stateFile()).launch ?? {};
+  const l = json(stateFile())?.launch ?? {};
   return `${l.model ?? 'null'} ${l.effort ?? 'null'}`;
 };
 await ar(['--session', 's-1', 'stop']);
