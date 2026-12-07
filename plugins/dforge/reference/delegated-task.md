@@ -491,8 +491,8 @@ the next task in plan order; after the last task, to the final review, written
 - `Task <N>: complete (commits <base7>..<head7>, <K> parked, <C> carried to Task <M>; scores …, seat <seat>) — …; remaining: <parked and carried one-liners>; …` after a tripped breaker; drop the `carried` clause when nothing was
 - end the scores clause with `, seat <seat>`: the reviewers that returned a
   list and the judge, joined with `+` (`codex gpt-6.2-astra/xhigh+judge-opus`,
-  `codex gpt-6.2-sol/xhigh+agy gemini-4-argon/high+judge-opus`,
-  `agy gemini-4-argon/high+judge-opus`), or the judge's short name alone,
+  `codex gpt-6.2-sol/xhigh+agy gemini-4-carbon/high+judge-opus`,
+  `agy gemini-4-carbon/high+judge-opus`), or the judge's short name alone,
   followed by ` (<id> <STATUS> — <reason>)` for each reviewer that ran and
   returned no list, or by ` (reviewers off — <answers>)` when §3's `gate:`
   and `seat:` lines say no reviewer is open

@@ -32,7 +32,7 @@ printf '%s\n' "\$args" > "$TMP/$fam.args"
 sleep "\${${fam^^}_SLEEP:-1}"
 printf '%s end %s\n' $fam "\$(date +%s%N)" >> "$TMP/times"
 printf '{}' > "\$out"
-model=\$( [ "\$tier" = light ] && echo $( [ $fam = codex ] && echo gpt-6.2-sol/xhigh || echo gemini-4-argon/high) || echo $( [ $fam = codex ] && echo gpt-6.2-astra/xhigh || echo claude-opus-5-5/high))
+model=\$( [ "\$tier" = light ] && echo $( [ $fam = codex ] && echo gpt-6.2-sol/xhigh || echo gemini-4-carbon/high) || echo $( [ $fam = codex ] && echo gpt-6.2-astra/xhigh || echo claude-opus-5-5/high))
 printf '%s-judge %s status=%s exit=0 out=%s evidence=none\n' $fam "\$model" "\${${fam^^}_STATUS:-OK}" "\$out"
 EOF
   chmod +x "$TMP/$fam-gate" "$TMP/$fam-runner"
@@ -136,7 +136,7 @@ check "one panel run reads each gate once" "$(sort "$TMP/gates.log" | uniq -c | 
 # Each wrong rule gives another figure: the last rows (485), the graces
 # swapped (1190), or a closed family still counted (1180).
 printf '%s\n' '```codex-judge' 'gpt-6.2-astra xhigh 1000' 'gpt-6.2-sol xhigh 300' '```' \
-  '```agy-judge' 'claude-opus-5-5 high 900' 'gemini-4-argon high 295' '```' > "$TMP/bound-ladder.md"
+  '```agy-judge' 'claude-opus-5-5 high 900' 'gemini-4-carbon high 295' '```' > "$TMP/bound-ladder.md"
 bound_of() { grep -o 'bound .*' "$TMP/err" | tr -d '\r'; }
 PANEL_LADDER="$TMP/bound-ladder.md" panel --kind task --tier heavy --prompt "$TMP/prompt.md"
 check "the heavy bound takes the first rows" "$(bound_of)" "bound 1180 s, watchdog at 1165 s"
@@ -251,7 +251,7 @@ check "second_quota_failure_skips_run: a later panel skips codex" \
 runrepo "$RUN"
 AGY_MODEL=claude-opus-5-5/high AGY_UNTIL=$(( $(date +%s) + 3600 )) PANEL_AGY_RUNNER="$TMP/agy-quota-runner" qpanel
 check "agy_claude_quota: a Claude-row quota records no skip" "$(skips)" '[]'
-AGY_MODEL=gemini-4-argon/high PANEL_AGY_RUNNER="$TMP/agy-quota-runner" qpanel
+AGY_MODEL=gemini-4-carbon/high PANEL_AGY_RUNNER="$TMP/agy-quota-runner" qpanel
 check "agy_claude_quota: the next panel runs agy again" "$(calls agy)" "2"
 check "agy_claude_quota: a Gemini-row quota records the agy skip" "$(skips)" '[["agy","quota",18000]]'
 

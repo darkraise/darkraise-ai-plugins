@@ -144,7 +144,7 @@ and for the final review's external round at depth full. A family whose gate is 
 reason, so the panel answers with whatever lists came back, and a Claude judge
 reviews alone when none did. A heavy panel's lists go to `judge-opus`, which
 rules on every finding. Antigravity's Claude quota is small, so after one or two
-heavy reviews the Opus row is usually off until its reset and Argon reviews in
+heavy reviews the Opus row is usually off until its reset and Carbon reviews in
 its place. A plan that still carries an `**Executor:**` line runs the task in
 the session; `plan-lint` warns that the line is obsolete.
 
