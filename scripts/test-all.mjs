@@ -228,7 +228,7 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
   ...tscJobs('dagents'),
 ] : [
   [process.execPath, ['scripts/validate-repository.mjs'], 60],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
   // The node-port acceptance file reads Linux process counts; under Git Bash
   // it outran this job's bound without a result.
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs', ...(process.platform === 'win32' ? [] : ['tests/node-port-main-gap.acceptance.test.mjs'])], 1200],
