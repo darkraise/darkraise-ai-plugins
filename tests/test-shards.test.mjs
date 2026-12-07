@@ -192,13 +192,13 @@ test('a suite past 75% of its limit is named in a GitHub warning that test-all p
 });
 
 test('weights, limits and parts are keyed by repository path', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites, sched.pluginNodeSuites]) {
     for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/, key);
   }
 });
 
 test('weights, limits and parts name only suites that exist', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites, sched.pluginNodeSuites]) {
     assert.deepEqual(Object.keys(table).filter(key => !existsSync(join(root, key))), []);
   }
 });
@@ -328,4 +328,54 @@ test('--slice lists exactly the slice, and runs alone', async () => {
     assert.equal(r.status, 2, other.join(' '));
     assert.match(r.stderr, /--slice runs alone/);
   }
+});
+
+// A scratch tree with FILES whose map lists LISTED (path → limit) and weighs
+// WEIGHTED (path → seconds); returns a --list of it under ENV.
+function nodeSuiteScratch(t, files, listed, weighted, ...args) {
+  const dir = scratch(t, { 'tests/dflow/keep.txt': '', ...files });
+  const shards = join(dir, 'scripts/test-shards.mjs');
+  const entries = table => Object.entries(table).map(([path, seconds]) => `  '${path}': ${seconds},\n`).join('');
+  let text = readFileSync(shards, 'utf8');
+  for (const [head, table] of [['export const pluginNodeSuites = {\n', listed], ['export const windowsSeconds = {\n', weighted]]) {
+    assert.ok(text.includes(head), head);
+    text = text.replace(head, () => head + entries(table));
+  }
+  writeFileSync(shards, text);
+  return (env = {}) => {
+    const base = { ...process.env };
+    delete base.DR_SPAWNED_PASS;
+    return spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd: dir, encoding: 'utf8', timeout: 60000, env: { ...base, ...env } });
+  };
+}
+
+test('plugin test.mjs suites must be listed and present', t => {
+  const unlisted = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, {}, {})();
+  assert.equal(unlisted.status, 1);
+  assert.match(unlisted.stderr, /tests\/dforge\/x\.test\.mjs: not listed/);
+  const missing = nodeSuiteScratch(t, { 'tests/dforge/keep.txt': '' }, { 'tests/dforge/y.test.mjs': 600 }, { 'tests/dforge/y.test.mjs': 30 })();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /tests\/dforge\/y\.test\.mjs: listed .* but missing/);
+  const dagents = nodeSuiteScratch(t, { 'tests/dagents/x.test.mjs': '' }, {}, {}, '--plugin', 'dagents')();
+  assert.equal(dagents.status, 1);
+  assert.match(dagents.stderr, /tests\/dagents\/x\.test\.mjs: not listed/);
+  const listed = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, { 'tests/dforge/x.test.mjs': 30 })();
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.ok(listed.stdout.split('\n').includes('--test tests/dforge/x.test.mjs'));
+});
+
+test('every plugin test.mjs has a weight', t => {
+  const result = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, {})();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /tests\/dforge\/x\.test\.mjs: no weight/);
+});
+
+test('DR_SPAWNED_PASS adds a spawned job per converted file', t => {
+  const listing = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, { 'tests/dforge/x.test.mjs': 30 });
+  const jobs = result => {
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split('\n').filter(line => line.includes('tests/dforge/x.test.mjs'));
+  };
+  assert.deepEqual(jobs(listing()), ['--test tests/dforge/x.test.mjs']);
+  assert.deepEqual(jobs(listing({ DR_SPAWNED_PASS: '1' })), ['--test tests/dforge/x.test.mjs', 'DR_RUN_SPAWNED=1 --test tests/dforge/x.test.mjs']);
 });

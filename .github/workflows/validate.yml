@@ -175,6 +175,10 @@ jobs:
 
       - name: Run maintained regression suites
         timeout-minutes: 25
+        # A full run runs each converted suite a second time, its calls
+        # spawning the real wrappers (DR_RUN_SPAWNED=1).
+        env:
+          DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
@@ -337,6 +341,10 @@ jobs:
 
       - name: Run dagents regression suites
         timeout-minutes: 25
+        # A full run runs each converted suite a second time, its calls
+        # spawning the real wrappers (DR_RUN_SPAWNED=1).
+        env:
+          DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
 
   windows:

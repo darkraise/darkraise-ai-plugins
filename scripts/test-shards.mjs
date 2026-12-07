@@ -424,6 +424,14 @@ export const suiteParts = {
   'tests/dagents/task-step.test.sh': [['start'], ['rereview'], ['group'], ['verdict']],
 };
 
+// The node:test suites directly under tests/<plugin>/ (suites converted from
+// shell), path → the job's limit in seconds; each is weighed by its
+// windowsSeconds entry like any other job. test-all runs each as its own job
+// on every platform, and refuses to list or run when a file on disk is not
+// listed here, a listed file is missing, or a listed file has no weight.
+export const pluginNodeSuites = {
+};
+
 // A node --test job's first argument is the --test flag every such job shares,
 // so the job is named by its first test file instead.
 const nodeTest = args => args[0] === '--test';
