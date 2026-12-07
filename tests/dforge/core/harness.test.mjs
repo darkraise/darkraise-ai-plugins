@@ -191,8 +191,12 @@ test('record writes then replay reads', () => {
 
 test('a missing recording fails naming the case', () => {
   const { lib, rec, empty } = recordScratch('missing');
+  const replay = () => twinCase(lib, 'twin_echo', ECHO, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'win32', PATH: empty });
+  const missing = /^AssertionError.*no recording for twin_echo: a$/m;
+  // No file for the platform, then a file without the case.
+  assert.throws(replay, missing);
   fs.writeFileSync(`${rec}/scratch.win32.json`, '{ "twin_echo: b": { "status": 0, "stderr": "", "stdout": "echo b\\n" } }\n');
-  assert.throws(() => twinCase(lib, 'twin_echo', ECHO, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'win32', PATH: empty }), /^AssertionError.*no recording for twin_echo: a$/m);
+  assert.throws(replay, missing);
 });
 
 test('record keeps the entry of an undefined shell function', () => {
