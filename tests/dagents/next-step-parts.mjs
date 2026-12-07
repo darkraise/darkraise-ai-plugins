@@ -52,6 +52,9 @@ export const yesNo = (file) => (isFile(file) ? 'yes' : 'no');
 export function check(name, got, want) {
   test(name, () => assert.equal(String(got), String(want)));
 }
+export function skip(name, why) {
+  test(name, { skip: why }, () => {});
+}
 export function has(name, haystack, needle) {
   test(name, () => assert.ok(haystack.includes(needle), `missing: [${needle}]\nin: [${haystack}]`));
 }
