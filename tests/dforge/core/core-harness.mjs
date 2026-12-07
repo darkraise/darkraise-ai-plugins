@@ -1,9 +1,13 @@
-// shellCall(lib, fn, args, opts) — FN from plugins/dagents/scripts/lib/LIB.sh,
+// shellCall(lib, fn, args, opts) — FN from plugins/dforge/scripts/lib/LIB.sh,
 // run in bash: what a library-level differential test compares a core
 // module's function with. opts: cwd, env.
 //
 // runBatch(libs, scripts, opts) — the shell side of a batched differential
 // test; wrapperSleeper() — a live MSYS pid for in-process locking on win32.
+//
+// inProcess(cwd, env, fn) — FN called with process.env and the working
+// directory those of a call from CWD with ENV; collectStderr(fn) — what FN
+// returns and what it wrote on stderr.
 //
 // FIXED_NOW, caseEnv(extra) and canonical(result, ctx) make a case's result
 // independent of the day, the host environment and the temporary root;
@@ -15,14 +19,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const libDir = fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url));
+const libDir = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/', import.meta.url));
 
 export const FIXED_NOW = 1796000000;
 
 // The checkout these tests run from, which a plugin path names.
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/[\\/]$/, '');
 
-export const VERSION = JSON.parse(fs.readFileSync(new URL('../../../plugins/dagents/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version;
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../../../plugins/dforge/.claude-plugin/plugin.json', import.meta.url), 'utf8')).version;
 // Every name this host goes by: a Mac's lock records carry its LocalHostName
 // (dr_host_id, hostId), which differs from os.hostname().
 export const HOSTS = [os.hostname()];
@@ -33,7 +37,7 @@ if (process.platform === 'darwin') {
 }
 
 const ENV_KEYS = new Set(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SYSTEMROOT', 'SYSTEMDRIVE', 'USERPROFILE', 'PATHEXT',
-  'COMSPEC', 'MSYS_NO_PATHCONV', 'DAGENTS_NOW', 'DAGENTS_PAUSE_AT', 'DAGENTS_PAUSE_DIR', 'DAGENTS_FAIL_AT']);
+  'COMSPEC', 'MSYS_NO_PATHCONV', 'DFORGE_NOW', 'DFORGE_PAUSE_AT', 'DFORGE_PAUSE_DIR', 'DFORGE_FAIL_AT']);
 
 // The environment a case runs in: the allowlisted variables of this process,
 // then EXTRA, where an undefined value removes the variable.
@@ -333,8 +337,41 @@ export function runBatch(libs, scripts, opts = {}) {
   }
 }
 
+// process.env is changed in place, never replaced: the real object folds the
+// case of names on win32 and turns assigned values into strings.
+export function inProcess(cwd, env, fn) {
+  const saved = { ...process.env };
+  const savedCwd = process.cwd();
+  const reset = (to) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, to);
+  };
+  reset({ ...env, PWD: cwd });
+  process.chdir(cwd);
+  try {
+    return fn();
+  } finally {
+    process.chdir(savedCwd);
+    reset(saved);
+  }
+}
+
+export function collectStderr(fn) {
+  let stderr = '';
+  const write = process.stderr.write;
+  process.stderr.write = (chunk) => {
+    stderr += chunk;
+    return true;
+  };
+  try {
+    return { value: fn(), stderr };
+  } finally {
+    process.stderr.write = write;
+  }
+}
+
 // win32: a backgrounded MSYS sleep whose pid stands in for the bash wrapper's
-// DAGENTS_WRAPPER_PID; null elsewhere, where node's own pid is the owner.
+// DFORGE_WRAPPER_PID; null elsewhere, where node's own pid is the owner.
 export function wrapperSleeper() {
   if (process.platform !== 'win32') return null;
   const r = spawnSync('bash', ['-c', 'sleep 3600 </dev/null >/dev/null 2>&1 & echo $!'], { encoding: 'utf8', timeout: 30000 });

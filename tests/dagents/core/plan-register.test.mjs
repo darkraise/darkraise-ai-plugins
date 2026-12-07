@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/register.mjs';
-import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -237,7 +237,7 @@ function nodeCall(fn, shape) {
 
 const T = twins(import.meta.url, [`${SCRIPTS}lib/register.sh`]);
 
-// Run in CWD with HOME: the shell through shell-diff, the module in process.
+// Run in CWD with HOME: the shell through core-harness, the module in process.
 function compare(cwd, home, label, script, fn, shape) {
   const env = caseEnv({ HOME: home, PWD: cwd, DAGENTS_NOW: String(FIXED_NOW), TZ: 'UTC', ...(wrapper && { DAGENTS_WRAPPER_PID: wrapper.pid }) });
   const shell = T.shell ? shellCall('register', 'eval', [script], { cwd, env }) : undefined;

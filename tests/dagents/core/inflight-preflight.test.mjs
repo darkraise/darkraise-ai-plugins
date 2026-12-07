@@ -5,7 +5,7 @@ import os from 'node:os';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as I from '../../../plugins/dagents/scripts/lib/core/in-flight.mjs';
-import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, twins, VERSION } from './shell-diff.mjs';
+import { canonical, caseEnv, collectStderr, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -41,30 +41,6 @@ const LINGER = '<note>This agent stopped with background work of its own still r
 const agent = (use_, id, file = '') => result(use_, `Async agent launched successfully.\nagentId: ${id} (internal ID)${file ? `\noutput_file: ${file}` : ''}`);
 const shell = (use_, id, file, ts) => result(use_, `Command running in background with ID: ${id}. Output is being written to: ${file}.`, ts);
 const line = (e) => (typeof e === 'string' ? e : JSON.stringify(e));
-
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, to);
-  };
-  let stderr = '';
-  const write2 = process.stderr.write;
-  process.stderr.write = (chunk) => {
-    stderr += chunk;
-    return true;
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return { value: fn(), stderr };
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-    process.stderr.write = write2;
-  }
-}
 
 before(() => {
   tmp = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/inflight-`)));
@@ -109,7 +85,7 @@ function same(name, entries, { env = {}, cwd = F.outside, args = [], plugin = PL
   const full = { ...BASE, ...env };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete full[k];
   const sh = spawnSync('bash', [`${plugin}/scripts/in-flight`, ...args], { cwd, env: { ...full, PWD: cwd }, encoding: 'utf8', timeout: 60000 });
-  const node = inProcess(cwd, full, () => mod.inFlight(args));
+  const node = inProcess(cwd, full, () => collectStderr(() => mod.inFlight(args)));
   const out = node.value.lines.map((l) => `${l}\n`).join('');
   assert.deepEqual(canonical({ stdout: out, stderr: node.stderr, status: node.value.status }, CTX()), canonical({ stdout: sh.stdout, stderr: map(sh.stderr), status: sh.status }, CTX()), name);
   return out;
@@ -219,7 +195,7 @@ function compareMany(cases, cwd = F.outside) {
   cases.forEach(([label, script, fn], i) => {
     covered.add(label);
     const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
-    const node = inProcess(cwd, BASE, fn);
+    const node = inProcess(cwd, BASE, () => collectStderr(fn));
     T.check({ id: canonical(`${label}: ${script}`, CTX()), fn: label, node: canonical({ ...node.value, stderr: node.stderr }, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });

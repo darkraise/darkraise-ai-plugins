@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ExitError } from '../../../plugins/dforge/scripts/lib/core/plan.mjs';
 import * as S from '../../../plugins/dforge/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, shellCall, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -250,23 +250,6 @@ function restore(dirs, saved) {
       fs.writeFileSync(file, bytes, 'latin1');
       if (!win32) fs.chmodSync(file, mode);
     }
-  }
-}
-
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-    Object.assign(process.env, to);
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return fn();
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
   }
 }
 

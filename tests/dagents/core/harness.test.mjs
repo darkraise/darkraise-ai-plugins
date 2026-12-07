@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { canonical, caseEnv, FIXED_NOW, runBatch, shellCall, twins, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, inProcess, runBatch, shellCall, twins, wrapperSleeper } from './core-harness.mjs';
 
 const slash = (p) => p.replace(/\\/g, '/');
 let tmp;
@@ -89,23 +89,6 @@ test('canonical maps each volatile value to its own placeholder', () => {
     { stdout: '<TMP>/x <TMP>/y pid <PID1> pid <PID2>', stderr: '', status: 0, files: { '<TMP>/f': [0, 'pid <PID2>'] } });
   assert.equal(canonical('mac-1.local mac-1 mac-12', { host: ['mac-1.local', 'mac-1'] }), '<HOST> <HOST> mac-12');
 });
-
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-    Object.assign(process.env, to);
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return fn();
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-  }
-}
 
 // A context case and a session case from a root under BASE, each side canonical.
 function twinCases(base) {

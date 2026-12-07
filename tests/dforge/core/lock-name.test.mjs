@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { LockFailed, lockBase, locked, replace } from '../../../plugins/dforge/scripts/lib/core/lock.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { shellCall } from './core-harness.mjs';
 
 const KINDS = {
   register: 'docs/dforge/registers/2026-01-01-x-auto.md',

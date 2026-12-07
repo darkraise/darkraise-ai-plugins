@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { facts } from '../../../plugins/dforge/scripts/lib/core/git.mjs';
-import { canonical, caseEnv, REPO_ROOT, shellCall, twins } from './shell-diff.mjs';
+import { canonical, caseEnv, REPO_ROOT, shellCall, twins } from './core-harness.mjs';
 
 const T = twins(import.meta.url, [fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/dforge-dir.sh', import.meta.url))]);
 
