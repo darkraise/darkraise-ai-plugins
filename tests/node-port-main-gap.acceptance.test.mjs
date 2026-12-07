@@ -155,7 +155,7 @@ for (const p of BOTH) {
   });
 
   test(`A2: ${p.name}: the literal output of the stale stop`, t => {
-    const w = world(t, p, 'node', { pinned: true });
+    const w = world(t, p, { pinned: true });
     staleSetup(w);
     const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
     assert.equal(dry.status, 0, dry.stderr);
@@ -178,26 +178,24 @@ for (const p of BOTH) {
 }
 
 for (const p of BOTH) {
-  {
-    test(`A3: ${p.name}: stop --stale never stops the caller's own run, and --dry-run leaves every run file byte-identical`, t => {
-      const w = world(t, p, { pinned: true });
-      staleSetup(w);
-      const before = snapshot(w, w.runs);
-      const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
-      assert.equal(dry.status, 0, dry.stderr);
-      assert.match(dry.stdout, /would stop r-dead/);
-      assert.doesNotMatch(dry.stdout, /r-self/);
-      const after = snapshot(w, w.runs);
-      for (const [file, text] of before) assert.equal(after.get(file), text, `${file} changed by --dry-run`);
-      for (const args of [['stop', '--stale'], ['stop', '--stale', '--dead'], ['stop', '--stale', '--run', 'r-self'], ['stop', '--stale', '--dead', '--run', 'r-self', '--run', 'r-dead']]) {
-        const r = w.ar('s-call', args);
-        assert.doesNotMatch(r.stdout, /stopped r-self|would stop r-self/, args.join(' '));
-        assert.equal(w.read('r-self').active, true, `${args.join(' ')} stopped the caller's own run`);
-      }
-      assert.equal(w.read('r-dead').active, false);
-      assert.equal(w.read('r-live').active, true);
-    });
-  }
+  test(`A3: ${p.name}: stop --stale never stops the caller's own run, and --dry-run leaves every run file byte-identical`, t => {
+    const w = world(t, p, { pinned: true });
+    staleSetup(w);
+    const before = snapshot(w, w.runs);
+    const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /would stop r-dead/);
+    assert.doesNotMatch(dry.stdout, /r-self/);
+    const after = snapshot(w, w.runs);
+    for (const [file, text] of before) assert.equal(after.get(file), text, `${file} changed by --dry-run`);
+    for (const args of [['stop', '--stale'], ['stop', '--stale', '--dead'], ['stop', '--stale', '--run', 'r-self'], ['stop', '--stale', '--dead', '--run', 'r-self', '--run', 'r-dead']]) {
+      const r = w.ar('s-call', args);
+      assert.doesNotMatch(r.stdout, /stopped r-self|would stop r-self/, args.join(' '));
+      assert.equal(w.read('r-self').active, true, `${args.join(' ')} stopped the caller's own run`);
+    }
+    assert.equal(w.read('r-dead').active, false);
+    assert.equal(w.read('r-live').active, true);
+  });
 }
 
 // ------------------------------------------------------ the dead-session judge
@@ -226,7 +224,7 @@ function transcript(w, sid) {
 }
 
 for (const p of BOTH) {
-  test(`A4: ${p.name}: the dead-session judge on node agrees with the shell's session_dead on every case`, t => {
+  test(`A4: ${p.name}: the dead-session judge gives session_dead's verdict and reason on every case`, t => {
     for (const [name, setup, reason] of JUDGE_CASES) {
       const w = world(t, p);
       setup(w);
@@ -752,46 +750,8 @@ test('A10: every shell file a module header names is a key of the map, and every
 
 // ------------------------------------------------------ the shell is unchanged
 
-const BASE = 'f2c46917';
-// CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
-const HAS_BASE = spawnSync('git', ['cat-file', '-e', `${BASE}^{commit}`], { cwd: ROOT, timeout: 30000 }).status === 0;
-// Section 5's map (shell files) and each plugin's finish-lock script, as the spec lists them.
-const FROZEN = {
-  dforge: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/session-state.sh', 'lib/finish-lock.sh', 'lib/lock.sh',
-    'lib/roots.sh', 'lib/plan.sh', 'lib/dforge-dir.sh', 'lib/context.sh', 'lib/dforge-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/preflight.sh', 'lib/register.sh', 'lib/roadmap.sh',
-    'lib/route.sh', 'lib/usage-marker.sh', 'lib/workspace.sh'],
-  dagents: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/finish-lock.sh', 'lib/lock.sh', 'lib/roots.sh', 'lib/plan.sh',
-    'lib/dagents-dir.sh', 'lib/context.sh', 'lib/dagents-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/register.sh', 'lib/roadmap.sh', 'lib/route.sh', 'lib/usage-marker.sh',
-    'lib/workspace.sh', 'lib/depth.sh', 'lib/executor-session.sh'],
-};
-
-test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists', { skip: !HAS_BASE && `${BASE} is not in this clone (a shallow checkout or a squash merge)` }, () => {
-  const gitShow = path => spawnSync('git', ['show', `${BASE}:${path}`], { cwd: ROOT, encoding: 'latin1', maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
-  let checked = 0;
-  for (const [plugin, files] of Object.entries(FROZEN)) {
-    for (const file of files) {
-      const path = `plugins/${plugin}/scripts/${file}`;
-      const base = gitShow(path);
-      assert.equal(base.status, 0, `${path} exists at ${BASE}`);
-      const now = readFileSync(join(ROOT, path), 'latin1');
-      checked++;
-      if (file === 'auto-run') continue;
-      assert.equal(now, base.stdout, `${path} changed since ${BASE}`);
-    }
-    // the wrapper: one line differs, the Node list gaining one subcommand
-    const wrapper = `plugins/${plugin}/scripts/auto-run`;
-    const before = gitShow(wrapper).stdout.split('\n');
-    const after = readFileSync(join(ROOT, wrapper), 'latin1').split('\n');
-    assert.equal(after.length, before.length, `${wrapper} keeps its line count`);
-    const moved = after.map((line, i) => [i, line]).filter(([i, line]) => line !== before[i]);
-    assert.equal(moved.length, 1, `${wrapper} changes one line: ${JSON.stringify(moved)}`);
-    const added = plugin === 'dforge' ? 'bound' : 'cd-prefix';
-    const [[i, line]] = moved;
-    assert.ok(line.includes(` ${added} |`), `${wrapper} line ${i + 1} gains ${added}`);
-    assert.equal(line.replace(` ${added} |`, ''), before[i], `${wrapper}: nothing else changes on that line`);
-  }
-  assert.equal(checked, FROZEN.dforge.length + FROZEN.dagents.length);
-});
+test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists',
+  { skip: 'retired: the retire-shell-implementation spec deletes the shell implementation these files held' }, () => {});
 
 // ------------------------------------------------------------------ register
 
@@ -832,12 +792,12 @@ test('A1: validate-repository, the auto-run suites main added and the macOS smok
   const v = suite('node', ['scripts/validate-repository.mjs']);
   assert.equal(v.status, 0, v.out.slice(-3000));
   for (const plugin of ['dforge', 'dagents']) {
-    for (const file of ['auto-run-runs.test.sh', 'session-live.test.sh', 'macos-smoke.test.sh']) {
+    for (const file of ['auto-run-runs.test.mjs', 'session-live.test.sh', 'macos-smoke.test.sh']) {
       const path = `tests/${plugin}/${file}`;
       if (!existsSync(join(ROOT, path))) continue;
-      const r = suite(BASH, [path]);
-      assert.equal(r.status, 0, `${path}\n${r.out.split('\n').filter(l => l.startsWith('FAIL')).slice(0, 10).join('\n')}${r.out.slice(-1500)}`);
-      assert.doesNotMatch(r.out, /^FAIL/m, path);
+      const r = file.endsWith('.mjs') ? suite('node', ['--test', path]) : suite(BASH, [path]);
+      assert.equal(r.status, 0, `${path}\n${r.out.split('\n').filter(l => /^(FAIL|not ok)/.test(l)).slice(0, 10).join('\n')}${r.out.slice(-1500)}`);
+      assert.doesNotMatch(r.out, /^(FAIL|not ok)/m, path);
     }
   }
 });
