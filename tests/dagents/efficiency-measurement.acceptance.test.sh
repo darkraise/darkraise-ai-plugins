@@ -195,10 +195,10 @@ arrun "$RR" r1 total holds >/dev/null 2>&1; arrun "$RR" r1 total holds >/dev/nul
 arrun "$RR" r1 compacted --seconds 40 >/dev/null 2>&1
 arrun "$RR" r1 stalled >/dev/null 2>&1
 arrun "$RR" r1 api-error >/dev/null 2>&1
-jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
+jq '.failures = 2 | .resumes = 3 | .pending = "clear" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 BEFORE=$(state "$RR")
 check "A11: setup — the run's caps are non-zero before the stop" \
-  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask] | map(. > 0) | all' <<<"$BEFORE")" "true"
+  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors] | map(. > 0) | all' <<<"$BEFORE")" "true"
 arrun "$RR" r1 stop --reason "operator stop" >/dev/null 2>&1
 out=$(arrun "$RR" r2 resume 2>"$TMP/resume.err"); st=$?
 AFTER=$(state "$RR")
@@ -207,7 +207,7 @@ check "A11: resume prints the status line" "$(head -n 1 <<<"$out" | grep -c '^au
 check "A11: the run is active and bound to the calling session" "$(jq -c '[.active, .session]' <<<"$AFTER")" '[true,"r2"]'
 check "A11: phase, base, plan and totals are unchanged" \
   "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$AFTER")" "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$BEFORE")"
-check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask]' <<<"$AFTER")" "[0,0,0,0,0]"
+check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors]' <<<"$AFTER")" "[0,0,0,0]"
 check "A11: stalledAt, pending, resumePrompt and launch are null and rebind is false" \
   "$(jq -c '[.stalledAt, .pending, .resumePrompt, .launch, .rebind]' <<<"$AFTER")" "[null,null,null,null,false]"
 check "A11: the stop is in stopHistory with its reason" "$(jq -c '[.stopHistory[0].reason, (.stopHistory[0].at | type), (.stopHistory[0].resumedAt | type)]' <<<"$AFTER")" '["operator stop","string","string"]'

@@ -4,10 +4,11 @@
 // expectation is a literal from the spec's text; auto-run and next-step calls
 // go through runMain.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { S, beat, call, edit, git, gitRepo, json, lines, now, read, runStateFile, script, setup, teardown, touch, trim, write } from './auto-run-parts.mjs';
+import { PROOT, S, beat, call, edit, env, git, gitRepo, json, lines, now, read, runStateFile, runStateId, script, setup, teardown, touch, trim, write } from './auto-run-parts.mjs';
 
 setup();
 after(teardown);
@@ -351,4 +352,123 @@ test("A19: task-complete's line takes the kind of the run's phase", async () => 
     assert.equal(state(run.d).phase, phase, cell);
     assert.equal(got, ctx(run.d, run.s, 360000, kind).replace(/^\d\|/, ''), `${cell}: context-size ${kind.join(' ')}`);
   }
+});
+
+// --- A2, A6, A7, A8, A12, A13: the subcommands, the run's state and the Stop hook ---
+// fresh: a run just started, in spec, with nothing pending
+async function fresh() {
+  const d = repo(1);
+  const s = `s-fresh-${++runs}`;
+  await ok(ar(d, s, ['start', '--spec', SPEC, '--isolation', 'in-place']), 'start');
+  return { d, s };
+}
+const pend = (run, fields) => edit(runStateFile(run.d), (v) => Object.assign(v, fields));
+// hook RUN MESSAGE: the Stop hook's output for a turn of the run's session ending on that message
+function hook(run, message) {
+  const r = spawnSync('bash', [`${PROOT}/scripts/turn-end.sh`], {
+    cwd: TMP, env: env(E()), encoding: 'utf8', timeout: 120000,
+    input: `${JSON.stringify({ hook_event_name: 'Stop', session_id: run.s, cwd: run.d, last_assistant_message: message })}\n`,
+  });
+  if (r.error) throw r.error;
+  return trim(r.stdout);
+}
+const HOLD_FIRST = (pending) => `An auto run is bound to this session (pending: ${pending}; see reference/auto-run.md), so its turns end only on a sentinel line.`;
+const HOLD_HEAD = (pending) => `${HOLD_FIRST(pending)} Do not stop: carry on with the phase \`auto-run status\` names. When a budget line said handoff, finish the step in hand, record it and hand off as reference/auto-run.md §Clears says. After \`auto-run clear\` exits 0, end with \`Auto run: clearing\`. After \`auto-run switch\` exits 0, end with \`Auto run: switching\`. If the run must stop (your human partner asked, or a stop the reference names), run \`bash "`;
+const HOLD_TAIL = '/scripts/auto-run" stop --reason "<why>"` first, then end as the attended flow would.';
+const statusLine = async (run) => lines((await ok(ar(run.d, run.s, ['status']), 'status')).stdout)[0];
+
+test('A6: after-compact and verdict are unknown subcommands', async () => {
+  const run = await fresh();
+  for (const [d, s] of [[run.d, run.s], [repo(1), 's-unbound']]) {
+    for (const args of [['after-compact'], ['verdict', '--tokens', '1', '--budget', '1', '--window', '1']]) {
+      const r = await ar(d, s, args);
+      const what = `${s}: ${args.join(' ')}`;
+      assert.equal(r.status, 2, what);
+      assert.match(r.stderr, /^usage: auto-run /, what);
+      assert.doesNotMatch(r.stderr, /after-compact|\bverdict\b|6 compact/, what);
+      assert.ok(r.stderr.includes('\npending prints clear, resume, switch or none.\n'), what);
+    }
+  }
+});
+
+test('A7: compacted only counts', async () => {
+  const run = await started('final', { isBranch: true });
+  pend(run, { pending: 'switch', failures: 1, resumes: 2 });
+  // The state without the two numbers a compaction adds to.
+  const rest = () => {
+    const v = state(run.d);
+    const counted = [v.compactions, v.totals.compactionSeconds];
+    delete v.compactions;
+    delete v.totals.compactionSeconds;
+    return { counted, v };
+  };
+  const before = rest();
+  for (let i = 1; i <= 4; i++) assert.equal((await ar(run.d, run.s, ['compacted', '--seconds', '7'])).status, 0, `call ${i}`);
+  let now = rest();
+  assert.deepEqual(now.counted, [4, 28]);
+  assert.deepEqual(now.v, before.v);
+  assert.deepEqual([now.v.pending, now.v.failures, now.v.resumes, now.v.phase, now.v.active], ['switch', 1, 2, 'final', true]);
+  assert.ok(!Object.hasOwn(now.v, 'finalCompacted'));
+  assert.equal((await ar(run.d, run.s, ['compacted'])).status, 0, 'a call without --seconds');
+  now = rest();
+  assert.deepEqual(now.counted, [5, 28]);
+  assert.deepEqual(now.v, before.v);
+});
+
+test('A2: pending prints only clear, resume, switch or none', async () => {
+  const run = await fresh();
+  for (const [stored, want] of [
+    ['clear', 'clear'], ['resume', 'resume'], ['switch', 'switch'], [null, 'none'],
+    ['compact', 'none'], ['after-compact', 'none'], ['handoff', 'none'],
+  ]) {
+    pend(run, { pending: stored });
+    const r = await ar(run.d, run.s, ['pending']);
+    assert.equal(`${r.status}|${trim(r.stdout)}`, `0|${want}`, `stored ${stored}`);
+  }
+});
+
+test('A12: an old state file is read as none with no regime', async () => {
+  const run = await fresh();
+  for (const old of ['compact', 'after-compact', 'handoff']) {
+    pend(run, { pending: old, regime: 'high', compactionsSinceTask: 2, finalCompacted: true });
+    const line = await statusLine(run);
+    assert.ok(line.includes(' — pending none — '), `${old}: ${line}`);
+    assert.ok(!line.includes('regime'), `${old}: ${line}`);
+    await ok(ar(run.d, run.s, ['counters']), `${old}: counters`);
+    const held = JSON.parse(hook(run, 'done'));
+    assert.equal(held.decision, 'block', old);
+    assert.ok(held.reason.startsWith(HOLD_FIRST('none')), `${old}: ${held.reason}`);
+    assert.doesNotMatch(held.reason, /after-compact|compacting/, old);
+  }
+});
+
+test('A13: status prints no regime and counters print the compaction total', async () => {
+  const run = await fresh();
+  const absent = (what) => {
+    const v = state(run.d);
+    for (const key of ['regime', 'compactionsSinceTask', 'finalCompacted']) assert.ok(!Object.hasOwn(v, key), `${what}: ${key}`);
+  };
+  absent('a new run');
+  const line = await statusLine(run);
+  assert.ok(line.startsWith(`auto run: spec — pending none — 0 compactions — 0 resumes — 0 pending decisions — spec ${SPEC} — `), line);
+  await ok(ar(run.d, run.s, ['compacted', '--seconds', '5']), 'compacted');
+  assert.ok(lines((await ok(ar(run.d, run.s, ['counters']), 'counters')).stdout).includes('compactions: 1 (5 s)'));
+  absent('after a compaction');
+  pend(run, { rebind: true });
+  await ok(ar(run.d, run.s, ['rebind', '--to', run.s, '--run', runStateId(run.d, run.s)]), 'rebind');
+  assert.equal(state(run.d).pending, 'resume');
+  absent('after rebind');
+});
+
+test('A8: a turn ending on the compacting line is held as a turn without a sentinel', async () => {
+  const run = await fresh();
+  for (const [stored, shown] of [[null, 'none'], ['clear', 'clear']]) {
+    pend(run, { pending: stored });
+    const held = JSON.parse(hook(run, 'Task 2 is done.\n\nAuto run: compacting'));
+    assert.equal(held.decision, 'block', shown);
+    const { reason } = held;
+    assert.ok(reason.startsWith(HOLD_HEAD(shown)) && reason.endsWith(HOLD_TAIL), `${shown}: ${reason}`);
+    assert.match(reason.slice(HOLD_HEAD(shown).length, -HOLD_TAIL.length), /^[^"`]*plugins\/dagents$/, shown);
+  }
+  assert.equal(hook(run, 'Cleared.\n\nAuto run: clearing'), '');
 });
