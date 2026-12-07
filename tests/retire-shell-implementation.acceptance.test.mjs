@@ -383,7 +383,7 @@ test('A6: a shell dr_locked holder and a Node auto-run writer of one run file ne
     const start = Date.now();
     while (!existsSync(held) && Date.now() - start < 20000) await new Promise(r => setTimeout(r, 50));
     assert.ok(existsSync(held), 'the holder holds the lock');
-    const r = w.script('auto-run', ['--session', 's-lock', 'ruling', 'add', 'x'], { env: { PATH: `${bin}:${w.env.PATH}`, [`${p.P}_LOCK_TENTHS`]: '100' } });
+    const r = w.script('auto-run', ['--session', 's-lock', 'total', 'holds'], { env: { PATH: `${bin}:${w.env.PATH}`, DR_LOCK_TENTHS: '100' } });
     assert.equal(existsSync(held), false, `${p.name}: the writer finished only after the holder released (status ${r.status}, ${r.stderr})`);
     await new Promise(res => child.on('close', res));
   }
@@ -582,7 +582,7 @@ test('A9: a value a module assigns to process.env reads back as a string; a thro
 });
 
 test('A9: each converted file passes in both back ends', { skip: HEAVY }, () => {
-  for (const p of PLUGINS) {
+  for (const p of PLUGINS.filter(q => !process.env.RETIRE_SHELL_ONLY || q.name === process.env.RETIRE_SHELL_ONLY)) {
     const shards = read('scripts/test-shards.mjs');
     const files = listTree(`tests/${p.name}`, 'HEAD').filter(f => /^tests\/\w+\/[^/]+\.test\.mjs$/.test(f) && shards.includes(basename(f).replace(/\.test\.mjs$/, '')));
     assert.ok(files.length >= 5, `${p.name}: converted files listed in the shards`);
@@ -637,7 +637,7 @@ function retiredSubject(context, deleted, helpers = new Set()) {
   if (/grep[^\n]*(\$S\b|\$\{?S\}?\/(next-step|auto-run)|scripts\/(next-step|auto-run))/.test(context)) return 'the text of the retired shell body';
   return null;
 }
-const headText = (() => { let cache; return () => (cache ??= spawnSync('git', ['grep', '-h', '', 'HEAD', '--', 'tests'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29 }).stdout); })();
+const headText = (() => { let cache; return () => (cache ??= spawnSync('git', ['grep', '-h', '', '--', 'tests'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29 }).stdout); })();
 const present = name => headText().includes(name) || headText().includes(name.replace(/'/g, "\\'"));
 
 test('A12: no check of a staying suite is deleted unless it exercises retired code', () => {
@@ -695,6 +695,35 @@ test('A20: a deleted node-port check that asserts something other than shell-equ
   assert.deepEqual(offenders, [], 'node-port checks with no check of that name left and no comparison in them');
 });
 
+function okCount(cwd, file, env) {
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd, env, encoding: 'utf8', timeout: 280000, maxBuffer: 256 * 1024 * 1024 });
+  const m = /^# pass (\d+)$/m.exec(r.stdout);
+  const failed = /^# fail (\d+)$/m.exec(r.stdout);
+  return { pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
+}
+
+test('A8: each core file passes with the ok count it had at the base commit, from two temporary roots', { skip: HEAVY }, t => {
+  const baseTree = scratch(t, 'rsi-base-');
+  const archive = spawnSync('bash', ['-c', `git archive ${BASE} plugins tests scripts | tar -x -C '${baseTree}'`], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
+  assert.equal(archive.status, 0, archive.stderr);
+  const only = process.env.RETIRE_SHELL_ONLY;
+  for (const p of PLUGINS.filter(q => !only || q.name === only)) {
+    const files = listTree(`tests/${p.name}/core`).filter(f => f.endsWith('.test.mjs') && !/lock-interop|lock-name|harness\.test/.test(f));
+    for (const file of files) {
+      if (!listTree(`tests/${p.name}/core`, 'HEAD').includes(file)) continue;
+      const before = okCount(baseTree, file, cleanEnv({ HOME: tmpdir() }));
+      const rootA = scratch(t, 'rsi-a-');
+      const rootB = scratch(t, 'rsi-b-');
+      const a = okCount(ROOT, file, cleanEnv({ HOME: tmpdir(), TMPDIR: rootA }));
+      const b = okCount(ROOT, file, cleanEnv({ HOME: tmpdir(), TMPDIR: rootB }));
+      assert.equal(a.fail, 0, `${file}: replay from the first root passes: ${a.tail}`);
+      assert.equal(b.fail, 0, `${file}: replay from the second root passes: ${b.tail}`);
+      assert.equal(a.pass, before.pass, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit`);
+      assert.equal(b.pass, a.pass);
+    }
+  }
+});
+
 // ------------------------------------------------------------------------ A10
 
 test('A10: node-processes.test.sh keeps its counts, formats and forbidden-programs parts', () => {
@@ -722,6 +751,12 @@ test('A10: the forbidden-programs table runs on Linux and holds one row per subc
     const out = r.stdout + r.stderr;
     assert.equal(r.status, 0, `${p.name}: node-processes passes\n${out.slice(-1500)}`);
     assert.doesNotMatch(out, /^FAIL/m);
+    const keys = [...out.matchAll(/^ok   - forbidden: auto-run from repo, session \w+: (\S+)(?: (\S+))?/gm)].map(m => (['decision', 'ruling', 'stop'].includes(m[1]) ? `${m[1]} ${m[2]}` : m[1]));
+    assert.ok(keys.length >= 30, `${p.name}: the table covers the subcommands (${keys.length} rows)`);
+    assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), [], `${p.name}: one row per auto-run subcommand`);
+    assert.match(out, /ok   - counts: auto-run status starts \d+ processes \(at most 4\)/);
+    assert.match(out, /ok   - counts: next-step PLAN starts \d+ processes \(at most 12\)/);
+    assert.match(out, /ok   - formats \(node\): run id /);
   }
 });
 
