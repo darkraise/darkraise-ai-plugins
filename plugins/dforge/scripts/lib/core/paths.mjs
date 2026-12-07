@@ -1,9 +1,11 @@
 // Path spellings across Git Bash and native Windows, and line-based files.
 import childProcess from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { registerReset } from './reset.mjs';
 
 const native = new Map();
 let batched = false;
+registerReset(() => { native.clear(); batched = false; });
 
 function cygpath(paths) {
   const result = childProcess.spawnSync('cygpath', ['-m', '--', ...paths], { encoding: 'utf8' });
@@ -37,6 +39,7 @@ export function toNative(posixPath) {
 }
 
 const msys = new Map();
+registerReset(() => msys.clear());
 
 // The spelling `cd -P DIR && pwd -P` gives in the calling shell, from the
 // MSYS bash on PATH with node's environment, so /tmp and the drive's case
@@ -53,6 +56,7 @@ export function msysDir(dir) {
 }
 
 const logical = new Map();
+registerReset(() => logical.clear());
 
 // As msysDir, for a shell line that names the directory with plain `pwd`.
 export function msysPwd(dir) {
@@ -67,6 +71,7 @@ export function msysPwd(dir) {
 
 const MSYS_VARS = ['HOME', 'TMPDIR', 'TMP', 'TEMP'];
 const msysValues = new Map();
+registerReset(() => msysValues.clear());
 
 // HOME, TMPDIR, TMP or TEMP as bash holds it once its startup turned a Windows
 // value into a POSIX one (C:/Users/x/AppData/Local/Temp/y is /tmp/y), for a
@@ -106,6 +111,7 @@ export function writeText(file, text) {
 }
 
 const commands = new Map();
+registerReset(() => commands.clear());
 
 // The program and leading arguments that run NAME as bash's PATH search would.
 // On win32 node's search finds only NAME.exe, while bash takes an extensionless

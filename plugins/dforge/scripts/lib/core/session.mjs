@@ -14,6 +14,7 @@ import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary
 import { LockFailed, locked, renameOver } from './lock.mjs';
 import { msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import { ExitError, captured, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dforge';
@@ -1073,6 +1074,7 @@ export function arLogStart(spec) {
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 let rootSpelled = null;
+registerReset(() => { rootSpelled = null; });
 
 // AR_PLUGIN_ROOT, spelled as the shell spells it. On Git Bash the wrapper
 // passes its pwd and pwd -W of the root, as "<pwd>\n<pwd -W>": msysPwd of the
