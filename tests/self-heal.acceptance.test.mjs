@@ -581,14 +581,11 @@ test('A18: a check that cannot run prints left: <check> could not run: <reason> 
   const bin = toolDir(w, { without: ['node'] });
   const r = w.doctor(['--session', SID.caller], { env: { PATH: bin } });
   assert.match(r.stdout, /^left: .+ could not run: .+$/m, r.stdout + r.stderr);
-  if (w.env.DFORGE_IMPL === 'sh') assert.ok(fixedLines(r.stdout).some(l => /run-dead/.test(l)), r.stdout);
-  else {
-    // The Node implementation needs node to stop a run: the run check says it could not run.
-    assert.ok(lines(r.stdout).includes('left: auto runs could not run: auto-run: node is required but not on PATH'), r.stdout);
-    assert.equal(w.active('run-dead'), true);
-    assert.ok(!fixedLines(r.stdout).some(l => /run-dead/.test(l)), r.stdout);
-    assert.equal(lines(r.stdout).at(-1), 'doctor: 2 fixed, 2 left');
-  }
+  // Stopping a run needs node: the run check says it could not run.
+  assert.ok(lines(r.stdout).includes('left: auto runs could not run: auto-run: node is required but not on PATH'), r.stdout);
+  assert.equal(w.active('run-dead'), true);
+  assert.ok(!fixedLines(r.stdout).some(l => /run-dead/.test(l)), r.stdout);
+  assert.equal(lines(r.stdout).at(-1), 'doctor: 2 fixed, 2 left');
   assert.ok(fixedLines(r.stdout).some(l => /wt-missing/.test(l)), r.stdout);
   assert.ok(fixedLines(r.stdout).some(l => /old\.lockd/.test(l)), r.stdout);
   assert.equal(r.status, 1);
@@ -787,15 +784,9 @@ test('A26: doctor --auto changes nothing but the dead-run stop, the retired-key 
   assert.doesNotMatch(r.stdout, /worktree|lock|older layout|run-180|doctor:/);
 });
 
-// The jq recorder logs a start: the shell's stop --stale runs jq, Node's reads
-// run files without it, so under Node the recorder is shown to log one itself.
-// IMPL is the world's DFORGE_IMPL or DAGENTS_IMPL: cleanEnv passes neither
-// through from this process, so the doctor runs what the world names.
-function recorderControl(jqLog, bin, impl) {
-  if (impl === 'sh') {
-    assert.equal(existsSync(jqLog), true);
-    return;
-  }
+// stop --stale reads run files without jq, so the jq recorder is shown to log
+// a start itself.
+function recorderControl(jqLog, bin) {
   assert.equal(existsSync(jqLog), false, existsSync(jqLog) ? readFileSync(jqLog, 'utf8') : '');
   // Through bash, as the doctor starts it: on Windows node cannot run the
   // recorder script or read a colon-separated PATH.
@@ -817,7 +808,7 @@ test('A27: with a stopped run file and no active one, and no config.json, doctor
   w.writeConfig({});
   w.doctor(['--auto', '--session', SID.caller], { env: { PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(existsSync(nodeLog), true);
-  recorderControl(jqLog, bin, w.env.DFORGE_IMPL);
+  recorderControl(jqLog, bin);
 });
 
 test('A27: dagents doctor --auto, with a stopped run file and no active one and no config.json, starts no jq and no node', t => {
@@ -834,7 +825,7 @@ test('A27: dagents doctor --auto, with a stopped run file and no active one and 
   w.writeConfig({});
   w.doctor(['--auto', '--session', SID.caller], { env: { PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(existsSync(nodeLog), true);
-  recorderControl(jqLog, bin, w.env.DAGENTS_IMPL);
+  recorderControl(jqLog, bin);
 });
 
 test('A28: the report is {at, count, backup, keys} after a repair, an earlier report is removed when nothing is repaired, and the doctor directory is pruned after 30 days', t => {

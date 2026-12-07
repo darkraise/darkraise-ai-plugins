@@ -13,6 +13,7 @@ import { flBranch, flCaller, flFile, flHolderText, flIsCaller, flJson, flPrimary
 import { LockFailed, locked, renameOver } from './lock.mjs';
 import { msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import { ExitError, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dagents';
@@ -523,7 +524,7 @@ export function arRunsLedgers(primary, runs) {
 const sessionId = () => process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
 
 // The caller's run file, or null when the session owns no run. AR_RUN_FILE
-// answers for AR_RUN_FILE_SESSION once ar_path_cache has set it.
+// answers for AR_RUN_FILE_SESSION once a caller has set the pair.
 export function arPath() {
   const sid = sessionId();
   if (!sid) return null;
@@ -756,6 +757,7 @@ export const arBeatAge = sessionBeatAge;
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 let rootSpelled = null;
+registerReset(() => { rootSpelled = null; });
 
 // AR_PLUGIN_ROOT, spelled as the shell spells it. On Git Bash the wrapper
 // passes its pwd and pwd -W of the root, as "<pwd>\n<pwd -W>": msysPwd of the
@@ -817,7 +819,7 @@ export function arSettleWorkspace(strict) {
     warn(`auto-run: the run's workspace is ${ws}; run phase execute there`);
     return 4;
   }
-  // A worktree run never executes in the primary (ar_guard rule 3).
+  // A worktree run never executes in the primary (arGuard's rule 3).
   if (sub(arGet('isolation') ?? '') !== 'in-place' && arInPrimary()) return 0;
   return arDirLocked(() => arRecordWorkspace(path, here, { lockPrimary: primary }), { lockPrimary: primary });
 }

@@ -171,15 +171,10 @@ else
   out=$(PATH="$NONODE_PATH" doc --session "$CALLER" 2>&1); st=$?
   check "doctor (g): no node: the settings check could not run" \
     "$(has "left: settings could not run: node is not on PATH")|$(grep -c density "$CF")|$st" "1|1|1"
-  if [ "${DAGENTS_IMPL:-}" = sh ]; then
-    check "doctor (g): no node: the run check still runs" \
-      "$(has "fixed: $(stopped_line "$DEAD" "beat 31m old")")|$(tail -n 1 <<<"$out")" "1|doctor: 1 fixed, 1 left"
-  else
-    # The Node implementation needs node to stop a run: the run check says it could not run.
-    check "doctor (g): no node: the run check still runs" \
-      "$(has "left: auto runs could not run: auto-run: node is required but not on PATH")|$(active "$DEAD")|$(tail -n 1 <<<"$out")" \
-      "1|true|doctor: 0 fixed, 2 left"
-  fi
+  # Stopping a run needs node: the run check says it could not run.
+  check "doctor (g): no node: the run check still runs" \
+    "$(has "left: auto runs could not run: auto-run: node is required but not on PATH")|$(active "$DEAD")|$(tail -n 1 <<<"$out")" \
+    "1|true|doctor: 0 fixed, 2 left"
 fi
 
 # A repair that crashes is not a left: line: node exits 1 on an uncaught error

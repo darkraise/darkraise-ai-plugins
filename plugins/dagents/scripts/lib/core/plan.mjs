@@ -9,6 +9,7 @@ import path from 'node:path';
 import { facts } from './git.mjs';
 import { renameOver } from './lock.mjs';
 import { fsPath, msysDir, readLines, spawnFound, toNative } from './paths.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -103,6 +104,7 @@ function physicalDir(dir) {
 }
 
 const cygpaths = new Map();
+registerReset(() => cygpaths.clear());
 
 function cygpath(args, p) {
   const key = `${args.join(' ')}\0${p}`;
@@ -201,6 +203,7 @@ const EMPTY = Object.freeze({ key: '', asked: '', top: '', docsRoot: '', ledgerR
 // The _DAGENTS_* variables of the calling shell. A function the shell calls
 // inside $(…) cannot change them, so every exported reader runs in scope().
 let current = EMPTY;
+registerReset(() => { current = EMPTY; });
 
 function scope(fn) {
   const saved = current;

@@ -1,8 +1,7 @@
-// The register router (lib/route.sh): next-step's one next action from the
-// open rows of the registers it reads, with the lib/depth.sh and
-// lib/executor-session.sh reads and review-route's --task route, which
-// next-step starts. The helpers lib/route.sh takes from next-step come in as
-// HELPERS: planName(root, name), planFinished(root, name), planRoots(root),
+// The register router: next-step's one next action from the open rows of
+// the registers it reads, with the lib/depth.sh and lib/executor-session.sh
+// reads and review-route's --task route, which next-step starts. The helpers
+// it takes from next-step come in as HELPERS: planName(root, name), planFinished(root, name), planRoots(root),
 // executionLaunch(line), executionSkill(line) and launchFor(tier).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -296,12 +295,11 @@ export function routeHeld(plan, path, ctx) {
   return `${where}\t${sid}`;
 }
 
-// route_rows: classify the open rows LINES, each
+// Classify the open rows LINES, each
 // "<register>\t<id>\t<item>\t<assigned>\t<acceptance>\t<state>\t<note>". CTX:
-// root, finished, ms and outsideMs (ROUTE_ROOT, ROUTE_FINISHED, ROUTE_MS,
-// ROUTE_OUTSIDE_MS) and the helpers. Returns what route_rows sets: kind,
-// target, action, launchCmd, launchPlan, launchDir, held, waiting, built,
-// stale, elsewhere and unrecorded (ROUTE_*).
+// root, finished, ms and outsideMs, and the helpers. Returns kind, target,
+// action, launchCmd, launchPlan, launchDir, held, waiting, built, stale,
+// elsewhere and unrecorded.
 export function routeRows(lines, ctx) {
   const r = { kind: '', target: '', action: '', launchCmd: '', launchPlan: '', launchDir: '', held: '', waiting: '', built: '', stale: '', elsewhere: '', unrecorded: '' };
   const add = (list, id) => (r[list] = `${r[list] ? `${r[list]}, ` : ''}#${id}`);

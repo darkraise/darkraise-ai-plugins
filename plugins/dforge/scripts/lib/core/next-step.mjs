@@ -1,6 +1,5 @@
-// scripts/next-step's Node port, every mode: output, files read and written
-// and exit codes follow the shell body below the wrapper, which runs under
-// DFORGE_IMPL=sh and on a Git Bash with flock.
+// next-step, every mode: scripts/next-step is only the node entry that runs
+// main(argv) here.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +18,7 @@ import {
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
+import { internalErrorLine } from './run.mjs';
 import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
@@ -252,7 +252,7 @@ export function main(argv) {
   }
 }
 
-// `cd DIR && bash next-step --target PLAN` for auto-run's ar_handoff, in
+// `cd DIR && bash next-step --target PLAN` for auto-run's arHandoff, in
 // process: { status, stdout, stderr }. A child's cd and roots never reach its
 // parent, so the working directory, PWD and the roots are restored after it.
 export function target(plan, dir) {
@@ -275,7 +275,10 @@ export function target(plan, dir) {
     process.env.PWD = win32 ? msysPwd(dir) : dir;
     status = dforgeSubshell(() => main(['--target', plan]));
   } catch (error) {
-    stderr += `next-step: internal error: ${error instanceof Error ? error.message : String(error)} (DFORGE_IMPL=sh runs the shell implementation)\n`;
+    const line = `${internalErrorLine('next-step', error)}\n`;
+    stdout += line;
+    stderr += line;
+    if (process.env.DFORGE_DEBUG === '1' && error instanceof Error && error.stack) stderr += `${error.stack}\n`;
     status = 1;
   } finally {
     process.stdout.write = write.out;

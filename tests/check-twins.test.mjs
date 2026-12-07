@@ -12,7 +12,7 @@ const script = join(root, 'scripts/check-twins.mjs');
 
 const SHELL = 'plugins/dforge/scripts/lib/session-live.sh';
 const MODULE = 'plugins/dforge/scripts/lib/core/session.mjs';
-const MISSING = `check-twins: ${SHELL} changed without ${MODULE}\n`;
+const MISSING = `check-twins: ${SHELL} changed without ${MAP[SHELL].join(', ')}\n`;
 
 function git(dir, ...args) {
   const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 30000 });
@@ -32,15 +32,64 @@ function commit(dir, files, message) {
 
 const twins = (from, to, dir) => spawnSync(process.execPath, [script, from, ...(to ? [to] : [])], { cwd: dir, encoding: 'utf8', timeout: 30000 });
 
-test('ranges', () => {
+// A repository holding every mapped path, committed on main.
+function mapped() {
   const dir = mkdtempSync(join(tmpdir(), 'check-twins-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Test');
+  git(dir, 'config', 'user.email', 'test@example.invalid');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  const paths = new Set(Object.entries(MAP).flatMap(([shell, modules]) => [shell, ...modules]));
+  const base = commit(dir, Object.fromEntries([...paths, 'README.md'].map(path => [path, `${path}\n`])), 'base');
+  return { dir, base };
+}
+
+test('a recorded shell change needs its module, recording or exemption', () => {
+  const { dir, base } = mapped();
   try {
-    git(dir, 'init', '-q', '-b', 'main');
-    git(dir, 'config', 'user.name', 'Test');
-    git(dir, 'config', 'user.email', 'test@example.invalid');
-    git(dir, 'config', 'commit.gpgsign', 'false');
-    const paths = new Set(Object.entries(MAP).flatMap(([shell, modules]) => [shell, ...modules]));
-    const base = commit(dir, Object.fromEntries([...paths, 'README.md'].map(path => [path, `${path}\n`])), 'base');
+    const plan = 'plugins/dforge/scripts/lib/plan.sh';
+    const recorded = ['darwin', 'linux', 'win32'].map(os => `tests/dforge/core/fixtures/recorded/plan-register.${os}.json`);
+    const run = (name, files, message) => {
+      git(dir, 'switch', '-q', '-c', name, base);
+      return twins(base, commit(dir, files, message), dir);
+    };
+    let r = run('plan-only', { [plan]: 'shell\n' }, 'plan only');
+    assert.equal(r.status, 1, r.stderr);
+    const named = r.stdout.replace(/\n$/, '').replace(`check-twins: ${plan} changed without `, '').split(', ');
+    assert.ok(named.includes('plugins/dforge/scripts/lib/core/plan.mjs'), r.stdout);
+    for (const path of recorded) assert.ok(named.includes(path), `${path}: ${r.stdout}`);
+    r = run('plan-recorded', { [plan]: 'shell\n', [recorded[1]]: '{}\n' }, 'plan and its recording');
+    assert.deepEqual([r.status, r.stdout], [0, ''], r.stderr);
+    r = run('plan-exempt', { [plan]: 'shell\n' }, `plan\n\nTwin-exempt: ${plan} — 47721165896`);
+    assert.deepEqual([r.status, r.stdout], [0, ''], r.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a plugin with core tests and no recordings stops the check', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-twins-bare-'));
+  try {
+    mkdirSync(join(dir, 'scripts'));
+    mkdirSync(join(dir, 'tests/dforge/core'), { recursive: true });
+    writeFileSync(join(dir, 'scripts/check-twins.mjs'), readFileSync(script));
+    const r = spawnSync(process.execPath, [join(dir, 'scripts/check-twins.mjs'), 'HEAD'], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    assert.notEqual(r.status, 0, r.stdout);
+    assert.match(r.stderr, /check-twins: tests\/dforge\/core\/fixtures\/recorded is missing/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('no row is keyed by the entry scripts', () => {
+  for (const plugin of ['dforge', 'dagents']) {
+    for (const name of ['auto-run', 'next-step']) assert.equal(MAP[`plugins/${plugin}/scripts/${name}`], undefined, `${plugin} ${name}`);
+  }
+});
+
+test('ranges', () => {
+  const { dir, base } = mapped();
+  try {
     const branch = name => git(dir, 'switch', '-q', '-c', name, base);
     const expect = (from, to, status, stdout) => {
       const r = twins(from, to, dir);
@@ -120,7 +169,8 @@ test('map matches headers', () => {
     const core = `plugins/${plugin}/scripts/lib/core`;
     for (const file of readdirSync(join(root, core)).filter(name => name.endsWith('.mjs'))) {
       for (const name of headerNames(readFileSync(join(root, core, file), 'utf8'))) {
-        if (name === 'scripts/executors') continue;
+        // The entry scripts only start node: they mirror nothing.
+        if (['scripts/executors', 'scripts/auto-run', 'scripts/next-step'].includes(name)) continue;
         const path = `plugins/${plugin}/scripts/${name.replace(/^scripts\//, '')}`;
         named.add(path);
         assert.ok(MAP[path], `${core}/${file} names ${path}, which the map lacks`);

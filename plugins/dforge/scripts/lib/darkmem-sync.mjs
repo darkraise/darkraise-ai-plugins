@@ -287,7 +287,24 @@ async function main(argv, {
     err(`darkmem-sync: ${parsed.name} skipped: ${cfg.keyEnv} is not set; working offline from the mirror`);
     return 3;
   }
-  const release = await lockFor(parsed.name, cfg.mirror, env);
+  // A signal would end node without the finally below, leaving the lock for
+  // the next sync to wait out. The handlers go in before the lock is asked
+  // for: one that arrived between the two would find the default action.
+  let release = null;
+  const onSignal = code => () => {
+    release?.();
+    process.exit(code);
+  };
+  const signals = [["SIGTERM", onSignal(143)], ["SIGINT", onSignal(130)]];
+  const unhandle = () => {
+    for (const [signal, handler] of signals) process.off(signal, handler);
+  };
+  for (const [signal, handler] of signals) process.on(signal, handler);
+  try {
+    release = await lockFor(parsed.name, cfg.mirror, env);
+  } finally {
+    if (!release) unhandle();
+  }
   if (!release && parsed.name === "reconcile") {
     for (const family of pendingFamilies(cfg)) out(stayLine(cfg, family, "another darkmem-sync holds the mirror lock"));
     return 1;
@@ -298,14 +315,6 @@ async function main(argv, {
     err(`darkmem-sync: another darkmem-sync (${holder}) holds ${path.join(cfg.mirror, ".sync.lock")}; if that process is gone, remove the directory`);
     return 1;
   }
-  // A signal would end node without the finally below, leaving the lock for
-  // the next sync to wait out.
-  const onSignal = code => () => {
-    release();
-    process.exit(code);
-  };
-  const signals = [["SIGTERM", onSignal(143)], ["SIGINT", onSignal(130)]];
-  for (const [signal, handler] of signals) process.on(signal, handler);
   const report = { conflicts: [], failures: [], notes: [], counts: {}, partial: false, refused: 0 };
   let state = null;
   let code = 0;
@@ -373,7 +382,7 @@ async function main(argv, {
       }
     } finally {
       release();
-      for (const [signal, handler] of signals) process.off(signal, handler);
+      unhandle();
     }
   }
   for (const line of report.conflicts) out(`conflict: ${line}`);

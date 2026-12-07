@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The test seams both implementations honour: a fixed clock (DFORGE_NOW), a
 # pause at a named point (DFORGE_PAUSE_AT, DFORGE_PAUSE_DIR) and a failure at
-# a named read (DFORGE_FAIL_AT); and the implementation the run log records.
+# a named read (DFORGE_FAIL_AT).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,7 +25,7 @@ mkdir -p "$HOME"
 export MSYS_NO_PATHCONV=1 DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 unset CLAUDE_CODE_SESSION_ID AR_SESSION CLAUDE_CONFIG_DIR CODEX_HOME CLAUDE_PROJECT_DIR DFORGE_BUDGET DFORGE_JQ DFORGE_FLOCK \
-  DFORGE_NOW DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT DFORGE_IMPL
+  DFORGE_NOW DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -82,12 +82,6 @@ err=$(cd "$REPO" && DFORGE_FAIL_AT=ar-state-read bash "$AR" --session s-1 status
 check "fail: ar-state-read gives the failed read's message and exit" "$status:$err" \
   "3:auto-run: no auto run is bound to this session"
 check "fail: without the seam the run is bound" "$(ar --session s-1 status >/dev/null 2>&1; echo $?)" "0"
-
-# --- impl-sh: the shell's start row records its implementation ---
-DFORGE_IMPL=sh ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1
-version=$(jq -r .version < "$HERE/../../plugins/dforge/.claude-plugin/plugin.json" | tr -d '\r')
-row=$(awk -F '\t' '$2 == "start" { d = $5 } END { print d }' "$REPO/.dforge/sdd/auto-run-log.tsv" 2>/dev/null)
-check "impl-sh: the start row's detail carries impl=sh" "$row" "$SPEC impl=sh version=$version"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -1,6 +1,5 @@
-// scripts/next-step's Node port, every mode: output, files read and written
-// and exit codes follow the shell body below the wrapper, which runs under
-// DAGENTS_IMPL=sh and on a Git Bash with flock.
+// next-step, every mode: scripts/next-step is only the node entry that runs
+// main(argv) here.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +19,7 @@ import {
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { reviewRouteTask, routeRows, specPlanFiles } from './route.mjs';
+import { internalErrorLine } from './run.mjs';
 import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
@@ -150,7 +150,7 @@ function awkRecords(text) {
 // read from: the docs root in use, then the docs directory and top level of
 // the checkout and of every worktree; a worktree path holding a newline is
 // left out.
-function planRoots(root) {
+export function planRoots(root) {
   const roots = dagentsRoots();
   const top = roots.top || root;
   const out = [`${roots.docsRoot}\tdocs/dagents`];
@@ -293,7 +293,7 @@ export function main(argv) {
   }
 }
 
-// `cd DIR && bash next-step --target PLAN` for auto-run's ar_handoff, in
+// `cd DIR && bash next-step --target PLAN` for auto-run's arHandoff, in
 // process: { status, stdout, stderr }. A child's cd and roots never reach its
 // parent, so the working directory, PWD and the roots are restored after it.
 export function target(plan, dir) {
@@ -316,7 +316,10 @@ export function target(plan, dir) {
     process.env.PWD = win32 ? msysPwd(dir) : dir;
     status = dagentsSubshell(() => main(['--target', plan]));
   } catch (error) {
-    stderr += `next-step: internal error: ${error instanceof Error ? error.message : String(error)} (DAGENTS_IMPL=sh runs the shell implementation)\n`;
+    const line = `${internalErrorLine('next-step', error)}\n`;
+    stdout += line;
+    stderr += line;
+    if (process.env.DAGENTS_DEBUG === '1' && error instanceof Error && error.stack) stderr += `${error.stack}\n`;
     status = 1;
   } finally {
     process.stdout.write = write.out;
@@ -1009,8 +1012,8 @@ function compute(argv, opts) {
         nextLine = `Read \`${spec}\` for the sub-project after ${k || 'this one'} — the plan's Program line names no next step.`;
       }
     } else {
-      // A held task waits for its group review: its last Task line, read as
-      // ledger_blocked reads them, is `awaiting group review`.
+      // A held task waits for its group review: its last Task line is
+      // `awaiting group review`.
       let heldTasks = [];
       if (hasLedger === 1) {
         const held = new Map();

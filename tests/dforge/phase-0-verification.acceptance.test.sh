@@ -241,17 +241,12 @@ check "${PFX}A5: the session-ending hold over running work stands after scripts/
 
 # --- A6: one waiting-line grammar ---
 use_repo six
-. "$PLIB"
 n=0
 for dash in '—' '–' '-'; do
   n=$((n + 1)); SID="six-$n"
   turn "$SID"; set_ledger $'Task 4: implementer inline (assigned; base abc1234)\nTask 4: waiting '"$dash"$' which colour?'
   check "${PFX}A6: turn-end: a waiting line with '$dash' releases the mid-plan hold" "$(stop "$SID" 'Which colour?')" ""
-  printf '# SDD ledger — plan: %s\nTask 2: BLOCKED — needs a ruling\nTask 2: waiting %s which colour?\n' "$PLAN" "$dash" > "$TMP/blocked.md"
-  check "${PFX}A6: ledger_blocked steps over a waiting line with '$dash'" "$(ledger_blocked "$TMP/blocked.md")" "2"
 done
-printf '# SDD ledger — plan: %s\nTask 2: BLOCKED — needs a ruling\nTask 2: implementer inline (assigned; base abc1234)\n' "$PLAN" > "$TMP/unblocked.md"
-check "${PFX}A6: ledger_blocked: a later task line that is not a waiting line clears the block" "$(ledger_blocked "$TMP/unblocked.md")" ""
 SID=six-ctl; turn "$SID"; set_ledger $'Task 4: implementer inline (assigned; base abc1234)\nTask 4: waiting which colour?'
 check "${PFX}A6: turn-end: a waiting line with no dash releases nothing" "$(decision "$(stop "$SID" 'Which colour?')")" "block"
 ui_repo sixui

@@ -66,15 +66,20 @@ stop() { # stop <session> <last message> <stop_hook_active true|false>
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 
+# A flock that fails; under MSYS no flock is taken, so the failure seam stands
+# in for it.
+lock_fails() {
+  if [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then DFORGE_FAIL_AT=lock "$@"; else DFORGE_FLOCK=false "$@"; fi
+}
 # Every locked write fails, so `auto-run stop` cannot stop the run.
-out=$(DFORGE_FLOCK=false stop s-7 'Done.' false)
+out=$(lock_fails stop s-7 'Done.' false)
 first=$(decision "$out")
 CAP=$(jq -r '.systemMessage // ""' <<<"$out" | sed -n 's/.*hold 1 of \([0-9][0-9]*\).*/\1/p')
 check "A7: the first stop of an auto run's turn without its sentinel is held, and the hold names a cap" "$first|${CAP:+named}" "block|named"
 CAP=${CAP:-3}
 decisions=$first
 for _ in $(seq 1 $((CAP + 4))); do
-  decisions="$decisions $(decision "$(DFORGE_FLOCK=false stop s-7 'Done.' true)")"
+  decisions="$decisions $(decision "$(lock_fails stop s-7 'Done.' true)")"
 done
 # A stop that goes through ends the turn; stops after it are another turn's.
 blocks=$(tr ' ' '\n' <<<"$decisions" | awk '$0 == "none" { exit } $0 == "block" { n++ } END { print n + 0 }')

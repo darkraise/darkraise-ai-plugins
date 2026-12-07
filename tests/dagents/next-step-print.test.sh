@@ -163,11 +163,21 @@ lacks "worktree ledger: the reviewed head is not taken as rewritten" "$out" "no 
 
 # --- the auto run still reads the first prompt ---
 out=$(cd "$REPO" && timeout 60 bash "$SCRIPT" "$PLAN" 2>&1)
-. "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"
+# fenced FILE HEADING — auto-run.mjs's reader of the block clear takes.
+fenced() {
+  local m="$HERE/../../plugins/dagents/scripts/lib/core/auto-run.mjs" f=$1
+  if command -v cygpath >/dev/null 2>&1; then m=$(cygpath -m "$m") f=$(cygpath -m "$f"); fi
+  node --input-type=module -e '
+    const { pathToFileURL } = await import("node:url");
+    const [m, f, h] = process.argv.slice(1);
+    const { fenced } = await import(pathToFileURL(m).href);
+    process.stdout.write(fenced(f, h));
+  ' "$m" "$f" "$2"
+}
 prompt=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if (f) exit; f = 1; next } f' <<<"$out")
 launch=$(awk '/^Launch in / { on = 1; next } on && /^```$/ { if (f) exit; f = 1; next } f' <<<"$out")
-check "auto run: the first prompt reads unchanged" "$(ar_fenced "$REPO/.dagents/handoff/2026-11-01-demo.md" 'Paste as the first prompt:')" "$prompt"
-check "auto run: the launch command reads unchanged" "$(ar_fenced "$REPO/.dagents/handoff/2026-11-01-demo.md" 'Launch in ')" "$launch"
+check "auto run: the first prompt reads unchanged" "$(fenced "$REPO/.dagents/handoff/2026-11-01-demo.md" 'Paste as the first prompt:')" "$prompt"
+check "auto run: the launch command reads unchanged" "$(fenced "$REPO/.dagents/handoff/2026-11-01-demo.md" 'Launch in ')" "$launch"
 has "auto run: the launch command is the plan's" "$launch" "claude --model sonnet --effort high"
 
 # --- --print --handoff on a stored block in the plan's handoff file ---
@@ -535,6 +545,60 @@ hprompt=$(awk '/^Paste as the first prompt:/ { on = 1; next } on && /^```$/ { if
 check "A10: a stored completion handoff recomputes past a held plan — exits 0" "$status" "0"
 has "A10: a stored completion handoff recomputes past a held plan — the prompt names B" "$hprompt" "Continue \`docs/dagents/plans/2026-10-02-b.md\`"
 lacks "A10: a stored completion handoff recomputes past a held plan — the prompt names no A" "$hprompt" "2026-10-01-a"
+
+# --- The Node checks of the retired node-port-next-step-print suite, on their own HOME ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
+(
+  NP="$TMP/np"
+  mkdir -p "$NP/home"
+  # git.exe opens C:/x under MSYS_NO_PATHCONV, never /tmp/x.
+  if command -v cygpath >/dev/null 2>&1; then NP=$(cygpath -m -l "$NP"); fi
+  export HOME="$NP/home"
+  unset DAGENTS_NODE_VERSION_FOR_TEST DAGENTS_CORE_DIR_FOR_TEST DAGENTS_NEXT_STEP_HANDOFF CLAUDE_CODE_SESSION_ID
+  export DAGENTS_NOW=1700000000 MSYS_NO_PATHCONV=1 DAGENTS_NO_SETTINGS=1
+  NS="$HERE/../../plugins/dagents/scripts/next-step"
+  np_nonode_path() { # PATH with no node: a directory holding it stood in for by links to its other programs
+    local d f m out='' IFS=:
+    for d in $PATH; do
+      if [ -x "$d/node" ]; then
+        m="$NP/nonode/$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '_')"
+        mkdir -p "$m"
+        # Git Bash copies what ln -s names, so the directories (npm's) stay out.
+        for f in "$d"/*; do
+          case ${f##*/} in node | node.exe) continue ;; esac
+          [ -d "$f" ] || ln -s "$f" "$m/" 2>/dev/null
+        done
+        d=$m
+        if command -v cygpath >/dev/null 2>&1; then d=$(cygpath -u "$d"); fi
+      fi
+      out=${out:+$out:}$d
+    done
+    printf '%s\n' "$out"
+  }
+  REPO="$NP/repo"
+  git init -q -b main "$REPO"
+  mkdir -p "$REPO/docs/dagents/plans" "$REPO/docs/dagents/specs"
+  printf '# Spec\n' > "$REPO/docs/dagents/specs/demo.md"
+  PLAN=docs/dagents/plans/2026-11-01-start.md
+  printf '# Start\n\n**Spec:** docs/dagents/specs/demo.md\n**Execution:** inline — `claude --model sonnet --effort high` — small\n\n### Task 1: One\n\nBody.\n' \
+    > "$REPO/$PLAN"
+  git -C "$REPO" add -A && git -C "$REPO" commit -qm init
+
+  out=$(cd "$REPO" && PATH="$(np_nonode_path)" bash "$NS" --print "$PLAN" 2> "$NP/err.nonode")
+  check "no node: exit 2" "$?" 2
+  check "no node: stdout names it" "$out" "next-step: node is required but not on PATH"
+  check "no node: stderr names it" "$(cat "$NP/err.nonode")" "next-step: node is required but not on PATH"
+  # An option's value is not a mode flag: --notes --print names a notes file,
+  # so the call is a write, refused for the missing file, not a print.
+  out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=a1111111-0000-0000-0000-000000000000 bash "$NS" --notes --print "$PLAN" 2>/dev/null)
+  check "--notes --print: the value is no mode flag, a write refused for its notes" "$out" \
+    "next-step: no notes file at $(cd "$REPO" && pwd)/--print"
+  # Without a session id --target mints a key.
+  out=$(cd "$REPO" && bash "$NS" --target --project 2>&1)
+  check "--target --project without a session mints an adhoc key" "$(grep -cE "/\.dagents/handoff/adhoc-[0-9a-f]{8}\.md$" <<<"$out")" 1
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/np.counts"
+)
+read -r pass fail < "$TMP/np.counts"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

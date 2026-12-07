@@ -5,23 +5,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
-import { driftWarning, guardIsolation, jobSeconds, platformSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSlice } from './test-shards.mjs';
+import { driftWarning, guardIsolation, jobSeconds, platformSuites, pluginNodeSuites, selectShard, suiteName, suitePart, suiteParts, suiteSeconds, windowsSeconds, windowsSlice } from './test-shards.mjs';
 
-const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' }, impl: { type: 'string' } } });
+const { values: options } = parseArgs({ options: { shard: { type: 'string' }, list: { type: 'boolean' }, limits: { type: 'boolean' }, jobs: { type: 'string' }, plugin: { type: 'string' }, slice: { type: 'boolean' }, junit: { type: 'string' }, 'platform-only': { type: 'boolean' } } });
 const platformOnly = options['platform-only'] ?? false;
-if (options.impl !== undefined && options.impl !== 'sh') {
-  console.error('test-all: --impl takes sh');
-  process.exit(2);
-}
-if (options.impl !== undefined && (options.slice || platformOnly)) {
-  console.error('test-all: --impl takes no --slice or --platform-only');
-  process.exit(2);
-}
-// The sh pass: the suites of the ported entry points run again on their shell
-// implementation. The node-port suites stay out: they pick each side's
-// implementation themselves.
-const implSh = options.impl === 'sh';
-if (implSh) process.env.DFORGE_IMPL = process.env.DAGENTS_IMPL = 'sh';
 if (options.slice && (options.shard !== undefined || options.plugin !== undefined)) {
   console.error('test-all: --slice runs alone');
   process.exit(2);
@@ -49,6 +36,8 @@ const WINDOWS_JOBS = 2;
 const parallelJobs = options.jobs !== undefined ? Number(options.jobs) : process.platform === 'win32' ? Math.min(WINDOWS_JOBS, availableParallelism()) : availableParallelism();
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// A job's command line as listed and logged: the variables it adds, then its arguments.
+const jobLabel = (args, env = {}) => [...Object.entries(env).map(([name, value]) => `${name}=${value}`), ...args].join(' ');
 const bash = process.env.DR_TEST_BASH ?? 'bash';
 const running = new Set();
 const guardDir = options.list ? null : mkdtempSync(join(tmpdir(), 'workflow-guard-'));
@@ -68,9 +57,9 @@ if (junitDir) mkdirSync(junitDir, { recursive: true });
 const xmlEscape = text => String(text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]);
 // A case runs from the previous ok/FAIL line, the first from the job's first
 // output line, so a suite's setup before any output is left as overhead.
-function writeJunit(args, lines, elapsed, failure) {
+function writeJunit(args, lines, elapsed, failure, spawned) {
   const name = suiteName(args);
-  const title = suitePart(args) ? `${name} ${suitePart(args)}` : name;
+  const title = `${suitePart(args) ? `${name} ${suitePart(args)}` : name}${spawned ? ' spawned' : ''}`;
   const cases = [];
   let previous = lines[0]?.at;
   for (const { at, text } of lines) {
@@ -99,10 +88,11 @@ function writeJunit(args, lines, elapsed, failure) {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { interrupted = true; for (const job of running) stop(job); process.exitCode = 1; });
 // A parallel job's output is held and printed as one block when it ends, so
 // the log reads suite by suite.
-async function run(executable, args, seconds, buffered) {
+async function run(executable, args, seconds, buffered, env = {}) {
   const chunks = [];
   const say = (text, log = console.log) => { if (buffered) chunks.push(Buffer.from(`${text}\n`)); else log(text); };
-  say(`\nRunning ${args.join(' ')}`);
+  const label = jobLabel(args, env);
+  say(`\nRunning ${label}`);
   const started = Date.now();
   let timedOut = false;
   const lines = junitDir ? [] : null;
@@ -110,7 +100,7 @@ async function run(executable, args, seconds, buffered) {
   const job = {};
   running.add(job);
   const ok = await new Promise((resolveRun, reject) => {
-    job.child = spawn(executable, args, { cwd: root, stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit', windowsHide: true, detached: process.platform !== 'win32', env: guardIsolation({ ...process.env, DR_TEST_BASH: bash, DR_TEST_ALL: '1' }, guardDir) });
+    job.child = spawn(executable, args, { cwd: root, stdio: piped ? ['inherit', 'pipe', 'pipe'] : 'inherit', windowsHide: true, detached: process.platform !== 'win32', env: guardIsolation({ ...process.env, ...env, DR_TEST_BASH: bash, DR_TEST_ALL: '1' }, guardDir) });
     const closed = piped ? Promise.all([[job.child.stdout, process.stdout], [job.child.stderr, process.stderr]].map(([stream, relay]) => new Promise(done => {
       const decoder = new StringDecoder('utf8');
       let partial = '';
@@ -139,8 +129,8 @@ async function run(executable, args, seconds, buffered) {
       await Promise.race([closed, new Promise(done => { grace = setTimeout(done, 5000); })]);
       clearTimeout(grace);
       if (piped) { job.child.stdout.destroy(); job.child.stderr.destroy(); }
-      say(`Finished ${args.join(' ')} in ${elapsed.toFixed(1)}s (exit ${code ?? signal})`);
-      if (lines) writeJunit(args, lines, elapsed, code === 0 && !signal ? undefined : `exit ${code ?? signal}`);
+      say(`Finished ${label} in ${elapsed.toFixed(1)}s (exit ${code ?? signal})`);
+      if (lines) writeJunit(args, lines, elapsed, code === 0 && !signal ? undefined : `exit ${code ?? signal}`, env.DR_RUN_SPAWNED === '1');
       // A timed-out or killed job has already failed; a warning would repeat it.
       const warning = timedOut || signal || interrupted ? undefined : driftWarning(args, elapsed, seconds);
       if (warning !== undefined) say(warning);
@@ -152,8 +142,8 @@ async function run(executable, args, seconds, buffered) {
   return ok;
 }
 // The cockpit's tests need the claude CLI; CI runs them in their own pinned-CLI step.
-const hasClaude = !options.list && !platformOnly && !implSh && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
-if (!options.list && !platformOnly && !implSh && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
+const hasClaude = !options.list && !platformOnly && process.platform !== 'win32' && spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+if (!options.list && !platformOnly && !hasClaude) console.log(`Skipped claude plugin test: ${process.platform === 'win32' ? 'not run on Windows' : 'claude not found'}`);
 // npm installs tsc on Windows as tsc.cmd, which Node spawns only through a
 // shell (EINVAL without one since the April 2024 security releases), so there
 // both the probe and the job run it through cmd.exe.
@@ -182,10 +172,32 @@ function coreJobs(plugin, limits) {
   }
   return files.map(name => `tests/${plugin}/core/${name}`).map(path => [process.execPath, ['--test', path], limits[path] ?? 600]);
 }
+// A converted suite runs once in process; with DR_SPAWNED_PASS=1 (the Linux
+// shards of a full run) it runs again with DR_RUN_SPAWNED=1, its calls then
+// spawning the real wrappers.
+function pluginNodeJobs(plugin) {
+  const dir = resolve(root, `tests/${plugin}`);
+  const onDisk = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.test.mjs')).map(name => `tests/${plugin}/${name}`) : [];
+  const listed = Object.keys(pluginNodeSuites).filter(path => path.startsWith(`tests/${plugin}/`)).sort();
+  const problems = [
+    ...onDisk.filter(path => !Object.hasOwn(pluginNodeSuites, path)).map(path => `${path}: not listed in pluginNodeSuites in scripts/test-shards.mjs`),
+    ...listed.filter(path => !existsSync(resolve(root, path))).map(path => `${path}: listed in pluginNodeSuites in scripts/test-shards.mjs but missing`),
+    ...listed.filter(path => !Object.hasOwn(windowsSeconds, path)).map(path => `${path}: no weight in scripts/test-shards.mjs; add it to windowsSeconds`),
+  ];
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`test-all: ${problem}`);
+    process.exit(1);
+  }
+  const spawnedPass = process.env.DR_SPAWNED_PASS === '1';
+  return listed.flatMap(path => [
+    [process.execPath, ['--test', path], pluginNodeSuites[path]],
+    ...(spawnedPass ? [[process.execPath, ['--test', path], pluginNodeSuites[path], { DR_RUN_SPAWNED: '1' }]] : []),
+  ]);
+}
 // DR_TEST_ALL tells a suite that every other suite runs as its own job, so
 // the acceptance checks that re-run whole suites skip those re-runs.
-function shellJobs(plugin, only = () => true) {
-  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => (name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')) && only(name)).sort().flatMap(name => {
+function shellJobs(plugin) {
+  return readdirSync(resolve(root, `tests/${plugin}`)).filter(name => name.endsWith('.test.sh') || name.endsWith('.acceptance.sh')).sort().flatMap(name => {
     const path = `tests/${plugin}/${name}`;
     const platform = platformSuites[path];
     if (platformOnly ? platform !== process.platform : platform !== undefined && platform !== process.platform) {
@@ -195,9 +207,9 @@ function shellJobs(plugin, only = () => true) {
     return (suiteParts[path] ?? [[]]).map(part => [bash, [path, ...part], suiteSeconds[path] ?? 600]);
   });
 }
-const jobs = implSh ? shellJobs(options.plugin ?? 'dforge', name => /^(auto-run|next-step)/.test(name))
-  : platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
+const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
+  ...pluginNodeJobs('dagents'),
   ...coreJobs('dagents', {
       'tests/dagents/core/context.test.mjs': 730,
       'tests/dagents/core/entry.test.mjs': 40,
@@ -216,9 +228,9 @@ const jobs = implSh ? shellJobs(options.plugin ?? 'dforge', name => /^(auto-run|
   ...tscJobs('dagents'),
 ] : [
   [process.execPath, ['scripts/validate-repository.mjs'], 60],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 240],
-  // The node-port acceptance file reads Linux process counts and the twin's sh
-  // pass; under Git Bash it outran this job's bound without a result.
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
+  // The node-port acceptance file reads Linux process counts; under Git Bash
+  // it outran this job's bound without a result.
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs', ...(process.platform === 'win32' ? [] : ['tests/node-port-main-gap.acceptance.test.mjs'])], 1200],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
   ...coreJobs('dforge', {
@@ -236,12 +248,13 @@ const jobs = implSh ? shellJobs(options.plugin ?? 'dforge', name => /^(auto-run|
       'tests/dforge/core/session.test.mjs': 1730,
     }),
   ...shellJobs('dforge'),
+  ...pluginNodeJobs('dforge'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 300], ['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
   ...tscJobs('dforge'),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);
 if (options.list) {
-  for (const [, args, seconds] of selected) console.log(options.limits ? `${seconds}\t${args.join(' ')}` : args.join(' '));
+  for (const [, args, seconds, env] of selected) console.log(options.limits ? `${seconds}\t${jobLabel(args, env)}` : jobLabel(args, env));
 } else {
   const workers = Math.min(parallelJobs, selected.length);
   if (workers > 1) console.log(`Running ${selected.length} jobs, ${workers} at a time (--jobs 1 runs them in order)`);
@@ -256,8 +269,8 @@ if (options.list) {
   let success = true;
   await Promise.all(Array.from({ length: workers }, async () => {
     while (next < queue.length && !interrupted) {
-      const [executable, args, seconds] = queue[next++];
-      if (!await run(executable, args, seconds * load, workers > 1)) success = false;
+      const [executable, args, seconds, env] = queue[next++];
+      if (!await run(executable, args, seconds * load, workers > 1, env)) success = false;
     }
   }));
   process.exitCode = success && !interrupted ? 0 : 1;

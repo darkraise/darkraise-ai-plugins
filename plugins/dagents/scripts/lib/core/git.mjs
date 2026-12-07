@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnFound, toNative } from './paths.mjs';
+import { registerReset } from './reset.mjs';
 
 const cache = new Map();
+registerReset(() => cache.clear());
 
 function head(gitDir) {
   const text = readFileSync(path.join(gitDir, 'HEAD'), 'utf8').replace(/\r?\n$/, '');

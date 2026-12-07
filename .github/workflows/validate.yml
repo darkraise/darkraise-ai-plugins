@@ -1,6 +1,7 @@
 name: Validate marketplace
-# ci-scope.mjs finds the last full run by this title's "(full)" suffix.
-run-name: Validate marketplace (${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scope != 'slice')) && 'full' || 'slice' }})
+# ci-scope.mjs finds the last full run by this title's "(full)" suffix; a
+# record run is titled "(record)", so it is never read as one.
+run-name: Validate marketplace (${{ inputs.record && 'record' || (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scope != 'slice')) && 'full' || 'slice' }})
 
 on:
   push:
@@ -20,6 +21,10 @@ on:
         description: "the commit a slice dispatch compares against"
         type: string
         default: ''
+      record:
+        description: "record the core twin cases' shell results on every runner; runs nothing else"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +43,9 @@ jobs:
   # commit. A green push slice of main releases too, unless the last full run
   # of main failed. A nightly run whose commit a full run already validated, or that
   # only release commits follow, runs nothing.
+  # A record dispatch runs only the record jobs: every other job needs scope.
   scope:
+    if: ${{ !inputs.record }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -168,12 +175,11 @@ jobs:
 
       - name: Run maintained regression suites
         timeout-minutes: 25
+        # A full run runs each tests/dforge/*.test.mjs suite a second time,
+        # its calls spawning the real wrappers (DR_RUN_SPAWNED=1).
+        env:
+          DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
-
-      - name: Run auto-run and next-step suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 16
-        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --shard ${{ matrix.shard }} --impl sh
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
@@ -224,9 +230,11 @@ jobs:
             echo "dagents=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # A change to a shell file the Node port mirrors must change its module too
-  # (scripts/check-twins.mjs). A schedule, or a dispatch with no from, has no
-  # range to judge. Not in release's needs: a full run skips it.
+  # A change to a shell file the Node port mirrors must change one of its
+  # modules or recordings too, unless a commit message of the range carries a
+  # Twin-exempt line for the file (scripts/check-twins.mjs). A schedule, or a
+  # dispatch with no from, has no range to judge. Not in release's needs: a
+  # full run skips it.
   twins:
     needs: scope
     if: needs.scope.outputs.run == 'true' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.from != '')
@@ -335,12 +343,11 @@ jobs:
 
       - name: Run dagents regression suites
         timeout-minutes: 25
+        # A full run runs each tests/dagents/*.test.mjs suite a second time,
+        # its calls spawning the real wrappers (DR_RUN_SPAWNED=1).
+        env:
+          DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}
-
-      - name: Run dagents auto-run and next-step suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 16
-        run: timeout --kill-after=10s 900s node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }} --impl sh
 
   windows:
     name: Windows (${{ matrix.shard }})
@@ -487,29 +494,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
-      # The steps above again on the shell implementation of auto-run and
-      # next-step, before flock is installed.
-      - name: dforge smoke suite on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 8
-        env:
-          DFORGE_IMPL: sh
-        run: bash tests/dforge/macos-smoke.test.sh
-      - name: dagents smoke suite on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 8
-        env:
-          DAGENTS_IMPL: sh
-        run: bash tests/dagents/macos-smoke.test.sh
-      - name: macOS-only suites on the shell implementation
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        env:
-          DFORGE_IMPL: sh
-          DAGENTS_IMPL: sh
-        run: |
-          node scripts/test-all.mjs --platform-only
-          node scripts/test-all.mjs --platform-only --plugin dagents
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.
@@ -522,13 +506,147 @@ jobs:
         timeout-minutes: 15
         run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
 
+  # A record dispatch stores the shell side of every core twin case
+  # (DR_SHELL_RECORD=1) on each platform, twice on two runners; record-compare
+  # fails when the two passes differ and uploads recordings-<platform>.
+  record:
+    name: record ${{ matrix.platform }} ${{ matrix.plugin }} (pass ${{ matrix.pass }})
+    if: ${{ inputs.record }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 215
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, win32, darwin]
+        plugin: [dforge, dagents]
+        pass: [1, 2]
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: win32
+            runner: windows-latest
+          - platform: darwin
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install Linux prerequisites
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: |
+          missing=()
+          command -v jq > /dev/null || missing+=(jq)
+          command -v rg > /dev/null || missing+=(ripgrep)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            timeout 120s sudo apt-get update
+            timeout 60s sudo apt-get install -y "${missing[@]}"
+          fi
+      - name: Install Windows prerequisites
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          choco install jq ripgrep --yes --no-progress
+          $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
+          if (-not (Test-Path "$tools\jq.exe")) { throw "no jq.exe in $tools" }
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      # As the macos job's core step runs: bash 3.2 first, flock installed.
+      - name: Install macOS prerequisites
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          brew install coreutils jq flock
+          mkdir -p "$RUNNER_TEMP/bash32"
+          ln -s /bin/bash "$RUNNER_TEMP/bash32/bash"
+          echo "$RUNNER_TEMP/bash32" >> "$GITHUB_PATH"
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+      - name: Record the core twin cases
+        if: runner.os != 'Windows'
+        timeout-minutes: 200
+        env:
+          DR_SHELL_RECORD: "1"
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          export DR_RECORD_DIR="$RUNNER_TEMP/recorded/$PLUGIN"
+          mkdir -p "$DR_RECORD_DIR"
+          node --test tests/"$PLUGIN"/core/*.test.mjs
+          ls -l "$DR_RECORD_DIR"
+      # From pwsh with the environment the windows job's suites run in.
+      - name: Record the core twin cases (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 200
+        shell: pwsh
+        env:
+          DR_SHELL_RECORD: "1"
+          DR_TEST_BASH: C:/Program Files/Git/bin/bash.exe
+          MSYS: winsymlinks:nativestrict
+          PLUGIN: ${{ matrix.plugin }}
+        run: |
+          $env:DR_RECORD_DIR = Join-Path $env:RUNNER_TEMP "recorded/$env:PLUGIN"
+          New-Item -ItemType Directory -Force -Path $env:DR_RECORD_DIR | Out-Null
+          node --test "tests/$env:PLUGIN/core/*.test.mjs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem $env:DR_RECORD_DIR
+      - uses: actions/upload-artifact@v4
+        with:
+          name: record-${{ matrix.platform }}-${{ matrix.plugin }}-${{ matrix.pass }}
+          path: ${{ runner.temp }}/recorded
+          retention-days: 14
+          if-no-files-found: error
+
+  record-compare:
+    name: record ${{ matrix.platform }} (compare)
+    needs: record
+    if: ${{ !cancelled() && inputs.record }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, win32, darwin]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: record-${{ matrix.platform }}-*-1
+          path: pass1
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: record-${{ matrix.platform }}-*-2
+          path: pass2
+          merge-multiple: true
+      - name: Compare the two passes
+        run: |
+          for pass in pass1 pass2; do
+            for plugin in dforge dagents; do
+              if ! ls "$pass/$plugin"/*.json > /dev/null 2>&1; then
+                echo "::error::$pass has no $plugin recordings"
+                exit 1
+              fi
+            done
+          done
+          if ! diff -rq pass1 pass2; then
+            diff -r pass1 pass2 | head -c 20000
+            echo "::error::the two passes recorded different results"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recordings-${{ matrix.platform }}
+          path: pass1
+          retention-days: 14
+          if-no-files-found: error
+
   # ci-scope.mjs releases a run of main in which every job it runs passed: a
   # full run, or a push slice while the last full run of main is not red. The
   # dispatch carries the commit, and release.mjs releases nothing if main
   # moved past it.
   release:
     needs: [scope, validate, validate-shards, dagents-changes, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.record }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

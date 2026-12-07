@@ -111,7 +111,8 @@ export function pause(point) {
 }
 
 // dr_fail_at: true when DFORGE_FAIL_AT names the point, whose read then
-// fails as a failed jq or awk read does in the shell.
+// fails as a failed jq or awk read does in the shell; at `lock`, every lock
+// fails to be taken (locked in lock.mjs).
 export function failAt(point) {
   const at = process.env.DFORGE_FAIL_AT;
   return Boolean(at) && at === point;

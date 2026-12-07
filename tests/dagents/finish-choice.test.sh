@@ -163,13 +163,14 @@ printf '{"finishAction":"pr"}\n' > "$HOME/.dagents/config.json"
 fc get --plan docs/plans/e.md >/dev/null
 check "setting: an empty record is replaced, never truncated" \
   "$([ "$(ino .dagents/sdd/e/finish.json)" != "$before" ] && echo replaced || echo truncated):$(jq -r .action .dagents/sdd/e/finish.json)" "replaced:pr"
-if command -v flock >/dev/null 2>&1; then
+# Counts flock calls: MSYS takes the lock directory, never flock.
+if command -v flock >/dev/null 2>&1 && ! [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then
   printf '#!/usr/bin/env bash\nprintf "x\\n" >> "%s"\nexec flock "$@"\n' "$TMP/flock-calls" > "$TMP/flock-count"
   chmod +x "$TMP/flock-count"
   DAGENTS_FLOCK="$TMP/flock-count" fc set keep --plan docs/plans/p.md >/dev/null
   check "set: runs under the record's lock" "$(cat "$TMP/flock-calls" 2>/dev/null | wc -l | tr -d ' ')" "1"
 else
-  printf "skip - set: runs under the record's lock: no flock\n"
+  printf "skip - set: runs under the record's lock: no flock, or MSYS\n"
 fi
 fc clear unexpected --plan docs/plans/p.md >/dev/null 2>&1; clear_rc=$?
 rm -f .dagents/sdd/finish.json

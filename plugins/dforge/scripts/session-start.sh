@@ -303,35 +303,34 @@ if [ -n "$roadmap_root" ] && ! command -v node >/dev/null 2>&1; then
   esac
 fi
 
-# auto-run and next-step run on node 22 or newer unless DFORGE_IMPL=sh, and the
-# Stop hooks pass silently without it, so every start says so. An older node
-# leaves a marker beside the turn stamp, so the Stop hooks start no node to
-# read the version.
+# auto-run and next-step run on node 22 or newer, and the Stop hooks pass
+# silently without it, so every start says so. An older node leaves a marker
+# beside the turn stamp, so the Stop hooks start no node to read the version.
+# The variable that chose the retired shell implementation gets one notice.
+[ -z "${DFORGE_IMPL:-}" ] || context="${context}\n\n$(escape_for_json "dforge: DFORGE_IMPL is no longer read; auto-run and next-step run on node")"
 node_line=""
-if [ "${DFORGE_IMPL:-}" != sh ]; then
-  if ! command -v node >/dev/null 2>&1; then
-    node_line="dforge: auto-run and next-step need node 22 or newer on PATH"
-  else
-    oldnode_marker=""
-    if [ -n "${HOME:-}" ] && [ -n "${session_id:-}" ]; then
-      oldnode_marker="${HOME}/.claude/dforge/sessions/turns/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-').oldnode"
-    fi
-    node_version=${DFORGE_NODE_VERSION_FOR_TEST:-$(node -p process.versions.node 2>/dev/null)}
-    node_version=${node_version%$'\r'}
-    case ${node_version%%.*} in
-      '' | *[!0-9]*) ;;
-      *)
-        if [ "${node_version%%.*}" -lt 22 ]; then
-          node_line="dforge: auto-run and next-step need node 22 or newer on PATH (found $node_version)"
-          [ -z "$oldnode_marker" ] || { mkdir -p "$(dirname "$oldnode_marker")" && : > "$oldnode_marker"; } 2>/dev/null || true
-        elif [ -n "$oldnode_marker" ]; then
-          rm -f "$oldnode_marker" 2>/dev/null
-        fi
-        ;;
-    esac
+if ! command -v node >/dev/null 2>&1; then
+  node_line="dforge: auto-run and next-step need node 22 or newer on PATH"
+else
+  oldnode_marker=""
+  if [ -n "${HOME:-}" ] && [ -n "${session_id:-}" ]; then
+    oldnode_marker="${HOME}/.claude/dforge/sessions/turns/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-').oldnode"
   fi
-  [ -z "$node_line" ] || context="${context}\n\n$(escape_for_json "$node_line")"
+  node_version=${DFORGE_NODE_VERSION_FOR_TEST:-$(node -p process.versions.node 2>/dev/null)}
+  node_version=${node_version%$'\r'}
+  case ${node_version%%.*} in
+    '' | *[!0-9]*) ;;
+    *)
+      if [ "${node_version%%.*}" -lt 22 ]; then
+        node_line="dforge: auto-run and next-step need node 22 or newer on PATH (found $node_version)"
+        [ -z "$oldnode_marker" ] || { mkdir -p "$(dirname "$oldnode_marker")" && : > "$oldnode_marker"; } 2>/dev/null || true
+      elif [ -n "$oldnode_marker" ]; then
+        rm -f "$oldnode_marker" 2>/dev/null
+      fi
+      ;;
+  esac
 fi
+[ -z "$node_line" ] || context="${context}\n\n$(escape_for_json "$node_line")"
 
 # GNU timeout under neither name (macOS ships none): suite-run, task-step and
 # the review runners refuse to start, so every start says how to install it.

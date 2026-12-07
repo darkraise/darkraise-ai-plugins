@@ -1,0 +1,1362 @@
+{
+  "_plan_roots: dforge_stores_init '<TMP>/bare'; _plan_roots '<TMP>/bare' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/bare/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/bare/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/bare\t\n<TMP:long-fwd>/bare/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/bare\t\n"
+  },
+  "_plan_roots: dforge_stores_init '<TMP>/main'; _plan_roots '<TMP>/main' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/main/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/main\t\n<TMP:long-fwd>/main/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/main\t\n<TMP:long-fwd>/alane/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/alane\t\n<TMP:long-fwd>/lane/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/lane\t\n<TMP:long-fwd>/ws/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/ws\t\n<TMP:long-fwd>/wsr/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wsr\t\n<TMP:long-fwd>/wt/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wt\t\n"
+  },
+  "_plan_roots: dforge_stores_init '<TMP>/outside'; _plan_roots '<TMP>/outside' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/outside/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/outside/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/outside\t\n"
+  },
+  "_plan_roots: dforge_stores_init '<TMP>/wt'; _plan_roots '<TMP>/wt' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/wt/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wt/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wt\t\n<TMP:long-fwd>/main/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/main\t\n<TMP:long-fwd>/alane/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/alane\t\n<TMP:long-fwd>/lane/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/lane\t\n<TMP:long-fwd>/ws/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/ws\t\n<TMP:long-fwd>/wsr/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wsr\t\n<TMP:long-fwd>/wt/docs/dforge\tdocs/dforge\n<TMP:long-fwd>/wt\t\n"
+  },
+  "_programme_cell: _programme_cell '' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_cell: _programme_cell '-' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_cell: _programme_cell '`-`' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_cell: _programme_cell '``' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_cell: _programme_cell '`x`' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "x\n"
+  },
+  "_programme_parents: _programme_parents '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "_programme_parents: _programme_parents '<TMP>/main' 'docs/dforge/specs/s2.md' 'docs/dforge/specs/full.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\n"
+  },
+  "_programme_parents: _programme_parents '<TMP>/main' 'nothing' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_scope_all: _programme_scope_all '<TMP>/bare' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "register\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/s3-reg.md\n"
+  },
+  "_programme_scope_all: _programme_scope_all '<TMP>/main' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "_programme_scope_all: _programme_scope_all '<TMP>/wt' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/bare' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\n"
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' 'docs/dforge/plans/2026-01-04-full.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' 'docs/dforge/plans/2026-01-06-s2b.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' 'docs/dforge/plans/2026-01-10-bare.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_scope_plan: _programme_scope_plan '<TMP>/main' 'docs/dforge/plans/nosuch.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_programme_spec: _programme_spec '<TMP>/main/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/specs/light.md\n"
+  },
+  "_programme_spec: _programme_spec '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/specs/standard.md\n"
+  },
+  "_programme_spec: _programme_spec '<TMP>/main/docs/dforge/plans/2026-01-07-s2c.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "`docs/dforge/specs/s2.md\n"
+  },
+  "_programme_spec: _programme_spec '<TMP>/main/docs/dforge/plans/2026-01-09-lettered.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/bare' '<TMP>/bare/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t4\n"
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t4\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t2\n"
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\t1\n"
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-04-full.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t1\n"
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-10-bare.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_register_plan_rows: _register_plan_rows '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t4\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t2\n"
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap './docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap 'docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap 'docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap 'docs/dforge/roadmaps/x.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap 'docs/forge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_is_roadmap: _roadmap_is_roadmap 'roadmap.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_roadmap_ws_load: _roadmap_ws_load in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001e./docs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001e./docs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/bare/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/bare/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/bare'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001e./docs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001e./docs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-02-light.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED=''; dforge_stores_init '<TMP>/main'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class ''; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class '-'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\u001e4\u001e-\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class './docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class '<TMP>/main/docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001e<TMP>/main/docs/dforge/specs/s2.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'auth'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\u001e3\u001eauth\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-01-done.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-02-light.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "stale\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-08-notask.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/plans/2026-01-08-notask.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/plans/2026-01-09-lettered.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-09-lettered.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s2.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\u001e1\u001edocs/dforge/plans/2026-01-06-s2b.md\u001e<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\u001e1\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s3.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "finished\u001e2\u001edocs/dforge/specs/s3.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s4.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "unrecorded\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'docs/dforge/specs/s5.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\u001e2\u001edocs/dforge/specs/s5.md\u001e\u001e0\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_class: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md'; dforge_stores_init '<TMP>/main'; _route_class 'other/elsewhere.md'; printf '%s\\n' \"$_ROUTE_CLASS\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "elsewhere\n"
+  },
+  "_route_counted: _route_counted '<TMP>/bare/x/2026-01-01-y.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/2026-01-02-x/.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/2026-01-04-s2old.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/2026-01-05-same.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/2026-01-06-s2b.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_counted: _route_counted '<TMP>/main/docs/dforge/plans/nodate.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/crlf/epic.md' 'docs/dforge/specs/s1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/crlf/s3-reg.md' 'docs/dforge/specs/s3.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/main/docs/dforge/registers/epic.md' 'docs/dforge/specs/s3.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/main/docs/dforge/registers/epic.md' 'docs/superpowers/specs/light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/main/docs/dforge/registers/m1.md' 'docs/dforge/specs/s1.md' in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/main/docs/dforge/registers/s3-reg.md' './docs/dforge/specs/s3.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_covers: _route_covers '<TMP>/main/docs/dforge/registers/s3-reg.md' 'docs/dforge/specs/s3.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/bare' _ROUTE_PRIMARY='<TMP>/bare' _ROUTE_RUNS=$(ar_runs_json '<TMP>/bare' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-02-light.md' '<TMP>/bare/docs/dforge/plans/2026-01-02-light.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/bare' _ROUTE_PRIMARY='<TMP>/bare' _ROUTE_RUNS=$(ar_runs_json '<TMP>/bare' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-03-standard.md' '<TMP>/bare/docs/dforge/plans/2026-01-03-standard.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/bare' _ROUTE_PRIMARY='<TMP>/bare' _ROUTE_RUNS=$(ar_runs_json '<TMP>/bare' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-04-full.md' '<TMP>/bare/docs/dforge/plans/2026-01-04-full.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/bare' _ROUTE_PRIMARY='<TMP>/bare' _ROUTE_RUNS=$(ar_runs_json '<TMP>/bare' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-06-s2b.md' '<TMP>/bare/docs/dforge/plans/2026-01-06-s2b.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/bare' _ROUTE_PRIMARY='<TMP>/bare' _ROUTE_RUNS=$(ar_runs_json '<TMP>/bare' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-09-lettered.md' '<TMP>/bare/docs/dforge/plans/2026-01-09-lettered.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='' _ROUTE_RUNS=$(ar_runs_json '' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-02-light.md' '<TMP>/main/docs/dforge/plans/2026-01-02-light.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='' _ROUTE_RUNS=$(ar_runs_json '' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-03-standard.md' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/ws\tlive2\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='' _ROUTE_RUNS=$(ar_runs_json '' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-04-full.md' '<TMP>/main/docs/dforge/plans/2026-01-04-full.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/wt\tlive1\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='' _ROUTE_RUNS=$(ar_runs_json '' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-06-s2b.md' '<TMP>/main/docs/dforge/plans/2026-01-06-s2b.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='' _ROUTE_RUNS=$(ar_runs_json '' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-09-lettered.md' '<TMP>/main/docs/dforge/plans/2026-01-09-lettered.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-02-light.md' '<TMP>/main/docs/dforge/plans/2026-01-02-light.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-03-standard.md' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/ws\tlive2\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-04-full.md' '<TMP>/main/docs/dforge/plans/2026-01-04-full.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/wt\tlive1\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-06-s2b.md' '<TMP>/main/docs/dforge/plans/2026-01-06-s2b.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/main' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-09-lettered.md' '<TMP>/main/docs/dforge/plans/2026-01-09-lettered.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/wt' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-02-light.md' '<TMP>/wt/docs/dforge/plans/2026-01-02-light.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/wt' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-03-standard.md' '<TMP>/wt/docs/dforge/plans/2026-01-03-standard.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/ws\tlive2\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/wt' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-04-full.md' '<TMP>/wt/docs/dforge/plans/2026-01-04-full.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/wt\tlive1\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/wt' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-06-s2b.md' '<TMP>/wt/docs/dforge/plans/2026-01-06-s2b.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_route_held: ROUTE_ROOT='<TMP>/wt' _ROUTE_PRIMARY='<TMP>/main' _ROUTE_RUNS=$(ar_runs_json '<TMP>/main' 2>/dev/null) || _ROUTE_RUNS='[]'; _route_held 'docs/dforge/plans/2026-01-09-lettered.md' '<TMP>/wt/docs/dforge/plans/2026-01-09-lettered.md'; s=$?; printf '%s\\n' \"$_ROUTE_HOLD\"; exit $s in <TMP>/main": {
+    "status": 1,
+    "stderr": "",
+    "stdout": "\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/bare'; _spec_plan_files '<TMP>/bare' 'docs/dforge/specs/s3.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2026-01-01-s3.md\t<TMP:long-fwd>/bare/docs/dforge/plans/2026-01-01-s3.md\t\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/main'; _spec_plan_files '<TMP>/main' '' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2025-12-01-s4.md\t<TMP:long-fwd>/main/docs/dforge/plans/2025-12-01-s4.md\t\ndocs/dforge/plans/2026-01-01-done.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-01-done.md\t\ndocs/dforge/plans/2026-01-01-s3.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-01-s3.md\t\ndocs/dforge/plans/2026-01-02-light.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-02-light.md\t\ndocs/dforge/plans/2026-01-04-full.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-04-full.md\t\ndocs/dforge/plans/2026-01-04-s2old.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-04-s2old.md\t\ndocs/dforge/plans/2026-01-06-s2b.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\t012\ndocs/dforge/plans/2026-01-07-s2c.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-07-s2c.md\t\ndocs/dforge/plans/2026-01-10-bare.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-10-bare.md\t\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/main'; _spec_plan_files '<TMP>/main' './docs/dforge/specs/s5.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/main'; _spec_plan_files '<TMP>/main' 'docs/dforge/specs/prog.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2026-01-03-standard.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-03-standard.md\t2\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/main'; _spec_plan_files '<TMP>/main' 'docs/dforge/specs/s2.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2026-01-01-done.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-01-done.md\t\ndocs/dforge/plans/2026-01-04-s2old.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-04-s2old.md\t\ndocs/dforge/plans/2026-01-06-s2b.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-06-s2b.md\t012\ndocs/dforge/plans/2026-01-07-s2c.md\t<TMP:long-fwd>/main/docs/dforge/plans/2026-01-07-s2c.md\t\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/main'; _spec_plan_files '<TMP>/main' 'docs/forge/specs/s4.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2025-12-01-s4.md\t<TMP:long-fwd>/main/docs/dforge/plans/2025-12-01-s4.md\t\n"
+  },
+  "_spec_plan_files: dforge_stores_init '<TMP>/wt'; _spec_plan_files '<TMP>/wt' 'docs/dforge/specs/s2.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "docs/dforge/plans/2026-01-01-done.md\t<TMP:long-fwd>/wt/docs/dforge/plans/2026-01-01-done.md\t\ndocs/dforge/plans/2026-01-04-s2old.md\t<TMP:long-fwd>/wt/docs/dforge/plans/2026-01-04-s2old.md\t\ndocs/dforge/plans/2026-01-06-s2b.md\t<TMP:long-fwd>/wt/docs/dforge/plans/2026-01-06-s2b.md\t012\ndocs/dforge/plans/2026-01-07-s2c.md\t<TMP:long-fwd>/wt/docs/dforge/plans/2026-01-07-s2c.md\t\n"
+  },
+  "programme_registers: programme_registers '<TMP>/bare' 'docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_registers: programme_registers '<TMP>/main' 'docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n<TMP:long-fwd>/main/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_registers: programme_registers '<TMP>/main' 'docs/dforge/registers/none.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/none.md\n"
+  },
+  "programme_registers: programme_registers '<TMP>/main' 'docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/m2.md\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/bare' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/bare' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/bare' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "register\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/bare' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "register\t<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/bare/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/lane' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/lane' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/lane/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-04-full.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-04-full.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-06-s2b.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-06-s2b.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-10-bare.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/2026-01-10-bare.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/nosuch.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' 'docs/dforge/plans/nosuch.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "programme_scope: programme_scope '<TMP>/main' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/main' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/ws' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/ws' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/ws/docs/dforge/registers/s3-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/wsr' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/m2.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/prog-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/wsr' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/m2.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/epic.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/m1.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/light-reg.md\nregister\t<TMP:long-fwd>/wsr/docs/dforge/registers/prog-reg.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/wt' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "programme_scope: programme_scope '<TMP>/wt' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "programme\tdocs/dforge/roadmap.md\n"
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/bare' '<TMP>/bare/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/bare/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/bare/docs/dforge/registers/light-reg.md\t4\n"
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t4\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t2\n"
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-03-standard.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/prog-reg.md\t1\n"
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-04-full.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t1\n"
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/main' '<TMP>/main/docs/dforge/plans/2026-01-10-bare.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "register_plan_rows: register_plan_rows '<TMP>/main' 'docs/dforge/plans/2026-01-02-light.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\t2\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t1\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t3\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\t4\n<TMP:long-fwd>/main/docs/dforge/registers/m1.md\t2\n"
+  },
+  "roadmap_current: roadmap_current '<TMP>/crlf/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_current: roadmap_current '<TMP>/crlf/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "M1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\n"
+  },
+  "roadmap_current: roadmap_current '<TMP>/main/docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_current: roadmap_current '<TMP>/main/docs/dforge/registers/m1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_current: roadmap_current '<TMP>/main/docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "M1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\n"
+  },
+  "roadmap_file: roadmap_file '<TMP>/bare' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_file: roadmap_file '<TMP>/lane' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_file: roadmap_file '<TMP>/main' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_file: roadmap_file '<TMP>/outside' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_file: roadmap_file '<TMP>/ws' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_file: roadmap_file '<TMP>/wsr' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/wsr/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/bare' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/bare/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/bare' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/bare/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/lane' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_path: roadmap_path '<TMP>/lane' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_path: roadmap_path '<TMP>/main' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/main' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/outside' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/outside/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/outside' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/outside/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/ws' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_path: roadmap_path '<TMP>/ws' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_path: roadmap_path '<TMP>/wsr' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/wsr/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_path: roadmap_path '<TMP>/wsr' in <TMP>/ws": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/wsr/docs/dforge/roadmap.md\n"
+  },
+  "roadmap_registers: roadmap_registers '<TMP>/main' '<TMP>/crlf/m1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/crlf/m1.md\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "roadmap_registers: roadmap_registers '<TMP>/main' '<TMP>/main/docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/s3-reg.md\n"
+  },
+  "roadmap_registers: roadmap_registers '<TMP>/main' 'docs/dforge/registers/m1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/m1.md\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n<TMP:long-fwd>/main/docs/dforge/registers/light-reg.md\n"
+  },
+  "roadmap_registers: roadmap_registers '<TMP>/main' 'docs/dforge/registers/m2.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/m2.md\n<TMP:long-fwd>/main/docs/dforge/registers/epic.md\n"
+  },
+  "roadmap_registers: roadmap_registers '<TMP>/main' 'docs/dforge/registers/none.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main/docs/dforge/registers/none.md\n"
+  },
+  "roadmap_rows: roadmap_rows '<TMP>/crlf/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_rows: roadmap_rows '<TMP>/crlf/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "M2\ttwo\tx\tdocs/dforge/registers/m2.md\tclosed\t-\nM1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\nM3\t\tx\tdocs/dforge/registers/prog-reg.md\topen\t-\n"
+  },
+  "roadmap_rows: roadmap_rows '<TMP>/main/docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_rows: roadmap_rows '<TMP>/main/docs/dforge/registers/m1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "roadmap_rows: roadmap_rows '<TMP>/main/docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "M2\ttwo\tx\tdocs/dforge/registers/m2.md\tclosed\t-\nM1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\nM3\t\tx\tdocs/dforge/registers/prog-reg.md\topen\t-\n"
+  },
+  "roadmap_scan: roadmap_scan '<TMP>/crlf/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "5\t8\t#\tItem\tAssigned\tAcceptance\tState\tNote\n7\t8\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n8\t8\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n9\t8\t3\tunassigned\t`-`\ta\topen\t-\n10\t8\t4\tlabel\tauth\ta\topen\t-\n11\t8\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n12\t8\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n13\t8\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n14\t8\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n15\t8\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n16\t8\t10\twaiting\t-\ta\tverify\tcheck\n17\t8\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n18\t8\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n19\t8\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n"
+  },
+  "roadmap_scan: roadmap_scan '<TMP>/crlf/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "5\t8\tM2\ttwo\tx\t`docs/dforge/registers/m2.md`\tclosed\t-\n6\t8\tM1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\n7\t8\tM3\t\tx\tdocs/dforge/registers/prog-reg.md\topen\t-\n8\t8\tX4\tno\tx\tdocs/dforge/registers/s3-reg.md\topen\t-\n9\t7\tM5\tshort\tx\tdocs/dforge/registers/s3-reg.md\topen\t\n"
+  },
+  "roadmap_scan: roadmap_scan '<TMP>/main/docs/dforge/registers/epic.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "5\t8\t#\tItem\tAssigned\tAcceptance\tState\tNote\n7\t8\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n8\t8\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n9\t8\t3\tunassigned\t`-`\ta\topen\t-\n10\t8\t4\tlabel\tauth\ta\topen\t-\n11\t8\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n12\t8\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n13\t8\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n14\t8\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n15\t8\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n16\t8\t10\twaiting\t-\ta\tverify\tcheck\n17\t8\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n18\t8\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n19\t8\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n"
+  },
+  "roadmap_scan: roadmap_scan '<TMP>/main/docs/dforge/registers/m1.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "5\t8\t#\tItem\tAssigned\tAcceptance\tState\tNote\n7\t8\t1\tepic full\t`docs/dforge/specs/full.md`\ta\topen\t-\n8\t8\t2\tepic light\tdocs/dforge/specs/light.md\ta\tdone\t-\n9\t8\t3\tlater\tdocs/dforge/specs/s2.md\ta\tdeferred\tlater\n10\t8\t4\tnone\t-\ta\topen\t-\n"
+  },
+  "roadmap_scan: roadmap_scan '<TMP>/main/docs/dforge/roadmap.md' in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "5\t8\tM2\ttwo\tx\t`docs/dforge/registers/m2.md`\tclosed\t-\n6\t8\tM1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-\n7\t8\tM3\t\tx\tdocs/dforge/registers/prog-reg.md\topen\t-\n8\t8\tX4\tno\tx\tdocs/dforge/registers/s3-reg.md\topen\t-\n9\t7\tM5\tshort\tx\tdocs/dforge/registers/s3-reg.md\topen\t\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/bare'; route_rows < <(printf '%s' '<TMP>/bare/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n<TMP>/bare/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-02-light.md\nContinue `docs/dforge/plans/2026-01-02-light.md` with dforge:executing-plans.\nclaude --model sonnet --effort high\ndocs/dforge/plans/2026-01-02-light.md\n\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/bare' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/bare'; route_rows < <(printf '%s' '<TMP>/bare/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n<TMP>/bare/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n<TMP>/bare/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-02-light.md\nContinue `docs/dforge/plans/2026-01-02-light.md` with dforge:executing-plans.\nclaude --model sonnet --effort high\ndocs/dforge/plans/2026-01-02-light.md\n\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' ''); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\n\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' ''); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\n\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-02-light.md\nOpen a lane for `docs/dforge/plans/2026-01-02-light.md`: run `scripts/workspace lane open --plan docs/dforge/plans/2026-01-02-light.md --launch` in <TMP:long-fwd>/ws.\nclaude --model sonnet --effort high\ndocs/dforge/plans/2026-01-02-light.md\n<TMP:long-fwd>/ws\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-02-light.md\nOpen a lane for `docs/dforge/plans/2026-01-02-light.md`: run `scripts/workspace lane open --plan docs/dforge/plans/2026-01-02-light.md --launch` in <TMP:long-fwd>/ws.\nclaude --model sonnet --effort high\ndocs/dforge/plans/2026-01-02-light.md\n<TMP:long-fwd>/ws\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\n\nlaunch-design\n\n\n`docs/dforge/plans/2026-01-03-standard.md` in <TMP:long-fwd>/ws (session live2)\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\n\nlaunch-design\n\n\n`docs/dforge/plans/2026-01-03-standard.md` in <TMP:long-fwd>/ws (session live2)\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\ndocs/dforge/specs/s5.md\n`docs/dforge/specs/s5.md`: write its plan with dforge:writing-plans.\nlaunch-design\n\n\n`docs/dforge/plans/2026-01-04-full.md` in <TMP>/wt (session live1); `docs/dforge/plans/2026-01-03-standard.md` in <TMP:long-fwd>/ws (session live2)\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t2\tspec, no plan\tdocs/dforge/specs/s5.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t12\theld by a claim\tdocs/dforge/plans/2026-01-03-standard.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "spec\ndocs/dforge/specs/s5.md\n`docs/dforge/specs/s5.md`: write its plan with dforge:writing-plans.\nlaunch-design\n\n\n`docs/dforge/plans/2026-01-04-full.md` in <TMP>/wt (session live1); `docs/dforge/plans/2026-01-03-standard.md` in <TMP:long-fwd>/ws (session live2)\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\n-\nRule on the open rows with dforge:brainstorming.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\n-\nRule on the open rows with dforge:brainstorming.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\nauth\n`auth`: write its spec in a fresh session.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "label\nauth\n`auth`: write its spec in a fresh session.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-06-s2b.md\nResume `docs/dforge/plans/2026-01-06-s2b.md` in <TMP:long-fwd>/wt (no live session) with dforge:resume-execution. If it was abandoned, record it in completed.md or delete it.\n\ndocs/dforge/plans/2026-01-06-s2b.md\n<TMP:long-fwd>/wt\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n<TMP>/main/docs/dforge/registers/epic.md\t11\theld by a run\t`docs/dforge/plans/2026-01-04-full.md`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-06-s2b.md\nResume `docs/dforge/plans/2026-01-06-s2b.md` in <TMP:long-fwd>/wt (no live session) with dforge:resume-execution. If it was abandoned, record it in completed.md or delete it.\n\ndocs/dforge/plans/2026-01-06-s2b.md\n<TMP:long-fwd>/wt\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\nAwaiting your check (verify): #10. Assigned outside this repository: #7. Spec plans exist, outcome unrecorded: #8.\nlaunch-design\n\n\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t7\telsewhere\tother/elsewhere.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t8\tunrecorded\t`docs/dforge/specs/s4.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t9\tstale\tdocs/dforge/plans/2026-01-01-done.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\nAwaiting your check (verify): #10. Assigned outside this repository: #7. Spec plans exist, outcome unrecorded: #8.\nlaunch-design\n\n\n\n#10\n#6\n#9\n#7\n#8\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/s3-reg.md\t1\tfollow\tdocs/dforge/specs/s3.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/s3-reg.md\t2\tfollow too\tdocs/dforge/specs/s3.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "followup\ndocs/dforge/specs/s3.md\n`docs/dforge/specs/s3.md`: write a follow-up plan for rows #1, #2 with dforge:writing-plans.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/s3-reg.md\t1\tfollow\tdocs/dforge/specs/s3.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/s3-reg.md\t2\tfollow too\tdocs/dforge/specs/s3.md\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "followup\ndocs/dforge/specs/s3.md\n`docs/dforge/specs/s3.md`: write a follow-up plan for rows #1, #2 with dforge:writing-plans.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "milestone\n\nAwaiting your check (verify): #10. Built, awaiting the audit: #6. Milestone M1 (one) has nothing else open: audit and close it with dforge:closing-a-milestone.\nlaunch-design\n\n\n\n#10\n#6\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1\tone\tx\tdocs/dforge/registers/m1.md\topen\t-' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "milestone\n\nAwaiting your check (verify): #10. Built, awaiting the audit: #6. Milestone M1 (one) has nothing else open: audit and close it with dforge:closing-a-milestone.\nlaunch-design\n\n\n\n#10\n#6\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1\tone' ROUTE_OUTSIDE_MS='yes'; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\nAwaiting your check (verify): #10.\nlaunch-design\n\n\n\n#10\n#6\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1\tone' ROUTE_OUTSIDE_MS='yes'; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t6\tspec built\t`docs/dforge/specs/s3.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "\n\nAwaiting your check (verify): #10.\nlaunch-design\n\n\n\n#10\n#6\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1 only' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "milestone\n\nAwaiting your check (verify): #10. Milestone M1 only (M1 only) has nothing else open: audit and close it with dforge:closing-a-milestone.\nlaunch-design\n\n\n\n#10\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='' ROUTE_MS='M1 only' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t10\twaiting\t-\ta\tverify\tcheck\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "milestone\n\nAwaiting your check (verify): #10. Milestone M1 only (M1 only) has nothing else open: audit and close it with dforge:closing-a-milestone.\nlaunch-design\n\n\n\n#10\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-09-lettered.md\nContinue `docs/dforge/plans/2026-01-09-lettered.md` with dforge:executing-plans.\n\ndocs/dforge/plans/2026-01-09-lettered.md\n\n\n\n\n#1\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/main' ROUTE_FINISHED='docs/dforge/plans/2026-01-02-light.md' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/main'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t1\tlight plan\t`docs/dforge/plans/2026-01-02-light.md`\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-09-lettered.md\nContinue `docs/dforge/plans/2026-01-09-lettered.md` with dforge:executing-plans.\n\ndocs/dforge/plans/2026-01-09-lettered.md\n\n\n\n\n#1\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/ws' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/ws'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\n-\nRule on the open rows with dforge:brainstorming.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/ws' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/ws'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t3\tunassigned\t`-`\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "rule\n-\nRule on the open rows with dforge:brainstorming.\nlaunch-design\n\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/ws' ROUTE_FINISHED='docs/dforge/plans/2026-01-03-standard.md' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/ws'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "lane\ndocs/dforge/plans/2026-01-09-lettered.md\nMerge the lane of `docs/dforge/plans/2026-01-09-lettered.md` (kept workspace-busy) into feat/ws with dforge:finishing-a-development-branch.\n\ndocs/dforge/plans/2026-01-09-lettered.md\n<TMP:long-fwd>/ws\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/ws' ROUTE_FINISHED='docs/dforge/plans/2026-01-03-standard.md' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/ws'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t4\tlabel\tauth\ta\topen\t-\n<TMP>/main/docs/dforge/registers/epic.md\t13\tlettered\tdocs/dforge/plans/2026-01-09-lettered.md\ta\topen\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "lane\ndocs/dforge/plans/2026-01-09-lettered.md\nMerge the lane of `docs/dforge/plans/2026-01-09-lettered.md` (kept workspace-busy) into feat/ws with dforge:finishing-a-development-branch.\n\ndocs/dforge/plans/2026-01-09-lettered.md\n<TMP:long-fwd>/ws\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/wt' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/wt'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/lane": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-06-s2b.md\nResume `docs/dforge/plans/2026-01-06-s2b.md` with dforge:resume-execution. If it was abandoned, record it in completed.md or delete it.\n\ndocs/dforge/plans/2026-01-06-s2b.md\n\n\n\n\n\n\n\n"
+  },
+  "route_rows: ROUTE_ROOT='<TMP>/wt' ROUTE_FINISHED='' ROUTE_MS='' ROUTE_OUTSIDE_MS=''; dforge_stores_init '<TMP>/wt'; route_rows < <(printf '%s' '<TMP>/main/docs/dforge/registers/epic.md\t5\tspec with plans\tdocs/dforge/specs/s2.md\ta\tdoing\t-\n'); printf '%s\\n' \"$ROUTE_KIND\" \"$ROUTE_TARGET\" \"$ROUTE_ACTION\" \"$ROUTE_LAUNCH_CMD\" \"$ROUTE_LAUNCH_PLAN\" \"$ROUTE_LAUNCH_DIR\" \"$ROUTE_HELD\" \"$ROUTE_WAITING\" \"$ROUTE_BUILT\" \"$ROUTE_STALE\" \"$ROUTE_ELSEWHERE\" \"$ROUTE_UNRECORDED\" in <TMP>/main": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "plan\ndocs/dforge/plans/2026-01-06-s2b.md\nResume `docs/dforge/plans/2026-01-06-s2b.md` with dforge:resume-execution. If it was abandoned, record it in completed.md or delete it.\n\ndocs/dforge/plans/2026-01-06-s2b.md\n\n\n\n\n\n\n\n"
+  }
+}

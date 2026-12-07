@@ -111,19 +111,6 @@ ws_lane_plan() {
   _ws_lane_field "$top" madeFor
 }
 
-# ws_unreadable [DIR] — status 0 and the record's path when DIR's workspace
-# record exists but names no programme, as while it is being rewritten; a
-# reader must not take it for a workspace without one. A DIR given is the
-# checkout top: with neither record under it, ws_top's git call is skipped.
-ws_unreadable() {
-  local ws file
-  if [ -n "${1:-}" ] && [ ! -f "$(_ws_record "$1")" ] && [ ! -f "$(_ws_lane_record "$1")" ]; then return 1; fi
-  ws=$(ws_top "${1:-.}") || return 1
-  file=$(_ws_record "$ws")
-  _ws_jq -e '.programme | type == "string" and length > 0' < "$file" >/dev/null 2>&1 && return 1
-  printf '%s\n' "$file"
-}
-
 # ws_get FIELD [TOP] — one field of the workspace record.
 ws_get() {
   local top=${2:-}

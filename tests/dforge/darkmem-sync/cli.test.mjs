@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { SCRIPT, makeHome, makeRepo, markMigrated, namedPipe, read, run, scratch, write } from "./helpers.mjs";
 import { startStub } from "./stub-server.mjs";
 
@@ -212,5 +213,36 @@ test("a sync stopped by SIGTERM releases the mirror lock and exits 143", { skip:
   child.kill("SIGTERM");
   assert.equal(await exited, 143);
   assert.ok(Date.now() - sent < 5000, "the child exited within 5 s");
+  assert.equal(fs.existsSync(lock), false, "the lock was released");
+});
+
+test("a SIGTERM that lands as the mirror lock is placed releases it and exits 143", { skip: process.platform === "win32" && "POSIX signals" }, async t => {
+  const server = http.createServer(() => {});
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const repo = makeRepo();
+  const home = makeHome({ repo, url: `http://127.0.0.1:${server.address().port}` });
+  // Holds node for a second right after the rename that places the lock, so
+  // the signal arrives before the sync has run another line.
+  const preload = path.join(scratch("dms-preload-"), "hold.mjs");
+  write(preload, `import fs from "node:fs";
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (String(to).endsWith(".sync.lock")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+};
+`);
+  const env = { ...home.env, DARKMEM_SYNC_TIMEOUT_MS: "30000", NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
+  const child = spawn("bash", [SCRIPT, "pull"], { cwd: repo, env, stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  const exited = new Promise(resolve => child.on("exit", (code, signal) => resolve(code ?? signal)));
+  const lock = path.join(home.mirror, ".sync.lock");
+  for (let i = 0; i < 1000 && !fs.existsSync(lock); i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(fs.existsSync(lock), true, "the pull took the mirror lock");
+  child.kill("SIGTERM");
+  assert.equal(await exited, 143);
   assert.equal(fs.existsSync(lock), false, "the lock was released");
 });
