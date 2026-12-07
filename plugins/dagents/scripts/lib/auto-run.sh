@@ -24,7 +24,6 @@ AR_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 AR_RESUME_CAP=3
 AR_FAILURE_CAP=2
 AR_STALL_CAP=3
-AR_COMPACTION_CAP=3
 AR_API_ERROR_CAP=10
 
 # A native jq.exe ends its lines CRLF; every script sourcing this sets
@@ -315,7 +314,7 @@ ar_version_check() {
 }
 
 ar_status() {
-  ar_state | ar_jq -r '"auto run: \(.phase) — regime \(.regime) — pending \(.pending // "none") — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"'
+  ar_state | ar_jq -r '"auto run: \(.phase) — pending \(.pending | if . == "clear" or . == "resume" or . == "switch" then . else "none" end) — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"'
 }
 
 # ar_settle_workspace STRICT — record the working directory's checkout as the

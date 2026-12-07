@@ -3,8 +3,8 @@
 // shell: a window from the model alone, a wave's width, no hard limit. Each function keeps its
 // shell twin's inputs and output: a printed line is a string, nothing printed
 // null, a test a boolean; a function whose caller reads both what it printed
-// and its status returns { line, status } (ar_settle, ar_verdict: { out,
-// status }). The shell's CTX_* globals live in process.env, as AR_RUN_FILE
+// and its status returns { line, status }. The shell's CTX_* globals live in
+// process.env, as AR_RUN_FILE
 // does in session.mjs, and a call the shell makes inside $(…) runs in
 // subshell(), so what it sets does not reach its caller.
 import childProcess from 'node:child_process';
@@ -14,7 +14,7 @@ import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
-import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate } from './session.mjs';
+import { arBound, arEnterFinal, arTranscript } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dagents';
@@ -26,9 +26,6 @@ export const CTX_FINAL_PCT = 85;
 export const CTX_TAIL_TASKS = 2;
 export const CTX_PLAN_PCT = 150;
 export const CTX_ROLLOUT_SCAN = 40;
-export const AR_HIGH_PCT = 90;
-export const AR_AFTER_HANDOFF_PCT = 85;
-export const AR_AFTER_HIGH_PCT = 85;
 
 // ---- shell primitives -------------------------------------------------------
 
@@ -293,70 +290,6 @@ export function dagentsSetting(key, dflt) {
     value = value.replace(/\r/g, '');
   }
   return value || dflt;
-}
-
-// ---- lib/auto-run.sh: the budget rule ----------------------------------------
-
-// Where a checkpoint covering N tasks compacts.
-export function arLimit(budget, window, n, regime) {
-  let limit = regime === 'high' ? div(num(window) * AR_HIGH_PCT, 100) : num(budget);
-  limit -= (num(n) - 1) * CTX_TASK_MARGIN;
-  if (!(limit > 0)) limit = 1;
-  return String(limit);
-}
-
-export function arAfter(p, budget, window) {
-  if (num(p) * 100 >= num(window) * AR_AFTER_HANDOFF_PCT) return 'handoff';
-  if (num(p) * 100 >= num(budget) * AR_AFTER_HIGH_PCT) return 'high';
-  return 'normal';
-}
-
-export function arHoldsSession() {
-  const state = arState();
-  return state !== null && ['plan', 'final', 'finish'].includes(state.phase);
-}
-
-const setPending = (value) => (state) => {
-  state.pending = value;
-  return state;
-};
-
-export function arSettle(p, budget, window) {
-  let result = arAfter(p, budget, window);
-  if (result === 'handoff' && arHoldsSession()) result = 'high';
-  if (result === 'handoff') {
-    const status = arUpdate(setPending('handoff'));
-    return status === 0 ? { out: 'handoff', status: 0 } : { out: null, status };
-  }
-  const status = arUpdate((state) => {
-    state.regime = result;
-    state.pending = null;
-    return state;
-  });
-  return status === 0 ? { out: 'continue', status: 0 } : { out: null, status };
-}
-
-// "<ok|compact|handoff> <limit> <regime>" for a checkpoint covering N tasks.
-export function arVerdict(tokens, budget, window, n = '1') {
-  const get = (key) => sub(subshell(() => arGet(key)) ?? '');
-  let pending = get('pending');
-  if (pending === 'after-compact') {
-    const settled = subshell(() => arSettle(tokens, budget, window));
-    if (settled.status !== 0) return { out: null, status: settled.status };
-    if (settled.out === 'handoff') pending = 'handoff';
-  }
-  const regime = get('regime') || 'normal';
-  const limit = num(arLimit(budget, window, n || '1', regime));
-  if (pending === 'handoff' || pending === 'clear') return { out: `handoff ${limit} ${regime}`, status: 0 };
-  if (num(tokens) >= limit && arState()?.finalCompacted !== true) {
-    const status = arUpdate(setPending('compact'));
-    return status === 0 ? { out: `compact ${limit} ${regime}`, status: 0 } : { out: null, status };
-  }
-  if (pending === 'compact' || pending === 'resume') {
-    const status = arUpdate(setPending(null));
-    if (status !== 0) return { out: null, status };
-  }
-  return { out: `ok ${limit} ${regime}`, status: 0 };
 }
 
 // ---- lib/context.sh: the transcript -----------------------------------------

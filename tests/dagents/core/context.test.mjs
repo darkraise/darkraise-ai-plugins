@@ -12,14 +12,13 @@ const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
 const SCRIPTS = slash(fileURLToPath(new URL('../../../plugins/dagents/scripts/', import.meta.url)));
 
-// Every lib/context.sh, lib/usage-marker.sh and lib/dagents-env.sh function,
-// and the lib/auto-run.sh budget functions, that the inventory places in
-// context.mjs or usage-marker.mjs.
+// Every lib/context.sh, lib/usage-marker.sh and lib/dagents-env.sh function
+// that the inventory places in context.mjs or usage-marker.mjs.
 const FUNCTIONS = `ctx_native ctx_posix ctx_key ctx_candidates ctx_find_transcript ctx_count ctx_reduce ctx_measure
 ctx_model_reduce ctx_model ctx_model_window ctx_rollout_reduce ctx_measure_rollout ctx_rollout_files ctx_find_rollout
 ctx_auto_compact_window ctx_window ctx_budget ctx_final_budget ctx_pinned_budget ctx_plan_mode ctx_plan_budget ctx_primary_root
 ctx_log_observation ctx_line ctx_observations _um_field _um_plan_rel _um_append um_mark
-um_mark_request dagents_setting ar_limit ar_after ar_holds_session ar_settle ar_verdict`.split(/\s+/);
+um_mark_request dagents_setting`.split(/\s+/);
 
 const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
@@ -154,18 +153,18 @@ before(() => {
   // Runs bound to the auto sessions.
   const runs = `${main}/.dagents/sdd/auto-run`;
   const run = (id, session, more) => write(`${runs}/${id}.json`, json({ runId: id, active: true, session, phase: 'execute', startedAt: '2026-01-01T00:00:00Z', ...more }));
-  run('ra', 'a150', { regime: 'normal' });
-  run('rb', 'a240', { regime: 'high' });
+  run('ra', 'a150', {});
+  run('rb', 'a240', {});
   run('rc', 'a375', { pending: 'after-compact' });
-  run('rd', 'ap', { phase: 'plan', regime: 'high', pending: 'compact' });
+  run('rd', 'ap', { phase: 'plan', pending: 'compact' });
   run('re', 'af', { phase: 'final', pending: 'clear' });
-  run('rf', 'ar', { pending: 'resume', regime: 'normal' });
-  run('rg', 'ah', { phase: 'spec', regime: 'high', pending: 'handoff' });
-  run('rh', 'ax', { pending: 'after-compact', regime: 'high' });
+  run('rf', 'ar', { pending: 'resume' });
+  run('rg', 'ah', { phase: 'spec', pending: 'handoff' });
+  run('rh', 'ax', { pending: 'after-compact' });
   run('ri', 'afin', { plan: 'docs/dagents/plans/2026-01-01-t.md', workspace: main });
   run('rj', 'aq', { phase: 'final', pending: 'after-compact' });
-  run('rk', 'acp', { pending: 'compact', regime: 'normal' });
-  run('rl', 'afc', { phase: 'final', finalCompacted: true });
+  run('rk', 'acp', { pending: 'compact' });
+  run('rl', 'afc', { phase: 'final' });
 
   // Codex rollouts.
   const day = (d) => `${tmp}/codex/sessions/${d}`;
@@ -285,7 +284,7 @@ function nodeCall(fn, shape) {
 
 // The state directories a call from CWD can write: its own and its primary's.
 // Functions that write nothing: their cases skip the capture of the state directories.
-const PURE = new Set(`ar_after ar_limit ar_holds_session ctx_count ctx_plan_mode _um_field ctx_key ctx_native ctx_posix ctx_reduce
+const PURE = new Set(`ctx_count ctx_plan_mode _um_field ctx_key ctx_native ctx_posix ctx_reduce
 ctx_model_reduce ctx_rollout_reduce ctx_measure ctx_model ctx_measure_rollout ctx_rollout_files dagents_setting ctx_pinned_budget
 ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript ctx_model_window ctx_window ctx_budget
 ctx_final_budget ctx_plan_budget`.split(/\s+/));
@@ -408,30 +407,6 @@ test('diff: the budget line of an auto run', () => {
   for (const sid of ['a150', 'a240', 'a375', 'af']) {
     cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: sid, DAGENTS_BUDGET: '300000' }, ['wave', '2']),
       lineCase({ CLAUDE_CODE_SESSION_ID: sid, DAGENTS_BUDGET: '300000' }, ['tail', '2']));
-  }
-  compareMany(cases, F.main);
-});
-
-test('diff: the run budget rule', () => {
-  const cases = [];
-  for (const [b, w] of [['300000', '1000000'], ['790000', '1000000'], ['46000', '200000'], ['100', '10']]) {
-    for (const p of ['100000', '255000', '850000', '900000']) cases.push(c('ar_after', {}, `ar_after ${p} ${q(b)} ${q(w)}`, () => C.arAfter(p, b, w), 'line'));
-    for (const regime of ['normal', 'high', '']) {
-      for (const n of ['1', '2', '3', '9']) {
-        cases.push(c('ar_limit', {}, `ar_limit ${q(b)} ${q(w)} ${n} ${q(regime)}`, () => C.arLimit(b, w, n, regime), 'line'));
-      }
-    }
-  }
-  for (const sid of ['a150', 'a240', 'a375', 'ap', 'af', 'ar', 'ah', 'afc', 'none']) {
-    cases.push(c('ar_holds_session', { AR_SESSION: sid }, 'ar_holds_session', () => C.arHoldsSession(), 'bool'));
-    for (const p of ['100000', '700000', '900000']) {
-      cases.push(c('ar_settle', { AR_SESSION: sid }, `ar_settle ${p} 790000 1000000`, () => C.arSettle(p, '790000', '1000000'), 'out'));
-    }
-    for (const [t, b, w, n] of [['100000', '300000', '1000000', '1'], ['250000', '300000', '1000000', '2'], ['250000', '300000', '1000000', '1'],
-      ['300000', '300000', '1000000', '1'], ['950000', '790000', '1000000', '1'], ['100000', '1', '1000000', '1']]) {
-      cases.push(c('ar_verdict', { AR_SESSION: sid }, `ar_verdict ${t} ${b} ${w} ${n}`, () => C.arVerdict(t, b, w, n), 'out'));
-    }
-    cases.push(c('ar_verdict', { AR_SESSION: sid }, 'ar_verdict 900000 790000 1000000', () => C.arVerdict('900000', '790000', '1000000'), 'out'));
   }
   compareMany(cases, F.main);
 });
