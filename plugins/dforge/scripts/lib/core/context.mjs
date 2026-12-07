@@ -11,7 +11,7 @@ import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
-import { planPrimaryRoot, pwd } from './plan.mjs';
+import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
 import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate, ssWindow } from './session.mjs';
 
 const win32 = process.platform === 'win32';
@@ -662,6 +662,17 @@ export function ctxPinnedBudget() {
   }
   const pinned = dforgeSetting('handoffTokens', '0');
   return /^[0-9]+$/.test(pinned) && pinned !== '0' ? pinned : '';
+}
+
+// ctx_plan_mode PLAN_SRC LEDGER: [] where the shell prints nothing,
+// ['tail', R] for --tail R, ['final'] for --final.
+export function ctxPlanMode(planSrc, ledger) {
+  const done = new Set(isFile(ledger) ? ledgerDone(ledger) : []);
+  const tasks = new Set(planTasks(planSrc).map((row) => row.split('\t')[0]));
+  if (tasks.size === 0) return [];
+  const remaining = [...tasks].filter((n) => !done.has(n)).length;
+  if (remaining === 0) return ['final'];
+  return remaining <= CTX_TAIL_TASKS ? ['tail', String(remaining)] : [];
 }
 
 export function ctxPlanBudget(model, mode = '') {

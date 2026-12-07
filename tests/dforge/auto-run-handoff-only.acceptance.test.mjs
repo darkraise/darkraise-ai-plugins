@@ -354,3 +354,55 @@ test("A1: task-close in a run prints the tail line in a plan's last two tasks", 
   }
   assert.deepEqual(last, ['budget (last 2 tasks): 250k of 300k (83%) — ok', 'budget (last task): 250k of 300k (83%) — ok']);
 });
+
+// --- A19: the run's own line takes the kind of its phase ---
+// ledger DIR DONE: the plan's ledger with that many tasks complete
+function ledger(d, done) {
+  let text = `# SDD ledger — plan: ${PLAN}\n`;
+  for (let i = 1; i <= done; i++) text += `Task ${i}: complete (commits a..b, unreviewed) — done: x\n`;
+  write(`${d}/.dforge/sdd/2026-12-07-widget/progress.md`, text);
+}
+// ownLine RUN ARGS: the last stdout line of that auto-run command at 360k
+async function ownLine(run, args) {
+  size(run.s, 360000, run.d);
+  return lines(trim((await ok(ar(run.d, run.s, args), args.join(' '))).stdout)).at(-1) ?? '';
+}
+// The line context-size prints for the run's session with those arguments.
+const sized = (run, args) => ctx(run.d, run.s, 360000, args).replace(/^\d\|/, '');
+
+test("A19: the run's own line takes the kind of its phase", async () => {
+  const note = ['ruling', 'add', 'note'];
+  for (const [phase, opts, done, kind, want] of [
+    ['spec', draftOf('spec'), null, ['--plan'], 'budget (plan): 360k of 375k (96%) — ok'],
+    ['plan', draftOf('plan'), null, ['--plan'], 'budget (plan): 360k of 375k (96%) — ok'],
+    ['execute', { tasks: 5 }, 1, [], 'budget: 360k of 300k (120%) — handoff'],
+    ['execute', { tasks: 5 }, 3, ['--tail', '2'], 'budget (last 2 tasks): 360k of 300k (120%) — ok'],
+    ['final', {}, null, ['--final'], 'budget (final): 360k of 300k (120%) — ok'],
+    ['finish', {}, null, ['--finish'], 'budget (finishing): 360k of 375k (96%) — ok'],
+  ]) {
+    const run = await started(phase, opts);
+    if (done !== null) ledger(run.d, done);
+    const got = await ownLine(run, note);
+    assert.equal(body(got), want, phase);
+    assert.equal(got, sized(run, kind), `${phase}: context-size ${kind.join(' ')}`);
+    assert.equal(state(run.d).phase, phase);
+  }
+});
+
+test('A19: the line of task-complete and phase follows the same rule', async () => {
+  const run = await started('execute', { tasks: 5 });
+  ledger(run.d, 3);
+  commit(run.d);
+  assert.equal(body(await ownLine(run, ['task-complete'])), 'budget (last 2 tasks): 360k of 300k (120%) — ok');
+  assert.equal(body(await ownLine(run, ['phase', 'final'])), 'budget (final): 360k of 300k (120%) — ok');
+  assert.equal(state(run.d).phase, 'final');
+});
+
+test('A19: printing the line in execute never moves the phase', async () => {
+  const run = await started('execute');
+  ledger(run.d, 2);
+  assert.match(await ownLine(run, ['ruling', 'add', 'note']), /^budget \(final\): /);
+  assert.equal(state(run.d).phase, 'execute');
+  assert.match(sized(run, ['--final']), /^budget \(final\): /);
+  assert.equal(state(run.d).phase, 'final');
+});

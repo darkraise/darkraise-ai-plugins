@@ -18,7 +18,7 @@ const SCRIPTS = slash(fileURLToPath(new URL('../../../plugins/dforge/scripts/', 
 const FUNCTIONS = `ctx_native ctx_posix ctx_key ctx_candidates ctx_find_transcript ctx_count ctx_reduce ctx_measure
 ctx_model_reduce ctx_model ctx_window_sid _ctx_window_lookup ctx_window_prime ctx_model_window ctx_rollout_reduce
 ctx_measure_rollout ctx_rollout_files ctx_find_rollout ctx_auto_compact_window ctx_window ctx_budget ctx_final_budget
-ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text
+ctx_pinned_budget ctx_plan_mode ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text
 ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
 ar_holds_session ar_settle`.split(/\s+/);
 
@@ -206,6 +206,12 @@ before(() => {
     write(`${F.homes[name]}/.dforge/config.json`, text);
   }
 
+  // A four-task plan, a plan with no task, and ledgers by their complete lines; outside every watched directory.
+  const done = (n) => `# SDD ledger — plan: p.md\n${Array.from({ length: n }, (_, i) => `Task ${i + 1}: complete (commits a..b)\n`).join('')}`;
+  write(`${tmp}/pm/plan.md`, '# P\n\n### Task 1: one\n\n### Task 2: two\n\n### Task 3: three\n\n### Task 4: four\n');
+  write(`${tmp}/pm/none.md`, '# P\n\nNo task here.\n');
+  for (const n of [0, 2, 3, 4]) write(`${tmp}/pm/l${n}.md`, done(n));
+
   BASE = caseEnv({ HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' });
   sleeper = wrapperSleeper();
   if (sleeper) BASE.DFORGE_WRAPPER_PID = sleeper.pid;
@@ -281,7 +287,7 @@ function nodeCall(fn, shape) {
 // Functions that write nothing: their cases skip the capture of the state directories.
 const PURE = new Set(`ar_hard ar_after ar_limit ar_holds_session ctx_count ctx_source_text ctx_window_sid _um_field ctx_key
 ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure ctx_model ctx_measure_rollout ctx_rollout_files dforge_setting
-ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript`.split(/\s+/));
+ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript ctx_plan_mode`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dforge`] : cwd === F.wt ? [`${F.main}/.dforge`, `${F.wt}/.dforge`] : [`${F.main}/.dforge`]);
 // The values a case's result holds that differ from one run to the next.
@@ -580,6 +586,18 @@ test('diff: observations and usage markers write what the shell writes', () => {
   compareMany(cases, F.main);
   compareMany([cases[0], mark({ CLAUDE_CODE_SESSION_ID: 'o150' }, 'open', plan, '2', '9', 'w'), cases[cases.length - 1 - 6]], F.wt);
   compareMany([mark({ CLAUDE_CODE_SESSION_ID: 'o150' }, 'open', plan, '2'), cases.find(([l]) => l === 'ctx_log_observation')], F.outside);
+});
+
+test('diff: ctx_plan_mode names the tail and the final phase as the shell does', () => {
+  const pm = `${tmp}/pm`;
+  const cases = [];
+  for (const [plan, ledger] of [['plan.md', 'l0.md'], ['plan.md', 'l2.md'], ['plan.md', 'l3.md'], ['plan.md', 'l4.md'], ['plan.md', 'gone.md'], ['none.md', 'l2.md']]) {
+    cases.push(c('ctx_plan_mode', {}, `ctx_plan_mode ${q(`${pm}/${plan}`)} ${q(`${pm}/${ledger}`)}`, () => {
+      const mode = C.ctxPlanMode(`${pm}/${plan}`, `${pm}/${ledger}`);
+      return mode.length ? `--${mode.join(' ')}\n` : '';
+    }, 'text'));
+  }
+  compareMany(cases, F.main);
 });
 
 test('diff: every listed function has a case', () => {

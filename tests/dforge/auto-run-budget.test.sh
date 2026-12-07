@@ -234,7 +234,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   np_ar "$A" --session s-a start --spec "$SPEC" --isolation in-place
   np_ar "$A" --session s-a phase spec
   NOLINE='' np_ar "$A" --session s-a phase plan
-  check "phase plan, the budget line last: printed" "$(cut -c1-20 "$NP/out")" "budget: 100k of 300k"
+  check "phase plan, the budget line last: printed" "$(cut -c1-27 "$NP/out")" "budget (plan): 100k of 375k"
   np_ar "$A" --session s-a phase execute
   check "phase execute, no branch recorded: refused" "$(cat "$NP/rc")" 4
   np_ar "$B" --session s-a phase execute
@@ -243,7 +243,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   # rulings
   NOLINE='' np_ar "$A" --session s-a ruling add 'a first ruling'
   np_ar "$A" --session s-a ruling add $'two\nlines'
-  transcript s-a claude-opus-5-5 310000
+  transcript s-a claude-opus-5-5 380000
   NOLINE='' np_ar "$A" --session s-a ruling add 'third'
   check "ruling add, a handoff verdict keeps exit 0: exit" "$(cat "$NP/rc")|$(grep -c -- ' — handoff — ' "$NP/out")" "0|1"
   transcript s-a claude-opus-5-5 100000
