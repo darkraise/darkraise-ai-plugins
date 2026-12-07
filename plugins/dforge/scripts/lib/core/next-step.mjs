@@ -252,7 +252,7 @@ export function main(argv) {
   }
 }
 
-// `cd DIR && bash next-step --target PLAN` for auto-run's ar_handoff, in
+// `cd DIR && bash next-step --target PLAN` for auto-run's arHandoff, in
 // process: { status, stdout, stderr }. A child's cd and roots never reach its
 // parent, so the working directory, PWD and the roots are restored after it.
 export function target(plan, dir) {

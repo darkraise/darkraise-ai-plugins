@@ -580,7 +580,7 @@ export function arSameCheckout(a, b) {
   return toNative(a) === toNative(b) || sameFile(a, b);
 }
 
-// _ar_checkout_top: CHECKOUT's top level, as a native path, when CHECKOUT is
+// arCheckoutTop: CHECKOUT's top level, as a native path, when CHECKOUT is
 // PRIMARY's repository's main checkout or one of its linked worktrees, at its
 // top; else null, naming both. A directory posing as a git dir (it names the
 // common dir and itself as its work tree) has itself as its git dir, which is
