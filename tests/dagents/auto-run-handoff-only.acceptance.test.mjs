@@ -472,3 +472,17 @@ test('A8: a turn ending on the compacting line is held as a turn without a senti
   }
   assert.equal(hook(run, 'Cleared.\n\nAuto run: clearing'), '');
 });
+
+test('A17: the references and skills name no compact flow', () => {
+  const files = [
+    'reference/auto-run.md', 'reference/session-budget.md', 'reference/final-review.md', 'reference/parallel-waves.md',
+    'skills/subagent-driven-development/SKILL.md', 'skills/subagent-driven-development/references/budget.md',
+    'skills/executing-plans/SKILL.md', 'skills/handoff/SKILL.md', 'skills/resume-execution/SKILL.md', 'README.md',
+  ];
+  const found = [];
+  for (const file of files) {
+    const text = read(`${PROOT}/${file}`);
+    for (const gone of ['Auto run: compacting', 'after-compact']) if (text.includes(gone)) found.push(`${file}: ${gone}`);
+  }
+  assert.deepEqual(found, []);
+});

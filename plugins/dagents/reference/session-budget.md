@@ -89,8 +89,7 @@ count rule.
 
 `scripts/task-brief` and `scripts/review-package` print it as their last line,
 so checking before every task and every review costs no extra request.
-`scripts/context-size` prints it on demand (exit 0 ok, 5 handoff, 6 compact
-in an auto run, 3 unknown);
+`scripts/context-size` prints it on demand (exit 0 ok, 5 handoff, 3 unknown);
 `scripts/repo-audit` includes it. Only the verdict matters: a high percentage
 under `ok` is not a reason to stop.
 
@@ -113,7 +112,8 @@ under `ok` is not a reason to stop.
   `Task N: complete` line, then hand off. Start no new task.
 - **brainstorming:** `context-size --plan` once, after the spec is committed.
   Below its limit the plan is written in the same session. In an auto run it
-  does not run: the plan is always written in the same session.
+  does not run: the cockpit's note measures the `spec` and `plan` phases
+  against that limit ([auto-run.md](auto-run.md) §The budget line).
 - **Anywhere:** `context-size` when in doubt.
 
 ## Stops
@@ -158,15 +158,25 @@ past it, and compaction fires at about 744k.
 ## Auto run
 
 While an auto run is bound to the session ([auto-run.md](auto-run.md)), every
-budget line but `context-size --plan` prints the run's own verdict,
-`budget (auto…)`, and `context-size` exits 6 on `compact`. The run compacts at
-the task budget, or at 90% of the compaction window once a compaction has left
-85% of the task budget or more, less 140k per extra task of a wave; a
-compaction that leaves 85% of the window or more hands off, and the cockpit
-clears and resumes the session, except in the `plan`, `final` and `finish`
-phases, which never hand off; after one compaction in `final` or `finish`
-every budget line of the run says `ok`. The tail rule, the final-phase limit and
-relaxed mode do not apply to it. Finishing runs in a session of its own.
+budget line is the attended one above: the same label, limit, verdict and
+exit status for the same kind, a wave's included, in strict and in relaxed
+mode. A run never compacts on its own account; on `handoff` it finishes the
+step in hand and hands off. It has no early boundary and no hard limit: in
+strict mode the last two tasks and the final phase never hand off, as above,
+and Claude Code's own compaction is the backstop there. Two things are the
+run's own:
+
+- **The kind of its own line.** `auto-run task-complete` prints the budget
+  line last, with the kind of the run's phase: `plan` in `spec` and `plan`,
+  the attached plan's own kind in `execute`, `final` in `final` and `finish`.
+- **The cockpit performs the clear and the resume.** After dagents:handoff,
+  the session runs `scripts/auto-run clear` and ends on `Auto run: clearing`;
+  the cockpit clears it and submits the handoff's first prompt
+  (auto-run.md §Clears). The third such clear in a row without a completed
+  task, or outside `execute` without progress, stops the run.
+
+A compaction is counted and changes nothing else (auto-run.md §After a
+compaction). Finishing runs in a session of its own.
 
 ## Idle
 

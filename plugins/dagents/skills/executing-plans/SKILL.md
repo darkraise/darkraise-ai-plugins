@@ -21,10 +21,10 @@ back. Before anything else:
 3. When every task has its `complete` line, run `scripts/context-size --final`
    and go on to the final review or finishing whatever it prints: the final
    phase never hands off. In an auto run it also moves the run to the final
-   phase, and a `compact` line still ends the turn on `Auto run: compacting`.
+   phase.
    Otherwise run `scripts/context-size`; on exit 5, finish the task in
-   flight, then invoke dagents:handoff. In an auto run, exit 6 (`compact`) is
-   [auto-run.md](../../reference/auto-run.md) §The budget line.
+   flight, then invoke dagents:handoff. In an auto run the handoff ends as
+   [auto-run.md](../../reference/auto-run.md) §Clears says.
 4. Re-read this skill in full before the next task. If a task's last ledger
    line is an agent-named assigned line or `fix round R/2`, also re-read
    [delegated-task.md](../../reference/delegated-task.md) before continuing.
@@ -35,9 +35,9 @@ When `scripts/auto-run status` exits 0, this run is unattended
 ([auto-run.md](../../reference/auto-run.md)); read that file once per session.
 What changes here:
 
-- **After any compaction**, whether or not a prompt asks for it, run `scripts/auto-run after-compact` before step 0 above. On
-  `handoff` (exit 5), invoke dagents:handoff,
-  then run `scripts/auto-run clear` and end as auto-run.md §Clears says.
+- **A compaction changes nothing for the run:** the cockpit counts it, and
+  the After compaction steps above carry on from step 0. No command settles
+  it and no prompt follows it.
 - **Setup:** skip the finish-preference question; run `scripts/auto-run phase execute`
   from the execution workspace once dagents:using-git-worktrees Step 0 has prepared it.
   Exit 4 means the workspace step was skipped:
@@ -55,26 +55,25 @@ What changes here:
   the `Task <N>: complete (deferred by the auto run)` line auto-run.md §Rulings
   gives, and a deferred register row for each. Other tasks keep running.
 - **Each task:** right after its `Task N: complete` line, run
-  `scripts/auto-run task-complete`. After each task, run the Fable batch when
+  `scripts/auto-run task-complete`; on `handoff` from its budget line, hand
+  off as auto-run.md §Clears says. After each task, run the Fable batch when
   `scripts/auto-run decision list` prints anything. When that line leaves every
   task with its `complete` line, run `scripts/auto-run phase final` next, before any budget check and
-  before the turn ends, so a compaction from there on never hands off.
+  before the turn ends.
   A `task-complete` exit 5 means the run stopped (a task was completed
   on the run base, off its branch or in the primary checkout, or a carried path was committed):
   end as auto-run.md §Stopping says. An exit 4 naming another run's workspace: stop instead (auto-run.md §Starting).
-- **The budget line** reads `budget (auto…)`. On `compact` (exit 6), finish
-  the task in flight, then end the turn with
-  `Auto run: compacting` as its last line. On `handoff`, finish the task in
-  flight, then invoke dagents:handoff, then run `scripts/auto-run clear` and end as auto-run.md §Clears says.
-  The tail rule and the final-phase limit do not apply;
-  `scripts/context-size --final` prints the auto line too.
+- **The budget line** is the attended one, with the tail rule as §Session
+  Budget gives it. On `handoff`, finish the task in flight, then invoke
+  dagents:handoff, run `scripts/auto-run clear` and end the turn with
+  `Auto run: clearing` as its last line (auto-run.md §Clears). On `unknown`,
+  carry on and record it with `scripts/auto-run ruling add`.
 - **Final review:** run `scripts/auto-run phase final`; on exit 4 (here or after the last task),
   run `scripts/auto-run stop --reason "<path> is a carried path and was committed"` (no path: `--reason "git could not check the carried paths"`) and end as auto-run.md §Stopping says (another run's workspace: stop with that reason). With pending items,
   run the Fable batch first; the review's findings take the
   same ladder.
-- **A turn ends** only on `Auto run: compacting` or `Auto run: clearing` as
-  its last line, or after `scripts/auto-run stop --reason "<why>"` when the
-  run must stop.
+- **A turn ends** only on `Auto run: clearing` as its last line, or after
+  `scripts/auto-run stop --reason "<why>"` when the run must stop.
 
 ## Select the host first
 
@@ -249,8 +248,7 @@ The plan's last two tasks never hand off in strict mode: their brief prints
 task's `Task <N>: complete` line for the record: it never says `handoff`.
 After every earlier task, the next brief's budget line is the check.
 Finishing is never budget-checked. In an auto run `--final` also moves the
-run to the final phase, and a `compact` line still ends the turn on
-`Auto run: compacting`.
+run to the final phase.
 
 The last task completing is never a stop: the final review, its fix wave and
 finishing run in this session whatever `context-size --final` prints, and a
