@@ -24,10 +24,8 @@ check "lookups_block_early: no claim that the session has read the code" \
   "$(has "$(flat < "$SKILL")" 'session has read the code')" "no"
 
 # --- compact_instructions_bounded ---
-COCKPIT=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | awk '/^const AUTO_COMPACT_INSTRUCTIONS =/ { f = 1; next } f { print; exit }' | flat)
 BUDGET=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
 for phrase in 'at most 1,500 words' 'rulings only for the task in flight and plan-wide rulings' 'one line per finished task'; do
-  check "compact_instructions_bounded: the cockpit says '$phrase'" "$(has "$COCKPIT" "$phrase")" "yes"
   check "compact_instructions_bounded: session-budget.md says '$phrase'" "$(has "$BUDGET" "$phrase")" "yes"
 done
 
@@ -1034,8 +1032,7 @@ check "A9: a Lookups heading of any level lies within the first 15,000 character
 check "A9: the skill never claims the session already read the code" \
   "$(has "$(flat <<<"$SK")" 'has read the code')/$(has "$(flat <<<"$SK")" 'already read the code')" "no/no"
 check "A9: the skill says an auto run starts in a cleared session" "$(has "$(flat <<<"$SK")" 'auto run starts in a cleared session')" "yes"
-for src in "cockpit:$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | grep -A1 '^const AUTO_COMPACT_INSTRUCTIONS' | flat)" \
-           "session-budget:$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)"; do
+for src in "session-budget:$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)"; do
   n=${src%%:*}; t=${src#*:}
   check "A10: the $n instructions cap the summary at 1,500 words" "$(has "$t" '1,500 words')" "yes"
   check "A10: the $n instructions keep rulings only for the task in flight and plan-wide ones" "$(has "$t" 'task in flight')/$(has "$t" 'plan-wide')" "yes/yes"

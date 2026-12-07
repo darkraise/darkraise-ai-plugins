@@ -24,7 +24,7 @@ type World = { prompts: string[]; autoRuns: string[]; transcript: string; state:
 function runState(): { text: string } {
   return {
     text: JSON.stringify({
-      active: true, session: 'sess-1', phase: 'execute', regime: 'normal', pending: null, plan: 'docs/plan.md',
+      active: true, session: 'sess-1', phase: 'execute', pending: null, plan: 'docs/plan.md',
       compactions: 0, resumes: 0, failures: 0, stalls: 0, apiErrors: 0, rebind: false, setupDue: false, stopped: null, resumePrompt: null, launch: null,
     }),
   }

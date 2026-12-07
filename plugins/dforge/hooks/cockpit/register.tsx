@@ -160,9 +160,6 @@ function resumePrompt(): string {
 }
 // A handoff older than this is not offered for resuming.
 const RESUME_WITHIN = 3 * 86_400_000
-// What an auto run's compaction keeps (reference/auto-run.md).
-const AUTO_COMPACT_INSTRUCTIONS =
-  'Preserve verbatim: the worktree path; the plan, ledger, handoff and auto-run state file paths; the current HEAD; the auto run pending decisions; and Ruling: lines, keeping rulings only for the task in flight and plan-wide rulings. Give one line per finished task, or point to the ledger. Name the task in progress and its fix round. Keep the summary to at most 1,500 words.'
 // A failed stage is tried again after this long; a live turn or background work defers it as long.
 const AUTO_RETRY_MS = 5_000
 // The restored default model is written this many times at most, each write
@@ -182,19 +179,12 @@ const API_KEYS: readonly { budget: ApiBudget; cap: string; env: string; vendor: 
 ]
 const RESTORE_WAIT_MS = 3_000
 const RESTORE_POLL_MS = 500
-type AutoStage = 'compact' | 'continue' | 'clear' | 'resume' | 'switch'
+type AutoStage = 'clear' | 'resume' | 'switch'
 // The pending action the state file holds while each stage is due.
 const AUTO_STAGE_PENDING: Record<AutoStage, string> = {
-  compact: 'compact',
-  continue: 'after-compact',
   clear: 'clear',
   resume: 'resume',
   switch: 'switch',
-}
-function autoContinuePrompt(root: string, plan: string | null, prefix = ''): string {
-  const where = plan === null ? '' : ` for plan ${plan}, through the After compaction steps of the execution skill its Execution line names`
-  const checkout = prefix === '' ? '' : ` Run every command as \`${prefix} …\`.`
-  return `Continue the auto run: run \`bash "${root}/scripts/auto-run" after-compact\` first, then continue the phase \`bash "${root}/scripts/auto-run" status\` names${where}, as reference/auto-run.md §After a compaction says.${checkout}`
 }
 // The watchdog's period, and how long background work may defer a pending
 // stage before that books a failure. A bound run idle STALL_MS since its last
@@ -235,7 +225,7 @@ const GIT_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit']
 const MOVES_DIR = /\b(?:cd|pushd|popd)\b|worktree/
 // The pending actions whose stage the watchdog arms again when no timer holds
 // it; a pending resume resubmits the run's first prompt.
-const WATCHED_STAGES: Readonly<Record<string, AutoStage>> = { compact: 'compact', clear: 'clear', resume: 'resume', switch: 'switch' }
+const WATCHED_STAGES: Readonly<Record<string, AutoStage>> = { clear: 'clear', resume: 'resume', switch: 'switch' }
 function apiErrorPrompt(root: string): string {
   return `The last turn ended on an API error. Run \`bash "${root}/scripts/auto-run" status\`, continue the phase it names, and end the turn as reference/auto-run.md §Ending a turn says.`
 }
@@ -467,6 +457,8 @@ function standDownTimers() {
   S.ticker = null
   S.autoTimer?.cancel()
   S.autoTimer = null
+  S.resumedTimer?.cancel()
+  S.resumedTimer = null
   S.apiErrorTimer?.cancel()
   S.apiErrorTimer = null
 }
@@ -632,6 +624,8 @@ export const register: Register = on => {
       S.poll = null
       S.autoTimer?.cancel()
       S.autoTimer = null
+      S.resumedTimer?.cancel()
+      S.resumedTimer = null
     }
     // The auto run's own /clear must not lose the retry it armed for the next session.
     if (e.reason !== 'clear') {
@@ -667,8 +661,8 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && 'messages' in done && done.messages !== undefined) {
       await afterMainCompaction($)
-      // The engine's or the person's compaction: the run's rule still applies after it.
-      if ((e.trigger === 'auto' || e.trigger === 'manual') && !S.isPaneCompacting) await bookAutoCompaction($, false, await secondsSince($, startedAt))
+      // The engine's or the person's compaction; the pane books its own.
+      if ((e.trigger === 'auto' || e.trigger === 'manual') && !S.isPaneCompacting) await bookAutoCompaction($, await secondsSince($, startedAt))
     }
 
     return done
@@ -1085,7 +1079,7 @@ export const register: Register = on => {
     if (ran.deny === undefined && (tool === 'Monitor' || tool === 'SendMessage')) await markPartial($)
     if (e.agentId === undefined) {
       if (ran.deny === undefined && !ran.isError) await trackPlan($, tool, e, ran.result)
-      // A run starts, stops and changes regime through the model's own Bash calls to scripts/auto-run.
+      // A run starts, stops and changes phase through the model's own Bash calls to scripts/auto-run.
       if (tool === 'Bash') await trackAutoRun($)
       // A worktree move takes the session's ledger with it.
       // A shell cd moves it too, as using-git-worktrees' fallback does.
@@ -1269,7 +1263,7 @@ export const register: Register = on => {
         {isRunLeft && button('pane-stop-stale', '■ Stop stale run', () => void stopStaleRun($).catch(() => undefined))}
         {autoNow?.active && (
           <Text key="auto-line" color="magenta">
-            {`Auto run · ${autoNow.phase} · ${autoNow.regime} · ${autoNow.compactions} ${autoNow.compactions === 1 ? 'compaction' : 'compactions'} · ${autoNow.resumes} ${autoNow.resumes === 1 ? 'resume' : 'resumes'}`}
+            {`Auto run · ${autoNow.phase} · ${autoNow.compactions} ${autoNow.compactions === 1 ? 'compaction' : 'compactions'} · ${autoNow.resumes} ${autoNow.resumes === 1 ? 'resume' : 'resumes'}`}
           </Text>
         )}
         {autoNow?.active && autoNow.mismatch !== null && (
@@ -2931,8 +2925,8 @@ const S = {
   // Whether a main-loop turn is running; a subagent's approval wait does not set it, as it does isTurnLive.
   isMainTurn: false,
   isBudgetSent: false,
-  // What auto-run due last answered for the bound run: `key` is the phase,
-  // regime and compaction count it was asked under, and `isNoted` whether the
+  // What auto-run due last answered for the bound run: `key` is the phase
+  // and compaction count it was asked under, and `isNoted` whether the
   // note at the limit went out since the compaction `compactions` counts.
   autoDue: null as { key: string; limit: number; hard: number; isNoted: boolean; compactions: number } | null,
   // When auto-run due last gave no answer: asked again a minute later, not at every reading.
@@ -2957,7 +2951,9 @@ const S = {
   isClosedByPerson: false,
   // The auto run's scheduled stage, at most one.
   autoTimer: null as Timer | null,
-  // True while autoAct runs a stage, a long compaction included, and when it
+  // The next `auto-run resumed` call, after one that failed.
+  resumedTimer: null as Timer | null,
+  // True while autoAct runs a stage, and when it
   // last finished one: a prompt it just submitted has not started its turn yet.
   autoBusy: false,
   autoActedAt: null as number | null,
@@ -3476,11 +3472,6 @@ function cdPrefixOf(ran: Awaited<ReturnType<EngineInterface['process']['run']>> 
   return /^cd '(?:[^'\u0000-\u001f\u007f-\u009f]|'\\'')*' &&$/.test(prefix) ? prefix : ''
 }
 
-// What auto-run cd-prefix prints for `sessionId`, in the cd form; empty otherwise.
-async function autoCdPrefix($: EngineInterface, sessionId: string): Promise<string> {
-  return cdPrefixOf(await $.process.run(await autoRunArgv($, sessionId, ['cd-prefix']), { timeoutMs: 15_000 }).catch(() => null))
-}
-
 // What `auto-run cd-prefix --dir DIR` prints, in the cd form; empty otherwise.
 // It runs in the root the stopped-run boxes were read from (autoRunScan's), so
 // DIR is checked against the repository whose run file named it.
@@ -3586,13 +3577,13 @@ async function syncAutoRun($: EngineInterface) {
 
 // A main turn of the bound run ended on the sentinel its pending action asks
 // for: schedule the stage from a timer, so it never runs inside this hook
-// (compact and /clear refuse there).
+// (/clear refuses there).
 async function armAutoRun($: EngineInterface, answer: string) {
   const auto = await readAutoRun($)
-  if (auto === null || !auto.active || !endsOnSentinel(answer, auto.pending)) return
+  if (auto === null || !auto.active || (auto.pending !== 'clear' && auto.pending !== 'switch') || !endsOnSentinel(answer, auto.pending)) return
   // A stage armed now starts its own deferral, whatever the timer it replaces had.
   S.autoDeferredSince = null
-  scheduleAutoAct($, auto.pending === 'clear' ? 'clear' : auto.pending === 'switch' ? 'switch' : 'compact', 0)
+  scheduleAutoAct($, auto.pending, 0)
 }
 
 function scheduleAutoAct($: EngineInterface, stage: AutoStage, ms: number) {
@@ -3600,9 +3591,9 @@ function scheduleAutoAct($: EngineInterface, stage: AutoStage, ms: number) {
   S.autoTimer = $.clock.after(ms, () => void autoAct($, stage).catch(() => undefined))
 }
 
-// Carries the bound run through its pending stages: compact, then the
-// continue prompt; or clear, rebind, model and effort, then the first prompt;
-// or switch: `auto-run clear --phase`, then the same path as clear.
+// Carries the bound run through its pending stages: clear, rebind, model and
+// effort, then the first prompt; or switch: `auto-run clear --phase`, then the
+// same path as clear.
 // Each attempt first re-checks that the stage is still due and the session
 // idle. A failure is booked and the failed stage tried again; the script stops
 // the run at the second (exit 5).
@@ -3658,35 +3649,6 @@ async function autoStage($: EngineInterface, stage: AutoStage) {
   let bound = await $.session.id()
   let at: AutoStage = stage
   try {
-    if (at === 'compact') {
-      const startedAt = await $.clock.now()
-      const done = await $.session.compact({ instructions: AUTO_COMPACT_INSTRUCTIONS })
-      if ('skip' in done && typeof done.skip === 'string') throw new Error(done.skip)
-      await update($, budget, () => null)
-      await update($, isNudged, () => false)
-      await markHandoff($, false)
-      // The compaction happened: never repeat it. Unbooked, pending stays
-      // compact and no later stage would run, so stop the run instead. Exit 5
-      // is the script's own stop: the compaction cap was reached.
-      const booked = await autoRunCall($, bound, compactedArgs(await secondsSince($, startedAt)))
-      if (booked === 5) {
-        await endStoppedRun($)
-        return
-      }
-      if (booked !== 0) {
-        await endUnboundRun($, bound, 'the cockpit compacted but could not book it')
-        return
-      }
-      await trackAutoRun($)
-      at = 'continue'
-    }
-    if (at === 'continue') {
-      const prefix = await autoCdPrefix($, bound)
-      await $.prompt.submit({ text: autoContinuePrompt($.plugin.root, auto.plan, prefix), asUser: true })
-      // Clears a failure booked before this retry; pending stays after-compact.
-      await autoRunCall($, bound, ['resumed'])
-      return
-    }
     if (at === 'switch') {
       const cleared = await autoRunCall($, bound, ['clear', '--phase'])
       if (cleared !== 0) throw new Error(`the phase clear exited ${cleared}`)
@@ -3715,17 +3677,44 @@ async function autoStage($: EngineInterface, stage: AutoStage) {
     // defaults; the turn.step hook sends this session's requests on them instead.
     if (auto.launch !== null) S.launch = { session: bound, model: auto.launch.model, effort: effortOf(auto.launch.effort) }
     await $.prompt.submit({ text: auto.resumePrompt ?? resumePrompt(), asUser: true })
-    await autoRunCall($, bound, ['resumed'])
-    await trackAutoRun($)
+    await confirmResume($, bound)
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error)
-    const action = at === 'compact' || at === 'continue' ? 'compact' : at === 'switch' ? 'switch' : 'clear'
+    const action = at === 'switch' ? 'switch' : 'clear'
     const code = await autoRunCall($, bound, ['failure', '--reason', `the cockpit could not ${action}: ${why}`])
     if (code === 0) scheduleAutoAct($, at, AUTO_RETRY_MS)
     else if (code === 5) await endStoppedRun($)
     // Unbooked, nothing would retry the stage: stop rather than stall unseen.
     else await endUnboundRun($, bound, `the cockpit could not ${action} and could not book the failure (exit ${code})`)
   }
+}
+
+// Settles the pending resume once the first prompt is in. A call that fails
+// leaves the resume pending, where the watchdog would send the prompt a second
+// time: it is booked and made again from a timer of its own, with no prompt
+// and whatever the session is doing by then, while the resume is still pending.
+async function confirmResume($: EngineInterface, bound: string, isRetry = false) {
+  S.resumedTimer?.cancel()
+  S.resumedTimer = null
+  if (isRetry) {
+    const auto = await readAutoRun($)
+    if (auto === null || !auto.active || auto.pending !== 'resume') return
+  }
+  const code = await autoRunCall($, bound, ['resumed'])
+  if (code === 0) {
+    await trackAutoRun($)
+    return
+  }
+  const why = `the cockpit could not confirm the resume: exit ${code}`
+  const booked = await autoRunCall($, bound, ['failure', '--reason', why])
+  if (booked === 0) {
+    S.resumedTimer = $.clock.after(AUTO_RETRY_MS, () => {
+      S.resumedTimer = null
+      void confirmResume($, bound, true).catch(() => undefined)
+    })
+    await trackAutoRun($)
+  } else if (booked === 5) await endStoppedRun($)
+  else await endUnboundRun($, bound, `${why}, and the failure could not be booked (exit ${booked})`)
 }
 
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -4134,7 +4123,7 @@ async function compactFromPane($: EngineInterface) {
     })
     if (done !== null && !('skip' in done)) {
       await afterMainCompaction($)
-      await bookAutoCompaction($, true, await secondsSince($, startedAt))
+      await bookAutoCompaction($, await secondsSince($, startedAt))
     }
   } finally {
     S.isPaneCompacting = false
@@ -4152,27 +4141,13 @@ async function afterMainCompaction($: EngineInterface) {
   await readBreakdown($)
 }
 
-// A compaction the cockpit did not make, booked so the run's rule applies after it.
-async function bookAutoCompaction($: EngineInterface, fromPane = false, seconds = 0) {
+// A compaction of the bound run's session is counted on the run, whatever is
+// pending; the run goes on as it was.
+async function bookAutoCompaction($: EngineInterface, seconds: number) {
   const auto = await readAutoRun($)
-  // A pending clear or switch supersedes the compaction: booking it would drop
-  // that stage. A pending handoff still needs its clear, and a pending compact
-  // is the cockpit's own stage, which books itself unless the pane ran it first.
-  if (auto === null || !auto.active || ['clear', 'switch', 'handoff'].includes(auto.pending ?? '')) return
-  if (auto.pending === 'compact' && !fromPane) return
-  const code = await autoRunCall($, await $.session.id(), compactedArgs(seconds))
-  // Exit 5: the compaction cap stopped the run.
-  if (code === 5) await endStoppedRun($)
-  // The pane did the compact stage's work, so only its continue prompt is left.
-  else if (code === 0 && auto.pending === 'compact') {
-    await trackAutoRun($)
-    scheduleAutoAct($, 'continue', 0)
-  }
-  // The pane took the compact stage, which no longer books itself: the run
-  // would wait on a stage that already ran.
-  else if (code !== 0 && fromPane && auto.pending === 'compact') {
-    await endUnboundRun($, await $.session.id(), `the cockpit compacted from the pane but could not book it (exit ${code})`)
-  }
+  if (auto === null || !auto.active) return
+  await autoRunCall($, await $.session.id(), compactedArgs(seconds))
+  await trackAutoRun($)
 }
 
 // Stops the run a closed session left (auto-run stop --stale), then reads
@@ -4908,7 +4883,7 @@ async function refresh(
   const limit = isAuto
     ? S.autoDue !== null && S.autoDue.key === autoDueKey(auto)
       ? S.autoDue.limit
-      : autoLimitFor(auto.regime, handoffTokens, window, compactWindow)
+      : autoLimitFor('normal', handoffTokens, window, compactWindow)
     : tuning.isRelaxed
       ? finalLimitFor(window, compactWindow)
       : budgetFor(handoffTokens, window, compactWindow)
@@ -4987,11 +4962,11 @@ async function tell($: EngineInterface, note: string) {
 
 const AUTO_DUE_RETRY_MS = 60_000
 function autoDueKey(auto: CockpitAutoRun): string {
-  return `${auto.phase}|${auto.regime}|${auto.compactions}`
+  return `${auto.phase}|${auto.compactions}`
 }
 
 // Asks scripts/auto-run due for the run's limit and hard, and lets it book a
-// compaction, when the phase, regime or compaction count changed since the
+// compaction, when the phase or compaction count changed since the
 // last answer, or at the limit with nothing pending and no note since the
 // last compaction. Resolves the answer when this call booked the compaction
 // and the note is owed, else null.

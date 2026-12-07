@@ -284,13 +284,12 @@ function world(on: On, w: World) {
       const exitCode = w.autoRunExits?.[word] ?? 0
       if (w.autoFile !== undefined) {
         const state = JSON.parse(w.autoFile.text) as Record<string, unknown>
-        if (exitCode === 0 && word === 'compacted') Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+        if (exitCode === 0 && word === 'compacted') state.compactions = Number(state.compactions) + 1
         if (exitCode === 0 && word === 'clear') Object.assign(state, { pending: 'clear', rebind: true })
-        if (exitCode === 0 && word === 'rebind') Object.assign(state, { session: words[4], pending: 'resume', regime: 'normal' })
+        if (exitCode === 0 && word === 'rebind') Object.assign(state, { session: words[4], pending: 'resume' })
         if (exitCode === 0 && word === 'resumed' && state.pending === 'resume') state.pending = null
         if (exitCode === 0 && word === 'stop') Object.assign(state, { active: false, stopped: call.split(' --reason ')[1] ?? null, pending: null })
-        if (exitCode === 5 && word === 'failure') Object.assign(state, { active: false, stopped: 'the cockpit could not compact twice', pending: null })
-        if (exitCode === 5 && word === 'compacted') Object.assign(state, { active: false, stopped: '3 compactions without a completed task', pending: null })
+        if (exitCode === 5 && word === 'failure') Object.assign(state, { active: false, stopped: 'the cockpit could not clear twice', pending: null })
         if (exitCode === 0 && word === 'stalled') Object.assign(state, { stalls: Number(state.stalls ?? 0) + 1, stalledAt: Math.floor(clock.now() / 1000) })
         if (exitCode === 5 && word === 'stalled') Object.assign(state, { active: false, stopped: '3 stalls without a completed task', pending: null })
         w.autoFile.text = JSON.stringify(state)

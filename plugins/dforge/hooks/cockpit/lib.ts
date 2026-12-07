@@ -1997,8 +1997,7 @@ export function autoRunFor(text: string, sessionId: string): CockpitAutoRun | nu
   return {
     active: s.active === true,
     phase: word(s.phase) ?? 'spec',
-    regime: word(s.regime) ?? 'normal',
-    pending: word(s.pending),
+    pending: s.pending === 'clear' || s.pending === 'resume' || s.pending === 'switch' ? s.pending : null,
     plan: word(s.plan),
     compactions: count(s.compactions),
     resumes: count(s.resumes),
@@ -2146,7 +2145,7 @@ const PLAN_SCRIPT = /scripts[\\/](?:task-brief|task-step|task-close|next-step)$/
 const VALUED_OPTIONS = new Set(['--notes', '--draft', '--handoff', '--key', '--host', '--next', '--phase', '--suite', '--suite-base', '--rereview', '--review'])
 
 /** The line an auto run's turn ends on, by the pending action it answers. */
-export const AUTO_SENTINELS: Readonly<Record<string, string>> = { compact: 'Auto run: compacting', clear: 'Auto run: clearing', switch: 'Auto run: switching' }
+export const AUTO_SENTINELS: Readonly<Record<string, string>> = { clear: 'Auto run: clearing', switch: 'Auto run: switching' }
 
 /** Whether `answer`'s last non-blank line is the sentinel for `pending`. */
 export function endsOnSentinel(answer: string, pending: string | null): boolean {
