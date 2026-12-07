@@ -867,6 +867,36 @@ test('A17: a change to a recorded shell function fails check-twins unless its mo
   assert.equal(check('HEAD').status, 0, `an exempt range passes: ${check('HEAD').stdout}${check('HEAD').stderr}`);
 });
 
+test('A17: on Linux a twin case runs the shell live and fails when the shell or the recording disagrees', { skip: process.platform !== 'linux' && 'live twin cases run on Linux' }, t => {
+  const dir = scratch(t);
+  const copyTree = name => {
+    const to = join(dir, name);
+    mkdirSync(to);
+    for (const top of ['plugins', 'tests', 'scripts']) assert.equal(spawnSync('cp', ['-a', join(ROOT, top), to], { timeout: 120000 }).status, 0);
+    return to;
+  };
+  const run = tree => spawnSync(process.execPath, ['--test', 'tests/dforge/core/git.test.mjs'], { cwd: tree, env: cleanEnv({ HOME: dir }), encoding: 'utf8', timeout: 240000 });
+  const clean = copyTree('clean');
+  assert.equal(run(clean).status, 0, 'unchanged, the file passes');
+  // The shell side changed, module and recording as they were.
+  const shellSide = copyTree('shell');
+  const lib = join(shellSide, 'plugins/dforge/scripts/lib/dforge-dir.sh');
+  writeFileSync(lib, `${readFileSync(lib, 'utf8')}\ndforge_dir() { printf 'mutated\\n'; }\n`);
+  const a = run(shellSide);
+  assert.notEqual(a.status, 0, 'a shell that disagrees with its recording fails');
+  assert.match(a.stdout + a.stderr, /shell differs from its recording|dforge_dir/);
+  // The recording changed, shell and module as they were: both disagree with it.
+  const recSide = copyTree('recording');
+  const rec = join(recSide, 'tests/dforge/core/fixtures/recorded/git.linux.json');
+  const data = JSON.parse(readFileSync(rec, 'utf8'));
+  const key = Object.keys(data).find(k => k.startsWith('dforge_dir'));
+  data[key] = { ...data[key], stdout: 'something else\n' };
+  writeFileSync(rec, JSON.stringify(data, null, 2));
+  const b = run(recSide);
+  assert.notEqual(b.status, 0, 'a recording that disagrees with shell and module fails');
+  assert.ok((b.stdout + b.stderr).includes(key), 'the failure names the case');
+});
+
 // ------------------------------------------------------------------------ A18
 
 function poisonedWorld(t, p, debug) {
