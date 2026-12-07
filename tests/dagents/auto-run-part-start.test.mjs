@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import {
   FLOCK, HAS_FLOCK, S, SPEC, Y2020, ar, arBackground, background, beat, both, call, check, edit, exists, field, git, gitRepo, grepC, hold, jf, json,
-  lib, line, live, now, read, rid, runStateFile, setup, side, skip, teardown, sleep, stamp, stateFile, storedHandoff, today, touch, trim, unbeat,
+  lib, line, live, now, read, rid, runStateFile, setup, sh, side, skip, teardown, sleep, stamp, stateFile, storedHandoff, today, touch, trim, unbeat,
   values, waitFor, write,
 } from './auto-run-parts.mjs';
 
@@ -295,13 +295,15 @@ check('no flock: a lock its holder left behind is taken within the wait', `${r.s
 check('no flock: and released', gone(lockd()), 'gone');
 // A held lock is taken over only from an owner that provably exited: a live
 // but slow holder keeps it, and the waiter gives up rather than writing.
-const liveHolder = hold('sleep', ['30']);
+// The pid is the shell's $$, as the lock's owner writes it: on Git Bash an
+// MSYS pid, which MSYS's /proc judges, not the Windows pid node holds.
 fs.mkdirSync(lockd());
-write(`${lockd()}/pid`, `${liveHolder.pid}\n`);
+const liveHolder = hold('bash', ['-c', 'printf \'%s\\n\' "$$" > "$1.tmp" && mv "$1.tmp" "$1" && exec sleep 30', '_', `${lockd()}/pid`]);
+await waitFor(`${lockd()}/pid`);
 write(`${lockd()}/host`, hostName);
 r = await side(['--session', 's-1', 'ruling', 'add', 'past a live holder'], noFlock);
 check('no flock: a live holder\'s lock is never taken', `${r.status}:${rulings()}`, '1:0');
-liveHolder.kill();
+sh('kill "$1"', [trim(read(`${lockd()}/pid`))]);
 await liveHolder.done;
 r = await side(['--session', 's-1', 'ruling', 'add', 'past a dead holder'], noFlock);
 check('no flock: a dead holder\'s lock is taken', `${r.status}:${rulings()}`, '0:1');
@@ -312,7 +314,7 @@ touch(lockd(), Y2020);
 r = await side(['--session', 's-1', 'ruling', 'add', 'past a claim killed before its pid'], noFlock);
 check('no flock: a claim killed before its pid is taken', `${r.status}:${rulings()}`, '0:2');
 // A reclaimer killed inside its guard leaves the guard; once old it is no bar.
-const deadHolder = spawnSync('sleep', ['0']).pid;
+const deadHolder = trim(sh('sleep 0 & p=$!; wait $p; echo $p').stdout);
 fs.mkdirSync(lockd());
 write(`${lockd()}/pid`, `${deadHolder}\n`);
 write(`${lockd()}/host`, hostName);
