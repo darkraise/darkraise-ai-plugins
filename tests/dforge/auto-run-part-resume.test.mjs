@@ -187,7 +187,7 @@ check('stop --stale: refused while the owner lives', `${r.status}:${field('activ
 beat('s-1', 100000);
 r = await ar(['--session', 's-2', 'stop', '--stale']);
 check('stop --stale: a dead owner\'s run stops', `${r.status}:${field('active')}`, '0:false');
-check('stop --stale: records when it stopped', `${jqType(json(stateFile()).stoppedAt)}:${json(stateFile()).stoppedKind ?? 'null'}`, 'string:null');
+check('stop --stale: records when it stopped', `${jqType(json(stateFile())?.stoppedAt)}:${json(stateFile())?.stoppedKind ?? 'null'}`, 'string:null');
 // A run started with --force between the check and the locked write is left
 // alone: the fake flock swaps it in just before the lock is taken; with the
 // lock directory, the test swaps it in at the lock-held pause, before the

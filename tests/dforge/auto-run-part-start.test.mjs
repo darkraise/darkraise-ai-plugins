@@ -210,7 +210,7 @@ check('clear --phase: exit 0', r.status, '0');
 check('clear --phase: pending clear, awaiting a rebind', `${field('pending')} ${field('rebind')}`, 'clear true');
 check('clear --phase: the first prompt', field('resumePrompt'), 'Execute docs/plan.md with dforge:executing-plans.');
 const launch = () => {
-  const l = json(stateFile()).launch ?? {};
+  const l = json(stateFile())?.launch ?? {};
   return `${l.model ?? 'null'} ${l.effort ?? 'null'}`;
 };
 check('clear --phase: the launch', launch(), 'sonnet high');
@@ -288,7 +288,7 @@ for (const lock of ['flock', 'no-such-flock']) {
 }
 const lockd = () => `${stateFile()}.lockd`;
 const gone = (f) => (exists(f) ? 'left' : 'gone');
-const rulings = () => json(stateFile()).rulings.length;
+const rulings = () => json(stateFile())?.rulings?.length;
 const noFlock = { DR_LOCK_TENTHS: '5', DFORGE_FLOCK: 'no-such-flock' };
 const hostName = spawnSync('uname', ['-n'], { encoding: 'utf8' }).stdout;
 check('no flock: the lock directory is gone', gone(lockd()), 'gone');
