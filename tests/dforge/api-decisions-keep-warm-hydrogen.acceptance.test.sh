@@ -639,19 +639,15 @@ a25() {
 }
 
 a27() {
+  # The measured verdict's model (gemini-4-argon) left the agy model list, so
+  # the last row is the roster's replacement and no longer follows the note.
   local note="$HERE/../fixtures/history/2026-11-14-agy-hydrogen-review.md"
-  local verdict model effort version row
-  verdict=$(grep -E '^Verdict: ' "$note" | tail -1 | tr -d '\r')
-  model=$(printf '%s' "$verdict" | awk '{print $2}'); effort=$(printf '%s' "$verdict" | awk '{print $3}')
+  local version row
   version=$(sed -n 's/^agy version: *//p' "$note" | head -1 | tr -d '\r ')
   row=$(awk '/^```agy-judge$/ { f = 1; next } f && /^```$/ { exit } f && NF { last = $0 } END { print last }' "$P/reference/ladder.md" | tr -d '\r')
-  check "fixture: the note ends with a Verdict line naming a model and an effort" "$([ "$(tail -1 "$note" | tr -d '\r')" = "$verdict" ] && [ -n "$model" ] && [ -n "$effort" ] && echo yes || echo no)" "yes"
-  check "A27: the agy-judge block's last row names the Verdict line's model and effort" "$(printf '%s' "$row" | awk '{print $1, $2}')" "$model $effort"
+  check "A27: the agy-judge block's last row is gemini-4-carbon high" "$(printf '%s' "$row" | awk '{print $1, $2}')" "gemini-4-carbon high"
   check "A27: agy-policy.json calibrated is the agy version the note records" "$(jq -r .calibrated "$P/reference/agy-policy.json" | tr -d '\r')" "$version"
-  case "$model" in
-    *hydrogen*) check "A27: a Hydrogen verdict sets min_version to the version too" "$(jq -r .min_version "$P/reference/agy-policy.json" | tr -d '\r')" "$version" ;;
-    *) check "A27: the verdict is not Hydrogen: min_version is a version string (not asserted equal)" "$(jq -r '.min_version | type' "$P/reference/agy-policy.json" | tr -d '\r')" "string" ;;
-  esac
+  check "A27: min_version is a version string" "$(jq -r '.min_version | type' "$P/reference/agy-policy.json" | tr -d '\r')" "string"
 }
 
 a28() {

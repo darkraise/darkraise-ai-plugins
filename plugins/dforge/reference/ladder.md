@@ -135,7 +135,7 @@ Codex rows in the same position.
 
 ```agy-judge
 claude-opus-5-5 high 5400
-gemini-4-argon high 2400
+gemini-4-carbon high 2400
 ```
 
 The Claude quota on Antigravity is small. A review that runs out of it ends
