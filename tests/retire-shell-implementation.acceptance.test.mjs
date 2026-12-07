@@ -507,19 +507,192 @@ test('A8: a missing recording fails naming the case', { skip: HEAVY }, t => {
   for (const p of PLUGINS) {
     const dir = scratch(t);
     const copy = join(dir, 'repo');
-    spawnSync('git', ['worktree', 'prune'], { cwd: ROOT });
-    const cp = spawnSync('cp', ['-a', ROOT + '/.', copy], { timeout: 120000 });
-    assert.equal(cp.status, 0);
+    mkdirSync(copy);
+    for (const top of ['plugins', 'tests', 'scripts']) assert.equal(spawnSync('cp', ['-a', join(ROOT, top), copy], { timeout: 120000 }).status, 0);
+    writeFileSync(join(copy, 'package.json'), existsSync(join(ROOT, 'package.json')) ? read('package.json') : '{}');
     const rec = join(copy, `tests/${p.name}/core/fixtures/recorded/git.linux.json`);
     const data = JSON.parse(readFileSync(rec, 'utf8'));
     const [dropped] = Object.keys(data);
     delete data[dropped];
     writeFileSync(rec, JSON.stringify(data, null, 2));
-    // Replay as macOS does: the module against the recording only.
-    const r = spawnSync(process.execPath, ['--test', `tests/${p.name}/core/git.test.mjs`], { cwd: copy, env: cleanEnv({ HOME: dir, DR_REPLAY_ONLY: '1' }), encoding: 'utf8', timeout: 240000 });
+    // On Linux the missing entry fails as it does where only the recording is replayed.
+    const r = spawnSync(process.execPath, ['--test', `tests/${p.name}/core/git.test.mjs`], { cwd: copy, env: cleanEnv({ HOME: dir }), encoding: 'utf8', timeout: 240000 });
     assert.notEqual(r.status, 0, 'the file fails');
     assert.ok((r.stdout + r.stderr).includes(dropped), `the failure names ${dropped}`);
   }
+});
+
+// ------------------------------------------------------------------------ A9
+
+const sameEnv = () => JSON.stringify(Object.entries(process.env).sort());
+
+test('A9: an in-process call and a spawned call give the same transcript, and the call restores the process', async t => {
+  for (const p of PLUGINS) {
+    const H = await import(pathToFileURL(join(ROOT, `tests/${p.name}/core/core-harness.mjs`)).href);
+    const w = world(t, p);
+    w.run('r-nine', 's-nine', { phase: 'plan' });
+    w.beat('s-nine');
+    const env = { ...w.env, CLAUDE_CODE_SESSION_ID: 's-nine' };
+    const calls = [
+      ['auto-run', ['--session', 's-nine', 'status']], ['auto-run', ['--session', 's-nine', 'bound']], ['auto-run', ['list']], ['auto-run', ['bogus']], ['auto-run', []],
+      ['auto-run', ['--session', 's-nine', 'ruling', 'add', 'one']], ['auto-run', ['--session', 's-nine', 'counters']], ['next-step', ['--print', '--project']],
+      ['next-step', ['--target', '--project']], ['next-step', ['--print', 'missing.md']],
+    ];
+    const norm = r => ({ ...r, stdout: r.stdout.split(w.dir).join('<TMP>'), stderr: r.stderr.split(w.dir).join('<TMP>') });
+    const transcripts = {};
+    for (const mode of ['inproc', 'spawned']) {
+      transcripts[mode] = [];
+      for (const [name, argv] of calls) {
+        const before = { env: sameEnv(), cwd: process.cwd(), exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write };
+        if (mode === 'spawned') process.env.DR_RUN_SPAWNED = '1';
+        let r;
+        try { r = await H.runMain(p.name, name, argv, { cwd: w.repo, env }); } finally { delete process.env.DR_RUN_SPAWNED; }
+        const after = { env: sameEnv(), cwd: process.cwd(), exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write };
+        assert.deepEqual(after, before, `${p.name} ${mode} ${name} ${argv.join(' ')}: the process is as it was`);
+        transcripts[mode].push({ argv: [name, ...argv], ...norm(r) });
+      }
+    }
+    assert.deepEqual(transcripts.inproc, transcripts.spawned, `${p.name}: the two back ends give one transcript`);
+    assert.ok(transcripts.inproc.some(c => c.status === 2 && c.stderr.startsWith('usage: auto-run')), 'the transcript has a usage call');
+  }
+});
+
+test('A9: a value a module assigns to process.env reads back as a string; a throwing module gives status 1 and the line', async t => {
+  for (const p of PLUGINS) {
+    const H = await import(pathToFileURL(join(ROOT, `tests/${p.name}/core/core-harness.mjs`)).href);
+    const w = world(t, p);
+    const mods = join(w.dir, 'mods');
+    mkdirSync(mods);
+    writeFileSync(join(mods, 'auto-run.mjs'), "export function main() { process.env.QA_X = 1; process.stdout.write(`${typeof process.env.QA_X} ${process.env.QA_X}\\n`); return 0; }\n");
+    writeFileSync(join(mods, 'next-step.mjs'), "export function main() { throw new Error('boom'); }\n");
+    for (const spawned of [false, true]) {
+      if (spawned) process.env.DR_RUN_SPAWNED = '1';
+      try {
+        const env = { ...w.env, [`${p.P}_CORE_DIR_FOR_TEST`]: mods };
+        const a = await H.runMain(p.name, 'auto-run', ['status'], { cwd: w.repo, env });
+        assert.deepEqual({ stdout: a.stdout, status: a.status }, { stdout: 'string 1\n', status: 0 }, `${p.name} spawned=${spawned}`);
+        assert.equal(process.env.QA_X, undefined, 'the assignment does not leak out of the call');
+        const n = await H.runMain(p.name, 'next-step', ['--print', '--project'], { cwd: w.repo, env });
+        assert.equal(n.status, 1);
+        assert.equal(n.stderr, `next-step ${version(p)}: internal error: boom\n`);
+        assert.equal(n.stdout, `next-step ${version(p)}: internal error: boom\n`);
+      } finally { delete process.env.DR_RUN_SPAWNED; }
+    }
+  }
+});
+
+test('A9: each converted file passes in both back ends', { skip: HEAVY }, () => {
+  for (const p of PLUGINS) {
+    const shards = read('scripts/test-shards.mjs');
+    const files = listTree(`tests/${p.name}`, 'HEAD').filter(f => /^tests\/\w+\/[^/]+\.test\.mjs$/.test(f) && shards.includes(basename(f).replace(/\.test\.mjs$/, '')));
+    assert.ok(files.length >= 5, `${p.name}: converted files listed in the shards`);
+    for (const file of files) {
+      for (const spawned of [false, true]) {
+        const env = cleanEnv({ HOME: tmpdir(), ...(spawned ? { DR_RUN_SPAWNED: '1' } : {}) });
+        const r = spawnSync(process.execPath, ['--test', file], { cwd: ROOT, env, encoding: 'utf8', timeout: 290000 });
+        assert.equal(r.status, 0, `${file} spawned=${spawned}: ${(r.stdout + r.stderr).slice(-600)}`);
+      }
+    }
+  }
+});
+
+// ------------------------------------------------------------------------ A12 / A20
+
+const CHECK = /^\s*(?:check|has|hasnt|ok|pass|lacks|check_[a-z]+)\s+(["'])((?:(?!\1)[^$`\\\n])+)\1/gm;
+function checkNames(src) {
+  const lines = src.split('\n');
+  const out = [];
+  lines.forEach((line, i) => {
+    CHECK.lastIndex = 0;
+    const m = CHECK.exec(line);
+    if (m) out.push({ name: m[2], context: lines.slice(Math.max(0, i - 6), i + 1).join('\n') });
+  });
+  return out;
+}
+function deletedFunctions() {
+  const out = new Set();
+  for (const p of PLUGINS) {
+    const at = rev => new Set(listTree(`plugins/${p.name}/scripts/lib`, rev).filter(f => f.endsWith('.sh')).flatMap(f => definedFunctions(rev === 'HEAD' ? read(f) : show(f))));
+    const head = at('HEAD');
+    for (const fn of at(BASE)) if (!head.has(fn)) out.add(fn);
+  }
+  return out;
+}
+// A check that exercises code the change retires: a deleted function (directly or through a helper of its own file), the switch, or the text of the shell body.
+function retiredHelpers(src, deleted) {
+  const helpers = new Set();
+  const lines = src.split('\n');
+  lines.forEach((line, i) => {
+    const m = /^([A-Za-z_][\w-]*)\(\)\s*\{/.exec(line);
+    if (!m) return;
+    const body = lines.slice(i, i + 8).join('\n');
+    if ([...deleted].some(fn => callPattern(fn).test(body)) || /_IMPL|IMPL=sh/.test(body)) helpers.add(m[1]);
+  });
+  return helpers;
+}
+function retiredSubject(context, deleted, helpers = new Set()) {
+  if (/_IMPL|IMPL=sh|impl-sh/.test(context)) return 'the switch';
+  if ([...deleted].some(fn => callPattern(fn).test(context))) return 'a deleted function';
+  if ([...helpers].some(h => callPattern(h).test(context))) return 'a helper of a deleted function';
+  if (/grep[^\n]*(\$S\b|\$\{?S\}?\/(next-step|auto-run)|scripts\/(next-step|auto-run))/.test(context)) return 'the text of the retired shell body';
+  return null;
+}
+const headText = (() => { let cache; return () => (cache ??= spawnSync('git', ['grep', '-h', '', 'HEAD', '--', 'tests'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29 }).stdout); })();
+const present = name => headText().includes(name) || headText().includes(name.replace(/'/g, "\\'"));
+
+test('A12: no check of a staying suite is deleted unless it exercises retired code', () => {
+  const deleted = deletedFunctions();
+  const changed = gitRoot('diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f));
+  assert.ok(changed.length > 5);
+  const offenders = [];
+  for (const f of changed) {
+    const now = read(f);
+    const helpers = retiredHelpers(show(f), deleted);
+    for (const { name, context } of checkNames(show(f))) {
+      if (now.includes(name) || retiredSubject(context, deleted, helpers)) continue;
+      offenders.push(`${f}: "${name}"`);
+    }
+  }
+  assert.deepEqual(offenders, [], 'checks removed from a suite that stays, which exercise no deleted function or switch (the plan may list them by name)');
+});
+
+test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', () => {
+  const deleted = deletedFunctions();
+  const gone = gitRoot('diff', '--name-only', '--diff-filter=D', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f) && !/node-port/.test(f));
+  const offenders = [];
+  let converted = 0;
+  for (const f of gone) {
+    const m = /^tests\/(\w+)\/(.+)\.test\.sh$/.exec(f);
+    const files = readdirSync(join(ROOT, `tests/${m[1]}`)).filter(n => n.startsWith(m[2]) && n.endsWith('.mjs'));
+    if (files.length === 0) { offenders.push(`${f}: deleted with no converted file`); continue; }
+    converted++;
+    const text = files.map(n => read(`tests/${m[1]}/${n}`)).join('\n');
+    const helpers = retiredHelpers(show(f), deleted);
+    for (const { name, context } of checkNames(show(f))) {
+      if (text.includes(name) || text.includes(name.replace(/'/g, "\\'")) || retiredSubject(context, deleted, helpers)) continue;
+      if (/jq processes|loads the libraries/.test(name)) continue;
+      offenders.push(`${f}: "${name}"`);
+    }
+  }
+  assert.ok(converted >= 8, 'converted suites found');
+  assert.deepEqual(offenders, []);
+});
+
+test('A20: a deleted node-port check that asserts something other than shell-equals-Node has a home', () => {
+  const deleted = deletedFunctions();
+  const offenders = [];
+  for (const p of PLUGINS) {
+    for (const f of listTree(`tests/${p.name}`).filter(n => /node-port-.*\.test\.sh$/.test(n))) {
+      for (const { name, context } of checkNames(show(f))) {
+        if (present(name) || /^fixture:/.test(name)) continue;
+        if (/\b(same|equal|equals|match|matches|parity|shell)\b/i.test(name) || /\bside sh\b|IMPL=sh|_IMPL/.test(context)) continue;
+        if (/one node start/.test(name) && /one node start/.test(read(`tests/${p.name}/wrapper.test.sh`))) continue;
+        if (/no node, \w+_IMPL unset/.test(name) && /node is required but not on PATH/.test(read(`tests/${p.name}/wrapper.test.sh`) + read(`tests/${p.name}/node-missing.test.sh`))) continue;
+        offenders.push(`${f}: "${name}"`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], 'node-port checks with no check of that name left and no comparison in them');
 });
 
 // ------------------------------------------------------------------------ A10
