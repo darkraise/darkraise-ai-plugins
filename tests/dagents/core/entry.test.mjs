@@ -44,7 +44,7 @@ test('exit-code', () => {
 });
 
 test('old-syntax', () => {
-  for (const file of [entry, join(dirname(entry), 'run.mjs')]) {
+  for (const file of [entry, join(dirname(entry), 'run.mjs'), join(dirname(entry), 'reset.mjs')]) {
     const source = readFileSync(file, 'utf8');
     assert.ok(!source.includes('?.'), `${file}: optional chaining`);
     assert.ok(!source.includes('??'), `${file}: nullish coalescing`);
