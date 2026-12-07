@@ -31,6 +31,8 @@ const gitRoot = (...args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8
 const show = (path, rev = BASE) => { const r = gitRoot('show', `${rev}:${path}`); return r.status === 0 ? r.stdout : null; };
 const listTree = (dir, rev = BASE) => gitRoot('ls-tree', '-r', '--name-only', rev, '--', dir).stdout.split('\n').filter(Boolean);
 const version = p => JSON.parse(read(`plugins/${p.name}/.claude-plugin/plugin.json`)).version;
+// CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
+const NO_BASE = gitRoot('cat-file', '-e', `${BASE}^{commit}`).status === 0 ? false : `${BASE.slice(0, 8)} is not in this clone (a shallow checkout)`;
 
 function cleanEnv(extra = {}) {
   const env = {};
@@ -354,8 +356,8 @@ test('A5: under MSYS and Cygwin dr_locked takes BASE.lockd and creates no BASE.l
       const l = lockWorld(t, p, { flockProgram: 'true' });
       writeFileSync(l.stub, `#!/bin/sh\nprintf 'ran\\n' >> '${join(l.dir, 'flock.calls')}'\nexit 0\n`);
       chmodSync(l.stub, 0o755);
-      const r = l.run(named ? { [`${p.P}_FLOCK`]: l.stub } : { PATH: `${l.dir}:${process.env.PATH}` });
       if (!named) copyFileSync(l.stub, join(l.dir, 'flock'));
+      const r = l.run(named ? { [`${p.P}_FLOCK`]: l.stub } : { PATH: `${l.dir}:${process.env.PATH}` });
       assert.equal(r.status, 7);
       assert.equal(l.calls(), '', `${p.name}: the stand-in is never run`);
       assert.deepEqual(l.listing().sort(), ['run.json.lockd'], `${p.name}: BASE.lockd only`);
@@ -401,7 +403,7 @@ function shellFilesAt(rev, p) {
 const callPattern = name => new RegExp(`(^|[\\s;&|({!\`]|\\$\\()${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s;&|)}"'\`]|$)`);
 const codeLines = text => text.split('\n').filter(l => !/^\s*#/.test(l));
 
-test('A7: every function deleted from lib/*.sh had no remaining caller', () => {
+test('A7: every function deleted from lib/*.sh had no remaining caller', { skip: NO_BASE }, () => {
   for (const p of PLUGINS) {
     const libs = listTree(`plugins/${p.name}/scripts/lib`).filter(f => f.endsWith('.sh'));
     const atHead = new Map(listTree(`plugins/${p.name}/scripts/lib`, 'HEAD').filter(f => f.endsWith('.sh')).map(f => [f, definedFunctions(read(f))]));
@@ -638,7 +640,7 @@ function retiredSubject(context, deleted, helpers = new Set()) {
 const headText = (() => { let cache; return () => (cache ??= spawnSync('git', ['grep', '-h', '', '--', 'tests'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29 }).stdout); })();
 const present = name => headText().includes(name) || headText().includes(name.replace(/'/g, "\\'"));
 
-test('A12: no check of a staying suite is deleted unless it exercises retired code', () => {
+test('A12: no check of a staying suite is deleted unless it exercises retired code', { skip: NO_BASE }, () => {
   const deleted = deletedFunctions();
   const changed = gitRoot('diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f));
   assert.ok(changed.length > 5);
@@ -654,7 +656,7 @@ test('A12: no check of a staying suite is deleted unless it exercises retired co
   assert.deepEqual(offenders, [], 'checks removed from a suite that stays, which exercise no deleted function or switch (the plan may list them by name)');
 });
 
-test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', () => {
+test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', { skip: NO_BASE }, () => {
   const deleted = deletedFunctions();
   const gone = gitRoot('diff', '--name-only', '--diff-filter=D', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f) && !/node-port/.test(f));
   const offenders = [];
@@ -676,7 +678,7 @@ test('A12: a converted suite keeps every check name of its shell original unless
   assert.deepEqual(offenders, []);
 });
 
-test('A20: a deleted node-port check that asserts something other than shell-equals-Node has a home', () => {
+test('A20: a deleted node-port check that asserts something other than shell-equals-Node has a home', { skip: NO_BASE }, () => {
   const deleted = deletedFunctions();
   const offenders = [];
   for (const p of PLUGINS) {
@@ -703,7 +705,7 @@ function okCount(cwd, file, extra) {
   return { names, pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
 }
 
-test('A8: each core file passes with the ok count it had at the base commit, from two temporary roots', { skip: HEAVY }, t => {
+test('A8: each core file passes with the ok count it had at the base commit, from two temporary roots', { skip: HEAVY || NO_BASE }, t => {
   const baseTree = scratch(t, 'rsi-base-');
   const archive = spawnSync('bash', ['-c', `git archive ${BASE} plugins tests scripts | tar -x -C '${baseTree}'`], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
   assert.equal(archive.status, 0, archive.stderr);
@@ -733,7 +735,7 @@ test('A8: each core file passes with the ok count it had at the base commit, fro
 
 // ------------------------------------------------------------------------ A10
 
-test('A10: node-processes.test.sh keeps its counts, formats and forbidden-programs parts', () => {
+test('A10: node-processes.test.sh keeps its counts, formats and forbidden-programs parts', { skip: NO_BASE }, () => {
   for (const p of PLUGINS) {
     assert.equal(existsSync(join(ROOT, `tests/${p.name}/node-port-processes.test.sh`)), false, 'the old name is gone');
     const text = read(`tests/${p.name}/node-processes.test.sh`);
@@ -790,9 +792,11 @@ test('A11: lock-interop and lock-name pass on this platform', { skip: HEAVY }, (
 
 // ------------------------------------------------------------------------ A13
 
-test('A13: the change releases dforge and dagents as a minor version whose notes name the removals', () => {
+test('A13: the change releases dforge and dagents as a minor version whose notes name the removals', { skip: NO_BASE }, t => {
   const r = spawnSync(process.execPath, ['scripts/release.mjs', '--dry-run'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
   assert.equal(r.status, 0, r.stderr);
+  // The statement is about this change's own release: once that is cut, nothing is pending.
+  if (!PLUGINS.some(p => r.stdout.includes(`release ${p.name} `))) return t.skip('no release is pending: the change is released');
   for (const p of PLUGINS) {
     const m = new RegExp(`release ${p.name} (\\d+)\\.(\\d+)\\.(\\d+) -> (\\d+)\\.(\\d+)\\.(\\d+)\\n((?:- .*\\n?)+)`).exec(r.stdout);
     assert.ok(m, `${p.name}: a release is pending:\n${r.stdout}`);
@@ -958,7 +962,7 @@ test('A18: next-step prints the internal error on both streams, target included'
 
 // ------------------------------------------------------------------------ A19
 
-test('A19: every suite that sets the flock seam passes on the Windows runner', { skip: process.platform !== 'win32' && 'needs the Windows runner' }, () => {
+test('A19: every suite that sets the flock seam passes on the Windows runner', { skip: process.platform !== 'win32' ? 'needs the Windows runner' : HEAVY }, () => {
   for (const p of PLUGINS) {
     const suites = listTree(`tests/${p.name}`, 'HEAD').filter(f => /\.test\.sh$/.test(f) && !f.includes('/core/') && new RegExp(`${p.P}_FLOCK`).test(read(f)));
     assert.ok(suites.length > 0);
