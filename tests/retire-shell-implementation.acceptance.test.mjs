@@ -701,7 +701,8 @@ function okCount(cwd, file, extra) {
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd, env, encoding: 'utf8', timeout: 280000, maxBuffer: 256 * 1024 * 1024 });
   const m = /^# pass (\d+)$/m.exec(r.stdout);
   const failed = /^# fail (\d+)$/m.exec(r.stdout);
-  const names = [...r.stdout.matchAll(/^ok \d+ - (.*)$/gm)].map(x => x[1]);
+  // Subtests too: the pass count holds them.
+  const names = [...r.stdout.matchAll(/^ *ok \d+ - (.*)$/gm)].map(x => x[1]);
   return { names, pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
 }
 
@@ -722,10 +723,12 @@ test('A8: each core file passes with the ok count it had at the base commit, fro
       const b = okCount(ROOT, file, { TMPDIR: rootB });
       assert.equal(a.fail, 0, `${file}: replay from the first root passes: ${a.tail}`);
       assert.equal(b.fail, 0, `${file}: replay from the second root passes: ${b.tail}`);
-      // A check moved in from a deleted function's shell suite adds an ok: its name must be one a shell suite had at the base commit.
+      // A check moved in from a deleted function's shell suite adds an ok: its name must be one a shell suite had at the base
+      // commit, or name the shell suite of this plugin it gathers checks from.
       const added = a.names.filter(n => !before.names.includes(n));
       const stem = n => n.replace(/^(A\d+: )+/, '').split("'")[0];
-      const unmoved = added.filter(n => gitRoot('grep', '-F', '-q', '--', stem(n), BASE, '--', 'tests').status !== 0);
+      const gathered = n => { const m = /^([\w-]+\.test\.sh): /.exec(n); return m !== null && show(`tests/${p.name}/${m[1]}`) !== null; };
+      const unmoved = added.filter(n => !gathered(n) && gitRoot('grep', '-F', '-q', '--', stem(n), BASE, '--', 'tests').status !== 0);
       assert.deepEqual(unmoved, [], `${file}: oks the base commit had no check of`);
       assert.equal(a.pass - added.length, before.pass - before.names.filter(n => !a.names.includes(n)).length, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit, ${added.length} added`);
       assert.equal(b.pass, a.pass);
