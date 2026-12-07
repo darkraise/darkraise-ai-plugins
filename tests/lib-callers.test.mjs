@@ -124,8 +124,26 @@ export function sources(root) {
 
 const word = (name) => new RegExp(`(?<![\\w-])${name.replace(/[-]/g, '\\-')}(?![\\w-])`);
 
-// uncalled(root) — the lib functions no shell source names, other than on
-// their own definition line, as plugin:name.
+// The line numbers of LINES inside a body DEFINES opens: from the definition
+// to the first closing brace at its indent, or that one line when the body
+// closes on it.
+function bodyLines(lines, defines) {
+  const inside = new Set();
+  lines.forEach((line, i) => {
+    if (!defines.test(line)) return;
+    inside.add(i);
+    if (/\}\s*$/.test(line)) return;
+    const close = new RegExp(`^${/^\s*/.exec(line)[0]}\\}`);
+    for (let j = i + 1; j < lines.length; j++) {
+      inside.add(j);
+      if (close.test(lines[j])) break;
+    }
+  });
+  return inside;
+}
+
+// uncalled(root) — the lib functions no shell source names outside their own
+// body, as plugin:name: a function that only calls itself has no caller.
 export function uncalled(root) {
   const all = sources(root);
   const result = [];
@@ -134,7 +152,11 @@ export function uncalled(root) {
       const re = word(name);
       const escaped = name.replace(/[-]/g, '\\-');
       const defines = new RegExp(`^\\s*(?:function\\s+${escaped}(?![\\w-])|${escaped}\\s*\\(\\))`);
-      const called = all.some((s) => s.plugin === plugin && s.lines.some((line) => re.test(line) && !defines.test(line)));
+      const called = all.some((s) => {
+        if (s.plugin !== plugin) return false;
+        const own = bodyLines(s.lines, defines);
+        return s.lines.some((line, i) => re.test(line) && !own.has(i));
+      });
       if (!called) result.push(`${plugin}:${name}`);
     }
   }
@@ -169,17 +191,19 @@ test('every lib function has a caller and every call resolves', () => {
   assert.deepEqual(sourcedLibs(ROOT), []);
 });
 
-test('a name in a comment or a Node module is not a caller', () => {
+test('a name in a comment, a Node module or its own body is not a caller', () => {
   const root = mkdtempSync(join(tmpdir(), 'lib-callers-'));
   try {
     const put = (path, text) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     };
-    put('plugins/p/scripts/lib/a.sh', 'dr_lonely() {\n  :\n}\ndr_used() {\n  :\n}\n');
+    put('plugins/p/scripts/lib/a.sh', 'dr_lonely() {\n  :\n}\ndr_used() {\n  :\n}\n'
+      + 'dr_self() {\n  if [ "$1" ]; then\n    dr_self\n  fi\n}\ndr_short() { [ "$1" ] && dr_short; }\n'
+      + 'dr_walk() {\n  dr_walk "$1"\n}\n');
     put('plugins/p/scripts/x.mjs', '// dr_lonely\n');
-    put('plugins/p/scripts/tool', '#!/usr/bin/env bash\n. lib/a.sh # dr_lonely\ndr_used\n');
-    assert.deepEqual(uncalled(root), ['p:dr_lonely']);
+    put('plugins/p/scripts/tool', '#!/usr/bin/env bash\n. lib/a.sh # dr_lonely\ndr_used\ndr_walk x\n');
+    assert.deepEqual(uncalled(root), ['p:dr_lonely', 'p:dr_self', 'p:dr_short']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
