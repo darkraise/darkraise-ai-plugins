@@ -21,11 +21,10 @@ back. Before anything else:
    ledger line decides; see the Recovery table in [recovery.md](references/recovery.md).
 3. When every task has its `complete` line, run `scripts/context-size --final`
    and go on to the final review or finishing unless it says `handoff` (the
-   hard limit). In an auto run it also moves the run to the final
-   phase, and a `compact` line still ends the turn on `Auto run: compacting`.
+   hard limit). In an auto run it also moves the run to the final phase.
    Otherwise run `scripts/context-size`; on exit 5, finish the task in
-   flight, then invoke dforge:handoff. In an auto run, exit 6 (`compact`) is
-   [auto-run.md](../../reference/auto-run.md) §The budget line.
+   flight, then invoke dforge:handoff. In an auto run the handoff ends as
+   [auto-run.md](../../reference/auto-run.md) §Clears says.
 4. Re-read this skill in full before the next task, and re-read
    `<workspace>/plan-header.md`: a brief for a task you implement points at it
    instead of repeating the Global Constraints and Contracts. If a task's last
@@ -38,9 +37,9 @@ When `scripts/auto-run status` exits 0, this run is unattended
 ([auto-run.md](../../reference/auto-run.md)); read that file once per session.
 What changes here:
 
-- **After any compaction**, whether or not a prompt asks for it, run `scripts/auto-run after-compact` before step 0 above. On
-  `handoff` (exit 5), invoke dforge:handoff,
-  then run `scripts/auto-run clear` and end as auto-run.md §Clears says.
+- **A compaction changes nothing for the run:** the cockpit counts it, and
+  the After compaction steps above carry on from step 0. No command settles
+  it and no prompt follows it.
 - **Setup:** skip the finish-preference question; run `scripts/auto-run phase execute`
   from the execution workspace once dforge:using-git-worktrees Step 0 has prepared it.
   Exit 4 means the workspace step was skipped:
@@ -59,27 +58,28 @@ What changes here:
   gives, and a deferred register row for each. Other tasks keep running.
 - **Each task:** `scripts/task-close` runs `scripts/auto-run task-complete`
   for you right after it writes the `Task N: complete` line, prints the
-  decisions waiting, and ends on the run's budget line: on `compact`, end the
-  turn on `Auto run: compacting` before the next task opens. After each task, run the Fable batch when it printed any
+  decisions waiting, and ends on the budget line: on `handoff`, hand off as
+  auto-run.md §Clears says before the next task opens. After each task, run the Fable batch when it printed any
   (`scripts/auto-run decision list` shows the same). When that line leaves every
   task with its `complete` line, run `scripts/auto-run phase final` next, before any budget check and
-  before the turn ends: a compaction there never hands off; three without progress stop the run.
+  before the turn ends.
   A `task-close` exit 5 means the run stopped (a task was completed
   on the run base, off its branch or in the primary checkout, or a carried path was committed):
   end as auto-run.md §Stopping says. Exit 1: fix what it names, then rerun it to finish the close; naming another run's workspace, stop instead (auto-run.md §Starting).
-- **The budget line** reads `budget (auto…)`. On `compact` (exit 6), finish
-  the task in flight, then end the turn with
-  `Auto run: compacting` as its last line. On `handoff`, finish the task in
-  flight, then invoke dforge:handoff, then run `scripts/auto-run clear` and end as auto-run.md §Clears says.
-  The tail rule and the final-phase limit do not apply;
-  `scripts/context-size --final` prints the auto line too.
+- **The budget line** is the attended one, with the tail rule and the
+  final-phase limit as §Session Budget gives them. On `handoff`, finish the
+  task in flight, then run dforge:handoff steps 0-4 and
+  `scripts/auto-run clear`, and end the turn with
+  `Auto run: clearing` as its last line (auto-run.md §Clears). In `execute`,
+  the line `task-close` and `task-brief` print says `handoff` 20% of the task
+  budget early, so the handoff falls between two tasks. On `unknown`, carry
+  on and record it with `scripts/auto-run ruling add`.
 - **Final review:** run `scripts/auto-run phase final`; on exit 4 (here or after the last task),
   run `scripts/auto-run stop --reason "<path> is a carried path and was committed"` (no path: `--reason "git could not check the carried paths"`) and end as auto-run.md §Stopping says (another run's workspace: stop with that reason). On exit 7, run it again with the `cd` prefix it printed: never a stop. With pending items,
   run the Fable batch first; the review's findings take the
   same ladder.
-- **A turn ends** only on `Auto run: compacting` or `Auto run: clearing` as
-  its last line, or after `scripts/auto-run stop --reason "<why>"` when the
-  run must stop.
+- **A turn ends** only on `Auto run: clearing` as its last line, or after
+  `scripts/auto-run stop --reason "<why>"` when the run must stop.
 
 ## Select the host first
 
@@ -297,10 +297,9 @@ For each task, in order:
    [delegated-task.md](../../reference/delegated-task.md) §Early CI.
 8. **Check the budget after the last task.** After the last task
    `task-close` prints the `--final` budget line itself (in an auto run it
-   moves the run to the final phase, and a `compact` line still ends the turn
-   on `Auto run: compacting`); run `scripts/context-size --final` only when it
-   did not. After any other task, go to the next task's step 1: its brief
-   prints the budget line.
+   also moves the run to the final phase); run `scripts/context-size --final`
+   only when it did not. After any other task, go to the next task's step 1:
+   its brief prints the budget line.
 
 **When a verification will not pass.** Fix, re-run, then append the
 `fix round R/3` line with the round's outcome; §The Ledger gives the cap and
