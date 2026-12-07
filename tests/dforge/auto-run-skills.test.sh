@@ -17,15 +17,20 @@ names() { # names <label> <file> <text>
 
 flat() { tr '\n' ' ' < "$1" | tr -s ' '; }
 
-names "executing-plans: compact ends the turn" "$P/skills/executing-plans/SKILL.md" '`Auto run: compacting` as its last line'
+names "executing-plans: a handoff ends the turn on the clearing line" "$P/skills/executing-plans/SKILL.md" '`Auto run: clearing` as its last line'
 R="$P/reference/auto-run.md"
+names "auto-run.md: the clearing line" "$R" '- `Auto run: clearing` after `scripts/auto-run clear` exits 0;'
 names "auto-run.md: the switching line" "$R" '- `Auto run: switching` after `scripts/auto-run switch` exits 0.'
+check "auto-run.md: two sentinel lines end a turn" "$(grep -c '^- `Auto run: ' "$R")" "2"
 
 # --- a running auto run prints no resume guide: the cockpit submits its prompt ---
 ending=$(awk '/^## Ending a turn/ { f = 1; next } f && /^## / { exit } f' "$R" | tr '\n' ' ' | tr -s ' ')
 check "auto-run.md: a sentinel turn prints no next-step block" \
   "$(grep -cF 'A message that ends on a sentinel line carries no next-step block' <<<"$ending")" "1"
 check "auto-run.md: §Clears no longer ends below the next-step block" "$(grep -c 'below the next-step block' "$R")" "0"
+clears=$(awk '/^## Clears/ { f = 1; next } f && /^## / { exit } f' "$R" | tr '\n' ' ' | tr -s ' ')
+check "auto-run.md: §Clears gives a handoff its steps, clear and sentinel" \
+  "$(grep -cF 'run dforge:handoff steps 0-4, then `scripts/auto-run clear`, and end the turn on `Auto run: clearing`' <<<"$clears")" "1"
 H="$P/skills/handoff/SKILL.md"
 check "handoff: an auto run skips step 5's resume guide" \
   "$(flat "$H" | grep -cF 'run steps 0-4 only: no resume guide')" "1"

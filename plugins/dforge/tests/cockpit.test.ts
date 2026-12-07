@@ -2494,7 +2494,7 @@ describe('settings', () => {
     await ui.press({ key: 'settings-tab-Context' })
     expect(await ui.find({ key: 'set-handoffTokens-more' })).toBeUndefined()
     expect((await ui.find({ key: 'set-handoffTokens-controls' }))?.text).toMatch(/ignored in relaxed handoff mode/)
-    expect((await ui.find({ key: 'set-handoffTokens-controls' }))?.text).toMatch(/an auto run still uses it/)
+    expect((await ui.find({ key: 'set-handoffTokens-controls' }))?.text).not.toMatch(/auto run/)
     await ui.press({ key: 'settings-tab-Process' })
     expect((await ui.find({ key: 'set-designApproval-controls' }))?.text).toMatch(/no effect while autoRun is on/)
     expect((await ui.find({ key: 'set-specReview-controls' }))?.text).toMatch(/no effect while autoRun is on/)
