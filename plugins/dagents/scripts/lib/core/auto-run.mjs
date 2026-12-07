@@ -1371,7 +1371,7 @@ function arHandoff() {
   if (plan) {
     here = planCheckout(here, plan);
     const ns = nextStepTarget(plan, here);
-    const said = ns.stderr.split('\n').filter((line) => line.startsWith('next-step: '));
+    const said = ns.stderr.split('\n').filter((line) => /^next-step( \S+)?: /.test(line));
     // 7: another live session holds the plan's handoff, and next-step has
     // stopped this session's run; its line names the holder.
     if (ns.status === 7) {
@@ -1379,7 +1379,10 @@ function arHandoff() {
       return { status: 5 };
     }
     if (ns.status === 0) latest = sub(ns.stdout);
-    else why = said[0] ?? '';
+    else {
+      why = said[0] ?? '';
+      if (process.env.DAGENTS_DEBUG === '1') process.stderr.write(ns.stderr);
+    }
   } else {
     latest = ownerHandoff(here, get('session'));
   }
