@@ -13,8 +13,9 @@ const CORE = fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/core/', 
 const ROOT = fileURLToPath(new URL('../../../plugins/dforge/', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 const win32 = process.platform === 'win32';
 const load = (name) => import(pathToFileURL(path.join(CORE, `${name}.mjs`)).href);
-// Top-level names that hold no state: a Set nothing adds to.
-const CONSTANT = ['RENAME_BUSY'];
+// Top-level names no reset clears: a Set nothing adds to, and the list of
+// resets itself.
+const CONSTANT = ['RENAME_BUSY', 'resets'];
 
 function restoreEnv(saved) {
   for (const key of Object.keys(process.env)) if (!Object.hasOwn(saved, key)) delete process.env[key];
@@ -102,7 +103,7 @@ test('resetForTest clears every listed cache', async (t) => {
     let seen = 0;
     for (const file of readdirSync(CORE).filter((name) => name.endsWith('.mjs')).sort()) {
       const text = readFileSync(path.join(CORE, file), 'utf8');
-      const names = [...text.matchAll(/^(?:let (\w+)|const (\w+) = new (?:Map|Set)\()/gm)].map((m) => m[1] || m[2]).filter((name) => !CONSTANT.includes(name));
+      const names = [...text.matchAll(/^(?:(?:let|var) (\w+)|const (\w+) = (?:new (?:Weak)?(?:Map|Set)\(|\{\}|\[\]|Object\.create\(null\)))/gm)].map((m) => m[1] || m[2]).filter((name) => !CONSTANT.includes(name));
       const resets = [...text.matchAll(/^registerReset\((.*)\);$/gm)].map((m) => m[1]).join('\n');
       for (const name of names) {
         assert.match(resets, new RegExp(`\\b${name}(\\.clear\\(\\)| = )`), `${file}: ${name} is not reset`);
