@@ -208,8 +208,10 @@ export function twins(file, libs = []) {
   const defined = (fn) => {
     if (typeof fn === 'boolean') return fn;
     if (!functions) {
-      const r = spawnSync('bash', ['-c', 'for l; do . "$l" >/dev/null 2>&1; done; declare -F', '_', ...libs], { env: caseEnv(), encoding: 'utf8', timeout: 30000 });
+      // A library that does not source would read as "function gone" and turn the live comparison off.
+      const r = spawnSync('bash', ['-c', 'for l; do . "$l" >/dev/null 2>&1 || { printf "%s\\n" "$l" >&2; exit 97; }; done; declare -F', '_', ...libs], { env: caseEnv(), encoding: 'utf8', timeout: 30000 });
       if (r.error) throw r.error;
+      if (r.status !== 0) throw new Error(`twins: cannot source ${r.stderr.trim() || 'a library'} (bash exit ${r.status})`);
       functions = new Set(r.stdout.split('\n').map((line) => line.trim().split(' ')[2]).filter(Boolean));
     }
     return functions.has(String(fn).split(' ')[0]);
