@@ -37,18 +37,18 @@ done
 ROOT="$(cd "$HERE/../.." && pwd)"
 NA="$HERE/fixtures/mirror-na.tsv"
 MIRROR='1	tests/dagents/efficiency-measurement.acceptance.test.sh::compact_instructions_bounded
-2	tests/dagents/auto-run.test.sh::resume_reactivates
-2	tests/dagents/auto-run.test.sh::resume_refusals
-3	tests/dagents/auto-run.test.sh::version_mismatch_warns_once
+2	tests/dagents/auto-run-part-resume.test.mjs::resume_reactivates
+2	tests/dagents/auto-run-part-resume.test.mjs::resume_refusals
+3	tests/dagents/auto-run-part-resume.test.mjs::version_mismatch_warns_once
 3	plugins/dagents/tests/cockpit.test.ts::run row shows mismatch
 4	tests/dagents/budget-line.test.sh::task_complete_prints_auto_line
 5	tests/dagents/codex-review.test.sh::quota_skip_in_run
 5	tests/dagents/codex-review.test.sh::prompt_says_headless
 7	tests/dagents/task-step.test.sh::verdict_line_ref_parenthetical
 8	tests/dagents/impl-stop-gate.test.sh::ui_proof_exempt
-9	tests/dagents/auto-run.test.sh::api_error_counts_apart
+9	tests/dagents/auto-run-part-resume.test.mjs::api_error_counts_apart
 9	plugins/dagents/tests/cockpit.test.ts::api-error ending re-prompts
-10	tests/dagents/auto-run.test.sh::counters_after_events
+10	tests/dagents/auto-run-part-resume.test.mjs::counters_after_events
 10	plugins/dagents/tests/cockpit.test.ts::compaction books seconds
 markers	tests/dagents/usage-marker.test.sh::task_step_start_opens_each
 markers	tests/dagents/usage-marker.test.sh::marker_failure_silent
@@ -61,8 +61,9 @@ for item in 1 2 3 4 5 7 8 9 10 markers report; do
   missing=""
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    # A case counts where it is defined: `# --- name` in a shell suite, `test('name'` in a mod suite.
-    case $c in *.ts::*) def="test('${c#*::}'" ;; *) def="# --- ${c#*::}" ;; esac
+    # A case counts where it is defined: `# --- name` in a shell suite, `// --- name` in a node:test
+    # suite, `test('name'` in a mod suite.
+    case $c in *.ts::*) def="test('${c#*::}'" ;; *.mjs::*) def="// --- ${c#*::}" ;; *) def="# --- ${c#*::}" ;; esac
     grep -qF -- "$def" "$ROOT/${c%%::*}" 2>/dev/null || missing="$missing ${c}"
   done <<<"$cases"
   # Every mapped case must exist; an n/a row stands in only for an item with none.

@@ -59,6 +59,13 @@ test('each node --test job is scheduled by the weight of its first test file', (
   assert.deepEqual(selectShard([heavy, light, suite], '2/2', weights), [light, suite]);
 });
 
+test('a node --test file listed twice weighs its whole entry each time', () => {
+  const plain = ['node', ['--test', 'tests/dforge/a.test.mjs'], 600];
+  const spawned = ['node', ['--test', 'tests/dforge/a.test.mjs'], 600, { DR_RUN_SPAWNED: '1' }];
+  const weight = sched.jobSeconds([plain, spawned], { 'tests/dforge/a.test.mjs': 80 });
+  assert.deepEqual([weight.get(plain), weight.get(spawned)], [80, 80]);
+});
+
 test('a suite with per-part weights schedules each part by its own weight', () => {
   const part = name => ['bash', ['tests/dforge/a.test.sh', name], 900];
   const jobs = ['start', 'verdict', 'x', 'y'].map(part);
@@ -126,7 +133,7 @@ test('every shell suite of the repository has a weight within 80% of its limit',
   assert.deepEqual(sched.checkShellWeights(jobsWithLimits()), []);
 });
 
-const splitSuites = ['auto-run.test.sh', 'next-step.test.sh', 'feature-workspace-qa.acceptance.test.sh'];
+const splitSuites = ['feature-workspace-qa.acceptance.test.sh'];
 
 test('a suite run in parts runs every part its script declares', () => {
   const jobs = [...jobsWithLimits(), ...jobsWithLimits('--plugin', 'dagents')];
@@ -146,12 +153,6 @@ test('a suite run in parts runs every part its script declares', () => {
 
 test('a suite split into parts wraps its sections in the parts it declares', () => {
   for (const plugin of ['dforge', 'dagents']) {
-    for (const name of ['auto-run.test.sh', 'next-step.test.sh']) {
-      const path = `tests/${plugin}/${name}`;
-      const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
-      const wrapped = new Set([...script.matchAll(/^if want (\S+); then\r?$/gm)].map(match => match[1]));
-      assert.deepEqual([...wrapped].sort(), script.match(/^ALL="([^"]*)"\r?$/m)[1].split(' ').sort(), path);
-    }
     const path = `tests/${plugin}/feature-workspace-qa.acceptance.test.sh`;
     const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
     const held = [...script.matchAll(/^if selected (A\d+); then\r?$/gm)].map(match => match[1]);
@@ -164,8 +165,6 @@ test('a suite refuses a part it does not declare before it runs anything', () =>
   const suites = [
     ['tests/dforge/task-step.test.sh', /unknown part no-such-part/],
     ...['dforge', 'dagents'].flatMap(plugin => [
-      [`tests/${plugin}/auto-run.test.sh`, /unknown part no-such-part/],
-      [`tests/${plugin}/next-step.test.sh`, /unknown part no-such-part/],
       [`tests/${plugin}/feature-workspace-qa.acceptance.test.sh`, /unknown statement no-such-part/],
     ]),
   ];
@@ -192,13 +191,13 @@ test('a suite past 75% of its limit is named in a GitHub warning that test-all p
 });
 
 test('weights, limits and parts are keyed by repository path', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites, sched.pluginNodeSuites]) {
     for (const key of Object.keys(table)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/, key);
   }
 });
 
 test('weights, limits and parts name only suites that exist', () => {
-  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites]) {
+  for (const table of [sched.windowsSeconds, sched.suiteSeconds, sched.suiteParts, sched.platformSuites, sched.pluginNodeSuites]) {
     assert.deepEqual(Object.keys(table).filter(key => !existsSync(join(root, key))), []);
   }
 });
@@ -281,50 +280,40 @@ test('the Windows slice names the seven suites with a portability fault, and eac
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 
-test('--impl sh lists the auto-run and next-step suites, no node-port suite, and shards that list', () => {
+test('--impl is not an option', () => {
+  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--list'], { cwd: root, encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /--impl/);
+});
+
+test('no node-port suite is listed', () => {
   for (const plugin of [[], ['--plugin', 'dagents']]) {
-    const all = list(...plugin).filter(line => line.startsWith('tests/') && !line.includes('/core/'));
-    const want = all.filter(line => /^tests\/[a-z]+\/(auto-run|next-step)/.test(line));
-    assert.ok(want.length >= 3, plugin.join(' '));
-    assert.deepEqual(list(...plugin, '--impl', 'sh'), want, plugin.join(' '));
-    const shards = [1, 2, 3].map(i => list(...plugin, '--impl', 'sh', '--shard', `${i}/3`));
-    assert.deepEqual(shards.flat().sort(), [...want].sort(), plugin.join(' '));
-  }
-  for (const other of [['--slice'], ['--platform-only'], ['--impl', 'node']]) {
-    const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', ...other, '--list'], { cwd: root, encoding: 'utf8' });
-    assert.equal(r.status, 2, other.join(' '));
+    const listed = list(...plugin).filter(line => /(^|\s)tests\/(dforge|dagents)\/node-port-/.test(line));
+    assert.deepEqual(listed, [], plugin.join(' '));
   }
 });
 
 // A scratch checkout holding test-all and its tables, and the files of FILES.
+// It holds none of the repository's converted suites, so its pluginNodeSuites
+// table starts empty.
 function scratch(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'test-all-scratch-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));
   for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(root, 'scripts', file), join(dir, 'scripts', file));
+  const shards = join(dir, 'scripts/test-shards.mjs');
+  const emptied = readFileSync(shards, 'utf8').replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};');
+  assert.ok(emptied.includes('export const pluginNodeSuites = {\n};'));
+  writeFileSync(shards, emptied);
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(dir, file, '..'), { recursive: true });
     writeFileSync(join(dir, file), text);
   }
   return dir;
 }
-const scratchEnv = () => {
-  const env = { ...process.env };
-  delete env.DFORGE_IMPL;
-  delete env.DAGENTS_IMPL;
-  return env;
-};
-
-test('--impl sh runs its jobs with DFORGE_IMPL=sh and DAGENTS_IMPL=sh', t => {
-  const dir = scratch(t, { 'tests/dforge/auto-run-impl.test.sh': 'printf \'ok   - impl %s %s\\n\' "${DFORGE_IMPL:-unset}" "${DAGENTS_IMPL:-unset}"\n' });
-  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--impl', 'sh', '--jobs', '1'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^ok {3}- impl sh sh$/m);
-});
-
 test('a checkout with core modules and no core suite fails, naming the directory', t => {
   const dir = scratch(t, { 'tests/dagents/a.test.sh': 'echo ok\n' });
-  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', env: scratchEnv(), timeout: 60000 });
+  const listing = () => spawnSync(process.execPath, ['scripts/test-all.mjs', '--plugin', 'dagents', '--list'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
   const scratchTree = listing();
   assert.equal(scratchTree.status, 0, `a tree without the core modules lists: ${scratchTree.stderr}`);
   mkdirSync(join(dir, 'plugins/dagents/scripts/lib/core'), { recursive: true });
@@ -344,4 +333,54 @@ test('--slice lists exactly the slice, and runs alone', async () => {
     assert.equal(r.status, 2, other.join(' '));
     assert.match(r.stderr, /--slice runs alone/);
   }
+});
+
+// A scratch tree with FILES whose map lists LISTED (path → limit) and weighs
+// WEIGHTED (path → seconds); returns a --list of it under ENV.
+function nodeSuiteScratch(t, files, listed, weighted, ...args) {
+  const dir = scratch(t, { 'tests/dflow/keep.txt': '', ...files });
+  const shards = join(dir, 'scripts/test-shards.mjs');
+  const entries = table => Object.entries(table).map(([path, seconds]) => `  '${path}': ${seconds},\n`).join('');
+  let text = readFileSync(shards, 'utf8');
+  for (const [head, table] of [['export const pluginNodeSuites = {\n', listed], ['export const windowsSeconds = {\n', weighted]]) {
+    assert.ok(text.includes(head), head);
+    text = text.replace(head, () => head + entries(table));
+  }
+  writeFileSync(shards, text);
+  return (env = {}) => {
+    const base = { ...process.env };
+    delete base.DR_SPAWNED_PASS;
+    return spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd: dir, encoding: 'utf8', timeout: 60000, env: { ...base, ...env } });
+  };
+}
+
+test('plugin test.mjs suites must be listed and present', t => {
+  const unlisted = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, {}, {})();
+  assert.equal(unlisted.status, 1);
+  assert.match(unlisted.stderr, /tests\/dforge\/x\.test\.mjs: not listed/);
+  const missing = nodeSuiteScratch(t, { 'tests/dforge/keep.txt': '' }, { 'tests/dforge/y.test.mjs': 600 }, { 'tests/dforge/y.test.mjs': 30 })();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /tests\/dforge\/y\.test\.mjs: listed .* but missing/);
+  const dagents = nodeSuiteScratch(t, { 'tests/dagents/x.test.mjs': '' }, {}, {}, '--plugin', 'dagents')();
+  assert.equal(dagents.status, 1);
+  assert.match(dagents.stderr, /tests\/dagents\/x\.test\.mjs: not listed/);
+  const listed = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, { 'tests/dforge/x.test.mjs': 30 })();
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.ok(listed.stdout.split('\n').includes('--test tests/dforge/x.test.mjs'));
+});
+
+test('every plugin test.mjs has a weight', t => {
+  const result = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, {})();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /tests\/dforge\/x\.test\.mjs: no weight/);
+});
+
+test('DR_SPAWNED_PASS adds a spawned job per converted file', t => {
+  const listing = nodeSuiteScratch(t, { 'tests/dforge/x.test.mjs': '' }, { 'tests/dforge/x.test.mjs': 600 }, { 'tests/dforge/x.test.mjs': 30 });
+  const jobs = result => {
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split('\n').filter(line => line.includes('tests/dforge/x.test.mjs'));
+  };
+  assert.deepEqual(jobs(listing()), ['--test tests/dforge/x.test.mjs']);
+  assert.deepEqual(jobs(listing({ DR_SPAWNED_PASS: '1' })), ['--test tests/dforge/x.test.mjs', 'DR_RUN_SPAWNED=1 --test tests/dforge/x.test.mjs']);
 });

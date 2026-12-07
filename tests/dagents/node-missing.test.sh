@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Without node on PATH and DAGENTS_IMPL unset, each command that calls a ported
+# Without node on PATH, each command that calls a ported
 # wrapper (the plan inventory's Callers of kind command) stops on the
 # wrapper's own line, exit 2: none reads the failed call as "no run bound" or
 # adds a message of its own. Fixtures are built with node; only the command
-# under test runs without it.
+# under test runs without it. The Stop hooks pass silently without node or
+# with one below the floor, and session start names the requirement.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -134,6 +135,171 @@ LW=$(ws_native "$(git -C "$LP-data-programme" rev-parse --show-toplevel | tr -d 
 check "fixture: the workspace exists" "$([ -d "$LW" ] && echo yes)" yes
 NONODE_PATH="$(path_entry "$TMP/lt/bin"):$NONODE_PATH" \
   nonode "workspace lane open" "$NS_LINE" "$LW" bash "$P/scripts/workspace" --session s-l-00000001 lane open --plan "$LQ"
+
+# --- Stop hooks pass silently without node, and session start names node:
+# the Stop hooks do not hold a turn on commands that cannot run, and session
+# start names the requirement on every start. On their own HOME, from a
+# directory outside this repository so the hooks never write its .dagents/ ---
+printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
+(
+  TE="$(path_entry "$TMP")/te"
+  mkdir -p "$TE/home"
+  cd "$TE" || exit 1
+  export HOME="$TE/home"
+  export WORKFLOW_GUARD_CLAUDE_DIR="$TE/workflow-guard" WORKFLOW_GUARD_MANAGED_DIR="$TE/workflow-guard" \
+    WORKFLOW_GUARD_PROJECT_DIR="$TE/workflow-guard"
+  unset DAGENTS_NO_SETTINGS DAGENTS_BUDGET
+  S="$P/scripts"
+  START="$S/turn-start.sh"
+  AR="$S/auto-run"
+  . "$HERE/fixtures/run-state.sh"
+  check "the node-less PATH has no node and keeps jq and git" \
+    "$(PATH="$NONODE_PATH" command -v node || echo none):$(PATH="$NONODE_PATH" command -v jq >/dev/null && PATH="$NONODE_PATH" command -v git >/dev/null && echo tools)" "none:tools"
+
+  # hook PATHMODE HOOK — runs HOOK on the payload in $TE/payload under the
+  # node-less PATH (PATHMODE nonode) or the full one: its stdout in $TE/out,
+  # exit in $TE/rc.
+  hook() {
+    (
+      [ "$1" != nonode ] || PATH=$NONODE_PATH
+      bash "$2" < "$TE/payload" > "$TE/out" 2>/dev/null
+      printf '%s' "$?" > "$TE/rc"
+    )
+  }
+  result() { printf '%s|%s' "$(cat "$TE/rc")" "$(jq -r '.decision // "none"' < "$TE/out" 2>/dev/null || echo unparsed)"; }
+  silent() { printf '%s|%s' "$(cat "$TE/rc")" "$(wc -c < "$TE/out" | tr -d ' ')"; }
+  stop_payload() { # stop_payload <cwd> <session> <last message>
+    jq -n --arg cwd "$1" --arg sid "$2" --arg msg "$3" \
+      '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' > "$TE/payload"
+  }
+  prompt() { # prompt <cwd> <session>
+    jq -n --arg sid "$2" --arg cwd "$1" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"
+  }
+  write_ledger() { # write_ledger <repo>
+    sleep 1 # -newer compares whole seconds on some filesystems
+    mkdir -p "$1/.dagents/sdd/2026-10-08-example"
+    printf '# SDD ledger — plan: docs/dagents/plans/2026-10-08-example.md\nTask 1: complete (commits a..b, review clean)\n' \
+      > "$1/.dagents/sdd/2026-10-08-example/progress.md"
+  }
+  beat() { # beat <session>: the heartbeat a live cockpit writes
+    mkdir -p "$HOME/.claude/dagents/sessions/cockpit"
+    date +%s > "$HOME/.claude/dagents/sessions/cockpit/$1"
+  }
+  repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
+
+  # turn-end.sh: a turn that wrote a ledger
+  END="$S/turn-end.sh"
+  RL="$TE/ledger-repo"; repo "$RL"
+  prompt "$RL" s-l
+  write_ledger "$RL"
+  stop_payload "$RL" s-l 'Task 1 is done.'
+  hook full "$END"
+  check "turn-end, a ledger turn, node on PATH: holds" "$(result)" "0|block"
+  hook nonode "$END"
+  check "turn-end, a ledger turn, no node: exit 0 and no output" "$(silent)" "0|0"
+  DAGENTS_IMPL=sh hook nonode "$END"
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: turn-end, a ledger turn" "$(silent)" "0|0"
+  err=$(cd "$RL" && DAGENTS_IMPL=sh PATH="$NONODE_PATH" bash "$AR" --session s-l status 2>&1 >/dev/null); rc=$?
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: auto-run status names node" "$rc:$err" \
+    "2:auto-run: node is required but not on PATH"
+
+  # turn-end.sh: a session bound to an auto run
+  RA="$TE/run-repo"; repo "$RA"
+  beat s-a
+  (cd "$RA" && bash "$AR" --session s-a start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
+  check "the auto run is bound to s-a" "$(jq -r .session "$(run_state_file "$RA")" | tr -d '\r')" "s-a"
+  prompt "$RA" s-a
+  write_ledger "$RA"
+  stop_payload "$RA" s-a 'Task 2 is done.'
+  hook full "$END"
+  check "turn-end, a bound run, node on PATH: holds for the sentinel" \
+    "$(result):$(jq -r .reason < "$TE/out" | grep -c 'Auto run: compacting')" "0|block:1"
+  hook nonode "$END"
+  check "turn-end, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
+
+  # ui-turn-end.sh: a UI change without proof, and a bound run
+  UIEND="$S/ui-turn-end.sh"
+  RU="$TE/ui-repo"; repo "$RU"
+  mkdir -p "$RU/src" "$RU/docs/dagents/ui-ux"
+  printf 'export const App = () => <main>Hi</main>;\n' > "$RU/src/App.tsx"
+  printf '# UI profile\n\n**Platform:** web\n' > "$RU/docs/dagents/ui-ux/profile.md"
+  git -C "$RU" add . && git -C "$RU" commit -q -m base
+  prompt "$RU" s-u
+  printf '// change\n' >> "$RU/src/App.tsx"
+  git -C "$RU" commit -q -am 'ui change'
+  stop_payload "$RU" s-u 'Done.'
+  hook full "$UIEND"
+  check "ui-turn-end, a UI change without proof, node on PATH: holds" "$(result)" "0|block"
+  hook nonode "$UIEND"
+  check "ui-turn-end, a UI change without proof, no node: exit 0 and no output" "$(silent)" "0|0"
+  DAGENTS_IMPL=sh hook nonode "$UIEND"
+  check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: ui-turn-end, a UI change without proof" "$(silent)" "0|0"
+  beat s-u
+  (cd "$RU" && bash "$AR" --session s-u start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
+  hook full "$UIEND"
+  check "ui-turn-end, a bound run, node on PATH: stands down" "$(silent)" "0|0"
+  hook nonode "$UIEND"
+  check "ui-turn-end, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
+
+  # session-start.sh: the requirement line
+  SS="$S/session-start.sh"
+  LINE='dagents: auto-run and next-step need node 22 or newer on PATH'
+  start_payload() { # start_payload <cwd> <session> <source>
+    jq -n --arg cwd "$1" --arg sid "$2" --arg src "$3" \
+      '{hook_event_name:"SessionStart",session_id:$sid,transcript_path:"",cwd:$cwd,source:$src}' > "$TE/payload"
+  }
+  ctx() { jq -r '.hookSpecificOutput.additionalContext // ""' < "$TE/out" 2>/dev/null; }
+  lines() { ctx | grep -cxF "$LINE"; }
+  start_payload "$RL" s-s startup
+  hook nonode "$SS"
+  check "session-start, no node: exit 0, one requirement line" "$(cat "$TE/rc"):$(lines)" "0:1"
+  start_payload "$RL" s-s resume
+  hook nonode "$SS"
+  check "session-start, no node, a later start of the session: the line again" "$(lines)" "1"
+  hook full "$SS"
+  check "session-start, node on PATH: no requirement line" "$(cat "$TE/rc"):$(lines)" "0:0"
+  NOTICE='dagents: DAGENTS_IMPL is no longer read; auto-run and next-step run on node'
+  start_payload "$RL" s-n startup
+  DAGENTS_IMPL=sh hook full "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: one notice line" "$(cat "$TE/rc"):$(ctx | grep -cxF "$NOTICE")" "0:1"
+  check "session start notes DAGENTS_IMPL is no longer read: no other line names it" "$(ctx | grep -c 'DAGENTS_IMPL')" 1
+  hook full "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: absent without it" "$(cat "$TE/rc"):$(ctx | grep -c 'DAGENTS_IMPL')" "0:0"
+  DAGENTS_IMPL=sh hook nonode "$SS"
+  check "session start notes DAGENTS_IMPL is no longer read: no node, the requirement line too" \
+    "$(ctx | grep -cxF "$NOTICE"):$(lines)" "1:1"
+
+  # A node below the floor: every start names the version and leaves a marker
+  # beside the turn stamp, on which the Stop hooks stand down as without node.
+  OLD="$HOME/.claude/dagents/sessions/turns/s-l.oldnode"
+  start_payload "$RL" s-l resume
+  DAGENTS_NODE_VERSION_FOR_TEST=20.11.0 hook full "$SS"
+  check "session-start, node 20: exit 0, the requirement line with the version" \
+    "$(cat "$TE/rc"):$(ctx | grep -cxF "$LINE (found 20.11.0)"):$(lines)" "0:1:0"
+  check "session-start, node 20: the marker" "$([ -e "$OLD" ] && echo yes || echo no)" yes
+  stop_payload "$RL" s-l 'Task 1 is done.'
+  hook full "$END"
+  check "turn-end, a ledger turn, node 20: exit 0 and no output" "$(silent)" "0|0"
+  prompt "$RU" s-v
+  printf '// another change\n' >> "$RU/src/App.tsx"
+  stop_payload "$RU" s-v 'Done.'
+  hook full "$UIEND"
+  check "ui-turn-end, a UI change without proof, node 22 or newer: holds" "$(result)" "0|block"
+  start_payload "$RU" s-v startup
+  DAGENTS_NODE_VERSION_FOR_TEST=20.11.0 hook full "$SS"
+  stop_payload "$RU" s-v 'Done.'
+  hook full "$UIEND"
+  check "ui-turn-end, a UI change without proof, node 20: exit 0 and no output" "$(silent)" "0|0"
+  start_payload "$RL" s-l resume
+  hook full "$SS"
+  check "session-start, node 22 or newer again: no requirement line, the marker removed" \
+    "$(lines):$([ -e "$OLD" ] && echo yes || echo no)" "0:no"
+  stop_payload "$RL" s-l 'Task 1 is done.'
+  hook full "$END"
+  check "turn-end, a ledger turn, node 22 or newer again: holds" "$(result)" "0|block"
+  printf '%s %s\n' "$pass" "$fail" > "$TMP/te.counts"
+)
+read -r pass fail < "$TMP/te.counts"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -4,7 +4,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)' };
+// A record run (validate.yml's record input) is never a full run: lastFullRun
+// matches the full title exactly.
+export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)', record: 'Validate marketplace (record)' };
 
 // With the 8 dagents shards in validate.yml, 17 Windows jobs: a full run's
 // Windows jobs then all start at once under GitHub's limit of 20 running

@@ -156,7 +156,7 @@ programs() {
     printf '%s\n' "${line%%\'*}"
   done < <(/usr/bin/grep -F -e "sed -E 's/^\\*\\*$2:\\*\\*" "$1")
 }
-sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 next-step:Program:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
+sites="plan-lint:Spec:1 lib/depth.sh:Spec:1 lib/register.sh:Spec:1 usage-report:Spec:1 lib/roadmap.sh:Spec:1 lib/workspace.sh:Spec:1 task-brief:Spec:1 lens-route:Spec:1 finish-choice:Spec:1"
 for site in $sites; do
   f=${site%%:*} rest=${site#*:} F=${rest%%:*} want=${rest##*:}
   progs=$(programs "$S/$f" "$F")
@@ -191,8 +191,7 @@ printf '# Spec\n' > "$NS/docs/dagents/specs/2026-01-01-prog-design.md"
 } > "$NS/docs/dagents/plans/2026-01-01-prog.md"
 git -C "$NS" add -A && git -C "$NS" commit -qm init
 for mode in linux macos; do
-  if [ "$mode" = macos ]; then out=$(cd "$NS" && DAGENTS_IMPL=sh bsd bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1)
-  else out=$(cd "$NS" && bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1); fi
+  out=$(cd "$NS" && bash "$S/next-step" --print --complete docs/dagents/plans/2026-01-01-prog.md 2>&1)
   has "A4: next-step keeps a leading and trailing t in the next: title ($mode)" "$out" "(test harness audit)"
 done
 
@@ -227,7 +226,7 @@ for form in bare backticked other; do
     other) line='**Spec:** docs/dagents/specs/2026-01-01-other-design.md' ;;
   esac
   printf '# Test\n\n%s\n\n### Task 1: One\n\nBody.\n' "$line" > "$NS/docs/dagents/plans/2026-01-01-test.md"
-  out=$(cd "$NS" && DAGENTS_IMPL=sh bsd bash "$S/next-step" --print --handoff .dagents/handoff/2026-01-01-test-design.md 2>&1); status=$?
+  out=$(cd "$NS" && bash "$S/next-step" --print --handoff .dagents/handoff/2026-01-01-test-design.md 2>&1); status=$?
   if [ "$form" = other ]; then
     check "A5: a plan naming another spec leaves the draft handoff live" "$status" "0"
     has "A5: the live draft handoff is printed" "$out" "kind=draft key=2026-01-01-test-design"
@@ -364,7 +363,7 @@ host_patterns() { # every pattern of a grep -qE call on a Host: header in the pl
   done < <(/usr/bin/grep -rhF -e "grep -qE '^(\\*\\*)?Host:" "$S")
 }
 patterns=$(host_patterns)
-check "A8: dagents has nine Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "9"
+check "A8: dagents has eight Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "8"
 while IFS= read -r pat; do
   [ -n "$pat" ] || continue
   for mode in linux macos; do

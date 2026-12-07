@@ -420,14 +420,19 @@ printf 'not a directory\n' > "$H2/.claude/dforge/sessions/turns"
 out=$(HOME="$H2" stop s-5 'Done.' true)
 check "a hold count that cannot be written: the run stops" "$(jq -r .active "$(run_state_file "$STATE_REPO")"):$(jq -r .stopped "$(run_state_file "$STATE_REPO")" | grep -c 'without its sentinel')" "false:1"
 check "a hold count that cannot be written: one hold asks for the attended ending" "$(jq -r .reason <<<"$out" | grep -c '§Stopping')" "1"
-# Every locked write fails (DFORGE_FLOCK=false), auto-run stop included: the
+# A flock that fails; under MSYS no flock is taken, so the failure seam stands
+# in for it.
+lock_fails() {
+  if [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then DFORGE_FAIL_AT=lock "$@"; else DFORGE_FLOCK=false "$@"; fi
+}
+# Every locked write fails (lock_fails), auto-run stop included: the
 # hold past the cap says so, keeps the count, and the next retry passes.
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-7"
 (cd "$REPO" && bash "$AR" --session s-7 start --spec docs/s.md --register docs/r.md --force >/dev/null)
 pend compact
-cap=$(DFORGE_FLOCK=false stop s-7 'Done.' | jq -r '.decision // "none"')
+cap=$(lock_fails stop s-7 'Done.' | jq -r '.decision // "none"')
 for i in 1 2 3 4; do
-  out=$(DFORGE_FLOCK=false stop s-7 'Done.' true)
+  out=$(lock_fails stop s-7 'Done.' true)
   [ "$i" = 3 ] && out4=$out
   cap="$cap $(decision "$out")"
 done
@@ -439,8 +444,8 @@ check "auto run: a stop that fails past the cap says to stop the run by hand" \
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-8"
 (cd "$REPO" && bash "$AR" --session s-8 start --spec docs/s.md --register docs/r.md --force >/dev/null)
 pend compact
-cap=$(HOME="$H2" DFORGE_FLOCK=false stop s-8 'Done.' | jq -r '.decision // "none"')
-cap="$cap $(decision "$(HOME="$H2" DFORGE_FLOCK=false stop s-8 'Done.' true)")"
+cap=$(HOME="$H2" lock_fails stop s-8 'Done.' | jq -r '.decision // "none"')
+cap="$cap $(decision "$(HOME="$H2" lock_fails stop s-8 'Done.' true)")"
 check "auto run: an unkept count and a failed stop: the retry passes" "$cap" "block none"
 (cd "$REPO" && bash "$AR" --session s-8 stop --reason "test over" >/dev/null 2>&1)
 

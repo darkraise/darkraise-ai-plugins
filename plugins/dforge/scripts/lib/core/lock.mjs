@@ -5,9 +5,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { naming, pause } from './env.mjs';
+import { failAt, naming, pause } from './env.mjs';
 import { facts } from './git.mjs';
 import { msysDir, spawnFound, strerror, toNative } from './paths.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 // The variables lib/lock.sh reads; its wait and stale age are not prefixed.
@@ -233,6 +234,7 @@ export function selfPid() {
 }
 
 let owner;
+registerReset(() => { owner = undefined; });
 
 // This process's pid and start as dr_lock_claim records them. On win32 the
 // owner is the bash wrapper, whose MSYS pid the shell's judges see, with the
@@ -258,6 +260,7 @@ function ownerRecord() {
 }
 
 let hostName;
+registerReset(() => { hostName = undefined; });
 
 // dr_host_id: on macOS LocalHostName, which stays put when the network
 // renames the machine, else uname -n.
@@ -424,12 +427,14 @@ function directoryLocked(base, fn) {
   }
 }
 
-// locked(base, fn) — dr_locked: run fn holding BASE's lock, flock on
-// BASE.lock where bash would find the flock program (never on win32, where
-// the wrapper sends a Git Bash with flock to the shell), else the directory
-// BASE.lockd with its owner record. Returns fn's value; throws LockBusy when
-// the lock is not had within the wait, LockFailed when flock fails otherwise.
+// locked(base, fn) — dr_locked: run fn holding BASE's lock: flock on
+// BASE.lock where the flock program answers, except on win32, where bash
+// takes the directory too; else the directory BASE.lockd with its owner
+// record. Returns fn's value; throws LockBusy when the lock is not had within
+// the wait, LockFailed when flock fails otherwise and when DFORGE_FAIL_AT is
+// `lock`, before either lock is tried.
 export function locked(base, fn) {
+  if (failAt('lock')) throw new LockFailed(`${naming.plugin}: cannot lock ${base} (DFORGE_FAIL_AT)`);
   const flock = process.env[FLOCK] || 'flock';
   if (!win32 && commandAnswers(flock)) return flockLocked(flock, base, fn);
   return directoryLocked(base, fn);

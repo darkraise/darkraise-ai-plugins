@@ -2,9 +2,7 @@
 // (docs/dforge/specs/2026-12-06-node-port-main-gap-design.md): the `test`
 // statements, checked through scripts/auto-run, next-step, doctor,
 // finish-lock and scripts/check-twins.mjs in throwaway repositories under a
-// throwaway HOME. The Node port is the default; DFORGE_IMPL=sh and
-// DAGENTS_IMPL=sh select the shell, which is the oracle of every differential
-// check here.
+// throwaway HOME.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -18,8 +16,8 @@ const LONG = process.env.NODE_PORT_ACCEPTANCE === '1' ? false : 'reruns whole su
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PLUGINS = {
-  dforge: { name: 'dforge', root: join(ROOT, 'plugins/dforge'), state: '.dforge', docs: 'docs/dforge', impl: 'DFORGE_IMPL', now: 'DFORGE_NOW', nosettings: 'DFORGE_NO_SETTINGS', bindWait: 'DFORGE_BIND_WAIT' },
-  dagents: { name: 'dagents', root: join(ROOT, 'plugins/dagents'), state: '.dagents', docs: 'docs/dagents', impl: 'DAGENTS_IMPL', now: 'DAGENTS_NOW', nosettings: 'DAGENTS_NO_SETTINGS', bindWait: 'DAGENTS_BIND_WAIT' },
+  dforge: { name: 'dforge', root: join(ROOT, 'plugins/dforge'), state: '.dforge', docs: 'docs/dforge', now: 'DFORGE_NOW', nosettings: 'DFORGE_NO_SETTINGS', bindWait: 'DFORGE_BIND_WAIT' },
+  dagents: { name: 'dagents', root: join(ROOT, 'plugins/dagents'), state: '.dagents', docs: 'docs/dagents', now: 'DAGENTS_NOW', nosettings: 'DAGENTS_NO_SETTINGS', bindWait: 'DAGENTS_BIND_WAIT' },
 };
 const BOTH = Object.values(PLUGINS);
 const NOW = 1700000000;
@@ -38,18 +36,16 @@ function cleanEnv(extra = {}) {
 const version = p => JSON.parse(readFileSync(join(p.root, '.claude-plugin/plugin.json'), 'utf8')).version;
 const safe = sid => sid.replace(/[^A-Za-z0-9]/g, '-');
 
-// A repository on main with one commit and a HOME of its own. IMPL is `sh`
-// for the shell and `node` for the port (the plugins' default).
-function world(t, p, impl = 'node', { pinned = false, env = {} } = {}) {
+// A repository on main with one commit and a HOME of its own.
+function world(t, p, { pinned = false, env = {} } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'npmg-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
   const repo = join(dir, 'repo');
   mkdirSync(home, { recursive: true });
   const base = { HOME: home, [p.nosettings]: '1' };
-  if (impl === 'sh') base[p.impl] = 'sh';
   if (pinned) base[p.now] = String(NOW);
-  const w = { p, dir, home, repo, impl, env: cleanEnv({ ...base, ...env }) };
+  const w = { p, dir, home, repo, env: cleanEnv({ ...base, ...env }) };
   spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: w.env, timeout: 30000 });
   spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'init'], { cwd: repo, env: w.env, timeout: 30000 });
   w.git = (args, cwd = repo) => spawnSync('git', args, { cwd, env: w.env, encoding: 'utf8', timeout: 30000 });
@@ -127,31 +123,6 @@ function snapshot(w, ...dirs) {
   return out;
 }
 const mask = (w, text) => text.split(w.dir).join('@');
-const maskMap = (w, m) => new Map([...m].map(([k, v]) => [k, mask(w, v).replace(/impl=(sh|node)/g, 'impl=X')]));
-
-// One call of the same argument list in a shell world and a node world, each
-// built by SETUP: both print the same stdout and stderr, exit the same and
-// leave the same files.
-function differ(t, p, setup, args, { session = 's-call', cwd, pinned = true, env, watch } = {}) {
-  const sh = world(t, p, 'sh', { pinned, env });
-  const nd = world(t, p, 'node', { pinned, env });
-  for (const w of [sh, nd]) setup?.(w);
-  const watched = w => (watch ? watch(w) : [join(w.repo, p.state), join(w.home, '.claude')]);
-  const r = [sh, nd].map(w => {
-    const out = w.ar(session, args, { cwd: cwd?.(w) });
-    return { w, status: out.status, stdout: mask(w, out.stdout), stderr: mask(w, out.stderr), files: maskMap(w, snapshot(w, ...watched(w))) };
-  });
-  return r;
-}
-function assertSame(r, label) {
-  const [a, b] = r;
-  assert.equal(b.stdout, a.stdout, `${label}: stdout`);
-  assert.equal(b.stderr, a.stderr, `${label}: stderr`);
-  assert.equal(b.status, a.status, `${label}: exit`);
-  assert.deepEqual([...b.files.keys()].sort(), [...a.files.keys()].sort(), `${label}: written files`);
-  for (const [k, v] of a.files) assert.equal(b.files.get(k), v, `${label}: ${k}`);
-}
-
 // ---------------------------------------------------------------- stale stops
 
 // A repository with a dead owner (31 minutes), a gone owner (200 s), a live
@@ -174,36 +145,17 @@ function staleSetup(w) {
   w.beat('s-call', 50 * 60);
 }
 
-const STALE_CALLS = [
-  ['stop', '--stale'],
-  ['stop', '--stale', '--dead'],
-  ['stop', '--stale', '--dry-run'],
-  ['stop', '--stale', '--dead', '--dry-run'],
-  ['stop', '--stale', '--run', 'r-dead'],
-  ['stop', '--stale', '--run', 'r-gone', '--run', 'r-dead'],
-  ['stop', '--stale', '--dead', '--run', 'r-gone'],
-  ['stop', '--stale', '--run', 'r-live'],
-  ['stop', '--stale', '--run', 'r-nope'],
-  ['stop', '--stale', '--run', 'r-bad', '--dry-run'],
-  ['stop', '--stale', '--dead', '--dry-run', '--run', 'r-dead', '--run', 'r-ctl'],
-  ['stop', '--stale', '--dry-run', '--run', 'r-self'],
-];
-
 for (const p of BOTH) {
-  test(`A2: ${p.name}: every stop --stale argument list prints, exits and writes the same on node as on the shell`, t => {
-    for (const args of STALE_CALLS) assertSame(differ(t, p, staleSetup, args), args.join(' '));
-    // no owner gone: both exit 3 with the same line
-    const quiet = w => { w.run('r-live', 's-live'); w.beat('s-live', 3); };
-    for (const args of [['stop', '--stale'], ['stop', '--stale', '--dead'], ['stop', '--stale', '--dry-run']]) assertSame(differ(t, p, quiet, args), `quiet ${args.join(' ')}`);
-    const w = world(t, p, 'node', { pinned: true });
-    quiet(w);
+  test(`A2: ${p.name}: stop --stale with no owner gone exits 3 with one line`, t => {
+    const w = world(t, p, { pinned: true });
+    w.run('r-live', 's-live'); w.beat('s-live', 3);
     const r = w.ar('s-call', ['stop', '--stale']);
     assert.equal(r.status, 3);
     assert.equal(r.stderr, 'auto-run: no auto run has a gone owner\n');
   });
 
   test(`A2: ${p.name}: the literal output of the stale stop`, t => {
-    const w = world(t, p, 'node', { pinned: true });
+    const w = world(t, p, { pinned: true });
     staleSetup(w);
     const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
     assert.equal(dry.status, 0, dry.stderr);
@@ -226,26 +178,24 @@ for (const p of BOTH) {
 }
 
 for (const p of BOTH) {
-  for (const impl of ['node']) {
-    test(`A3: ${p.name}: stop --stale never stops the caller's own run, and --dry-run leaves every run file byte-identical`, t => {
-      const w = world(t, p, impl, { pinned: true });
-      staleSetup(w);
-      const before = snapshot(w, w.runs);
-      const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
-      assert.equal(dry.status, 0, dry.stderr);
-      assert.match(dry.stdout, /would stop r-dead/);
-      assert.doesNotMatch(dry.stdout, /r-self/);
-      const after = snapshot(w, w.runs);
-      for (const [file, text] of before) assert.equal(after.get(file), text, `${file} changed by --dry-run`);
-      for (const args of [['stop', '--stale'], ['stop', '--stale', '--dead'], ['stop', '--stale', '--run', 'r-self'], ['stop', '--stale', '--dead', '--run', 'r-self', '--run', 'r-dead']]) {
-        const r = w.ar('s-call', args);
-        assert.doesNotMatch(r.stdout, /stopped r-self|would stop r-self/, args.join(' '));
-        assert.equal(w.read('r-self').active, true, `${args.join(' ')} stopped the caller's own run`);
-      }
-      assert.equal(w.read('r-dead').active, false);
-      assert.equal(w.read('r-live').active, true);
-    });
-  }
+  test(`A3: ${p.name}: stop --stale never stops the caller's own run, and --dry-run leaves every run file byte-identical`, t => {
+    const w = world(t, p, { pinned: true });
+    staleSetup(w);
+    const before = snapshot(w, w.runs);
+    const dry = w.ar('s-call', ['stop', '--stale', '--dry-run']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /would stop r-dead/);
+    assert.doesNotMatch(dry.stdout, /r-self/);
+    const after = snapshot(w, w.runs);
+    for (const [file, text] of before) assert.equal(after.get(file), text, `${file} changed by --dry-run`);
+    for (const args of [['stop', '--stale'], ['stop', '--stale', '--dead'], ['stop', '--stale', '--run', 'r-self'], ['stop', '--stale', '--dead', '--run', 'r-self', '--run', 'r-dead']]) {
+      const r = w.ar('s-call', args);
+      assert.doesNotMatch(r.stdout, /stopped r-self|would stop r-self/, args.join(' '));
+      assert.equal(w.read('r-self').active, true, `${args.join(' ')} stopped the caller's own run`);
+    }
+    assert.equal(w.read('r-dead').active, false);
+    assert.equal(w.read('r-live').active, true);
+  });
 }
 
 // ------------------------------------------------------ the dead-session judge
@@ -274,20 +224,18 @@ function transcript(w, sid) {
 }
 
 for (const p of BOTH) {
-  test(`A4: ${p.name}: the dead-session judge on node agrees with the shell's session_dead on every case`, t => {
+  test(`A4: ${p.name}: the dead-session judge gives session_dead's verdict and reason on every case`, t => {
     for (const [name, setup, reason] of JUDGE_CASES) {
-      for (const impl of ['sh', 'node']) {
-        const w = world(t, p, impl);
-        setup(w);
-        const r = w.ar('s-call', ['stop', '--stale', '--dead', '--dry-run', '--run', 'r1']);
-        const would = lines(r.stdout).find(l => l.includes('would stop r1'));
-        if (reason === null) {
-          assert.equal(would, undefined, `${impl}: ${name} must not be dead: ${r.stdout}${r.stderr}`);
-          assert.equal(r.status, 3, `${impl}: ${name}: ${r.stderr}`);
-        } else {
-          assert.equal(r.status, 0, `${impl}: ${name}: ${r.stderr}`);
-          assert.ok(would?.endsWith(`owner session s1 is gone (${reason})`), `${impl}: ${name}: [${would}]`);
-        }
+      const w = world(t, p);
+      setup(w);
+      const r = w.ar('s-call', ['stop', '--stale', '--dead', '--dry-run', '--run', 'r1']);
+      const would = lines(r.stdout).find(l => l.includes('would stop r1'));
+      if (reason === null) {
+        assert.equal(would, undefined, `${name} must not be dead: ${r.stdout}${r.stderr}`);
+        assert.equal(r.status, 3, `${name}: ${r.stderr}`);
+      } else {
+        assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+        assert.ok(would?.endsWith(`owner session s1 is gone (${reason})`), `${name}: [${would}]`);
       }
     }
   });
@@ -302,29 +250,20 @@ for (const p of BOTH) {
       ['an ended marker of 08', w => { w.run('r1', 's1'); w.beat('s1', 0, { raw: `${clock()}\nended 08\n` }); }, 112, ['stop', '--stale', '--dead', '--dry-run']],
     ];
     for (const [name, setup, line, args] of cases) {
-      const r = differ(t, p, setup, args, { pinned: false });
-      assert.ok(r[0].stderr.includes(`session-live.sh: line ${line}: `), `the shell names line ${line} for ${name}: ${r[0].stderr}`);
-      assert.ok(r[1].stderr.includes(`session-live.sh: line ${line}: `), `node names line ${line} for ${name}: ${r[1].stderr}`);
-      const shellError = lines(r[0].stderr).find(l => l.includes(`session-live.sh: line ${line}: `));
-      assert.ok(r[1].stderr.includes(shellError), `node prints the shell's own error line for ${name}: ${r[1].stderr}`);
-      assert.equal(r[1].status, r[0].status, name);
-      assert.equal(r[1].stdout, r[0].stdout, name);
+      const w = world(t, p);
+      setup(w);
+      const r = w.ar('s-call', args);
+      assert.ok(r.stderr.includes(`session-live.sh: line ${line}: `), `node names line ${line} for ${name}: ${r.stderr}`);
     }
   });
 }
 
 test('A9: dforge: the octal-number error of DFORGE_BIND_WAIT on start names the shell line', async t => {
   const p = PLUGINS.dforge;
-  const out = [];
-  for (const impl of ['sh', 'node']) {
-    const w = world(t, p, impl, { pinned: false, env: { [p.bindWait]: '08' } });
-    w.beat('s1', 0);
-    const r = await arEchoed(w, 's1', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-    out.push({ status: r.status, stderr: mask(w, r.stderr), stdout: mask(w, r.stdout) });
-  }
-  assert.match(out[0].stderr, /auto-run\.sh: line \d+: 08: value too great for base/);
-  assert.equal(out[1].stderr, out[0].stderr);
-  assert.equal(out[1].status, out[0].status);
+  const w = world(t, p, { env: { [p.bindWait]: '08' } });
+  w.beat('s1', 0);
+  const r = await arEchoed(w, 's1', ['start', '--spec', w.spec, '--isolation', 'in-place']);
+  assert.match(r.stderr, /auto-run\.sh: line \d+: 08: value too great for base/);
 });
 
 // ------------------------------------------------------------------ cd-prefix
@@ -332,8 +271,8 @@ test('A9: dforge: the octal-number error of DFORGE_BIND_WAIT on start names the 
 // Directories around a repository: START (where the session began), a linked
 // worktree W with a subdirectory, a second repository with a worktree OW, and
 // a plain directory P.
-function cdWorld(t, p, impl, o = {}) {
-  const w = world(t, p, impl, o);
+function cdWorld(t, p, o = {}) {
+  const w = world(t, p, o);
   w.start = join(w.dir, 'start');
   w.W = join(w.dir, 'cd-w');
   w.Q = join(w.dir, "cd q'x");
@@ -355,7 +294,7 @@ function cdWorld(t, p, impl, o = {}) {
 
 for (const p of BOTH) {
   test(`A5: ${p.name}: cd-prefix --dir answers with no run bound, refuses what is no top-level checkout of the repository`, t => {
-    const w = cdWorld(t, p, 'node');
+    const w = cdWorld(t, p);
     const ok = w.ar('s-cd', ['cd-prefix', '--dir', w.W]);
     assert.equal(ok.stdout, `cd '${w.top(w.W)}' && `);
     assert.equal(ok.status, 0, ok.stderr);
@@ -376,41 +315,23 @@ for (const p of BOTH) {
     assert.deepEqual([norec.stdout, norec.status], ['', 0]);
   });
 
-  test(`A5: ${p.name}: cd-prefix --dir matches the shell in every case`, t => {
-    const dirs = w => [w.W, w.Q, w.P, w.other, w.OW, join(w.W, 'sub'), join(w.dir, 'missing')];
-    const probe = cdWorld(t, p, 'sh');
-    const n = dirs(probe).length;
-    for (let i = 0; i < n; i++) {
-      const r = (() => {
-        const sh = cdWorld(t, p, 'sh', { pinned: true });
-        const nd = cdWorld(t, p, 'node', { pinned: true });
-        return [sh, nd].map(w => {
-          const out = w.ar('s-cd', ['cd-prefix', '--dir', dirs(w)[i]]);
-          return { status: out.status, stdout: mask(w, out.stdout), stderr: mask(w, out.stderr) };
-        });
-      })();
-      assert.deepEqual(r[1], r[0], `case ${i}`);
-    }
-  });
-
-  test(`A17: ${p.name}: the usage errors of stop and cd-prefix print the same text on both implementations`, t => {
+  test(`A17: ${p.name}: the usage errors of stop and cd-prefix exit 2 with the usage text`, t => {
     const lists = [['stop', '--stale', '--bogus'], ['stop', '--run', 'x'], ['stop', '--stale', '--run'], ['stop', '--dry-run'], ['stop', '--stale', 'extra'],
       ['cd-prefix', '--dir'], ['cd-prefix', '--dir', ''], ['cd-prefix', 'x'], ['cd-prefix', '--dir', 'a', 'b'], ['cd-prefix', '--bogus']];
     if (p.name === 'dforge') lists.push(['bound', 'x'], ['bound', '--dir', 'x']);
     for (const args of lists) {
-      const r = differ(t, p, w => { w.beat('s-call', 0); }, args, { pinned: true });
-      // the one line the two usage texts differ in on purpose (the differential suites map it too)
-      r[0].stderr = r[0].stderr.replace('1 failed (no handoff file, or jq or mktemp failed);', '1 failed (no handoff file, or node failed);');
-      assertSame(r, args.join(' '));
-      assert.equal(r[1].status, 2, `${args.join(' ')} is a usage error: ${r[1].stdout}${r[1].stderr}`);
-      assert.match(r[1].stderr, /^usage: auto-run/);
+      const w = world(t, p, { pinned: true });
+      w.beat('s-call', 0);
+      const r = w.ar('s-call', args);
+      assert.equal(r.status, 2, `${args.join(' ')} is a usage error: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /^usage: auto-run/);
     }
   });
 }
 
 test('A5: dforge: a plain cd-prefix checks the run\'s checkout against the run\'s repository and a refusal is logged on a bound run', async t => {
   const p = PLUGINS.dforge;
-  const w = cdWorld(t, p, 'node');
+  const w = cdWorld(t, p);
   const started = await arEchoed(w, 's-cd', ['start', '--spec', w.spec, '--isolation', 'in-place']);
   assert.equal(started.status, 0, started.stderr);
   const [id] = readdirSync(w.runs).filter(n => n.endsWith('.json')).map(n => n.replace(/\.json$/, ''));
@@ -438,60 +359,50 @@ test('A5: dforge: a plain cd-prefix checks the run\'s checkout against the run\'
 test('A5: dforge: next-step prints a cd prefix only when a run is bound', async t => {
   const p = PLUGINS.dforge;
   const plan = `${p.docs}/plans/2026-12-06-widget.md`;
-  const outputs = [];
-  for (const impl of ['sh', 'node']) {
-    const w = cdWorld(t, p, impl);
-    mkdirSync(join(w.repo, p.docs, 'plans'), { recursive: true });
-    mkdirSync(join(w.repo, p.docs, 'specs'), { recursive: true });
-    writeFileSync(join(w.repo, w.spec), '# S\n');
-    writeFileSync(join(w.repo, plan), `# Widget\n\n**Spec:** \`${w.spec}\`\n**Execution:** inline — \`claude --model opus --effort high\` — small\n\n### Task 1: One\n\nBody.\n`);
-    writeFileSync(join(w.repo, '.gitignore'), '.dforge/\n');
-    w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'plan']);
-    const nextStep = () => w.script('next-step', ['--print', plan], { env: { CLAUDE_CODE_SESSION_ID: 's-cd' } });
-    const unbound = nextStep();
-    assert.equal(unbound.status, 0, unbound.stderr);
-    const started = await arEchoed(w, 's-cd', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-    assert.equal(started.status, 0, started.stderr);
-    w.beat('s-cd', 0);
-    const bound = nextStep();
-    assert.equal(bound.status, 0, bound.stderr);
-    outputs.push({ unbound: mask(w, unbound.stdout), bound: mask(w, bound.stdout), root: w.repo });
-  }
-  for (const o of outputs) {
-    assert.doesNotMatch(o.unbound, /starts elsewhere/);
-    assert.match(o.bound, /Your session starts elsewhere: run every command as `cd '@\/repo' && …`\./);
-  }
-  assert.equal(outputs[1].unbound, outputs[0].unbound);
-  assert.equal(outputs[1].bound, outputs[0].bound);
+  const w = cdWorld(t, p);
+  mkdirSync(join(w.repo, p.docs, 'plans'), { recursive: true });
+  mkdirSync(join(w.repo, p.docs, 'specs'), { recursive: true });
+  writeFileSync(join(w.repo, w.spec), '# S\n');
+  writeFileSync(join(w.repo, plan), `# Widget\n\n**Spec:** \`${w.spec}\`\n**Execution:** inline — \`claude --model opus --effort high\` — small\n\n### Task 1: One\n\nBody.\n`);
+  writeFileSync(join(w.repo, '.gitignore'), '.dforge/\n');
+  w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'plan']);
+  const nextStep = () => w.script('next-step', ['--print', plan], { env: { CLAUDE_CODE_SESSION_ID: 's-cd' } });
+  const unbound = nextStep();
+  assert.equal(unbound.status, 0, unbound.stderr);
+  const started = await arEchoed(w, 's-cd', ['start', '--spec', w.spec, '--isolation', 'in-place']);
+  assert.equal(started.status, 0, started.stderr);
+  w.beat('s-cd', 0);
+  const bound = nextStep();
+  assert.equal(bound.status, 0, bound.stderr);
+  assert.doesNotMatch(mask(w, unbound.stdout), /starts elsewhere/);
+  assert.match(mask(w, bound.stdout), /Your session starts elsewhere: run every command as `cd '@\/repo' && …`\./);
 });
 
 // ------------------------------------------------- start, lock and launch words
 
 test('A6: dforge, dagents: a session holding the finish lock starts an in-place run on HEAD\'s branch, not the lock\'s primaryBranch', async t => {
   for (const p of BOTH) {
-    for (const impl of ['sh', 'node']) {
-      const w = world(t, p, impl, { env: { [p.bindWait]: '5' } });
-      w.beat('s-fl', 0);
-      const take = w.script('finish-lock', ['--session', 's-fl', 'take', '--base', 'main']);
-      assert.equal(take.status, 0, `${p.name} ${impl}: ${take.stdout}${take.stderr}`);
-      const lockFile = join(w.repo, p.state, 'sdd/finish-lock.json');
-      const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
-      assert.equal(lock.primaryBranch, 'main');
-      w.git(['switch', '-q', '-c', 'feature-x']);
-      const started = await arEchoed(w, 's-fl', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-      assert.equal(started.status, 0, `${p.name} ${impl}: ${started.stderr}`);
-      assert.doesNotMatch(started.stderr, /finish lock|held by/i, `${p.name} ${impl}`);
-      const [id] = readdirSync(w.runs).filter(n => n.endsWith('.json')).map(n => n.replace(/\.json$/, ''));
-      assert.equal(w.read(id).base, 'feature-x', `${p.name} ${impl}: base`);
-      assert.equal(w.read(id).active, true);
-    }
+    const w = world(t, p, { env: { [p.bindWait]: '5' } });
+    w.beat('s-fl', 0);
+    const take = w.script('finish-lock', ['--session', 's-fl', 'take', '--base', 'main']);
+    assert.equal(take.status, 0, `${p.name}: ${take.stdout}${take.stderr}`);
+    const lockFile = join(w.repo, p.state, 'sdd/finish-lock.json');
+    const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+    assert.equal(lock.primaryBranch, 'main');
+    w.git(['switch', '-q', '-c', 'feature-x']);
+    const started = await arEchoed(w, 's-fl', ['start', '--spec', w.spec, '--isolation', 'in-place']);
+    assert.equal(started.status, 0, `${p.name}: ${started.stderr}`);
+    assert.doesNotMatch(started.stderr, /finish lock|held by/i, p.name);
+    const [id] = readdirSync(w.runs).filter(n => n.endsWith('.json')).map(n => n.replace(/\.json$/, ''));
+    assert.equal(w.read(id).base, 'feature-x', `${p.name}: base`);
+    assert.equal(w.read(id).active, true);
   }
 });
 
 // A feature workspace (a linked worktree a register owns) with a lane cut from
 // it, in a repository of plugin P.
-function laneWorld(t, p, impl, env = {}) {
-  const w = world(t, p, impl, { env });
+function laneWorld(t, p, env = {}) {
+  const w = world(t, p, { env });
   const docs = join(w.repo, p.docs);
   for (const d of ['plans', 'specs', 'registers']) mkdirSync(join(docs, d), { recursive: true });
   writeFileSync(join(w.repo, w.spec), '# S\n');
@@ -516,39 +427,27 @@ function laneWorld(t, p, impl, env = {}) {
 
 for (const p of BOTH) {
   test(`A7: ${p.name}: start reports a missing cockpit before the workspace isolation notice`, t => {
-    const out = [];
-    for (const impl of ['sh', 'node']) {
-      const w = laneWorld(t, p, impl);
-      const r = w.ar('s-nobeat', ['start', '--spec', w.spec], { cwd: w.ws });
-      out.push({ status: r.status, stdout: r.stdout, stderr: mask(w, r.stderr) });
-    }
-    assert.deepEqual(out[0], { status: 2, stdout: '', stderr: 'auto-run: no live cockpit in this session\n' });
-    assert.deepEqual(out[1], out[0]);
+    const w = laneWorld(t, p);
+    const r = w.ar('s-nobeat', ['start', '--spec', w.spec], { cwd: w.ws });
+    assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: mask(w, r.stderr) }, { status: 2, stdout: '', stderr: 'auto-run: no live cockpit in this session\n' });
   });
 
   test(`A7: ${p.name}: a lane whose workspace records an empty branch takes HEAD's branch as its base`, async t => {
-    const bases = [];
-    for (const impl of ['sh', 'node']) {
-      const w = laneWorld(t, p, impl, { [p.bindWait]: '5' });
-      const read = () => w.runsIn(w.repo);
-      w.runsIn = dir => { const d = join(dir, p.state, 'sdd/auto-run'); return readdirSync(d).filter(n => n.endsWith('.json')).map(n => JSON.parse(readFileSync(join(d, n), 'utf8'))); };
-      const record = JSON.parse(readFileSync(w.record$, 'utf8'));
-      assert.equal(record.branch, 'feat/demo');
-      w.beat('s-lane', 0);
-      const first = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
-      assert.equal(first.status, 0, `${impl}: ${first.stderr}`);
-      const withBranch = read()[0].base;
-      rmSync(join(w.repo, p.state, 'sdd/auto-run'), { recursive: true, force: true });
-      writeFileSync(w.record$, JSON.stringify({ ...record, branch: '' }));
-      const second = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
-      assert.equal(second.status, 0, `${impl}: ${second.stderr}`);
-      bases.push({ impl, withBranch, empty: read()[0].base, head: w.git(['branch', '--show-current'], w.lane).stdout.trim() });
-    }
-    for (const b of bases) {
-      assert.equal(b.withBranch, 'feat/demo', `${b.impl}: the workspace branch is a lane's base`);
-      assert.equal(b.empty, b.head, `${b.impl}: an empty workspace branch falls back to HEAD's branch`);
-      assert.match(b.empty, /--demo$/);
-    }
+    const w = laneWorld(t, p, { [p.bindWait]: '5' });
+    const read = () => { const d = join(w.repo, p.state, 'sdd/auto-run'); return readdirSync(d).filter(n => n.endsWith('.json')).map(n => JSON.parse(readFileSync(join(d, n), 'utf8'))); };
+    const record = JSON.parse(readFileSync(w.record$, 'utf8'));
+    assert.equal(record.branch, 'feat/demo');
+    w.beat('s-lane', 0);
+    const first = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(read()[0].base, 'feat/demo', 'the workspace branch is a lane\'s base');
+    rmSync(join(w.repo, p.state, 'sdd/auto-run'), { recursive: true, force: true });
+    writeFileSync(w.record$, JSON.stringify({ ...record, branch: '' }));
+    const second = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
+    assert.equal(second.status, 0, second.stderr);
+    const empty = read()[0].base;
+    assert.equal(empty, w.git(['branch', '--show-current'], w.lane).stdout.trim(), 'an empty workspace branch falls back to HEAD\'s branch');
+    assert.match(empty, /--demo$/);
   });
 
   test(`A7: ${p.name}: next-step copies only launch words into the printed launch line`, t => {
@@ -561,29 +460,26 @@ for (const p of BOTH) {
       ['claude --model "a b" --effort high', null],
     ];
     for (const [exec, want] of variants) {
-      const runs = ['sh', 'node'].map(impl => {
-        const w = world(t, p, impl);
-        mkdirSync(join(w.repo, p.docs, 'plans'), { recursive: true });
-        mkdirSync(join(w.repo, p.docs, 'specs'), { recursive: true });
-        writeFileSync(join(w.repo, w.spec), '# S\n');
-        writeFileSync(join(w.repo, plan), `# Widget\n\n**Spec:** \`${w.spec}\`\n**Execution:** inline — \`${exec}\` — small\n\n### Task 1: One\n\nBody.\n`);
-        writeFileSync(join(w.repo, '.gitignore'), `${p.state}/\n`);
-        w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'plan']);
-        const r = w.script('next-step', ['--print', plan], { env: { CLAUDE_CODE_SESSION_ID: 's-ns' } });
-        assert.equal(r.status, 0, `${impl}: ${r.stderr}`);
-        return mask(w, r.stdout);
-      });
-      assert.equal(runs[1], runs[0], exec);
-      const launch = lines(runs[1]).find(l => l.startsWith('cd ') && l.includes(' && '));
+      const w = world(t, p);
+      mkdirSync(join(w.repo, p.docs, 'plans'), { recursive: true });
+      mkdirSync(join(w.repo, p.docs, 'specs'), { recursive: true });
+      writeFileSync(join(w.repo, w.spec), '# S\n');
+      writeFileSync(join(w.repo, plan), `# Widget\n\n**Spec:** \`${w.spec}\`\n**Execution:** inline — \`${exec}\` — small\n\n### Task 1: One\n\nBody.\n`);
+      writeFileSync(join(w.repo, '.gitignore'), `${p.state}/\n`);
+      w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'plan']);
+      const r = w.script('next-step', ['--print', plan], { env: { CLAUDE_CODE_SESSION_ID: 's-ns' } });
+      assert.equal(r.status, 0, r.stderr);
+      const printedOut = mask(w, r.stdout);
+      const launch = lines(printedOut).find(l => l.startsWith('cd ') && l.includes(' && '));
       if (want === null) {
-        assert.equal(launch, undefined, `no launch words, so no launch line: ${runs[1]}`);
-        assert.doesNotMatch(runs[1], /pwned|\$\(/, exec);
+        assert.equal(launch, undefined, `no launch words, so no launch line: ${printedOut}`);
+        assert.doesNotMatch(printedOut, /pwned|\$\(/, exec);
         continue;
       }
-      assert.ok(launch, `a launch line: ${runs[1]}`);
+      assert.ok(launch, `a launch line: ${printedOut}`);
       const printed = launch.slice(launch.indexOf(' && ') + 4);
       if (want) assert.equal(printed, want, exec);
-      assert.doesNotMatch(runs[1], /pwned|\$\(/, exec);
+      assert.doesNotMatch(printedOut, /pwned|\$\(/, exec);
       assert.match(printed, /^(claude --model [\][A-Za-z0-9._:@/+=-]+ --effort [a-z]+|codex -m [^ ]+ -c [^ ]+)$/, `only launch words: ${printed}`);
     }
   });
@@ -614,7 +510,7 @@ const recorder = (log, real) => `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexe
 
 test('A8: dforge: auto-run bound runs in Node: exit 0 bound, exit 3 and the not-bound line when not, nothing on stdout', async t => {
   const p = PLUGINS.dforge;
-  const w = world(t, p, 'node');
+  const w = world(t, p);
   const nodeLog = join(w.dir, 'node.log');
   const bin = toolDir(w, { stubs: { node: recorder(nodeLog, REAL_NODE) } });
   const env = { PATH: `${bin}:${process.env.PATH}` };
@@ -627,14 +523,11 @@ test('A8: dforge: auto-run bound runs in Node: exit 0 bound, exit 3 and the not-
   const bound = w.ar('s-b', ['bound'], { env });
   assert.deepEqual([bound.status, bound.stdout, bound.stderr], [0, '', '']);
   assert.match(readFileSync(nodeLog, 'utf8'), /auto-run/, 'bound ran under node');
-  const shell = world(t, p, 'sh');
-  const shUnbound = shell.ar('s-b', ['bound']);
-  assert.deepEqual([shUnbound.status, shUnbound.stdout, shUnbound.stderr], [unbound.status, unbound.stdout, unbound.stderr]);
 });
 
 test('A8: dforge: auto-run bound with no node on PATH exits 2 with the node-is-required line, as status does', t => {
   const p = PLUGINS.dforge;
-  const w = world(t, p, 'node');
+  const w = world(t, p);
   const bin = toolDir(w, { without: ['node', 'nodejs'] });
   const env = { PATH: bin };
   assert.equal(spawnSync('/bin/sh', ['-c', 'command -v node'], { env, encoding: 'utf8' }).stdout.trim(), '', 'the fixture PATH has no node');
@@ -649,19 +542,20 @@ test('A8: dforge: auto-run bound with no node on PATH exits 2 with the node-is-r
 
 test('A8: dagents: auto-run bound stays the shell\'s usage exit 2', t => {
   const p = PLUGINS.dagents;
-  const r = differ(t, p, w => w.beat('s-call', 0), ['bound'], { pinned: true });
-  assertSame(r, 'bound');
-  assert.equal(r[1].status, 2);
-  assert.equal(r[1].stdout, '');
-  assert.match(r[1].stderr, /^usage: auto-run/);
-  assert.doesNotMatch(r[1].stderr, /\bbound \|/, 'dagents lists no bound subcommand');
+  const w = world(t, p, { pinned: true });
+  w.beat('s-call', 0);
+  const r = w.ar('s-call', ['bound']);
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^usage: auto-run/);
+  assert.doesNotMatch(r.stderr, /\bbound \|/, 'dagents lists no bound subcommand');
 });
 
 // ---------------------------------------------- doctor --auto: no node, no jq
 
 for (const p of BOTH) {
   test(`A18: ${p.name}: with only a stopped run file and no active one, doctor --auto starts no node and no jq`, t => {
-    const w = world(t, p, 'node');
+    const w = world(t, p);
     w.run('run-stopped', 's-owner', { active: false, stopped: 'stopped by hand', stoppedAt: '2026-12-04T10:00:00Z' });
     const jqLog = join(w.dir, 'jq.log'); const nodeLog = join(w.dir, 'node.log');
     const bin = toolDir(w, { stubs: { jq: recorder(jqLog, REAL_JQ), node: recorder(nodeLog, REAL_NODE) } });
@@ -705,7 +599,7 @@ for (const p of BOTH) {
   const subs = p.name === 'dforge' ? ['pending', 'bound'] : ['pending'];
   for (const sub of subs) {
     test(`A16: ${p.name}: ${sub} with no run bound starts no more processes beside other sessions' stopped runs than beside none, nor than status (4)`, { skip: !HAS_STRACE && 'strace is not installed' }, t => {
-      const w = world(t, p, 'node');
+      const w = world(t, p);
       writeFileSync(join(w.repo, '.gitignore'), `${p.state}/\n`);
       w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'ignore']);
       const none = tracedCount(w, [sub], 's-n');
@@ -856,46 +750,8 @@ test('A10: every shell file a module header names is a key of the map, and every
 
 // ------------------------------------------------------ the shell is unchanged
 
-const BASE = 'f2c46917';
-// CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
-const HAS_BASE = spawnSync('git', ['cat-file', '-e', `${BASE}^{commit}`], { cwd: ROOT, timeout: 30000 }).status === 0;
-// Section 5's map (shell files) and each plugin's finish-lock script, as the spec lists them.
-const FROZEN = {
-  dforge: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/session-state.sh', 'lib/finish-lock.sh', 'lib/lock.sh',
-    'lib/roots.sh', 'lib/plan.sh', 'lib/dforge-dir.sh', 'lib/context.sh', 'lib/dforge-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/preflight.sh', 'lib/register.sh', 'lib/roadmap.sh',
-    'lib/route.sh', 'lib/usage-marker.sh', 'lib/workspace.sh'],
-  dagents: ['auto-run', 'next-step', 'in-flight', 'finish-lock', 'lib/in-flight.sh', 'lib/auto-run.sh', 'lib/session-live.sh', 'lib/finish-lock.sh', 'lib/lock.sh', 'lib/roots.sh', 'lib/plan.sh',
-    'lib/dagents-dir.sh', 'lib/context.sh', 'lib/dagents-env.sh', 'lib/seams.sh', 'lib/native-path.sh', 'lib/register.sh', 'lib/roadmap.sh', 'lib/route.sh', 'lib/usage-marker.sh',
-    'lib/workspace.sh', 'lib/depth.sh', 'lib/executor-session.sh'],
-};
-
-test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists', { skip: !HAS_BASE && `${BASE} is not in this clone (a shallow checkout or a squash merge)` }, () => {
-  const gitShow = path => spawnSync('git', ['show', `${BASE}:${path}`], { cwd: ROOT, encoding: 'latin1', maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
-  let checked = 0;
-  for (const [plugin, files] of Object.entries(FROZEN)) {
-    for (const file of files) {
-      const path = `plugins/${plugin}/scripts/${file}`;
-      const base = gitShow(path);
-      assert.equal(base.status, 0, `${path} exists at ${BASE}`);
-      const now = readFileSync(join(ROOT, path), 'latin1');
-      checked++;
-      if (file === 'auto-run') continue;
-      assert.equal(now, base.stdout, `${path} changed since ${BASE}`);
-    }
-    // the wrapper: one line differs, the Node list gaining one subcommand
-    const wrapper = `plugins/${plugin}/scripts/auto-run`;
-    const before = gitShow(wrapper).stdout.split('\n');
-    const after = readFileSync(join(ROOT, wrapper), 'latin1').split('\n');
-    assert.equal(after.length, before.length, `${wrapper} keeps its line count`);
-    const moved = after.map((line, i) => [i, line]).filter(([i, line]) => line !== before[i]);
-    assert.equal(moved.length, 1, `${wrapper} changes one line: ${JSON.stringify(moved)}`);
-    const added = plugin === 'dforge' ? 'bound' : 'cd-prefix';
-    const [[i, line]] = moved;
-    assert.ok(line.includes(` ${added} |`), `${wrapper} line ${i + 1} gains ${added}`);
-    assert.equal(line.replace(` ${added} |`, ''), before[i], `${wrapper}: nothing else changes on that line`);
-  }
-  assert.equal(checked, FROZEN.dforge.length + FROZEN.dagents.length);
-});
+test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists',
+  { skip: 'retired: the retire-shell-implementation spec deletes the shell implementation these files held' }, () => {});
 
 // ------------------------------------------------------------------ register
 
@@ -923,7 +779,7 @@ function suite(command, args, { env = {}, timeout = 900000 } = {}) {
   return { status: r.status, out: r.stdout + r.stderr };
 }
 
-test('A1: tests/self-heal.acceptance.test.mjs passes on node with DFORGE_IMPL and DAGENTS_IMPL unset, every test of it', { skip: LONG }, () => {
+test('A1: tests/self-heal.acceptance.test.mjs passes on node, every test of it', { skip: LONG }, () => {
   const r = suite('node', ['--test', 'tests/self-heal.acceptance.test.mjs']);
   const count = name => Number((new RegExp(`^ℹ ${name} (\\d+)$`, 'm').exec(r.out) ?? [])[1]);
   assert.equal(count('fail'), 0, r.out.slice(-3000));
@@ -936,47 +792,12 @@ test('A1: validate-repository, the auto-run suites main added and the macOS smok
   const v = suite('node', ['scripts/validate-repository.mjs']);
   assert.equal(v.status, 0, v.out.slice(-3000));
   for (const plugin of ['dforge', 'dagents']) {
-    for (const file of ['auto-run-runs.test.sh', 'session-live.test.sh', 'macos-smoke.test.sh']) {
+    for (const file of ['auto-run-runs.test.mjs', 'session-live.test.sh', 'macos-smoke.test.sh']) {
       const path = `tests/${plugin}/${file}`;
       if (!existsSync(join(ROOT, path))) continue;
-      const r = suite(BASH, [path]);
-      assert.equal(r.status, 0, `${path}\n${r.out.split('\n').filter(l => l.startsWith('FAIL')).slice(0, 10).join('\n')}${r.out.slice(-1500)}`);
-      assert.doesNotMatch(r.out, /^FAIL/m, path);
+      const r = file.endsWith('.mjs') ? suite('node', ['--test', path]) : suite(BASH, [path]);
+      assert.equal(r.status, 0, `${path}\n${r.out.split('\n').filter(l => /^(FAIL|not ok)/.test(l)).slice(0, 10).join('\n')}${r.out.slice(-1500)}`);
+      assert.doesNotMatch(r.out, /^(FAIL|not ok)/m, path);
     }
   }
-});
-
-// ------------------------------------------------------ the sh pass of the suites
-
-// ok/FAIL lines of a .test.sh suite, `# pass`/`# fail` of a node:test file.
-function countsOf(path, out) {
-  if (path.endsWith('.test.sh')) return { pass: (out.match(/^ok /gm) ?? []).length, fail: (out.match(/^FAIL/gm) ?? []).length };
-  const n = name => Number((new RegExp(`^(?:# |ℹ )${name} (\\d+)$`, 'm').exec(out) ?? [])[1] ?? 0);
-  return { pass: n('pass'), fail: n('fail') };
-}
-
-test('A12: the sh pass of every suite the work touched passes, and no suite has fewer checks than at f2c46917', { skip: LONG, timeout: 3 * 3600 * 1000 }, t => {
-  const touched = spawnSync('git', ['diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n')
-    .filter(f => /\.test\.(sh|mjs)$/.test(f) && !f.includes('node-port-main-gap.acceptance'));
-  assert.ok(touched.length >= 10, `touched suites: ${touched.join(' ')}`);
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'npmg-base-')));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const archive = spawnSync('bash', ['-c', `git archive ${BASE} | tar -x -C '${base}'`], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
-  assert.equal(archive.status, 0, archive.stderr);
-  const run = (tree, path) => {
-    const r = spawnSync(path.endsWith('.test.sh') ? BASH : 'node', path.endsWith('.test.sh') ? [path] : ['--test', path], {
-      cwd: tree, env: { ...cleanEnv({ HOME: process.env.HOME ?? '', DFORGE_IMPL: 'sh', DAGENTS_IMPL: 'sh' }), PATH: process.env.PATH }, encoding: 'utf8', timeout: 1500000, maxBuffer: 256 * 1024 * 1024, input: '',
-    });
-    return { status: r.status, out: r.stdout + r.stderr, ...countsOf(path, r.stdout + r.stderr) };
-  };
-  const problems = [];
-  for (const path of touched) {
-    const head = run(ROOT, path);
-    const before = run(base, path);
-    if (head.status !== 0 || head.fail !== 0) problems.push(`${path}: the sh pass fails at HEAD (exit ${head.status}, ${head.fail} failed)`);
-    if (head.pass < before.pass) problems.push(`${path}: ${head.pass} checks, ${before.pass} at ${BASE}`);
-    if (head.pass === 0) problems.push(`${path}: no checks counted`);
-    process.stderr.write(`A12 ${path}: ${before.pass} at ${BASE}, ${head.pass} now, ${head.fail} failing\n`);
-  }
-  assert.deepEqual(problems, []);
 });

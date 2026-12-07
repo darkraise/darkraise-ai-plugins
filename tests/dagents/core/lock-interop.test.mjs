@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { LockBusy, lockBase, locked } from '../../../plugins/dagents/scripts/lib/core/lock.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { shellCall } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 // Git Bash reads C:/x as a path, C:\x not always.
@@ -22,7 +22,9 @@ const REFUSAL = 'dagents: no wrapper process id; run through the bash wrapper';
 // Both writers take FILE's lock (a FILE ending in / is the base itself, as the
 // claims directory's is) for: count (a JSON counter), row (a row appended),
 // claim (a file named after the claims already there), hold (pause at
-// lock-held, after writing who holds it to INFO), once (one empty command).
+// lock-held, after writing who holds it to INFO), once (one empty command;
+// the Node writer leaves the file N, when given, before it asks for the lock
+// and prints the milliseconds from then until it had it).
 const SHELL_WRITER = `. "$1"; shift
 op=$1 file=$2 n=$3 go=$4 who=$5
 case $file in */) base=$file ;; *) base=$(dr_lock_base "$file") || exit 1 ;; esac
@@ -59,6 +61,7 @@ try {
     locked(base, () => {});
   } else if (op === 'once') {
     const started = Date.now();
+    if (n) fs.writeFileSync(n, '');
     locked(base, () => {});
     process.stdout.write(String(Date.now() - started));
   } else {
@@ -340,6 +343,63 @@ test('record', { timeout: 120000 }, async () => {
   await released(held);
 });
 
+// A flock that leaves a marker when it runs and exits 0, on PATH and named by
+// DAGENTS_FLOCK, as a runnable stand-in is.
+function stubFlock() {
+  const dir = fs.mkdtempSync(path.join(root, 'stub-flock-'));
+  const marker = path.join(dir, 'ran');
+  const stub = path.join(dir, 'flock');
+  fs.writeFileSync(stub, `#!/bin/sh\n: > '${slash(marker)}'\nexit 0\n`, { mode: 0o755 });
+  const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
+  return { marker, env: { [pathKey]: `${dir}${path.delimiter}${process.env[pathKey]}`, DAGENTS_FLOCK: slash(stub) } };
+}
+
+// dr_locked on BASE under OSTYPE, its command passing when TEST (on $1, the
+// base) holds while the lock is held.
+function shellLocked(ostype, base, test, extra) {
+  return spawnSync('bash', ['-c', `. "$1"; dr_locked "$2" sh -c '${test}' _ "$2"`, '_', LIB, base],
+    { env: env({ ...extra, OSTYPE: ostype }), encoding: 'utf8', timeout: 60000 });
+}
+
+test('MSYS takes the lock directory even with flock', { timeout: 120000 }, () => {
+  for (const ostype of ['msys', 'cygwin']) {
+    const { marker, env: stubbed } = stubFlock();
+    const base = slash(path.join(fs.mkdtempSync(path.join(root, 'msys-')), 'base'));
+    const result = shellLocked(ostype, base, '[ -d "$1.lockd" ] && [ ! -e "$1.lock" ]', stubbed);
+    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lockd and no ${base}.lock: ${result.stderr}`);
+    assert.ok(!fs.existsSync(marker), `${ostype}: the stub flock never ran`);
+    assert.ok(!fs.existsSync(`${base}.lock`), `${ostype}: no ${base}.lock`);
+    assert.ok(!fs.existsSync(`${base}.lockd`), `${ostype}: the lock directory released`);
+  }
+});
+
+test('shell and Node exclude each other under a stub flock', { skip: !win32 && 'win32 only: elsewhere Node runs the stub flock too', timeout: 120000 }, async () => {
+  const { env: stubbed } = stubFlock();
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, stubbed);
+  const asked = path.join(fs.mkdtempSync(path.join(root, 'once-')), 'asked');
+  const waiter = nodeSide(['once', file, slash(asked)], stubbed);
+  await waitFor(asked);
+  const seen = Date.now();
+  await delay(200);
+  const freed = Date.now();
+  await released(held);
+  const result = await waiter.done;
+  assert.equal(result.status, 0, result.stderr);
+  // The writer asked before `seen`, so a lock had only after `freed` took it at least this long.
+  assert.ok(Number(result.stdout) >= freed - seen, `the node writer had the lock after ${result.stdout} ms, less than the ${freed - seen} ms the shell still held it`);
+});
+
+test('Linux and macOS choice unchanged', { timeout: 120000 }, () => {
+  for (const ostype of ['linux-gnu', 'darwin23']) {
+    const { marker, env: stubbed } = stubFlock();
+    const base = slash(path.join(fs.mkdtempSync(path.join(root, 'flock-')), 'base'));
+    const result = shellLocked(ostype, base, '[ -e "$1.lock" ] && [ ! -e "$1.lockd" ]', stubbed);
+    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lock: ${result.stderr}`);
+    assert.ok(fs.existsSync(marker), `${ostype}: flock ran`);
+  }
+});
+
 test('win32-refuse', { skip: !win32 && 'win32 only: elsewhere the owner is node itself' }, () => {
   const base = path.join(root, 'refused');
   const run = () => locked(base, () => assert.fail('the command ran'));
@@ -378,14 +438,14 @@ test('win32-judge-unavailable', { skip: !win32 && 'win32 only: elsewhere no prog
   await killed({ child: wrapper.child, info: { pid: wrapper.pid } });
 });
 
-// stoppedBy crosses the implementations: one side's stale stop writes the
-// stopping session's full id, the other side's resume deletes it.
+// A stale stop writes the stopping session's full id as stoppedBy, and the
+// owner's resume deletes it.
 test('stoppedBy', { timeout: 240000 }, () => {
   const plugin = slash(fileURLToPath(new URL('../../../plugins/dagents', import.meta.url)));
   const version = JSON.parse(fs.readFileSync(`${plugin}/.claude-plugin/plugin.json`, 'utf8')).version;
   const owner = 'owner-session-0001';
   const stopper = 'stopper-session-0002';
-  for (const [stopImpl, resumeImpl] of [['sh', 'node'], ['node', 'sh']]) {
+  for (const [stopImpl, resumeImpl] of [['node', 'node']]) {
     const dir = fs.mkdtempSync(path.join(root, 'stopped-by-'));
     const home = path.join(dir, 'home');
     const repo = path.join(dir, 'repo');
@@ -395,8 +455,7 @@ test('stoppedBy', { timeout: 240000 }, () => {
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(repo, 'checkout', '-q', '-b', 'feature');
     const base = env({ HOME: home });
-    for (const key of ['DAGENTS_IMPL', 'DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
-    const implEnv = impl => (impl === 'sh' ? { ...base, DAGENTS_IMPL: 'sh' } : base);
+    for (const key of ['DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
     const runs = path.join(repo, '.dagents/sdd/auto-run');
     const file = path.join(runs, 'run-x.json');
     fs.mkdirSync(runs, { recursive: true });
@@ -410,7 +469,7 @@ test('stoppedBy', { timeout: 240000 }, () => {
     fs.mkdirSync(beats, { recursive: true });
     const beat = age => fs.writeFileSync(path.join(beats, owner), `${Math.floor(Date.now() / 1000) - age}\n`);
     beat(1900);
-    const call = (impl, ...args) => spawnSync('bash', [`${plugin}/scripts/auto-run`, ...args], { cwd: repo, env: implEnv(impl), encoding: 'utf8', timeout: 120000 });
+    const call = (impl, ...args) => spawnSync('bash', [`${plugin}/scripts/auto-run`, ...args], { cwd: repo, env: base, encoding: 'utf8', timeout: 120000 });
     const stop = call(stopImpl, '--session', stopper, 'stop', '--stale');
     assert.equal(stop.status, 0, `${stopImpl} stop: ${stop.stdout}${stop.stderr}`);
     const stopped = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -423,4 +482,66 @@ test('stoppedBy', { timeout: 240000 }, () => {
     assert.equal(resumed.active, true, `${resumeImpl} resume`);
     assert.equal('stoppedBy' in resumed, false, `${resumeImpl} resume deletes stoppedBy`);
   }
+});
+
+// A note a shell writer appends under the handoff's lock while next-step holds
+// it, paused before its merge, lands after the merge and only once.
+test('the late note is written after the merge', { timeout: 240000 }, async t => {
+  const plugin = slash(fileURLToPath(new URL('../../../plugins/dagents', import.meta.url)));
+  const dir = fs.mkdtempSync(path.join(root, 'late-note-'));
+  const home = path.join(dir, 'home');
+  const repo = path.join(dir, 'repo');
+  const pause = path.join(dir, 'pause');
+  for (const d of [home, repo, pause]) fs.mkdirSync(d);
+  const plan = 'docs/dagents/plans/2026-11-06-resume.md';
+  fs.mkdirSync(path.join(repo, 'docs/dagents/plans'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'docs/dagents/specs'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.gitignore'), '.dagents/\n');
+  fs.writeFileSync(path.join(repo, 'docs/dagents/specs/demo.md'), '# Spec\n');
+  fs.writeFileSync(path.join(repo, plan), '# 2026-11-06-resume\n\n**Spec:** docs/dagents/specs/demo.md\n'
+    + '**Execution:** inline — `claude --model sonnet --effort high` — small\n\n'
+    + '### Task 1: One\n\nBody.\n\n### Task 2: Two\n\nBody.\n\n### Task 3: Three\n\nBody.\n');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'init');
+  const ledger = path.join(repo, '.dagents/sdd/2026-11-06-resume/progress.md');
+  fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  fs.writeFileSync(ledger, `# SDD ledger — plan: ${plan}\nTask 1: complete (commits a..b, unreviewed) — done: x\n`
+    + 'Task 2: implementer inline (assigned; base abc)\n');
+  const handoff = slash(path.join(repo, '.dagents/handoff/2026-11-06-resume.md'));
+  fs.mkdirSync(path.dirname(handoff), { recursive: true });
+  fs.writeFileSync(handoff, '# Handoff\n\n## Notes\n\nfirst\n\n## Next session\n\nold\n');
+  const base = env({ HOME: slash(home), MSYS_NO_PATHCONV: '1', DAGENTS_NO_SETTINGS: '1', DAGENTS_NOW: '1700000000' });
+  for (const key of ['DAGENTS_NEXT_STEP_HANDOFF', 'DAGENTS_FAIL_AT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR',
+    'CODEX_HOME', 'CLAUDE_PROJECT_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
+
+  const ns = track(spawn('bash', [`${plugin}/scripts/next-step`, plan], {
+    cwd: repo, timeout: 120000,
+    env: { ...base, CLAUDE_CODE_SESSION_ID: 'a1111111-0000-0000-0000-000000000000', DAGENTS_PAUSE_AT: 'ns-handoff-locked', DAGENTS_PAUSE_DIR: slash(pause) },
+  }));
+  const reachedFile = path.join(pause, 'ns-handoff-locked.reached');
+  for (let i = 0; i < 300 && !fs.existsSync(reachedFile); i++) await delay(50);
+  const reached = fs.existsSync(reachedFile);
+  // dr_lock_base hands git.exe a /d/... path, which it opens only with path
+  // conversion on: under MSYS_NO_PATHCONV the shell would lock beside the file.
+  const lateEnv = { ...base };
+  delete lateEnv.MSYS_NO_PATHCONV;
+  const late = track(spawn('bash', ['-c', `. "$1" && dr_locked "$(dr_lock_base "$2")" sh -c 'printf "late note\\n" >> "$1"' _ "$2"`, '_', LIB, handoff], {
+    cwd: repo, env: lateEnv, timeout: 120000,
+  }));
+  await delay(300);
+  fs.writeFileSync(path.join(pause, 'ns-handoff-locked.go'), '');
+  await ns.done;
+  const lateResult = await late.done;
+  const text = fs.readFileSync(handoff, 'utf8');
+  const lines = text.split('\n').filter((line, i, all) => i < all.length - 1 || line !== '');
+
+  await t.test("the write pauses under the handoff's lock", () => assert.ok(reached));
+  // A wait that ran out exits 1 naming the lock; a lock taken from a live
+  // holder exits 0, and the holder's merge then drops the note.
+  await t.test('the late writer gets the lock', () => assert.equal(
+    `${lateResult.status}${lateResult.stderr.split('\n').filter(Boolean).map(l => ` ${l}`).join('')}`, '0'));
+  await t.test('the late note is kept once', () => assert.equal(lines.filter(l => l === 'late note').length, 1));
+  await t.test('the late note is written after the merge', () => assert.equal(lines[lines.length - 1], 'late note'));
+  await t.test('one Next session block', () => assert.equal(lines.filter(l => l.startsWith('## Next session')).length, 1));
 });

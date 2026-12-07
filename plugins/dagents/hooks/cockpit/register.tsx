@@ -3099,7 +3099,7 @@ async function isRunLeft($: EngineInterface, texts: string[], sessionId: string)
 }
 
 // Whether a session's cockpit still beats, by the heartbeat beat() writes,
-// as ar_is_stale judges it (session_gone in scripts/lib/session-live.sh,
+// as auto-run judges a stale run (session_gone in scripts/lib/session-live.sh,
 // AR_BEAT_SECONDS). The engine gives a mod no process id or signal API, so the
 // beat's age is all there is. A beat up to BEAT_SECONDS ahead is clock skew
 // and reads as now.

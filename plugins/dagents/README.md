@@ -405,8 +405,8 @@ double-trigger.
 
 **Node 22 or newer** runs `scripts/auto-run` and `scripts/next-step`. Without
 it they exit 2 with a line naming the requirement, the Stop hooks pass
-silently, and the SessionStart hook says so on every start. `DAGENTS_IMPL=sh`
-runs their shell implementation, which needs no node.
+silently, and the SessionStart hook says so on every start. There is no
+fallback without node.
 
 **Bash, jq, Git, and GNU timeout/coreutils.** The scripts need Git 2.31 or
 later: they ask `git rev-parse` for `--path-format=absolute`. GNU timeout is

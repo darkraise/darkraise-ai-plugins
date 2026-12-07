@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as P from '../../../plugins/dagents/scripts/lib/core/plan.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/register.mjs';
-import { shellCall, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, REPO_ROOT, shellCall, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -108,8 +108,12 @@ const F = {};
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
+  fs.utimesSync(file, FIXED_NOW, FIXED_NOW);
 };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+// The environment's identity outranks -c user.*, so both it and the dates are set here: a recorded commit id holds wherever the suite runs.
+const GIT_COMMIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_COMMIT } }).trim();
 const commit = (cwd, file, text, message) => {
   write(`${cwd}/${file}`, text);
   git(cwd, 'add', file);
@@ -233,22 +237,28 @@ function nodeCall(fn, shape) {
   }
 }
 
-// Run in CWD with HOME: the shell through shell-diff, the module in process.
+const T = twins(import.meta.url, [`${SCRIPTS}lib/register.sh`]);
+
+// Run in CWD with HOME: the shell through core-harness, the module in process.
 function compare(cwd, home, label, script, fn, shape) {
-  const env = { ...process.env, HOME: home, PWD: cwd };
-  delete env.NODE_TEST_CONTEXT;
-  const shell = shellCall('register', 'eval', [script], { cwd, env });
-  const saved = { cwd: process.cwd(), PWD: process.env.PWD, HOME: process.env.HOME };
+  const env = caseEnv({ HOME: home, PWD: cwd, DAGENTS_NOW: String(FIXED_NOW), TZ: 'UTC', ...(wrapper && { DAGENTS_WRAPPER_PID: wrapper.pid }) });
+  const shell = T.shell ? shellCall('register', 'eval', [script], { cwd, env }) : undefined;
+  const saved = { cwd: process.cwd(), env: { ...process.env } };
+  const reset = (to) => {
+    for (const key of Object.keys(process.env)) delete process.env[key];
+    Object.assign(process.env, to);
+  };
   process.chdir(cwd);
-  Object.assign(process.env, { PWD: cwd, HOME: home });
+  reset(env);
   let node;
   try {
     node = nodeCall(fn, shape);
   } finally {
     process.chdir(saved.cwd);
-    Object.assign(process.env, { PWD: saved.PWD, HOME: saved.HOME });
+    reset(saved.env);
   }
-  assert.deepEqual(node, shell, `${label} in ${cwd} (HOME ${home})`);
+  const ctx = { tmp, home, pids: wrapper ? [wrapper.pid] : [], host: HOSTS, version: VERSION, root: REPO_ROOT };
+  T.check({ id: canonical(`${label}: ${script} in ${cwd} (HOME ${home})`, ctx), fn: label, node: canonical(node, ctx), shell: shell && canonical(shell, ctx) });
 }
 
 const roots = (s) => [s.top, s.docsRoot, s.ledgerRoot, s.handoffDir];
@@ -462,3 +472,44 @@ for (let id = 21; id <= 40; id++) { registerSet(file, String(id), 'done'); Atomi
   assert.deepEqual(await Promise.all([paused, waiting]), [{ status: 0, stderr: '' }, { status: 0, stderr: '' }]);
   assert.deepEqual(R.registerRows(file).slice(0, 2).map((row) => row.split('\t')[4]), ['doing', 'doing']);
 });
+
+// ledger_blocked's shell checks (plan-lib.test.sh, phase-0-verification A6),
+// on Node: the shell function went with the shell body of next-step.
+const LEDGER_BLOCKED = [
+  ['ledger_blocked: a terminal BLOCKED', 'Task 2: BLOCKED — ruling seat — what to do\n', '2 '],
+  ['ledger_blocked: a BLOCKED a later complete superseded', 'Task 6: BLOCKED — ruling seat — quota\nTask 6: implementer inline (assigned; base abc1234)\nTask 6: complete (def5678, unreviewed) — done: x\n', ''],
+  ['ledger_blocked: a BLOCKED a later assignment superseded', 'Task 4: BLOCKED — ruling seat — what\nTask 4: implementer inline (assigned; base abc1234)\n', ''],
+  ['ledger_blocked: non-terminal lines do not clear it', 'Task 3: BLOCKED — ruling seat — what\nTask 3: minor (deferred): a wart\nTask 3: parked — f — Ruling: why\nTask 3: Ruling: a call — why — cost\nRuling: a bare ruling — why — cost\nTask 3: waiting — which way?\n', '3 '],
+  ...['—', '–', '-'].map((dash) => [`ledger_blocked: a waiting line with '${dash}' does not clear it`, `Task 3: BLOCKED — ruling seat — what\nTask 3: waiting ${dash} which way?\n`, '3 ']),
+  ['ledger_blocked: unique and numerically sorted', 'Task 10: BLOCKED — a\nTask 2: BLOCKED — b\nTask 10: BLOCKED — c\n', '2 10 '],
+  ['ledger_blocked: CRLF', 'Task 6: BLOCKED — ruling seat — quota\r\nTask 6: implementer inline (assigned; base abc1234)\r\nTask 6: complete (def5678, unreviewed) — done: x\r\n', ''],
+  ['ledger_blocked: nothing blocked', 'Task 3: fix round 1/5 (x)\n', ''],
+  ...['—', '–', '-'].map((dash) => [`A9: A6: ledger_blocked steps over a waiting line with '${dash}'`, `Task 2: BLOCKED — needs a ruling\nTask 2: waiting ${dash} which colour?\n`, '2 ']),
+  ['A9: A6: ledger_blocked: a later task line that is not a waiting line clears the block', 'Task 2: BLOCKED — needs a ruling\nTask 2: implementer inline (assigned; base abc1234)\n', ''],
+];
+for (const [name, body, want] of LEDGER_BLOCKED) {
+  test(name, () => {
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/ledger-blocked-`)}/progress.md`;
+    fs.writeFileSync(file, `# SDD ledger — plan: x${body.includes('\r') ? '\r' : ''}\n${body}`);
+    assert.equal(P.ledgerBlocked(file).map((n) => `${n} `).join(''), want);
+  });
+}
+
+// ledger_left_inline's shell checks (plan-lib.test.sh, inline-only A11,
+// inline-only-execution A11), on Node.
+const LEFT_INLINE = [
+  ['ledger_left_inline: the escalated task', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\n', '2'],
+  ['ledger_left_inline: a later inline assignment returns', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\n', ''],
+  ['ledger_left_inline: a quoted marker is not a switch', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\nTask 3: minor (deferred): the grammar says Task 4: escalated inline -> subagent — x\n', ''],
+  ['ledger_left_inline: a bare CRLF marker counts', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\nTask 3: minor (deferred): the grammar says Task 4: escalated inline -> subagent — x\nTask 5: escalated inline -> subagent\r\n', '5'],
+  ['A11: an old escalation line still parses', 'Task 1: escalated inline -> subagent — fix cap\n', '1'],
+  ['A11: ledger_left_inline returns the task number for the old escalation line', 'Task 1: implementer inline (assigned; base abc1234)\nTask 3: escalated inline -> subagent — three fix rounds at or above the assigned tier\n', '3'],
+  ['A11: ledger_left_inline returns the task number for an owner-request switch', 'Task 1: implementer inline (assigned; base abc1234)\nTask 1: complete (unreviewed)\nTask 2: escalated inline -> subagent — owner request\n', '2'],
+];
+for (const [name, body, want] of LEFT_INLINE) {
+  test(name, () => {
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/left-inline-`)}/progress.md`;
+    fs.writeFileSync(file, `# SDD ledger — plan: docs/demo.md\n${body}`);
+    assert.equal(P.ledgerLeftInline(file) ?? '', want);
+  });
+}

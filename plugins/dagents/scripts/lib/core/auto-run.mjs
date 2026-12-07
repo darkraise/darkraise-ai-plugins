@@ -1,6 +1,5 @@
-// scripts/auto-run's Node port: main(argv) with the shell body's argument
-// grammar, output and exit codes, for the subcommands the bash wrapper above
-// that body sends here.
+// auto-run, every subcommand: scripts/auto-run is only the node entry that
+// runs main(argv) here.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
@@ -262,7 +261,7 @@ function ruling(args) {
   return listed('rulings', rawText);
 }
 
-// ar_counters, bound or not: any failure reads as no run in this checkout.
+// counters, bound or not: any failure reads as no run in this checkout.
 function counters(args) {
   if (args.length !== 0) return usage();
   const state = arState();
@@ -297,7 +296,7 @@ function counters(args) {
 // jq's join: null as nothing, a string raw, anything else as JSON.
 const joinText = (v) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
 
-// ar_list: one line per run of this repository, oldest first, read back as
+// list: one line per run of this repository, oldest first, read back as
 // the shell's read loop splits jq's lines.
 function list(args) {
   if (args.length !== 0) return usage();
@@ -307,7 +306,7 @@ function list(args) {
   return 0;
 }
 
-// _ar_list_lines: the list line of each run in RUNS.
+// listLines: the list line of each run in RUNS.
 function listLines(runs) {
   const sorted = [...runs].sort((a, b) => jqCompare(alt(a.startedAt, ''), alt(b.startedAt, '')));
   const text = sorted.map((run) => {
@@ -330,7 +329,7 @@ function listLines(runs) {
 
 const quote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
-// ar_checkout: where the run's steps run — its recorded workspace while that
+// arCheckout: where the run's steps run — its recorded workspace while that
 // exists, else the worktree holding the plan's ledger, else the run's primary.
 function arCheckout() {
   const primary = arRunPrimary();
@@ -350,7 +349,7 @@ function arCheckout() {
   return primary;
 }
 
-// _ar_checkout_top: CHECKOUT's top level, as a native path, when CHECKOUT is
+// checkoutTop: CHECKOUT's top level, as a native path, when CHECKOUT is
 // PRIMARY's repository's main checkout or one of its linked worktrees, at its
 // top; else null, naming both. A directory posing as a git dir (it names the
 // common dir and itself as its work tree) has itself as its git dir, which is
@@ -368,7 +367,7 @@ function checkoutTop(checkout, primary) {
   return null;
 }
 
-// ar_cd_prefix: "cd '<DIR>' && " when DIR (the run's checkout by default) is
+// cdPrefixText: "cd '<DIR>' && " when DIR (the run's checkout by default) is
 // outside the directory the caller's session started in; nothing when inside
 // it or when that directory is unknown. The cd names git's top level of DIR,
 // which must be a top-level checkout of the working directory's repository;
@@ -427,7 +426,7 @@ function cdPrefix(args) {
   return 0;
 }
 
-// ar_review_skipped: 0 while FAMILY's recorded skip lasts, 1 when it does
+// reviewSkipped: 0 while FAMILY's recorded skip lasts, 1 when it does
 // not, 5 where jq fails on the state.
 function reviewSkipped(args) {
   if (args.length !== 1 || !args[0]) return usage();
@@ -471,7 +470,7 @@ function stat(file) {
   }
 }
 
-// ar_ws_isolation ISOLATION: in-place in a feature workspace, which runs in
+// arWsIsolation ISOLATION: in-place in a feature workspace, which runs in
 // place, else ISOLATION.
 function arWsIsolation(isolation) {
   if (isolation === 'worktree') {
@@ -553,7 +552,7 @@ function fromIso(v) {
   return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : null;
 }
 
-// The update ar_stop and ar_stop_file make; ar_stop_file's also keeps BY, the
+// The update arStop and arStopFile make; arStopFile's also keeps BY, the
 // stopping session, as stoppedBy, and deletes the field when BY is empty.
 const stopUpdate = (reason, kind, at, by) => (state) => {
   state.active = false;
@@ -566,7 +565,7 @@ const stopUpdate = (reason, kind, at, by) => (state) => {
   return state;
 };
 
-// ar_stop_file: stop the run in FILE whoever owns it, under the file's lock,
+// arStopFile: stop the run in FILE whoever owns it, under the file's lock,
 // and settle a held finish lock of the run. STOPPER is kept as stoppedBy.
 // SAID is printed once the stop is written, before the settle, so a caller
 // killed while git settles the lock still said the stop. The caller holds the
@@ -581,7 +580,7 @@ function arStopFile(file, reason, kind = '', stopper = '', said = '') {
   return 0;
 }
 
-// _ar_settle_run_lock: a held finish lock of the run in FILE settled, under
+// settleRunLock: a held finish lock of the run in FILE settled, under
 // its primary's run directory lock; a failure is said.
 function settleRunLock(file) {
   if (!file) return 0;
@@ -600,7 +599,7 @@ function arStop(reason, kind = '') {
   return settleRunLock(path);
 }
 
-// _ar_own_run: refusal a for the session's active run in PRIMARY, or with
+// ownRun: refusal a for the session's active run in PRIMARY, or with
 // FORCE its stop. The caller holds PRIMARY's directory lock.
 function ownRun(primary, force) {
   const runs = arRunsJson(primary);
@@ -624,7 +623,7 @@ const rest = (parts, n) => parts.slice(n).join('\x1f');
 
 // ---- start ------------------------------------------------------------------
 
-// ar_sweep_runs: retention. The caller holds the run directory's lock.
+// sweepRuns: retention. The caller holds the run directory's lock.
 function sweepRuns() {
   const primary = process.env.AR_LOCK_PRIMARY || arPrimaryRoot();
   if (!primary) return 1;
@@ -657,7 +656,7 @@ function sweepRuns() {
   return 0;
 }
 
-// _ar_create_run: under the run directory's lock, the refusals a to e (FORCE
+// createRun: under the run directory's lock, the refusals a to e (FORCE
 // overrides a to c by stopping those runs), then FILE with STATE.
 function createRun(force, iso, file, state) {
   if (sweepRuns() !== 0) return 1;
@@ -713,7 +712,7 @@ function createRun(force, iso, file, state) {
   return 0;
 }
 
-// _ar_set_covers: under the register's lock, an empty Covers becomes SPEC.
+// setCovers: under the register's lock, an empty Covers becomes SPEC.
 function setCovers(file, spec) {
   if (registerField(file, 'Covers') !== '-') return 0;
   if (failAt('ar-set-covers')) return 1;
@@ -736,7 +735,7 @@ function setCovers(file, spec) {
   }
 }
 
-// ar_start after its checks: the register, then the run under the run
+// A start after its checks: the register, then the run under the run
 // directory's lock.
 function startBound(spec, given, force, iso) {
   let register = given;
@@ -873,8 +872,8 @@ function start(argv) {
 
 // ---- resume -----------------------------------------------------------------
 
-// ar_guard: the rule a task step here would break (1 the run's base, 2 off an
-// in-place run's branch, 3 a worktree run's primary), or 0.
+// The rule a task step here would break (1 the run's base, 2 off an in-place
+// run's branch, 3 a worktree run's primary), or 0.
 function arGuard() {
   const iso = get('isolation');
   const head = sub(git(['symbolic-ref', '--short', '-q', 'HEAD'], { quietErr: true }).stdout.replace(/\r/g, ''));
@@ -888,7 +887,7 @@ function arGuard() {
   return 0;
 }
 
-// ar_carried_hit: { status 0 and the first carried path committed since
+// arCarriedHit: { status 0 and the first carried path committed since
 // branchBase | 1 none | 2 git cannot tell }.
 function arCarriedHit() {
   const bb = get('branchBase');
@@ -924,7 +923,7 @@ function resumeLocked(path) {
   }
   let kind = get('stoppedKind');
   // A run stopped before stoppedKind existed is known by the reasons
-  // ar_task_complete writes.
+  // taskComplete writes.
   if (!kind) {
     if (stopped.startsWith('a task was completed ')) kind = 'guard';
     else if ((stopped.startsWith('carried path ') && stopped.endsWith(' was committed') && stopped.length >= 27)
@@ -1000,7 +999,7 @@ function resumeLocked(path) {
   });
 }
 
-// _ar_resume_checked: under the run directory's lock, refusals a to e for
+// resumeChecked: under the run directory's lock, refusals a to e for
 // the run's workspace (its home while it has none), then the resume.
 function resumeChecked(path) {
   if (flSettle() !== 0) return 1;
@@ -1170,7 +1169,7 @@ const subLines = (items) => {
   return text === '' ? [] : text.split('\n');
 };
 
-// _ar_stale_block: what stop --stale says for the run in FILE, printed whole
+// staleBlock: what stop --stale says for the run in FILE, printed whole
 // before the settle: STOPLINE, a line per pending decision and per ruling,
 // then an end line naming the id only when it is plain. A failed decisions
 // read is said, so the count is never taken as none.
@@ -1191,8 +1190,8 @@ function staleBlock(file, stopLine) {
   return lines.join('\n');
 }
 
-// ar_stop_stale: stop, from any session, every active run here whose owner
-// is gone, and print what each leaves undecided. The caller's own run is
+// Stop, from any session, every active run here whose owner is gone, and
+// print what each leaves undecided. The caller's own run is
 // never stopped. DEAD stops only a surely dead owner's run; NAMED, each --run
 // id padded with spaces (AR_STALE_RUNS), limits the runs considered and keeps
 // a named run whose beat is unreadable; DRY says what would stop and changes
@@ -1292,9 +1291,8 @@ function rebind(args) {
 
 // ---- clear ------------------------------------------------------------------
 
-// ar_fenced FILE HEADING: the lines of the first fence after the line that
-// starts with HEADING.
-function fenced(file, heading) {
+// The lines of FILE's first fence after the line that starts with HEADING.
+export function fenced(file, heading) {
   let text;
   try {
     text = fs.readFileSync(fsPath(file), 'utf8');
@@ -1322,7 +1320,7 @@ function fenced(file, heading) {
   return sub(kept.map((line) => `${line}\n`).join(''));
 }
 
-// ar_owner_handoff DIR SID: the newest handoff whose next-step marker
+// ownerHandoff DIR SID: the newest handoff whose next-step marker
 // carries session=SID.
 function ownerHandoff(dir, sid) {
   if (!sid) return '';
@@ -1349,7 +1347,7 @@ function ownerHandoff(dir, sid) {
   return best;
 }
 
-// ar_plan_checkout HERE PLAN: HERE when PLAN exists there, else the checkout
+// planCheckout HERE PLAN: HERE when PLAN exists there, else the checkout
 // the run started in when it holds it, else HERE.
 function planCheckout(here, plan) {
   for (const c of [here, get('startCheckout')]) {
@@ -1359,7 +1357,7 @@ function planCheckout(here, plan) {
   return here;
 }
 
-// ar_handoff: { status, prompt, model, effort } from the handoff next-step
+// arHandoff: { status, prompt, model, effort } from the handoff next-step
 // just wrote; status 5 when another live session holds the plan's handoff.
 function arHandoff() {
   const primary = arPrimaryRoot();
@@ -1372,7 +1370,7 @@ function arHandoff() {
   if (plan) {
     here = planCheckout(here, plan);
     const ns = nextStepTarget(plan, here);
-    const said = ns.stderr.split('\n').filter((line) => line.startsWith('next-step: '));
+    const said = ns.stderr.split('\n').filter((line) => /^next-step( \S+)?: /.test(line));
     // 7: another live session holds the plan's handoff, and next-step has
     // stopped this session's run; its line names the holder.
     if (ns.status === 7) {
@@ -1380,7 +1378,10 @@ function arHandoff() {
       return { status: 5 };
     }
     if (ns.status === 0) latest = sub(ns.stdout);
-    else why = said[0] ?? '';
+    else {
+      why = said[0] ?? '';
+      if (process.env.DAGENTS_DEBUG === '1') process.stderr.write(ns.stderr);
+    }
   } else {
     latest = ownerHandoff(here, get('session'));
   }
@@ -1394,14 +1395,14 @@ function arHandoff() {
   return { status: 0, prompt, model: m ? m[1] : '', effort: m ? m[2] : '' };
 }
 
-// ar_prompt_names_plan: PROMPT names PLAN's file as a whole word.
+// promptNamesPlan: PROMPT names PLAN's file as a whole word.
 function promptNamesPlan(prompt, plan) {
   const name = basenameOf(plan.replace(/\/+$/, '') || plan);
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^A-Za-z0-9._-])${escaped}($|[^A-Za-z0-9_-])`).test(prompt);
 }
 
-// ar_capped UPDATE: arUpdate with UPDATE(state, capStop), where
+// capped UPDATE: arUpdate with UPDATE(state, capStop), where
 // capStop(n, cap, reason) stops the run once n reaches cap; 5 when this
 // update stopped the run.
 function capped(update) {
@@ -1473,7 +1474,7 @@ function addTotal(s, key, k) {
   return s;
 }
 
-// ar_set_phase: 4 where the workspace Setup prepares is missing (execute) or
+// setPhase: 4 where the workspace Setup prepares is missing (execute) or
 // a carried path was committed (final, finish).
 function setPhase(p) {
   if (p === 'execute') {
@@ -1524,7 +1525,7 @@ function awkRows(file) {
   return rows;
 }
 
-// ar_sweep_closes: a close marker for every complete task the marker file
+// sweepCloses: a close marker for every complete task the marker file
 // lacks one for; never fails.
 function sweepCloses() {
   let plan = get('plan');
@@ -1556,7 +1557,7 @@ function sweepCloses() {
   }
 }
 
-// ar_task_complete: the progress counts start again, then the run's budget
+// taskComplete: the progress counts start again, then the run's budget
 // line; 5 when the task landed where the run must not commit, or a carried
 // path was committed.
 function taskComplete() {
@@ -1611,7 +1612,7 @@ function taskCompleteCmd(args) {
   return taskComplete();
 }
 
-// ar_compacted: book a compaction; the cap stops a run that compacts again and
+// compacted: book a compaction; the cap stops a run that compacts again and
 // again without a completed task. A compaction in final or finish is recorded,
 // so no later verdict books another.
 function compacted(args) {
@@ -1678,7 +1679,7 @@ function apiError(args) {
 
 const TOTALS = ['compactionSeconds', 'holds', 'stalls', 'apiErrors', 'reconcilePrompts', 'panelFailures'];
 
-// ar_total: no binding check, so a hook of the owning session books even while
+// arTotal: no binding check, so a hook of the owning session books even while
 // the binding moves; a stopped or finished run is left as it is.
 function arTotal(name) {
   const path = arPath();
@@ -1693,7 +1694,7 @@ function total(args) {
   return 3;
 }
 
-// ar_review_skip: skipped until UNTIL, or for 5 hours; a second quota failure
+// reviewSkip: skipped until UNTIL, or for 5 hours; a second quota failure
 // of the family skips it for the rest of the run.
 function reviewSkip(args) {
   if (args.length < 1 || !args[0]) return usage();
@@ -1731,8 +1732,8 @@ function carried(args) {
   return listed('carried', rawText);
 }
 
-// ar_switch: at plan saved, the move to execution, with the first prompt and
-// launch as ar_clear reads them. Setup is due until the execution workspace.
+// switchCmd: at plan saved, the move to execution, with the first prompt and
+// launch as arClear reads them. Setup is due until the execution workspace.
 function switchCmd(args) {
   if (args.length !== 0) return usage();
   if (!bound()) return 3;

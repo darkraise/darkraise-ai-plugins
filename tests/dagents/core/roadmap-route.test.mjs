@@ -9,23 +9,24 @@ import * as G from '../../../plugins/dagents/scripts/lib/core/register.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as T from '../../../plugins/dagents/scripts/lib/core/route.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
-import { runBatch } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
 const LIB = slash(fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url)));
 
-// Every lib/roadmap.sh and lib/route.sh function the inventory places in
-// roadmap.mjs or route.mjs, the plan rows of lib/register.sh, the
-// lib/depth.sh and lib/executor-session.sh reads, and review-route's --task
-// route, which next-step starts.
+// The shell name of every function the inventory places in roadmap.mjs or
+// route.mjs, the plan rows of lib/register.sh, the lib/depth.sh and
+// lib/executor-session.sh reads, and review-route's --task route, which
+// next-step starts. The routing functions have no shell twin: their cases
+// replay recordings.
 const FUNCTIONS = `_roadmap_ws_load _roadmap_is_roadmap roadmap_path roadmap_file roadmap_scan roadmap_rows roadmap_current
 roadmap_registers _programme_cell _programme_spec programme_registers _programme_parents _programme_scope_plan _programme_scope_all
 programme_scope _spec_plan_files _route_counted _route_covers _route_class _route_held route_rows register_plan_rows
 _register_plan_rows depth_rank depth_spec_file depth_plan depth_plan_depth _executor_session_field executor_session_id
 executor_session_dir executor_session_file executor_session_on`.split(/\s+/).concat('review-route --task');
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 let tmp;
 const F = {};
 let BASE;
@@ -33,9 +34,13 @@ let BASE;
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
+  fs.utimesSync(file, NOW, NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+// The environment's identity outranks -c user.*, so both it and the dates are set here: a recorded commit id holds wherever the suite runs.
+const GIT_COMMIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_COMMIT } }).trim();
 const table = (header, rows) => `${header}\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
 const register = (covers, rows) => `# Register\n\n${covers}\n\n${table('| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|', rows)}`;
 const D = 'docs/dagents';
@@ -158,10 +163,7 @@ before(() => {
   for (const sid of ['live1', 'live2']) beat(sid, NOW);
   beat('dead1', NOW - 4000);
 
-  BASE = { ...process.env, HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' };
-  for (const key of Object.keys(BASE)) {
-    if (/^(AR_|ROUTE_|DAGENTS_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
-  }
+  BASE = caseEnv({ HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' });
 });
 
 after(() => {
@@ -187,23 +189,6 @@ const shapes = {
 };
 const tail = { found: ' || exit 1', rawFound: ' || exit 1', bool: ' || exit 1', lines: ' || exit 1', opt: ' || true', rows: ' || true' };
 
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, to);
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return fn();
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-  }
-}
-
 function nodeCall(fn, shape) {
   let stderr = '';
   const write = process.stderr.write;
@@ -218,8 +203,8 @@ function nodeCall(fn, shape) {
   }
 }
 
-// next-step's own helpers, which lib/route.sh calls: the same small rule on
-// each side.
+// next-step's own helpers, which the routing functions call: the same small
+// rule on each side.
 const HELPERS_SH = `plan_name() { printf '%s\\n' "$2"; }
 plan_finished() { local f; f="$(dirname "$(dagents_resolve "$2" "$1")")/completed.md"; [ -f "$f" ] && grep -qF "\\\`$2\\\`" "$f"; }
 execution_launch() { grep -oE 'claude --model [^ \`]+ --effort [^ \`]+' <<<"$1" | head -n 1 || true; }
@@ -246,16 +231,23 @@ const covered = new Set();
 
 // CASES from CWD: one bash sources the libraries once and runs each case in a
 // subshell; the module runs each in process. Output and status must be equal.
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, host: HOSTS, version: VERSION, root: REPO_ROOT });
+const TW = twins(import.meta.url, ['auto-run', 'workspace', 'register', 'roadmap', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`));
+
 function compareMany(cases, cwd) {
   const env = BASE;
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
   const scripts = cases.map(([, script, , shape]) => `${script}${tail[shape] ?? ''}`);
-  runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'route', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
+  const live = TW.shell;
+  if (live) runBatch(['auto-run', 'workspace', 'register', 'roadmap', 'depth', 'executor-session'].map((lib) => `${LIB}${lib}.sh`), scripts, { cwd, env: { ...env, PWD: cwd }, dir, prelude: HELPERS_SH });
   cases.forEach(([label, script, fn, shape], i) => {
     covered.add(label);
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
-    assert.deepEqual(node, sh, `${label}: ${script} in ${cwd}`);
+    // review-route is a script, not a library function.
+    const shellFn = label === 'review-route --task' ? fs.existsSync(`${LIB}../review-route`) : label;
+    TW.check({ id: canonical(`${label}: ${script} in ${cwd}`, CTX()), fn: shellFn, node: canonical(node, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }

@@ -8,7 +8,7 @@ import * as FL from '../../../plugins/dagents/scripts/lib/core/finish-lock.mjs';
 import * as R from '../../../plugins/dagents/scripts/lib/core/roadmap.mjs';
 import * as S from '../../../plugins/dagents/scripts/lib/core/session.mjs';
 import * as W from '../../../plugins/dagents/scripts/lib/core/workspace.mjs';
-import { runBatch, wrapperSleeper } from './shell-diff.mjs';
+import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
@@ -24,7 +24,7 @@ _ws_lane_record _ws_lane_field _ws_plan_key ws_top _ws_untracked_record ws_lane_
 _ws_own_branch ws_busy ws_lanes ws_all _ws_rel _ws_owned _ws_owned_prog _ws_owns_plan ws_owner ws_outside _roadmap_is_roadmap
 roadmap_rows roadmap_registers _programme_cell _programme_spec programme_registers`.split(/\s+/);
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 let tmp;
 const F = {};
 const L = {};
@@ -35,9 +35,13 @@ let wrapper;
 const write = (file, text) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
+  fs.utimesSync(file, NOW, NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+// The environment's identity outranks -c user.*, so both it and the dates are set here: a recorded commit id holds wherever the suite runs.
+const GIT_COMMIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_COMMIT } }).trim();
 const shell = (script, ...args) => spawnSync('bash', ['-c', `. "${LIB}lock.sh"; ${script}`, '_', ...args], { encoding: 'utf8' }).stdout.replace(/\n+$/, '');
 const table = (header, rows) => `${header}\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
 const register = (covers, rows) => `# Register\n\n${covers}\n\n${table('| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|', rows)}`;
@@ -187,10 +191,7 @@ before(() => {
   for (const [k, v] of Object.entries(L)) L[k] = JSON.stringify(v);
   Object.assign(L, { garbage: '{', array: '[1]', empty: '', spaces: ' \n' });
 
-  BASE = { ...process.env, HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' };
-  for (const key of Object.keys(BASE)) {
-    if (/^(AR_|DAGENTS_(?!NOW$))/.test(key) || ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT'].includes(key)) delete BASE[key];
-  }
+  BASE = caseEnv({ HOME: home, DAGENTS_NOW: String(NOW), TZ: 'UTC' });
   wrapper = wrapperSleeper();
   if (wrapper) BASE.DAGENTS_WRAPPER_PID = wrapper.pid;
 });
@@ -257,23 +258,6 @@ function restore(dirs, saved) {
   }
 }
 
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, to);
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return fn();
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-  }
-}
-
 function nodeCall(fn, shape) {
   let stderr = '';
   const write = process.stderr.write;
@@ -296,6 +280,10 @@ const covered = new Set();
 // comparison and gets the one before it back. Each case first puts its lock
 // in place (`-` for none), so a read case needs no restore. The module runs
 // each case in process the same way: output, status and files must be equal.
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: F.home, pids: [wrapper?.pid, sleeper?.pid, F.deadPid].filter(Boolean), starts: [F.liveStart], host: HOSTS, version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, ['auto-run', 'workspace', 'roadmap'].map((lib) => `${LIB}${lib}.sh`));
+
 function compareMany(cases, cwd, extra = {}) {
   const env = { ...BASE, ...extra };
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
@@ -304,7 +292,8 @@ function compareMany(cases, cwd, extra = {}) {
   const prelude = `lock=${q(F.lock)}
 put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi; }`;
   const scripts = cases.map(([label, lock, script, , shape]) => `${WRITES.has(label) ? '' : '#pure\n'}put ${q(lock ?? '-')}; ${script}${tail[shape] ?? ''}`);
-  runBatch([`${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched: [state], prelude });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}auto-run.sh`, `${LIB}workspace.sh`, `${LIB}roadmap.sh`], scripts, { cwd, env: { ...env, PWD: cwd }, dir, watched: [state], prelude });
   fs.rmSync(F.lock, { force: true });
   const saved = tree([state]);
   cases.forEach(([label, lock, script, fn, shape], i) => {
@@ -313,19 +302,19 @@ put() { if [ "$1" = - ]; then rm -f "$lock"; else printf '%s' "$1" > "$lock"; fi
     // regcomp error for a slug that leaves a bracket open; node has no such line.
     // Node words jq errors as jq 1.7 does; jq 1.8 (Homebrew) brackets the key.
     // jq.exe ends its message with \r\n, which node does not write (B7).
-    const rawErr = fs.readFileSync(`${dir}/${i}.err`, 'utf8');
+    const rawErr = live ? fs.readFileSync(`${dir}/${i}.err`, 'utf8') : '';
     const shErr = (win32 ? rawErr.replace(/\r\n/g, '\n') : rawErr).replace(/^.*: line \d+: \[\[: invalid regular expression .*\n/gm, '')
       .replace(/^(jq: error \(at [^)]*\): Cannot index \w+ with \w+) \((.*)\)$/gm, '$1 $2');
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: shErr, status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: shErr, status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
     if (lock === null) fs.rmSync(F.lock, { force: true });
     else fs.writeFileSync(F.lock, lock);
     const node = inProcess(cwd, env, () => nodeCall(fn, shape));
     if (WRITES.has(label)) {
-      sh.files = tree([`${dir}/${i}.f0`], [state]);
+      if (sh) sh.files = tree([`${dir}/${i}.f0`], [state]);
       node.files = tree([state]);
       restore([state], saved);
     }
-    assert.deepEqual(node, sh, `${label}: ${script} in ${cwd} with ${JSON.stringify(extra)} and lock ${lock}`);
+    T.check({ id: canonical(`${label}: ${script} in ${cwd} with ${JSON.stringify(extra)} and lock ${lock}`, CTX()), fn: label, node: canonical(node, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(F.lock, { force: true });
   fs.rmSync(dir, { recursive: true, force: true });

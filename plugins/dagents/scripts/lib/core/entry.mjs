@@ -10,6 +10,7 @@
 // already run code through PATH, NODE_OPTIONS or DAGENTS_FLOCK.
 import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { reportInternalError, runEntry } from './run.mjs';
 
 const FLOOR = 22;
 const name = process.argv[2];
@@ -45,10 +46,7 @@ if (Number(version.split('.')[0]) < FLOOR) {
   const dir = process.env.DAGENTS_CORE_DIR_FOR_TEST || fileURLToPath(new URL('.', import.meta.url));
   // An absolute D:/x/y.mjs given to import() reads d: as a URL scheme.
   import(pathToFileURL(resolve(dir, name + '.mjs')).href)
-    .then(function (module) { return module.main(args); })
+    .then(function (module) { return runEntry(name, module.main, args); })
     .then(function (code) { process.exitCode = code; })
-    .catch(function (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      fail(name + ': internal error: ' + message + ' (DAGENTS_IMPL=sh runs the shell implementation)', 1);
-    });
+    .catch(function (error) { process.exitCode = reportInternalError(name, error); });
 }

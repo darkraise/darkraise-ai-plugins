@@ -258,16 +258,6 @@ if selected A9; then
   check "A9: hardest task total 3 risk 3: effort high" "$(rev "$P")" "recommend execution=inline model=sonnet effort=high delegated=0/1"
 fi
 
-# ---------------------------------------------------------------------- A11
-if selected A11; then
-  printf '# SDD ledger — plan: docs/plans/p.md\nTask 1: implementer inline (assigned; base abc1234)\nTask 3: escalated inline -> subagent — three fix rounds at or above the assigned tier\n' > "$TMP/a11-ledger.md"
-  got=$(bash -c '. "$1"; ledger_left_inline "$2"' _ "$S/lib/plan.sh" "$TMP/a11-ledger.md" 2>&1 | tr -d '\r')
-  check "A11: ledger_left_inline returns the task number for the old escalation line" "$got" "3"
-  printf '# SDD ledger — plan: docs/plans/p.md\nTask 1: implementer inline (assigned; base abc1234)\nTask 1: complete (unreviewed)\nTask 2: escalated inline -> subagent — owner request\n' > "$TMP/a11-owner.md"
-  got=$(bash -c '. "$1"; ledger_left_inline "$2"' _ "$S/lib/plan.sh" "$TMP/a11-owner.md" 2>&1 | tr -d '\r')
-  check "A11: ledger_left_inline returns the task number for an owner-request switch" "$got" "2"
-fi
-
 # ---------------------------------------------------------------------- A12
 if selected A12; then
   codex_plan() { # codex_plan <execution pair> — one heavy task (weighted 7: astra / medium) and one light

@@ -313,13 +313,14 @@ cat > "$D4/roadmap.md" <<EOF
 | M1 | MVP | x | docs/dagents/registers/m1.md | open | - |
 | M2 | Next | x | docs/dagents/registers/m2.md | open | - |
 EOF
-if command -v flock >/dev/null 2>&1; then
+# Counts flock calls: MSYS takes the lock directory, never flock.
+if command -v flock >/dev/null 2>&1 && ! [[ ${OSTYPE-} == msys* || ${OSTYPE-} == cygwin* ]]; then
   printf '#!/usr/bin/env bash\nprintf "x\\n" >> "%s"\nexec flock "$@"\n' "$TMP/flock.log" > "$TMP/flock-log"
   chmod +x "$TMP/flock-log"
   run env DAGENTS_FLOCK="$TMP/flock-log" bash "$RM" close --root "$R4" M1 --note x
   check "close: holds each register's lock" "$RC:$(wc -l < "$TMP/flock.log" | tr -d ' ')" "0:3"
 else
-  printf "skip - close: holds each register's lock: no flock\n"
+  printf "skip - close: holds each register's lock: no flock, or MSYS\n"
 fi
 [ "$(roadmap_row "$D4/roadmap.md" M1 | cut -f5)" = closed ] || bash "$RM" close --root "$R4" M1 --note x >/dev/null
 bash "$RM" close --root "$R4" M2 --note y >/dev/null

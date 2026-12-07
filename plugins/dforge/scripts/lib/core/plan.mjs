@@ -8,6 +8,7 @@ import path from 'node:path';
 import { ConfigError, modeLines, resolveStores } from '../darkmem-config.mjs';
 import { facts } from './git.mjs';
 import { fsPath, msysDir, msysVar, readLines, spawnFound, toNative } from './paths.mjs';
+import { registerReset } from './reset.mjs';
 
 const win32 = process.platform === 'win32';
 
@@ -115,6 +116,7 @@ function physicalDir(dir) {
 }
 
 const cygpaths = new Map();
+registerReset(() => cygpaths.clear());
 
 function cygpath(args, p) {
   const key = `${args.join(' ')}\0${p}`;
@@ -214,6 +216,7 @@ const EMPTY = Object.freeze({ key: '', asked: '', top: '', docsStore: '', docsRo
 // inside $(…) cannot change them, so every exported reader runs in scope().
 let current = EMPTY;
 const resolved = new Map();
+registerReset(() => { current = EMPTY; resolved.clear(); });
 
 function scope(fn) {
   const saved = current;

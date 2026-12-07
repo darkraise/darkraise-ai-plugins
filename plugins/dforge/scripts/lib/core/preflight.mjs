@@ -1,7 +1,6 @@
 // What would stop an unattended run, checked before the spec review while the
-// owner is present (lib/preflight.sh). df, git, scripts/executors and the
-// review gates are started as the shell starts them; the rest is read in
-// process.
+// owner is present. df, git, scripts/executors and the review gates are
+// started as programs; the rest is read in process.
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +44,7 @@ function quiet(fn) {
   }
 }
 
-// ar_ws_isolation ISOLATION [DIR]: in-place in a feature workspace, which runs
+// arWsIsolation ISOLATION [DIR]: in-place in a feature workspace, which runs
 // in place, else ISOLATION.
 export function arWsIsolation(isolation, dir = '') {
   if (isolation === 'worktree') {
@@ -129,7 +128,7 @@ export function preflight(isolation) {
   }
 
   // What a start here would refuse or report, judged without writing: a gone
-  // holder's finish lock reads as fl_settle would leave it.
+  // holder's finish lock reads as a settle would leave it.
   const here = quiet(() => arHere());
   if (here) {
     const blockers = quiet(() => arBlockers(here, iso));

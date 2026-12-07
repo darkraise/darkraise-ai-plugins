@@ -6,19 +6,20 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as I from '../../../plugins/dforge/scripts/lib/core/in-flight.mjs';
 import * as PF from '../../../plugins/dforge/scripts/lib/core/preflight.mjs';
-import { runBatch } from './shell-diff.mjs';
+import { canonical, caseEnv, collectStderr, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
 const PLUGIN = slash(fileURLToPath(new URL('../../../plugins/dforge', import.meta.url)));
 const LIB = `${PLUGIN}/scripts/lib`;
 
-// Every lib/in-flight.sh and lib/preflight.sh function the inventory places
-// in in-flight.mjs or preflight.mjs.
+// The shell name of every function the inventory places in in-flight.mjs or
+// preflight.mjs. The preflight functions have no shell twin: their cases
+// replay recordings.
 const FUNCTIONS = `inflight_mtime inflight_idle inflight_scan inflight_text inflight_list inflight_source inflight_since
 _preflight_space _preflight_first preflight_run`.split(/\s+/);
 
-const NOW = Math.floor(Date.now() / 1000);
+const NOW = FIXED_NOW;
 const SID = 's-flight';
 let tmp;
 let BASE;
@@ -29,9 +30,12 @@ const covered = new Set();
 const write = (file, text, mtime) => {
   fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(file, text);
-  if (mtime !== undefined) fs.utimesSync(file, mtime, mtime);
+  fs.utimesSync(file, mtime ?? NOW, mtime ?? NOW);
 };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+// The environment's identity outranks -c user.*, so both it and the dates are set here: a recorded commit id holds wherever the suite runs.
+const GIT_COMMIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_COMMIT } }).trim();
 
 // Transcript entries as Claude Code records them.
 const use = (id, description, input = {}) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Agent', input: { description, ...input } }] } });
@@ -42,30 +46,6 @@ const LINGER = '<note>This agent stopped with background work of its own still r
 const agent = (use_, id, file = '') => result(use_, `Async agent launched successfully.\nagentId: ${id} (internal ID)${file ? `\noutput_file: ${file}` : ''}`);
 const shell = (use_, id, file, ts) => result(use_, `Command running in background with ID: ${id}. Output is being written to: ${file}.`, ts);
 const line = (e) => (typeof e === 'string' ? e : JSON.stringify(e));
-
-function inProcess(cwd, env, fn) {
-  const saved = { ...process.env };
-  const savedCwd = process.cwd();
-  const reset = (to) => {
-    for (const k of Object.keys(process.env)) delete process.env[k];
-    Object.assign(process.env, to);
-  };
-  let stderr = '';
-  const write2 = process.stderr.write;
-  process.stderr.write = (chunk) => {
-    stderr += chunk;
-    return true;
-  };
-  reset({ ...env, PWD: cwd });
-  process.chdir(cwd);
-  try {
-    return { value: fn(), stderr };
-  } finally {
-    process.chdir(savedCwd);
-    reset(saved);
-    process.stderr.write = write2;
-  }
-}
 
 before(() => {
   tmp = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/inflight-`)));
@@ -79,17 +59,21 @@ before(() => {
   write(`${tmp}/${SID}/subagents/agent-a5.jsonl`, '{}\n', NOW - 170);
   fs.symlinkSync(`${F.out}/b9.output`, `${F.out}/link.output`);
   fs.symlinkSync(`${F.out}/none`, `${F.out}/dangling.output`);
+  // BSD date -r prints a dangling link's own mtime.
+  fs.lutimesSync(`${F.out}/dangling.output`, NOW, NOW);
+  fs.utimesSync(F.out, NOW, NOW);
   F.outside = `${tmp}/outside`;
   fs.mkdirSync(F.outside);
-  BASE = { ...process.env, HOME: home, DFORGE_NOW: String(NOW), TZ: 'EST5EDT', CLAUDE_CODE_SESSION_ID: SID };
-  for (const key of Object.keys(BASE)) {
-    if (/^(AR_|CTX_|DFORGE_(?!NOW$))/.test(key) || ['CLAUDE_CONFIG_DIR', 'NODE_TEST_CONTEXT', 'CLAUDE_PROJECT_DIR', 'CODEX_HOME'].includes(key)) delete BASE[key];
-  }
+  BASE = caseEnv({ HOME: home, DFORGE_NOW: String(NOW), TZ: 'EST5EDT', CLAUDE_CODE_SESSION_ID: SID });
 });
 
 after(() => {
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+// The values a case's result holds that differ from one run to the next.
+const CTX = () => ({ tmp, home: BASE.HOME, host: HOSTS, version: VERSION, root: REPO_ROOT });
+const T = twins(import.meta.url, [`${LIB}/in-flight.sh`]);
 
 // ---- in-flight --------------------------------------------------------------
 
@@ -116,9 +100,9 @@ function same(name, entries, { env = {}, cwd = F.outside, args = [], plugin = PL
   const full = { ...BASE, ...env };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete full[k];
   const sh = spawnSync('bash', [`${plugin}/scripts/in-flight`, ...args], { cwd, env: { ...full, PWD: cwd }, encoding: 'utf8', timeout: 60000 });
-  const node = inProcess(cwd, full, () => mod.inFlight(args));
+  const node = inProcess(cwd, full, () => collectStderr(() => mod.inFlight(args)));
   const out = node.value.lines.map((l) => `${l}\n`).join('');
-  assert.deepEqual({ stdout: out, stderr: node.stderr, status: node.value.status }, { stdout: sh.stdout, stderr: map(sh.stderr), status: sh.status }, name);
+  assert.deepEqual(canonical({ stdout: out, stderr: node.stderr, status: node.value.status }, CTX()), canonical({ stdout: sh.stdout, stderr: map(sh.stderr), status: sh.status }, CTX()), name);
   return out;
 }
 
@@ -256,12 +240,13 @@ test('diff: services the shell cannot read', () => {
 // the module runs each in process. Output and status must be equal.
 function compareMany(cases, cwd = F.outside) {
   const dir = slash(fs.mkdtempSync(`${tmp}/batch-`));
-  runBatch([`${LIB}/in-flight.sh`], cases.map(([, script]) => script), { cwd, env: { ...BASE, PWD: cwd }, dir });
+  const live = T.shell;
+  if (live) runBatch([`${LIB}/in-flight.sh`], cases.map(([, script]) => script), { cwd, env: { ...BASE, PWD: cwd }, dir });
   cases.forEach(([label, script, fn], i) => {
     covered.add(label);
-    const sh = { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) };
-    const node = inProcess(cwd, BASE, fn);
-    assert.deepEqual({ ...node.value, stderr: node.stderr }, sh, `${label}: ${script}`);
+    const sh = live ? { stdout: fs.readFileSync(`${dir}/${i}.out`, 'utf8'), stderr: fs.readFileSync(`${dir}/${i}.err`, 'utf8'), status: Number(fs.readFileSync(`${dir}/${i}.st`, 'utf8')) } : undefined;
+    const node = inProcess(cwd, BASE, () => collectStderr(fn));
+    T.check({ id: canonical(`${label}: ${script}`, CTX()), fn: label, node: canonical({ ...node.value, stderr: node.stderr }, CTX()), shell: sh && canonical(sh, CTX()) });
   });
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -318,9 +303,9 @@ function preflightSame(name, cwd, iso, env = {}) {
   for (const [k, v] of Object.entries(full)) if (v === undefined) delete full[k];
   const sh = spawnSync('bash', [`${PLUGIN}/scripts/auto-run`, 'preflight', '--isolation', iso], { cwd, env: { ...full, PWD: cwd }, encoding: 'utf8', timeout: 120000 });
   // auto-run exports AR_SESSION from the session id before preflight runs.
-  const node = inProcess(cwd, { ...full, AR_SESSION: full.CLAUDE_CODE_SESSION_ID ?? '' }, () => PF.preflight(iso));
+  const node = inProcess(cwd, { ...full, AR_SESSION: full.CLAUDE_CODE_SESSION_ID ?? '' }, () => collectStderr(() => PF.preflight(iso)));
   const out = node.value.map((l) => `${l}\n`).join('');
-  assert.deepEqual({ stdout: pidless(out), stderr: node.stderr, status: 0 }, { stdout: pidless(sh.stdout), stderr: sh.stderr, status: sh.status }, name);
+  assert.deepEqual(canonical({ stdout: pidless(out), stderr: node.stderr, status: 0 }, CTX()), canonical({ stdout: pidless(sh.stdout), stderr: sh.stderr, status: sh.status }, CTX()), name);
   return out;
 }
 

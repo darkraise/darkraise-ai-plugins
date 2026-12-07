@@ -4,8 +4,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { facts } from '../../../plugins/dagents/scripts/lib/core/git.mjs';
-import { shellCall } from './shell-diff.mjs';
+import { canonical, caseEnv, REPO_ROOT, shellCall, twins } from './core-harness.mjs';
+
+const T = twins(import.meta.url, [fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/dagents-dir.sh', import.meta.url))]);
 
 let root, primary, worktree, outside;
 // Git for Windows prints C:/x; path.join gives C:\x.
@@ -94,14 +97,21 @@ test('one-call', { skip: process.platform === 'win32' }, () => {
 });
 
 test('roots-diff', () => {
-  for (const dir of [primary, worktree]) {
+  const live = T.shell;
+  const ctx = { tmp: root, root: REPO_ROOT };
+  // ID's shell side, from CALL when this run needs it, against what git says.
+  const check = (id, fn, node, call) => {
+    const shell = live ? call() : undefined;
+    T.check({ id, fn, node: canonical(node, ctx), shell: shell && canonical(shell, ctx) });
+  };
+  const line = (r) => ({ stdout: r.stdout.replace(/\n$/, ''), status: r.status });
+  for (const [name, dir] of [['primary', primary], ['worktree', worktree]]) {
     const known = facts(dir);
-    const shell = shellCall('dagents-dir', 'plan_primary_root', [dir]);
-    assert.equal(shell.status, 0, shell.stderr);
-    assert.equal(shell.stdout.replace(/\n$/, ''), path.dirname(known.commonDir), dir);
-    const state = shellCall('dagents-dir', 'dagents_dir', ['state', known.top]);
-    assert.equal(state.stdout.replace(/\n$/, ''), `${known.top}/.dagents`);
+    check(`plan_primary_root ${name}`, 'plan_primary_root', { stdout: path.dirname(known.commonDir), status: 0 },
+      () => line(shellCall('dagents-dir', 'plan_primary_root', [dir], { env: caseEnv() })));
+    check(`dagents_dir state ${name}`, 'dagents_dir', { stdout: `${known.top}/.dagents` },
+      () => ({ stdout: line(shellCall('dagents-dir', 'dagents_dir', ['state', known.top], { env: caseEnv() })).stdout }));
   }
-  assert.equal(shellCall('dagents-dir', 'plan_primary_root', [outside]).status, 1);
   assert.equal(facts(outside), null);
+  check('plan_primary_root outside', 'plan_primary_root', { status: 1 }, () => ({ status: shellCall('dagents-dir', 'plan_primary_root', [outside], { env: caseEnv() }).status }));
 });
