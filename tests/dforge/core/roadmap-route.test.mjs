@@ -34,8 +34,10 @@ const write = (file, text) => {
   fs.utimesSync(file, NOW, NOW);
 };
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-const GIT_DATES = { GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_DATES } }).trim();
+// The environment's identity outranks -c user.*, so both it and the dates are set here: a recorded commit id holds wherever the suite runs.
+const GIT_COMMIT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_AUTHOR_DATE: `@${FIXED_NOW} +0000`, GIT_COMMITTER_DATE: `@${FIXED_NOW} +0000` };
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_COMMIT } }).trim();
 const table = (header, rows) => `${header}\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
 const register = (covers, rows) => `# Register\n\n${covers}\n\n${table('| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|', rows)}`;
 const D = 'docs/dforge';
