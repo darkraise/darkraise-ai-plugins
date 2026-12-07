@@ -39,27 +39,6 @@ check "ledger_done: CRLF" "$(ledger_done "$TMP/ledger-crlf.md" | tr '\n' ' ')" "
 printf '# SDD ledger — plan: x\nTask 3: fix round 1/5 (x)\n' > "$TMP/open.md"
 check "ledger_done: nothing complete" "$(ledger_done "$TMP/open.md")" ""
 
-# --- ledger_blocked: the Recovery rule, not a flat grep ---
-# Both execution skills read the LAST "Task N:" line in file order, stepping
-# over minor (deferred), parked, Ruling and waiting lines. A BLOCKED a later line
-# superseded is not blocked any more, or a resolved task stays blocked forever.
-printf '# SDD ledger — plan: x\nTask 2: BLOCKED — ruling seat — what to do\n' > "$TMP/bl-plain.md"
-check "ledger_blocked: a terminal BLOCKED" "$(ledger_blocked "$TMP/bl-plain.md" | tr '\n' ' ')" "2 "
-printf '# SDD ledger — plan: x\nTask 6: BLOCKED — ruling seat — quota\nTask 6: implementer inline (assigned; base abc1234)\nTask 6: complete (def5678, unreviewed) — done: x\n' > "$TMP/bl-resolved.md"
-check "ledger_blocked: a BLOCKED a later complete superseded" "$(ledger_blocked "$TMP/bl-resolved.md")" ""
-printf '# SDD ledger — plan: x\nTask 4: BLOCKED — ruling seat — what\nTask 4: implementer inline (assigned; base abc1234)\n' > "$TMP/bl-restarted.md"
-check "ledger_blocked: a BLOCKED a later assignment superseded" "$(ledger_blocked "$TMP/bl-restarted.md")" ""
-printf '# SDD ledger — plan: x\nTask 3: BLOCKED — ruling seat — what\nTask 3: minor (deferred): a wart\nTask 3: parked — f — Ruling: why\nTask 3: Ruling: a call — why — cost\nRuling: a bare ruling — why — cost\nTask 3: waiting — which way?\n' > "$TMP/bl-skipped.md"
-check "ledger_blocked: non-terminal lines do not clear it" "$(ledger_blocked "$TMP/bl-skipped.md" | tr '\n' ' ')" "3 "
-for dash in '—' '–' '-'; do
-  printf '# SDD ledger — plan: x\nTask 3: BLOCKED — ruling seat — what\nTask 3: waiting %s which way?\n' "$dash" > "$TMP/bl-dash.md"
-  check "ledger_blocked: a waiting line with '$dash' does not clear it" "$(ledger_blocked "$TMP/bl-dash.md" | tr '\n' ' ')" "3 "
-done
-printf '# SDD ledger — plan: x\nTask 10: BLOCKED — a\nTask 2: BLOCKED — b\nTask 10: BLOCKED — c\n' > "$TMP/bl-many.md"
-check "ledger_blocked: unique and numerically sorted" "$(ledger_blocked "$TMP/bl-many.md" | tr '\n' ' ')" "2 10 "
-sed 's/$/\r/' "$TMP/bl-resolved.md" > "$TMP/bl-crlf.md"
-check "ledger_blocked: CRLF" "$(ledger_blocked "$TMP/bl-crlf.md")" ""
-check "ledger_blocked: nothing blocked" "$(ledger_blocked "$TMP/open.md")" ""
 
 # --- header, header lines and task text ---
 printf '# P\n\n**Spec:** `a.md`\n\n```\n**Execution:** fenced\n```\n**Execution:** subagent — x\n\n## Global Constraints\n\n- c\n\n### Task 1: One\n\nbody 1\n\n### Task 2: Two\n\nbody 2\n' > "$TMP/h.md"
@@ -235,14 +214,6 @@ check "plan_ledger: an absolute identity line names the plan" "$(plan_ledger "$R
   "$(git -C "$REPO" rev-parse --show-toplevel)/.dagents/sdd/demo/progress.md"
 printf '# SDD ledger — plan: docs/other.md\n' > "$L"
 check "plan_ledger: another plan's ledger is ignored" "$(plan_ledger "$REPO/docs/demo.md")" ""
-printf '# SDD ledger — plan: docs/demo.md\nTask 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\n' > "$L"
-check "ledger_left_inline: the escalated task" "$(ledger_left_inline "$L")" "2"
-printf 'Task 3: implementer inline (assigned; base b)\n' >> "$L"
-check "ledger_left_inline: a later inline assignment returns" "$(ledger_left_inline "$L")" ""
-printf 'Task 3: minor (deferred): the grammar says Task 4: escalated inline -> subagent — x\n' >> "$L"
-check "ledger_left_inline: a quoted marker is not a switch" "$(ledger_left_inline "$L")" ""
-printf 'Task 5: escalated inline -> subagent\n' | sed 's/$/\r/' >> "$L"
-check "ledger_left_inline: a bare CRLF marker counts" "$(ledger_left_inline "$L")" "5"
 
 # --- plan_executors ---------------------------------------------------------
 sed 's/^|//' > "$TMP/exec.md" <<'EOF'

@@ -1293,7 +1293,7 @@ function rebind(args) {
 
 // ar_fenced FILE HEADING: the lines of the first fence after the line that
 // starts with HEADING.
-function fenced(file, heading) {
+export function fenced(file, heading) {
   let text;
   try {
     text = fs.readFileSync(fsPath(file), 'utf8');

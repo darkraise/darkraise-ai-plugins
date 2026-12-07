@@ -1,8 +1,7 @@
-// The register router (lib/route.sh): next-step's one next action from the
-// open rows of the registers it reads, with the lib/depth.sh and
-// lib/executor-session.sh reads and review-route's --task route, which
-// next-step starts. The helpers lib/route.sh takes from next-step come in as
-// HELPERS: planName(root, name), planFinished(root, name), planRoots(root),
+// The register router: next-step's one next action from the open rows of
+// the registers it reads, with the lib/depth.sh and lib/executor-session.sh
+// reads and review-route's --task route, which next-step starts. The helpers
+// it takes from next-step come in as HELPERS: planName(root, name), planFinished(root, name), planRoots(root),
 // executionLaunch(line), executionSkill(line) and launchFor(tier).
 import fs from 'node:fs';
 import os from 'node:os';

@@ -470,3 +470,44 @@ for (let id = 21; id <= 40; id++) { registerSet(file, String(id), 'done'); Atomi
   assert.deepEqual(await Promise.all([paused, waiting]), [{ status: 0, stderr: '' }, { status: 0, stderr: '' }]);
   assert.deepEqual(R.registerRows(file).slice(0, 2).map((row) => row.split('\t')[4]), ['doing', 'doing']);
 });
+
+// ledger_blocked's shell checks (plan-lib.test.sh, phase-0-verification A6),
+// on Node: the shell function went with the shell body of next-step.
+const LEDGER_BLOCKED = [
+  ['ledger_blocked: a terminal BLOCKED', 'Task 2: BLOCKED — ruling seat — what to do\n', '2 '],
+  ['ledger_blocked: a BLOCKED a later complete superseded', 'Task 6: BLOCKED — ruling seat — quota\nTask 6: implementer inline (assigned; base abc1234)\nTask 6: complete (def5678, unreviewed) — done: x\n', ''],
+  ['ledger_blocked: a BLOCKED a later assignment superseded', 'Task 4: BLOCKED — ruling seat — what\nTask 4: implementer inline (assigned; base abc1234)\n', ''],
+  ['ledger_blocked: non-terminal lines do not clear it', 'Task 3: BLOCKED — ruling seat — what\nTask 3: minor (deferred): a wart\nTask 3: parked — f — Ruling: why\nTask 3: Ruling: a call — why — cost\nRuling: a bare ruling — why — cost\nTask 3: waiting — which way?\n', '3 '],
+  ...['—', '–', '-'].map((dash) => [`ledger_blocked: a waiting line with '${dash}' does not clear it`, `Task 3: BLOCKED — ruling seat — what\nTask 3: waiting ${dash} which way?\n`, '3 ']),
+  ['ledger_blocked: unique and numerically sorted', 'Task 10: BLOCKED — a\nTask 2: BLOCKED — b\nTask 10: BLOCKED — c\n', '2 10 '],
+  ['ledger_blocked: CRLF', 'Task 6: BLOCKED — ruling seat — quota\r\nTask 6: implementer inline (assigned; base abc1234)\r\nTask 6: complete (def5678, unreviewed) — done: x\r\n', ''],
+  ['ledger_blocked: nothing blocked', 'Task 3: fix round 1/5 (x)\n', ''],
+  ...['—', '–', '-'].map((dash) => [`A9: A6: ledger_blocked steps over a waiting line with '${dash}'`, `Task 2: BLOCKED — needs a ruling\nTask 2: waiting ${dash} which colour?\n`, '2 ']),
+  ['A9: A6: ledger_blocked: a later task line that is not a waiting line clears the block', 'Task 2: BLOCKED — needs a ruling\nTask 2: implementer inline (assigned; base abc1234)\n', ''],
+];
+for (const [name, body, want] of LEDGER_BLOCKED) {
+  test(name, () => {
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/ledger-blocked-`)}/progress.md`;
+    fs.writeFileSync(file, `# SDD ledger — plan: x${body.includes('\r') ? '\r' : ''}\n${body}`);
+    assert.equal(P.ledgerBlocked(file).map((n) => `${n} `).join(''), want);
+  });
+}
+
+// ledger_left_inline's shell checks (plan-lib.test.sh, inline-only A11,
+// inline-only-execution A11), on Node.
+const LEFT_INLINE = [
+  ['ledger_left_inline: the escalated task', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\n', '2'],
+  ['ledger_left_inline: a later inline assignment returns', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\n', ''],
+  ['ledger_left_inline: a quoted marker is not a switch', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\nTask 3: minor (deferred): the grammar says Task 4: escalated inline -> subagent — x\n', ''],
+  ['ledger_left_inline: a bare CRLF marker counts', 'Task 1: implementer inline (assigned; base a)\nTask 2: escalated inline -> subagent — still failing\nTask 3: implementer inline (assigned; base b)\nTask 3: minor (deferred): the grammar says Task 4: escalated inline -> subagent — x\nTask 5: escalated inline -> subagent\r\n', '5'],
+  ['A11: an old escalation line still parses', 'Task 1: escalated inline -> subagent — fix cap\n', '1'],
+  ['A11: ledger_left_inline returns the task number for the old escalation line', 'Task 1: implementer inline (assigned; base abc1234)\nTask 3: escalated inline -> subagent — three fix rounds at or above the assigned tier\n', '3'],
+  ['A11: ledger_left_inline returns the task number for an owner-request switch', 'Task 1: implementer inline (assigned; base abc1234)\nTask 1: complete (unreviewed)\nTask 2: escalated inline -> subagent — owner request\n', '2'],
+];
+for (const [name, body, want] of LEFT_INLINE) {
+  test(name, () => {
+    const file = `${fs.mkdtempSync(`${os.tmpdir()}/left-inline-`)}/progress.md`;
+    fs.writeFileSync(file, `# SDD ledger — plan: docs/demo.md\n${body}`);
+    assert.equal(P.ledgerLeftInline(file) ?? '', want);
+  });
+}

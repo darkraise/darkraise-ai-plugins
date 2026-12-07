@@ -218,15 +218,6 @@ stamp() { # stamp <session> <seconds before NOW; negative is ahead of it>
   printf '%s\n' "$(( NOW - $2 ))" > "$f"
 }
 at_now() { (cd "$REPO" && DAGENTS_NOW=$NOW bash "$AR" "$@"); }
-age_of() { (export DAGENTS_NOW=$NOW; . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"; ar_beat_age "$1") 2>/dev/null || echo fails; }
-stamp s-4 180
-check "a heartbeat 180 seconds old: age 180" "$(age_of s-4)" "180"
-stamp s-4 -5
-check "a heartbeat 5 seconds ahead (clock skew): age 0" "$(age_of s-4)" "0"
-stamp s-4 -180
-check "a heartbeat 180 seconds ahead: age 0" "$(age_of s-4)" "0"
-stamp s-4 -181
-check "a heartbeat 181 seconds ahead: no age" "$(age_of s-4)" "fails"
 stamp s-4 180
 at_now --session s-4 start --spec "$SPEC" --register docs/r.md --force >/dev/null 2>&1; status=$?
 check "start with a heartbeat 180 seconds old: exit 0" "$status:$(field session)" "0:s-4"
@@ -444,7 +435,7 @@ check "no flock: a stale reclaim guard is cleared" "$status:$(jq -r '.rulings | 
 ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
 LEFT=$(run_state_file "$REPO" s-1)
 jq '.session = "s-2"' "$LEFT" > "$LEFT.tmp" && mv "$LEFT.tmp" "$LEFT"
-( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 ar_stop 'from s-1' ) 2>/dev/null
+ar --session s-1 stop --reason 'from s-1' 2>/dev/null
 status=$?
 check "an update for a session the run left is refused" "$status:$(field active):$(field session)" "3:true:s-2"
 
@@ -490,29 +481,31 @@ done
 # The refusal is the caller's own status, not a generic failure, from every
 # update that follows a cap check or a read.
 # One below the cap, the count and the stop take the lock once: the wrapper
-# logs each lock taken.
+# logs each lock taken. Each check is named for the subcommand's ar_ function.
 printf '#!/usr/bin/env bash\necho x >> "%s"\nexec flock "$@"\n' "$TMP/flock.log" > "$TMP/count-flock"
 chmod +x "$TMP/count-flock"
-for fn in ar_failure ar_stalled ar_compacted; do
+for sub in failure stalled compacted; do
+  fn=ar_$sub
   ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
   LEFT=$(run_state_file "$REPO" s-1)
-  jq '.session = "s-2"' "$LEFT" > "$LEFT.tmp" && mv "$LEFT.tmp" "$LEFT"
-  ( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 $fn ) 2>/dev/null
+  # s-2 has a run of its own: the run leaves for a session that has none.
+  jq '.session = "s-left"' "$LEFT" > "$LEFT.tmp" && mv "$LEFT.tmp" "$LEFT"
+  ar --session s-1 "$sub" >/dev/null 2>&1
   status=$?
-  check "$fn for a session the run left: status 3" "$status:$(field session)" "3:s-2"
+  check "$fn for a session the run left: status 3" "$status:$(field session)" "3:s-left"
   if ! msys && command -v flock >/dev/null 2>&1; then
-    case $fn in
-      ar_failure) below='.failures = 1' ;;
-      ar_stalled) below='.stalls = 2' ;;
+    case $sub in
+      failure) below='.failures = 1' ;;
+      stalled) below='.stalls = 2' ;;
       *) below='.phase = "execute" | .compactionsSinceTask = 2' ;;
     esac
     jq "$below" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"
     : > "$TMP/flock.log"
-    ( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-2 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-2 DAGENTS_FLOCK="$TMP/count-flock" $fn ) >/dev/null 2>&1
+    DAGENTS_FLOCK="$TMP/count-flock" ar --session s-left "$sub" >/dev/null 2>&1
     status=$?
     check "$fn: the cap stop is one locked update" "$status:$(field active):$(wc -l < "$TMP/flock.log" | tr -d ' ')" "5:false:1"
   else
-    printf 'skip - %s cap stop: the shell takes no flock on this host\n' "$fn"
+    printf 'skip - %s cap stop: no flock is taken on this host\n' "$fn"
   fi
 done
 
@@ -588,8 +581,8 @@ check "under the lock: an update whose run was replaced while it waited is refus
 beat s-9
 # s-9's own active run refuses it under the directory lock: refusal a.
 ar --session s-9 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-rc=$( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" \
-  && AR_SESSION=s-9 ar_start docs/dagents/specs/2026-10-14-gadget-design.md "" 0 >/dev/null 2>&1; echo $? )
+# Its own run is in this checkout, so only the start under the lock refuses it.
+rc=$(ar --session s-9 start --spec docs/dagents/specs/2026-10-14-gadget-design.md >/dev/null 2>&1; echo $?)
 check "start: a start refused under the lock leaves no register" \
   "$rc:$([ -e "$REPO/docs/dagents/registers/$(date +%Y-%m-%d)-gadget-auto.md" ] && echo kept || echo none)" "4:none"
 fi

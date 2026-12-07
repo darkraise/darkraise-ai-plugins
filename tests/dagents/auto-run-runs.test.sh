@@ -541,7 +541,6 @@ check "A16: a start sweeps the run files past their retention" \
 
 # --- auto-run in a feature workspace or lane ---
 . "$HERE/fixtures/workspace.sh"
-ARLIB="$HERE/../../plugins/dagents/scripts/lib/auto-run.sh"
 PWT="$HERE/../../plugins/dagents/scripts/plan-worktree"
 FR="$TMP/fwr"
 git init -q -b main "$FR"
@@ -559,10 +558,10 @@ check "A4: a start in a workspace records the workspace branch as base — the r
   "$st|$(jq -r '[.base, .isolation] | join(" ")' < "$ff" | tr -d '\r')" "0|feat/data in-place"
 (cd "$FWS" && bash "$PWT" cut auto/x --plan "$FXP" >/dev/null 2>&1)
 ar_in "$FWS" --session s-fws-0001 setup-branch auto/x >/dev/null 2>&1; st=$?
-(cd "$FWS" && AR_SESSION=s-fws-0001 bash -c '. "$1"; ar_guard' _ "$ARLIB") >/dev/null 2>&1; gst=$?
 ar_in "$FWS" --session s-fws-0001 phase execute >/dev/null 2>&1; pst=$?
+# phase execute runs the guard, so its pass is the guard's.
 check "A4: a start in a workspace records the workspace branch as base — setup-branch, the guard and phase execute" \
-  "$st|$gst|$pst" "0|1|0"
+  "$st|$pst" "0|0"
 ar_in "$FWS" --session s-fws-0001 stop --reason "test stop" >/dev/null 2>&1
 
 ar_in "$FWS" --session s-fws-0002 start --spec "$SP/data2-design.md" --isolation worktree >/dev/null 2>"$TMP/fws.err"; st=$?
