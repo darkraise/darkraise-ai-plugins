@@ -1003,9 +1003,11 @@ test('A18: next-step prints the internal error on both streams, target included'
 
 // ------------------------------------------------------------------------ A19
 
-test('A19: every suite that sets the flock seam passes on the Windows runner', { skip: process.platform !== 'win32' ? 'needs the Windows runner' : HEAVY }, () => {
+test('A19: every suite that sets the flock seam passes on the Windows runner', { skip: process.platform !== 'win32' ? 'needs the Windows runner' : HEAVY }, async () => {
+  const { platformSuites } = await import(pathToFileURL(join(ROOT, 'scripts/test-shards.mjs')).href);
+  const runsHere = f => !platformSuites[f] || platformSuites[f] === process.platform;
   for (const p of PLUGINS) {
-    const suites = listTree(`tests/${p.name}`, 'HEAD').filter(f => /\.test\.sh$/.test(f) && !f.includes('/core/') && new RegExp(`${p.P}_FLOCK`).test(read(f)));
+    const suites = listTree(`tests/${p.name}`, 'HEAD').filter(f => /\.test\.sh$/.test(f) && !f.includes('/core/') && new RegExp(`${p.P}_FLOCK`).test(read(f)) && runsHere(f));
     assert.ok(suites.length > 0);
     for (const s of suites) {
       const r = spawnSync(BASH, [join(ROOT, s)], { cwd: ROOT, encoding: 'utf8', timeout: 280000, env: process.env });
