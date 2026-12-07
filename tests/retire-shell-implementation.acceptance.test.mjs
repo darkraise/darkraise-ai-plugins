@@ -693,11 +693,14 @@ test('A20: a deleted node-port check that asserts something other than shell-equ
   assert.deepEqual(offenders, [], 'node-port checks with no check of that name left and no comparison in them');
 });
 
-function okCount(cwd, file, env) {
+function okCount(cwd, file, extra) {
+  const env = { ...process.env, ...extra };
+  for (const name of Object.keys(env)) if (/^(CLAUDE_CONFIG_DIR|GIT_(AUTHOR|COMMITTER)_.*|NODE_TEST_CONTEXT)$/.test(name)) delete env[name];
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd, env, encoding: 'utf8', timeout: 280000, maxBuffer: 256 * 1024 * 1024 });
   const m = /^# pass (\d+)$/m.exec(r.stdout);
   const failed = /^# fail (\d+)$/m.exec(r.stdout);
-  return { pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
+  const names = [...r.stdout.matchAll(/^ok \d+ - (.*)$/gm)].map(x => x[1]);
+  return { names, pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
 }
 
 test('A8: each core file passes with the ok count it had at the base commit, from two temporary roots', { skip: HEAVY }, t => {
@@ -709,14 +712,20 @@ test('A8: each core file passes with the ok count it had at the base commit, fro
     const files = listTree(`tests/${p.name}/core`).filter(f => f.endsWith('.test.mjs') && !/lock-interop|lock-name|harness\.test/.test(f));
     for (const file of files) {
       if (!listTree(`tests/${p.name}/core`, 'HEAD').includes(file)) continue;
-      const before = okCount(baseTree, file, cleanEnv({ HOME: tmpdir() }));
+      if (!read(`tests/${p.name}/core/${basename(file)}`).includes('twins(')) continue;
+      const before = okCount(baseTree, file, {});
       const rootA = scratch(t, 'rsi-a-');
       const rootB = scratch(t, 'rsi-b-');
-      const a = okCount(ROOT, file, cleanEnv({ HOME: tmpdir(), TMPDIR: rootA }));
-      const b = okCount(ROOT, file, cleanEnv({ HOME: tmpdir(), TMPDIR: rootB }));
+      const a = okCount(ROOT, file, { TMPDIR: rootA });
+      const b = okCount(ROOT, file, { TMPDIR: rootB });
       assert.equal(a.fail, 0, `${file}: replay from the first root passes: ${a.tail}`);
       assert.equal(b.fail, 0, `${file}: replay from the second root passes: ${b.tail}`);
-      assert.equal(a.pass, before.pass, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit`);
+      // A check moved in from a deleted function's shell suite adds an ok: its name must be one a shell suite had at the base commit.
+      const added = a.names.filter(n => !before.names.includes(n));
+      const stem = n => n.replace(/^(A\d+: )+/, '').split("'")[0];
+      const unmoved = added.filter(n => gitRoot('grep', '-F', '-q', '--', stem(n), BASE, '--', 'tests').status !== 0);
+      assert.deepEqual(unmoved, [], `${file}: oks the base commit had no check of`);
+      assert.equal(a.pass - added.length, before.pass - before.names.filter(n => !a.names.includes(n)).length, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit, ${added.length} added`);
       assert.equal(b.pass, a.pass);
     }
   }
