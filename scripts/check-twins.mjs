@@ -19,7 +19,11 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 function recordings(plugin) {
   const dir = `tests/${plugin}/core/fixtures/recorded`;
   const files = new Map();
-  if (!existsSync(join(ROOT, dir))) return files;
+  if (!existsSync(join(ROOT, dir))) {
+    // Without its recordings a plugin's shell change would be judged by its module alone.
+    if (existsSync(join(ROOT, `tests/${plugin}/core`))) throw new Error(`check-twins: ${dir} is missing`);
+    return files;
+  }
   for (const name of readdirSync(join(ROOT, dir)).filter(name => name.endsWith('.json')).sort()) {
     for (const id of Object.keys(JSON.parse(readFileSync(join(ROOT, dir, name), 'utf8')))) {
       const fn = id.split(/[: ]/, 1)[0];
