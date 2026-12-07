@@ -316,7 +316,10 @@ export function target(plan, dir) {
     process.env.PWD = win32 ? msysPwd(dir) : dir;
     status = dagentsSubshell(() => main(['--target', plan]));
   } catch (error) {
-    stderr += `${internalErrorLine('next-step', error)}\n`;
+    const line = `${internalErrorLine('next-step', error)}\n`;
+    stdout += line;
+    stderr += line;
+    if (process.env.DAGENTS_DEBUG === '1' && error instanceof Error && error.stack) stderr += `${error.stack}\n`;
     status = 1;
   } finally {
     process.stdout.write = write.out;
