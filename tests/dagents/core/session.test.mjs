@@ -655,3 +655,34 @@ test('the plugin root is spelled as the wrapper passed it, when its native half 
   assert.equal(spelled(`/tmp/tmp.x/dagents\n${root}-other`), S.arPluginRoot());
   assert.equal(spelled(''), S.arPluginRoot());
 });
+
+// Node-only checks moved from the shell suites when ar_beat_age went with the shell body of auto-run. Each runs in a
+// child node with its own HOME, as the shell checks ran in a subshell.
+function sessionChild(body, env) {
+  const base = { ...process.env };
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID', 'AR_SESSION', 'DAGENTS_NOW', 'DAGENTS_BIND_WAIT']) delete base[key];
+  return execFileSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs';\nimport * as S from ${JSON.stringify(MODULE)};\n${body}`], {
+    env: { ...base, ...env },
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+}
+
+test('auto-run.test.sh: heartbeat ages (Node)', async (t) => {
+  const home = fs.mkdtempSync(`${os.tmpdir()}/beat-age-`);
+  const now = 1796000000;
+  const ageOf = (ago) => {
+    fs.mkdirSync(`${home}/.claude/dagents/sessions/cockpit`, { recursive: true });
+    fs.writeFileSync(`${home}/.claude/dagents/sessions/cockpit/s-4`, `${now - ago}\n`);
+    return sessionChild("process.stdout.write(String(S.arBeatAge('s-4') ?? 'fails'));", { HOME: home, DAGENTS_NOW: String(now) });
+  };
+  for (const [name, ago, want] of [
+    ['a heartbeat 180 seconds old: age 180', 180, '180'],
+    ['a heartbeat 5 seconds ahead (clock skew): age 0', -5, '0'],
+    ['a heartbeat 180 seconds ahead: age 0', -180, '0'],
+    ['a heartbeat 181 seconds ahead: no age', -181, 'fails'],
+  ]) {
+    await t.test(name, () => assert.equal(ageOf(ago), want));
+  }
+  fs.rmSync(home, { recursive: true, force: true });
+});

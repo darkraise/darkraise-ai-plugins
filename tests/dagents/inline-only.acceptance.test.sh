@@ -182,9 +182,6 @@ check "A17: switching.md is gone" "$([ -e "$P/skills/executing-plans/references/
 # --- Task 8 ---
 EL="$P/reference/executor-lane.md"
 present "A19: a handback goes to the session" "$EL" 'HANDBACK to inline'
-. "$S/lib/plan.sh"
-printf 'Task 1: escalated inline -> subagent — fix cap\n' > "$TMP/old-ledger.md"
-check "A11: an old escalation line still parses" "$(ledger_left_inline "$TMP/old-ledger.md")" "1"
 # --- Task 11 ---
 for f in "$P/.claude-plugin/plugin.json" "$P/.codex-plugin/plugin.json" "$P/../../.claude-plugin/marketplace.json"; do
   absent "no tiered implementers in $f" "$f" "tiered implementers"

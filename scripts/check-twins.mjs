@@ -74,7 +74,7 @@ export const MAP = {
     [['lib/seams.sh'], ['env']],
     [['lib/native-path.sh'], ['paths', 'workspace']],
     [['lib/depth.sh', 'lib/executor-session.sh'], ['route']],
-    ...same(['register', 'roadmap', 'route', 'usage-marker', 'workspace']),
+    ...same(['register', 'roadmap', 'usage-marker', 'workspace']),
   ]),
 };
 
