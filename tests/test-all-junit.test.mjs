@@ -17,6 +17,9 @@ function tree(t) {
   mkdirSync(join(dir, 'scripts'));
   mkdirSync(join(dir, 'tests/dagents'), { recursive: true });
   for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
+  // The scratch tree holds none of the repository's converted suites.
+  const shardsFile = join(dir, 'scripts/test-shards.mjs');
+  writeFileSync(shardsFile, readFileSync(shardsFile, 'utf8').replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};'));
   writeFileSync(join(dir, 'tests/dagents/alpha.test.sh'), [
     'sleep 1', "echo 'ok   - first check'", 'sleep 1', "echo 'FAIL - second check: got [a], want [b]'",
     `echo 'ok - third <check> & "quoted"'`, 'exit 1', '',

@@ -126,7 +126,7 @@ test('every shell suite of the repository has a weight within 80% of its limit',
   assert.deepEqual(sched.checkShellWeights(jobsWithLimits()), []);
 });
 
-const splitSuites = ['auto-run.test.sh', 'next-step.test.sh', 'feature-workspace-qa.acceptance.test.sh'];
+const splitSuites = ['next-step.test.sh', 'feature-workspace-qa.acceptance.test.sh'];
 
 test('a suite run in parts runs every part its script declares', () => {
   const jobs = [...jobsWithLimits(), ...jobsWithLimits('--plugin', 'dagents')];
@@ -146,7 +146,7 @@ test('a suite run in parts runs every part its script declares', () => {
 
 test('a suite split into parts wraps its sections in the parts it declares', () => {
   for (const plugin of ['dforge', 'dagents']) {
-    for (const name of ['auto-run.test.sh', 'next-step.test.sh']) {
+    for (const name of ['next-step.test.sh']) {
       const path = `tests/${plugin}/${name}`;
       const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
       const wrapped = new Set([...script.matchAll(/^if want (\S+); then\r?$/gm)].map(match => match[1]));
@@ -164,7 +164,6 @@ test('a suite refuses a part it does not declare before it runs anything', () =>
   const suites = [
     ['tests/dforge/task-step.test.sh', /unknown part no-such-part/],
     ...['dforge', 'dagents'].flatMap(plugin => [
-      [`tests/${plugin}/auto-run.test.sh`, /unknown part no-such-part/],
       [`tests/${plugin}/next-step.test.sh`, /unknown part no-such-part/],
       [`tests/${plugin}/feature-workspace-qa.acceptance.test.sh`, /unknown statement no-such-part/],
     ]),
@@ -295,11 +294,17 @@ test('no node-port suite is listed', () => {
 });
 
 // A scratch checkout holding test-all and its tables, and the files of FILES.
+// It holds none of the repository's converted suites, so its pluginNodeSuites
+// table starts empty.
 function scratch(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'test-all-scratch-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));
   for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(root, 'scripts', file), join(dir, 'scripts', file));
+  const shards = join(dir, 'scripts/test-shards.mjs');
+  const emptied = readFileSync(shards, 'utf8').replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};');
+  assert.ok(emptied.includes('export const pluginNodeSuites = {\n};'));
+  writeFileSync(shards, emptied);
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(dir, file, '..'), { recursive: true });
     writeFileSync(join(dir, file), text);

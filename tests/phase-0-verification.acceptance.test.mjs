@@ -441,7 +441,9 @@ test('A18: test-all --slice runs exactly the suites windowsSlice names', t => {
   for (const sub of ['scripts', 'tests/dforge', 'tests/dflow']) mkdirSync(join(dir, sub), { recursive: true });
   cpSync(join(ROOT, 'scripts/test-all.mjs'), join(dir, 'scripts/test-all.mjs'));
   const shards = readFileSync(join(ROOT, 'scripts/test-shards.mjs'), 'utf8');
-  const replaced = shards.replace(/export const windowsSlice = \[[^\]]*\];/, "export const windowsSlice = ['tests/dforge/a.test.sh', 'tests/dforge/c.test.sh'];");
+  // The scratch tree holds none of the repository's converted suites.
+  const replaced = shards.replace(/export const windowsSlice = \[[^\]]*\];/, "export const windowsSlice = ['tests/dforge/a.test.sh', 'tests/dforge/c.test.sh'];")
+    .replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};');
   assert.notEqual(replaced, shards, 'windowsSlice was found');
   writeFileSync(join(dir, 'scripts/test-shards.mjs'), replaced);
   for (const name of ['a', 'b', 'c', 'd']) writeFileSync(join(dir, `tests/dforge/${name}.test.sh`), `echo ${name} >> "$RAN_LOG"\necho "ok   - ${name}"\n`);
@@ -479,6 +481,9 @@ function junitTree(t, { paced = true } = {}) {
   mkdirSync(join(dir, 'scripts'));
   mkdirSync(join(dir, 'tests/dagents'), { recursive: true });
   for (const file of ['test-all.mjs', 'test-shards.mjs']) cpSync(join(ROOT, 'scripts', file), join(dir, 'scripts', file));
+  // The scratch tree holds none of the repository's converted suites.
+  const shardsFile = join(dir, 'scripts/test-shards.mjs');
+  writeFileSync(shardsFile, readFileSync(shardsFile, 'utf8').replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};'));
   writeFileSync(join(dir, 'tests/dagents/alpha.test.sh'), [
     paced ? 'sleep 1' : ':', "echo 'ok   - first check'", paced ? 'sleep 1.2' : ':', "echo 'note: not a case'",
     `echo 'FAIL - second <check> & "quoted"'`, paced ? 'sleep 0.5' : ':', "echo 'ok   - third check'", 'echo "to stderr" >&2', 'exit 1', '',
