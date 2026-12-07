@@ -2,7 +2,7 @@
 // registers part: item registers, register routing and the roadmap, each in a
 // repository of its own.
 import path from 'node:path';
-import { HERE, PROOT, check, git, grepC, has, lacks, lines, mkdir, ns, rm, script, setup, sh, teardown, trim, write } from './next-step-parts.mjs';
+import { HERE, PROOT, check, git, grepC, has, lacks, lines, mkdir, ns, rm, script, setup, sh, skip, teardown, trim, write } from './next-step-parts.mjs';
 
 const { TMP } = setup();
 // $(cd DIR && next-step ARGS 2>&1): both streams, as one.
@@ -331,18 +331,24 @@ const CORE = `${PROOT}/scripts/lib/core`;
 const field = (l, n) => l.split('\t')[n] ?? '';
 
 // --- a worktree whose path holds a newline is one plan root ---
-const NLW = `${TMP}/roots\nwt`;
-// No newline in a Windows path: the add fails there, as the shell's did, and the
-// checks still hold.
-sh('git -C "$1" worktree add -q -b roots-newline "$2"', [GREPO, NLW]);
-let roots = trim(sh(PLAN_ROOTS, [CORE, GREPO]).stdout);
-// Read as its readers read it, line by line: no fragment of the path is a root.
-check('worktree list: a path with a newline gives no bogus root',
-  `${grepC(roots, (l) => l.includes(`${TMP}/roots`))}:${grepC(roots, (l) => l !== '' && !/^(\/|[A-Za-z]:)/.test(field(l, 0)))}`, '0:0');
-const first = lines(roots)[0] ?? '';
-check('worktree list: beside a newline path the docs root and the primary are listed',
-  `${first.includes('\t') ? field(first, 1) : first}:${grepC(roots, (l) => field(l, 1) === '' && /\/routing$/.test(field(l, 0)))}`, 'docs/dagents:2');
-sh('git -C "$1" worktree remove --force "$2"; git -C "$1" branch -q -D roots-newline', [GREPO, NLW]);
+// Windows holds no newline in a path: the case cannot arise there.
+let roots;
+if (process.platform === 'win32') {
+  skip('worktree list: a path with a newline gives no bogus root', 'no newline in a Windows path');
+  skip('worktree list: beside a newline path the docs root and the primary are listed', 'no newline in a Windows path');
+} else {
+  const NLW = `${TMP}/roots\nwt`;
+  git('-C', GREPO, 'worktree', 'add', '-q', '-b', 'roots-newline', NLW);
+  roots = trim(sh(PLAN_ROOTS, [CORE, GREPO]).stdout);
+  // Read as its readers read it, line by line: no fragment of the path is a root.
+  check('worktree list: a path with a newline gives no bogus root',
+    `${grepC(roots, (l) => l.includes(`${TMP}/roots`))}:${grepC(roots, (l) => l !== '' && !/^(\/|[A-Za-z]:)/.test(field(l, 0)))}`, '0:0');
+  const first = lines(roots)[0] ?? '';
+  check('worktree list: beside a newline path the docs root and the primary are listed',
+    `${first.includes('\t') ? field(first, 1) : first}:${grepC(roots, (l) => field(l, 1) === '' && /\/routing$/.test(field(l, 0)))}`, 'docs/dagents:2');
+  git('-C', GREPO, 'worktree', 'remove', '--force', NLW);
+  git('-C', GREPO, 'branch', '-q', '-D', 'roots-newline');
+}
 
 // --- a git that refuses worktree list -z (before 2.36) ---
 sh('. "$1"; git_without_z "$2"', [`${HERE}/fixtures/git-without-z.sh`, `${TMP}/noz`]);
