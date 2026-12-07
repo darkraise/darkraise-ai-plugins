@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { resolve as resolveSettings } from '../dforge-config.mjs';
 import {
   arAfter, arHard, arHoldsSession, arLimit, arSettle, ctxBudget, ctxFindTranscript, ctxLine, ctxMeasure, ctxModel,
-  ctxPinnedBudget, ctxPrimaryRoot, ctxWindow, ctxWindowPrime, subshell,
+  ctxPinnedBudget, ctxPlanMode, ctxPrimaryRoot, ctxWindow, ctxWindowPrime, subshell,
 } from './context.mjs';
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
@@ -1624,14 +1624,33 @@ const DIGITS = /^[0-9]+$/;
 let command = '';
 registerReset(() => { command = ''; });
 
+// The kind and count of the run's own line: those of its phase. In execute
+// the attached plan's remaining tasks decide; a plan that is not attached or
+// cannot be read gives none.
+function lineKind() {
+  const p = get('phase');
+  if (p === 'spec' || p === 'plan') return ['plan'];
+  if (p === 'final' || p === 'finish') return [p];
+  const stored = p === 'execute' ? get('plan') : '';
+  if (!stored) return [];
+  try {
+    const plan = planLocate(stored);
+    return isFile(plan) ? ctxPlanMode(plan, planLedger(plan) ?? '') : [];
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    return [];
+  }
+}
+
 // The run's budget line after a command changed the run; the line's verdict
-// never becomes the command's status.
+// never becomes the command's status, and printing it never moves the phase.
 function budgetLine() {
   if (process.env.AR_NO_BUDGET_LINE === '1') return;
   subshell(() => {
     process.env.CLAUDE_CODE_SESSION_ID = sessionId();
     process.env.DFORGE_BUDGET_CALLER = `auto-run:${command}`;
-    out(`${ctxLine().line}\n`);
+    const [kind = '', count = ''] = lineKind();
+    out(`${ctxLine(kind, count, { moveToFinal: false }).line}\n`);
   });
 }
 

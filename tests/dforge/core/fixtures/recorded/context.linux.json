@@ -42040,6 +42040,36 @@
     "stderr": "",
     "stdout": ""
   },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/none.md' '<TMP>/pm/l2.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/gone.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l0.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l2.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--tail 2\n"
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l3.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--tail 1\n"
+  },
+  "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/plan.md' '<TMP>/pm/l4.md' in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "--final\n"
+  },
   "ctx_posix:  ctx_posix '<TMP>/main' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
