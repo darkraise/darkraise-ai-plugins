@@ -15805,7 +15805,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a150\n"
+    "stdout": "budget (finishing): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a150\n"
   },
   "ctx_line: export AR_SESSION='a240'; export CLAUDE_CODE_SESSION_ID='o375'; export DFORGE_BUDGET='600000'; ctx_line 'finish'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15880,7 +15880,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a240\n"
+    "stdout": "budget (finishing): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||a240\n"
   },
   "ctx_line: export AR_SESSION='ap'; export CLAUDE_CODE_SESSION_ID='o375'; export DFORGE_BUDGET='600000'; ctx_line 'finish'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15955,7 +15955,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||ap\n"
+    "stdout": "budget (finishing): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET='170000'; export DFORGE_BUDGET_CALLER='direct'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16038,7 +16038,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET='170000'; export DFORGE_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16067,12 +16067,8 @@
         null
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
-        384,
-        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\",\n  \"pending\": \"compact\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/ra.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
         420,
@@ -16125,7 +16121,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — compact — source: record\n6\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 170k (88%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET='170000'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16154,12 +16150,8 @@
         null
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
-        384,
-        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\",\n  \"pending\": \"compact\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/ra.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
         420,
@@ -16212,7 +16204,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 170k (88%) — compact — source: record\n6\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 170k (88%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16378,7 +16370,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16461,7 +16453,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16544,7 +16536,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16627,7 +16619,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16710,7 +16702,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16795,6 +16787,172 @@
     "stderr": "",
     "stdout": "budget (plan): 240k of 250k (96%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|\n"
   },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='240000'; export DFORGE_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-brief:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 240k (100%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='240000'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-close:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 240k (100%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
       "<TMP>/main/.dforge/.gitignore": [
@@ -16876,7 +17034,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16959,7 +17117,339 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300000'; export DFORGE_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-brief:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300000'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-close:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300001'; export DFORGE_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-brief:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (79%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET='300001'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-close:3\ta240\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\ta240\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (79%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17042,7 +17532,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17125,7 +17615,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17208,7 +17698,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 900k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17245,12 +17735,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
         420,
@@ -17295,7 +17781,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 375k of 900k (41%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
+    "stdout": "budget (final): 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17332,12 +17818,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
         420,
@@ -17382,7 +17864,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 375k of 900k (41%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
+    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17419,12 +17901,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
         420,
@@ -17469,7 +17947,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17506,12 +17984,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
         420,
@@ -17556,7 +18030,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
+    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17593,12 +18067,8 @@
         "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
-        384,
-        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rc.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
         420,
@@ -17643,7 +18113,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17718,7 +18188,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget (final): unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17793,7 +18263,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown of 300k — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17868,7 +18338,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17943,7 +18413,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget (final): unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18018,7 +18488,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): unknown — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18101,7 +18571,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18184,7 +18654,173 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 300k (80%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DFORGE_BUDGET='300000'; export DFORGE_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-brief:3\taf\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\taf\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+  },
+  "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DFORGE_BUDGET='300000'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
+    "files": {
+      "<TMP>/main/.dforge/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/.gitignore": [
+        420,
+        "*\n"
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/2026-01-01-t/progress.md": [
+        420,
+        "# SDD ledger â plan: docs/dforge/plans/2026-01-01-t.md\nTask 1: complete (commits a..b)\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run": [
+        493,
+        null
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ra.json": [
+        420,
+        "{\n  \"runId\": \"ra\",\n  \"active\": true,\n  \"session\": \"a150\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rb.json": [
+        420,
+        "{\n  \"runId\": \"rb\",\n  \"active\": true,\n  \"session\": \"a240\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rc.json": [
+        420,
+        "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
+        420,
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/re.json": [
+        420,
+        "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
+        420,
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
+        420,
+        "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
+        420,
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
+        420,
+        "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
+        420,
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
+        420,
+        "{\n  \"runId\": \"rk\",\n  \"active\": true,\n  \"session\": \"acp\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"normal\"\n}\n"
+      ],
+      "<TMP>/main/.dforge/sdd/budget-log.tsv": [
+        420,
+        "2026-11-30T00:53:20Z\t240000\ttask-close:3\taf\n"
+      ],
+      "<TMP>/main/.dforge/session-state.log": [
+        420,
+        "0\taf\twindow\tmissing\n"
+      ]
+    },
+    "status": 0,
+    "stderr": "",
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18267,7 +18903,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18350,7 +18986,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18433,7 +19069,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 240k of 790k (30%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18524,7 +19160,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18607,7 +19243,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18690,7 +19326,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18781,7 +19417,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18864,7 +19500,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18947,7 +19583,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 375k (40%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19030,7 +19666,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 375k (40%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19113,7 +19749,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 890k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19196,7 +19832,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 890k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19279,7 +19915,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 150k of 890k (16%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DFORGE_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19403,12 +20039,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/re.json": [
         420,
@@ -19449,7 +20081,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 375k (64%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19490,12 +20122,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/re.json": [
         420,
@@ -19536,7 +20164,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 375k (64%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19577,12 +20205,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/re.json": [
         420,
@@ -19623,7 +20247,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 890k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19664,12 +20288,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/re.json": [
         420,
@@ -19710,7 +20330,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 890k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19751,12 +20371,8 @@
         "{\n  \"runId\": \"rc\",\n  \"active\": true,\n  \"session\": \"a375\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rd.json": [
-        384,
-        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": null\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rd.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rd\",\n  \"active\": true,\n  \"session\": \"ap\",\n  \"phase\": \"plan\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/re.json": [
         420,
@@ -19797,7 +20413,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k of 890k (26%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19862,12 +20478,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
         420,
@@ -19884,7 +20496,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 375k (186%) — compact — source: record\n6\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
+    "stdout": "budget (final): 700k of 300k (233%) — handoff — source: record\n5\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19949,12 +20561,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"compact\",\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
         420,
@@ -19971,7 +20579,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 375k (186%) — compact — source: record\n6\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
+    "stdout": "budget: 700k of 300k (233%) — handoff — source: record\n5\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20036,12 +20644,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
         420,
@@ -20058,7 +20662,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 890k (78%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20123,12 +20727,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
         420,
@@ -20145,7 +20745,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 890k (78%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
+    "stdout": "budget (final): 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20210,12 +20810,8 @@
         "{\n  \"runId\": \"ri\",\n  \"active\": true,\n  \"session\": \"afin\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"plan\": \"docs/dforge/plans/2026-01-01-t.md\",\n  \"workspace\": \"<TMP>/main\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rj.json": [
-        384,
-        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rj.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rj\",\n  \"active\": true,\n  \"session\": \"aq\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rk.json": [
         420,
@@ -20232,7 +20828,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 700k of 890k (78%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20281,12 +20877,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
         420,
@@ -20319,7 +20911,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20368,12 +20960,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
         420,
@@ -20406,7 +20994,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20455,12 +21043,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
         420,
@@ -20493,7 +21077,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20542,12 +21126,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
         420,
@@ -20580,7 +21160,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20629,12 +21209,8 @@
         "{\n  \"runId\": \"re\",\n  \"active\": true,\n  \"session\": \"af\",\n  \"phase\": \"final\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"clear\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rf.json": [
-        384,
-        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"normal\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rf.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rf\",\n  \"active\": true,\n  \"session\": \"ar\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"resume\",\n  \"regime\": \"normal\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rg.json": [
         420,
@@ -20667,7 +21243,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DFORGE_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20724,12 +21300,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
         420,
@@ -20754,7 +21326,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DFORGE_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20811,12 +21383,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
         420,
@@ -20841,7 +21409,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DFORGE_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20898,12 +21466,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
         420,
@@ -20928,7 +21492,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DFORGE_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -20985,12 +21549,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
         420,
@@ -21015,7 +21575,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget (final): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DFORGE_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -21072,12 +21632,8 @@
         "{\n  \"runId\": \"rg\",\n  \"active\": true,\n  \"session\": \"ah\",\n  \"phase\": \"spec\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"regime\": \"high\",\n  \"pending\": \"handoff\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/rh.json": [
-        384,
-        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": null,\n  \"regime\": \"high\"\n}\n"
-      ],
-      "<TMP>/main/.dforge/sdd/auto-run/rh.json.lock": [
         420,
-        ""
+        "{\n  \"runId\": \"rh\",\n  \"active\": true,\n  \"session\": \"ax\",\n  \"phase\": \"execute\",\n  \"startedAt\": \"2026-01-01T00:00:00Z\",\n  \"pending\": \"after-compact\",\n  \"regime\": \"high\"\n}\n"
       ],
       "<TMP>/main/.dforge/sdd/auto-run/ri.json": [
         420,
@@ -21102,7 +21658,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (auto, high): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {

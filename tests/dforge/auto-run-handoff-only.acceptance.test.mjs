@@ -4,29 +4,39 @@
 // expectation is a literal from the spec's text; auto-run and next-step calls
 // go through runMain.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { S, call, edit, git, gitRepo, json, lines, now, read, runStateFile, setup, teardown, trim, write } from './auto-run-parts.mjs';
+import { PROOT, S, call, edit, env, git, gitRepo, json, lines, now, read, runStateFile, script, setup, teardown, trim, write } from './auto-run-parts.mjs';
 
 setup();
 after(teardown);
 const TMP = S.TMP;
-const E = (extra = {}) => ({ LC_ALL: 'C', DFORGE_BIND_WAIT: undefined, CLAUDE_PLUGIN_DATA: undefined, ...extra });
+// The budget fixture: a compaction window of 800,000 and a pinned task budget
+// of 300,000 give a task budget of 300k, hard 375k, a final-phase limit of
+// 680k and a computed task budget of 604k. Relaxed mode is read only by a call
+// that drops DFORGE_NO_SETTINGS.
+fs.mkdirSync(`${S.HOME}/.claude/dforge/sessions/by-id`, { recursive: true });
+write(`${S.HOME}/.claude/settings.json`, '{"autoCompactWindow":800000}\n');
+write(`${S.HOME}/.dforge/config.json`, '{"handoffMode":"relaxed"}\n');
+const RELAXED = { DFORGE_NO_SETTINGS: undefined };
+const E = (extra = {}) => ({ LC_ALL: 'C', DFORGE_BUDGET: '300000', DFORGE_BIND_WAIT: undefined, CLAUDE_PLUGIN_DATA: undefined, ...extra });
 
 const SPEC = 'docs/dforge/specs/2026-12-07-widget-design.md';
 const PLAN = 'docs/dforge/plans/2026-12-07-widget.md';
 const WRITING = 'Continue dforge:writing-plans for the auto run `scripts/auto-run status` names';
 
-// repo: a fresh repository holding the spec and a two-task plan, committed
-function repo() {
+// repo TASKS: a fresh repository holding the spec and a plan of that many tasks, committed
+function repo(tasks) {
   const d = fs.mkdtempSync(`${TMP}/r.`).replace(/\\/g, '/');
   fs.rmdirSync(d);
   gitRepo(d);
   write(`${d}/${SPEC}`, '# Spec\n');
   let text = `# Widget Implementation Plan\n\n**Spec:** \`${SPEC}\`\n\n`;
-  text += '**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 4\n\n## Task index\n\n1. Task 1\n2. Task 2\n';
-  for (const i of [1, 2]) text += `\n### Task ${i}: Task ${i}\n\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n\nBody.\n`;
+  text += '**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 4\n\n## Task index\n\n';
+  for (let i = 1; i <= tasks; i++) text += `${i}. Task ${i}\n`;
+  for (let i = 1; i <= tasks; i++) text += `\n### Task ${i}: Task ${i}\n\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n\nBody.\n`;
   write(`${d}/${PLAN}`, text);
   git('-C', d, 'add', '-A');
   git('-C', d, 'commit', '-q', '-m', 'plan');
@@ -59,8 +69,8 @@ async function ok(pending, what) {
 // state's phase is set, since no case here exercises the workspace. A run that
 // is resumed or completes tasks works on a branch of its own.
 let runs = 0;
-async function started(phase, { draft = null, isBranch = false } = {}) {
-  const d = repo();
+async function started(phase, { draft = null, isBranch = false, tasks = 2 } = {}) {
+  const d = repo(tasks);
   const s = `s-${phase}-${++runs}`;
   const notes = `${TMP}/notes-${runs}.md`;
   write(notes, '## State\n- stopped for the test\n');
@@ -89,6 +99,32 @@ async function started(phase, { draft = null, isBranch = false } = {}) {
   assert.equal(state(d).phase, phase);
   return { d, s, handoff, clear: (args = []) => ar(d, s, ['clear', ...args]) };
 }
+// size SESSION TOKENS CWD: the session's record and a transcript at that size
+function size(sid, tokens, cwd) {
+  const tp = `${TMP}/tr-${sid}.jsonl`;
+  write(tp, `${JSON.stringify({ type: 'assistant', isSidechain: false, message: { model: 'claude-opus-5-5', usage: { input_tokens: tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })}\n`);
+  write(`${S.HOME}/.claude/dforge/sessions/by-id/${sid}.json`, `${JSON.stringify({ session_id: sid, transcript_path: tp, cwd })}\n`);
+}
+// ctx DIR SESSION TOKENS ARGS: context-size as that session at that size, "<status>|<line>"
+function ctx(d, s, tokens, args = [], extra = {}) {
+  size(s, tokens, d);
+  const r = script('context-size', args, { cwd: d, extra: E({ CLAUDE_CODE_SESSION_ID: s, ...extra }) });
+  return `${r.status}|${trim(r.stdout)}`;
+}
+// The line before its source, which the fixture decides.
+function body(out) {
+  const at = out.indexOf(' — source: ');
+  assert.ok(at >= 0, out);
+  return out.slice(0, at);
+}
+// A plugin script with stderr on stdout, as $(… 2>&1) reads it.
+function merged(name, args, cwd, extra) {
+  const r = spawnSync('bash', ['-c', 'bash "$@" 2>&1', '_', `${PROOT}/scripts/${name}`, ...args],
+    { cwd, env: { ...env(E(extra)), PWD: cwd }, encoding: 'utf8', timeout: 120000 });
+  if (r.error) throw r.error;
+  return trim(r.stdout);
+}
+const draftOf = (phase) => (phase === 'spec' ? { draft: SPEC } : phase === 'plan' ? { draft: PLAN } : {});
 const counts = (d) => {
   const v = state(d);
   return `${v.resumes}:${v.phaseResumes}`;
@@ -120,7 +156,7 @@ test('A9: a plan handoff clears a run in plan, execute, final and finish', async
 // --- A10: the self-resume cap ---
 for (const phase of ['spec', 'plan', 'final', 'finish']) {
   test(`A10: the third plain clear without progress stops the run (${phase})`, async () => {
-    const run = await started(phase, phase === 'spec' ? { draft: SPEC } : phase === 'plan' ? { draft: PLAN } : {});
+    const run = await started(phase, draftOf(phase));
     assert.equal((await run.clear()).status, 0);
     assert.equal(state(run.d).resumes, 1);
     assert.equal((await run.clear()).status, 0);
@@ -216,4 +252,105 @@ test('A10: execute keeps its cap and has no ceiling', async () => {
   }
   assert.deepEqual(got, [0, 0, 0, 0, 0, 0, 0]);
   assert.equal(state(working.d).active, true);
+});
+
+// --- A1, A2, A14: a run reads the attended budget line ---
+const KINDS = [[], ['--tail', '2'], ['--final'], ['--plan'], ['--finish']];
+// Each kind at each size, in a run of each phase, against the same call from a session with no run bound.
+async function sameAsNoRun(sizes, extra, literal) {
+  const none = `s-none-${++runs}`;
+  const attended = new Map();
+  for (const phase of ['spec', 'plan', 'execute', 'final', 'finish']) {
+    const run = await started(phase, draftOf(phase));
+    for (const kind of KINDS) {
+      for (const tokens of sizes) {
+        const cell = `${kind.join(' ')} at ${tokens}`;
+        if (!attended.has(cell)) attended.set(cell, ctx(run.d, none, tokens, kind, extra));
+        const want = attended.get(cell);
+        assert.match(want, /^[05]\|budget[^|]*: \d+k of \d+k \(\d+%\) — (ok|handoff) — source: /, cell);
+        assert.equal(ctx(run.d, run.s, tokens, kind, extra), want, `${phase}: ${cell}`);
+      }
+    }
+    assert.equal(`${state(run.d).phase}:${state(run.d).pending}`, `${phase}:null`);
+  }
+  for (const [cell, want] of Object.entries(literal)) assert.equal(body(attended.get(cell)), want, cell);
+}
+
+test('A1, A2: with a run bound each kind prints the no-run line', async () => {
+  await sameAsNoRun([250000, 380000], {}, {
+    ' at 250000': '0|budget: 250k of 300k (83%) — ok',
+    ' at 380000': '5|budget: 380k of 300k (126%) — handoff',
+    '--final at 380000': '5|budget (final): 380k of 300k (126%) — handoff',
+  });
+});
+
+test('A1: relaxed mode prints the no-run line too', async () => {
+  await sameAsNoRun([600000, 690000], RELAXED, {
+    ' at 600000': '0|budget (relaxed): 600k of 680k (88%) — ok',
+    ' at 690000': '5|budget (relaxed): 690k of 680k (101%) — handoff',
+  });
+});
+
+// --- A3, A4: the early boundary ---
+test('A3: a task boundary in execute hands off 20% early', async () => {
+  const run = await started('execute');
+  for (const caller of ['task-brief:1', 'task-close:1']) {
+    const at = (s, tokens) => body(ctx(run.d, s, tokens, [], { DFORGE_BUDGET_CALLER: caller }));
+    assert.equal(at(run.s, 240000), '5|budget: 240k of 300k (80%) — handoff', caller);
+    assert.equal(at(run.s, 239999), '0|budget: 240k of 300k (79%) — ok', caller);
+    assert.equal(at(run.s, 239000), '0|budget: 239k of 300k (79%) — ok', caller);
+    assert.equal(at('s-none-a3', 240000), '0|budget: 240k of 300k (80%) — ok', caller);
+  }
+});
+
+test('A3: the relaxed early boundary is the final-phase limit less 20% of the task budget', async () => {
+  const run = await started('execute');
+  const at = (tokens) => body(ctx(run.d, run.s, tokens, [], { ...RELAXED, DFORGE_BUDGET_CALLER: 'task-close:1' }));
+  assert.equal(at(559200), '5|budget (relaxed): 559k of 680k (82%) — handoff');
+  assert.equal(at(559199), '0|budget (relaxed): 559k of 680k (82%) — ok');
+});
+
+test('A3: no early boundary outside execute or without the task caller', async () => {
+  const final = await started('final');
+  assert.equal(body(ctx(final.d, final.s, 250000, [], { DFORGE_BUDGET_CALLER: 'task-brief:1' })), '0|budget: 250k of 300k (83%) — ok');
+  const execute = await started('execute');
+  assert.equal(body(ctx(execute.d, execute.s, 250000, [], { DFORGE_BUDGET_CALLER: 'auto-run:ruling' })), '0|budget: 250k of 300k (83%) — ok');
+});
+
+test('A4: a tail or final line has no early boundary in strict mode', async () => {
+  const run = await started('execute');
+  const at = (tokens, kind) => body(ctx(run.d, run.s, tokens, kind, { DFORGE_BUDGET_CALLER: 'task-brief:9' }));
+  assert.equal(at(360000, ['--tail', '2']), '0|budget (last 2 tasks): 360k of 300k (120%) — ok');
+  assert.equal(at(360000, ['--final']), '0|budget (final): 360k of 300k (120%) — ok');
+  assert.equal(at(375000, ['--tail', '2']), '5|budget (last 2 tasks): 375k of 300k (125%) — handoff');
+  assert.equal(at(375000, ['--final']), '5|budget (final): 375k of 300k (125%) — handoff');
+});
+
+// --- A5: a budget line writes nothing to the run ---
+for (const pending of ['switch', 'resume', 'clear', null]) {
+  test(`A5: a budget line leaves pending as it was (${pending})`, async () => {
+    const run = await started('execute');
+    edit(runStateFile(run.d), (v) => {
+      v.pending = pending;
+    });
+    for (const tokens of [100000, 400000]) {
+      for (const [kind, extra] of [[[], {}], [['--final'], {}], [[], { DFORGE_BUDGET_CALLER: 'task-close:1' }]]) {
+        assert.match(ctx(run.d, run.s, tokens, kind, extra), /^[05]\|budget/);
+        assert.equal(state(run.d).pending, pending, `${kind.join(' ')} at ${tokens}`);
+      }
+    }
+  });
+}
+
+test("A1: task-close in a run prints the tail line in a plan's last two tasks", async () => {
+  const run = await started('execute', { tasks: 3 });
+  size(run.s, 250000, run.d);
+  const CKPT = 'done: x; verified: y; remaining: none; discovered: none; assumptions: none';
+  const last = [];
+  for (const n of ['1', '2']) {
+    merged('task-brief', ['--open', PLAN, n], run.d, { CLAUDE_CODE_SESSION_ID: run.s });
+    commit(run.d);
+    last.push(body(lines(merged('task-close', [PLAN, n, CKPT], run.d, { CLAUDE_CODE_SESSION_ID: run.s })).at(-1) ?? ''));
+  }
+  assert.deepEqual(last, ['budget (last 2 tasks): 250k of 300k (83%) — ok', 'budget (last task): 250k of 300k (83%) — ok']);
 });

@@ -20,7 +20,7 @@ import {
 setup();
 const TMP = S.TMP;
 // A compaction window of 800,000 and a pinned task budget of 300,000 make the
-// spec's numbers literal: limit 300k, hard 375k, early compaction at 240k.
+// spec's numbers literal: limit 300k, hard 375k, early handoff at 240k.
 fs.mkdirSync(`${S.HOME}/.claude/dforge/sessions/by-id`, { recursive: true });
 write(`${S.HOME}/.claude/settings.json`, '{"autoCompactWindow":800000}\n');
 const E = (extra = {}) => ({ LC_ALL: 'C', DFORGE_BUDGET: '300000', DFORGE_BIND_WAIT: undefined, CLAUDE_PLUGIN_DATA: undefined, ...extra });
@@ -374,41 +374,6 @@ const compactions = async (d, s, n) => {
   return rcs;
 };
 const b9 = repo();
-for (const ph of ['plan', 'final', 'finish']) {
-  const s = `s-a9-${ph}`;
-  await newrun(b9, s, ph);
-  size(s, 310000, b9);
-  let c = ctx(b9, s);
-  check(`A9: in ${ph} at the limit context-size exits 6 with compact`, `${c.rc}|${verdict(c.out)}`, '6|compact');
-  await ar(b9, s, ['compacted']);
-  size(s, 100000, b9);
-  await ar(b9, s, ['after-compact']);
-  size(s, 310000, b9);
-  c = ctx(b9, s);
-  check(`A9: in ${ph} after a compaction has run, the size back at the limit still exits 6 with compact`, `${c.rc}|${verdict(c.out)}`, '6|compact');
-}
-{
-  await newrun(b9, 's-a9-ff', 'final');
-  size('s-a9-ff', 310000, b9);
-  let c = ctx(b9, 's-a9-ff', ['--final']);
-  check('A9: in final, context-size --final exits 6 with compact', `${c.rc}|${verdict(c.out)}`, '6|compact');
-  await newrun(b9, 's-a9-fn', 'finish');
-  size('s-a9-fn', 310000, b9);
-  c = ctx(b9, 's-a9-fn', ['--finish']);
-  check('A9: in finish, context-size --finish exits 6 with compact', `${c.rc}|${verdict(c.out)}`, '6|compact');
-}
-for (const ph of ['spec', 'plan', 'final', 'finish']) {
-  const s = `s-a9-hi-${ph}`;
-  await newrun(b9, s, ph);
-  size(s, 310000, b9);
-  await ar(b9, s, ['compacted']);
-  size(s, 260000, b9);
-  await ar(b9, s, ['after-compact']);
-  const c = ctx(b9, s);
-  has(`A9: in ${ph} a compaction that leaves 260k puts the run in the high regime`, c.out, 'budget (auto, high)');
-  const lim = limitk(c.out);
-  check(`A9: in ${ph} the high regime's limit never exceeds hard (375k)`, lim !== '' && Number(lim) <= 375 ? 'within' : '', 'within');
-}
 for (const ph of ['spec', 'plan', 'final', 'finish']) {
   const s = `s-a9-cap-${ph}`;
   await newrun(b9, s, ph);
@@ -467,20 +432,12 @@ for (const ph of ['spec', 'plan', 'final', 'finish']) {
   const bl = limitk(ctx(b10, s).out);
   check(`A10: in ${ph} the limit due prints is the limit of the next budget line`, `${dl}|${thousands(dl)}`, `300000|${bl}`);
 }
-{
-  await newrun(b10, 's-a10-hi', 'plan');
-  size('s-a10-hi', 310000, b10);
-  await ar(b10, 's-a10-hi', ['compacted']);
-  size('s-a10-hi', 260000, b10);
-  await ar(b10, 's-a10-hi', ['after-compact']);
-  const dl = dueLimit(out2(await ar(b10, 's-a10-hi', ['due', '--tokens', '100000'])));
-  check('A10: in the high regime due prints the limit of the next budget line', thousands(dl), limitk(ctx(b10, 's-a10-hi').out));
-}
 
-// --- A11: early compaction at a task boundary, in execute ---
+// --- A11: early handoff at a task boundary, in execute ---
+// Six tasks keep every close below outside the plan's last two tasks.
 {
   const b11 = repo();
-  mkplan(b11, 4);
+  mkplan(b11, 6);
   await ar(b11, 's-a11', ['start', '--spec', SPEC, '--isolation', 'in-place']);
   await ar(b11, 's-a11', ['attach', '--plan', PLAN]);
   git('-C', b11, 'checkout', '-q', '-b', 'auto/widget');
@@ -493,12 +450,12 @@ for (const ph of ['spec', 'plan', 'final', 'finish']) {
   check('A11: task-brief at 239,999 of a 300k budget says ok', verdict(lastline(brief('1'))), 'ok');
   check('A11: task-close at 239,999 says ok', verdict(lastline(close('1'))), 'ok');
   size('s-a11', 240000, b11);
-  check('A11: task-brief at 240,000 says compact', verdict(lastline(brief('2'))), 'compact');
-  check('A11: task-close at 240,000 says compact', verdict(lastline(close('2'))), 'compact');
+  check('A11: task-brief at 240,000 says handoff', verdict(lastline(brief('2'))), 'handoff');
+  check('A11: task-close at 240,000 says handoff', verdict(lastline(close('2'))), 'handoff');
   size('s-a11', 159999, b11);
   check('A11: a 200k budget moves the point to 160k: task-brief at 159,999 says ok', verdict(lastline(brief('3', { DFORGE_BUDGET: '200000' }))), 'ok');
   size('s-a11', 160000, b11);
-  check('A11: ... and task-close at 160,000 says compact', verdict(lastline(close('3', { DFORGE_BUDGET: '200000' }))), 'compact');
+  check('A11: ... and task-close at 160,000 says handoff', verdict(lastline(close('3', { DFORGE_BUDGET: '200000' }))), 'handoff');
 }
 
 // --- A12: strict mode outside an auto run ---
@@ -531,7 +488,7 @@ for (const ph of ['spec', 'plan', 'final', 'finish']) {
   mkplan(b13, 2);
   size('s-a13', 100000, b13);
   await ar(b13, 's-a13', ['start', '--spec', SPEC, '--isolation', 'in-place']);
-  const isbudget = (s) => (lastline(s).startsWith('budget (auto') ? 'budget' : `other: ${lastline(s)}`);
+  const isbudget = (s) => (/^budget[ (:]/.test(lastline(s)) ? 'budget' : `other: ${lastline(s)}`);
   const nobudget = (s) => (lines(s).some((l) => l.startsWith('budget')) ? 'budget' : 'none');
   const step = async (args) => {
     const res = await ar(b13, 's-a13', args);

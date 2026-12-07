@@ -434,7 +434,7 @@ tscript sess-q 30000 >/dev/null; beat sess-q
   CLAUDE_CODE_SESSION_ID=sess-q bash "$BRIEF" --open docs/plans/p.md 1 >"$TMP/q1.out" 2>&1)
 tscript sess-q 75000 >/dev/null
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$BRIEF" --open docs/plans/p.md 2 >"$TMP/q2.out" 2>&1)
-check "A27: auto path: the briefs printed the auto budget line" "$(grep -hc '^budget (auto' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
+check "A27: auto path: the briefs printed the budget line" "$(grep -hc '^budget' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
 OBSQ=$(cd "$RQ" && bash "$P/scripts/context-size" --observations 2>&1)
 check "A27: auto path: the growth between two task briefs of a Claude session" "$(grep -c '^sess-q  Task 1 -> Task 2  +45k$' <<<"$OBSQ")" "1"
 
@@ -640,12 +640,12 @@ rw task-brief --open docs/plans/p.md 1 >/dev/null 2>&1
 printf 'x\n' > "$RW/x.txt"; git -C "$RW" add x.txt; git -C "$RW" commit -q -m x
 out=$(rw task-close docs/plans/p.md 1 "$CP" 2>/dev/null); st=$?
 check "A13: task 1 of 3 closes with exit 0" "$st" "0"
-check "A13: the last line is the auto budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
+check "A13: the last line is the budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(last 2 tasks\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
 rw task-brief --open docs/plans/p.md 2 >/dev/null 2>&1
 printf 'y\n' > "$RW/y.txt"; git -C "$RW" add y.txt; git -C "$RW" commit -q -m y
 tscript w1 3000000 >/dev/null
 out=$(rw task-close docs/plans/p.md 2 "$CP" 2>/dev/null); st=$?
-check "A13: over budget, the line says compact and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): .* — compact — ')" "0:1"
+check "A13: over budget, the line says handoff and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(last task\): .* — handoff — ')" "0:1"
 tscript w1 50000 >/dev/null
 rw task-brief --open docs/plans/p.md 3 >/dev/null 2>&1
 printf 'z\n' > "$RW/z.txt"; git -C "$RW" add z.txt; git -C "$RW" commit -q -m z

@@ -18,9 +18,9 @@ const SCRIPTS = slash(fileURLToPath(new URL('../../../plugins/dforge/scripts/', 
 const FUNCTIONS = `ctx_native ctx_posix ctx_key ctx_candidates ctx_find_transcript ctx_count ctx_reduce ctx_measure
 ctx_model_reduce ctx_model ctx_window_sid _ctx_window_lookup ctx_window_prime ctx_model_window ctx_rollout_reduce
 ctx_measure_rollout ctx_rollout_files ctx_find_rollout ctx_auto_compact_window ctx_window ctx_budget ctx_final_budget
-ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text ctx_auto_label
-ctx_auto_line ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
-ar_holds_session ar_settle ar_verdict`.split(/\s+/);
+ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text
+ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
+ar_holds_session ar_settle`.split(/\s+/);
 
 const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
@@ -279,7 +279,7 @@ function nodeCall(fn, shape) {
 
 // The state directories a call from CWD can write: its own and its primary's.
 // Functions that write nothing: their cases skip the capture of the state directories.
-const PURE = new Set(`ar_hard ar_after ar_limit ar_holds_session ctx_count ctx_auto_label ctx_source_text ctx_window_sid _um_field ctx_key
+const PURE = new Set(`ar_hard ar_after ar_limit ar_holds_session ctx_count ctx_source_text ctx_window_sid _um_field ctx_key
 ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure ctx_model ctx_measure_rollout ctx_rollout_files dforge_setting
 ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript`.split(/\s+/));
 
@@ -396,14 +396,12 @@ test('diff: the budget line of an auto run', () => {
     cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: sid, DFORGE_BUDGET: '200000' }, ['plan']),
       lineCase({ AR_SESSION: sid, CLAUDE_CODE_SESSION_ID: 'o375', DFORGE_BUDGET: '600000' }, ['finish']));
   }
-  for (const [sid, model] of [['a240', OPUS], ['ax', 'gpt-x'], ['ah', OPUS], ['none', OPUS]]) {
-    for (const tokens of ['150000', '240000']) {
-      cases.push(c('ctx_auto_line', { AR_SESSION: sid, CTX_SOURCE: 'record', DFORGE_BUDGET: '300000' }, `ctx_auto_line ${tokens} ${model}`,
-        () => C.ctxAutoLine(tokens, model), 'result'));
-    }
+  // a240's run is in execute at 240k: a 300k budget puts its early boundary there, 300,001 one token above, and
+  // 240k is the limit itself. af's run is in final, where no boundary applies.
+  for (const caller of ['task-close:3', 'task-brief:3']) {
+    for (const budget of ['300000', '300001', '240000']) cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: 'a240', DFORGE_BUDGET: budget, DFORGE_BUDGET_CALLER: caller }));
+    cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: 'af', DFORGE_BUDGET: '300000', DFORGE_BUDGET_CALLER: caller }));
   }
-  cases.push(c('ctx_auto_line', { AR_SESSION: 'a150', CTX_SOURCE: 'record', DFORGE_BUDGET_CALLER: 'task-brief:2' }, `ctx_auto_line 700000 ${OPUS}`,
-    () => C.ctxAutoLine('700000', OPUS), 'result'));
   compareMany(cases, F.main);
 });
 
@@ -426,11 +424,6 @@ test('diff: the run budget rule', () => {
     for (const p of ['100000', '700000', '900000']) {
       cases.push(c('ar_settle', { AR_SESSION: sid }, `ar_settle ${p} 790000 1000000`, () => C.arSettle(p, '790000', '1000000'), 'out'));
     }
-    for (const [t, b, w, early] of [['100000', '300000', '1000000', '0'], ['250000', '300000', '1000000', '1'], ['250000', '300000', '1000000', '0'],
-      ['300000', '300000', '1000000', '0'], ['950000', '790000', '1000000', '1'], ['100000', '300000', '0', '0'], ['100000', '1', '1000000', '1']]) {
-      cases.push(c('ar_verdict', { AR_SESSION: sid }, `ar_verdict ${t} ${b} ${w} ${early}`, () => C.arVerdict(t, b, w, early), 'out'));
-    }
-    cases.push(c('ar_verdict', { AR_SESSION: sid }, 'ar_verdict 900000 790000 1000000', () => C.arVerdict('900000', '790000', '1000000'), 'out'));
   }
   compareMany(cases, F.main);
 });
@@ -492,7 +485,6 @@ test('diff: windows, budgets and settings', () => {
   for (const vars of [{ CTX_SOURCE: 'record' }, { CTX_SOURCE: 'record?', CTX_WINDOW_SOURCE: 'session file' }, { CTX_SOURCE: 'guessed', CTX_WINDOW_SOURCE: 'table' }]) {
     cases.push(c('ctx_source_text', vars, 'ctx_source_text', () => C.ctxSourceText(), 'text'));
   }
-  for (const regime of ['high', 'normal', '']) cases.push(c('ctx_auto_label', {}, `ctx_auto_label ${q(regime)}`, () => C.ctxAutoLabel(regime), 'text'));
   for (const v of ['', '0', '12', '012', '12\r', '\r12', '1.5', 'x', '-3', '99999999999999999999', '7\n']) {
     const arg = v.includes('\r') ? `${readFixture(`count-${JSON.stringify(v)}`.replace(/\W/g, '_'), v)} ctx_count "$v"` : `ctx_count ${q(v)}`;
     cases.push(c('ctx_count', {}, arg, () => C.ctxCount(v), 'found'));

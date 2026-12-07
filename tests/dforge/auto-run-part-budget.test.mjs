@@ -1,10 +1,10 @@
-// The budget part of the auto-run checks: stop, the budget line's rules,
-// after-compact, the switch and the phases that never hand off; then the
+// The budget part of the auto-run checks: stop, after-compact, the switch
+// and the phases that never hand off; then the
 // checks of the retired node-port-auto-run suite, which ran after every part
 // of the shell suite and run once, here.
 import fs from 'node:fs';
 import {
-  AR, FLOCK, HERE, S, SPEC, ar, arBackground, asst, after, both, call, check, edit, exists, field, gitRepo, grepC, json, lib, line, lines,
+  AR, FLOCK, HERE, S, SPEC, ar, arBackground, asst, after, both, call, check, edit, exists, field, gitRepo, grepC, json, line, lines,
   measuredSession, partFixtures, read, rid, runStateFile, setup, sh, stateFile, teardown, transcript, trim, useHome, write,
 } from './auto-run-parts.mjs';
 
@@ -24,66 +24,20 @@ check('a stopped run never blocks a start', await quiet(ar(['--session', 's-1', 
 await ar(['--session', 's-1', 'stop']);
 check('stop without a reason: finished', field('stopped'), 'null');
 
-// --- the rules (reference/auto-run.md §The budget line) ---
 await startS1();
-// The high regime reaches 90% of the window in execute only; elsewhere hard caps it.
 edit(stateFile(), (v) => ({ ...v, phase: 'execute' }));
 // A compaction apart from the caps on compactions without a task or progress.
 async function regimeCompacted() {
   edit(stateFile(), (v) => ({ ...v, compactionsSinceTask: 0, compactionsSinceProgress: 0 }));
   await ar(['--session', 's-1', 'compacted']);
 }
-// ar_verdict for s-1, as the budget line calls it.
-function verdict(tokens, budget = 465000, window = 800000) {
-  const v = lib('AR_SESSION=s-1 ar_verdict "$1" "$2" "$3" 2>/dev/null', [tokens, budget, window]);
-  return { out: trim(v.stdout), status: v.status };
-}
-let v = verdict(464999);
-check('normal: under the budget', `${v.status}:${v.out}`, '0:ok 465000 normal');
-check('normal: ok leaves nothing pending', field('pending'), 'null');
-v = verdict(465000);
-check('normal: at the budget, compact', `${v.status}:${v.out}`, '0:compact 465000 normal');
-check('compact is pending', field('pending'), 'compact');
-// In execute only an ok below the task boundary (limit - budget/5) cancels it.
-v = verdict(371999);
-check('an ok after a compact cancels the compaction', `${v.out}:${field('pending')}`, 'ok 465000 normal:null');
-await regimeCompacted();
-v = verdict(395249);
-check('after a compaction under 85% of the budget: normal', `${v.out}:${field('pending')}`, 'ok 465000 normal:null');
-await regimeCompacted();
-check('after a compaction at 85% of the budget: high', verdict(395250).out, 'ok 720000 high');
-check('high: under 90% of the window', verdict(719999).out, 'ok 720000 high');
-v = verdict(720000);
-check('high: at 90% of the window, compact', `${v.status}:${v.out}`, '0:compact 720000 high');
-await regimeCompacted();
-check('after a compaction under 85% of the window: high stays', verdict(679999).out, 'ok 720000 high');
-await regimeCompacted();
-check('after a small compaction: back to normal', verdict(100000).out, 'ok 465000 normal');
-await regimeCompacted();
-v = verdict(680000);
-check('after a compaction at 85% of the window: handoff', `${v.status}:${first(v.out)}`, '0:handoff');
-check('a handoff stays pending', field('pending'), 'handoff');
-v = verdict(10000);
-check('a re-probe before clear still hands off', `${v.status}:${first(v.out)}`, '0:handoff');
-await ar(['--session', 's-1', 'clear', '--phase']);
-v = verdict(10000);
-check('a pending clear answers handoff', `${v.status}:${first(v.out)}`, '0:handoff');
-await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
-await regimeCompacted();
-check('another budget and window', verdict(260000, 300000, 400000).out, 'ok 360000 high');
 check('verdict is no subcommand', await quiet(ar(['--session', 's-1', 'verdict', '--tokens', '1', '--budget', '1', '--window', '1'])), '2');
 
-// --- an ok verdict clears a resume the cockpit never confirmed ---
+// --- a rebind leaves a resume pending until the cockpit confirms it ---
 await ar(['--session', 's-1', 'clear', '--phase']);
 await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
 check('rebind: a resume is pending', field('pending'), 'resume');
-v = verdict(10000);
-check('an ok verdict clears a stale resume', `${v.status}:${first(v.out)}:${field('pending')}`, '0:ok:null');
-
-// --- an unknown window never asks for a size-based compaction (R17) ---
-edit(stateFile(), (s) => ({ ...s, pending: 'after-compact' }));
-v = verdict(900000, 465000, 0);
-check('unknown window: unknown, exit 3, nothing pending', `${v.status}:${first(v.out)}:${field('pending')}`, '3:unknown:null');
+await ar(['--session', 's-1', 'resumed']);
 
 // --- after-compact measures the session it names ---
 edit(stateFile(), (s) => ({ ...s, phase: 'spec' }));
@@ -227,18 +181,11 @@ await regimeCompacted();
 m = await measure();
 check('after-compact in execute: 85% of the window still hands off', `${m.status}:${first(m.out)}`, '5:handoff');
 
-// --- a final-phase compaction leaves the next one due at the limit ---
+// --- a final-phase compaction records no exemption ---
 await startS1();
 await ar(['--session', 's-1', 'phase', 'final']);
-v = verdict(465000);
-check('final, before a compaction: at the budget, compact', `${v.status}:${first(v.out)}`, '0:compact');
 await ar(['--session', 's-1', 'compacted']);
 check('a final-phase compaction records no exemption', field('finalCompacted'), 'null');
-v = verdict(750000);
-check('final, after a compaction: compact past hard', `${v.status}:${first(v.out)}:${field('pending')}`, '0:compact:compact');
-await ar(['--session', 's-1', 'phase', 'finish']);
-v = verdict(900000);
-check('finish, after a final-phase compaction: compact', `${v.status}:${first(v.out)}`, '0:compact');
 
 // --- The Node checks of the retired node-port-auto-run suite, on their own HOME ---
 {
