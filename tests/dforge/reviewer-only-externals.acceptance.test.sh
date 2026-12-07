@@ -235,8 +235,8 @@ t_A2() {
   STUB_REFUSE_ONCE=1 STUB_AGY_REFUSE_MODEL=claude-opus-5-5 panel heavy
   check "A2: a refused Astra falls back to gpt-6.2-sol" "$(model_of "$(sline codex)") $(sval "$(sline codex)" status)" "gpt-6.2-sol/xhigh FALLBACK"
   check "A2: Codex tried Astra, then Sol, and nothing else" "$(turns)" "gpt-6.2-astra/xhigh gpt-6.2-sol/xhigh "
-  check "A2: a refused Opus falls back to gemini-4-argon high" "$(model_of "$(sline agy)") $(sval "$(sline agy)" status)" "gemini-4-argon/high FALLBACK"
-  check "A2: agy was asked for Opus, then Argon, and nothing else" "$(agy_models)" "claude-opus-5-5 gemini-4-argon "
+  check "A2: a refused Opus falls back to gemini-4-carbon high" "$(model_of "$(sline agy)") $(sval "$(sline agy)" status)" "gemini-4-carbon/high FALLBACK"
+  check "A2: agy was asked for Opus, then Carbon, and nothing else" "$(agy_models)" "claude-opus-5-5 gemini-4-carbon "
   check "A2: agy ran exactly two print calls" "$(agy_prints)" "2"
 
   fresh; settings true true
@@ -307,8 +307,8 @@ t_A3() {
   fresh; settings true true
   # The first run's quota error lands on the Claude row; with Claude off, the
   # second lands on the Gemini row and marks the family.
-  STUB_AGY_MODE=error STUB_AGY_ERROR='RESOURCE_EXHAUSTED quota for gemini-4-argon. Resets in 2h' panel heavy
-  STUB_AGY_MODE=error STUB_AGY_ERROR='RESOURCE_EXHAUSTED quota for gemini-4-argon. Resets in 2h' panel heavy
+  STUB_AGY_MODE=error STUB_AGY_ERROR='RESOURCE_EXHAUSTED quota for gemini-4-carbon. Resets in 2h' panel heavy
+  STUB_AGY_MODE=error STUB_AGY_ERROR='RESOURCE_EXHAUSTED quota for gemini-4-carbon. Resets in 2h' panel heavy
   : > "$STUB_AGY_ARGS_LOG"
   panel heavy
   skipped_check "agy quota marked by an earlier run" agy quota
@@ -508,9 +508,9 @@ t_A7() {
 
   : > "$STUB_AGY_ARGS_LOG"; rm -f "$STUB_EVENT_LOG" "$STUB_CALL_FILE"
   panel heavy
-  check "A7: the next heavy panel runs agy on gemini-4-argon high" "$(model_of "$(sline agy)")" "gemini-4-argon/high"
+  check "A7: the next heavy panel runs agy on gemini-4-carbon high" "$(model_of "$(sline agy)")" "gemini-4-carbon/high"
   check "A7: the next heavy agy run is not a failure" "$(sval "$(sline agy)" status)" "OK"
-  check "A7: agy was asked for Argon only" "$(agy_models)" "gemini-4-argon "
+  check "A7: agy was asked for Carbon only" "$(agy_models)" "gemini-4-carbon "
   check "A7: agy was given the high effort" "$(grep -A1 -x -e '--effort' "$STUB_AGY_ARGS_LOG" | grep -v -e '^--' | tr '\n' ' ')" "high "
   check "A7: the next heavy panel still runs Astra" "$(model_of "$(sline codex)")" "gpt-6.2-astra/xhigh"
   check "A7: the next heavy panel counts both lists" "$(tail -1 <<<"$out")" "panel tier=heavy lists=2"

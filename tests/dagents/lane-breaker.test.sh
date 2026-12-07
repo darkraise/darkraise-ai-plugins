@@ -31,7 +31,7 @@ PLAN="$REPO/docs/plan.md"
 ledger() { printf '%s\n' '# SDD ledger — plan: docs/plan.md' "$@" > "$LEDGER"; }
 breaker() { bash "$BREAKER" "$PLAN" "$1" 2>&1; }
 
-AGY1='Task 1: implementer impl-sonnet-low (assigned; base aaaaaaa; executor agy gemini-3.8-flash/medium, thread t1)'
+AGY1='Task 1: implementer impl-sonnet-low (assigned; base aaaaaaa; executor agy gemini-4-hydrogen/medium, thread t1)'
 HB1='Task 1: fix round 1/2 (0 addressed, 2 open — x; commits aaaaaaa..aaaaaaa; HANDBACK to impl-sonnet-low)'
 AGY4='Task 4: implementer impl-sonnet-low (assigned; base ddddddd; executor agy claude-sonnet-5-5/medium, thread t4)'
 HB4='Task 4: fix round 2/2 (0 addressed, 1 open — y; commits ddddddd..ddddddd; HANDBACK to impl-sonnet-low)'

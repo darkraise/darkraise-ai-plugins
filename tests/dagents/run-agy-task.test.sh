@@ -80,15 +80,15 @@ check "rejects a model absent from agy-assignment" "$(dry_rc --model gpt-4o --ef
 check "rejects a codex model" "$(dry_rc --model gpt-6.2-sol --effort medium)" "2"
 check "rejects xhigh, which only codex accepts" "$(dry_rc --model claude-sonnet-5-5 --effort xhigh)" "2"
 check "rejects a multi-word effort" "$(dry_rc --model claude-sonnet-5-5 --effort 'medium high')" "2"
-check "rejects a rung with no agy-timeout row" "$(dry_rc --model gemini-3.8-flash --effort low)" "2"
-check "names the missing agy-timeout row" "$(grep -c 'no agy-timeout row for gemini-3.8-flash/low' "$fixture/err")" "1"
+check "rejects a rung with no agy-timeout row" "$(dry_rc --model gemini-4-hydrogen --effort low)" "2"
+check "names the missing agy-timeout row" "$(grep -c 'no agy-timeout row for gemini-4-hydrogen/low' "$fixture/err")" "1"
 check "rejects claude-opus-5-5, which no agy block names" "$(dry_rc --model claude-opus-5-5 --effort high)" "2"
 check "the refusal names both blocks" \
   "$(grep -c 'model is not an agy-assignment or agy-successor rung: claude-opus-5-5' "$fixture/err")" "1"
-check "admits Argon low from agy-assignment" \
-  "$(dry --model gemini-4-argon --effort low | sed -n '2p' | jq -r '.timeoutSeconds')" "900"
-check "admits Argon high from agy-assignment" \
-  "$(dry --model gemini-4-argon --effort high | sed -n '2p' | jq -r '.timeoutSeconds')" "1500"
+check "admits Carbon low from agy-assignment" \
+  "$(dry --model gemini-4-carbon --effort low | sed -n '2p' | jq -r '.timeoutSeconds')" "900"
+check "admits Carbon high from agy-assignment" \
+  "$(dry --model gemini-4-carbon --effort high | sed -n '2p' | jq -r '.timeoutSeconds')" "1500"
 check "admits a Claude rung named only in agy-successor" "$(dry_rc --model claude-sonnet-5-5 --effort high)" "0"
 check "rejects a non-numeric timeout" "$(dry_rc --model claude-sonnet-5-5 --effort medium --timeout 30m)" "2"
 check "rejects an unknown flag" "$(dry_rc --model claude-sonnet-5-5 --effort medium --bogus x)" "2"
@@ -131,7 +131,7 @@ GATE_STUB_LINE='agy-gate usable=true reason=ok review=false lane=true resets_at=
 check "a gate line without the fallback field refuses a Claude model" "$?" "2"
 check "the refused Claude runs never launch agy" "$(calls)" "$n"
 newwork fallback-gemini
-GATE_STUB_LINE="$FB_OFF" run --model gemini-3.8-flash --effort medium
+GATE_STUB_LINE="$FB_OFF" run --model gemini-4-hydrogen --effort medium
 check "a Gemini model still runs while the fallback is off" "$?" "0"
 check "the Gemini run launched agy" "$(calls)" "$((n + 1))"
 
@@ -213,7 +213,7 @@ run --resume other-thread
 check "a resume with another thread is refused" "$?" "2"
 run --effort high --resume conv-1
 check "a resume with another effort is refused" "$?" "2"
-run --model gemini-4-argon --effort high --resume conv-1
+run --model gemini-4-carbon --effort high --resume conv-1
 check "a resume with another model is refused" "$?" "2"
 check "a refused resume never reaches agy" "$(calls)" "$n"
 
@@ -485,7 +485,7 @@ QUOTA_BARE='Quota exceeded for this account'
 # A Gemini quota closes the lane until the reset the error names (A6, A14).
 seed_open; newwork lane-reset
 before=$(date -u +%s)
-STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-3.8-flash --effort medium
+STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-4-hydrogen --effort medium
 after=$(date -u +%s)
 epoch=$(sfield .resets_at_epoch)
 check "a Gemini quota closes the lane" "$(session_state)" "false/false/quota"
@@ -496,7 +496,7 @@ check "the report says the lane was marked until the reset" "$(quota_lines 2)" "
 
 # Without a reset the lane stays closed for the session (A10).
 seed_open; newwork lane-bare
-STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_BARE" run --model gemini-3.8-flash --effort medium
+STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_BARE" run --model gemini-4-hydrogen --effort medium
 check "a Gemini quota with no reset closes the lane for the session" \
   "$(session_state)/$(sfield .resets_at_epoch)" "false/false/quota/null"
 check "the report says the lane was marked" "$(quota_lines 1)" "reason=quota marked=lane "
@@ -525,7 +525,7 @@ saved_sessions=$DAGENTS_AGY_SESSION_DIR
 printf 'not a directory\n' > "$fixture/blocker"
 export DAGENTS_AGY_SESSION_DIR="$fixture/blocker/sessions"
 newwork mark-failed-lane
-STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-3.8-flash --effort medium
+STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-4-hydrogen --effort medium
 check "a lane mark that cannot be written reports marked=none" "$(quota_lines 1)" "reason=quota marked=none "
 newwork mark-failed-fallback
 STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run
@@ -534,13 +534,13 @@ export DAGENTS_AGY_SESSION_DIR=$saved_sessions
 
 rm -rf "$DAGENTS_AGY_SESSION_DIR"
 newwork session-text
-STUB_AGY_MODE=text STUB_AGY_TEXT="RESOURCE_EXHAUSTED: try later" run --model gemini-3.8-flash --effort medium
+STUB_AGY_MODE=text STUB_AGY_TEXT="RESOURCE_EXHAUSTED: try later" run --model gemini-4-hydrogen --effort medium
 check "a plain-text quota turns agy off for the session" "$(session_state)" "false/false/quota"
 # stderr can carry output of the commands the model ran, so a quota word there
 # labels the run but marks nothing (A11).
 rm -rf "$DAGENTS_AGY_SESSION_DIR"
 newwork session-stderr
-PATH="$fixture/stderrshim:$PATH" run --model gemini-3.8-flash --effort medium
+PATH="$fixture/stderrshim:$PATH" run --model gemini-4-hydrogen --effort medium
 check "a quota seen only on stderr is still reported as quota" "$(grep -c '^reason=quota$' "$R")" "1"
 check "a quota seen only on stderr reports marked=none" "$(quota_lines 1)" "reason=quota marked=none "
 check "a quota seen only on stderr leaves the session file absent" "$([ -e "$session_file" ] && echo yes || echo no)" "no"
@@ -556,12 +556,12 @@ if [ "$SPAWNABLE" = yes ]; then
     | sed -n 's/.* usable=\([a-z]*\) reason=\([^ ]*\) .* lane=\([a-z]*\) .*/\1 \2 \3/p'; }
   check "the real gate opens the lane on a trusted, signed-in stub" "$(gate_fields)" "true ok true"
   newwork quota
-  STUB_AGY_MODE=error STUB_AGY_ERROR="quota exceeded" run --model gemini-3.8-flash --effort medium
+  STUB_AGY_MODE=error STUB_AGY_ERROR="quota exceeded" run --model gemini-4-hydrogen --effort medium
   check "a quota run through the real gate is not DONE" "$?" "1"
   check "the gate reports quota after the run" "$(gate_fields)" "false quota false"
   check "the gate keeps quota through --refresh" "$(gate_fields --refresh)" "false quota false"
   n=$(calls)
-  run --task-id task-two --model gemini-3.8-flash --effort medium
+  run --task-id task-two --model gemini-4-hydrogen --effort medium
   check "the next wrapper call is refused" "$?" "2"
   check "the next wrapper call names quota" "$(grep -c 'agy lane is off for this session (quota)' "$fixture/err")" "1"
   check "the next wrapper call never runs agy" "$(calls)" "$n"
@@ -569,7 +569,7 @@ if [ "$SPAWNABLE" = yes ]; then
   # A reset time ends the lane mark: once it has passed, the gate probes again (A6).
   rm -rf "$DAGENTS_AGY_SESSION_DIR"; gate_line >/dev/null
   newwork quota-reset
-  STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-3.8-flash --effort medium
+  STUB_AGY_MODE=error STUB_AGY_ERROR="$QUOTA_RESET" run --model gemini-4-hydrogen --effort medium
   epoch=$(sfield .resets_at_epoch)
   check "the gate prints the lane's reset time" "$(gate_line)" \
     "agy-gate usable=false reason=quota review=false lane=false resets_at=$(iso "$epoch") fallback=on fallback_resets_at=- source=cache"
@@ -585,7 +585,7 @@ if [ "$SPAWNABLE" = yes ]; then
     "agy-gate usable=true reason=ok review=false lane=true resets_at=- fallback=off fallback_resets_at=$(iso "$epoch") source=cache"
   n=$(calls)
   newwork fallback-gate-gemini
-  run --model gemini-3.8-flash --effort medium
+  run --model gemini-4-hydrogen --effort medium
   check "a Gemini run still launches agy while the fallback is off" "$(calls)" "$((n + 1))"
   newwork fallback-gate-claude
   run
