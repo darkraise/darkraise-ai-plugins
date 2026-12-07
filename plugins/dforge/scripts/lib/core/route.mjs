@@ -305,12 +305,11 @@ export function routeHeld(plan, path, ctx) {
   return `${where}\t${sid}`;
 }
 
-// route_rows: classify the open rows LINES, each
+// Classify the open rows LINES, each
 // "<register>\t<id>\t<item>\t<assigned>\t<acceptance>\t<state>\t<note>". CTX:
-// root, finished, ms and outsideMs (ROUTE_ROOT, ROUTE_FINISHED, ROUTE_MS,
-// ROUTE_OUTSIDE_MS) and the helpers. Returns what route_rows sets: kind,
-// target, action, launchCmd, launchPlan, launchDir, held, waiting, built,
-// stale, elsewhere and unrecorded (ROUTE_*).
+// root, finished, ms and outsideMs, and the helpers. Returns kind, target,
+// action, launchCmd, launchPlan, launchDir, held, waiting, built, stale,
+// elsewhere and unrecorded.
 export function routeRows(lines, ctx) {
   const r = { kind: '', target: '', action: '', launchCmd: '', launchPlan: '', launchDir: '', held: '', waiting: '', built: '', stale: '', elsewhere: '', unrecorded: '' };
   const add = (list, id) => (r[list] = `${r[list] ? `${r[list]}, ` : ''}#${id}`);

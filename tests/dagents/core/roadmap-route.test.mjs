@@ -15,10 +15,11 @@ const win32 = process.platform === 'win32';
 const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
 const LIB = slash(fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/', import.meta.url)));
 
-// Every lib/roadmap.sh and lib/route.sh function the inventory places in
-// roadmap.mjs or route.mjs, the plan rows of lib/register.sh, the
-// lib/depth.sh and lib/executor-session.sh reads, and review-route's --task
-// route, which next-step starts.
+// The shell name of every function the inventory places in roadmap.mjs or
+// route.mjs, the plan rows of lib/register.sh, the lib/depth.sh and
+// lib/executor-session.sh reads, and review-route's --task route, which
+// next-step starts. The routing functions have no shell twin: their cases
+// replay recordings.
 const FUNCTIONS = `_roadmap_ws_load _roadmap_is_roadmap roadmap_path roadmap_file roadmap_scan roadmap_rows roadmap_current
 roadmap_registers _programme_cell _programme_spec programme_registers _programme_parents _programme_scope_plan _programme_scope_all
 programme_scope _spec_plan_files _route_counted _route_covers _route_class _route_held route_rows register_plan_rows
@@ -200,8 +201,8 @@ function nodeCall(fn, shape) {
   }
 }
 
-// next-step's own helpers, which lib/route.sh calls: the same small rule on
-// each side.
+// next-step's own helpers, which the routing functions call: the same small
+// rule on each side.
 const HELPERS_SH = `plan_name() { printf '%s\\n' "$2"; }
 plan_finished() { local f; f="$(dirname "$(dagents_resolve "$2" "$1")")/completed.md"; [ -f "$f" ] && grep -qF "\\\`$2\\\`" "$f"; }
 execution_launch() { grep -oE 'claude --model [^ \`]+ --effort [^ \`]+' <<<"$1" | head -n 1 || true; }

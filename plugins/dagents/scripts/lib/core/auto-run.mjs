@@ -735,7 +735,7 @@ function setCovers(file, spec) {
   }
 }
 
-// ar_start after its checks: the register, then the run under the run
+// A start after its checks: the register, then the run under the run
 // directory's lock.
 function startBound(spec, given, force, iso) {
   let register = given;
@@ -872,8 +872,8 @@ function start(argv) {
 
 // ---- resume -----------------------------------------------------------------
 
-// ar_guard: the rule a task step here would break (1 the run's base, 2 off an
-// in-place run's branch, 3 a worktree run's primary), or 0.
+// The rule a task step here would break (1 the run's base, 2 off an in-place
+// run's branch, 3 a worktree run's primary), or 0.
 function arGuard() {
   const iso = get('isolation');
   const head = sub(git(['symbolic-ref', '--short', '-q', 'HEAD'], { quietErr: true }).stdout.replace(/\r/g, ''));
@@ -1190,8 +1190,8 @@ function staleBlock(file, stopLine) {
   return lines.join('\n');
 }
 
-// ar_stop_stale: stop, from any session, every active run here whose owner
-// is gone, and print what each leaves undecided. The caller's own run is
+// Stop, from any session, every active run here whose owner is gone, and
+// print what each leaves undecided. The caller's own run is
 // never stopped. DEAD stops only a surely dead owner's run; NAMED, each --run
 // id padded with spaces (AR_STALE_RUNS), limits the runs considered and keeps
 // a named run whose beat is unreadable; DRY says what would stop and changes
@@ -1291,8 +1291,7 @@ function rebind(args) {
 
 // ---- clear ------------------------------------------------------------------
 
-// ar_fenced FILE HEADING: the lines of the first fence after the line that
-// starts with HEADING.
+// The lines of FILE's first fence after the line that starts with HEADING.
 export function fenced(file, heading) {
   let text;
   try {

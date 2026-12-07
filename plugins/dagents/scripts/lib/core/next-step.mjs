@@ -1012,8 +1012,8 @@ function compute(argv, opts) {
         nextLine = `Read \`${spec}\` for the sub-project after ${k || 'this one'} — the plan's Program line names no next step.`;
       }
     } else {
-      // A held task waits for its group review: its last Task line, read as
-      // ledger_blocked reads them, is `awaiting group review`.
+      // A held task waits for its group review: its last Task line is
+      // `awaiting group review`.
       let heldTasks = [];
       if (hasLedger === 1) {
         const held = new Map();

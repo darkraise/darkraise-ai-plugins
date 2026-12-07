@@ -13,8 +13,9 @@ const slash = (p) => (win32 ? p.replace(/\\/g, '/') : p);
 const PLUGIN = slash(fileURLToPath(new URL('../../../plugins/dforge', import.meta.url)));
 const LIB = `${PLUGIN}/scripts/lib`;
 
-// Every lib/in-flight.sh and lib/preflight.sh function the inventory places
-// in in-flight.mjs or preflight.mjs.
+// The shell name of every function the inventory places in in-flight.mjs or
+// preflight.mjs. The preflight functions have no shell twin: their cases
+// replay recordings.
 const FUNCTIONS = `inflight_mtime inflight_idle inflight_scan inflight_text inflight_list inflight_source inflight_since
 _preflight_space _preflight_first preflight_run`.split(/\s+/);
 

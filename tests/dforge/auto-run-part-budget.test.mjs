@@ -203,7 +203,7 @@ await startS1();
 await ar(['--session', 's-1', 'attach', '--plan', 'docs/plan.md']);
 await ar(['--session', 's-1', 'phase', 'final']);
 await ar(['--session', 's-1', 'phase', 'finish']);
-// The prompt next-step writes for a clean final review (next-step.test.sh).
+// The prompt next-step writes for a clean final review (next-step-plan.test.mjs).
 const finishPrompt = 'Resume `docs/plan.md` with dforge:resume-execution. Run dforge:finishing-a-development-branch.';
 kept = read(stored);
 write(stored, lines(kept).map((l) => (l === 'Execute docs/plan.md with dforge:executing-plans.' ? finishPrompt : l)).join('\n') + '\n');
