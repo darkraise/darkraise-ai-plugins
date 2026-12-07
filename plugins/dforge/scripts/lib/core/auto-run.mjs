@@ -56,8 +56,9 @@ const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--i
        auto-run preflight --isolation worktree|in-place
 pending prints compact, after-compact, handoff, clear, resume, switch or none.
 clear --phase is for a phase transition (the switch or finishing) and never a
-      self-resume; a plain clear is one, and the third in a row stops the run
-      (exit 5).
+      self-resume; a plain clear is one, and the run stops (exit 5) at the
+      third in a row without a completed task (execute) or without progress
+      (other phases), or at the sixth in one phase outside execute.
 stop --stale stops every run here whose owner session is gone, from any
       session but never the caller's own, and prints each one's pending
       decisions and rulings; exit 3 when no owner is gone.
@@ -550,6 +551,7 @@ function reviewSkipped(args) {
 
 const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
 const AR_RESUME_CAP = 3;
+const AR_RESUME_CEILING = 6;
 const win32 = process.platform === 'win32';
 const sessionId = () => process.env.AR_SESSION || '';
 const isFile = (file) => Boolean(stat(file)?.isFile());
@@ -887,7 +889,7 @@ function startBound(spec, given, force, iso) {
     phase: 'spec', regime: 'normal', pending: null, resumePrompt: null, launch: null,
     failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [],
     setupDue: false, stalls: 0, stalledAt: null, compactionsSinceTask: 0,
-    progressMark: null, compactionsSinceProgress: 0,
+    progressMark: null, compactionsSinceProgress: 0, resumePhase: null, phaseResumes: 0,
     totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
     isolation: iso, branch: null, branchBase: null, carried: null,
     startCheckout: started === '' ? null : started,
@@ -1103,7 +1105,7 @@ function resumeLocked(path) {
     Object.assign(s, {
       stopped: null, stoppedAt: null, stoppedKind: null, stalls: 0, resumes: 0, failures: 0, apiErrors: 0,
       compactionsSinceTask: 0, progressMark: null, compactionsSinceProgress: 0, stalledAt: null, pending: null,
-      resumePrompt: null, launch: null, version, root,
+      resumePhase: null, phaseResumes: 0, resumePrompt: null, launch: null, version, root,
     });
     return s;
   });
@@ -1561,11 +1563,22 @@ function arClear(isPhase) {
     return 4;
   }
   if (!isPhase) {
+    const mark = get('phase') === 'execute' ? '' : progressMark();
     const rc = capped('', (s, capStop) => {
-      s.resumes = alt(s.resumes, 0) + 1;
-      return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      if (field(s, 'resumePhase') !== s.phase) Object.assign(s, { resumes: 0, phaseResumes: 0, resumePhase: s.phase });
+      if (s.phase === 'execute') {
+        s.resumes = alt(s.resumes, 0) + 1;
+        return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      }
+      const phase = jqText(field(s, 'phase'));
+      s.phaseResumes = alt(s.phaseResumes, 0) + 1;
+      s.resumes = s.progressMark === mark ? alt(s.resumes, 0) + 1 : 1;
+      s.progressMark = mark;
+      // Without progress wins when both limits are reached at once.
+      if (s.resumes >= AR_RESUME_CAP) return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes in ${phase} without progress`);
+      return capStop(s, s.phaseResumes, AR_RESUME_CEILING, `${AR_RESUME_CEILING} self-resumes in ${phase}`);
     });
-    if (rc === 5) warn(`auto-run: stopped — ${AR_RESUME_CAP} self-resumes in a row without a completed task`);
+    if (rc === 5) warn(`auto-run: stopped — ${get('stopped')}`);
     if (rc !== 0) return rc;
   }
   const rc = arUpdate((s) => {
