@@ -181,7 +181,7 @@ _fl_free_or_fail() {
   fi
 }
 
-# _fl_gone_settled JSON — fl_settled_json for a held lock whose holder is
+# _fl_gone_settled JSON — the settled form of a held lock whose holder is
 # gone: nothing when fl_frees, else the lock failed at the base's current head.
 _fl_gone_settled() {
   fl_frees "$1" && return 0
