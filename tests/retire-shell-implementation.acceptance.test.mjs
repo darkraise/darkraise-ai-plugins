@@ -11,19 +11,26 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, delimiter, dirname as pathDirname, join as pathJoin, relative as pathRelative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
+// Git Bash reads a path with forward slashes: with backslashes a script cannot find its own directory.
+const slash = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
+const join = (...parts) => slash(pathJoin(...parts));
+const dirname = p => slash(pathDirname(p));
+const relative = (from, to) => slash(pathRelative(from, to));
+
 const HEAVY = process.env.RETIRE_SHELL_ACCEPTANCE === '1' ? false : 'reruns whole suites; set RETIRE_SHELL_ACCEPTANCE=1 to run';
-const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '');
+const ROOT = slash(fileURLToPath(new URL('../', import.meta.url))).replace(/\/$/, '');
 const BASE = 'ee17f002ea7d5dfd478752b239d63a831f41dfe7';
 const PLUGINS = [
   { name: 'dforge', P: 'DFORGE', state: '.dforge', docs: 'docs/dforge', root: join(ROOT, 'plugins/dforge') },
   { name: 'dagents', P: 'DAGENTS', state: '.dagents', docs: 'docs/dagents', root: join(ROOT, 'plugins/dagents') },
 ];
 const NOW = 1796000000;
-const BASH = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+// Node on Windows starts a program by its Windows path, not by the /usr/bin spelling Git Bash prints.
+const BASH = spawnSync('bash', ['-c', process.platform === 'win32' ? 'cygpath -m "$(command -v bash)"' : 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
 const CHECKOUT_ONLY = process.platform === 'win32' ? 'win32' : process.platform;
 
 const read = path => readFileSync(join(ROOT, path), 'utf8');
@@ -36,12 +43,13 @@ const NO_BASE = gitRoot('cat-file', '-e', `${BASE}^{commit}`).status === 0 ? fal
 
 function cleanEnv(extra = {}) {
   const env = {};
-  for (const name of ['PATH', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM']) if (process.env[name] !== undefined) env[name] = process.env[name];
+  // The last four are what a Windows program needs to start and to find its temporary directory.
+  for (const name of ['PATH', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM', ...(process.platform === 'win32' ? ['SYSTEMROOT', 'PATHEXT', 'TEMP', 'TMP'] : [])]) if (process.env[name] !== undefined) env[name] = process.env[name];
   return { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', ...extra };
 }
 
 function scratch(t, prefix = 'rsi-') {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const dir = slash(realpathSync.native(mkdtempSync(join(tmpdir(), prefix))));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -101,7 +109,7 @@ function snapshot(baseDir, ...dirs) {
 // links to its other programs.
 function nonodePath(dir) {
   const out = [];
-  for (const d of (process.env.PATH ?? '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean)) {
+  for (const d of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
     if (existsSync(join(d, 'node')) || existsSync(join(d, 'node.exe'))) {
       const m = join(dir, 'nonode', d.replace(/[^A-Za-z0-9]/g, '_'));
       mkdirSync(m, { recursive: true });
@@ -112,7 +120,7 @@ function nonodePath(dir) {
       out.push(m);
     } else out.push(d);
   }
-  return out.join(':');
+  return out.join(delimiter);
 }
 
 const stdinFor = (sid, cwd) => JSON.stringify({ session_id: sid, cwd, transcript_path: '' });
@@ -146,10 +154,10 @@ test('A1: every auto-run subcommand and next-step mode starts node on the entry'
     const log = join(w.dir, 'node.log');
     const shim = join(w.dir, 'shim');
     mkdirSync(shim);
-    const real = process.execPath;
+    const real = slash(process.execPath);
     writeFileSync(join(shim, 'node'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`);
     chmodSync(join(shim, 'node'), 0o755);
-    w.env.PATH = `${shim}:${w.env.PATH}`;
+    w.env.PATH = `${shim}${delimiter}${w.env.PATH}`;
     const usage = w.script('auto-run', []).stderr;
     const subs = new Set();
     for (const line of usage.split('\n')) {
@@ -357,7 +365,7 @@ test('A5: under MSYS and Cygwin dr_locked takes BASE.lockd and creates no BASE.l
       writeFileSync(l.stub, `#!/bin/sh\nprintf 'ran\\n' >> '${join(l.dir, 'flock.calls')}'\nexit 0\n`);
       chmodSync(l.stub, 0o755);
       if (!named) copyFileSync(l.stub, join(l.dir, 'flock'));
-      const r = l.run(named ? { [`${p.P}_FLOCK`]: l.stub } : { PATH: `${l.dir}:${process.env.PATH}` });
+      const r = l.run(named ? { [`${p.P}_FLOCK`]: l.stub } : { PATH: `${l.dir}${delimiter}${process.env.PATH}` });
       assert.equal(r.status, 7);
       assert.equal(l.calls(), '', `${p.name}: the stand-in is never run`);
       assert.deepEqual(l.listing().sort(), ['run.json.lockd'], `${p.name}: BASE.lockd only`);
@@ -381,11 +389,11 @@ test('A6: a shell dr_locked holder and a Node auto-run writer of one run file ne
     const held = join(w.dir, 'held');
     const holder = `. '${join(p.root, 'scripts/lib/lock.sh')}'; dr_locked '${file}' sh -c ": > '${held}'; sleep 3; rm -f '${held}'"`;
     const { spawn } = await import('node:child_process');
-    const child = spawn(BASH, ['-c', holder], { env: { ...w.env, PATH: `${bin}:${w.env.PATH}` }, stdio: 'ignore' });
+    const child = spawn(BASH, ['-c', holder], { env: { ...w.env, PATH: `${bin}${delimiter}${w.env.PATH}` }, stdio: 'ignore' });
     const start = Date.now();
     while (!existsSync(held) && Date.now() - start < 20000) await new Promise(r => setTimeout(r, 50));
     assert.ok(existsSync(held), 'the holder holds the lock');
-    const r = w.script('auto-run', ['--session', 's-lock', 'total', 'holds'], { env: { PATH: `${bin}:${w.env.PATH}`, DR_LOCK_TENTHS: '100' } });
+    const r = w.script('auto-run', ['--session', 's-lock', 'total', 'holds'], { env: { PATH: `${bin}${delimiter}${w.env.PATH}`, DR_LOCK_TENTHS: '100' } });
     assert.equal(existsSync(held), false, `${p.name}: the writer finished only after the holder released (status ${r.status}, ${r.stderr})`);
     await new Promise(res => child.on('close', res));
   }
