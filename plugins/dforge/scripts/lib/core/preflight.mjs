@@ -128,7 +128,7 @@ export function preflight(isolation) {
   }
 
   // What a start here would refuse or report, judged without writing: a gone
-  // holder's finish lock reads as fl_settle would leave it.
+  // holder's finish lock reads as a settle would leave it.
   const here = quiet(() => arHere());
   if (here) {
     const blockers = quiet(() => arBlockers(here, iso));

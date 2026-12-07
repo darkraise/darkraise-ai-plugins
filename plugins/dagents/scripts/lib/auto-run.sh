@@ -35,7 +35,8 @@ ar_primary_root() { plan_primary_root; }
 
 # ar_in_primary — true in the primary checkout. A worktree run's tasks run in
 # a linked worktree (dagents:using-git-worktrees), so a task step here would
-# land on the run's base; ar_guard applies it to worktree runs only.
+# land on the run's base; auto-run guard (arGuard in core/auto-run.mjs)
+# applies it to worktree runs only.
 ar_in_primary() {
   local dir common
   dir=$(git rev-parse --absolute-git-dir 2>/dev/null) || return 1
@@ -333,7 +334,7 @@ ar_settle_workspace() {
     echo "auto-run: the run's workspace is $ws; run phase execute there" >&2
     return 4
   fi
-  # A worktree run never executes in the primary (ar_guard rule 3).
+  # A worktree run never executes in the primary (auto-run guard's rule 3).
   if [ "$(ar_get isolation)" != in-place ] && ar_in_primary; then return 0; fi
   AR_LOCK_PRIMARY=$primary ar_dir_locked _ar_record_workspace "$path" "$here"
 }

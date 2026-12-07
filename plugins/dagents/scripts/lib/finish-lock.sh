@@ -181,7 +181,7 @@ _fl_free_or_fail() {
   fi
 }
 
-# fl_settled_json — the lock as fl_settle would leave it, writing nothing:
+# fl_settled_json — the lock as a settle would leave it, writing nothing:
 # nothing for a free lock or a gone holder's lock that fl_frees, and a gone
 # holder's lock that it does not free as failed at the base's current head. An
 # unreadable lock reads as failed.

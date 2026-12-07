@@ -698,7 +698,7 @@ export function arPick(sid, runs) {
 const sessionId = () => process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
 
 // The caller's run file, or null when the session owns no run. AR_RUN_FILE
-// answers for AR_RUN_FILE_SESSION once ar_path_cache has set it.
+// answers for AR_RUN_FILE_SESSION once a caller has set the pair.
 export function arPath() {
   const sid = sessionId();
   if (!sid) return null;
@@ -1136,7 +1136,7 @@ export function arSettleWorkspace(strict) {
     warn(`auto-run: the run's workspace is ${ws}; run phase execute there`);
     return 4;
   }
-  // A worktree run never executes in the primary (ar_guard rule 3).
+  // A worktree run never executes in the primary (arGuard's rule 3).
   if (sub(arGet('isolation') ?? '') !== 'in-place' && arInPrimary()) return 0;
   return arDirLocked(() => arRecordWorkspace(path, here, { lockPrimary: primary }), { lockPrimary: primary });
 }
