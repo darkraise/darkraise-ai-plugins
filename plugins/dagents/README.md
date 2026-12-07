@@ -197,10 +197,11 @@ procedure. A plan without a `**Parallelism:**` line runs exactly as before.
 Claude implementer, for quota offload onto a separate subscription and for a
 second model family in the loop. Two executors are registered. `agy`, the
 Antigravity CLI (priority 10, wrapper `scripts/run-agy-task.sh`), takes totals 0-8 at risk 2 or below,
-implementation only: totals 0-2 run on `gemini-3.8-flash` at medium effort, as
-the 2026-11-02 calibration record decided, totals 3-4 on `gemini-4-argon` at
-low effort and totals 5-8 on `gemini-4-argon` at high effort, as the
-2026-11-03 calibration record decided; Claude Sonnet
+implementation only: totals 0-2 run on `gemini-4-hydrogen` at medium effort,
+totals 3-4 on `gemini-4-carbon` at low effort and totals 5-8 on
+`gemini-4-carbon` at high effort, the unmeasured replacements for the models
+the 2026-11-02 and 2026-11-03 calibration records chose, which `agy` no longer
+lists; Claude Sonnet
 runs through `agy` only as the single retry after a Gemini run fails. Codex (priority 20) keeps the
 tasks `agy` refuses. Planning gives each task to the first ticked executor, in
 `executors ranked` order, whose gate admits it. The `agyLane` setting (`Agy
