@@ -120,8 +120,9 @@ AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} ar_version_check
 if [ "$ar_status" -eq 0 ]; then
   auto=1
   # Measured before the completion is recorded, so the close row comes first;
-  # printed last, so a compact verdict is the last thing the session reads.
-  if [ "$mode" = --final ]; then budget_out=$(budget --final); else budget_out=$(budget); fi
+  # printed last, so a handoff verdict is the last thing the session reads.
+  # shellcheck disable=SC2086 # --tail R is two words
+  budget_out=$(budget $mode)
   ar_out=$(AR_NO_BUDGET_LINE=1 bash "$HERE/auto-run" task-complete 2>&1); ar_rc=$?
   [ -z "$ar_out" ] || printf '%s\n' "$ar_out"
   if [ "$ar_rc" -eq 5 ]; then

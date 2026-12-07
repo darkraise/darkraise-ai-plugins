@@ -159,7 +159,7 @@ check "due: from another repository" "$status|$(field pending)|$([ -e "$(run_sta
 
 # --- line: the commands that change a run print its budget line last ---
 transcript s-d claude-opus-5-5 100000
-last() { tail -n 1 <<<"$1" | cut -c1-12; }
+last() { tail -n 1 <<<"$1" | cut -c1-6; }
 ar --session s-d start --spec "$SPEC" --force >/dev/null 2>&1
 git -C "$REPO" checkout -q -b auto/lines
 setf '.isolation = "in-place" | .branch = "auto/lines"'
@@ -167,11 +167,11 @@ o1=$(DFORGE_BUDGET=300000 ar --session s-d phase plan); s1=$?
 o2=$(DFORGE_BUDGET=300000 ar --session s-d phase execute); s2=$?
 o3=$(DFORGE_BUDGET=300000 ar --session s-d phase final); s3=$?
 check "line: phase plan, execute and final print the budget line last (A13)" \
-  "$s1|$(last "$o1")|$s2|$(last "$o2")|$s3|$(last "$o3")" "0|budget (auto|0|budget (auto|0|budget (auto"
+  "$s1|$(last "$o1")|$s2|$(last "$o2")|$s3|$(last "$o3")" "0|budget|0|budget|0|budget"
 setf '.phase = "execute"'
 o1=$(DFORGE_BUDGET=300000 ar --session s-d task-complete); s1=$?
 o2=$(DFORGE_BUDGET=300000 ar --session s-d ruling add "x"); s2=$?
-check "line: task-complete and ruling add print it last (A13)" "$s1|$(last "$o1")|$s2|$(last "$o2")" "0|budget (auto|0|budget (auto"
+check "line: task-complete and ruling add print it last (A13)" "$s1|$(last "$o1")|$s2|$(last "$o2")" "0|budget|0|budget"
 git -C "$REPO" checkout -q main
 o1=$(DFORGE_BUDGET=300000 ar --session s-d phase execute 2>/dev/null); s1=$?
 check "line: a refused command keeps its exit and prints none (A13)" "$s1|$(grep -c '^budget' <<<"$o1")" "4|0"
@@ -234,7 +234,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   np_ar "$A" --session s-a start --spec "$SPEC" --isolation in-place
   np_ar "$A" --session s-a phase spec
   NOLINE='' np_ar "$A" --session s-a phase plan
-  check "phase plan, the budget line last: printed" "$(cut -c1-27 "$NP/out")" "budget (auto): 100k of 300k"
+  check "phase plan, the budget line last: printed" "$(cut -c1-20 "$NP/out")" "budget: 100k of 300k"
   np_ar "$A" --session s-a phase execute
   check "phase execute, no branch recorded: refused" "$(cat "$NP/rc")" 4
   np_ar "$B" --session s-a phase execute
@@ -245,10 +245,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   np_ar "$A" --session s-a ruling add $'two\nlines'
   transcript s-a claude-opus-5-5 310000
   NOLINE='' np_ar "$A" --session s-a ruling add 'third'
-  check "ruling add, a compact verdict keeps exit 0: exit" "$(cat "$NP/rc")" 0
-  check "ruling add, a compact verdict keeps exit 0: pending" "$(_rs_field "$(run_state_file "$A" s-a)" pending)" compact
+  check "ruling add, a handoff verdict keeps exit 0: exit" "$(cat "$NP/rc")|$(grep -c -- ' — handoff — ' "$NP/out")" "0|1"
   transcript s-a claude-opus-5-5 100000
-  setf "$A" s-a '.pending = null'
 
   # failure, api-error, stalled: the caps
   setf "$A" s-a '.pending = "resume" | .failures = 1'

@@ -654,7 +654,7 @@ check "codex only: measured line" "$out" "budget: 150k measured — unknown — 
 check "codex only: exit 3" "$status" "3"
 rm -rf "$CODEX_HOME"; unset CODEX_HOME
 
-# --- an auto run bound to this session ---
+# --- an auto run bound to this session reads the attended line ---
 AUTO_T="$PROJ/auto-1.jsonl"
 settings 800000
 asst 300000 > "$AUTO_T"; record auto-1 "$AUTO_T"
@@ -664,59 +664,27 @@ date +%s > "$HOME/.claude/dforge/sessions/cockpit/auto-1"
 export CLAUDE_CODE_SESSION_ID=auto-1
 unset DFORGE_BUDGET
 run
-check "auto, unpinned: the derived budget at an 800k window" "$status:$out" "0:budget (auto): 300k of 604k (49%) — ok — source: record"
+check "auto, unpinned: the derived budget at an 800k window" "$status:$out" "0:budget: 300k of 604k (49%) — ok — source: record"
 export DFORGE_BUDGET=465000
 run
-check "auto: ok, exit 0" "$status:$out" "0:budget (auto): 300k of 465k (64%) — ok — source: record"
+check "auto: ok, exit 0" "$status:$out" "0:budget: 300k of 465k (64%) — ok — source: record"
 run --plan
 check "auto: --plan keeps its own limit" "$out" "budget (plan): 300k of 581k (51%) — ok — source: record"
 asst 470000 > "$AUTO_T"
 run
-check "auto: compact, exit 6" "$status:$out" "6:budget (auto): 470k of 465k (101%) — compact — source: record"
+check "auto: past the task budget, handoff, exit 5" "$status:$out" "5:budget: 470k of 465k (101%) — handoff — source: record"
 run --final
-check "auto: --final follows the run's rule" "$out" "budget (auto): 470k of 465k (101%) — compact — source: record"
+check "auto: --final is the final line" "$status:$out" "0:budget (final): 470k of 465k (101%) — ok — source: record"
 run --finish
-check "auto run: --finish prints the auto line" "${out:0:12}" "budget (auto"
+check "auto run: --finish prints the finishing line" "${out:0:18}" "budget (finishing)"
 AUTO_STATE_REPO="$REPO"
-jq '.pending = "handoff"' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
-run --final
-check "auto: --final hands off while a handoff is pending" "$status:$out" "5:budget (auto): 470k of 465k (101%) — handoff — source: record"
-# The high regime reaches 90% of the window in execute only; elsewhere hard caps it.
-jq '.phase = "execute"' "$(run_state_file "$AUTO_STATE_REPO")" > "$(run_state_file "$AUTO_STATE_REPO").tmp" && mv "$(run_state_file "$AUTO_STATE_REPO").tmp" "$(run_state_file "$AUTO_STATE_REPO")"
-(cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 compacted)
-asst 400000 > "$AUTO_T"
-run
-check "auto: the first reading after a compaction settles the regime" "$out" "budget (auto, high): 400k of 720k (55%) — ok — source: record"
-asst 725000 > "$AUTO_T"
-run
-check "auto, high: compact at 90% of the window" "$status:$out" "6:budget (auto, high): 725k of 720k (100%) — compact — source: record"
-(cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 compacted)
-asst 690000 > "$AUTO_T"
-run
-check "auto: a compaction that left 85% of the window hands off" "$status:$out" "5:budget (auto, high): 690k of 720k (95%) — handoff — source: record"
 asst 690000 > "$PROJ/auto-2.jsonl"
 CLAUDE_CODE_SESSION_ID=auto-2 run
 check "auto: another session keeps the task budget" "$status:$out" "5:budget: 690k of 465k (148%) — handoff — source: record"
 rm -f "$PROJ/auto-2.jsonl"
 asst 0 > "$AUTO_T"
 run
-has "auto: an unreadable size names the run's limit" "$out" "budget (auto, high): unknown of 720k — unknown — no usage entry in"
-date +%s > "$HOME/.claude/dforge/sessions/cockpit/auto-1"
-(cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 start --spec docs/s.md --register docs/r.md --force >/dev/null)
-run
-has "auto, normal: an unreadable size names the task budget" "$out" "budget (auto): unknown of 465k — unknown — no usage entry in"
-# A state the run cannot write: the flock file is a directory, and the lock
-# directory used without flock (Git for Windows) is a file.
-asst 470000 > "$AUTO_T"
-rm -f "$(run_state_file "$AUTO_STATE_REPO").lock"; mkdir "$(run_state_file "$AUTO_STATE_REPO").lock"; : > "$(run_state_file "$AUTO_STATE_REPO").lockd"
-DR_LOCK_TENTHS=2 run
-check "auto: a compact it cannot book is unknown, exit 3" "$status:$out" "3:budget (auto): unknown — unknown — the run's state could not be updated"
-rmdir "$(run_state_file "$AUTO_STATE_REPO").lock"; rm -f "$(run_state_file "$AUTO_STATE_REPO").lockd"
-(cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 compacted)
-rm -f "$(run_state_file "$AUTO_STATE_REPO").lock"; mkdir "$(run_state_file "$AUTO_STATE_REPO").lock"; : > "$(run_state_file "$AUTO_STATE_REPO").lockd"
-DR_LOCK_TENTHS=2 run
-check "auto: a compaction it cannot settle is unknown, exit 3" "$status:$out" "3:budget (auto): unknown — unknown — the run's state could not be updated"
-rmdir "$(run_state_file "$AUTO_STATE_REPO").lock"; rm -f "$(run_state_file "$AUTO_STATE_REPO").lockd"
+has "auto: an unreadable size names the task budget" "$out" "budget: unknown of 465k — unknown — no usage entry in"
 # --- --final after the last task's complete line starts the final phase ---
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/auto-1"
 (cd "$REPO" && bash "$HERE/../../plugins/dforge/scripts/auto-run" --session auto-1 start --spec docs/s.md --register docs/r.md --force >/dev/null)

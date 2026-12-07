@@ -434,47 +434,8 @@ ctx_source_text() {
   else printf '%s' "$CTX_SOURCE"; fi
 }
 
-ctx_auto_label() { # ctx_auto_label REGIME
-  if [ "$1" = high ]; then printf 'budget (auto, high)'; else printf 'budget (auto)'; fi
-}
-
-# ctx_auto_line TOKENS MODEL — the budget line while an auto run is bound
-# to this session (reference/auto-run.md): the run's rule replaces the task
-# budget, the tail, the final-phase limit and relaxed mode. Returns 0 ok,
-# 6 compact, 5 handoff, 3 when the run cannot be read or the model's window
-# is unknown. The run's rule needs the window (the high regime and the
-# after-compaction rule measure against it), so a pinned budget does not stand
-# in for an unknown one.
-ctx_auto_line() {
-  local tokens=$1 task=0 window out verdict limit regime label early=0
-  if window=$(ctx_window "$2"); then
-    task=$(ctx_pinned_budget)
-    [ -n "$task" ] || task=$(ctx_budget "$2")
-  else
-    window=0
-  fi
-  case ${DFORGE_BUDGET_CALLER:-} in task-close:* | task-brief:*) early=1 ;; esac
-  if ! out=$(ar_verdict "$tokens" "$task" "$window" "$early"); then
-    if [ "${out%% *}" = unknown ]; then
-      read -r _ _ regime <<<"$out"
-      echo "$(ctx_auto_label "$regime"): $(( (tokens + 500) / 1000 ))k measured — unknown — the model's window is unknown"
-    else
-      echo "budget (auto): unknown — unknown — the run's state could not be updated"
-    fi
-    return 3
-  fi
-  read -r verdict limit regime <<<"$out"
-  label=$(ctx_auto_label "$regime")
-  echo "$label: $(( (tokens + 500) / 1000 ))k of $(( (limit + 500) / 1000 ))k ($(( tokens * 100 / limit ))%) — $verdict — source: $(ctx_source_text)"
-  case $verdict in
-    compact) return 6 ;;
-    handoff) return 5 ;;
-  esac
-  return 0
-}
-
 # ctx_line [final | tail R | plan | finish] — print the budget line; return 0
-# ok, 5 handoff, 6 compact (an auto run only), 3 unknown. With final, the plan's
+# ok, 5 handoff, 3 unknown. With final, the plan's
 # final phase: measured against the task budget, it hands off only at hard
 # (ctx_hard). tail R does the same before one of a plan's last R tasks
 # (CTX_TAIL_TASKS), so the plan finishes in this session past its budget. plan,
@@ -484,14 +445,16 @@ ctx_auto_line() {
 # tail task past it hands off; plan keeps ctx_plan_budget; finish measures
 # against the final-phase limit and never hands off. With the handoffMode setting at relaxed, a plain task
 # measures against the final-phase limit too, and the label says so. An auto run bound to the session (AR_SESSION, else
-# CLAUDE_CODE_SESSION_ID) replaces every limit but the plan's with its own
-# (ar_verdict, reference/auto-run.md): 6 asks for a compaction and 5 for a
-# handoff. With final it first moves the run to its final phase once the
-# ledger has every task complete (ar_enter_final).
+# CLAUDE_CODE_SESSION_ID) reads the same line (reference/auto-run.md). It adds
+# an early boundary: in execute a plain line asked for at a task boundary
+# (DFORGE_BUDGET_CALLER task-close:N or task-brief:N) hands off a fifth of the
+# task budget below its limit, so no task starts that cannot finish. With
+# final the run first moves to its final phase once the ledger has every task
+# complete (ar_enter_final).
 ctx_line() {
-  local budget="" model="" tokens bk tk pct found=0 claude="" rollout="" of window
+  local budget="" model="" tokens bk tk pct found=0 claude="" rollout="" of
   local label=budget
-  local limit=task auto=0 regime mode finishing=0 hard="" past=0
+  local limit=task phase="" task early mode finishing=0 hard="" past=0
   CTX_TOKENS=""
   mode=$(dforge_setting handoffMode strict)
   if [ "${1:-}" = final ]; then
@@ -507,14 +470,12 @@ ctx_line() {
     label="budget (finishing)"
     if [ "$mode" = relaxed ]; then limit=final finishing=1; else limit=hard; fi
   fi
-  # An auto run bound to this session replaces every limit but the plan's.
   if [ "${1:-}" != plan ]; then
     AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
     if ar_bound; then
-      auto=1
       # The check after the last task's complete line starts the final phase.
       [ "${1:-}" != final ] || ar_enter_final || true
-      label=$(ctx_auto_label normal)
+      phase=$(ar_get phase)
     fi
   fi
   if [ "$limit" = task ] && [ "$mode" = relaxed ]; then
@@ -566,18 +527,6 @@ ctx_line() {
     budget=$(ctx_pinned_budget)
     [ -n "$budget" ] || budget=$(ctx_budget "$model") || budget=""
   fi
-  # A size that cannot be read still names the run's own limit.
-  if [ "$auto" = 1 ]; then
-    regime=$(ar_get regime)
-    regime=${regime:-normal}
-    label=$(ctx_auto_label "$regime")
-    budget=""
-    if window=$(ctx_window "$model"); then
-      budget=$(ctx_pinned_budget)
-      [ -n "$budget" ] || budget=$(ctx_budget "$model")
-      budget=$(ar_limit "$budget" "$window" "$regime")
-    fi
-  fi
   of=""
   [ -z "$budget" ] || of=" of $(( (budget + 500) / 1000 ))k"
   if ! ctx_have_jq; then echo "$label: unknown$of — unknown — no jq"; return 3; fi
@@ -587,10 +536,6 @@ ctx_line() {
   fi
   export CTX_TOKENS=$tokens
   ctx_log_observation "$tokens"
-  if [ "$auto" = 1 ]; then
-    ctx_auto_line "$tokens" "$model"
-    return
-  fi
   tk=$(( (tokens + 500) / 1000 ))
   if [ -z "$budget" ]; then
     echo "$label: ${tk}k measured — unknown — the model's window is unknown"
@@ -606,6 +551,20 @@ ctx_line() {
     [ -z "$hard" ] || [ "$tokens" -lt "$hard" ] || past=1
   elif [ "$tokens" -ge "$budget" ]; then
     past=1
+  fi
+  # A run's early boundary; relaxed mode reads no pinned task budget.
+  if [ "$past" -eq 0 ] && [ "$phase" = execute ] && [ -z "${1:-}" ]; then
+    case ${DFORGE_BUDGET_CALLER:-} in
+      task-close:* | task-brief:*)
+        task=$budget
+        [ "$mode" != relaxed ] || task=$(ctx_budget "$model") || task=""
+        if [ -n "$task" ]; then
+          early=$(( budget - task / 5 ))
+          [ "$early" -ge 1 ] || early=1
+          [ "$tokens" -lt "$early" ] || past=1
+        fi
+        ;;
+    esac
   fi
   if [ "$past" -eq 1 ]; then
     echo "$label: ${tk}k of ${bk}k (${pct}%) — handoff — source: $(ctx_source_text)"
