@@ -2,7 +2,7 @@
 // lib/dforge-env.sh's dforge_setting, read in process. Each function keeps its
 // shell twin's inputs and output: a printed line is a string, nothing printed
 // null, a test a boolean; a function whose caller reads both what it printed
-// and its status returns { line, status } (ar_settle: { out, status }). The shell's CTX_* globals live in process.env, as AR_RUN_FILE
+// and its status returns { line, status }. The shell's CTX_* globals live in process.env, as AR_RUN_FILE
 // does in session.mjs, and a call the shell makes inside $(…) runs in
 // subshell(), so what it sets does not reach its caller.
 import childProcess from 'node:child_process';
@@ -12,7 +12,7 @@ import { resolve as resolveSettings } from '../dforge-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
-import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate, ssWindow } from './session.mjs';
+import { arBound, arEnterFinal, arGet, arTranscript, ssWindow } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dforge';
@@ -24,9 +24,6 @@ export const CTX_FINAL_PCT = 85;
 export const CTX_TAIL_TASKS = 2;
 export const CTX_PLAN_PCT = 150;
 export const CTX_ROLLOUT_SCAN = 40;
-export const AR_HIGH_PCT = 90;
-export const AR_AFTER_HANDOFF_PCT = 85;
-export const AR_AFTER_HIGH_PCT = 85;
 
 // ---- shell primitives -------------------------------------------------------
 
@@ -301,54 +298,6 @@ export function arHard(budget, window) {
   if (hard > point) hard = point;
   if (hard < num(budget)) hard = num(budget);
   return String(hard);
-}
-
-// PHASE: the run's when not given.
-export function arLimit(budget, window, regime, phase) {
-  let limit;
-  if (phase === undefined) phase = sub(subshell(() => arGet('phase')) ?? '');
-  if (regime === 'high') {
-    limit = div(num(window) * AR_HIGH_PCT, 100);
-    if (['spec', 'plan', 'final', 'finish'].includes(phase)) {
-      const hard = num(arHard(budget, window));
-      if (limit > hard) limit = hard;
-    }
-  } else {
-    limit = num(budget);
-  }
-  if (!(limit > 0)) limit = 1;
-  return String(limit);
-}
-
-export function arAfter(p, budget, window) {
-  if (num(p) * 100 >= num(window) * AR_AFTER_HANDOFF_PCT) return 'handoff';
-  if (num(p) * 100 >= num(budget) * AR_AFTER_HIGH_PCT) return 'high';
-  return 'normal';
-}
-
-export function arHoldsSession() {
-  const state = arState();
-  return state !== null && ['plan', 'final', 'finish'].includes(state.phase);
-}
-
-const setPending = (value) => (state) => {
-  state.pending = value;
-  return state;
-};
-
-export function arSettle(p, budget, window) {
-  let result = arAfter(p, budget, window);
-  if (result === 'handoff' && arHoldsSession()) result = 'high';
-  if (result === 'handoff') {
-    const status = arUpdate(setPending('handoff'));
-    return status === 0 ? { out: 'handoff', status: 0 } : { out: null, status };
-  }
-  const status = arUpdate((state) => {
-    state.regime = result;
-    state.pending = null;
-    return state;
-  });
-  return status === 0 ? { out: 'continue', status: 0 } : { out: null, status };
 }
 
 // ---- lib/context.sh: the transcript -----------------------------------------

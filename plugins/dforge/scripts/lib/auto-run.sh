@@ -23,7 +23,6 @@ AR_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 AR_RESUME_CAP=3
 AR_FAILURE_CAP=2
 AR_STALL_CAP=3
-AR_COMPACTION_CAP=3
 AR_API_ERROR_CAP=10
 
 # A native jq.exe ends its lines CRLF; every script sourcing this sets
@@ -377,7 +376,7 @@ ar_version_check() {
 
 ar_status() {
   local line
-  line=$(ar_state | ar_jq -r '"auto run: \(.phase) — regime \(.regime) — pending \(.pending // "none") — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"') || return
+  line=$(ar_state | ar_jq -r '"auto run: \(.phase) — pending \(.pending | if . == "clear" or . == "resume" or . == "switch" then . else "none" end) — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"') || return
   printf '%s\n' "$line"
   if ar_seen_ok "$AR_SESSION"; then echo "cockpit: sees this run"; else echo "cockpit: does not see this run"; fi
 }

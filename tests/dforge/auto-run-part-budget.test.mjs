@@ -1,18 +1,17 @@
-// The budget part of the auto-run checks: stop, after-compact, the switch
-// and the phases that never hand off; then the
+// The budget part of the auto-run checks: stop, the switch and finishing's
+// clear; then the
 // checks of the retired node-port-auto-run suite, which ran after every part
 // of the shell suite and run once, here.
 import fs from 'node:fs';
 import {
-  AR, FLOCK, HERE, S, SPEC, ar, arBackground, asst, after, both, call, check, edit, exists, field, gitRepo, grepC, json, line, lines,
-  measuredSession, partFixtures, read, rid, runStateFile, setup, sh, stateFile, teardown, transcript, trim, useHome, write,
+  AR, FLOCK, HERE, S, SPEC, ar, arBackground, both, call, check, edit, exists, field, gitRepo, grepC, json, line, lines,
+  partFixtures, read, rid, runStateFile, setup, sh, stateFile, teardown, trim, useHome, write,
 } from './auto-run-parts.mjs';
 
 setup();
 partFixtures('side', 'stored', 'session');
 const quiet = async (p) => (await p).status;
 const startS1 = () => ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);
-const first = (s) => s.split(' ')[0];
 let r;
 
 // --- stop ---
@@ -26,11 +25,6 @@ check('stop without a reason: finished', field('stopped'), 'null');
 
 await startS1();
 edit(stateFile(), (v) => ({ ...v, phase: 'execute' }));
-// A compaction apart from the caps on compactions without a task or progress.
-async function regimeCompacted() {
-  edit(stateFile(), (v) => ({ ...v, compactionsSinceTask: 0, compactionsSinceProgress: 0 }));
-  await ar(['--session', 's-1', 'compacted']);
-}
 check('verdict is no subcommand', await quiet(ar(['--session', 's-1', 'verdict', '--tokens', '1', '--budget', '1', '--window', '1'])), '2');
 
 // --- a rebind leaves a resume pending until the cockpit confirms it ---
@@ -39,30 +33,6 @@ await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
 check('rebind: a resume is pending', field('pending'), 'resume');
 await ar(['--session', 's-1', 'resumed']);
 
-// --- after-compact measures the session it names ---
-edit(stateFile(), (s) => ({ ...s, phase: 'spec' }));
-measuredSession();
-await regimeCompacted();
-const T = transcript();
-const measure = async () => {
-  const a = await after();
-  return { out: trim(a.stdout), status: a.status };
-};
-write(T, asst(30000));
-let m = await measure();
-check('after-compact: a small context continues', `${m.status}:${m.out}`, '0:continue — 30k after compaction; regime normal');
-check('after-compact: nothing pending', field('pending'), 'null');
-await regimeCompacted();
-write(T, asst(700000));
-m = await measure();
-check('after-compact: 85% of the window hands off', `${m.status}:${first(m.out)}`, '5:handoff');
-check('after-compact: the handoff stays pending', field('pending'), 'handoff');
-await regimeCompacted();
-write(T, '{}\n');
-m = await measure();
-check('after-compact: an unknown size continues and says to record it', `${m.status}:${m.out.split(';')[0]}`, '0:continue — the size after compaction is unknown');
-check('after-compact: unknown leaves nothing pending', field('pending'), 'null');
-
 // --- concurrent updates ---
 if (FLOCK) {
   await ar(['--session', 's-1', 'stop']);
@@ -70,38 +40,6 @@ if (FLOCK) {
   await Promise.all(Array.from({ length: 12 }, (_, i) => arBackground(['--session', 's-1', 'ruling', 'add', `r${i + 1}`])));
   check('concurrent updates all land', grepC((await ar(['--session', 's-1', 'ruling', 'list'])).stdout, /./), '12');
 }
-
-// --- after-compact never overwrites a pending action it did not book ---
-write(T, asst(30000));
-await ar(['--session', 's-1', 'clear', '--phase']);
-m = await measure();
-check('after-compact: a pending clear is a handoff in progress', `${m.status}:${first(m.out)}:${field('pending')}:${field('rebind')}`, '5:handoff:clear:true');
-write(T, '{}\n');
-m = await measure();
-check('after-compact: a pending clear hands off when the size is unknown too', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:clear');
-await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
-write(T, asst(30000));
-m = await measure();
-check('after-compact: a pending resume is measured, not written', `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:resume');
-write(T, asst(700000));
-m = await measure();
-check('after-compact: a large size with a pending resume hands off without writing', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:resume');
-await ar(['--session', 's-1', 'resumed']);
-write(T, asst(30000));
-m = await measure();
-check('after-compact: with nothing pending it only measures', `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:null');
-const keep = read(stateFile());
-edit(stateFile(), (s) => ({ ...s, regime: 'normal', phase: 'spec', pending: null }));
-write(T, asst(450000));
-m = await measure();
-check('after-compact: with nothing pending prints the stored regime', `${m.status}:${m.out}`, '0:continue — 450k after compaction; regime normal');
-write(stateFile(), keep);
-await regimeCompacted();
-write(T, asst(700000));
-await after();
-write(T, asst(30000));
-m = await measure();
-check('after-compact: a pending handoff stays a handoff', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:handoff');
 
 // --- resumed ends the failure count ---
 await ar(['--session', 's-1', 'clear', '--phase']);
@@ -167,19 +105,6 @@ check('finishing\'s clear: no self-resume', field('resumes'), '0');
 check('finishing\'s clear: next-step\'s finishing prompt', field('resumePrompt'), finishPrompt);
 write(stored, kept);
 await startS1();
-
-// --- the plan, final and finish phases never hand off ---
-for (const phase of ['plan', 'final', 'finish']) {
-  await ar(['--session', 's-1', 'phase', phase]);
-  await regimeCompacted();
-  write(T, asst(700000));
-  m = await measure();
-  check(`after-compact in ${phase}: 85% of the window continues`, `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:null');
-}
-await call(`${S.TMP}/side`, ['--session', 's-1', 'phase', 'execute']);
-await regimeCompacted();
-m = await measure();
-check('after-compact in execute: 85% of the window still hands off', `${m.status}:${first(m.out)}`, '5:handoff');
 
 // --- a final-phase compaction records no exemption ---
 await startS1();

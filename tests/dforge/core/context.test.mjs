@@ -19,8 +19,7 @@ const FUNCTIONS = `ctx_native ctx_posix ctx_key ctx_candidates ctx_find_transcri
 ctx_model_reduce ctx_model ctx_window_sid _ctx_window_lookup ctx_window_prime ctx_model_window ctx_rollout_reduce
 ctx_measure_rollout ctx_rollout_files ctx_find_rollout ctx_auto_compact_window ctx_window ctx_budget ctx_final_budget
 ctx_pinned_budget ctx_plan_mode ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text
-ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
-ar_holds_session ar_settle`.split(/\s+/);
+ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard`.split(/\s+/);
 
 const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
@@ -155,17 +154,17 @@ before(() => {
   // Runs bound to the auto sessions.
   const runs = `${main}/.dforge/sdd/auto-run`;
   const run = (id, session, more) => write(`${runs}/${id}.json`, json({ runId: id, active: true, session, phase: 'execute', startedAt: '2026-01-01T00:00:00Z', ...more }));
-  run('ra', 'a150', { regime: 'normal' });
-  run('rb', 'a240', { regime: 'high' });
+  run('ra', 'a150', {});
+  run('rb', 'a240', {});
   run('rc', 'a375', { pending: 'after-compact' });
-  run('rd', 'ap', { phase: 'plan', regime: 'high', pending: 'compact' });
+  run('rd', 'ap', { phase: 'plan', pending: 'compact' });
   run('re', 'af', { phase: 'final', pending: 'clear' });
-  run('rf', 'ar', { pending: 'resume', regime: 'normal' });
-  run('rg', 'ah', { phase: 'spec', regime: 'high', pending: 'handoff' });
-  run('rh', 'ax', { pending: 'after-compact', regime: 'high' });
+  run('rf', 'ar', { pending: 'resume' });
+  run('rg', 'ah', { phase: 'spec', pending: 'handoff' });
+  run('rh', 'ax', { pending: 'after-compact' });
   run('ri', 'afin', { plan: 'docs/dforge/plans/2026-01-01-t.md', workspace: main });
   run('rj', 'aq', { phase: 'final', pending: 'after-compact' });
-  run('rk', 'acp', { pending: 'compact', regime: 'normal' });
+  run('rk', 'acp', { pending: 'compact' });
 
   // Codex rollouts.
   const day = (d) => `${tmp}/codex/sessions/${d}`;
@@ -285,7 +284,7 @@ function nodeCall(fn, shape) {
 
 // The state directories a call from CWD can write: its own and its primary's.
 // Functions that write nothing: their cases skip the capture of the state directories.
-const PURE = new Set(`ar_hard ar_after ar_limit ar_holds_session ctx_count ctx_source_text ctx_window_sid _um_field ctx_key
+const PURE = new Set(`ar_hard ctx_count ctx_source_text ctx_window_sid _um_field ctx_key
 ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure ctx_model ctx_measure_rollout ctx_rollout_files dforge_setting
 ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript ctx_plan_mode`.split(/\s+/));
 
@@ -415,21 +414,6 @@ test('diff: the run budget rule', () => {
   const cases = [];
   for (const [b, w] of [['300000', '1000000'], ['790000', '1000000'], ['46000', '200000'], ['100', '10']]) {
     cases.push(c('ar_hard', {}, `ar_hard ${q(b)} ${q(w)}`, () => C.arHard(b, w), 'line'));
-    for (const p of ['100000', '255000', '850000', '900000']) cases.push(c('ar_after', {}, `ar_after ${p} ${q(b)} ${q(w)}`, () => C.arAfter(p, b, w), 'line'));
-    for (const regime of ['normal', 'high']) {
-      for (const phase of ['execute', 'plan', 'final', 'finish', 'spec', '']) {
-        cases.push(c('ar_limit', {}, `ar_limit ${q(b)} ${q(w)} ${q(regime)} ${q(phase)}`, () => C.arLimit(b, w, regime, phase), 'line'));
-      }
-      for (const sid of ['a150', 'ap', 'none']) {
-        cases.push(c('ar_limit', { AR_SESSION: sid }, `ar_limit ${q(b)} ${q(w)} ${q(regime)}`, () => C.arLimit(b, w, regime), 'line'));
-      }
-    }
-  }
-  for (const sid of ['a150', 'a240', 'a375', 'ap', 'af', 'ar', 'ah', 'none']) {
-    cases.push(c('ar_holds_session', { AR_SESSION: sid }, 'ar_holds_session', () => C.arHoldsSession(), 'bool'));
-    for (const p of ['100000', '700000', '900000']) {
-      cases.push(c('ar_settle', { AR_SESSION: sid }, `ar_settle ${p} 790000 1000000`, () => C.arSettle(p, '790000', '1000000'), 'out'));
-    }
   }
   compareMany(cases, F.main);
 });
