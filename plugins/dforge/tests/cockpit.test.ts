@@ -6,7 +6,6 @@ import {
   accountColor,
   accountKey,
   agentGroups,
-  autoLimitFor,
   autoRunFor,
   autoRunPick,
   goneRuns,
@@ -30,8 +29,8 @@ import {
   bar,
   billingLabel,
   budgetFor,
-  dueOf,
   hardFor,
+  runLimits,
   cellWidth,
   collapsedFrom,
   collapsedToggled,
@@ -343,7 +342,6 @@ type World = {
   /** What `auto-run cd-prefix` prints; empty unless said. */
   cdPrefixOut?: string
   /** What `auto-run due` answers from: at or past the limit with nothing pending it books a compaction (exit 6); unset, it prints nothing. */
-  autoDue?: { limit: number; hard: number }
   /** What `darkmem-config.mjs --mode` answers; `missing` rejects as a missing node does. Git porcelain with exit 0 unless said. */
   modeOut?: { exitCode: number; stdout: string; stderr: string } | 'missing' | 'rejects' | 'timeout'
   /** The directory each `--mode` call names. */
@@ -590,13 +588,6 @@ function world(on: On, w: World) {
       const autoFile = w.autoFileAt === undefined ? w.autoFile : w.autoFileAt[e.argv[4] ?? '']
       if (autoFile !== undefined) {
         const state = JSON.parse(autoFile.text) as Record<string, unknown>
-        if (word === 'due' && w.autoDue !== undefined) {
-          if (Number(words[4]) >= w.autoDue.limit && (state.pending ?? null) === null) {
-            state.pending = 'compact'
-            exitCode = 6
-          }
-          stdout = `due: limit=${w.autoDue.limit} hard=${w.autoDue.hard} pending=${String(state.pending ?? 'none')}\n`
-        }
         if (exitCode === 0 && word === 'compacted') state.compactions = Number(state.compactions) + 1
         if (exitCode === 0 && word === 'clear') Object.assign(state, { pending: 'clear', rebind: true })
         if (exitCode === 0 && word === 'rebind') Object.assign(state, { session: words[4], pending: 'resume' })
@@ -9269,15 +9260,15 @@ describe('auto run', () => {
   })
 })
 
-// The note an auto run gets at its limit (scripts/auto-run due), and the rule
-// that it never asks for a compaction before the step in hand is recorded.
+// The handoff note an auto run gets at the limit of its phase's line; the rows
+// of every phase are in auto-run-handoff-only.acceptance.test.ts.
 describe('auto run budget note', () => {
   const noteFor = (tokens: string, limit: string) =>
-    `dforge: budget: ${tokens} of ${limit} — compact. Finish the step in hand, record it, then end the turn on \`Auto run: compacting\`.`
+    `dforge: budget: ${tokens} of ${limit} — handoff. Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.`
   const said = ($: Parameters<TestBody>[0], text: string) =>
     $.session.append({ message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] }, door: 'response', origin: { kind: 'model' }, uuid: 'fm-1' } as never)
   const begin = async ($: Parameters<TestBody>[0], on: On, fields: Record<string, unknown> = {}, more: Partial<World> = {}) => {
-    const files = autoFiles({ pending: null, phase: 'final', ...fields })
+    const files = autoFiles({ pending: null, phase: 'execute', ...fields })
     const notes: string[] = []
     const w: World = {
       ...SIGNED_IN,
@@ -9289,71 +9280,26 @@ describe('auto run budget note', () => {
       autoRuns: [],
       prompts: [],
       autoFile: files[AUTO],
-      autoDue: { limit: 300_000, hard: 375_000 },
       ...more,
     }
     const clock = world(on, w)
-    signedIn(on, files)
+    signedIn(on, { ...files, ...configured({ handoffTokens: 300_000 }) })
     await $.session.start(START)
     const sent = () => notes.filter(text => text.startsWith('dforge: budget:'))
     return { w, files, clock, sent }
   }
   const bash = ($: Parameters<TestBody>[0]) => $.tool.call({ tool: 'Bash', command: 'ls' })
 
-  test('an auto run past its limit gets one note (A10)', async ($, on) => {
-    const { w, files, sent } = await begin($, on)
+  test('a compaction re-arms the note, and no note names a compaction (A11)', async ($, on) => {
+    const { w, clock, sent } = await begin($, on)
     await bash($)
     expect(sent()).toEqual([noteFor('310k', '300k')])
-    expect(pendingOf(files)).toBe('compact')
-    w.tokens = 320_000
-    await bash($)
-    await bash($)
-    expect(sent()).toHaveLength(1)
-  })
-
-  for (const [name, phase, how] of [
-    ['spec', 'spec', 'plan'],
-    ['plan', 'plan', 'plan'],
-    ['execute', 'execute', 'plan'],
-    ['finish', 'finish', 'plan'],
-    ['fast mode', 'execute', 'fast'],
-    ['no plan session', 'execute', 'none'],
-  ] as const)
-    test(`the note comes in every phase and in fast mode (A10): ${name}`, async ($, on) => {
-      const { sent } = await begin($, on, { phase })
-      if (how === 'plan') await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
-      if (how === 'fast') {
-        await $.tool.call({ tool: 'Skill', skill: 'dforge:brainstorming' })
-        await said($, 'Process: fast — a one-line fix')
-      }
-      await bash($)
-      expect(sent()).toEqual([noteFor('310k', '300k')])
-    })
-
-  const compactThenPass = async ($: Parameters<TestBody>[0], on: On) => {
-    const { w, files, clock, sent } = await begin($, on, { phase: 'execute' })
-    await bash($)
-    expect(sent()).toHaveLength(1)
     await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     await settle(clock)
-    // The simulated due left its compaction pending: nothing is pending again.
-    files[AUTO]!.text = JSON.stringify({ ...(JSON.parse(files[AUTO]!.text) as Record<string, unknown>), pending: null })
     w.tokens = 305_000
     await bash($)
-    return sent
-  }
-
-  test('a compaction re-arms the note, and no note says to compact now (A10, A11)', async ($, on) => {
-    const sent = await compactThenPass($, on)
     expect(sent()).toEqual([noteFor('310k', '300k'), noteFor('305k', '300k')])
-    for (const text of sent()) expect(text).not.toMatch(/compact now|immediately|before/)
-  })
-
-  test("the note carries the script's limit (A10)", async ($, on) => {
-    // The cockpit's own estimate is not the script's answer here.
-    const { sent } = await begin($, on, { phase: 'plan' }, { tokens: 380_000, autoDue: { limit: 375_000, hard: 375_000 } })
-    await bash($)
-    expect(sent()).toEqual([noteFor('380k', '375k')])
+    for (const text of sent()) expect(text).not.toMatch(/compact/i)
   })
 
   test('below the limit nothing is appended or booked (A14)', async ($, on) => {
@@ -9362,26 +9308,6 @@ describe('auto run budget note', () => {
     await bash($)
     expect(sent()).toEqual([])
     expect(pendingOf(files)).toBeNull()
-  })
-
-  test('something pending means no note (A10)', async ($, on) => {
-    const { files, sent } = await begin($, on, { pending: 'clear' })
-    await bash($)
-    await bash($)
-    expect(sent()).toEqual([])
-    expect(pendingOf(files)).toBe('clear')
-  })
-
-  test('a due call that gives no answer is asked again a minute later, not at every reading', async ($, on) => {
-    const { w, clock, sent } = await begin($, on, {}, { autoDue: undefined })
-    const asks = () => (w.autoRuns ?? []).filter(call => call.includes(' due '))
-    await bash($)
-    await bash($)
-    expect(asks()).toEqual(['--session sess-1 due --tokens 310000'])
-    await clock.advance(60_000)
-    await bash($)
-    expect(asks()).toHaveLength(2)
-    expect(sent()).toEqual([])
   })
 
   test('outside an auto run fast mode gets no note at any size (A14)', async ($, on) => {
@@ -9399,18 +9325,29 @@ describe('auto run budget note', () => {
 })
 
 describe('auto run in the pane', () => {
-  test('the limit follows the regime', () => {
-    expect(autoLimitFor('normal', 465_000, 1_000_000, 800_000)).toBe(465_000)
-    expect(autoLimitFor('normal', 0, 1_000_000, 800_000)).toBe(604_000)
-    expect(autoLimitFor('high', 465_000, 1_000_000, 800_000)).toBe(720_000)
-    expect(autoLimitFor('high', 0, 650_000)).toBe(585_000)
-  })
-
-  test('dueOf parses the due line', () => {
-    expect(dueOf('due: limit=300000 hard=375000 pending=compact')).toEqual({ limit: 300_000, hard: 375_000, pending: 'compact' })
-    expect(dueOf('due: limit=300000 hard=375000 pending=none\n')).toEqual({ limit: 300_000, hard: 375_000, pending: 'none' })
-    expect(dueOf('due: unknown')).toBeNull()
-    expect(dueOf('')).toBeNull()
+  // Window 1,000,000 and autoCompactWindow 800,000 with handoffTokens 300,000:
+  // the task budget is 300,000, hard 375,000, the final-phase limit 680,000 and
+  // 150% of the computed task budget (604,000) is capped at that limit.
+  test('runLimits gives the limit of the line each phase prints', () => {
+    const open = { isTail: false, isDone: false }
+    const tail = { isTail: true, isDone: false }
+    const done = { isTail: true, isDone: true }
+    const of = (phase: string, plan: { isTail: boolean; isDone: boolean }, isRelaxed: boolean) => runLimits(phase, plan, isRelaxed, 300_000, 1_000_000, 800_000)
+    for (const phase of ['spec', 'plan', 'finish']) expect(of(phase, open, false)).toEqual({ limit: 375_000, note: 375_000, hard: null })
+    expect(of('execute', open, false)).toEqual({ limit: 300_000, note: 300_000, hard: null })
+    expect(of('execute', tail, false)).toEqual({ limit: 300_000, note: null, hard: 375_000 })
+    expect(of('execute', { isTail: false, isDone: true }, false)).toEqual({ limit: 300_000, note: null, hard: 375_000 })
+    for (const plan of [open, tail, done]) expect(of('final', plan, false)).toEqual({ limit: 300_000, note: null, hard: 375_000 })
+    for (const phase of ['spec', 'plan']) expect(of(phase, open, true)).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(of('execute', open, true)).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(of('execute', tail, true)).toEqual({ limit: 680_000, note: 680_000, hard: null })
+    expect(of('execute', done, true)).toEqual({ limit: 680_000, note: null, hard: null })
+    for (const phase of ['final', 'finish']) expect(of(phase, open, true)).toEqual({ limit: 680_000, note: null, hard: null })
+    // A computed budget small enough that 150% of it stays under the final-phase limit.
+    expect(runLimits('plan', open, true, 0, 300_000)).toEqual({ limit: 208_500, note: 208_500, hard: null })
+    // Strict spec and plan follow the configured budget's hard limit, relaxed ones the computed budget.
+    expect(runLimits('plan', open, false, 200_000, 1_000_000, 800_000)).toEqual({ limit: 250_000, note: 250_000, hard: null })
+    expect(runLimits('plan', open, true, 200_000, 1_000_000, 800_000)).toEqual({ limit: 680_000, note: 680_000, hard: null })
   })
 
   test('hardFor is the lower of 125% and the compaction point less 40k', () => {
@@ -9507,7 +9444,7 @@ describe('auto run in the pane', () => {
     expect(sent()).toBe(2)
   })
 
-  test('picks up a run started during the turn, and mutes the handoff note', async ($, on) => {
+  test("picks up a run started during the turn, and sends the run's note in place of the attended one", async ($, on) => {
     const notes: string[] = []
     world(on, { ...SIGNED_IN, tokens: 470_000, notes })
     const files: NonNullable<World['files']> = {}
@@ -9517,7 +9454,7 @@ describe('auto run in the pane', () => {
     // The run starts through a Bash call to scripts/auto-run, which is where the file is read.
     await $.tool.call({ tool: 'Bash', command: 'ls' })
     await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
-    expect(notes).toEqual([])
+    expect(notes).toEqual(['dforge: budget: 470k of 465k — handoff. Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.'])
   })
 
   for (const [beat, isNamed] of [[undefined, true], ['700\n', true], ['950\n', false]] as const)

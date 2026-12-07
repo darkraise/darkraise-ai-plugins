@@ -37,6 +37,8 @@ type World = {
   window: number
   sessionId: string
   files: Record<string, { text: string }>
+  /** Every row appended to the session. */
+  rows: { type: string; text: string }[]
   prompts: string[]
   commands: string[]
   compacts: string[]
@@ -133,6 +135,11 @@ function world(on: On, w: World) {
     return { value: undefined }
   })
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '{"id":"m1"}' } }))
+  on('session.append', (_$, e, next) => {
+    const message = (e as { message?: { type?: string; content?: { type: string; text?: string }[] } }).message
+    w.rows.push({ type: message?.type ?? '', text: message?.content?.map(part => part.text ?? '').join('') ?? '' })
+    return next(e)
+  })
   on('ui.toast', () => ({ value: undefined }))
   on('process.run', (_$, e) => {
     const argv = e.argv
@@ -195,6 +202,7 @@ const fresh = (run: { text: string }, fields: Partial<World> = {}): World => ({
   window: 1_000_000,
   sessionId: 'sess-1',
   files: { [AUTO]: run, [BINDING('sess-1')]: binding(ROOT) },
+  rows: [],
   prompts: [],
   commands: [],
   compacts: [],
@@ -364,5 +372,139 @@ describe('auto-run-handoff-only: the resume is confirmed (Cockpit stages)', () =
     expect(confirming(w)).toEqual(['resumed', CONFIRM])
     expect(w.prompts).toEqual(['P', expect.stringMatching(/^The auto run stopped: 2 failures: the cockpit could not confirm the resume: exit 1\./)])
     expect(stateOf(w).active).toBe(false)
+  })
+})
+
+// Window 1,000,000, autoCompactWindow 800,000 and handoffTokens 300,000: the
+// task budget is 300,000, hard 375,000 and the final-phase limit 680,000.
+const CONFIG = `${HOME}/.dforge/config.json`
+const RUN_NOTE = (tokens: string, limit: string) =>
+  `dforge: budget: ${tokens} of ${limit} — handoff. Finish the step in hand, record it, then hand off as reference/auto-run.md §Clears says.`
+const ATTENDED_NOTE =
+  'dforge: budget: 300k of 300k — handoff. Finish the task in flight through its completion line, then hand off with the dforge handoff skill. Start no new task.'
+const PLAN_OF_FIVE = `# Plan\n\n${[1, 2, 3, 4, 5].map(n => `### Task ${n}: Step ${n}\n`).join('\n')}`
+const ledgerOf = (done: number) =>
+  [
+    '# SDD ledger — plan: docs/plans/p.md',
+    ...Array.from({ length: done }, (_, i) => `Task ${i + 1}: complete (commits a..b, unreviewed) — done: x; verified: y; remaining: none; discovered: none; assumptions: none`),
+  ].join('\n')
+const notes = (w: World) => w.rows.filter(row => row.type === 'user' && row.text.startsWith('dforge: budget:')).map(row => row.text)
+const bash = ($: Parameters<TestBody>[0]) => $.tool.call({ tool: 'Bash', command: 'ls' })
+const at = async ($: Parameters<TestBody>[0], w: World, tokens: number) => {
+  w.tokens = tokens
+  await bash($)
+}
+const k = (tokens: number) => `${tokens / 1000}k`
+// Fast mode, as reference/fast-mode.md says it is entered: a `Process: fast` line
+// the main session writes after the current prompt.
+const goFast = async ($: Parameters<TestBody>[0]) => {
+  await $.turn.start({ text: 'Fix the typo in the README.', turnId: 'fast-1' })
+  await $.session.append({ message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text: 'Process: fast — a one-line fix' }] }, door: 'response', origin: { kind: 'model' }, uuid: 'fm-1' } as never)
+}
+const budgeted = (run: { text: string } | null, config: Record<string, unknown> = {}, files: Record<string, { text: string }> = {}): World => {
+  const w = fresh(run ?? runState())
+  if (run === null) w.files = {}
+  Object.assign(w.files, files, { [CONFIG]: { text: JSON.stringify({ handoffTokens: 300_000, ...config }) } })
+  return w
+}
+// Two of five tasks left: the plan's tail.
+const TAIL_FILES = { [`${ROOT}/.dforge/sdd/p/progress.md`]: { text: ledgerOf(3) }, [`${ROOT}/docs/plans/p.md`]: { text: PLAN_OF_FIVE } }
+
+describe("auto-run-handoff-only: the run's handoff note (A11)", () => {
+  for (const [phase, limit] of [
+    ['execute', 300_000],
+    ['plan', 375_000],
+    ['spec', 375_000],
+    ['finish', 375_000],
+  ] as const)
+    test(`A11: a run gets one handoff note at the limit of its phase's line (${phase})`, async ($, on) => {
+      const w = budgeted(runState({ phase, plan: phase === 'spec' ? null : 'docs/plan.md' }))
+      await begin($, on, w)
+      await at($, w, limit - 1)
+      expect(notes(w)).toEqual([])
+      await at($, w, limit)
+      expect(notes(w)).toEqual([RUN_NOTE(k(limit), k(limit))])
+      await at($, w, limit + 20_000)
+      await bash($)
+      expect(notes(w)).toHaveLength(1)
+      await at($, w, limit - 1)
+      await at($, w, limit)
+      expect(notes(w)).toEqual([RUN_NOTE(k(limit), k(limit)), RUN_NOTE(k(limit), k(limit))])
+    })
+
+  for (const phase of ['plan', 'spec'] as const)
+    test(`A11: plan and spec get no note while the plan line says ok (${phase})`, async ($, on) => {
+      const w = budgeted(runState({ phase, plan: phase === 'spec' ? null : 'docs/plan.md' }))
+      await begin($, on, w)
+      await at($, w, 360_000)
+      await bash($)
+      expect(notes(w)).toEqual([])
+      expect(callsOf(w, 'due')).toEqual([])
+    })
+
+  for (const [name, fields, files] of [
+    ['the final phase', { phase: 'final', plan: 'docs/plans/p.md' }, {}],
+    ['execute with two tasks left', { phase: 'execute', plan: 'docs/plans/p.md' }, TAIL_FILES],
+  ] as const)
+    test(`A11: the tail and the final phase get the hard note once (${name})`, async ($, on) => {
+      const w = budgeted(runState(fields), {}, files)
+      await begin($, on, w)
+      await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
+      await at($, w, 360_000)
+      expect(notes(w)).toEqual([])
+      await at($, w, 375_000)
+      expect(notes(w)).toEqual([RUN_NOTE('375k', '375k')])
+      await at($, w, 380_000)
+      await bash($)
+      expect(notes(w)).toHaveLength(1)
+    })
+
+  for (const [name, config, enter] of [
+    ['fast mode', {}, 'fast'],
+    ['nudgeModel off', { nudgeModel: false }, 'plan'],
+    ['no dforge skill run', {}, 'none'],
+  ] as const)
+    test(`A11: the note is sent in any mode (${name})`, async ($, on) => {
+      const w = budgeted(runState(), config)
+      await begin($, on, w)
+      if (enter === 'plan') await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
+      if (enter === 'fast') {
+        await $.tool.call({ tool: 'Skill', skill: 'dforge:brainstorming' })
+        await goFast($)
+      }
+      await at($, w, 300_000)
+      expect(notes(w)).toEqual([RUN_NOTE('300k', '300k')])
+    })
+
+  for (const phase of ['spec', 'plan', 'execute', 'final', 'finish'])
+    test(`A11: no note names a compaction and no due call is made (${phase})`, async ($, on) => {
+      const w = budgeted(runState({ phase, plan: phase === 'spec' ? null : 'docs/plan.md' }))
+      await begin($, on, w)
+      for (const tokens of [290_000, 300_000, 360_000, 375_000, 380_000, 700_000]) await at($, w, tokens)
+      expect(notes(w).length).toBeGreaterThanOrEqual(1)
+      expect(notes(w).filter(text => /compact/i.test(text))).toEqual([])
+      expect(callsOf(w, 'due')).toEqual([])
+    })
+})
+
+describe("auto-run-handoff-only: an attended session's notes (A14)", () => {
+  test("A14: an attended session's notes are unchanged", async ($, on) => {
+    const w = budgeted(null)
+    await begin($, on, w)
+    await $.tool.call({ tool: 'Skill', skill: 'dforge:executing-plans' })
+    await at($, w, 299_999)
+    expect(notes(w)).toEqual([])
+    await at($, w, 300_000)
+    expect(notes(w)).toEqual([ATTENDED_NOTE])
+  })
+
+  test('A14: an attended session in fast mode gets no note', async ($, on) => {
+    const w = budgeted(null)
+    await begin($, on, w)
+    await $.tool.call({ tool: 'Skill', skill: 'dforge:brainstorming' })
+    await goFast($)
+    await at($, w, 300_000)
+    await bash($)
+    expect(notes(w)).toEqual([])
   })
 })
