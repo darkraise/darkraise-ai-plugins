@@ -61,8 +61,7 @@ export const MAP = {
     [['lib/context.sh', 'lib/dforge-env.sh'], ['context']],
     [['lib/seams.sh'], ['env']],
     [['lib/native-path.sh'], ['paths', 'workspace']],
-    [['lib/preflight.sh'], ['preflight']],
-    ...same(['register', 'roadmap', 'route', 'usage-marker', 'workspace']),
+    ...same(['register', 'roadmap', 'usage-marker', 'workspace']),
   ]),
   ...pluginMap('dagents', [
     [['in-flight', 'lib/in-flight.sh'], ['in-flight']],

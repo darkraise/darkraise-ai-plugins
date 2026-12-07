@@ -594,7 +594,6 @@ function writeCases() {
     ['ar_binding_around', `ar_binding_around s31 ${q(F.main)} true`, () => exited(() => S.arBindingAround('s31', F.main, () => 0)), 'status',
       { normalize: (shell, node) => {
         [shell, node].forEach((side) => { libSpelling(side); nonceFree(side); });
-        assert.ok(citedLine(node.stderr).includes('$(( SECONDS + wait + 1 ))'), node.stderr);
       } }, F.main, { DFORGE_BIND_WAIT: '08' }],
     ...['n1', 'newer'].map((nonce) => ['_ar_binding_rollback', `_ar_binding_rollback "$HOME/.claude/dforge/sessions/run/s1.json" ${nonce} ''`,
       () => S.arBindingRollback(`${F.home}/.claude/dforge/sessions/run/s1.json`, nonce, ''), 'status', {}, F.main]),
@@ -649,10 +648,8 @@ test('diff: a binding write prints the nonce it writes', () => {
     assert.equal(text, json({ primary: F.main, nonce, at: NOW }));
     return { nonce: nonce.replace(/-[0-9]+-[0-9]+$/, '-<PID>-<N>'), file: text.replace(nonce, '<NONCE>'), ...(!win32 && { mode }) };
   };
-  // A primary as git prints it: on Git Bash a POSIX /p would reach jq.exe as P:/.
-  const shell = T.shell ? written(shellCall('auto-run', 'eval', [`set -uo pipefail; ar_binding_write s40 ${q(F.main)}`], { cwd: F.main, env: { ...BASE, PWD: F.main } }).stdout) : undefined;
   const node = written(inProcess(F.main, BASE, () => S.arBindingWrite('s40', F.main)));
-  T.check({ id: canonical(`ar_binding_write: ar_binding_write s40 ${F.main}`, CTX()), fn: 'ar_binding_write', node: canonical(node, CTX()), shell: shell && canonical(shell, CTX()) });
+  T.check({ id: canonical(`ar_binding_write: ar_binding_write s40 ${F.main}`, CTX()), fn: 'ar_binding_write', node: canonical(node, CTX()) });
   assert.deepEqual(fs.readdirSync(`${F.home}/.claude/dforge/sessions/run`).filter((n) => n.startsWith('s40')), []);
 });
 
@@ -814,4 +811,68 @@ test('the plugin root is spelled as the wrapper passed it, when its native half 
   assert.equal(spelled(`/tmp/tmp.x/dforge\n${root}`), '/tmp/tmp.x/dforge');
   assert.equal(spelled(`/tmp/tmp.x/dforge\n${root}-other`), S.arPluginRoot());
   assert.equal(spelled(''), S.arPluginRoot());
+});
+
+// Node-only checks moved from the shell suites when ar_beat_age and
+// ar_binding_around went with the shell body of auto-run. Each runs in a
+// child node with its own HOME, as the shell checks ran in a subshell.
+function sessionChild(body, env) {
+  const base = { ...process.env };
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID', 'AR_SESSION', 'DFORGE_NOW', 'DFORGE_BIND_WAIT']) delete base[key];
+  return execFileSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs';\nimport * as S from ${JSON.stringify(MODULE)};\n${body}`], {
+    env: { ...base, ...env },
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+}
+
+test('auto-run.test.sh: heartbeat ages (Node)', async (t) => {
+  const home = fs.mkdtempSync(`${os.tmpdir()}/beat-age-`);
+  const now = 1796000000;
+  const ageOf = (ago) => {
+    fs.mkdirSync(`${home}/.claude/dforge/sessions/cockpit`, { recursive: true });
+    fs.writeFileSync(`${home}/.claude/dforge/sessions/cockpit/s-4`, `${now - ago}\n`);
+    return sessionChild("process.stdout.write(String(S.arBeatAge('s-4') ?? 'fails'));", { HOME: home, DFORGE_NOW: String(now) });
+  };
+  for (const [name, ago, want] of [
+    ['a heartbeat 180 seconds old: age 180', 180, '180'],
+    ['a heartbeat 5 seconds ahead (clock skew): age 0', -5, '0'],
+    ['a heartbeat 180 seconds ahead: age 0', -180, '0'],
+    ['a heartbeat 181 seconds ahead: no age', -181, 'fails'],
+  ]) {
+    await t.test(name, () => assert.equal(ageOf(ago), want));
+  }
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('binding: a failed call keeps a newer binding', async () => {
+  const home = fs.mkdtempSync(`${os.tmpdir()}/binding-around-`);
+  const primary = fs.mkdtempSync(`${os.tmpdir()}/binding-primary-`);
+  const run = `${home}/.claude/dforge/sessions/run`;
+  const env = { ...process.env, HOME: home };
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID', 'AR_SESSION', 'DFORGE_NOW', 'DFORGE_BIND_WAIT']) delete env[key];
+  // The command rewrites the binding, as a newer write of the same session's
+  // does, and fails: the rollback leaves the newer one.
+  const body = `import fs from 'node:fs';
+import * as S from ${JSON.stringify(MODULE)};
+const rc = S.arBindingAround('s-b9', ${JSON.stringify(primary)}, () => {
+  fs.writeFileSync(${JSON.stringify(`${run}/s-b9.json`)}, JSON.stringify({ primary: ${JSON.stringify(primary)}, nonce: 'newer', at: 0 }) + '\\n');
+  return 1;
+});
+process.stdout.write(String(rc));`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', body], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  // The cockpit's echo of the binding it sees.
+  const echo = setInterval(() => {
+    try {
+      const b = JSON.parse(fs.readFileSync(`${run}/s-b9.json`, 'utf8'));
+      if (b.nonce !== 'newer') fs.writeFileSync(`${run}/s-b9.seen`, JSON.stringify({ primary: b.primary, nonce: b.nonce }));
+    } catch {}
+  }, 20);
+  await new Promise((resolve) => child.on('close', resolve));
+  clearInterval(echo);
+  assert.equal(`${out}|${JSON.parse(fs.readFileSync(`${run}/s-b9.json`, 'utf8')).nonce}`, '1|newer');
+  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(primary, { recursive: true, force: true });
 });

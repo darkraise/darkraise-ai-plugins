@@ -1,6 +1,6 @@
-// The register router (lib/route.sh): next-step's one next action from the
-// open rows of the registers it reads. The helpers lib/route.sh takes from
-// next-step come in as HELPERS: planName(root, name), planFinished(root,
+// The register router: next-step's one next action from the open rows of
+// the registers it reads. The helpers it takes from next-step come in as
+// HELPERS: planName(root, name), planFinished(root,
 // name), executionLaunch(line) and launchFor(tier).
 import fs from 'node:fs';
 import { fsPath, spawnFound, toNative } from './paths.mjs';

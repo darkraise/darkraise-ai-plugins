@@ -181,42 +181,6 @@ _fl_free_or_fail() {
   fi
 }
 
-# fl_settle [RUNS] — the freeing rule for a held lock whose holder is gone.
-# Under the run directory's lock.
-fl_settle() {
-  local json runs
-  json=$(fl_json)
-  [ -n "$json" ] && ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1 || return 0
-  if [ $# -ge 1 ]; then runs=$1
-  elif ! runs=$(ar_runs_json "$(_fl_primary)"); then
-    echo "finish-lock: could not read the run files; the lock is left as it is" >&2
-    return 1
-  fi
-  _fl_holder_live "$json" "$runs" && return 0
-  _fl_free_or_fail "$json"
-}
-
-# fl_settled_json — the lock as fl_settle would leave it, writing nothing:
-# nothing for a free lock or a gone holder's lock that fl_frees, and a gone
-# holder's lock that it does not free as failed at the base's current head. An
-# unreadable lock reads as failed.
-fl_settled_json() {
-  local json runs
-  json=$(fl_json)
-  if [ -z "$json" ]; then
-    [ ! -f "$(fl_file)" ] || echo '{"state":"failed"}'
-    return 0
-  fi
-  if ar_jq -e '.state == "held"' <<<"$json" >/dev/null 2>&1; then
-    runs=$(ar_runs_json "$(_fl_primary)") || { printf '%s\n' "$json"; return 0; }
-    if ! _fl_holder_live "$json" "$runs"; then
-      _fl_gone_settled "$json"
-      return 0
-    fi
-  fi
-  printf '%s\n' "$json"
-}
-
 # _fl_gone_settled JSON — fl_settled_json for a held lock whose holder is
 # gone: nothing when fl_frees, else the lock failed at the base's current head.
 _fl_gone_settled() {
@@ -285,16 +249,6 @@ fl_settle_report() {
   fi
   _fl_failed_left "$settled"
   return 1
-}
-
-# fl_settle_for_run RUNID — the freeing rule for a held lock of that run,
-# whatever its liveness (auto-run stop). Under the run directory's lock.
-fl_settle_for_run() {
-  local json
-  json=$(fl_json)
-  [ -n "$json" ] && ar_jq -e --arg id "$1" '.state == "held" and .holder.kind == "run" and .holder.id == $id' \
-    <<<"$json" >/dev/null 2>&1 || return 0
-  _fl_free_or_fail "$json"
 }
 
 # fl_stranded — the lock is failed and records a primaryBranch other than the
