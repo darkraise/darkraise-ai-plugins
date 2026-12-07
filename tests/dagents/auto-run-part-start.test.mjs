@@ -35,12 +35,16 @@ check('start: sdd ignores everything in it', trim(read(`${S.REPO}/.dagents/sdd/.
 gitRepo(`${S.TMP}/linked`);
 fs.mkdirSync(`${S.TMP}/linked/.dagents/sdd`, { recursive: true });
 fs.mkdirSync(`${S.TMP}/outside`, { recursive: true });
+let ignoreLinked = true;
 try {
   fs.symlinkSync(`${S.TMP}/outside/planted`, `${S.TMP}/linked/.dagents/sdd/.gitignore`);
-} catch {}
+} catch {
+  ignoreLinked = false;
+}
 beat('s-link');
 await call(`${S.TMP}/linked`, ['--session', 's-link', 'start', '--spec', SPEC]);
-check('start: linked ignore never written through', exists(`${S.TMP}/outside/planted`) ? 'yes' : 'no', 'no');
+if (ignoreLinked) check('start: linked ignore never written through', exists(`${S.TMP}/outside/planted`) ? 'yes' : 'no', 'no');
+else skip('start: linked ignore never written through', 'no symbolic link on this host');
 
 // --- binding ---
 check('another session: no run (exit 3)', await quiet(ar(['--session', 's-2', 'status'])), '3');
@@ -63,7 +67,7 @@ const s1f = runStateFile(S.REPO, 's-1');
 edit(s1f, (v) => ({ ...v, decisions: [{ id: 'd1' }], rulings: ['r1'] }));
 r = await ar(['--session', 's-2', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);
 check('a start beside a gone owner\'s run holding decisions leaves that run\'s file',
-  `${r.status}:${json(s1f).decisions.length}:${json(s1f).active}:${field('session')}`, '0:1:true:s-2');
+  `${r.status}:${json(s1f)?.decisions?.length}:${json(s1f)?.active}:${field('session')}`, '0:1:true:s-2');
 check('a start beside a gone owner\'s run: its own run is the new one', `${r.status}:${field('session')}:${field('register')}`, '0:s-2:docs/r.md');
 write(`${S.HOME}/.claude/projects/q/s-2.jsonl`, '{}\n');
 unbeat('s-2');
@@ -365,7 +369,7 @@ for (const lock of ['flock', 'no-such-flock']) {
   await ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force'], { DAGENTS_FLOCK: lock });
   await holder.done;
   check(`${lock}: a forced start waits for the lock of the run it replaces`,
-    `${field('session')}:${field('rulings')}:${JSON.stringify([json(old).active, json(old).rulings])}`, 's-1:[]:[false,["held"]]');
+    `${field('session')}:${field('rulings')}:${JSON.stringify([json(old)?.active, json(old)?.rulings])}`, 's-1:[]:[false,["held"]]');
 }
 
 // The refusal is the caller's own status, not a generic failure, from every
@@ -446,7 +450,7 @@ for (const lock of ['flock', 'no-such-flock']) {
   r = await ar(['--session', 's-9', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--isolation', 'in-place'], { DAGENTS_FLOCK: lock });
   await holder.done;
   const s9 = fs.readdirSync(RDIR).filter((n) => n.endsWith('.json') && /"session": *"s-9"/.test(read(`${RDIR}/${n}`))).length;
-  check(`${lock}: a start that waited for the lock finds the run made live meanwhile`, `${r.status}:${json(s1).session} ${json(s1).active}:${s9}`, '4:s-1 true:0');
+  check(`${lock}: a start that waited for the lock finds the run made live meanwhile`, `${r.status}:${json(s1)?.session} ${json(s1)?.active}:${s9}`, '4:s-1 true:0');
 }
 S.REPO = SHARED;
 

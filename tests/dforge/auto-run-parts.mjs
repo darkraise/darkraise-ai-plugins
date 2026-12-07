@@ -304,6 +304,9 @@ export function lib(body, args = [], { cwd = S.REPO, extra = {}, libs = ['contex
 // ends once HOME is removed or its shell's stdin closes.
 function ackStart(home) {
   const ack = spawn('bash', ['-c', '. "$1"; cockpit_ack_start "$2"; read -r _', '_', `${HERE}/fixtures/cockpit-ack.sh`, home], { stdio: ['pipe', 'ignore', 'inherit'] });
+  // Unreferenced until teardown, so a file that throws before it still ends.
+  ack.unref();
+  ack.stdin.unref();
   return ack;
 }
 
@@ -311,6 +314,7 @@ const acks = [];
 export async function teardown() {
   for (const child of children) child.kill();
   for (const ack of acks) {
+    ack.ref();
     ack.stdin.end();
     await new Promise((resolve) => (ack.exitCode === null ? ack.on('close', resolve) : resolve()));
   }

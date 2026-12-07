@@ -372,7 +372,7 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   const orig = read(RUN);
   edit(RUN, (s) => ({ ...s, version: '0.0.1-test' }));
   await npAr(REPO, ['--session', 's-1', 'status'], { DAGENTS_NOW: '1700000000' });
-  check('version mismatch: recorded', `${json(RUN).mismatch.run} ${json(RUN).mismatch.at}`, '0.0.1-test 2023-11-14T22:13:20Z');
+  check('version mismatch: recorded', `${json(RUN)?.mismatch?.run} ${json(RUN)?.mismatch?.at}`, '0.0.1-test 2023-11-14T22:13:20Z');
   r = await npAr(REPO, ['--session', 's-1', 'status'], { AR_VERSION_CHECKED: '1' });
   check('version mismatch, already checked: no warning', trim(r.stderr), '');
   write(RUN, orig);
@@ -490,7 +490,7 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   const [rr, ra] = await Promise.all([ruling, attach]);
   check('concurrent: ruling add exit', rr.status, '0');
   check('concurrent: attach exit', ra.status, '0');
-  check('concurrent: the ruling is kept', json(RUND).rulings.at(-1), 'a paused ruling');
+  check('concurrent: the ruling is kept', json(RUND)?.rulings?.at(-1), 'a paused ruling');
   check('concurrent: the plan is kept', rsField(RUND, 'plan'), 'docs/dagents/plans/q.md');
 }
 

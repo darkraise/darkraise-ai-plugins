@@ -305,7 +305,7 @@ beat('t3e-own', 1800);
 r = await t3(['--session', 's-abcdef12xyz', 'stop', '--stale']);
 const ef = t3File('t3e-own');
 const reason = 'owner session t3e-own is gone (beat 30m old; stopped by session s-abcdef)';
-check('stop --stale (e): the reason and stoppedBy name the stopping session', `${r.status}|${json(ef).stopped}|${json(ef).stoppedBy}`, `0|${reason}|s-abcdef12xyz`);
+check('stop --stale (e): the reason and stoppedBy name the stopping session', `${r.status}|${json(ef)?.stopped}|${json(ef)?.stoppedBy}`, `0|${reason}|s-abcdef12xyz`);
 check('stop --stale (e): the run log\'s stop row carries the reason',
   grepC(read(`${T3R}/.dforge/sdd/auto-run-log.tsv`), (l) => {
     const c = l.split('\t');
@@ -313,7 +313,7 @@ check('stop --stale (e): the run log\'s stop row carries the reason',
   }), '1');
 beat('t3e-new');
 r = await t3(['--session', 't3e-new', 'resume', '--run', t3Id('t3e-own')]);
-check('stop --stale (e): resume clears stoppedBy', `${r.status}|${json(ef).active}|${Object.hasOwn(json(ef), 'stoppedBy')}`, '0|true|false');
+check('stop --stale (e): resume clears stoppedBy', `${r.status}|${json(ef)?.active}|${Object.hasOwn(json(ef) ?? {}, 'stoppedBy')}`, '0|true|false');
 
 // (f) no beat, no transcript: an orphan run file a day old is dead
 t3Repo();

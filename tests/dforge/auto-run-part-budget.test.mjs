@@ -287,7 +287,7 @@ check('finish, after a final-phase compaction: compact', `${v.status}:${first(v.
   const orig = read(RUN);
   edit(RUN, (s) => ({ ...s, version: '0.0.1-test' }));
   await npAr(REPO, ['--session', 's-1', 'status'], { DFORGE_NOW: '1700000000' });
-  check('version mismatch: recorded', `${json(RUN).mismatch.run} ${json(RUN).mismatch.at}`, '0.0.1-test 2023-11-14T22:13:20Z');
+  check('version mismatch: recorded', `${json(RUN)?.mismatch?.run} ${json(RUN)?.mismatch?.at}`, '0.0.1-test 2023-11-14T22:13:20Z');
   r = await npAr(REPO, ['--session', 's-1', 'status'], { AR_VERSION_CHECKED: '1' });
   check('version mismatch, already checked: no warning', trim(r.stderr), '');
   write(RUN, orig);
