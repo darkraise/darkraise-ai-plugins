@@ -32,6 +32,7 @@ TMP="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
 # A PATH entry takes the POSIX form: Git Bash splits a C:/ path at its colon.
 path_entry() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+msys() { case ${OSTYPE-} in msys* | cygwin*) return 0 ;; esac; return 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
@@ -259,11 +260,13 @@ side --session s-5 phase execute; status=$?
 check "a run started in a linked worktree: phase execute on its own branch passes" "$status:$(field phase)" "0:execute"
 git -C "$TMP/side" switch -q side
 # setup-branch looks for a recorded branch again under the lock: the wrapper
-# records one while the call waits for it.
-if command -v flock >/dev/null 2>&1; then
-  beat s-5
-  (cd "$TMP/side" && bash "$AR" --session s-5 start --spec "$SPEC" --register docs/r.md --isolation in-place --force >/dev/null)
-  git -C "$TMP/side" switch -q auto/side-run
+# records one while the call waits for it. MSYS, or a host without flock,
+# takes the lock directory: the test records it while the call holds the lock,
+# before the locked read, at the lock-held pause.
+beat s-5
+(cd "$TMP/side" && bash "$AR" --session s-5 start --spec "$SPEC" --register docs/r.md --isolation in-place --force >/dev/null)
+git -C "$TMP/side" switch -q auto/side-run
+if ! msys && command -v flock >/dev/null 2>&1; then
   cat > "$TMP/branch-flock" <<EOF
 #!/usr/bin/env bash
 if [ ! -e "$TMP/branch-flock.done" ]; then
@@ -274,12 +277,19 @@ exec flock "\$@"
 EOF
   chmod +x "$TMP/branch-flock"
   err=$(cd "$TMP/side" && DAGENTS_FLOCK="$TMP/branch-flock" bash "$AR" --session s-5 setup-branch auto/side-run 2>&1 >/dev/null); status=$?
-  check "setup-branch: a branch recorded while it waited for the lock is kept" \
-    "$status:$(grep -cxF "auto-run: the run's branch is already recorded: auto/first" <<<"$err"):$(field branch)" "4:1:auto/first"
-  git -C "$TMP/side" switch -q side
 else
-  printf 'skip - setup-branch race: no flock on this host\n'
+  PD="$TMP/pause-branch"; mkdir -p "$PD"
+  (cd "$TMP/side" && DAGENTS_PAUSE_AT=lock-held DAGENTS_PAUSE_DIR="$PD" bash "$AR" --session s-5 setup-branch auto/side-run 2>"$TMP/branch-err" >/dev/null) &
+  held=$!
+  for _ in $(seq 1 100); do [ -e "$PD/lock-held.reached" ] && break; sleep 0.1; done
+  jq '.branch = "auto/first"' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").w" && mv -f "$(run_state_file "$STATE_REPO").w" "$(run_state_file "$STATE_REPO")"
+  : > "$PD/lock-held.go"
+  wait "$held"; status=$?
+  err=$(cat "$TMP/branch-err")
 fi
+check "setup-branch: a branch recorded while it waited for the lock is kept" \
+  "$status:$(grep -cxF "auto-run: the run's branch is already recorded: auto/first" <<<"$err"):$(field branch)" "4:1:auto/first"
+git -C "$TMP/side" switch -q side
 git -C "$REPO" worktree add -q --detach "$TMP/loose"
 beat s-6
 (cd "$TMP/loose" && bash "$AR" --session s-6 start --spec "$SPEC" --register docs/r.md --force >/dev/null)
@@ -490,7 +500,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
   ( cd "$REPO" && . "$HERE/../../plugins/dagents/scripts/lib/context.sh" && . "$HERE/../../plugins/dagents/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 $fn ) 2>/dev/null
   status=$?
   check "$fn for a session the run left: status 3" "$status:$(field session)" "3:s-2"
-  if command -v flock >/dev/null 2>&1; then
+  if ! msys && command -v flock >/dev/null 2>&1; then
     case $fn in
       ar_failure) below='.failures = 1' ;;
       ar_stalled) below='.stalls = 2' ;;
@@ -502,7 +512,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
     status=$?
     check "$fn: the cap stop is one locked update" "$status:$(field active):$(wc -l < "$TMP/flock.log" | tr -d ' ')" "5:false:1"
   else
-    printf 'skip - %s cap stop: no flock on this host\n' "$fn"
+    printf 'skip - %s cap stop: the shell takes no flock on this host\n' "$fn"
   fi
 done
 
@@ -966,20 +976,28 @@ ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
 check "stop --stale: a dead owner's run stops" "$status:$(field active)" "0:false"
 check "stop --stale: records when it stopped" "$(jq -r '"\(.stoppedAt | type):\(.stoppedKind)"' "$(run_state_file "$STATE_REPO")")" "string:null"
 # A run started with --force between the check and the locked write is left
-# alone: the fake flock swaps it in just before the lock is taken.
-if command -v flock >/dev/null 2>&1; then
-  ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  beat s-1 100000
-  cp "$(run_state_file "$STATE_REPO")" "$TMP/fresh-run.json"
-  jq '.session = "s-3"' "$TMP/fresh-run.json" > "$TMP/swap.json"
-  beat s-3
+# alone: the fake flock swaps it in just before the lock is taken; with the
+# lock directory, the test swaps it in at the lock-held pause, before the
+# locked read.
+ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+beat s-1 100000
+cp "$(run_state_file "$STATE_REPO")" "$TMP/fresh-run.json"
+jq '.session = "s-3"' "$TMP/fresh-run.json" > "$TMP/swap.json"
+beat s-3
+if ! msys && command -v flock >/dev/null 2>&1; then
   printf '#!/usr/bin/env bash\n[ ! -f "%s" ] || mv -f "%s" "%s"\nexec flock "$@"\n' "$TMP/swap.json" "$TMP/swap.json" "$(run_state_file "$STATE_REPO")" > "$TMP/swap-flock"
   chmod +x "$TMP/swap-flock"
   DAGENTS_FLOCK="$TMP/swap-flock" ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
-  check "stop --stale: a run that replaced the stale one meanwhile keeps running" "$status:$(field session):$(field active)" "3:s-3:true"
 else
-  printf 'skip - stop --stale race: no flock on this host\n'
+  PD="$TMP/pause-swap"; mkdir -p "$PD"
+  DAGENTS_PAUSE_AT=lock-held DAGENTS_PAUSE_DIR="$PD" ar --session s-2 stop --stale >/dev/null 2>&1 &
+  held=$!
+  for _ in $(seq 1 100); do [ -e "$PD/lock-held.reached" ] && break; sleep 0.1; done
+  mv -f "$TMP/swap.json" "$(run_state_file "$STATE_REPO")"
+  : > "$PD/lock-held.go"
+  wait "$held"; status=$?
 fi
+check "stop --stale: a run that replaced the stale one meanwhile keeps running" "$status:$(field session):$(field active)" "3:s-3:true"
 
 # --- stop --stale --dead, --run, --dry-run and stoppedBy (T3) ---
 # Each row in its own repository; a run's owner beat is aged after its start.
@@ -1472,7 +1490,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   NP="$TMP/np"
   mkdir -p "$NP/home"
   export HOME="$NP/home"
-  unset DAGENTS_NOW DAGENTS_IMPL DAGENTS_PAUSE_AT DAGENTS_PAUSE_DIR AR_VERSION_CHECKED AR_NO_BUDGET_LINE
+  unset DAGENTS_NOW DAGENTS_PAUSE_AT DAGENTS_PAUSE_DIR AR_VERSION_CHECKED AR_NO_BUDGET_LINE
   AR="$HERE/../../plugins/dagents/scripts/auto-run"
   SPEC=docs/dagents/specs/2026-10-13-widget-design.md
   np_beat() {

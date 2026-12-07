@@ -17,7 +17,7 @@ const slash = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
 
 function run(args, env = {}) {
   const base = { ...process.env };
-  for (const key of ['DFORGE_IMPL', 'DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_CORE_DIR_FOR_TEST', 'DFORGE_DEBUG']) delete base[key];
+  for (const key of ['DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_CORE_DIR_FOR_TEST', 'DFORGE_DEBUG']) delete base[key];
   const result = spawnSync(process.execPath, [entry, ...args], { env: { ...base, ...env }, encoding: 'utf8', timeout: 15000 });
   assert.ifError(result.error);
   return result;
@@ -107,7 +107,7 @@ test('the run log keeps its internal-error row', () => {
       workspace: slash(repo), version: pluginVersion, root: slash(plugin),
     }, null, 2)}\n`);
     const base = { ...process.env };
-    for (const key of ['DFORGE_IMPL', 'DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_DEBUG', 'DFORGE_FAIL_AT', 'DFORGE_PAUSE_AT',
+    for (const key of ['DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_DEBUG', 'DFORGE_FAIL_AT', 'DFORGE_PAUSE_AT',
       'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE', 'AR_RUN_FILE_SESSION', 'AR_RESOLVE']) delete base[key];
     // Through the launcher, as the wrapper starts node: a lock on win32 needs its pid.
     const result = spawnSync('bash', [LAUNCH, slash(entry), 'auto-run', '--session', 's-1', 'status'], {

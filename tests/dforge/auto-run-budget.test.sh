@@ -186,7 +186,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   mkdir -p "$NP"
   export HOME="$NP/home"
   cockpit_ack_start "$HOME"
-  unset DFORGE_IMPL DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT AR_VERSION_CHECKED
+  unset DFORGE_PAUSE_AT DFORGE_PAUSE_DIR DFORGE_FAIL_AT AR_VERSION_CHECKED
   NOW=1700000000
   export DFORGE_NOW=$NOW DFORGE_BUDGET=300000
   AR="$HERE/../../plugins/dforge/scripts/auto-run"

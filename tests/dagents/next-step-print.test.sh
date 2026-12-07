@@ -544,7 +544,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   # git.exe opens C:/x under MSYS_NO_PATHCONV, never /tmp/x.
   if command -v cygpath >/dev/null 2>&1; then NP=$(cygpath -m -l "$NP"); fi
   export HOME="$NP/home"
-  unset DAGENTS_IMPL DAGENTS_NODE_VERSION_FOR_TEST DAGENTS_CORE_DIR_FOR_TEST DAGENTS_NEXT_STEP_HANDOFF CLAUDE_CODE_SESSION_ID
+  unset DAGENTS_NODE_VERSION_FOR_TEST DAGENTS_CORE_DIR_FOR_TEST DAGENTS_NEXT_STEP_HANDOFF CLAUDE_CODE_SESSION_ID
   export DAGENTS_NOW=1700000000 MSYS_NO_PATHCONV=1 DAGENTS_NO_SETTINGS=1
   NS="$HERE/../../plugins/dagents/scripts/next-step"
   np_nonode_path() { # PATH with no node: a directory holding it stood in for by links to its other programs
