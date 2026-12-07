@@ -708,9 +708,33 @@ function okCount(cwd, file, extra) {
   const m = /^# pass (\d+)$/m.exec(r.stdout);
   const failed = /^# fail (\d+)$/m.exec(r.stdout);
   // Subtests too: the pass count holds them.
-  const names = [...r.stdout.matchAll(/^ *ok \d+ - (.*)$/gm)].map(x => x[1]);
-  return { names, pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
+  const oks = [...r.stdout.matchAll(/^( *)ok \d+ - (.*)$/gm)].map(x => ({ indent: x[1].length, name: x[2] }));
+  return { oks, names: oks.map(o => o.name), pass: m ? Number(m[1]) : NaN, fail: failed ? Number(failed[1]) : NaN, status: r.status, tail: (r.stdout + r.stderr).slice(-400) };
 }
+
+// node's TAP prints a test's subtests before its own ok line, four spaces deeper.
+function countVerdict(before, head, isBaseShellName) {
+  const removed = before.names.filter(n => !head.names.includes(n));
+  const children = i => {
+    const out = [];
+    for (let j = i - 1; j >= 0 && head.oks[j].indent > head.oks[i].indent; j--) if (head.oks[j].indent === head.oks[i].indent + 4) out.push(head.oks[j]);
+    return out;
+  };
+  const added = head.oks.map((o, i) => ({ ...o, i })).filter(o => !before.names.includes(o.name));
+  const admitted = o => isBaseShellName(o.name) || (children(o.i).length > 0 && children(o.i).every(c => isBaseShellName(c.name)));
+  return { removed, unmoved: added.filter(o => !admitted(o)).map(o => o.name), expected: before.pass + added.length };
+}
+
+test('A8: the ok-count rule refuses a lost check and an untraced added ok', () => {
+  const run = (...oks) => ({ oks: oks.map(([indent, name]) => ({ indent, name })), names: oks.map(([, name]) => name), pass: oks.length });
+  const base = run([0, 'a'], [0, 'b']);
+  const shell = n => ['one', 'two'].includes(n);
+  assert.deepEqual(countVerdict(base, run([0, 'a']), shell).removed, ['b']);
+  assert.deepEqual(countVerdict(base, run([0, 'a'], [0, 'b'], [0, 'x.test.sh: new']), shell).unmoved, ['x.test.sh: new']);
+  const gathered = countVerdict(base, run([0, 'a'], [0, 'b'], [4, 'one'], [4, 'two'], [0, 'x.test.sh: gathered']), shell);
+  assert.deepEqual([gathered.removed, gathered.unmoved, gathered.expected], [[], [], base.pass + 3]);
+  assert.deepEqual(countVerdict(base, run([0, 'a'], [0, 'b'], [4, 'one'], [4, 'three'], [0, 'x.test.sh: gathered']), shell).unmoved, ['three', 'x.test.sh: gathered']);
+});
 
 test('A8: each core file passes with the ok count it had at the base commit, from two temporary roots', { skip: HEAVY || NO_BASE }, t => {
   const baseTree = scratch(t, 'rsi-base-');
@@ -730,13 +754,12 @@ test('A8: each core file passes with the ok count it had at the base commit, fro
       assert.equal(a.fail, 0, `${file}: replay from the first root passes: ${a.tail}`);
       assert.equal(b.fail, 0, `${file}: replay from the second root passes: ${b.tail}`);
       // A check moved in from a deleted function's shell suite adds an ok: its name must be one a shell suite had at the base
-      // commit, or name the shell suite of this plugin it gathers checks from.
-      const added = a.names.filter(n => !before.names.includes(n));
+      // commit, or it is a test whose direct subtests all are.
       const stem = n => n.replace(/^(A\d+: )+/, '').split("'")[0];
-      const gathered = n => { const m = /^([\w-]+\.test\.sh): /.exec(n); return m !== null && show(`tests/${p.name}/${m[1]}`) !== null; };
-      const unmoved = added.filter(n => !gathered(n) && gitRoot('grep', '-F', '-q', '--', stem(n), BASE, '--', 'tests').status !== 0);
-      assert.deepEqual(unmoved, [], `${file}: oks the base commit had no check of`);
-      assert.equal(a.pass - added.length, before.pass - before.names.filter(n => !a.names.includes(n)).length, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit, ${added.length} added`);
+      const v = countVerdict(before, a, n => gitRoot('grep', '-F', '-q', '--', stem(n), BASE, '--', 'tests').status === 0);
+      assert.deepEqual(v.removed, [], `${file}: oks of the base commit missing at HEAD`);
+      assert.deepEqual(v.unmoved, [], `${file}: oks the base commit had no check of`);
+      assert.equal(a.pass, v.expected, `${file}: ok count ${a.pass} at HEAD, ${before.pass} at the base commit, ${v.expected - before.pass} added`);
       assert.equal(b.pass, a.pass);
     }
   }
