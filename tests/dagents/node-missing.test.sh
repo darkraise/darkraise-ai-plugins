@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Without node on PATH and DAGENTS_IMPL unset, each command that calls a ported
+# Without node on PATH, each command that calls a ported
 # wrapper (the plan inventory's Callers of kind command) stops on the
 # wrapper's own line, exit 2: none reads the failed call as "no run bound" or
 # adds a message of its own. Fixtures are built with node; only the command

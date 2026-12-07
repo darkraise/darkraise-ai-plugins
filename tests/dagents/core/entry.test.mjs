@@ -13,7 +13,7 @@ const modules = fileURLToPath(new URL('fixtures/modules', import.meta.url));
 
 function run(args, env = {}) {
   const base = { ...process.env };
-  for (const key of ['DAGENTS_IMPL', 'DAGENTS_NODE_VERSION_FOR_TEST', 'DAGENTS_CORE_DIR_FOR_TEST', 'DAGENTS_DEBUG']) delete base[key];
+  for (const key of ['DAGENTS_NODE_VERSION_FOR_TEST', 'DAGENTS_CORE_DIR_FOR_TEST', 'DAGENTS_DEBUG']) delete base[key];
   const result = spawnSync(process.execPath, [entry, ...args], { env: { ...base, ...env }, encoding: 'utf8', timeout: 15000 });
   assert.ifError(result.error);
   return result;

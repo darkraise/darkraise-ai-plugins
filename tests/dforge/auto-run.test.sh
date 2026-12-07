@@ -32,6 +32,7 @@ TMP="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
 # A PATH entry takes the POSIX form: Git Bash splits a C:/ path at its colon.
 path_entry() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+msys() { case ${OSTYPE-} in msys* | cygwin*) return 0 ;; esac; return 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 . "$HERE/fixtures/cockpit-ack.sh"
@@ -268,11 +269,13 @@ side --session s-5 phase execute; status=$?
 check "a run started in a linked worktree: phase execute on its own branch passes" "$status:$(field phase)" "0:execute"
 git -C "$TMP/side" switch -q side
 # setup-branch looks for a recorded branch again under the lock: the wrapper
-# records one while the call waits for it.
-if command -v flock >/dev/null 2>&1; then
-  beat s-5
-  (cd "$TMP/side" && bash "$AR" --session s-5 start --spec "$SPEC" --register docs/r.md --isolation in-place --force >/dev/null)
-  git -C "$TMP/side" switch -q auto/side-run
+# records one while the call waits for it. MSYS, or a host without flock,
+# takes the lock directory: the test records it while the call holds the lock,
+# before the locked read, at the lock-held pause.
+beat s-5
+(cd "$TMP/side" && bash "$AR" --session s-5 start --spec "$SPEC" --register docs/r.md --isolation in-place --force >/dev/null)
+git -C "$TMP/side" switch -q auto/side-run
+if ! msys && command -v flock >/dev/null 2>&1; then
   cat > "$TMP/branch-flock" <<EOF
 #!/usr/bin/env bash
 if [ ! -e "$TMP/branch-flock.done" ]; then
@@ -283,12 +286,19 @@ exec flock "\$@"
 EOF
   chmod +x "$TMP/branch-flock"
   err=$(cd "$TMP/side" && DFORGE_FLOCK="$TMP/branch-flock" bash "$AR" --session s-5 setup-branch auto/side-run 2>&1 >/dev/null); status=$?
-  check "setup-branch: a branch recorded while it waited for the lock is kept" \
-    "$status:$(grep -cxF "auto-run: the run's branch is already recorded: auto/first" <<<"$err"):$(field branch)" "4:1:auto/first"
-  git -C "$TMP/side" switch -q side
 else
-  printf 'skip - setup-branch race: no flock on this host\n'
+  PD="$TMP/pause-branch"; mkdir -p "$PD"
+  (cd "$TMP/side" && DFORGE_PAUSE_AT=lock-held DFORGE_PAUSE_DIR="$PD" bash "$AR" --session s-5 setup-branch auto/side-run 2>"$TMP/branch-err" >/dev/null) &
+  held=$!
+  for _ in $(seq 1 100); do [ -e "$PD/lock-held.reached" ] && break; sleep 0.1; done
+  jq '.branch = "auto/first"' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").w" && mv -f "$(run_state_file "$STATE_REPO").w" "$(run_state_file "$STATE_REPO")"
+  : > "$PD/lock-held.go"
+  wait "$held"; status=$?
+  err=$(cat "$TMP/branch-err")
 fi
+check "setup-branch: a branch recorded while it waited for the lock is kept" \
+  "$status:$(grep -cxF "auto-run: the run's branch is already recorded: auto/first" <<<"$err"):$(field branch)" "4:1:auto/first"
+git -C "$TMP/side" switch -q side
 git -C "$REPO" worktree add -q --detach "$TMP/loose"
 beat s-6
 (cd "$TMP/loose" && bash "$AR" --session s-6 start --spec "$SPEC" --register docs/r.md --force >/dev/null)
@@ -499,7 +509,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
   ( cd "$REPO" && . "$HERE/../../plugins/dforge/scripts/lib/context.sh" && . "$HERE/../../plugins/dforge/scripts/lib/auto-run.sh" && AR_SESSION=s-1 AR_RUN_FILE=$LEFT AR_RUN_FILE_SESSION=s-1 $fn ) 2>/dev/null
   status=$?
   check "$fn for a session the run left: status 3" "$status:$(field session)" "3:s-2"
-  if command -v flock >/dev/null 2>&1; then
+  if ! msys && command -v flock >/dev/null 2>&1; then
     case $fn in
       ar_failure) below='.failures = 1' ;;
       ar_stalled) below='.stalls = 2' ;;
@@ -511,7 +521,7 @@ for fn in ar_failure ar_stalled ar_compacted; do
     status=$?
     check "$fn: the cap stop is one locked update" "$status:$(field active):$(wc -l < "$TMP/flock.log" | tr -d ' ')" "5:false:1"
   else
-    printf 'skip - %s cap stop: no flock on this host\n' "$fn"
+    printf 'skip - %s cap stop: the shell takes no flock on this host\n' "$fn"
   fi
 done
 
@@ -987,20 +997,28 @@ ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
 check "stop --stale: a dead owner's run stops" "$status:$(field active)" "0:false"
 check "stop --stale: records when it stopped" "$(jq -r '"\(.stoppedAt | type):\(.stoppedKind)"' "$(run_state_file "$STATE_REPO")")" "string:null"
 # A run started with --force between the check and the locked write is left
-# alone: the fake flock swaps it in just before the lock is taken.
-if command -v flock >/dev/null 2>&1; then
-  ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
-  beat s-1 100000
-  cp "$(run_state_file "$STATE_REPO")" "$TMP/fresh-run.json"
-  jq '.session = "s-3"' "$TMP/fresh-run.json" > "$TMP/swap.json"
-  beat s-3
+# alone: the fake flock swaps it in just before the lock is taken; with the
+# lock directory, the test swaps it in at the lock-held pause, before the
+# locked read.
+ar --session s-1 start --spec "$SPEC" --register docs/r.md --force >/dev/null
+beat s-1 100000
+cp "$(run_state_file "$STATE_REPO")" "$TMP/fresh-run.json"
+jq '.session = "s-3"' "$TMP/fresh-run.json" > "$TMP/swap.json"
+beat s-3
+if ! msys && command -v flock >/dev/null 2>&1; then
   printf '#!/usr/bin/env bash\n[ ! -f "%s" ] || mv -f "%s" "%s"\nexec flock "$@"\n' "$TMP/swap.json" "$TMP/swap.json" "$(run_state_file "$STATE_REPO")" > "$TMP/swap-flock"
   chmod +x "$TMP/swap-flock"
   DFORGE_FLOCK="$TMP/swap-flock" ar --session s-2 stop --stale >/dev/null 2>&1; status=$?
-  check "stop --stale: a run that replaced the stale one meanwhile keeps running" "$status:$(field session):$(field active)" "3:s-3:true"
 else
-  printf 'skip - stop --stale race: no flock on this host\n'
+  PD="$TMP/pause-swap"; mkdir -p "$PD"
+  DFORGE_PAUSE_AT=lock-held DFORGE_PAUSE_DIR="$PD" ar --session s-2 stop --stale >/dev/null 2>&1 &
+  held=$!
+  for _ in $(seq 1 100); do [ -e "$PD/lock-held.reached" ] && break; sleep 0.1; done
+  mv -f "$TMP/swap.json" "$(run_state_file "$STATE_REPO")"
+  : > "$PD/lock-held.go"
+  wait "$held"; status=$?
 fi
+check "stop --stale: a run that replaced the stale one meanwhile keeps running" "$status:$(field session):$(field active)" "3:s-3:true"
 
 # --- stop --stale --dead, --run, --dry-run and stoppedBy (T3) ---
 # Each row in its own repository; a run's owner beat is aged after its start.
@@ -1113,30 +1131,8 @@ t3 stop --stale >/dev/null 2>&1; st=$?
 check "stop --stale (h): no calling session, no stopper in the reason or stoppedBy" \
   "$st|$(jq -r '"\(.stopped)|\(has("stoppedBy"))"' < "$(t3_file t3h-own)" | tr -d '\r')" "0|owner session t3h-own is gone (beat 30m old)|false"
 
-# --- with no run, pending and status answer before the libraries load ---
+# --- with no run, pending still takes no argument ---
 NORUN="$TMP/norun"; git init -q "$NORUN"
-KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$HERE/../../plugins/dforge/scripts" "$KIT/"
-printf 'exit 99\n' > "$KIT/scripts/lib/context.sh"
-# A session with a binding may have its run elsewhere, so this one has none.
-for sub in pending status bound; do
-  (cd "$NORUN" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
-  check "no run: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
-done
-# Runs of other sessions stay on disk after they stop, so a repository that
-# ever had one must not send every unbound session to the libraries.
-OTHERS="$TMP/others"; git init -q "$OTHERS"
-mkdir -p "$OTHERS/.dforge/sdd/auto-run"
-printf '{"session":"s-other","active":false}\n' > "$OTHERS/.dforge/sdd/auto-run.json"
-printf '{"session":"s-other2","active":true}\n' > "$OTHERS/.dforge/sdd/auto-run/1-1-1.json"
-for sub in pending status; do
-  (cd "$OTHERS" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-unbound "$sub") >/dev/null 2>"$TMP/err"; status=$?
-  check "others' runs only: $sub exits 3 before the libraries load" "$status:$(grep -c 'no auto run is bound' "$TMP/err")" "3:1"
-done
-# A run file that names the session, in any field, still takes the full path.
-(cd "$OTHERS" && DFORGE_IMPL=sh bash "$KIT/scripts/auto-run" --session s-other pending) >/dev/null 2>&1; status=$?
-check "a run naming the session: pending loads the libraries" "$status" "99"
-(cd "$OTHERS" && DFORGE_IMPL=sh CLAUDE_CODE_SESSION_ID=s-other bash "$KIT/scripts/auto-run" pending) >/dev/null 2>&1; status=$?
-check "a run naming the env session: pending loads the libraries" "$status" "99"
 (cd "$NORUN" && bash "$AR" --session s-1 pending extra) >/dev/null 2>&1; status=$?
 check "no run: pending with an argument is still a usage error" "$status" "2"
 
@@ -1447,7 +1443,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   mkdir -p "$NP"
   export HOME="$NP/home"
   cockpit_ack_start "$HOME"
-  unset DFORGE_NOW DFORGE_IMPL AR_VERSION_CHECKED AR_NO_BUDGET_LINE
+  unset DFORGE_NOW AR_VERSION_CHECKED AR_NO_BUDGET_LINE
   AR="$HERE/../../plugins/dforge/scripts/auto-run"
   SPEC=docs/dforge/specs/2026-10-13-widget-design.md
   np_native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }

@@ -447,7 +447,7 @@ test('stoppedBy', { timeout: 240000 }, () => {
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(repo, 'checkout', '-q', '-b', 'feature');
     const base = env({ HOME: home });
-    for (const key of ['DAGENTS_IMPL', 'DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
+    for (const key of ['DAGENTS_NOW', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
     const runs = path.join(repo, '.dagents/sdd/auto-run');
     const file = path.join(runs, 'run-x.json');
     fs.mkdirSync(runs, { recursive: true });
@@ -504,7 +504,7 @@ test('the late note is written after the merge', { timeout: 240000 }, async t =>
   fs.mkdirSync(path.dirname(handoff), { recursive: true });
   fs.writeFileSync(handoff, '# Handoff\n\n## Notes\n\nfirst\n\n## Next session\n\nold\n');
   const base = env({ HOME: slash(home), MSYS_NO_PATHCONV: '1', DAGENTS_NO_SETTINGS: '1', DAGENTS_NOW: '1700000000' });
-  for (const key of ['DAGENTS_IMPL', 'DAGENTS_NEXT_STEP_HANDOFF', 'DAGENTS_FAIL_AT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR',
+  for (const key of ['DAGENTS_NEXT_STEP_HANDOFF', 'DAGENTS_FAIL_AT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR',
     'CODEX_HOME', 'CLAUDE_PROJECT_DIR', 'AR_SESSION', 'AR_RUN_FILE']) delete base[key];
 
   const ns = track(spawn('bash', [`${plugin}/scripts/next-step`, plan], {
