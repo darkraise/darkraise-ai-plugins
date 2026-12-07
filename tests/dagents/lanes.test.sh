@@ -203,7 +203,7 @@ check "no judge model appears in the execution blocks" "$leak" "NONE"
 
 # --- the agy lane --------------------------------------------------------------
 # agy admits wider bands than Codex, so its blocks are checked on their own.
-AGY_MODELS="gemini-3.8-flash gemini-4-argon claude-sonnet-5-5 claude-opus-5-5"
+AGY_MODELS="gemini-4-hydrogen gemini-4-carbon claude-sonnet-5-5 claude-opus-5-5"
 AGY_EFFORTS="low medium high"
 
 agy_gate=$(block agy-lane-gate)
@@ -228,9 +228,9 @@ done <<< "$agy_assignment"
 check "every agy-assignment rung names a known model and effort" "$bad_agy" "NONE"
 check "agy-assignment has one row for each total 0 through 8" \
   "$(printf '%s\n' $agy_scores | sort -n | tr '\n' ' ')" "0 1 2 3 4 5 6 7 8 "
-check "agy-assignment runs Flash medium on 0-2, Argon low on 3-4 and Argon high on 5-8" \
+check "agy-assignment runs Hydrogen medium on 0-2, Carbon low on 3-4 and Carbon high on 5-8" \
   "$(printf '%s\n' "$agy_assignment" | tr '\n' ',')" \
-  "0 gemini-3.8-flash medium,1 gemini-3.8-flash medium,2 gemini-3.8-flash medium,3 gemini-4-argon low,4 gemini-4-argon low,5 gemini-4-argon high,6 gemini-4-argon high,7 gemini-4-argon high,8 gemini-4-argon high,"
+  "0 gemini-4-hydrogen medium,1 gemini-4-hydrogen medium,2 gemini-4-hydrogen medium,3 gemini-4-carbon low,4 gemini-4-carbon low,5 gemini-4-carbon high,6 gemini-4-carbon high,7 gemini-4-carbon high,8 gemini-4-carbon high,"
 check "no agy-assignment row starts on a Claude model" \
   "$(printf '%s\n' "$agy_assignment" | awk '$2 ~ /^claude-/' | grep -c .)" "0"
 check "the lowest agy-assignment row is the gate's min_score" \
@@ -250,7 +250,7 @@ agy_successor=$(block agy-successor)
 check "agy-successor block is present" "$([ -n "$agy_successor" ] && echo yes || echo no)" "yes"
 check "agy-successor sends each Gemini rung to Sonnet and each Sonnet rung back" \
   "$(printf '%s\n' "$agy_successor" | tr '\n' ',')" \
-  "gemini-3.8-flash/medium claude-sonnet-5-5/medium,gemini-4-argon/low claude-sonnet-5-5/medium,gemini-4-argon/high claude-sonnet-5-5/high,claude-sonnet-5-5/medium HANDBACK,claude-sonnet-5-5/high HANDBACK,"
+  "gemini-4-hydrogen/medium claude-sonnet-5-5/medium,gemini-4-carbon/low claude-sonnet-5-5/medium,gemini-4-carbon/high claude-sonnet-5-5/high,claude-sonnet-5-5/medium HANDBACK,claude-sonnet-5-5/high HANDBACK,"
 bad_agy_claude=NONE
 while read -r from to; do
   case "$from" in claude-*) [ "$to" = HANDBACK ] || bad_agy_claude="$from->$to" ;; esac
@@ -297,9 +297,9 @@ check "every agy-assignment rung has a successor" "$bad_agy_entry" "NONE"
 
 agy_timeouts=$(block agy-timeout)
 check "agy-timeout block is present" "$([ -n "$agy_timeouts" ] && echo yes || echo no)" "yes"
-check "agy-timeout gives Argon 900 s at low and 1500 s at high, one row per reachable rung" \
+check "agy-timeout gives Carbon 900 s at low and 1500 s at high, one row per reachable rung" \
   "$(printf '%s\n' "$agy_timeouts" | tr '\n' ',')" \
-  "gemini-3.8-flash/medium 900,gemini-4-argon/low 900,gemini-4-argon/high 1500,claude-sonnet-5-5/medium 1200,claude-sonnet-5-5/high 1800,"
+  "gemini-4-hydrogen/medium 900,gemini-4-carbon/low 900,gemini-4-carbon/high 1500,claude-sonnet-5-5/medium 1200,claude-sonnet-5-5/high 1800,"
 check "no agy block names claude-opus-5-5" \
   "$(printf '%s\n' "$agy_assignment" "$agy_successor" "$agy_timeouts" | grep -c 'claude-opus-5-5')" "0"
 bad_agy_timeout=NONE
@@ -328,14 +328,12 @@ check "every agy-timeout bound plus 120 s fits a background call's 7200000 ms ca
 check "no agy block names a Codex model" \
   "$(printf '%s\n' "$agy_gate" "$agy_assignment" "$agy_successor" "$agy_timeouts" | grep -c 'gpt-')" "0"
 
-# --- the agy calibration decision ---
-# Rows 0-2 of agy-assignment, that rung's successor and timeout rows come from
-# replayed runs, so they are checked against what the record decided.
-NOTES="$HERE/../fixtures/history/2026-11-02-agy-calibration.md"
-
-decision=$(sed -n 's|^\*\*Decision:\*\* totals 0-2 run \([a-z0-9.-]*/[a-z]*\).*$|\1|p' "$NOTES" 2>/dev/null | head -n 1)
+# --- the 0-2 rung ---
+# The 2026-11-02 calibration decided this rung, and agy stopped listing its
+# model (gemini-3.8-flash), so the row is the roster's replacement.
+decision=gemini-4-hydrogen/medium
 band=$(block agy-assignment | awk '$1 + 0 <= 2 { print $2 "/" $3 }' | sort -u | tr '\n' ' ' | sed 's/ $//')
-check "agy-assignment rows 0, 1 and 2 all name the decision" "$band" "${decision:-none}"
+check "agy-assignment rows 0, 1 and 2 all name Hydrogen medium" "$band" "$decision"
 check "agy-assignment has exactly three rows at or below total 2" \
   "$(block agy-assignment | awk '$1 + 0 <= 2' | grep -c .)" "3"
 check "the 0-2 rung's successor is claude-sonnet-5-5/medium" \

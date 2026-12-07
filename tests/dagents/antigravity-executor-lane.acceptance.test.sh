@@ -354,15 +354,15 @@ if selected A3; then
     matches "A3: total $t at risk <= 2 lists agy first with the agy-assignment rung ($want)" "$unit" "rungs=agy:$want(,|$)"
     has "A3: total $t clears the gate" "$unit" "gate=pass"
   done
-  # Totals 3 to 8 run on Argon (the 2026-11-03 calibration).
-  for pair in "3 gemini-4-argon low" "4 gemini-4-argon low" "5 gemini-4-argon high" "6 gemini-4-argon high" "7 gemini-4-argon high" "8 gemini-4-argon high"; do
+  # Totals 3 to 8 run on Carbon (the 2026-12-07 roster).
+  for pair in "3 gemini-4-carbon low" "4 gemini-4-carbon low" "5 gemini-4-carbon high" "6 gemini-4-carbon high" "7 gemini-4-carbon high" "8 gemini-4-carbon high"; do
     set -- $pair
     check "A3: agy-assignment row $1 is $2 $3" "$(block agy-assignment | awk -v t="$1" '$1 == t { print $2 " " $3 }')" "$2 $3"
   done
   for t in 0 1 2; do
-    matches "A3: agy-assignment row $t is a gemini-3.8-flash, gemini-4-argon or claude-sonnet-5-5 rung" \
+    matches "A3: agy-assignment row $t is a gemini-4-hydrogen, gemini-4-carbon or claude-sonnet-5-5 rung" \
       "$(block agy-assignment | awk -v t="$t" '$1 == t { print $2 "/" $3 }')" \
-      '^(gemini-3\.8-flash/(low|medium)|gemini-4-argon/low|claude-sonnet-5-5/low)$'
+      '^(gemini-4-hydrogen/(low|medium)|gemini-4-carbon/low|claude-sonnet-5-5/low)$'
   done
   # plan-lint accepts the agy line from the block for each total, with both ticked.
   specs=()
@@ -556,7 +556,7 @@ if selected A8; then
       i=$((i + 1))
       fresh_session "quota$i"
       newwork "q$i"
-      STUB_MODE=error STUB_ERROR="$text" runw --model gemini-3.8-flash --effort medium
+      STUB_MODE=error STUB_ERROR="$text" runw --model gemini-4-hydrogen --effort medium
       check "A8 [$text]: the failing run is not DONE" "$(status_line | grep -c 'status=DONE')" "0"
       g=$(gate)
       matches "A8 [$text]: agy-gate prints lane=false" "$g" 'lane=false'
@@ -607,7 +607,7 @@ if selected A9; then
       check "A9 ($first): another thread is refused" "$([ "$?" -ne 0 ] && echo refused || echo ran)" "refused"
       runw --effort high --resume conv-pin
       check "A9 ($first): another effort is refused" "$([ "$?" -ne 0 ] && echo refused || echo ran)" "refused"
-      runw --model gemini-4-argon --effort high --resume conv-pin
+      runw --model gemini-4-carbon --effort high --resume conv-pin
       check "A9 ($first): another model is refused" "$([ "$?" -ne 0 ] && echo refused || echo ran)" "refused"
       check "A9 ($first): a refused resume never reaches agy" "$(pcalls)" "$n"
     done

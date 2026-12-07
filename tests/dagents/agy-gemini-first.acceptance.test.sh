@@ -94,7 +94,7 @@ now() { date -u +%s; }
 
 RESET_ERR='RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h2m3s.'
 BARE_ERR='Quota exceeded for this account'
-GEMINI=(--model gemini-3.8-flash --effort medium)
+GEMINI=(--model gemini-4-hydrogen --effort medium)
 CLAUDE=(--model claude-sonnet-5-5 --effort medium)
 
 mkdir -p "$TMP/stderrshim"
@@ -110,8 +110,8 @@ chmod +x "$TMP/stderrshim/agy"
 # --- A1 ----------------------------------------------------------------------
 a1() {
   local rows; rows=$(block agy-assignment | awk '{ print $1 "=" $2 " " $3 }' | tr '\n' ';')
-  check "A1: agy-assignment names flash medium for 0-2, Argon low for 3-4 and Argon high for 5-8" "$rows" \
-    "0=gemini-3.8-flash medium;1=gemini-3.8-flash medium;2=gemini-3.8-flash medium;3=gemini-4-argon low;4=gemini-4-argon low;5=gemini-4-argon high;6=gemini-4-argon high;7=gemini-4-argon high;8=gemini-4-argon high;"
+  check "A1: agy-assignment names Hydrogen medium for 0-2, Carbon low for 3-4 and Carbon high for 5-8" "$rows" \
+    "0=gemini-4-hydrogen medium;1=gemini-4-hydrogen medium;2=gemini-4-hydrogen medium;3=gemini-4-carbon low;4=gemini-4-carbon low;5=gemini-4-carbon high;6=gemini-4-carbon high;7=gemini-4-carbon high;8=gemini-4-carbon high;"
 }
 
 # --- A2 (neg) ----------------------------------------------------------------
@@ -125,9 +125,9 @@ a2() {
 # --- A3 ----------------------------------------------------------------------
 a3() {
   local b; b=$(block agy-successor)
-  check "A3: flash medium falls back to Sonnet medium" "$(grep -cx 'gemini-3.8-flash/medium claude-sonnet-5-5/medium' <<<"$b")" "1"
-  check "A3: Argon low falls back to Sonnet medium" "$(grep -cx 'gemini-4-argon/low claude-sonnet-5-5/medium' <<<"$b")" "1"
-  check "A3: Argon high falls back to Sonnet high" "$(grep -cx 'gemini-4-argon/high claude-sonnet-5-5/high' <<<"$b")" "1"
+  check "A3: Hydrogen medium falls back to Sonnet medium" "$(grep -cx 'gemini-4-hydrogen/medium claude-sonnet-5-5/medium' <<<"$b")" "1"
+  check "A3: Carbon low falls back to Sonnet medium" "$(grep -cx 'gemini-4-carbon/low claude-sonnet-5-5/medium' <<<"$b")" "1"
+  check "A3: Carbon high falls back to Sonnet high" "$(grep -cx 'gemini-4-carbon/high claude-sonnet-5-5/high' <<<"$b")" "1"
   check "A3: Sonnet medium is handed back" "$(grep -cx 'claude-sonnet-5-5/medium HANDBACK' <<<"$b")" "1"
   check "A3: Sonnet high is handed back" "$(grep -cx 'claude-sonnet-5-5/high HANDBACK' <<<"$b")" "1"
 }
@@ -135,15 +135,15 @@ a3() {
 # --- A4 ----------------------------------------------------------------------
 a4() {
   local t; t=$(block agy-timeout)
-  check "A4: Argon low times out at 900" "$(grep -cx 'gemini-4-argon/low 900' <<<"$t")" "1"
-  check "A4: Argon high times out at 1500" "$(grep -cx 'gemini-4-argon/high 1500' <<<"$t")" "1"
+  check "A4: Carbon low times out at 900" "$(grep -cx 'gemini-4-carbon/low 900' <<<"$t")" "1"
+  check "A4: Carbon high times out at 1500" "$(grep -cx 'gemini-4-carbon/high 1500' <<<"$t")" "1"
   local reach have
   reach=$({ block agy-assignment | awk '{ print $2 "/" $3 }'
             block agy-successor | awk '{ print $1; print $2 }' | grep -vx HANDBACK; } | sort -u | tr '\n' ' ')
   have=$(awk '{ print $1 }' <<<"$t" | sort -u | tr '\n' ' ')
   check "A4: the timeout rows are exactly the reachable rungs" "$have" "$reach"
   check "A4: the reachable rungs are the five the spec names" "$reach" \
-    "claude-sonnet-5-5/high claude-sonnet-5-5/medium gemini-3.8-flash/medium gemini-4-argon/high gemini-4-argon/low "
+    "claude-sonnet-5-5/high claude-sonnet-5-5/medium gemini-4-carbon/high gemini-4-carbon/low gemini-4-hydrogen/medium "
 }
 
 # --- A5 ----------------------------------------------------------------------
