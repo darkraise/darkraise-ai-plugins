@@ -77,49 +77,91 @@ test('DFORGE_DEBUG prints the stack', () => {
   assert.equal(result.status, 1);
 });
 
-// A core directory whose auto-run.mjs reads a session.mjs that fails on the
-// version check status makes; every other module is the real one.
-test('the run log keeps its internal-error row', () => {
+// A core directory whose auto-run.mjs imports FILE from SOURCE, every other
+// module being the real one, and a repository holding run-x; run() calls
+// auto-run there as session s-1.
+function fakeCore(file, source, { plan = null } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'entry-internal-error-')));
-  try {
-    const core = join(plugin, 'scripts/lib/core');
-    const url = pathToFileURL(core).href;
-    const fake = join(root, 'fake-core');
-    mkdirSync(fake);
-    writeFileSync(join(fake, 'session.mjs'),
-      `export * from '${url}/session.mjs';\nexport function arVersionCheck() { throw new Error('version check failed'); }\n`);
-    writeFileSync(join(fake, 'auto-run.mjs'), readFileSync(join(core, 'auto-run.mjs'), 'utf8')
-      .replace(/'\.\/([a-z-]+\.mjs)'/g, (match, file) => (file === 'session.mjs' ? match : `'${url}/${file}'`))
-      .replace(/'\.\.\/([a-z-]+\.mjs)'/g, `'${url}/../$1'`));
-    const home = join(root, 'home');
-    const repo = join(root, 'repo');
-    mkdirSync(home);
-    mkdirSync(repo);
-    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
-    git('init', '-q', '-b', 'main');
-    git('commit', '-q', '--allow-empty', '-m', 'init');
-    const runs = join(repo, '.dforge/sdd/auto-run');
-    mkdirSync(runs, { recursive: true });
-    writeFileSync(join(runs, 'run-x.json'), `${JSON.stringify({
-      runId: 'run-x', active: true, session: 's-1', rebind: false, stopped: null, startedAt: '2023-11-14T22:00:00Z',
-      spec: 'docs/dforge/specs/2026-10-13-widget-design.md', plan: null, register: null, base: 'main', phase: 'execute',
-      regime: 'normal', pending: null, decisions: [], rulings: [], setupDue: false, isolation: 'in-place', branch: null,
-      workspace: slash(repo), version: pluginVersion, root: slash(plugin),
-    }, null, 2)}\n`);
-    const base = { ...process.env };
-    for (const key of ['DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_DEBUG', 'DFORGE_FAIL_AT', 'DFORGE_PAUSE_AT',
-      'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE', 'AR_RUN_FILE_SESSION', 'AR_RESOLVE']) delete base[key];
+  const core = join(plugin, 'scripts/lib/core');
+  const url = pathToFileURL(core).href;
+  const fake = join(root, 'fake-core');
+  mkdirSync(fake);
+  writeFileSync(join(fake, file), source(url));
+  writeFileSync(join(fake, 'auto-run.mjs'), readFileSync(join(core, 'auto-run.mjs'), 'utf8')
+    .replace(/'\.\/([a-z-]+\.mjs)'/g, (match, name) => (name === file ? match : `'${url}/${name}'`))
+    .replace(/'\.\.\/([a-z-]+\.mjs)'/g, `'${url}/../$1'`));
+  const home = join(root, 'home');
+  const repo = join(root, 'repo');
+  mkdirSync(home);
+  mkdirSync(repo);
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  const runs = join(repo, '.dforge/sdd/auto-run');
+  mkdirSync(runs, { recursive: true });
+  writeFileSync(join(runs, 'run-x.json'), `${JSON.stringify({
+    runId: 'run-x', active: true, session: 's-1', rebind: false, stopped: null, startedAt: '2023-11-14T22:00:00Z',
+    spec: 'docs/dforge/specs/2026-10-13-widget-design.md', plan, register: null, base: 'main', phase: 'execute',
+    regime: 'normal', pending: null, decisions: [], rulings: [], setupDue: false, isolation: 'in-place', branch: null,
+    workspace: slash(repo), version: pluginVersion, root: slash(plugin),
+  }, null, 2)}\n`);
+  const base = { ...process.env };
+  for (const key of ['DFORGE_NODE_VERSION_FOR_TEST', 'DFORGE_DEBUG', 'DFORGE_FAIL_AT', 'DFORGE_PAUSE_AT',
+    'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR', 'AR_SESSION', 'AR_RUN_FILE', 'AR_RUN_FILE_SESSION', 'AR_RESOLVE']) delete base[key];
+  return {
+    root,
+    repo,
     // Through the launcher, as the wrapper starts node: a lock on win32 needs its pid.
-    const result = spawnSync('bash', [LAUNCH, slash(entry), 'auto-run', '--session', 's-1', 'status'], {
-      cwd: repo, encoding: 'utf8', timeout: 60000,
-      env: { ...base, HOME: slash(home), DFORGE_NO_SETTINGS: '1', DFORGE_NOW: '1700000000', AR_NO_BUDGET_LINE: '1', DFORGE_CORE_DIR_FOR_TEST: slash(fake) },
-    });
-    assert.ifError(result.error);
+    run(args, env = {}) {
+      const result = spawnSync('bash', [LAUNCH, slash(entry), 'auto-run', '--session', 's-1', ...args], {
+        cwd: repo, encoding: 'utf8', timeout: 60000,
+        env: { ...base, HOME: slash(home), DFORGE_NO_SETTINGS: '1', DFORGE_NOW: '1700000000', AR_NO_BUDGET_LINE: '1', DFORGE_CORE_DIR_FOR_TEST: slash(fake), ...env },
+      });
+      assert.ifError(result.error);
+      return result;
+    },
+  };
+}
+
+test('the run log keeps its internal-error row', () => {
+  const w = fakeCore('session.mjs',
+    (url) => `export * from '${url}/session.mjs';\nexport function arVersionCheck() { throw new Error('version check failed'); }\n`);
+  try {
+    const result = w.run(['status']);
     assert.equal(result.stderr.split('\n').filter(Boolean).pop(), `auto-run ${pluginVersion}: internal error: version check failed`);
     assert.equal(result.status, 1);
-    const log = readFileSync(join(repo, '.dforge/sdd/auto-run-log.tsv'), 'utf8').split('\n').filter(Boolean);
+    const log = readFileSync(join(w.repo, '.dforge/sdd/auto-run-log.tsv'), 'utf8').split('\n').filter(Boolean);
     assert.equal(log.pop(), '2023-11-14T22:13:20Z\tinternal-error\ts-1\texecute\tstatus: version check failed\trun-x');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(w.root, { recursive: true, force: true });
+  }
+});
+
+// next-step's in-process target() run in a directory that is not there, so the
+// real target() meets a throw.
+test('a handoff step names the internal error of the in-process next-step', () => {
+  const w = fakeCore('next-step.mjs', (url) => `import { target as real } from '${url}/next-step.mjs';
+export * from '${url}/next-step.mjs';
+export function target(plan, dir) {
+  const r = real(plan, dir + '/gone');
+  process.stderr.write('target stdout: ' + r.stdout);
+  return r;
+}
+`, { plan: 'docs/dforge/plans/2026-10-13-widget.md' });
+  try {
+    const line = `next-step ${pluginVersion}: internal error: `;
+    const plain = w.run(['switch']);
+    const [echoed, warned, ...rest] = plain.stderr.split('\n').filter(Boolean);
+    assert.ok(echoed.startsWith(`target stdout: ${line}`), echoed);
+    assert.ok(warned.includes(`run scripts/next-step first (${line}`), warned);
+    assert.deepEqual(rest, []);
+    assert.equal(plain.status, 1);
+    const debug = w.run(['switch'], { DFORGE_DEBUG: '1' });
+    assert.ok(debug.stderr.includes(`run scripts/next-step first (${line}`), debug.stderr);
+    assert.match(debug.stderr, /\n {4}at .*next-step\.mjs/);
+    assert.doesNotMatch(plain.stderr, /\n {4}at /);
+    assert.equal(debug.status, 1);
+  } finally {
+    rmSync(w.root, { recursive: true, force: true });
   }
 });
