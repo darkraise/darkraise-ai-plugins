@@ -17,6 +17,7 @@ import {
 } from './plan.mjs';
 import { arWsIsolation, preflight as preflightLines } from './preflight.mjs';
 import { registerField } from './register.mjs';
+import { registerReset } from './reset.mjs';
 import { specPlanFiles } from './route.mjs';
 import {
   arBeatAge, arBindingAround, arBindingFile, arBindingGet, arBindingWrite, arBlockers, arBound, arCheckoutTop, arCreate,
@@ -1606,6 +1607,7 @@ const AR_API_ERROR_CAP = 10;
 const PHASES = ['spec', 'plan', 'execute', 'final', 'finish'];
 const DIGITS = /^[0-9]+$/;
 let command = '';
+registerReset(() => { command = ''; });
 
 // The run's budget line after a command changed the run; the line's verdict
 // never becomes the command's status.

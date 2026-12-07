@@ -71,6 +71,7 @@ export const windowsSeconds = {
   'tests/dforge/core/lock-interop.test.mjs': 35,
   'tests/dforge/core/lock-name.test.mjs': 30,
   'tests/dforge/core/plan-register.test.mjs': 176,
+  'tests/dforge/core/reset.test.mjs': 30,
   'tests/dforge/core/roadmap-route.test.mjs': 1088,
   'tests/dforge/core/session.test.mjs': 825,
   'tests/dforge/criteria.test.sh': 10,
