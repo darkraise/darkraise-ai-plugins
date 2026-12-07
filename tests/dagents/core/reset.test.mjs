@@ -83,7 +83,8 @@ test('resetForTest clears every listed cache', async (t) => {
   await t.test('paths.mjs commands: a stand-in put on PATH since is found', { skip: !win32 && 'the PATH search is cached on win32 only' }, () => {
     const bin = path.join(root, 'bin');
     mkdirSync(bin);
-    process.env.PATH = `${bin};${env.PATH}`;
+    // process.env, not the copy: a copy keeps the key's own case, Path under pwsh.
+    process.env.PATH = `${bin};${process.env.PATH}`;
     const name = 'reset-stand-in';
     const found = () => paths.spawnFound(name, [], { encoding: 'utf8', timeout: 30000 });
     assert.equal(found().error?.code, 'ENOENT');
