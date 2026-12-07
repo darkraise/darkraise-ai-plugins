@@ -218,6 +218,13 @@ test('Linux live twin fails when shell and recording disagree', { skip: process.
   assert.throws(() => twinCase(lib, 'twin_echo', node, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'linux' }), /the shell differs from its recording/);
 });
 
+test('a library that does not source fails the case', { skip: process.platform !== 'linux' && 'the shell runs live on Linux only' }, () => {
+  const { lib, rec } = recordScratch('unsourced');
+  twinCase(lib, 'twin_echo', ECHO, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'linux', DR_SHELL_RECORD: '1' });
+  fs.appendFileSync(lib, 'return 1\n');
+  assert.throws(() => twinCase(lib, 'twin_echo', ECHO, { DR_RECORD_DIR: rec, DR_RECORD_PLATFORM: 'linux' }), /cannot source .*\(bash exit 97\)/);
+});
+
 const MODULES = fileURLToPath(new URL('fixtures/modules/', import.meta.url));
 
 test('runMain restores the globals', async () => {
