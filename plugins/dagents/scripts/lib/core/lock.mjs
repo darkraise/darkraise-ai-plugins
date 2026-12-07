@@ -427,12 +427,12 @@ function directoryLocked(base, fn) {
   }
 }
 
-// locked(base, fn) — dr_locked: run fn holding BASE's lock, flock on
-// BASE.lock where bash would find the flock program (never on win32, where
-// bash takes the directory too), else the directory
-// BASE.lockd with its owner record. Returns fn's value; throws LockBusy when
-// the lock is not had within the wait, LockFailed when flock fails otherwise
-// and when DAGENTS_FAIL_AT is `lock`, before either lock is tried.
+// locked(base, fn) — dr_locked: run fn holding BASE's lock: flock on
+// BASE.lock where the flock program answers, except on win32, where bash
+// takes the directory too; else the directory BASE.lockd with its owner
+// record. Returns fn's value; throws LockBusy when the lock is not had within
+// the wait, LockFailed when flock fails otherwise and when DAGENTS_FAIL_AT is
+// `lock`, before either lock is tried.
 export function locked(base, fn) {
   if (failAt('lock')) throw new LockFailed(`${naming.plugin}: cannot lock ${base} (DAGENTS_FAIL_AT)`);
   const flock = process.env[FLOCK] || 'flock';
