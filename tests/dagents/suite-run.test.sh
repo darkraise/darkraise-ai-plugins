@@ -33,6 +33,9 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 export MSYS_NO_PATHCONV=1
+# The cases down to the slot section test the record, not the slot: they run as
+# the command of a holder does, so none of them reads a setting or takes a slot.
+export DR_HEAVY_RUN_HELD=1
 
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -275,6 +278,202 @@ before=$(runs)
 out=$(cd "$REPO" && PATH="$(path_entry "$TMP/shim"):$PATH" bash "$SUITE" -- bash "$TMP/probe.sh" 0 "$TMP/out-tap-pass" 2>&1); rc=$?
 check "a HEAD switch during the clean check runs the command" "$(runs)" "$((before + 1))"
 lacks "a HEAD switch during the clean check: no reuse" "$out" "suite: reused pass"
+
+# --- the heavy-run slot ---------------------------------------------------------
+# These cases run outside any held slot and keep their slots under $TMP. slow.sh
+# is the probe: it writes its pid and "start <epoch-ms>" to the file it is given
+# and, N seconds later, "end <epoch-ms>"; given a third file, it ends as soon as
+# that file exists, so a holder lasts exactly as long as its case needs it.
+unset DR_HEAVY_RUN_HELD
+export DR_HEAVY_RUN_DIR="$TMP/slots"
+OTHER="$HERE/../../plugins/dforge/scripts/suite-run"
+CONFIG="$HERE/../../plugins/dagents/scripts/dagents-config"
+S="$TMP/s"
+mkdir -p "$S"
+cat > "$TMP/slow.sh" <<'SLOW'
+now() { node -e 'process.stdout.write(String(Date.now()))'; }
+printf 'pid %s\nstart %s\n' "$$" "$(now)" >> "$2"
+nap=""
+trap 'kill "$nap" 2>/dev/null; exit 143' TERM
+if [ -n "${3:-}" ]; then
+  i=0
+  while [ ! -e "$3" ] && [ "$i" -lt $(($1 * 10)) ]; do sleep 0.1; i=$((i + 1)); done
+else
+  sleep "$1" & nap=$!
+  wait "$nap"
+fi
+printf 'end %s\n' "$(now)" >> "$2"
+SLOW
+new_repo() { # new_repo DIR
+  git init -q -b main "$1"
+  git -C "$1" config user.name Tester
+  git -C "$1" config user.email tester@example.com
+  printf 'one\n' > "$1/a.txt"
+  git -C "$1" add a.txt
+  git -C "$1" commit -q -m one
+}
+R1="$TMP/r1" R2="$TMP/r2" WT="$TMP/r1-wt"
+new_repo "$R1"
+new_repo "$R2"
+git -C "$R1" worktree add -q -b wt "$WT"
+pids=""
+go() { # go NAME DIR SUITE-RUN [ARG ...]: a run in the background, its output in $S/NAME.out and its exit in $S/NAME.rc
+  local name="$1" dir="$2" script="$3"
+  shift 3
+  ( cd "$dir" && bash "$script" "$@" > "$S/$name.out" 2>&1; printf '%s\n' "$?" > "$S/$name.rc" ) &
+  pids="$pids $!"
+}
+settle() { wait $pids 2>/dev/null; pids=""; }
+rc_of() { cat "$S/$1.rc" 2>/dev/null; }
+stamp() { awk -v k="$1" '$1 == k { print $2; exit }' "$S/$2" 2>/dev/null; } # stamp pid|start|end NAME
+started() { local i=0; while [ -z "$(stamp start "$1")" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done; }
+waiting() { local i=0; while ! grep -q -F 'waiting for the heavy-run lock' "$S/$1.out" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; }
+slot_files() { ls "$DR_HEAVY_RUN_DIR" 2>/dev/null | tr '\n' ' '; }
+r2_rows() { if [ -f "$R2/.dagents/suites.tsv" ]; then wc -l < "$R2/.dagents/suites.tsv" | tr -d ' '; else echo 0; fi; }
+serial() { # serial NAME A B: of two runs, the later started no earlier than the other ended
+  local sa ea sb eb
+  sa=$(stamp start "$2") ea=$(stamp end "$2") sb=$(stamp start "$3") eb=$(stamp end "$3")
+  if [ -n "$sa" ] && [ -n "$ea" ] && [ -n "$sb" ] && [ -n "$eb" ] &&
+    { { [ "$sa" -le "$sb" ] && [ "$sb" -ge "$ea" ]; } || { [ "$sb" -lt "$sa" ] && [ "$sa" -ge "$eb" ]; }; }; then
+    check "$1" serial serial
+  else
+    check "$1" "a $sa-$ea, b $sb-$eb" serial
+  fi
+}
+
+go 13a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/13a"
+go 13b "$WT" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/13b"
+settle
+serial "A13: two heavy runs from two worktrees never overlap" 13a 13b
+check "A13: both runs exit 0" "$(rc_of 13a) $(rc_of 13b)" "0 0"
+check "A13: a finished run leaves no slot behind" "$(slot_files)" ""
+
+go 14a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/14a"
+go 14b "$R2" "$OTHER" -- bash "$TMP/slow.sh" 2 "$S/14b"
+settle
+serial "A14: two repositories and the two plugins share the slot" 14a 14b
+check "A14: both runs exit 0" "$(rc_of 14a) $(rc_of 14b)" "0 0"
+
+go 15h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/15h" "$S/15h.go"
+started 15h
+(cd "$R2" && bash "$SUITE" --tier task -- bash "$TMP/slow.sh" 0 "$S/15t" > "$S/15t.out" 2>&1); rc=$?
+: > "$S/15h.go"
+settle
+check "A15: a task-tier run exits 0 while a heavy run holds the slot" "$rc" "0"
+sh=$(stamp start 15h) eh=$(stamp end 15h) st=$(stamp start 15t) et=$(stamp end 15t)
+check "A15: a task-tier run starts and ends inside the holder's window" \
+  "$([ -n "$st" ] && [ -n "$et" ] && [ -n "$eh" ] && [ "$st" -ge "$sh" ] && [ "$et" -le "$eh" ] && echo inside || echo "holder $sh-$eh, task $st-$et")" "inside"
+lacks "A15: a task-tier run does not wait for the slot" "$(cat "$S/15t.out")" "waiting for the heavy-run lock"
+run --tier bogus -- true
+check "A15: an unknown tier is a usage error" "$rc" "2"
+
+go 16h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/16h" "$S/16h.go"
+started 16h
+before=$(r2_rows)
+out=$(cd "$R2" && SUITE_RUN_SLOT_WAIT=2 bash "$SUITE" -- bash "$TMP/slow.sh" 0 "$S/16b" 2>&1); rc=$?
+check "A16: a wait past heavyRunWait exits 75" "$rc" "75"
+check "A16: a wait past heavyRunWait answers busy" "$(printf '%s\n' "$out" | tail -n 1)" "suite: busy"
+check "A16: a busy run never starts its command" "$([ -e "$S/16b" ] && echo started || echo not-started)" "not-started"
+check "A16: a busy run records no row" "$(r2_rows)" "$before"
+check "A51: the waiting line names the holder" \
+  "$(printf '%s\n' "$out" | grep -c -F -x "suite-run: waiting for the heavy-run lock ($(git -C "$R1" rev-parse --show-toplevel | tr -d '\r'), held 0m, 1 slot(s))")" "1"
+: > "$S/16h.go"
+settle
+
+# A dead pid is made by letting a process end, never by killing a live one.
+rm -rf "$DR_HEAVY_RUN_DIR"
+mkdir -p "$DR_HEAVY_RUN_DIR/slot-1"
+sleep 0 & dead=$!
+wait "$dead"
+printf '%s\n' "$dead" > "$DR_HEAVY_RUN_DIR/slot-1/pid"
+uname -n > "$DR_HEAVY_RUN_DIR/slot-1/host"
+: > "$DR_HEAVY_RUN_DIR/slot-1/claim"
+printf '%s\t%s\t%s\n' "$TMP/gone" "$dead" "$(date +%s)" > "$DR_HEAVY_RUN_DIR/slot-1.owner"
+out=$(cd "$R1" && SUITE_RUN_SLOT_WAIT=5 bash "$SUITE" -- bash "$TMP/slow.sh" 0 "$S/17" 2>&1); rc=$?
+check "A17: a run behind a dead holder exits 0" "$rc" "0"
+check "A17: a run behind a dead holder runs its command" "$([ -n "$(stamp end 17)" ] && echo ran || echo not-run)" "ran"
+lacks "A17: a dead holder's slot is taken at once" "$out" "waiting for the heavy-run lock"
+check "A17: the dead holder's slot and owner file are gone afterwards" "$(slot_files)" ""
+
+bash "$CONFIG" set heavyRunSlots 2 > /dev/null
+go 18a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18a"
+go 18b "$WT" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18b"
+go 18c "$R2" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18c"
+settle
+bash "$CONFIG" set heavyRunSlots 1 > /dev/null
+# The three windows by start: "s1 e1 s2 e2 s3 e3".
+set -- $(for n in 18a 18b 18c; do printf '%s %s\n' "$(stamp start "$n")" "$(stamp end "$n")"; done | sort -n | tr '\n' ' ')
+if [ $# -eq 6 ]; then
+  check "A18: heavyRunSlots 2 lets two run at once" "$([ "$3" -lt "$2" ] && echo overlap || echo "$*")" "overlap"
+  first_end=$2
+  [ "$4" -ge "$2" ] || first_end=$4
+  check "A18: heavyRunSlots 2 holds a third" "$([ "$5" -ge "$first_end" ] && echo held || echo "$*")" "held"
+else
+  check "A18: heavyRunSlots 2: three runs wrote their windows" "$*" "six stamps"
+fi
+
+go 19h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 5 "$S/19h"
+started 19h
+out=$(cd "$R2" && bash "$SUITE" --timeout 4 -- bash "$TMP/slow.sh" 1 "$S/19w" 2>&1); rc=$?
+settle
+check "A19: a run that waited for the slot keeps its whole timeout" "$rc" "0"
+eh=$(stamp end 19h) sw=$(stamp start 19w)
+check "A19: that run waited for the holder" "$([ -n "$sw" ] && [ -n "$eh" ] && [ "$sw" -ge "$eh" ] && echo waited || echo "holder end $eh, start $sw")" "waited"
+took=$(tail -n 1 "$R2/.dagents/suites.tsv" | tr -d '\r' | cut -f7)
+check "A19: the recorded duration counts from the slot" "$([ -n "$took" ] && [ "$took" -lt 4 ] && echo short || echo "$took")" "short"
+out=$(cd "$R2" && bash "$SUITE" --timeout 1 -- bash "$TMP/slow.sh" 3 "$S/19t" 2>&1); rc=$?
+check "A19: a command past its timeout still exits 124" "$rc" "124"
+
+out=$(cd "$R1" && SUITE_RUN_SLOT_WAIT=3 bash "$SUITE" -- bash -c 'bash "$1" -- bash "$2" 0 "$3"' _ "$SUITE" "$TMP/slow.sh" "$S/55" 2>&1); rc=$?
+check "A55: a run started by the holder exits 0" "$rc" "0"
+check "A55: a run started by the holder runs its command" "$([ -n "$(stamp end 55)" ] && echo ran || echo not-run)" "ran"
+lacks "A55: a run started by the holder does not wait on it" "$(cat "$(printf '%s\n' "$out" | sed -n 's/^log: //p' | tail -n 1)" 2>&1)" "waiting for the heavy-run lock"
+out=$(cd "$R1" && bash "$SUITE" -- bash -c 'printf "%s" "${DR_HEAVY_RUN_HELD-unset}" > "$1"' _ "$S/held-heavy" 2>&1)
+check "A55: the holder's command sees DR_HEAVY_RUN_HELD=1" "$(cat "$S/held-heavy" 2>&1)" "1"
+out=$(cd "$R1" && bash "$SUITE" --tier task -- bash -c 'printf "%s" "${DR_HEAVY_RUN_HELD-unset}" > "$1"' _ "$S/held-task" 2>&1)
+check "A55: a task-tier run's command sees no held slot" "$(cat "$S/held-task" 2>&1)" "unset"
+
+go 56h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/56h" "$S/56h.go"
+started 56h
+go 56w "$R2" "$SUITE" -- bash "$TMP/slow.sh" 0 "$S/56w"
+waiting 56w
+git -C "$R2" commit -q --allow-empty -m moved
+moved=$(git -C "$R2" rev-parse HEAD)
+: > "$S/56h.go"
+settle
+check "A56: HEAD is read after the wait" "$(tail -n 1 "$R2/.dagents/suites.tsv" | tr -d '\r' | cut -f1,2 | tr '\t' ' ')" "$moved clean"
+
+: > "$TMP/a-file"
+out=$(cd "$R1" && DR_HEAVY_RUN_DIR="$TMP/a-file/slots" bash "$SUITE" -- bash "$TMP/slow.sh" 0 "$S/57" 2> "$S/57.err"); rc=$?
+check "A57: an unwritable slot directory still runs: exit 0" "$rc" "0"
+check "A57: an unwritable slot directory still runs the command" "$([ -n "$(stamp end 57)" ] && echo ran || echo not-run)" "ran"
+check "A57: an unwritable slot directory warns once" "$(tr -d '\r' < "$S/57.err")" "suite-run: no heavy-run directory at $TMP/a-file/slots; running without the lock"
+
+# Two runs of one command in one checkout: the second waits, then reads the
+# first one's row instead of running the command again.
+go 20a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 1 "$S/20"
+go 20b "$R1" "$SUITE" -- bash "$TMP/slow.sh" 1 "$S/20"
+settle
+check "a pass recorded during the wait is reused: the command ran once" "$(grep -c '^start ' "$S/20" 2>/dev/null)" "1"
+has "a pass recorded during the wait is reused: one run says so" "$(cat "$S/20a.out" "$S/20b.out" 2>&1)" "suite: reused pass at"
+check "a pass recorded during the wait is reused: both exit 0" "$(rc_of 20a) $(rc_of 20b)" "0 0"
+
+# exec, so that $! is suite-run itself and the signal reaches it.
+rm -rf "$DR_HEAVY_RUN_DIR"
+( cd "$R1" && exec bash "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/int" ) > "$S/int.out" 2>&1 &
+holder=$!
+started int
+check "an interrupted holder: the slot is held while it runs" "$([ -d "$DR_HEAVY_RUN_DIR/slot-1" ] && [ -f "$DR_HEAVY_RUN_DIR/slot-1.owner" ] && echo held || echo free)" "held"
+kill -TERM "$holder"
+i=0
+while [ -n "$(slot_files)" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+check "an interrupted holder frees the slot" "$(slot_files)" ""
+wait "$holder"
+check "an interrupted holder exits 130" "$?" "130"
+probe_pid=$(stamp pid int)
+i=0
+while kill -0 "$probe_pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+check "an interrupted holder leaves no command running" "$(kill -0 "$probe_pid" 2>/dev/null && echo alive || echo gone)" "gone"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
