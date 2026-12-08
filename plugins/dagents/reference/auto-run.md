@@ -328,9 +328,13 @@ execution skill the plan's Execution line names, for the plan
 authority; a handoff in this checkout can predate the run, so do not resume
 from it. The next budget line measures the smaller session against the same
 limit. A run that compacts again and again shows in `scripts/auto-run counters`.
-A `/compact` typed while a turn is running ends that turn, as an interrupt
-does, and the cockpit still submits nothing: the person who typed it prompts
-the run on.
+A `/compact` sent while a turn is running ends that turn, as an interrupt
+does, and the cockpit still submits nothing after the compaction. The session
+then counts as idle, not as held by an Esc: after three minutes with no turn
+the cockpit books a `stalled` row and prompts the run on, as it does for a
+turn that ended without its sentinel line. An Esc still holds the run until
+its owner prompts it, a `/compact` typed more than five seconds after it
+included.
 
 ## The switch
 
