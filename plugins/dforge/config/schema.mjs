@@ -226,6 +226,21 @@ export default {
     label: 'Questions', title: 'Clarifying questions',
     description: 'single asks one clarifying question per message; batched asks them all in one message.',
   },
+  heavyRun: {
+    type: 'enum', values: ['ci', 'local'], default: 'ci', enforcedBy: 'script', group: 'Process', target: 'dforge',
+    label: 'Heavy run', title: 'Heavy run',
+    description: 'Where a plan\'s heavy checks run. ci pushes the work branch and reads CI\'s verdict, with a local run as the fallback; local never pushes.',
+  },
+  heavyRunSlots: {
+    type: 'number', default: 1, min: 1, max: 16, step: 1, enforcedBy: 'script', group: 'Process', target: 'dforge',
+    label: 'Heavy slots', title: 'Heavy runs at once',
+    description: 'How many full suites, gates and CI mirrors may run on this machine at one time, across every checkout.',
+  },
+  heavyRunWait: {
+    type: 'number', default: 3600, min: 60, max: 86400, step: 60, unit: 's', enforcedBy: 'script', group: 'Process', target: 'dforge',
+    label: 'Heavy wait', title: 'Heavy run wait (seconds)',
+    description: 'How long a heavy run waits for a free slot before it answers busy.',
+  },
   finishAction: {
     type: 'enum', values: ['ask', 'merge', 'pr', 'keep', 'wait'], default: 'ask', enforcedBy: 'script', group: 'Finish', target: 'dforge',
     label: 'When done', title: 'When the work is done',

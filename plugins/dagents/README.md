@@ -1038,6 +1038,9 @@ The same settings can be set with
 | Process | `designApproval` | `sections` | `sections` approves each design section in turn; `whole` presents the design once with one approval. No effect under `autoRun=on` on Claude Code, which presents no design. |
 | Process | `specReview` | `true` | Stop for you to review the written spec before the plan is written. No effect under `autoRun=on` on Claude Code: the spec review always happens. |
 | Process | `questionStyle` | `single` | `single` asks one clarifying question per message; `batched` asks them all in one. |
+| Process | `heavyRun` | `ci` | Where a plan's heavy checks run. `ci` pushes the work branch and reads CI's verdict, with a local run as the fallback; `local` never pushes. |
+| Process | `heavyRunSlots` | `1` | How many full suites, gates and CI mirrors may run on this machine at one time, across every checkout (1 to 16). |
+| Process | `heavyRunWait` | `3600` | How long a heavy run waits for a free slot before it answers busy, in seconds (60 to 86400). |
 | Finish | `finishAction` | `ask` | What finishing does once the final review is clean. `ask` keeps the question before the first task; `merge`, `pr` or `keep` skips it and runs that action at once; `wait` skips it and shows the finish menu then. |
 | Notifications | `limitAlertAt` | `90` | The share at which a usage limit sends the Discord `limit` message, in percent. `0` turns it off. |
 | Notifications | `notifyOn` | empty | The Discord events to send, comma-separated (see above). Empty sends the default set; `none` sends nothing. `dagents-config` rejects a value naming an unknown event; in a value written by hand into the settings file, unknown names are dropped and the known ones are sent, and a value with no known name sends nothing. |

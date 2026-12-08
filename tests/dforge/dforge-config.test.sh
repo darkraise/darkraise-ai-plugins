@@ -178,6 +178,22 @@ finishAction ask merge discard
 documentStore darkmem local remote
 progressSource darkmem local remote
 ROWS
+# A80: the three heavy-run keys: the default, a value each accepts, and the
+# values on either side of its range.
+while read -r key default valid invalid invalid2; do
+  fresh "a80-$key"
+  check "A80: $key: default" "$(fc get "$key")" "$default"
+  fc set "$key" "$valid"; check "A80: $key: a valid value: exit 0" "$?" "0"
+  check "A80: $key: the value is read back" "$(fc get "$key")" "$valid"
+  for bad in $invalid $invalid2; do
+    fc set "$key" "$bad"; check "A80: $key: $bad is refused: exit 2" "$?" "2"
+    check "A80: $key: refusing $bad keeps the value" "$(fc get "$key")" "$valid"
+  done
+done <<'ROWS'
+heavyRun ci local remote
+heavyRunSlots 1 16 17 0
+heavyRunWait 3600 60 59 86401
+ROWS
 check "agyReview: follows codexReview, labelled Agy reviews, off by default, enforced by script" \
   "$(node --input-type=module -e "import { pathToFileURL } from 'node:url'; const { default: schema } = await import(pathToFileURL(process.argv[1]).href); const keys = Object.keys(schema); console.log([keys[keys.indexOf('codexReview') + 1], schema.agyReview?.label, schema.agyReview?.default, schema.agyReview?.enforcedBy, schema.agyReview?.group, 'agyLane' in schema].join(' | '))" "$(cd "$HERE/../../plugins/dforge/config" && pwd)/schema.mjs")" \
   'agyReview | Agy reviews | false | script | Workflow | false'
