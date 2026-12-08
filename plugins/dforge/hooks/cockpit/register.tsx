@@ -4871,7 +4871,8 @@ async function refresh(
   const summary = await read($, run)
   // Only a session running the plan: a darkmem pull at the start writes the
   // ledgers of a finished plan anew, and the newest one then reads as this session's.
-  const isTail = summary !== null && isPlanTail(summary) && (await read($, isRunSession))
+  // The ledger of a run's own plan is this session's before any skill has run.
+  const isTail = summary !== null && isPlanTail(summary) && ((await read($, isRunSession)) || (isAuto && auto.plan !== null && summary.plan === auto.plan))
   const isDone = isTail && (summary?.isFinished === true || (summary !== null && summary.isPlanRead && summary.total > 0 && summary.done >= summary.total))
   // A run is measured as the budget line of its phase measures it.
   const ran = isAuto ? runLimits(auto.phase, { isTail, isDone }, tuning.isRelaxed, handoffTokens, window, compactWindow) : null
