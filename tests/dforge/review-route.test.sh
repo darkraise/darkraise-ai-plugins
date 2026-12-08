@@ -23,6 +23,11 @@ absent() { # absent <name> <file> <needle>
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# The routes read the session's model (scripts/seat-floor): an empty home and
+# no CLAUDE_CONFIG_DIR keep this machine's own session out of every case.
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+unset CLAUDE_CONFIG_DIR
 
 # Routing reads this session's Codex and agy gate files. A fixed session id and
 # temporary directories keep the machine's real session state out of every case.
@@ -38,6 +43,13 @@ review_surface() { # review_surface <codex true|false|absent> [agy true|false|ab
   done
 }
 review_surface true
+model_state() { # model_state <model id> — the state file of the suite's session
+  mkdir -p "$HOME/.claude/dforge/sessions/state"
+  jq -n --arg sid "$CLAUDE_CODE_SESSION_ID" --arg m "$1" --argjson now "$(($(date +%s) * 1000))" \
+    '{session:$sid, updated:$now, window:200000, model:$m, partial:false, launches:[]}' \
+    > "$HOME/.claude/dforge/sessions/state/$CLAUDE_CODE_SESSION_ID.json"
+}
+no_model() { rm -rf "$HOME/.claude"; }
 
 # Fixture lines carry a leading | so a plan that quotes this suite still lints:
 # plan-lint's part and Evaluation scans do not skip fenced blocks.
@@ -333,7 +345,7 @@ out=$(bash "$ROUTE" "$TMP/crlf.md" --task 8 2>/dev/null)
 check "a CRLF plan routes" "$out" "review-seat task=8 primary=panel:heavy+judge-opus fallback=dforge:judge-opus reason=risk"
 
 # --- ruling seat prose -----------------------------------------------------------
-absent "review-route never prints judge-fable" "$ROUTE" 'judge-fable'
+absent "review-route names no judge-fable seat of its own: only the floor raises to it" "$ROUTE" 'judge-fable'
 
 # --- the final whole-branch review ---
 shape_plan "$TMP/final-plain.md" '**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1' \
@@ -499,6 +511,68 @@ printf '# P\n\n### Task 1: Unscored\n\n**Implementer:** dforge:impl-sonnet-high\
 seat "$TMP/unscored.md" 1
 check "an unscored task exits 2" "$rc|$out" "2|"
 present "an unscored task names the missing Evaluation line" "$TMP/err" "Task 1 has no **Evaluation:** line"
+
+# --- the session's model: no Claude seat below it --------------------------------
+ROUND_ON="review-seat plan-round=1 primary=panel:plan fallback=dforge:judge-opus reason=round cap=2"
+TASK_ON="review-seat task=8 primary=panel:heavy+judge-opus fallback=dforge:judge-opus reason=risk"
+CV="review-seat ruling=cannot-verify tasks=4 primary=dforge:judge-sonnet-high fallback=- reason=simple-kind"
+PRE="review-seat ruling=preflight tasks=plan primary=dforge:judge-opus fallback=- reason=intricate"
+FINAL="review-seat final primary=dforge:judge-opus fallback=- reason=final external=on"
+RESIDUAL="review-seat ruling=final-residual tasks=plan primary=dforge:judge-opus fallback=- reason=merge-gate"
+AMBIGUOUS="review-seat ruling=acceptance-ambiguous tasks=plan primary=dforge:judge-opus fallback=- reason=routine"
+
+review_surface false
+model_state claude-fable-5-2
+rround "$TMP/round.md" 1
+check "A6: a fable session skips the Claude plan round" "$rc:$out" \
+  "0:review-seat plan-round=1 primary=skip fallback=- reason=reviewers-off cap=2 floor=fable"
+rround "$TMP/round.md" 2
+check "A6: a fable session skips plan round 2" "$out" "review-seat plan-round=2 primary=skip fallback=- reason=round cap=2 floor=fable"
+route --task 8
+check "A7: a fable session raises a risk-3 task review" "$rc:$out" "0:review-seat task=8 primary=dforge:judge-fable fallback=- reason=reviewers-off"
+review_surface true
+rround "$TMP/round.md" 1
+check "A6: a fable session skips the panel's Claude fallback" "$out" \
+  "review-seat plan-round=1 primary=panel:plan fallback=skip reason=round cap=2 floor=fable"
+route --task 8
+check "A7: a fable session raises the heavy panel's judge" "$out" \
+  "review-seat task=8 primary=panel:heavy+judge-fable fallback=dforge:judge-fable reason=risk"
+rule "$TMP/round.md" --ruling cannot-verify 4
+check "a ruling is raised: fable" "$out" "review-seat ruling=cannot-verify tasks=4 primary=dforge:judge-fable fallback=- reason=simple-kind"
+rule "$TMP/round.md" --ruling preflight
+check "a ruling is raised: an Opus ruling on a fable session" "$out" "review-seat ruling=preflight tasks=plan primary=dforge:judge-fable fallback=- reason=intricate"
+no_model; model_state claude-opus-5-5
+rule "$TMP/round.md" --ruling cannot-verify 4
+check "a ruling is raised: opus" "$out" "review-seat ruling=cannot-verify tasks=4 primary=dforge:judge-opus fallback=- reason=simple-kind"
+rround "$TMP/round.md" 1
+check "an opus session keeps the plan round" "$out" "$ROUND_ON"
+
+for model in claude-sonnet-5-5 claude-opus-5-5 claude-fable-5-2 none; do
+  no_model
+  [ "$model" = none ] || model_state "$model"
+  rule "$TMP/final-plain.md" --final
+  check "A8: the final review's seats ignore the session's model ($model, --final)" "$out" "$FINAL"
+  rule "$TMP/light.md" --ruling final-residual
+  check "A8: the final review's seats ignore the session's model ($model, final-residual)" "$out" "$RESIDUAL"
+  rule "$TMP/round.md" --ruling acceptance-ambiguous
+  check "A8: the final review's seats ignore the session's model ($model, acceptance-ambiguous)" "$out" "$AMBIGUOUS"
+done
+
+for model in claude-sonnet-5-5 none; do
+  no_model
+  [ "$model" = none ] || model_state "$model"
+  rround "$TMP/round.md" 1
+  check "A9, A10: a sonnet session and an unknown model route as today ($model, --plan-round 1)" "$out" "$ROUND_ON"
+  route --task 8
+  check "A9, A10: a sonnet session and an unknown model route as today ($model, --task)" "$out" "$TASK_ON"
+  rule "$TMP/round.md" --ruling cannot-verify 4
+  check "A9, A10: a sonnet session and an unknown model route as today ($model, cannot-verify)" "$out" "$CV"
+  rule "$TMP/round.md" --ruling preflight
+  check "A9, A10: a sonnet session and an unknown model route as today ($model, preflight)" "$out" "$PRE"
+  rule "$TMP/final-plain.md" --final
+  check "A9, A10: a sonnet session and an unknown model route as today ($model, --final)" "$out" "$FINAL"
+done
+no_model
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

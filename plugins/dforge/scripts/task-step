@@ -390,6 +390,25 @@ rereview_transition() {
     return 6
   fi
 
+  # A re-review seat below the session's model is skipped: the round is spent
+  # and recorded, and no prompt is written, so no verdict is due for it.
+  floor_out=$(bash "$here/seat-floor" --kind rereview --plan "$plan" dforge:judge-sonnet-high 2>/dev/null | tr -d '\r')
+  case $floor_out in
+    skip\ *)
+      now=$(date +%s)
+      old_base=$(suite_base_sha "$state")
+      old_suite=$(jq -r '.suite // empty' "$state" | tr -d '\r')
+      jq --arg rh "$head_sha" --argjson r "$new_round" --argjson t "$now" \
+        '.reviewHead = $rh | .round = $r | .t0 = $t | .rereview = "skipped"' \
+        "$state" > "$tmp/state.new" && dr_replace "$state" "$tmp/state.new" \
+        || { echo "task-step: cannot update $state" >&2; return 2; }
+      drop_base_cache "$state" "$first" "$old_base" "$old_suite"
+      printf '%s\n' "$floor_out"
+      printf 'state: base %s review-head %s round %s t0 %s re-review skipped\n' \
+        "$(jq -r '.base' "$state" | tr -d '\r' | cut -c1-7)" "${head_sha:0:7}" "$new_round" "$now"
+      return 0 ;;
+  esac
+
   pkg=$(bash "$here/review-package" "$plan" "$fix_base_sha" "$head_sha") || { printf '%s\n' "$pkg" >&2; return 2; }
   diff_file=$(printf '%s\n' "$pkg" | sed -n -E '/^wrote /{s/^wrote (.*): [0-9]+ commit\(s\), [0-9]+ bytes$/\1/;p;q;}')
 
@@ -417,7 +436,7 @@ rereview_transition() {
   old_base=$(suite_base_sha "$state")
   old_suite=$(jq -r '.suite // empty' "$state" | tr -d '\r')
   jq --arg rh "$head_sha" --argjson r "$new_round" --argjson t "$now" --argjson chk "$snap" \
-    '.reviewHead = $rh | .round = $r | .t0 = $t | .reviewCheck = $chk' \
+    '.reviewHead = $rh | .round = $r | .t0 = $t | .reviewCheck = $chk | del(.rereview)' \
     "$state" > "$tmp/state.new" && dr_replace "$state" "$tmp/state.new" \
     || { echo "task-step: cannot update $state" >&2; return 2; }
   drop_base_cache "$state" "$first" "$old_base" "$old_suite"
@@ -676,11 +695,14 @@ do_review() {
   if [ "$rrc" -eq 0 ]; then
     primary=$(route_field primary) fallback=$(route_field fallback) reason=$(route_field reason)
   else
-    primary=dforge:judge-opus fallback=- reason=route-failed
+    primary=$(bash "$HERE/seat-floor" --kind task-review --plan "$plan" dforge:judge-opus 2>/dev/null \
+      | tr -d '\r' | sed -n 's/^seat=\([^ ]*\).*/\1/p')
+    [ -n "$primary" ] || primary=dforge:judge-opus
+    fallback=- reason=route-failed
     note=" (review-route exited $rrc: $(tr -d '\r' < "$TMP/route.err" | head -n 1))"
   fi
   case $primary in
-    panel:heavy+judge-opus) tier=heavy judge=dforge:judge-opus ;;
+    panel:heavy+judge-*) tier=heavy judge=dforge:${primary#panel:heavy+} ;;
     *) judge=$primary ;;
   esac
   case $judge in dforge:*) ;; *) judge=dforge:judge-opus ;; esac
@@ -756,7 +778,7 @@ do_review() {
     "$(git -C "$top" rev-list --count "$basesha..$headsha")" "$diff"
   if [ "$reason" = reviewers-off ] || [ "$probed" -eq 1 ]; then printf 'gate: %s\n' "${gate:--}"; fi
   case $tier in
-    heavy) printf 'seat: panel:heavy+judge-opus prompt: %s then: %s\n' "$judge_prompt" "$judge" ;;
+    heavy) printf 'seat: %s prompt: %s then: %s\n' "$primary" "$judge_prompt" "$judge" ;;
     *) printf 'seat: %s prompt: %s%s\n' "$judge" "$judge_prompt" "$note" ;;
   esac
   if [ -n "$tier" ]; then printf 'panel: %s\ntimeout: %s\n' "$cmd" "$timeout_ms"; fi
@@ -1200,6 +1222,9 @@ do_verdict() {
     [ "${r:-0}" -lt 1 ] || die "Task $first is at re-review round $r: run verdict with --rereview $r" 6
   elif [ "$rereview_arg" != "${r:-0}" ]; then
     die "Task $first's step file is at round ${r:-0}, not $rereview_arg" 6
+  fi
+  if [ -n "$rereview_arg" ] && [ "$(jq -r '.rereview // empty' "$vstate" | tr -d '\r')" = skipped ]; then
+    die "re-review round $rereview_arg was skipped; no verdict is due" 6
   fi
   rpath=$ws/task-$first-review-report.md
   [ -z "$rereview_arg" ] || rpath=$ws/task-$first-rereview-$rereview_arg-report.md
