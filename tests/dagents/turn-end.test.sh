@@ -371,6 +371,21 @@ check "auto run: the switching line does not answer a clear" "$(decision "$(stop
 pend resume
 check "auto run: a pending resume is held without a sentinel" "$(decision "$(stop s-1 'Resumed.')")" "block"
 check "auto run: a pending resume does not pass the clearing line" "$(decision "$(stop s-1 $'Done.\n\nAuto run: clearing')")" "block"
+# A sentinel message is never held for a question: nobody reads it, so each
+# question line goes on the run's ruling list instead (A47).
+rulings() { (cd "$REPO" && bash "$AR" --session s-1 ruling list) | grep -cF -- "$1"; }
+holds_before=$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")
+pend clear
+check "A47: a clearing or switching message is recorded, not held — clearing passes" "$(stop s-1 $'Should Claude retry?\nAuto run: clearing')" ""
+check "A47: a clearing or switching message is recorded, not held — the clear's question is listed" \
+  "$(rulings 'Asked at a clear, unanswered: Should Claude retry?')" "1"
+pend switch
+check "A47: a clearing or switching message is recorded, not held — switching passes" "$(stop s-1 $'Should Claude switch?\nAuto run: switching')" ""
+check "A47: a clearing or switching message is recorded, not held — the switch's question is listed" \
+  "$(rulings 'Asked at a clear, unanswered: Should Claude switch?'):$(rulings 'Asked at a clear, unanswered: Should Claude retry?')" "1:1"
+stop s-1 $'Plan saved.\n\nAuto run: switching' >/dev/null
+check "A47: a sentinel message with no question leaves the list as it was" "$(rulings 'Asked at a clear, unanswered: ')" "2"
+check "A47: the run's hold count is unchanged" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "$holds_before"
 sleep 1; prompt s-2
 check "auto run: another session is not held" "$(stop s-2 'Here is the answer.')" ""
 git -C "$REPO" worktree add -q -b wt "$TMP/wt"
@@ -463,6 +478,66 @@ check "a dagents turn that committed without a plan: passes" "$(stop s-4 'Fixed 
 sleep 1; prompt s-4 "$outside"
 check "a prompt outside git records no heads" \
   "$([ -f "$HOME/.claude/dagents/sessions/turns/s-4.refs" ] && echo yes || echo no)" "no"
+
+# --- a message that asks a question and ends on the next-step block ---
+# Nobody answers a question a handoff message asks: the stop is held once per
+# turn, by a marker of its own, and the hold says where the question goes.
+QB=$'## Next session\n\n**Status:** Plan p: 1 of 3 tasks complete.\n**Next:** Resume at Task 2.'
+QM=$'Should Claude keep the flag?\n\n'"$QB"
+q_names() { jq -r .reason <<<"$1" | grep -cE "scripts/handoff\" question \"[^\"]*/$2\" \"<question>\""; }
+sleep 1; prompt s-q1
+wrote_next 'Resume at Task 2.'
+turn_rec s-q1 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+out=$(stop s-q1 "$QM")
+check "A25: a question above this turn's block is held once" "$(decision "$out")" "block"
+check "A25: the hold names handoff question and the handoff written this turn" "$(q_names "$out" 'repo/\.dagents/handoff/stored\.md')" "1"
+check "A25: the hold tells the user" "$(jq -r .systemMessage <<<"$out" | grep -c 'asks a question')" "1"
+# The plugin root and the handoff's path are the caller's.
+check "A25: the reason stays short" "$(r=$(jq -r .reason <<<"$out"); r=${r//"$SHOWN"/}; r=$(sed 's|"[^"]*/stored\.md"|""|' <<<"$r"); [ "${#r}" -lt 360 ] && echo short || echo "long: ${#r}")" "short"
+check "A25: the same stop again passes" "$(stop s-q1 "$QM")" ""
+sleep 1; prompt s-q2
+wrote_next 'Resume at Task 2.'
+turn_rec s-q2 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A25: held also when it arrives as a retry" "$(decision "$(stop s-q2 "$QM" true)")" "block"
+check "A25: the retry after that hold passes" "$(stop s-q2 "$QM" true)" ""
+sleep 1; prompt s-q3
+wrote_next 'Resume at Task 2.'
+turn_rec s-q3 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A26: no question, or a question only in a fence, passes — the block alone" "$(stop s-q3 $'Done.\n\n'"$QB")" ""
+check "A26: no question, or a question only in a fence, passes — a fenced question" "$(stop s-q3 $'Run this:\n\n```\nwhat?\n```\n\n'"$QB")" ""
+check "A26: a question below the fence is still held" "$(decision "$(stop s-q3 $'```\nwhat?\n```\nWhich one?\n\n'"$QB")")" "block"
+sleep 1; prompt s-q4
+wrote_next 'Resume at Task 2, or stop?'
+turn_rec s-q4 'Plan p.' 'Resume at Task 2, or stop?'
+check "a question inside the block is not a question line" "$(stop s-q4 $'Done.\n\n## Next session\n\n**Status:** Plan p.\n**Next:** Resume at Task 2, or stop?')" ""
+q_asks() { printf '%s:%s:%s' "$(decision "$1")" "$(jq -r .reason <<<"$1" | grep -cF "bash \"$SHOWN/scripts/ask\" \"<question>\"")" "$(jq -r .reason <<<"$1" | grep -c 'handoff" question')"; }
+sleep 1; prompt s-q5
+wrote_next 'Nothing — the plan records no follow-on work.'
+turn_rec s-q5 'Plan p is finished.' 'Nothing — the plan records no follow-on work.'
+out=$(stop s-q5 $'Should Claude delete the branch?\n\n## Next session\n\n**Status:** Plan p is finished.\n**Next:** Nothing — the plan records no follow-on work.')
+check "A65: a block that resumes nothing names scripts/ask" "$(q_asks "$out")" "block:1:0"
+check "A65: the reason stays short" "$(r=$(jq -r .reason <<<"$out"); r=${r//"$SHOWN"/}; [ "${#r}" -lt 360 ] && echo short || echo "long: ${#r}")" "short"
+sleep 1; prompt s-q7
+turn_rec s-q7 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A65: a printed block with no handoff written this turn names scripts/ask" "$(q_asks "$(stop s-q7 "$QM")")" "block:1:0"
+QR="$TMP/qrepo"; git init -q "$QR"
+sleep 1; prompt s-q6 "$QR"
+sleep 1; mkdir -p "$QR/.dagents/handoff"
+printf '# Handoff\n\n## Next session\n\n**Status:** The spec is a draft.\n**Next:** Continue the draft.\n' > "$QR/.dagents/handoff/2026-12-09-draft.md"
+out=$(stop_in "$QR" s-q6 $'Which name should Claude use?\n\n## Next session\n\n**Status:** The spec is a draft.\n**Next:** Continue the draft.')
+check "A25: a session with no ledger written this turn is still held" "$(decision "$out"):$(q_names "$out" 'qrepo/\.dagents/handoff/2026-12-09-draft\.md')" "block:1"
+# Two handoffs written this turn: the one whose Next line the message carries,
+# however old; with none, the newest.
+sleep 1; prompt s-q8
+sleep 1; mkdir -p "$TMP/wt/.dagents/handoff"
+printf '# Handoff\n\n## Next session\n\n**Status:** Plan p: 1 of 3 tasks complete.\n**Next:** Resume at Task 2.\n' > "$TMP/wt/.dagents/handoff/q.md"
+wrote_next 'Resume at Task 9.'
+check "A25: the hold names the handoff whose Next line the message carries" "$(q_names "$(stop s-q8 "$QM")" 'wt/\.dagents/handoff/q\.md')" "1"
+rm -f "$TMP/wt/.dagents/handoff/q.md"
+sleep 1; prompt s-q9
+wrote_next 'Resume at Task 9.'
+turn_rec s-q9 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A25: with no such handoff, the newest written this turn" "$(q_names "$(stop s-q9 "$QM")" 'repo/\.dagents/handoff/stored\.md')" "1"
 
 # --- only the block next-step wrote this turn releases a ledger turn (rows 2, 8) ---
 wrote_next 'Resume at Task 2.'

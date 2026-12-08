@@ -28,6 +28,12 @@
 # A session the cockpit's budget note told to hand off (`due` in the stamp's
 # .handoff file) is held once per turn as well, plan or not, until a turn ends
 # on the next-step block or a question.
+# A message that ends on this turn's next-step block and asks a question (a
+# line ending in `?`, outside the block and outside code fences) is held once
+# per turn too, ledger or not: the session ends there, so nobody would answer.
+# The hold sends the question to the handoff (scripts/handoff question), or to
+# scripts/ask when the block resumes nothing. An auto run's sentinel message is
+# never held for it: each question line goes on the run's ruling list.
 set -uo pipefail
 
 AUTO_HOLD_CAP=3
@@ -93,6 +99,58 @@ dforge_stores_share "$root"
 . "${SCRIPT_DIR}/lib/plan.sh"
 . "${SCRIPT_DIR}/lib/next-ending.sh"
 . "${SCRIPT_DIR}/lib/ask-marker.sh"
+. "${SCRIPT_DIR}/lib/last-message.sh"
+last=$(last_message "$stdin_json" "$transcript_path")
+root_shown=$PLUGIN_ROOT
+if command -v cygpath >/dev/null 2>&1; then root_shown=$(cygpath -m "$PLUGIN_ROOT" 2>/dev/null || printf '%s' "$PLUGIN_ROOT"); fi
+
+# question_lines MESSAGE — its lines that end in "?", outside code fences and
+# above the `## Next session` block.
+question_lines() {
+  awk '{ sub(/\r$/, "") }
+    /^[[:space:]]*(```|~~~)/ { fenced = !fenced; next }
+    fenced { next }
+    $0 == "## Next session" { exit }
+    /\?[[:space:]]*$/ { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); print }' <<<"$1"
+}
+# held_handoff MESSAGE STAMP ROOT — the handoff next-step wrote this turn for
+# the block MESSAGE ends on: the first one newer than STAMP whose Next line
+# MESSAGE carries, else the newest one newer than STAMP. Prints nothing when
+# no handoff was written this turn.
+held_handoff() {
+  local f next newest=""
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] && [ "$f" -nt "$2" ] || continue
+    next=$(_ending_field '**Next:** ' "$f")
+    if [ -n "$next" ] && grep -qF -- "$next" <<<"$1"; then printf '%s\n' "$f"; return 0; fi
+    [ -n "$newest" ] && ! [ "$f" -nt "$newest" ] || newest=$f
+  done < <(dforge_handoff_files "$3" 2>/dev/null)
+  [ -z "$newest" ] || printf '%s\n' "$newest"
+}
+# A message that ends on this turn's next-step block ends the session, so a
+# question it asks reaches nobody: held once per turn, ledger or not, with
+# where the question goes instead. Once by a marker of its own, since the block
+# often arrives as the answer to another hold, where stop_hook_active alone
+# would let it through; a marker that cannot be written on a retry passes,
+# since the retry could otherwise loop. An auto run's turn is not held here:
+# its sentinel branch below records the question.
+if [ -z "$auto_pending" ] && [ ! -e "$stamp.q-held" ] && [ -n "$(question_lines "$last")" ] \
+   && ending_released_any "$last" "$stamp" "$session_id" "$root" \
+   && { { mkdir -p "$(dirname "$stamp")" && : > "$stamp.q-held"; } 2>/dev/null || [ "$is_retry" != true ]; }; then
+  # A block that resumes nothing (the turn record's Next line), or one printed
+  # with no handoff written this turn: no next session would read the question.
+  qrecord=$(ending_turn_record "$session_id") qnext="" qhandoff=""
+  [ -n "$qrecord" ] && [ "$qrecord" -nt "$stamp" ] && qnext=$(tr -d '\r' < "$qrecord" | sed -n 's/^next=//p' | head -n 1)
+  case $qnext in 'Nothing — '*) ;; *) qhandoff=$(held_handoff "$last" "$stamp" "$root") ;; esac
+  if [ -n "$qhandoff" ]; then
+    hold "Your message asks a question and ends on the next-step block, so nobody will answer it. For each question run bash \"${root_shown}/scripts/handoff\" question \"${qhandoff}\" \"<question>\", then end on the same block with the questions removed." \
+      "dforge held the stop: the message asks a question and ends on the next-step block"
+  else
+    hold "Your message asks a question and ends on a block that resumes nothing. Ask each question with bash \"${root_shown}/scripts/ask\" \"<question>\" and end on the question, without the block; run the same next-step call again once it is answered." \
+      "dforge held the stop: the message asks a question and ends on a block that resumes nothing"
+  fi
+  exit 0
+fi
 # In a subshell, so a malformed config costs only this check, never the hook.
 sdd=$(dforge_ledger_root "$root") || sdd=""
 # A turn that merged a plan or closed a milestone ends on next-step's block for
@@ -161,8 +219,6 @@ handoff_due=""
 [ -d "$sdd" ] || [ -n "$auto_pending" ] || [ -n "$transition" ] || [ -n "$handoff_due" ] || exit 0
 asked=0
 [ -f "$stamp" ] && ask_marker_released "$stamp" "$sdd" "$docs" "$rmap" && asked=1
-. "${SCRIPT_DIR}/lib/last-message.sh"
-last=$(last_message "$stdin_json" "$transcript_path")
 
 # Every ledger written this turn must have its ending, since two plans can be
 # active in one checkout. A plan whose final review is clean ends on the
@@ -244,8 +300,6 @@ case "$last" in
   *) [ -n "$auto_pending" ] || [ -n "$ledger" ] || [ -n "$transition" ] || [ -n "$handoff_due" ] || exit 0 ;;
 esac
 
-root_shown=$PLUGIN_ROOT
-if command -v cygpath >/dev/null 2>&1; then root_shown=$(cygpath -m "$PLUGIN_ROOT" 2>/dev/null || printf '%s' "$PLUGIN_ROOT"); fi
 . "${SCRIPT_DIR}/lib/in-flight.sh"
 # Background work this session started that is still listed (lib/in-flight.sh):
 # no finished notification yet, or an agent that reported but left work of its
@@ -286,7 +340,14 @@ fi
 if [ -n "$auto_pending" ]; then
   final_line=$(printf '%s\n' "$last" | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tail -n 1)
   case "$auto_pending:$final_line" in
-    'clear:Auto run: clearing' | 'switch:Auto run: switching') rm -f "$stamp.holds"; exit 0 ;;
+    'clear:Auto run: clearing' | 'switch:Auto run: switching')
+      # Nobody reads this message, so a question it asks is recorded, never
+      # held: it reaches the run's final message with the other rulings.
+      while IFS= read -r qline; do
+        [ -n "$qline" ] || continue
+        (cd "$root" 2>/dev/null && AR_NO_BUDGET_LINE=1 bash "${SCRIPT_DIR}/auto-run" --session "$session_id" ruling add "Asked at a clear, unanswered: ${qline}" >/dev/null 2>&1 </dev/null) || true
+      done < <(question_lines "$last")
+      rm -f "$stamp.holds"; exit 0 ;;
   esac
   holds=0
   [ "$is_retry" = true ] && holds=$(cat "$stamp.holds" 2>/dev/null || echo 0)
