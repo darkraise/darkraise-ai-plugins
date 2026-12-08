@@ -130,7 +130,10 @@ exits 0. It prints what would stop an unattended run: free space below
 `DFORGE_PREFLIGHT_FREE` percent (default 15) on the checkout's or the temp
 directory's filesystem, a refused git write in the primary checkout, and with
 `--isolation worktree` a refused scratch worktree in `.worktrees` (or an
-existing `worktrees`); `preflight: ok` when there is none. Then one line per
+existing `worktrees`), and a task budget no cleared session fits
+(`preflight: no task fits a cleared session: …`, when what the session held
+at its first response has reached the size a run hands off at between two
+tasks); `preflight: ok` when there is none. Then one line per
 review family: its gate's answer, or `gate failed: <its error>` when the gate
 could not answer, and its `<id>Review` setting. A start the workspace rules or
 the finish lock would refuse here adds
@@ -354,7 +357,8 @@ window, or an `autoCompactWindow` of that size, gives a task budget of 46k
 limit when it resumes hands off before it completes a task, and the third
 such clear stops the run at the self-resume cap (§Clears). Before starting a
 run at a small window, raise the budget with the `handoffTokens` setting or
-`DFORGE_BUDGET`.
+`DFORGE_BUDGET`; `scripts/auto-run preflight` says so when the budget is that
+small (§Preflight).
 
 A budget line reads the run only to learn that one is bound and its phase,
 and writes nothing to it. The one exception is `--final`, which moves a run
