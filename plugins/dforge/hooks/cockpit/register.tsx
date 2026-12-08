@@ -42,6 +42,7 @@ import {
   budgetFor,
   collapsedFrom,
   collapsedToggled,
+  clip,
   commandLine,
   duration,
   elapsed,
@@ -93,6 +94,7 @@ import {
   runDirFor,
   runList,
   shellAge,
+  shellName,
   runsWidth,
   SECTIONS,
   BAND_SEGMENTS,
@@ -2064,7 +2066,7 @@ export const register: Register = on => {
               <Text color="yellow" bold>
                 ${' '}
               </Text>
-              <Text>{clip(commandLine(shell.command), Math.max(10, inner - 10))}</Text>
+              <Text>{clip(shellName(shell), Math.min(40, Math.max(10, inner - 10)))}</Text>
               <Text color="yellow"> {elapsed(now - shell.startedAt)}</Text>
             </Text>
           )),
@@ -2360,7 +2362,7 @@ export const register: Register = on => {
             'Shells',
             'yellow',
             [{ text: `${background.length} running` }],
-            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${commandLine(shell.command)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
+            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${clip(shellName(shell), 40)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
           ),
         agents: panel(
           'agents',
@@ -3013,8 +3015,6 @@ const S = {
   // The session that started a launch form the cockpit does not track; its
   // session state file says partial until the id changes.
   partialSession: null as string | null,
-  // Each tracked shell's description, by its task id: the shells atom keeps none.
-  shellWhat: {} as Record<string, string>,
   // When background work began deferring the pending stage; null while nothing
   // does or a turn is live.
   autoDeferredSince: null as number | null,
@@ -3919,14 +3919,13 @@ async function writeSessionStateNow($: EngineInterface) {
     )
     const model = (await read($, engine)).model ?? (await $.session.model().catch(() => null))
     const mainShells = (await read($, shells)).filter(one => (one.agentId ?? null) === null)
-    S.shellWhat = Object.fromEntries(Object.entries(S.shellWhat).filter(([id]) => mainShells.some(one => one.id === id)))
     const launches = [
       ...mainShells.map(one => {
         const line = one.command.split('\n')[0]!
         return {
           id: one.id,
           kind: 'shell',
-          what: (S.shellWhat[one.id] || line).slice(0, 80),
+          what: shellName(one).slice(0, 80),
           command: line,
           startedAt: one.startedAt,
           outputFile: '',
@@ -5680,11 +5679,6 @@ async function shutPane($: EngineInterface) {
   }
 }
 
-function clip(text: string, width: number): string {
-  const chars = [...text]
-  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…'
-}
-
 // The shells a task notification says ended leave the card.
 async function endShells($: EngineInterface, text: string) {
   const ended = new Set(tasksEnded(text).map(one => one.id))
@@ -5702,8 +5696,8 @@ async function trackShells($: EngineInterface, tool: string, e: object, result: 
     const id = (result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId
     if (typeof id !== 'string' || id === '') return
     // Masked here, so neither the pane nor the state file keeps a secret the command carried.
-    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
-    S.shellWhat[id] = String((e as { description?: unknown }).description ?? '')
+    const description = redact(commandLine(String((e as { description?: unknown }).description ?? '')))
+    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), ...(description === '' ? {} : { description }), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
     await update($, shells, list => [...list.filter(one => one.id !== id), shell].slice(-20))
     await writeSessionState($)
     await syncTicker($)

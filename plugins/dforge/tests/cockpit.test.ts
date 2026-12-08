@@ -3540,9 +3540,15 @@ describe('native rows', () => {
     expect(themeColor(undefined)).toBeUndefined()
   })
 
-  test('draws a run as the desktop text, a chip on a pill', () => {
+  test('A23: a chip has no background', () => {
+    const chip = nativeRun(TABLE, 'k', { text: 'x', chip: true }) as { props: Record<string, unknown> }
+    expect(chip).toEqual({ type: 'Text', props: { size: 'caption' }, children: ['x'] })
+    expect('backgroundColor' in chip.props).toBe(false)
+  })
+
+  test('draws a run as the desktop text, a chip as caption text', () => {
     expect(nativeRun(TABLE, 'run', { text: '12m', color: 'green', bold: true, mono: true })).toEqual({ type: 'Text', props: { color: 'success', weight: 'semibold', mono: true }, children: ['12m'] })
-    expect(nativeRun(TABLE, 'run', { text: 'Opus 5.5', color: 'cyan', chip: true })).toEqual({ type: 'Text', props: { color: 'suggestion', size: 'caption', backgroundColor: 'subtle' }, children: ['Opus 5.5'] })
+    expect(nativeRun(TABLE, 'run', { text: 'Opus 5.5', color: 'cyan', chip: true })).toEqual({ type: 'Text', props: { color: 'suggestion', size: 'caption' }, children: ['Opus 5.5'] })
     expect(nativeRun(TABLE, 'run', { text: 'done', faint: true })).toEqual({ type: 'Text', props: { dimColor: true }, children: ['done'] })
   })
 
@@ -3561,8 +3567,8 @@ describe('native rows', () => {
       type: 'Box',
       props: { key: 'chips', flexDirection: 'row', flexWrap: 'wrap', gap: 'xs' },
       children: [
-        { type: 'Text', props: { size: 'caption', backgroundColor: 'subtle' }, children: ['one'] },
-        { type: 'Text', props: { color: 'error', size: 'caption', backgroundColor: 'subtle' }, children: ['two'] },
+        { type: 'Text', props: { size: 'caption' }, children: ['one'] },
+        { type: 'Text', props: { color: 'error', size: 'caption' }, children: ['two'] },
       ],
     })
     const badge = nativeLine(TABLE, 'who', { kind: 'badge', svg: PICTURE, lines: [[{ text: 'me@example.com' }], [{ text: 'Me' }]] })
@@ -4098,6 +4104,86 @@ describe('shells and remote', () => {
       expect(texts.some(text => /^\$ npm test( 0s)?$/.test(text))).toBe(true)
       await ui.unmount()
     }
+  })
+
+  test('A20: a shell shows its description, cut to 40', async ($, on) => {
+    world(on, { ...SIGNED_IN, tools: { Bash: () => SHELL } })
+    signedIn(on)
+    await $.session.start(START)
+    await $.tool.call({ tool: 'Bash', command: 'npm run dev -- --port 3000', description: 'Dev server', run_in_background: true } as never)
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^\$ Dev server 0s$/ })).toBeDefined()
+    await ui.unmount()
+    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
+    await ui.unmount()
+    // A long one is cut to 40 characters, or to the card's inner width less 10 where that is narrower.
+    const long = 'abcdefghij'.repeat(12)
+    await $.tool.call({ tool: 'Bash', command: 'npm test', description: long, run_in_background: true } as never)
+    for (const [columns, kept] of [
+      [60, 39],
+      [40, 25],
+    ] as const) {
+      ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columns }, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: `$ ${long.slice(0, kept)}… 0s` })).toBeDefined()
+      await ui.unmount()
+    }
+    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe(`$ ${long.slice(0, 39)}…`)
+  })
+
+  test('A21: the fallbacks of the state matrix', async ($, on) => {
+    let n = 0
+    world(on, { ...SIGNED_IN, tools: { Bash: () => ({ ...SHELL, result: { ...SHELL.result, backgroundTaskId: `b${++n}` } }) } })
+    signedIn(on)
+    // A row saved before shells kept their description has no such field.
+    on('state.set', { plugin: 'dforge', key: 'shells' } as never, ((_$: unknown, e: { value: { command: string; description?: string }[] }, next: (e: unknown) => unknown) =>
+      next({ ...e, value: e.value.map(({ description, ...rest }) => (rest.command.startsWith('make watch') || description === undefined ? rest : { ...rest, description })) })) as never)
+    await $.session.start(START)
+    const TOKEN = 'ghp_0123456789abcdefghijklmnopqrstuvwxyzAB'
+    await $.tool.call({ tool: 'Bash', command: `\n${'c'.repeat(100)}\n${'d'.repeat(100)}\n${'e'.repeat(97)}`, description: '', run_in_background: true } as never)
+    await $.tool.call({ tool: 'Bash', command: 'make site', description: '\n  Build the site\nthen deploy it', run_in_background: true } as never)
+    await $.tool.call({ tool: 'Bash', command: 'make deploy', description: `deploy with ${TOKEN}`, run_in_background: true } as never)
+    await $.tool.call({ tool: 'Bash', command: 'make watch\nmore', description: 'Watcher', run_in_background: true } as never)
+    const names = [`${'c'.repeat(39)}…`, 'Build the site', 'deploy with [token]', 'make watch']
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    for (const name of names) expect(await ui.find({ type: 'Text', text: `$ ${name} 0s` })).toBeDefined()
+    expect(JSON.stringify(await ui.drawn())).not.toContain(TOKEN)
+    await ui.unmount()
+    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const left = []
+    for (const index of [0, 1, 2, 3]) left.push((await ui.find({ key: `shells-line-${index}-left` }))?.text)
+    expect(left).toEqual(names.map(name => `$ ${name}`))
+    expect(JSON.stringify(await ui.drawn())).not.toContain(TOKEN)
+  })
+
+  test('A22: the description survives a reload', async ($, on) => {
+    world(on, SIGNED_IN)
+    signedIn(on)
+    // What the store holds when the mod loads again: no tool call names the shell here.
+    on('state.get', { plugin: 'dforge', key: 'shells' } as never, (async (_$: unknown, e: unknown, next: (e: unknown) => Promise<{ value: { version: number } }>) => {
+      const held = await next(e)
+      return { value: { value: [{ id: 'b1', command: 'npm run dev', description: 'Dev server', startedAt: 0 }], version: held.value.version } }
+    }) as never)
+    await $.session.start(START)
+    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^\$ Dev server \S+$/ })).toBeDefined()
+    await ui.unmount()
+    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
+  })
+
+  test('UX-2: twenty shells', async ($, on) => {
+    let n = 0
+    world(on, { ...SIGNED_IN, tools: { Bash: () => ({ ...SHELL, result: { ...SHELL.result, backgroundTaskId: `b${++n}` } }) } })
+    signedIn(on)
+    await $.session.start(START)
+    for (let job = 1; job <= 20; job++) await $.tool.call({ tool: 'Bash', command: `job ${job}\nmore`, description: `Job ${job}\nits notes`, run_in_background: true } as never)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: '$ 20 running' })).toBeDefined()
+    const rows = (await ui.findAll({ type: 'Text' })).map(one => one.text).filter(text => /^\$ Job \d+ 0s$/.test(text))
+    expect(rows.length).toBe(20)
+    for (const text of (await ui.findAll({ type: 'Text' })).map(one => one.text)) if (text.includes('Job ')) expect(text).not.toContain('\n')
   })
 
   test('drop a shell a subagent started once its notification reaches the subagent', async ($, on) => {
@@ -5617,9 +5703,9 @@ describe('run card', () => {
     const chips = await desk.find({ key: 'band-rest-2' })
     expect(chips?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', gap: 'xs' })
     expect(chips?.children).toMatchObject([
-      { type: 'Text', props: { color: 'planMode', size: 'caption', backgroundColor: 'subtle' }, children: ['⎇ feat/pane ↑2 ↓1'] },
-      { type: 'Text', props: { color: 'warning', size: 'caption', backgroundColor: 'subtle' }, children: ['~1 changed'] },
-      { type: 'Text', props: { size: 'caption', backgroundColor: 'subtle' }, children: ['?1 untracked'] },
+      { type: 'Text', props: { color: 'planMode', size: 'caption' }, children: ['⎇ feat/pane ↑2 ↓1'] },
+      { type: 'Text', props: { color: 'warning', size: 'caption' }, children: ['~1 changed'] },
+      { type: 'Text', props: { size: 'caption' }, children: ['?1 untracked'] },
     ])
     // The warning is one red line below them, its separator dim.
     const warning = await desk.find({ key: 'band-rest-3-left' })
@@ -7055,7 +7141,7 @@ describe('flight deck', () => {
     expect(drawn).toContain('@media (prefers-color-scheme: dark)')
     // Titles, rows and pills are the desktop's own text in theme colors.
     expect((await ui.find({ key: 'usage-title' }))?.children[0]).toMatchObject({ type: 'Text', props: { size: 'heading', weight: 'semibold', color: 'suggestion' }, children: ['▾ Usage'] })
-    expect(drawn).toContain('{"type":"Text","props":{"color":"suggestion","size":"caption","backgroundColor":"subtle"},"children":["Opus 5.5"]}')
+    expect(drawn).toContain('{"type":"Text","props":{"color":"suggestion","size":"caption"},"children":["Opus 5.5"]}')
     for (const chip of ['xhigh effort', 'Remote ○ on · no device yet', 'config ~/.claude']) expect(drawn).toContain(`"children":["${chip}"]`)
     // No picture stands in for a panel's rows; the gauges stay pictures.
     const alts = (await ui.findAll({ type: 'Svg' })).map(one => String(one.props.alt))
@@ -10248,7 +10334,7 @@ describe('session state file', () => {
     world(on, w)
     signedIn(on, {})
     await $.session.start(START)
-    await $.tool.call({ tool: 'Bash', command: 'npm run dev', description: 'Dev server', run_in_background: true } as never)
+    await $.tool.call({ tool: 'Bash', command: 'npm run dev', description: 'Dev server ghp_0123456789abcdefghijklmnopqrstuvwxyzAB', run_in_background: true } as never)
     w.tools = bg('t1')
     await $.tool.call({ tool: 'Bash', command: 'sleep 1200', run_in_background: true } as never)
     const launches = stateOf(written).launches
@@ -10256,7 +10342,8 @@ describe('session state file', () => {
       ['b7k2', 'shell', 'npm run dev', true, false],
       ['t1', 'shell', 'sleep 1200', false, true],
     ])
-    expect(launches[0].what).toBe('Dev server')
+    // The description as the Shells card names it: redacted.
+    expect(launches[0].what).toBe('Dev server [token]')
     await $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification>\n<task-id>b7k2</task-id>\n<status>completed</status>\n</task-notification>' }] }, door: 'queue', origin: { kind: 'task-notification' }, uuid: 'n1' } as never)
     expect(stateOf(written).launches.map((l: Record<string, unknown>) => l.id)).toEqual(['t1'])
   })
