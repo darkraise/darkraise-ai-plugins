@@ -292,6 +292,41 @@ plan_task_paths() {
   '
 }
 
+# plan_selected_suite SRC GATES_FILE N... — the task checks selected for tasks
+# N... of the plan text SRC as one command, joined with " && ": the command
+# text of each Tier: task gate of GATES_FILE that applies to the files the
+# tasks name and that a script can run (gates_selected), in manifest order,
+# then the header's own Task check command unless it is the integration
+# check's or already there. Prints nothing when nothing is selected. The
+# caller sources lib/gates.sh.
+plan_selected_suite() {
+  local src=$1 gates=$2 n sel cmds="" label v check="" integ="" out=""
+  shift 2
+  if [ -f "$gates" ]; then
+    while IFS= read -r sel; do
+      case $sel in run$'\t'*) cmds="$cmds${sel#run$'\t'}"$'\n' ;; esac
+    done < <(for n in "$@"; do plan_task_text "$src" "$n" | plan_task_paths; done | gates_selected "$gates")
+  fi
+  for label in 'Task check' 'Integration check'; do
+    v=$(plan_header_line "$src" "$label")
+    v=${v#"**$label:**"}
+    v=${v#"${v%%[![:space:]]*}"}
+    v=${v%"${v##*[![:space:]]}"}
+    case $v in
+      none* | selected | selected[[:space:]]*) v="" ;;
+      *) if [[ $v =~ \`([^\`]+)\` ]]; then v=${BASH_REMATCH[1]}; fi ;;
+    esac
+    if [ "$label" = 'Task check' ]; then check=$v; else integ=$v; fi
+  done
+  if [ -n "$check" ] && [ "$check" != "$integ" ] && ! grep -qxF -- "$check" <<<"$cmds"; then
+    cmds="$cmds$check"$'\n'
+  fi
+  while IFS= read -r sel; do
+    [ -z "$sel" ] || out="${out:+$out && }$sel"
+  done <<<"$cmds"
+  printf '%s' "$out"
+}
+
 # plan_task_depends — the task numbers the first **Depends on:** line of the
 # task text on stdin names, one per line; `none` prints nothing. Exit 3 when
 # the text has no Depends on line.

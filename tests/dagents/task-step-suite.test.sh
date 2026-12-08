@@ -288,38 +288,44 @@ check "verdict --group: a wave group has no per-group suite" "$rc $(grep '^suite
 
 git worktree remove --force "$WT"
 
-# --- verdict: a none task check schedules the suite by task number ---
-awk '{ print } /^\*\*Execution:\*\*/ { print ""; print "**Task check:** none — full suite every 3 tasks" }' docs/plan.md > docs/plan-none.md
+# --- a none task check schedules no suite, at any task number ---
+awk '{ print } /^\*\*Execution:\*\*/ { print ""; print "**Task check:** none — full suite every 3 tasks"; print "**Integration check:** `bash full.sh`" }' docs/plan.md > docs/plan-none.md
 printf '\n### Task 4: fourth\n\n**Implementer:** dagents:impl-sonnet-low\n**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0\n\nBody four.\n' >> docs/plan-none.md
 WS_MAIN=$WS
 WS=$(winpath "$(bash "$P/scripts/sdd-workspace" docs/plan-none.md)")
 rm -f "$WS"/*
-HEAD_SHA=$(git rev-parse HEAD | tr -d '\r')
-for t in 1 2 3 4; do
-  step start docs/plan-none.md "$t"
-  set_review "$t" "$HEAD_SHA" "$REPO"
-  report "$WS/task-$t-review-report.md"
-done
-step verdict docs/plan-none.md 1
-check "none task check, Task 1: not scheduled, never exit 7" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: not scheduled (next at Task 3)"
-check "none task check, Task 1: the task may complete" "$(grep '^fix: ' <<<"$out")" "fix: none"
-step verdict docs/plan-none.md 2
-check "none task check, Task 2: next at the multiple of 3" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: not scheduled (next at Task 3)"
-step review docs/plan-none.md 3
-check "none task check, Task 3: review without --suite is refused" "$rc $(grep -cF 'Task 3 is due the integration check' <<<"$err")" "2 1"
-step verdict docs/plan-none.md 3
-check "none task check, Task 3 of 4: the last task caps the next multiple" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: not scheduled (next at Task 4)"
+suite_of() { jq -r '.suite // "absent"' "$WS/task-$1-step.json" | tr -d '\r'; }
+none_task() { # none_task <task> — start, change, review and judge a task of the none plan
+  step start docs/plan-none.md "$1"
+  commit_result green "task $1"
+  step review docs/plan-none.md "$1"
+  check "A43: no task is due the integration check: the review of Task $1 needs no --suite" \
+    "$rc $(grep -c 'is due the integration check' <<<"$err") $(suite_of "$1")" "0 0 absent"
+  report "$WS/task-$1-review-report.md"
+  step verdict docs/plan-none.md "$1"
+  check "A43: no task is due the integration check: the verdict of Task $1 reads no suite" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: none recorded"
+}
+none_task 3
 step start docs/plan-none.md 3 --suite "$CMD"
 step verdict docs/plan-none.md 3
 check "none task check: a recorded suite is still read, so no row exits 7" "$rc $(grep '^suite: ' <<<"$out")" "7 suite: not run ($CMD)"
+none_task 4
 sed 's/^\*\*Task check:\*\* none.*$/**Task check:** `bash suite.sh` — fixture/' docs/plan-none.md > docs/plan-cmd.md
 WS=$(winpath "$(bash "$P/scripts/sdd-workspace" docs/plan-cmd.md)")
 rm -f "$WS"/*
 step start docs/plan-cmd.md 1
+check "A77: start records the header's own command as the step's suite" "$rc|$(suite_of 1)" "0|$CMD"
+check "A77: start records the header's own command: a selected suite logs no suite ruling" "$(grep -c 'Ruling: suite command' "$WS/progress.md")" "0"
 set_review 1 "$HEAD_SHA" "$REPO"
 report "$WS/task-1-review-report.md"
 step verdict docs/plan-cmd.md 1
-check "a command task check with no suite recorded keeps none recorded" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: none recorded"
+check "A77: a command task check with no run at the review head exits 7" "$rc $(grep '^suite: ' <<<"$out")" "7 suite: not run ($CMD)"
+sed 's/^\*\*Task check:\*\* none.*$/**Task check:** `bash full.sh` — fixture/' docs/plan-none.md > docs/plan-same.md
+WS=$(winpath "$(bash "$P/scripts/sdd-workspace" docs/plan-same.md)")
+rm -f "$WS"/*
+step start docs/plan-same.md 1
+check "A43: a task check equal to the integration check is never the step's suite" "$rc|$(suite_of 1)" "0|absent"
+rm -f docs/plan-same.md
 WS=$WS_MAIN
 rm -f docs/plan-none.md docs/plan-cmd.md
 
@@ -333,6 +339,140 @@ nl_start=$rc
 step review docs/plan-nl.md 2 --suite $'bash suite.sh\nTask 2: complete (commit abc1234)' --suite-base "$(git rev-parse HEAD)"
 check "review --suite with a line break exits 2" "$nl_start $rc $(cat "$NWS/progress.md" 2>/dev/null | grep -c '^Task 2: complete (commit abc1234)')" "2 2 0"
 rm -f docs/plan-nl.md
+
+# --- start records the selected task checks as one suite (the Task-check fixture) ---
+sel_plan() { # sel_plan <Task check value> — the fixture plan on stdout
+  sed 's/^|//' <<PLAN
+|# Selected Fixture
+|
+|**Goal:** Fixture.
+|
+|**Execution:** subagent — \`claude --model sonnet --effort high\` — fixture
+|
+|**Task check:** $1
+|**Integration check:** \`node all.mjs\`
+|
+|## Global Constraints
+|
+|- Fixture constraint.
+|
+|## Contracts
+|
+|- Fixture contract.
+|
+|## Task index
+|
+|1. a
+|2. notes
+|3. b
+|
+|### Task 1: a
+|
+|**Files:**
+|- Modify: \`src/a/x.js\`
+|
+|**Implementer:** dagents:impl-sonnet-low
+|**Evaluation:** files 1 - spec 1 - coupling 1 - risk 1 = 4
+|
+|### Task 2: notes
+|
+|**Files:**
+|- Modify: \`docs/n.md\`
+|
+|**Implementer:** dagents:impl-sonnet-low
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+|
+|### Task 3: b
+|
+|**Files:**
+|- Modify: \`src/b/y.js\`
+|
+|**Implementer:** dagents:impl-sonnet-low
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+PLAN
+}
+sel_repo() { # sel_repo <dir> — a repository to start tasks in; the working directory moves to it
+  git init -q "$1"
+  cd "$1" || exit 1
+  git config user.name Darkraise
+  git config user.email dark@example.invalid
+  mkdir -p docs
+  : > v.mjs; : > a.mjs; : > b.mjs; : > h.mjs; : > z.mjs
+}
+sel_ws() { # sel_ws <plan> — an empty workspace for the plan; sets WS
+  WS=$(winpath "$(bash "$P/scripts/sdd-workspace" "$1")")
+  rm -f "$WS"/*
+}
+
+sel_repo "$TMP/sel"
+sel_plan 'selected — gates.md task gates by path' > docs/sel.md
+sel_plan '`node h.mjs` — fixture' > docs/sel-h.md
+sel_plan '`node all.mjs` — fixture' > docs/sel-all.md
+MANIFEST=$(bash "$P/scripts/dagents-path" docs gates.md | tr -d '\r')
+mkdir -p "$(dirname "$MANIFEST")"
+sed 's/^|//' > "$MANIFEST" <<'GATES'
+|# Gates
+|
+|## 1. Validate
+|Tier: task
+|Command: `node v.mjs`
+|Evidence: exit
+|
+|## 2. A
+|Tier: task
+|Paths: src/a/*
+|Command: `node a.mjs`
+|Evidence: exit
+|
+|## 3. B
+|Tier: task
+|Paths: src/b/*
+|Command: `node b.mjs`
+|Evidence: exit
+|
+|## 4. Other
+|Tier: task
+|Repo: ../o
+|Command: `node o.mjs`
+GATES
+git add -A && git commit -qm "docs: add fixture"
+HEAD_SHA=$(git rev-parse HEAD | tr -d '\r')
+
+sel_ws docs/sel.md
+step start docs/sel.md 1
+check "A43, A77: start records the selected suite" "$rc|$(suite_of 1)" "0|node v.mjs && node a.mjs"
+check "A43, A77: start records the selected suite: a selected suite logs no suite ruling" "$(grep -c 'Ruling: suite command' "$WS/progress.md")" "0"
+step start docs/sel.md 2
+check "A43, A77: start records the selected suite: a task outside every Paths takes the gate that has none" "$rc|$(suite_of 2)" "0|node v.mjs"
+set_review 1 "$HEAD_SHA" "$TMP/sel"
+report "$WS/task-1-review-report.md"
+for c in 'node v.mjs' 'node a.mjs'; do bash "$SUITE" --tier task -- bash -c "$c" >/dev/null 2>&1; done
+step verdict docs/sel.md 1
+check "A77: verdict finds the joined command's row: two separate runs are no row" "$rc $(grep '^suite: ' <<<"$out")" \
+  "7 suite: not run (node v.mjs && node a.mjs)"
+bash "$SUITE" --tier task -- bash -c 'node v.mjs && node a.mjs' >/dev/null 2>&1
+step verdict docs/sel.md 1
+check "A77: verdict finds the joined command's row" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: pass (clean)"
+step start docs/sel.md 1 --suite 'node z.mjs'
+check "A77: an explicit --suite overrides the selection" "$rc|$(suite_of 1)" "0|node z.mjs"
+step start docs/sel.md 1
+check "A77: an explicit --suite overrides the selection: a later start without --suite keeps it" "$rc|$(suite_of 1)" "0|node z.mjs"
+step start docs/sel.md 2 3 --reset
+check "A77: a batch records one suite for the files of all its tasks" "$rc|$(suite_of 2)" "0|node v.mjs && node b.mjs"
+sel_ws docs/sel-h.md
+step start docs/sel-h.md 1
+check "A43, A77: start records the selected suite: the header's own command joins last" "$rc|$(suite_of 1)" \
+  "0|node v.mjs && node a.mjs && node h.mjs"
+sel_ws docs/sel-all.md
+step start docs/sel-all.md 1
+check "A43, A77: start records the selected suite: never the integration check" "$rc|$(suite_of 1)" "0|node v.mjs && node a.mjs"
+
+sel_repo "$TMP/sel-none"
+sel_plan "none — the task's own tests" > docs/sel.md
+git add -A && git commit -qm "docs: add fixture"
+sel_ws docs/sel.md
+step start docs/sel.md 1
+check "A43, A77: start records the selected suite: nothing selected records none" "$rc|$(suite_of 1)" "0|absent"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -7,13 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-// dagents' lib/gates.sh is sourced only by a suite so far, and a suite is no caller.
-const GATES = ['gates_applies', 'gates_command', 'gates_field', 'gates_numbers', 'gates_unscriptable'];
-
 // Uncalled before this work, kept by Task 1's ruling of the retirement plan.
 const UNCALLED = {
   dforge: ['ar_beat_file', 'inflight_role', 'ss_model'],
-  dagents: ['ar_beat_file', 'depth_name', 'fl_settled_json', ...GATES],
+  dagents: ['ar_beat_file', 'depth_name', 'fl_settled_json'],
 };
 
 // Deleted with the shell bodies of auto-run and next-step.

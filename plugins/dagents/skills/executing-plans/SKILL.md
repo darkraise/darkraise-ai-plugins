@@ -280,10 +280,10 @@ For each task, in order:
    not done until you have seen it pass. Run the focused test while you work
    and the task check once before committing, in place of the full suite.
    The task check is the plan header's `**Task check:**` line, read with
-   `scripts/task-brief --header PLAN_FILE`. With a task check of `none`, run
-   the integration check instead on tasks numbered a multiple of 3 and on the
-   last task. A plan with no `**Task check:**` line keeps the full suite once
-   before committing.
+   `scripts/task-brief --header PLAN_FILE`: a command, or for `selected` each
+   `Tier: task` gate of `<docs>/gates.md` whose `Paths` fit the task's files.
+   Run each as `scripts/suite-run --tier task -- bash -c '<command>'`. With
+   `none`, the step's verifications stand; the integration check is never one.
 5. **Self-review your own diff** against the brief before you commit. This is
    the only per-task gate this mode has, so it is not a formality: read
    `git diff`, and check that every step is done, that nothing outside the
