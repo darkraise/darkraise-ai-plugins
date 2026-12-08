@@ -396,6 +396,8 @@ type World = {
   onAutoRun?: (word: string) => unknown
   /** How many `$.session.id()` calls fail before one answers. */
   sessionIdFailures?: number
+  /** Each `$.session.id()` call answers only once this settles. */
+  sessionIdGate?: Promise<void>
   /** Runs after each settings read has taken its answer, given the source it named. */
   afterSettingsRead?: (source: string | undefined) => void
   /** The draft the person's prompt box holds; empty unless said. */
@@ -712,7 +714,8 @@ function world(on: On, w: World) {
       w.sessionIdFailures = (w.sessionIdFailures ?? 1) - 1
       throw new Error('no session id')
     }
-    return { value: w.sessionId ?? 'sess-1' }
+    const answer = () => ({ value: w.sessionId ?? 'sess-1' })
+    return w.sessionIdGate === undefined ? answer() : w.sessionIdGate.then(answer)
   })
   on('fs.stat', (_$, e) => {
     const code = w.statErrors?.[e.path]
@@ -8939,6 +8942,31 @@ describe('auto run', () => {
     await $.turn.start({ text: 'go', turnId: 't1' })
     await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
     await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await clock.advance(240_000)
+    expect(w.autoRuns?.filter(call => call === '--session sess-1 stalled')).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
+  })
+
+  test('carries the run on when a /compact starts while its cut turn is ending', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    // The engine enters the compaction's hook while the turn's end is still
+    // being handled: held here at the handler's first read after the turn
+    // stopped counting as live, before it records how the turn ended.
+    let open = () => {}
+    w.sessionIdGate = new Promise<void>(resolve => {
+      open = resolve
+    })
+    const ended = $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await settle(clock)
+    const compacted = $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    await settle(clock)
+    open()
+    await Promise.all([ended, compacted])
     await clock.advance(240_000)
     expect(w.autoRuns?.filter(call => call === '--session sess-1 stalled')).toHaveLength(1)
     expect(w.prompts).toHaveLength(1)
