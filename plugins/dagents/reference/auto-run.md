@@ -255,6 +255,14 @@ the compaction snapshot (§After a compaction). In
 relaxed mode a tail task past the final-phase limit hands off, as it does in
 an attended session. Finishing is never measured.
 
+The limits are the attended ones, so they shrink with the window: a 200,000
+window, or an `autoCompactWindow` of that size, gives a task budget of 46k
+([session-budget.md](session-budget.md)). A session already past its line's
+limit when it resumes hands off before it completes a task, and the third
+such clear stops the run at the self-resume cap (§Clears). Before starting a
+run at a small window, raise the budget with the `handoffTokens` setting or
+`DAGENTS_BUDGET`.
+
 A budget line reads the run only to learn that one is bound and its phase,
 and writes nothing to it. The one exception is `--final`, which moves a run
 in `execute` to `final` when a caller asks for it
@@ -320,6 +328,9 @@ execution skill the plan's Execution line names, for the plan
 authority; a handoff in this checkout can predate the run, so do not resume
 from it. The next budget line measures the smaller session against the same
 limit. A run that compacts again and again shows in `scripts/auto-run counters`.
+A `/compact` typed while a turn is running ends that turn, as an interrupt
+does, and the cockpit still submits nothing: the person who typed it prompts
+the run on.
 
 ## The switch
 
@@ -422,7 +433,7 @@ handoff it would read is an older one. Run `scripts/auto-run stop
 
 If it exits 5, background work is still listed and nothing was written: run
 `scripts/in-flight`, wait for or stop each launch it lists, and run the same
-`scripts/next-step --notes <notes> PLAN_FILE` again, as §The switch step 3 does. A second
+`scripts/next-step` command again, as §The switch step 3 does. A second
 exit 5 runs
 `scripts/auto-run stop --reason "background work still running at the clear: <next-step's message>"`
 and ends as Stopping says; do not run `scripts/auto-run clear`.
