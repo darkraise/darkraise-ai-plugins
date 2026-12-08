@@ -7,7 +7,9 @@
 # every call rewrites. --header writes the whole header instead.
 # --open does what a session does before it starts a task: it writes the brief
 # and the header, appends the task's `implementer inline (assigned; base <sha7>)`
-# ledger line unless one is there, and prints the task check.
+# ledger line unless one is there, and prints the task checks: one line for
+# each Tier: task gate of <docs>/gates.md that applies to the task's files,
+# then the header's own Task check command, or "none — the task's own tests".
 # Amendments in <ledger dir>/amendments.md are applied first.
 #
 # Usage: task-brief PLAN_FILE TASK_NUMBER [OUTFILE]
@@ -27,6 +29,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/gates.sh"
 
 header=0 open=0
 case "${1:-}" in
@@ -200,22 +203,35 @@ if [ "$open" -eq 1 ]; then
 fi
 
 if [ -n "$n" ]; then
-  check_line=$(plan_header_line "$src" 'Task check')
-  if [ -z "$check_line" ]; then
-    echo "task check: no **Task check:** line; run the full suite once before committing"
-  else
-    task_check=$(check_command 'Task check')
-    if [ "$task_check" = none ]; then
-      last_task=$(plan_tasks "$src" | cut -f1 | sort -n | tail -n 1)
-      if [ $((10#$n % 3)) -eq 0 ] || [ "$n" = "$last_task" ]; then
-        echo "task check: none; the integration check is due: $(check_command 'Integration check')"
-      else
-        echo "task check: none; the integration check is not due (every third task and the last)"
-      fi
-    else
-      echo "task check: ${task_check:-unreadable; read the Task check line in $(dirname "$out")/plan-header.md}"
-    fi
+  # A gate line comes first, in manifest order. The header's own command
+  # follows unless a line already names it; the integration check is the heavy
+  # tier and never a task check, whatever the header says.
+  printed=""
+  gates_file="$(dforge_docs_root "$ctx")/gates.md"
+  if [ -f "$gates_file" ]; then
+    while IFS= read -r sel; do
+      case $sel in
+        run$'\t'*) sel=${sel#run$'\t'} ;;
+        skip$'\t'*)
+          sel=${sel#skip$'\t'}
+          sel="gate ${sel%%$'\t'*} skipped — ${sel#*$'\t'} needs dforge:running-gates" ;;
+        *) continue ;;
+      esac
+      echo "task check: $sel"
+      printed="$printed$sel"$'\n'
+    done < <(plan_task_text "$src" "$n" | plan_task_paths | gates_selected "$gates_file")
   fi
+  task_check=$(check_command 'Task check')
+  if [[ $(plan_header_line "$src" 'Task check') =~ ^\*\*Task\ check:\*\*[[:space:]]*selected([[:space:]]|$) ]]; then
+    task_check=""
+  fi
+  if [ -n "$task_check" ] && [ "$task_check" != none ] \
+     && [ "$task_check" != "$(check_command 'Integration check')" ] \
+     && ! grep -qxF -- "$task_check" <<<"$printed"; then
+    echo "task check: $task_check"
+    printed=$task_check
+  fi
+  [ -n "$printed" ] || echo "task check: none — the task's own tests"
 fi
 
 # The budget line rides on a call the controller already makes before every

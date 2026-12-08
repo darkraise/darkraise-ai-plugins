@@ -128,4 +128,28 @@ gates_unscriptable() {
   printf '%s\n' "$field"
 }
 
+# gates_selected FILE — reads repository-relative paths on stdin and prints one
+# line for each Tier: task gate that applies to them (gates_applies), in file
+# order: "run<TAB><command text>" for a gate a script can run and judge, else
+# "skip<TAB><n><TAB><field>", the field being the one gates_unscriptable
+# names. A command text that is empty or spans lines is skipped as Command: a
+# task check is one line.
+gates_selected() {
+  local file=$1 paths n field cmd
+  paths=$(cat)
+  for n in $(gates_numbers "$file"); do
+    [ "$(gates_field "$file" "$n" Tier)" = task ] || continue
+    gates_applies "$file" "$n" <<< "$paths" || continue
+    if field=$(gates_unscriptable "$file" "$n"); then
+      printf 'skip\t%s\t%s\n' "$n" "$field"
+      continue
+    fi
+    cmd=$(gates_command "$file" "$n")
+    case $cmd in
+      '' | *$'\n'*) printf 'skip\t%s\tCommand\n' "$n" ;;
+      *) printf 'run\t%s\n' "$cmd" ;;
+    esac
+  done
+}
+
 _LOADED_GATES=${BASH_SOURCE[0]}

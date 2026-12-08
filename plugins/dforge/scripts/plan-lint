@@ -486,20 +486,28 @@ header_value() { # header_value <label> <line> — the line without its label, t
   printf '%s' "${v%"${v##*[![:space:]]}"}"
 }
 
+integration_check=$(first_label 'Integration check' "$unfenced_header")
 task_check=$(first_label 'Task check' "$unfenced_header")
 if [ -z "$task_check" ]; then
   say WARN header "no **Task check:** line yet"
 else
   value=$(header_value 'Task check' "$task_check")
-  # A code span that starts with none is the none form in backticks, which
-  # task-step would not read as none.
-  if [[ "$value" =~ ^${bt}none([^[:alnum:]_-]|$) ]] \
-    || ! [[ "$value" =~ ^$bt[^$bt]+$bt($|$SEP) || "$value" =~ ^none${SEP}full\ suite\ every\ 3\ tasks$ ]]; then
-    say ERROR header '**Task check:** must be one command code span or "none — full suite every 3 tasks"'
+  integration_span=""
+  [[ $(header_value 'Integration check' "$integration_check") =~ $bt([^$bt]+)$bt ]] && integration_span=${BASH_REMATCH[1]}
+  # The every-third-task schedule is retired: its line still lints, and the
+  # plan runs as the none form. A code span that starts with none is the none
+  # form in backticks, which task-brief would not read as none.
+  if [[ "$value" =~ ^none${SEP}full\ suite\ every\ 3\ tasks$ ]]; then
+    say WARN header '**Task check:** none — full suite every 3 tasks: the every-third-task schedule is retired; the plan runs as none — the task'"'"'s own tests'
+  elif [[ "$value" =~ ^${bt}none([^[:alnum:]_-]|$) ]] \
+    || ! [[ "$value" =~ ^$bt[^$bt]+$bt($|$SEP) || "$value" =~ ^selected${SEP}"gates.md task gates by path"$ \
+      || "$value" =~ ^none${SEP}"the task's own tests"$ ]]; then
+    say ERROR header '**Task check:** must be one command code span, "selected — gates.md task gates by path" or "none — the task'"'"'s own tests"'
+  elif [[ "$value" =~ ^$bt([^$bt]+)$bt ]] && [ "${BASH_REMATCH[1]}" = "$integration_span" ]; then
+    say WARN header '**Task check:** equals the **Integration check:** command; the task check is never the full suite'
   fi
 fi
 
-integration_check=$(first_label 'Integration check' "$unfenced_header")
 if [ -z "$integration_check" ]; then
   say WARN header "no **Integration check:** line yet"
 elif [ -z "$(header_value 'Integration check' "$integration_check")" ]; then
