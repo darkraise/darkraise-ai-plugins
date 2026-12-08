@@ -38,6 +38,7 @@ import {
   budgetFor,
   collapsedFrom,
   collapsedToggled,
+  clip,
   commandLine,
   duration,
   elapsed,
@@ -83,6 +84,7 @@ import {
   hasUnresolvedRows,
   runList,
   shellAge,
+  shellName,
   runsWidth,
   SECTIONS,
   BAND_SEGMENTS,
@@ -1856,7 +1858,7 @@ export const register: Register = on => {
               <Text color="yellow" bold>
                 ${' '}
               </Text>
-              <Text>{clip(commandLine(shell.command), Math.max(10, inner - 10))}</Text>
+              <Text>{clip(shellName(shell), Math.min(40, Math.max(10, inner - 10)))}</Text>
               <Text color="yellow"> {elapsed(now - shell.startedAt)}</Text>
             </Text>
           )),
@@ -2149,7 +2151,7 @@ export const register: Register = on => {
             'Shells',
             'yellow',
             [{ text: `${background.length} running` }],
-            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${commandLine(shell.command)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
+            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${clip(shellName(shell), 40)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
           ),
         agents: panel(
           'agents',
@@ -5121,11 +5123,6 @@ async function readVersion($: EngineInterface) {
   }
 }
 
-function clip(text: string, width: number): string {
-  const chars = [...text]
-  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…'
-}
-
 // The shells a task notification says ended leave the card.
 async function endShells($: EngineInterface, text: string) {
   const ended = new Set(tasksEnded(text).map(one => one.id))
@@ -5142,7 +5139,8 @@ async function trackShells($: EngineInterface, tool: string, e: object, result: 
     const id = (result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId
     if (typeof id !== 'string' || id === '') return
     // Masked here, so the pane never shows a secret the command carried.
-    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
+    const description = redact(commandLine(String((e as { description?: unknown }).description ?? '')))
+    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), ...(description === '' ? {} : { description }), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
     await update($, shells, list => [...list.filter(one => one.id !== id), shell].slice(-20))
     await syncTicker($)
     return

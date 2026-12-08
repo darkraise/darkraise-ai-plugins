@@ -83,6 +83,8 @@ export type CockpitShell = {
   /** The background task's id, as its notification names it. */
   id: string
   command: string
+  /** What its call said it does: one line, redacted. Absent when the call gave none, and on a row saved before it was kept. */
+  description?: string
   /** When it went to the background, in milliseconds since the epoch. */
   startedAt: number
   /** The subagent whose loop started it; null for the main conversation's, absent on a row saved before it was kept. */

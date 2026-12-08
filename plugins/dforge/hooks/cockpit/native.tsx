@@ -8,7 +8,7 @@ import type { PanelLine, PanelRun } from './svg'
 // the surface's element table, as settings-view.tsx does.
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
-/** One run as the desktop's own text: a theme color, dim or faint dimmed, bold semibold, a chip on a soft pill. */
+/** One run as the desktop's own text: a theme color, dim or faint dimmed, bold semibold, a chip as caption text. */
 export function nativeRun(table: Elements, key: string, run: PanelRun): RenderChildren {
   const { Text } = table
   return (
@@ -19,7 +19,6 @@ export function nativeRun(table: Elements, key: string, run: PanelRun): RenderCh
       weight={run.bold ? 'semibold' : undefined}
       mono={run.mono ? true : undefined}
       size={run.chip ? 'caption' : undefined}
-      backgroundColor={run.chip ? 'subtle' : undefined}
     >
       {run.text}
     </Text>
