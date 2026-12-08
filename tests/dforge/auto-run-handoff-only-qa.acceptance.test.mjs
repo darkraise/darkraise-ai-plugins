@@ -551,3 +551,44 @@ for (const plugin of ['dforge', 'dagents']) {
     }
   });
 }
+
+// --- the Stop hook (A8, A12) ---
+function hook(run, message) {
+  beat(run.s);
+  const r = spawnSync('bash', [`${PROOT}/scripts/turn-end.sh`], {
+    cwd: TMP, env: env(E()), encoding: 'utf8', timeout: 120000,
+    input: `${JSON.stringify({ hook_event_name: 'Stop', session_id: run.s, cwd: run.d, last_assistant_message: message })}\n`,
+  });
+  if (r.error) throw r.error;
+  return trim(r.stdout);
+}
+test('A8: the Stop hook holds a turn ending on Auto run: compacting as a turn without a sentinel', async () => {
+  for (const phase of ['execute', 'plan', 'final']) {
+    const run = await started(phase);
+    const plain = JSON.parse(hook(run, 'Task 2 is done.'));
+    const held = JSON.parse(hook(run, 'Task 2 is done.\n\nAuto run: compacting'));
+    assert.equal(held.decision, 'block', phase);
+    assert.equal(held.reason, plain.reason, `${phase}: same hold as a turn without a sentinel`);
+    assert.ok(!/compact/i.test(held.reason), held.reason);
+    // The sentinel that remains is passed once a clear is pending.
+    setState(run.d, (v) => { v.pending = 'clear'; });
+    assert.equal(hook(run, 'Cleared.\n\nAuto run: clearing'), '', phase);
+  }
+});
+
+test('A12: the Stop hook gives its default hold for a run file with an old pending', async () => {
+  const run = await started('execute');
+  const plain = JSON.parse(hook(run, 'done'));
+  assert.equal(plain.decision, 'block');
+  for (const pending of ['compact', 'after-compact', 'handoff']) {
+    setState(run.d, (v) => {
+      v.pending = pending;
+      v.regime = 'high';
+    });
+    const held = JSON.parse(hook(run, 'done'));
+    assert.equal(held.decision, 'block', pending);
+    assert.equal(held.reason, plain.reason, `${pending}: the default hold`);
+    assert.ok(held.reason.includes('pending: none'), held.reason);
+    assert.ok(!/compact/i.test(held.reason), held.reason);
+  }
+});
