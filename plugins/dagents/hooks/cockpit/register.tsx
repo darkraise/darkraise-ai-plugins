@@ -587,10 +587,16 @@ export const register: Register = on => {
   // A compaction leaves no reading until the next response: drop the stale
   // one and re-arm the note, so it does not stay latched.
   on('session.compact', async ($, e, next) => {
+    // Read before the first await: the turn's end may be handled beside this hook.
+    const isTurnThere = S.isMainTurn || S.isMainTurnEnding
     if (await standsDown($)) return next(e)
     const startedAt = await $.clock.now()
-    const isCut = e.agentId === undefined && e.trigger === 'manual' && !S.isPaneCompacting && (await cutsRunTurn($, startedAt))
-    if (isCut) S.isCompactCut = true
+    const isCut = e.agentId === undefined && e.trigger === 'manual' && !S.isPaneCompacting && (await cutsRunTurn($, startedAt, isTurnThere))
+    if (isCut) {
+      S.isCompactCut = true
+      // A turn that has already ended is drawn as cut from here on, not only once the compaction is over.
+      await releaseCompactCut($)
+    }
     const done = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && 'messages' in done && done.messages !== undefined) {
       await afterMainCompaction($)
@@ -726,6 +732,7 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     if (e.agentId !== undefined) return next(e)
     S.isMainTurn = true
+    S.isMainTurnEnding = false
     S.isCompactCut = false
     if (S.resumePrompt !== null && e.text === S.resumePrompt) {
       S.resumePrompt = null
@@ -808,6 +815,7 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId === undefined) {
       S.isMainTurn = false
+      S.isMainTurnEnding = true
       S.noticeEndedFor = await $.session.id().catch(() => S.noticeEndedFor)
       if ((await read($, settingsNotice)) !== null) await update($, settingsNotice, () => null)
       await trackAutoRun($)
@@ -854,6 +862,7 @@ export const register: Register = on => {
         endedAt: stamp,
         detail: why,
       }))
+      S.isMainTurnEnding = false
       if (failed) {
         await notify(
           $,
@@ -2683,6 +2692,10 @@ const S = {
   isTurnLive: false,
   // A person's /compact cut the bound run's turn: its interrupted ending holds nothing.
   isCompactCut: false,
+  // The main turn stopped counting as live and its ending is not yet in the
+  // activity: the engine enters other hooks meanwhile, and one that judged
+  // by the two alone would find neither a live turn nor an ended one.
+  isMainTurnEnding: false,
   // Every session id this process has read: a run any of them stopped draws its box after a /clear or /resume.
   sessionIds: new Set<string>(),
   // The stopped run ↻ Resume run was pressed for, which hides the other boxes until it runs and stops again; whether it has read active since.
@@ -3661,25 +3674,32 @@ async function endStoppedRun($: EngineInterface) {
 async function endUnboundRun($: EngineInterface, owner: string, reason: string) {
   await autoRunCall($, owner, ['stop', '--reason', reason])
   await update($, autoRun, () => null)
+  // With the atom cleared no later read sees the run end: what such a read resets is reset here.
+  S.offerRanKey = null
+  S.offerDirStamp = null
+  S.launch = null
   await notify($, { kind: 'blocked', title: '⛔ Auto run stopped', detail: reason, isPlain: true })
   await $.prompt.submit({ text: `The auto run stopped: ${reason}. End as reference/auto-run.md §Stopping says.`, asUser: true }).catch(() => undefined)
 }
 
 // A person's /compact sent while the bound run's turn runs ends that turn as
 // an Esc does, and nobody asked to hold the run: whether the turn is still
-// live or was interrupted a moment ago, the ending is the compaction's.
-async function cutsRunTurn($: EngineInterface, startedAt: number): Promise<boolean> {
+// live, is ending, or was interrupted a moment ago, the ending is the
+// compaction's. isTurnThere is the turn as the compaction's hook found it.
+async function cutsRunTurn($: EngineInterface, startedAt: number, isTurnThere: boolean): Promise<boolean> {
   if ((await read($, autoRun))?.active !== true) return false
-  if (S.isMainTurn) return true
+  if (isTurnThere) return true
   const now = await read($, activity)
   return now.kind === 'interrupted' && now.endedAt !== null && startedAt - now.endedAt <= COMPACT_CUT_MS
 }
 
 // The cut turn has ended: the session is idle, so the watchdog carries the run on.
 async function releaseCompactCut($: EngineInterface) {
-  if (S.isMainTurn) return
+  // A turn still live or ending records its own ending, and reads the cut then.
+  if (S.isMainTurn || S.isMainTurnEnding) return
   S.isCompactCut = false
-  if ((await read($, activity)).kind === 'interrupted') await setActivity($, now => ({ ...now, kind: 'idle', detail: null }))
+  // Changed in place: a read made this late in the hook can still show the activity as the hook's start found it.
+  await setActivity($, now => (now.kind === 'interrupted' ? { ...now, kind: 'idle', detail: null } : now))
 }
 
 // auto-run compacted, with the compaction's duration once it reached a second.

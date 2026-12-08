@@ -396,6 +396,8 @@ type World = {
   onAutoRun?: (word: string) => unknown
   /** How many `$.session.id()` calls fail before one answers. */
   sessionIdFailures?: number
+  /** Each `$.session.id()` call answers only once this settles. */
+  sessionIdGate?: Promise<void>
   /** Runs after each settings read has taken its answer, given the source it named. */
   afterSettingsRead?: (source: string | undefined) => void
   /** The draft the person's prompt box holds; empty unless said. */
@@ -712,7 +714,8 @@ function world(on: On, w: World) {
       w.sessionIdFailures = (w.sessionIdFailures ?? 1) - 1
       throw new Error('no session id')
     }
-    return { value: w.sessionId ?? 'sess-1' }
+    const answer = () => ({ value: w.sessionId ?? 'sess-1' })
+    return w.sessionIdGate === undefined ? answer() : w.sessionIdGate.then(answer)
   })
   on('fs.stat', (_$, e) => {
     const code = w.statErrors?.[e.path]
@@ -8274,10 +8277,12 @@ describe('auto run', () => {
     expect(sent[sent.length - 1]).toEqual({ model: 'sonnet', effort: 'high' })
   })
 
-  for (const how of ['/model', 'a stopped run'] as const) {
+  for (const how of ['/model', 'a stopped run', 'a stop the cockpit could not book'] as const) {
     test(`drops the launch model and effort after ${how}`, async ($, on) => {
       const files = autoFiles({ pending: 'clear', resumePrompt: 'Execute docs/plan.md.', launch: { model: 'sonnet', effort: 'high' } })
       const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], runs: [], userSettings: { model: 'opus[1m]', effortLevel: 'max' }, autoFile: files[AUTO] }
+      // The resume is neither confirmed nor booked as a failure, so the cockpit stops the run itself.
+      if (how === 'a stop the cockpit could not book') w.autoRunExits = { resumed: 1, failure: 1 }
       const clock = world(on, w)
       const sent = sentSteps(on)
       signedIn(on, files)
@@ -8286,7 +8291,8 @@ describe('auto run', () => {
       await settle(clock)
       if (how === '/model') await $.command.run({ command: 'model' } as never)
       else {
-        files[AUTO]!.text = JSON.stringify({ ...JSON.parse(files[AUTO]!.text), active: false, stopped: 'stopped' })
+        if (how === 'a stopped run') files[AUTO]!.text = JSON.stringify({ ...JSON.parse(files[AUTO]!.text), active: false, stopped: 'stopped' })
+        else expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
         await $.tool.call({ tool: 'Bash', command: 'ls' })
       }
       await drain($.turn.step({ turnId: 't2', index: 0, model: 'claude-opus-5-5', effort: 'max', messageCount: 1 }))
@@ -8944,6 +8950,31 @@ describe('auto run', () => {
     expect(w.prompts).toHaveLength(1)
   })
 
+  test('carries the run on when a /compact starts while its cut turn is ending', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    // The engine enters the compaction's hook while the turn's end is still
+    // being handled: held here at the handler's first read after the turn
+    // stopped counting as live, before it records how the turn ended.
+    let open = () => {}
+    w.sessionIdGate = new Promise<void>(resolve => {
+      open = resolve
+    })
+    const ended = $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await settle(clock)
+    const compacted = $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    await settle(clock)
+    open()
+    await Promise.all([ended, compacted])
+    await clock.advance(240_000)
+    expect(w.autoRuns?.filter(call => call === '--session sess-1 stalled')).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
+  })
+
   test('leaves the run to the owner when a /compact follows an Esc later', async ($, on) => {
     const files = autoFiles({ pending: null })
     const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
@@ -8958,18 +8989,27 @@ describe('auto run', () => {
     expect(w.prompts).toEqual([])
   })
 
-  test('draws a turn a /compact cut as idle', async ($, on) => {
-    const files = autoFiles({ pending: null })
-    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
-    world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
-    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /^○ idle/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeUndefined()
-  })
+  for (const when of ['while its compaction runs', 'once its compaction has ended'] as const) {
+    test(`draws a turn a /compact cut as idle ${when}`, async ($, on) => {
+      const files = autoFiles({ pending: null })
+      const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO], compactMs: 30_000 }
+      const clock = world(on, w)
+      signedIn(on, files)
+      await $.session.start(START)
+      await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+      const compacted = $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+      await settle(clock)
+      if (when === 'once its compaction has ended') {
+        await clock.advance(30_000)
+        await compacted
+      }
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: /^○ idle/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeUndefined()
+      await clock.advance(30_000)
+      await compacted
+    })
+  }
 
   test('draws an Esc as interrupted after a later /compact', async ($, on) => {
     const files = autoFiles({ pending: null })
