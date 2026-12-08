@@ -420,6 +420,34 @@ export function ctxMeasure(file) {
   return ctxCount(out);
 }
 
+// The context size at FILE's first main-chain response, or null: what a
+// session holds before it has read anything. That entry sits near the top,
+// so only the first megabytes are read.
+export function ctxFirstMeasure(file) {
+  let text;
+  try {
+    const fd = fs.openSync(fsPath(file), 'r');
+    try {
+      const buf = Buffer.alloc(4 << 20);
+      text = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  for (const o of lineObjects(text)) {
+    if (o.type !== 'assistant' || (o.isSidechain ?? false) !== false) continue;
+    const usage = o.message?.usage;
+    if (o.message?.model === '<synthetic>' || typeof usage !== 'object' || usage === null) continue;
+    const t = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']
+      .map((key) => Number(usage[key]) || 0)
+      .reduce((a, b) => a + b);
+    if (t > 0) return t;
+  }
+  return null;
+}
+
 export function ctxModelReduce(text) {
   const out = rawOut(() => {
     let last;

@@ -4,7 +4,7 @@
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dforgeSetting } from './context.mjs';
+import { ctxBudget, ctxFinalBudget, ctxFindTranscript, ctxFirstMeasure, ctxModel, ctxPinnedBudget, ctxWindowPrime, dforgeSetting, subshell } from './context.mjs';
 import { flSettledJson } from './finish-lock.mjs';
 import { msysVar } from './paths.mjs';
 import { readTabs } from './register.mjs';
@@ -75,6 +75,28 @@ export function preflightSpace(dir, threshold) {
   return `preflight: free space ${free}% on ${dir} (below ${threshold}%)`;
 }
 
+// The line when no task fits a cleared session of a run started here: what
+// this session held at its first response, which every session holds again,
+// has reached the size a run hands off at between two tasks (ctxLine's early
+// boundary). Null when a task fits or a figure is unknown.
+export function preflightRoom() {
+  return subshell(() => {
+    if (!ctxFindTranscript()) return null;
+    const file = process.env.CTX_TRANSCRIPT;
+    const first = ctxFirstMeasure(file);
+    const model = ctxModel(file);
+    ctxWindowPrime(model);
+    const relaxed = dforgeSetting('handoffMode', 'strict') === 'relaxed';
+    const task = (relaxed ? '' : ctxPinnedBudget()) || ctxBudget(model) || '';
+    const limit = relaxed ? (ctxFinalBudget(model) ?? '') : task;
+    if (first === null || !task || !limit) return null;
+    const early = Math.max(Number(limit) - Math.trunc(Number(task) / 5), 1);
+    if (first < early) return null;
+    const kilo = (n) => Math.trunc((Number(n) + 500) / 1000);
+    return `preflight: no task fits a cleared session: this session held ${kilo(first)}k at its first response, and a run hands off between tasks at ${kilo(early)}k of ${kilo(limit)}k; raise handoffTokens or DFORGE_BUDGET`;
+  });
+}
+
 // The blocker lines (or `preflight: ok`), then one review line per family of
 // scripts/executors ranked.
 export function preflight(isolation) {
@@ -90,6 +112,9 @@ export function preflight(isolation) {
     const line = preflightSpace(dir, threshold);
     if (line !== null) lines.push(line);
   }
+
+  const room = quiet(() => preflightRoom());
+  if (room !== null) lines.push(room);
 
   // git keeps a ref's emptied directory, so one the probe created goes too.
   let refdir = `${sub(run('git', ['-C', primary, 'rev-parse', '--path-format=absolute', '--git-common-dir']).stdout).replace(/\r/g, '')}/refs/dforge`;

@@ -73,6 +73,27 @@ check "worktree: the probe leaves no worktree" \
   "$status|$(sed -n 1p <<<"$out")|$(git -C "$REPO" worktree list | wc -l | tr -d ' ')|$([ -e "$REPO/.worktrees" ] && echo left || echo gone)" \
   "0|preflight: ok|1|gone"
 
+# --- room ---
+# What the session held at its first response against the size a run hands
+# off at between two tasks: the pinned budget less a fifth of it.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+KEY=$(printf '%s' "$(native "$ROOT")" | tr -c 'A-Za-z0-9' '-')
+mkdir -p "$HOME/.claude/projects/$KEY"
+{
+  printf '{"type":"user","message":{"content":"go"}}\n'
+  printf '{"type":"assistant","isSidechain":true,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":900000}}}\n'
+  printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":2000,"cache_creation_input_tokens":40000,"cache_read_input_tokens":8000}}}\n'
+  printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":700000}}}\n'
+} > "$HOME/.claude/projects/$KEY/s-room.jsonl"
+out=$(DFORGE_BUDGET=46000 DFORGE_PREFLIGHT_FREE=0 pf --isolation in-place); status=$?
+check "room: a first response past the early boundary" "$status|$(sed -n 1p <<<"$out")|$(grep -c '^preflight: ok$' <<<"$out")" \
+  "0|preflight: no task fits a cleared session: this session held 50k at its first response, and a run hands off between tasks at 37k of 46k; raise handoffTokens or DFORGE_BUDGET|0"
+out=$(DFORGE_BUDGET=62501 DFORGE_PREFLIGHT_FREE=0 pf --isolation in-place)
+check "room: a first response one token below the early boundary" "$(sed -n 1p <<<"$out")" "preflight: ok"
+out=$(DFORGE_PREFLIGHT_FREE=0 pf --isolation in-place)
+check "room: the model's own budget" "$(sed -n 1p <<<"$out")" "preflight: ok"
+rm -rf "$HOME/.claude/projects"
+
 # --- review ---
 # A family whose setting is on, and whose gate cannot answer.
 mkdir -p "$HOME/.dforge"
