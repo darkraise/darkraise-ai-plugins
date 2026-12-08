@@ -8426,9 +8426,12 @@ describe('auto run', () => {
     await clock.advance(5_000)
     await settle(clock)
     expect(w.prompts?.filter(text => /could not book/.test(text))).toHaveLength(1)
+    expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
+    // The next read finds the file the stop wrote.
+    await $.tool.call({ tool: 'Bash', command: 'true' })
+    await settle(clock)
     const titles = fetches.map(one => (one.body.embeds as Record<string, unknown>[] | undefined)?.[0]?.title)
     expect(titles.filter(title => title === '⛔ Auto run stopped')).toHaveLength(1)
-    expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
   })
 
   test('says once that the run stopped when two reads of it overlap', async ($, on) => {
@@ -8453,6 +8456,15 @@ describe('auto run', () => {
     await $.session.start(START)
     await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
     expect(w.autoRuns).toContain('--session sess-1 compacted')
+  })
+
+  test('books no compaction another hook refused', async ($, on) => {
+    const w: World = { ...SIGNED_IN, autoRuns: [], isCompactVetoed: true }
+    world(on, w)
+    signedIn(on, autoFiles({ pending: null }))
+    await $.session.start(START)
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    expect(w.autoRuns?.filter(call => call.includes(' compacted'))).toEqual([])
   })
 
   test("books the pane's Compact", async ($, on) => {
@@ -8903,6 +8915,82 @@ describe('auto run', () => {
     await clock.advance(600_000)
     expect(w.autoRuns?.filter(call => call.includes(' stalled'))).toEqual([])
     expect(w.prompts).toEqual([])
+  })
+
+  test('carries the run on after a /compact that cut its turn', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    await clock.advance(240_000)
+    expect(w.autoRuns?.filter(call => call === '--session sess-1 stalled')).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
+  })
+
+  test('carries the run on when the cut turn ends after its /compact', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await clock.advance(240_000)
+    expect(w.autoRuns?.filter(call => call === '--session sess-1 stalled')).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
+  })
+
+  test('leaves the run to the owner when a /compact follows an Esc later', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await clock.advance(6_000)
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    await clock.advance(600_000)
+    expect(w.autoRuns?.filter(call => call.includes(' stalled'))).toEqual([])
+    expect(w.prompts).toEqual([])
+  })
+
+  test('draws a turn a /compact cut as idle', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^○ idle/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeUndefined()
+  })
+
+  test('draws an Esc as interrupted after a later /compact', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await clock.advance(6_000)
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeDefined()
+  })
+
+  test('draws a turn a /compact cut as interrupted when no run is bound', async ($, on) => {
+    world(on, { ...SIGNED_IN })
+    await $.session.start(START)
+    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeDefined()
   })
 
   test('leaves the run alone while a subagent runs', async ($, on) => {
