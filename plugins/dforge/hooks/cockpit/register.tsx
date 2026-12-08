@@ -665,7 +665,11 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     const startedAt = await $.clock.now()
     const isCut = e.agentId === undefined && e.trigger === 'manual' && !S.isPaneCompacting && (await cutsRunTurn($, startedAt, isTurnThere))
-    if (isCut) S.isCompactCut = true
+    if (isCut) {
+      S.isCompactCut = true
+      // A turn that has already ended is drawn as cut from here on, not only once the compaction is over.
+      await releaseCompactCut($)
+    }
     const done = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && 'messages' in done && done.messages !== undefined) {
       await afterMainCompaction($)
