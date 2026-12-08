@@ -35,6 +35,7 @@ import {
   elapsed,
   endsOnSentinel,
   finalLimitFor,
+  firstPersonWord,
   finishLine,
   BAND_DEFAULT_LINES,
   bandLineToggled,
@@ -9610,4 +9611,78 @@ describe('stopped runs', () => {
       const { ui } = await begin($, on, report === undefined ? {} : { [DOCTOR]: { text: report } })
       expect((await textsOf(ui)).some(text => text.startsWith('removed '))).toBe(false)
     })
+})
+
+describe('question wording', () => {
+  const RULE = 'Questions name the agent: write "Claude" where "I", "me" or "my" would stand, and "you" only for your human partner.'
+  const denial = (word: string) => `${RULE} Found "${word}". Reword the dialog; the same call sent again passes.`
+  const dialog = (question: string, label = 'Yes', description = 'Merge') =>
+    ({ tool: 'AskUserQuestion', questions: [{ question, options: [{ label, description }] }] }) as never
+
+  test('firstPersonWord follows the Pronoun rule', () => {
+    const rows: [string, string | null][] = [
+      ['Should I go?', 'I'],
+      ["Should I'm wait?", "I'm"],
+      ['Is I/O via my.cnf ok?', null],
+      ['Is me-too or my_var or I2C fine?', null],
+      ['Keep `me` and "my" as is?', null],
+      ['what about MYSELF', 'MYSELF'],
+      ['i think', null],
+    ]
+    expect(rows.map(([text]) => firstPersonWord(text))).toEqual(rows.map(([, word]) => word))
+  })
+
+  test('A5: a first-person dialog is denied once, and the same call passes', async ($, on) => {
+    world(on, { tokens: 50_000 })
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    expect((await $.tool.call(dialog('Should I merge now?'))).deny).toBe(denial('I'))
+    expect((await $.tool.call(dialog('Should I merge now?'))).deny).toBeUndefined()
+  })
+
+  for (const [part, label, description, word] of [['label', 'Ask me later', 'Merge', 'me'], ['description', 'Yes', 'Keep my branch', 'my']] as const)
+    test(`A5: an option label or description is checked too: the ${part}`, async ($, on) => {
+      world(on, { tokens: 50_000 })
+      await $.session.start(START)
+      await $.turn.start({ text: 'go', turnId: 't1' })
+      expect((await $.tool.call(dialog('Should Claude merge now?', label, description))).deny).toBe(denial(word))
+    })
+
+  test('A5: a dialog that names the agent starts the asking wait', async ($, on) => {
+    const fetches: World['fetches'] = []
+    world(on, { tokens: 50_000, fetches, config: { notifyAskAfter: 0 } })
+    mock.store(on, { notifyUrl: WEBHOOK })
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    expect((await $.tool.call(dialog('Should I merge now?'))).deny).toBe(denial('I'))
+    expect(fetches).toEqual([])
+    expect((await $.tool.call(dialog('Should Claude merge now?'))).deny).toBeUndefined()
+    expect(fetches.map(one => one.method)).toEqual(['POST', 'PATCH'])
+    expect((fetches[0]?.body.embeds as Record<string, unknown>[])[0]?.title).toBe('❓ Claude is asking')
+  })
+
+  test('A79: at most two denials in one turn', async ($, on) => {
+    world(on, { tokens: 50_000 })
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    const first: (string | undefined)[] = []
+    for (const question of ['Should I merge now?', 'Is that fine with me?', 'Is my branch ready?']) first.push((await $.tool.call(dialog(question))).deny)
+    expect(first).toEqual([denial('I'), denial('me'), undefined])
+    await $.turn.start({ text: 'next', turnId: 't2' })
+    expect((await $.tool.call(dialog('Should I push now?'))).deny).toBe(denial('I'))
+  })
+
+  test("A79: a subagent's dialog and an error in the check pass", async ($, on) => {
+    world(on, { tokens: 50_000 })
+    await $.session.start(START)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    const passed: unknown[] = []
+    for (const call of [
+      { tool: 'AskUserQuestion', questions: [{ question: 'Should I merge now?', options: [] }], agentId: 'a1' },
+      { tool: 'AskUserQuestion', questions: 'x' },
+      { tool: 'AskUserQuestion', questions: [null, { question: 'Should I merge now?' }] },
+    ])
+      passed.push((await $.tool.call(call as never)).deny)
+    expect(passed).toEqual([undefined, undefined, undefined])
+  })
 })

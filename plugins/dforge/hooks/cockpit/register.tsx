@@ -47,6 +47,7 @@ import {
   elapsed,
   endsOnSentinel,
   finalLimitFor,
+  firstPersonWord,
   hardFor,
   runLimits,
   finishLine,
@@ -246,6 +247,7 @@ function keepWarmPrompt(): string {
 const ASKING_TOOLS = ['AskUserQuestion', 'ExitPlanMode']
 // The endings of a main turn that asks the person to pick: dforge's finish menu and its confirmations.
 const ASKING_ENDS = /(Which option\?|Type 'discard' to confirm\.?|Decide then: show the finish menu\.?)$/
+const QUESTION_RULE = 'Questions name the agent: write "Claude" where "I", "me" or "my" would stand, and "you" only for your human partner.'
 // Permission modes in which an "ask" is settled without the person.
 const UNATTENDED_MODES = ['auto', 'bypassPermissions', 'dontAsk']
 // The skills that run a plan's tasks in this session.
@@ -812,6 +814,7 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     if (e.agentId !== undefined) return next(e)
     S.isMainTurn = true
+    S.dialogDenials = 0
     S.isMainTurnEnding = false
     S.isCompactCut = false
     if (S.resumePrompt !== null && e.text === S.resumePrompt) {
@@ -1055,6 +1058,26 @@ export const register: Register = on => {
           // worktree add through, since it judges only git writes.
         }
         return { deny: `dforge: this session is already in a linked worktree (${top}). Work here, on a new branch if the work needs one. Set guardNestedWorktree off to lift this.` }
+      }
+    }
+    if (tool === 'AskUserQuestion' && e.agentId === undefined) {
+      try {
+        const questions = (e as { questions?: unknown }).questions
+        const sent = JSON.stringify(questions) ?? null
+        if (sent !== null && sent === S.dialogDenied) {
+          S.dialogDenied = null
+        } else if (S.dialogDenials < 2) {
+          const word = dialogTexts(questions).map(firstPersonWord).find((found): found is string => found !== null)
+          if (word !== undefined) {
+            S.dialogDenied = sent
+            S.dialogDenials += 1
+            const refusal: CockpitRefusal = { at: await $.clock.now(), tool, line: `first-person dialog: ${word}` }
+            await update($, refusals, list => [...list, refusal].slice(-20))
+            return { deny: `${QUESTION_RULE} Found "${word}". Reword the dialog; the same call sent again passes.` }
+          }
+        }
+      } catch {
+        // A dialog the check cannot read is shown as sent.
       }
     }
     const id = e.tool_use_id
@@ -2920,6 +2943,11 @@ const S = {
     bound: string | null
     echoed: string
   },
+  // The dialog last refused for a first-person word, as the JSON of its
+  // questions: the same call sent again passes. And the dialogs refused this
+  // main turn, which stop at two.
+  dialogDenied: null as string | null,
+  dialogDenials: 0,
   // An approval or question the person has not answered yet, by tool call: its
   // timer, the Discord message sent for it (edited once it is answered), and
   // the subagent whose approval it is. Its outcome is set once it is
@@ -6081,6 +6109,16 @@ function callSummary(tool: string, input: unknown): string {
     if (typeof value === 'string' && value !== '') return value.split('\n')[0] ?? ''
   }
   return ''
+}
+
+// Every text an AskUserQuestion call shows: each question, option label and option description.
+function dialogTexts(questions: unknown): string[] {
+  const texts: unknown[] = []
+  for (const one of questions as { question?: unknown; options?: { label?: unknown; description?: unknown }[] }[]) {
+    texts.push(one.question)
+    for (const option of one.options ?? []) texts.push(option.label, option.description)
+  }
+  return texts.filter((text): text is string => typeof text === 'string')
 }
 
 // The question an AskUserQuestion call puts, or the plan ExitPlanMode shows, cut short.
