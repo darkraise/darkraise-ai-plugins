@@ -8277,10 +8277,12 @@ describe('auto run', () => {
     expect(sent[sent.length - 1]).toEqual({ model: 'sonnet', effort: 'high' })
   })
 
-  for (const how of ['/model', 'a stopped run'] as const) {
+  for (const how of ['/model', 'a stopped run', 'a stop the cockpit could not book'] as const) {
     test(`drops the launch model and effort after ${how}`, async ($, on) => {
       const files = autoFiles({ pending: 'clear', resumePrompt: 'Execute docs/plan.md.', launch: { model: 'sonnet', effort: 'high' } })
       const w: World = { ...SIGNED_IN, commands: [], autoRuns: [], prompts: [], runs: [], userSettings: { model: 'opus[1m]', effortLevel: 'max' }, autoFile: files[AUTO] }
+      // The resume is neither confirmed nor booked as a failure, so the cockpit stops the run itself.
+      if (how === 'a stop the cockpit could not book') w.autoRunExits = { resumed: 1, failure: 1 }
       const clock = world(on, w)
       const sent = sentSteps(on)
       signedIn(on, files)
@@ -8289,7 +8291,8 @@ describe('auto run', () => {
       await settle(clock)
       if (how === '/model') await $.command.run({ command: 'model' } as never)
       else {
-        files[AUTO]!.text = JSON.stringify({ ...JSON.parse(files[AUTO]!.text), active: false, stopped: 'stopped' })
+        if (how === 'a stopped run') files[AUTO]!.text = JSON.stringify({ ...JSON.parse(files[AUTO]!.text), active: false, stopped: 'stopped' })
+        else expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
         await $.tool.call({ tool: 'Bash', command: 'ls' })
       }
       await drain($.turn.step({ turnId: 't2', index: 0, model: 'claude-opus-5-5', effort: 'max', messageCount: 1 }))
