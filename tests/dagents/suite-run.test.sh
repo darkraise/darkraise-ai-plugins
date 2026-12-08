@@ -396,31 +396,38 @@ lacks "A17: a dead holder's slot is taken at once" "$out" "waiting for the heavy
 check "A17: the dead holder's slot and owner file are gone afterwards" "$(slot_files)" ""
 
 bash "$CONFIG" set heavyRunSlots 2 > /dev/null
-go 18a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18a"
-go 18b "$WT" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18b"
-go 18c "$R2" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/18c"
+# Two holders that end together when the case creates their gate file.
+go 18a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/18a" "$S/18.go"
+go 18b "$WT" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/18b" "$S/18.go"
+started 18a
+started 18b
+check "A18: heavyRunSlots 2 lets two run at once" \
+  "$([ -n "$(stamp start 18a)" ] && [ -n "$(stamp start 18b)" ] && [ -z "$(stamp end 18a)$(stamp end 18b)" ] && echo overlap || echo "a $(stamp start 18a)-$(stamp end 18a), b $(stamp start 18b)-$(stamp end 18b)")" "overlap"
+go 18c "$R2" "$SUITE" -- bash "$TMP/slow.sh" 0 "$S/18c"
+waiting 18c
+early=$(stamp start 18c)
+: > "$S/18.go"
 settle
 bash "$CONFIG" set heavyRunSlots 1 > /dev/null
-# The three windows by start: "s1 e1 s2 e2 s3 e3".
-set -- $(for n in 18a 18b 18c; do printf '%s %s\n' "$(stamp start "$n")" "$(stamp end "$n")"; done | sort -n | tr '\n' ' ')
-if [ $# -eq 6 ]; then
-  check "A18: heavyRunSlots 2 lets two run at once" "$([ "$3" -lt "$2" ] && echo overlap || echo "$*")" "overlap"
-  first_end=$2
-  [ "$4" -ge "$2" ] || first_end=$4
-  check "A18: heavyRunSlots 2 holds a third" "$([ "$5" -ge "$first_end" ] && echo held || echo "$*")" "held"
-else
-  check "A18: heavyRunSlots 2: three runs wrote their windows" "$*" "six stamps"
-fi
+first_end=$(stamp end 18a) eb=$(stamp end 18b) sc=$(stamp start 18c)
+[ -n "$first_end" ] && [ -n "$eb" ] && [ "$eb" -ge "$first_end" ] || first_end=$eb
+check "A18: heavyRunSlots 2 holds a third" \
+  "$([ -z "$early" ] && [ -n "$sc" ] && [ -n "$first_end" ] && [ "$sc" -ge "$first_end" ] && echo held || echo "started early [$early], first end $first_end, start $sc")" "held"
 
-go 19h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 5 "$S/19h"
+# The holder is kept for 7 seconds after the second run began to wait: longer
+# than that run's 6-second timeout.
+go 19h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/19h" "$S/19h.go"
 started 19h
-out=$(cd "$R2" && bash "$SUITE" --timeout 4 -- bash "$TMP/slow.sh" 1 "$S/19w" 2>&1); rc=$?
+go 19w "$R2" "$SUITE" --timeout 6 -- bash "$TMP/slow.sh" 1 "$S/19w"
+waiting 19w
+sleep 7
+: > "$S/19h.go"
 settle
-check "A19: a run that waited for the slot keeps its whole timeout" "$rc" "0"
+check "A19: a run that waited for the slot keeps its whole timeout" "$(rc_of 19w)" "0"
 eh=$(stamp end 19h) sw=$(stamp start 19w)
 check "A19: that run waited for the holder" "$([ -n "$sw" ] && [ -n "$eh" ] && [ "$sw" -ge "$eh" ] && echo waited || echo "holder end $eh, start $sw")" "waited"
 took=$(tail -n 1 "$R2/.dagents/suites.tsv" | tr -d '\r' | cut -f7)
-check "A19: the recorded duration counts from the slot" "$([ -n "$took" ] && [ "$took" -lt 4 ] && echo short || echo "$took")" "short"
+check "A19: the recorded duration counts from the slot" "$([ -n "$took" ] && [ "$took" -lt 6 ] && echo short || echo "$took")" "short"
 out=$(cd "$R2" && bash "$SUITE" --timeout 1 -- bash "$TMP/slow.sh" 3 "$S/19t" 2>&1); rc=$?
 check "A19: a command past its timeout still exits 124" "$rc" "124"
 
