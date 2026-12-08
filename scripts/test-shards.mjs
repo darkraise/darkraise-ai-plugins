@@ -188,6 +188,7 @@ export const windowsSeconds = {
   'tests/dagents/phase-0-verification.acceptance.test.sh': 65,
   'tests/dagents/auto-default.test.sh': 10,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 120,
+  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 120,
   'tests/dagents/auto-run-per-workspace.acceptance.test.mjs': 375,
   'tests/dagents/auto-run-runs.test.mjs': 120,
   'tests/dagents/auto-run-skills.test.sh': 10,
@@ -429,6 +430,7 @@ export const suiteParts = {
 // listed here, a listed file is missing, or a listed file has no weight.
 export const pluginNodeSuites = {
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
+  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-part-budget.test.mjs': 270,
   'tests/dagents/auto-run-part-resume.test.mjs': 590,
   'tests/dagents/auto-run-part-start.test.mjs': 395,
