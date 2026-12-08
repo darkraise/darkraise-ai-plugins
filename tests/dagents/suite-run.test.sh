@@ -465,6 +465,23 @@ settle
 serial "A14: two repositories and the two plugins share the slot" 14a 14b
 check "A14: both runs exit 0" "$(rc_of 14a) $(rc_of 14b)" "0 0"
 
+# The form a gate with a Setup takes: "Setup && Command" as the one argument of
+# bash -c, keyed on that text.
+rows_in() { if [ -f "$1/.dagents/suites.tsv" ]; then wc -l < "$1/.dagents/suites.tsv" | tr -d ' '; else echo 0; fi; }
+gate_key() { local key; key=$(printf '%q ' bash -c "$1"); printf '%s' "${key% }"; }
+gate_a="unset X && bash '$TMP/slow.sh' 2 '$S/67a'" gate_b="unset X && bash '$TMP/slow.sh' 2 '$S/67b'"
+before_a=$(rows_in "$R1") before_b=$(rows_in "$R2")
+go 67a "$R1" "$SUITE" -- bash -c "$gate_a"
+go 67b "$R2" "$SUITE" -- bash -c "$gate_b"
+settle
+serial "A67: two gate-form runs never overlap and each records its row" 67a 67b
+check "A67: both gate-form runs exit 0" "$(rc_of 67a) $(rc_of 67b)" "0 0"
+check "A67: each checkout gains one row" "$(($(rows_in "$R1") - before_a)) $(($(rows_in "$R2") - before_b))" "1 1"
+check "A67: the first row is a run keyed on the command text" \
+  "$(tail -n 1 "$R1/.dagents/suites.tsv" | tr -d '\r' | cut -f3,11)" "$(gate_key "$gate_a")$(printf '\t')run"
+check "A67: the second row is a run keyed on the command text" \
+  "$(tail -n 1 "$R2/.dagents/suites.tsv" | tr -d '\r' | cut -f3,11)" "$(gate_key "$gate_b")$(printf '\t')run"
+
 go 15h "$R1" "$SUITE" -- bash "$TMP/slow.sh" 30 "$S/15h" "$S/15h.go"
 started 15h
 (cd "$R2" && bash "$SUITE" --tier task -- bash "$TMP/slow.sh" 0 "$S/15t" > "$S/15t.out" 2>&1); rc=$?
