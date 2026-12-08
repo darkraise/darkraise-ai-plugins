@@ -3252,7 +3252,7 @@ async function armAutoRun($: EngineInterface, answer: string) {
 
 function scheduleAutoAct($: EngineInterface, stage: AutoStage, ms: number) {
   S.autoTimer?.cancel()
-  S.autoTimer = $.clock.after(ms, () => void autoAct($, stage))
+  S.autoTimer = $.clock.after(ms, () => void autoAct($, stage).catch(() => undefined))
 }
 
 // Carries the bound run through its pending stages: clear, rebind, model and
