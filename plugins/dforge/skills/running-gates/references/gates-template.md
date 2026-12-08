@@ -23,11 +23,12 @@ CI: ci.yml
 Tier: sweep
 Setup:
 ```sh
-export SAMPLE_CORPUS="$HOME/data/sample-corpus"
+export SAMPLE_CORPUS="${TMPDIR:-/tmp}/sample-corpus"
+mkdir -p "$SAMPLE_CORPUS" && tar -xzf fixtures/corpus.tgz -C "$SAMPLE_CORPUS"
 ```
 Command: `npm run test:corpus`
 Green: `0 failed`
-Teardown: `unset SAMPLE_CORPUS`
+Teardown: `rm -rf "${TMPDIR:-/tmp}/sample-corpus"`
 Applies: changes touching the parser or any decoder table
 Why: the regular run never sets the corpus variable, so the suite otherwise
   reads only the handful of in-repo fixtures and passes green over a real decoding error
