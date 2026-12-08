@@ -2,20 +2,22 @@
 
 What proves a change works in this project, in the order it must run. This file
 is read by the running-gates skill. Every gate needs a `Command` field and a
-`Green` field; the nine optional ones are `Applies`, `Evidence`, `Repo`,
-`Setup`, `Teardown`, `Known-flaky`, `Why`, `Tier` and `Budget`.
+`Green` field; the eleven optional ones are `Applies`, `Evidence`, `Repo`,
+`Setup`, `Teardown`, `Known-flaky`, `Why`, `Tier`, `Budget`, `Paths` and `CI`.
 
 ## 1. Build
 Command: `npm run build`
 Green: exit 0 with no error lines
 Evidence: output
 Tier: task
+Paths: src/* tests/*
 
 ## 2. Test suite
 Command: `npm test`
 Green: `0 failed`
 Known-flaky: the reconnect timing test under load
 Budget: 900s
+CI: ci.yml
 
 ## 3. Full-corpus sweep
 Tier: sweep
