@@ -90,7 +90,8 @@ impact-selection table come from [test-tiers.md](../../reference/test-tiers.md).
 
 Propose the tiers to your human partner as a diff to `<docs>/gates.md`: a gate
 with `Tier: task` and a `Why:` for the Task check, and a `Budget: <seconds>s`
-line on the gate whose `Command` equals the plan's `**Integration check:**`.
+line on the gate whose `Setup && Command` (its `Command` when it has no
+`Setup`) equals the plan's `**Integration check:**`.
 Add one line for `CLAUDE.md` or `AGENTS.md` naming the task-check command,
 then apply them only on approval. Moving a slow layer out of the Full suite tier
 changes what proves a merge; it is their call, not yours. A Sweep that no
