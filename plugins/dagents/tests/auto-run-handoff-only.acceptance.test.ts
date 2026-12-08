@@ -433,15 +433,16 @@ describe("auto-run-handoff-only: the run's handoff note (A11)", () => {
       expect(notes(w)).toEqual([RUN_NOTE('300k', '300k')])
     })
 
-  for (const [name, fields, files] of [
-    ['execute with two tasks left', { phase: 'execute', plan: 'docs/plans/p.md' }, TAIL_FILES],
-    ['final', { phase: 'final', plan: 'docs/plans/p.md' }, {}],
-    ['finish', { phase: 'finish', plan: 'docs/plans/p.md' }, {}],
+  for (const [name, fields, files, isSkillRun] of [
+    ['execute with two tasks left', { phase: 'execute', plan: 'docs/plans/p.md' }, TAIL_FILES, true],
+    ['execute with two tasks left, no skill run', { phase: 'execute', plan: 'docs/plans/p.md' }, TAIL_FILES, false],
+    ['final', { phase: 'final', plan: 'docs/plans/p.md' }, {}, true],
+    ['finish', { phase: 'finish', plan: 'docs/plans/p.md' }, {}, true],
   ] as const)
     test(`A11: the tail, the final phase and finishing get no note in strict mode (${name})`, async ($, on) => {
       const w = budgeted(runState(fields), {}, files)
       await begin($, on, w)
-      await skill($, 'executing-plans')
+      if (isSkillRun) await skill($, 'executing-plans')
       for (const tokens of [300_000, 450_000, 790_000]) await at($, w, tokens)
       expect(w.rows).toEqual([])
     })
