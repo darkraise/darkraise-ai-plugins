@@ -331,16 +331,17 @@ deferred-minor lines.
 
 ## Finish
 
-When the final review is clean and its fixes are committed, append
+When the final review is clean, its fixes are committed and the heavy run has
+passed (final-review.md, **The heavy run**, which also says how to resume on
+a `Heavy run: pushed` line), append
 `Final review: clean (commits <merge-base7>..<head7>[, K parked])` to the
-ledger. Do not delete the workspace:
-dforge:finishing-a-development-branch removes it with the worktree once
-the work is merged or discarded, and until then it is what a later session
-resumes from.
+ledger, never earlier. Do not delete the workspace: finishing removes it once
+the work is merged or discarded, and a later session resumes from it.
 
 **Finishing is a Skill tool call in this same turn.** Call the Skill tool
 with `dforge:finishing-a-development-branch` right after the ledger
-line. Writing its name in a message is not invoking it, and a turn that ends
-on a summary of the run leaves your human partner with no integration menu
-and no next step. Write no wrap-up message of your own: finishing's message is
-the final one.
+line. Naming it in a message does not invoke it, and a turn that ends on a
+summary leaves your human partner no integration menu and no next step. Write
+no wrap-up of your own: finishing's message is the final one, and it leads
+with the acceptance statements Acceptance QA verified (and the UI proof), then
+one line for the heavy run and the check-time line of `scripts/usage-report`.

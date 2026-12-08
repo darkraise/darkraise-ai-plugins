@@ -692,7 +692,11 @@ taken before the fix wave, a failure that survives it is a deferred `A<n>:`
 row or a red test at finishing's first step, and one the fix wave fixed does
 not keep the branch. A `pr` with base `none` opens its request against the
 code host's default branch. No
-menu. Its final message lists every `Ruling:` ledger line, every line of
+menu. Its final message leads with the acceptance statements Acceptance QA
+verified (and the UI proof), then one line for the heavy run (the ledger's
+last `Heavy run:` line, any `skipped:` jobs a verdict named, and after a
+`none` why the commands ran on this machine) and the check-time line
+`scripts/usage-report` prints. It then lists every `Ruling:` ledger line, every line of
 `scripts/auto-run ruling list`, every line of `scripts/api-spend status`,
 every deferred row the run added,
 every `demo` statement of the spec, every lens

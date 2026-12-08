@@ -138,9 +138,10 @@ echo "$PRE_MERGE"
 
 # Verify the merged result: gates when the project declares a manifest
 # (dforge:running-gates runs first, with the sha printed above as its base),
-# then the full suite through suite-run in every case. Gates that passed on
-# the branch say nothing about the merged tree.
-bash <plugin-root>/scripts/suite-run -- bash -c '<full suite command>'
+# then the full suite through suite-run in every case. --from names the
+# checkout the branch was verified in, so a pass recorded there is reused and
+# a command runs only when the merged tree differs from the verified tree.
+bash <plugin-root>/scripts/suite-run --from <feature worktree> -- bash -c '<full suite command>'
 ```
 
 The SHA on an Option 1 line is the base branch head after the merge, not the
@@ -151,10 +152,16 @@ fast-forwards when it can, leaving no merge commit at all.
 being finished, else the project's test command. `bash -c` keeps the row's
 key the one writing-plans, task-step and ci-mirror look up; a single quote in
 the command is escaped as
-[delegated-task.md](../../../reference/delegated-task.md) §2 says. The suite runs
-whether or not the project declares gates. suite-run reuses a pass a gate
-already recorded at this HEAD. The run in the main checkout leaves one
-full-suite row for each merge head. dforge:closing-a-milestone reads these
+[delegated-task.md](../../../reference/delegated-task.md) §2 says. The suite call is made
+whether or not the project declares gates. suite-run reuses a pass recorded
+at the same tree, in this checkout or in the one `--from` names
+(`suite: reused pass at <sha7>`), so the command runs only when the merged
+tree differs from the verified tree, as after a merge that was not a
+fast-forward. Tell dforge:running-gates to add the same
+`--from <feature worktree>` to each of its `suite-run` calls; leave `--from`
+out when the branch was verified in this checkout. Either way the main
+checkout gets one full-suite row for each merge head (a reuse appends a
+`reused` row). dforge:closing-a-milestone reads these
 rows.
 
 Shell variables do not survive between Bash calls, so `$PRE_MERGE` is gone by
@@ -191,6 +198,8 @@ Then `finish-lock release`, before Step 7's `auto-run stop`.
 
 After a local merge, nothing was pushed, so do not wait: print `gh run list --commit <merge sha>` and `gh run watch <id>` for your human partner to run after pushing, and never call the branch CI-green.
 
+After a local merge, run `bash <plugin-root>/scripts/ci-run drop-branch PLAN_FILE` before Step 6 removes the workspace, which holds `ci-run.json`, and report the one line it prints (`ci: deleted origin/<branch>`, `ci: kept origin/<branch> — <reason>` or `ci: none — no pushed commit recorded`). It deletes the remote branch only when the final review's `ci-run push` created it and the remote head is still the pushed commit; it always exits 0. Run it before the Early CI delete below, which then finds no branch where `drop-branch` deleted it.
+
 On a plan with an `**Early CI:**` line, delete the remote branch after the local merge when `git ls-remote --exit-code --heads origin <feature-branch>` finds it and the sha it prints is an ancestor of the merge (`git merge-base --is-ancestor <sha> HEAD`): `git push --force-with-lease=<feature-branch>:<sha> origin :<feature-branch>`. A remote branch holding a commit the merge lacks, such as one pushed by someone else, is kept with one line saying so; the lease keeps it too when that push lands between the check and the delete. A delete that fails prints one line and does not stop finishing.
 
 ### Option 2: Push and Create PR
@@ -222,6 +231,7 @@ rows, the roadmap settle and the review record) and sync them with
 of them and say so: the plan is not completed.
 
 Keep the worktree — your human partner iterates on PR feedback there.
+A pull request keeps the pushed branch: do not run `ci-run drop-branch`.
 
 A PR later closed unmerged undoes the record. In the kept worktree, remove the
 plan's `via PR` line from `completed.md` (commit it, or push it with the mirror while documents live in darkmem), set each row Step 5b
@@ -299,6 +309,11 @@ Wait for that exact confirmation. When it arrives:
 MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
 cd "$MAIN_ROOT"
 ```
+
+Run `bash <plugin-root>/scripts/ci-run drop-branch PLAN_FILE` first, while the
+workspace still holds `ci-run.json`, and report the one line it prints: it
+deletes the remote branch only when `ci-run push` created it and the remote
+head is still the pushed commit.
 
 Then clean up the worktree (Step 6) and force-delete the branch:
 

@@ -286,9 +286,12 @@ parked lines, the complete lines' `discovered:` fields, and every borderline
 
 ## Finish
 
-When the final whole-branch review is clean and its fixes are committed,
+When the final whole-branch review is clean, its fixes are committed and the
+heavy run has passed ([final-review.md](../../reference/final-review.md),
+**The heavy run**), and never earlier,
 append `Final review: clean (commits <merge-base7>..<head7>[, K parked])` to
-the ledger. Do not delete the workspace:
+the ledger. Resuming on a `Heavy run: pushed` line with no result is in that
+section. Do not delete the workspace:
 dagents:finishing-a-development-branch removes it with the worktree once
 the work is merged or discarded, and until then it is what a later session
 resumes from. Then go on to finishing: it is never budget-checked, since it
@@ -296,10 +299,11 @@ costs far less than the fresh session a handoff would start.
 
 **Finishing is a Skill tool call in this same turn.** Call the Skill tool
 with `dagents:finishing-a-development-branch` right after the ledger
-line. Writing its name in a message is not invoking it, and a turn that ends
-on a summary of the run leaves your human partner with no integration menu
-and no next step. Write no wrap-up message of your own: finishing's message is
-the final one.
+line. Naming it in a message does not invoke it, and a turn that ends on a
+summary leaves your human partner no integration menu and no next step. Write
+no wrap-up of your own: finishing's message is the final one, and it leads
+with the acceptance statements Acceptance QA verified (and the UI proof), then
+one line for the heavy run and the check-time line of `scripts/usage-report`.
 
 Read [finish-rulings.md](references/finish-rulings.md) before you call the finishing skill: your rulings ride in its message.
 
