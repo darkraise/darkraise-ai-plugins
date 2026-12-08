@@ -19,15 +19,14 @@ of the work being done.
   Once the review is clean, finishing follows; its entry runs
   `scripts/context-size --finish`.
   In an auto run finishing clears the session first (auto-run.md §Finishing).
-- **In an auto run** ([auto-run.md](auto-run.md)) the budget line prints the
-  run's verdict, and a `compact` line does end the turn here: finish the step
-  in flight, with no reviewer or fixer still running, and end the turn as
-  auto-run.md §Ending a turn says. After the compaction,
-  `scripts/auto-run after-compact` prints `continue` in this phase: resume the
-  review from the ledger as the execution skill's After compaction section
-  says. It never hands off, and every budget line after the compaction
-  measures against the run's limit again; three compactions here with no
-  ledger line or commit between them stop the run.
+- **In an auto run** ([auto-run.md](auto-run.md)) the budget line is the
+  same `budget (final)` line. On `handoff`, finish the step in hand through
+  its ledger line, with no reviewer or fixer still running, then hand off as
+  auto-run.md §Clears says: the cockpit clears the session and the next one
+  resumes the final phase from the ledger. The third such clear with no
+  ledger line or commit between them stops the run. A compaction changes
+  nothing: resume the review from the ledger as the execution skill's After
+  compaction section says.
 - **What it reads:** point the reviewer at the ledger's deferred-minor and
   parked lines, the complete lines' `discovered:` fields, every borderline
   (9-13) score, and every `(unseated)` ruling, so it can triage what must be

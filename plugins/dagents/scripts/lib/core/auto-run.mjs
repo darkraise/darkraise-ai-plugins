@@ -3,18 +3,18 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
-  arAfter, arHoldsSession, arSettle, arVerdict, ctxBudget, ctxFindTranscript, ctxMeasure, ctxModel, ctxPinnedBudget,
-  ctxLine, ctxPrimaryRoot, ctxWindow, subshell,
+  ctxLine, ctxPlanMode, ctxPrimaryRoot, subshell,
 } from './context.mjs';
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
 import { msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
-  ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, planLedger, planLedgerAny,
-  planLocate,
+  ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, dagentsStoresInit, planLedger,
+  planLedgerAny, planLocate,
 } from './plan.mjs';
 import { registerField } from './register.mjs';
+import { specPlanFiles } from './route.mjs';
 import {
   arBeatAge, arBlockers, arBound, arCreate, arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice,
   arLockRefusal, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId,
@@ -22,7 +22,7 @@ import {
   arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile, sessionDead,
   sessionGone, sessionSafe,
 } from './session.mjs';
-import { target as nextStepTarget } from './next-step.mjs';
+import { planRoots, target as nextStepTarget } from './next-step.mjs';
 import { umMark, umMarkRequest, umPlanRel } from './usage-marker.mjs';
 import { wsGet, wsLanePlan, wsOutside, wsTop } from './workspace.mjs';
 
@@ -42,17 +42,17 @@ const USAGE = `usage: auto-run [--session ID] start --spec P [--register R] [--i
        auto-run [--session ID] decision list | decision clear [--id ID]
        auto-run [--session ID] ruling add TEXT | ruling list
        auto-run [--session ID] stop [--reason TEXT] | stop --stale [--dead] [--run ID]... [--dry-run]
-       auto-run [--session ID] verdict --tokens T --budget B --window W [--wave N]
-       auto-run [--session ID] after-compact
        auto-run [--session ID] review-skip FAMILY [--until EPOCH] | review-skipped FAMILY
        auto-run [--session ID] api-error [--clear]
        auto-run [--session ID] total compactionSeconds|holds|stalls|apiErrors|reconcilePrompts|panelFailures
        auto-run [--session ID] counters
-pending prints compact, after-compact, handoff, clear, resume, switch or none.
+pending prints clear, resume, switch or none.
 clear --phase is for a phase transition (the switch, finishing, or a plan that
       left inline mode before this change: a ledger executing-plans' recovery.md
       sends to subagent-driven-development) and never a self-resume; a plain
-      clear is one, and the third in a row stops the run (exit 5).
+      clear is one, and the run stops (exit 5) at the third in a row without a
+      completed task (execute) or without progress (other phases), or at the
+      sixth in one phase outside execute.
 stop --stale stops every run here whose owner session is gone, from any
       session but never the caller's own, and prints each one's pending
       decisions and rulings; exit 3 when no owner is gone.
@@ -76,7 +76,7 @@ total adds one to a run total of an active run, bound or not (hooks book
 review-skipped exits 0 while the review family is skipped after a quota
       failure (review-skip records one), 1 when it is not.
 Exit: 0 done; 1 failed (no handoff file, or node failed); 2 usage; 3 no run bound to this session;
-      4 refused; 5 the run stopped, or handoff; 6 compact.
+      4 refused; 5 the run stopped.
 `;
 
 const out = (text) => process.stdout.write(text);
@@ -112,12 +112,19 @@ function jqLength(v) {
 
 // ---- the subcommands --------------------------------------------------------
 
+// The action the run waits on: clear, resume or switch. Anything else a state
+// file holds, as one written before compactions stopped being booked, is none.
+function pendingOf(state) {
+  const pending = field(state, 'pending');
+  return pending === 'clear' || pending === 'resume' || pending === 'switch' ? pending : null;
+}
+
 // ar_status: the run's line, null where jq fails on the state.
 function statusLine(state) {
   const f = (key) => field(state, key);
   const decisions = jqLength(f('decisions'));
   if (decisions === undefined) return null;
-  return `auto run: ${jqText(f('phase'))} — regime ${jqText(f('regime'))} — pending ${jqText(alt(f('pending'), 'none'))}`
+  return `auto run: ${jqText(f('phase'))} — pending ${pendingOf(state) ?? 'none'}`
     + ` — ${jqText(f('compactions'))} compactions — ${jqText(f('resumes'))} resumes — ${decisions} pending decisions`
     + ` — spec ${jqText(f('spec'))} — plan ${jqText(alt(f('plan'), 'none'))} — base ${jqText(alt(f('base'), 'none'))}`
     + ` — register ${jqText(f('register'))} — isolation ${jqText(alt(f('isolation'), 'worktree'))}`
@@ -191,7 +198,7 @@ function pending(args) {
   if (args.length !== 0) return usage();
   if (!bound()) return 3;
   return fromState((state, lines) => {
-    lines.push(rawText(alt(field(state, 'pending'), 'none')));
+    lines.push(pendingOf(state) ?? 'none');
     return 0;
   });
 }
@@ -487,6 +494,7 @@ function arWsIsolation(isolation) {
 
 const NO_SESSION = 'auto-run: no session id; CLAUDE_CODE_SESSION_ID is unset and no --session was given';
 const AR_RESUME_CAP = 3;
+const AR_RESUME_CEILING = 6;
 const win32 = process.platform === 'win32';
 const sessionId = () => process.env.AR_SESSION || '';
 const isFile = (file) => Boolean(stat(file)?.isFile());
@@ -783,9 +791,10 @@ function startBound(spec, given, force, iso) {
   const state = {
     active: true, session: sessionId(), runId, rebind: false, stopped: null, startedAt: isoNow(),
     spec: jqArgPath(spec), plan: null, register: jqArgPath(register), base: base === '' ? null : base,
-    phase: 'spec', regime: 'normal', pending: null, resumePrompt: null, launch: null,
+    phase: 'spec', pending: null, resumePrompt: null, launch: null,
     failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [],
-    setupDue: false, stalls: 0, stalledAt: null, compactionsSinceTask: 0,
+    setupDue: false, stalls: 0, stalledAt: null,
+    progressMark: null, resumePhase: null, phaseResumes: 0,
     totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
     isolation: iso, branch: null, branchBase: null, carried: null,
     startCheckout: started === '' ? null : started,
@@ -992,8 +1001,8 @@ function resumeLocked(path) {
     delete s.stoppedBy;
     Object.assign(s, {
       stopped: null, stoppedAt: null, stoppedKind: null, stalls: 0, resumes: 0, failures: 0, apiErrors: 0,
-      compactionsSinceTask: 0, stalledAt: null, pending: null,
-      resumePrompt: null, launch: null, version, root,
+      progressMark: null, stalledAt: null, pending: null,
+      resumePhase: null, phaseResumes: 0, resumePrompt: null, launch: null, version, root,
     });
     return s;
   });
@@ -1283,7 +1292,7 @@ function rebind(args) {
       return 4;
     }
     return arPut(path, (s) => {
-      Object.assign(s, { session: id, rebind: false, pending: 'resume', failures: 0, regime: 'normal' });
+      Object.assign(s, { session: id, rebind: false, pending: 'resume', failures: 0 });
       return s;
     });
   });
@@ -1430,11 +1439,22 @@ function arClear(isPhase) {
     return 4;
   }
   if (!isPhase) {
+    const mark = get('phase') === 'execute' ? '' : progressMark();
     const rc = capped((s, capStop) => {
-      s.resumes = alt(s.resumes, 0) + 1;
-      return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      if (field(s, 'resumePhase') !== s.phase) Object.assign(s, { resumes: 0, phaseResumes: 0, resumePhase: s.phase });
+      if (s.phase === 'execute') {
+        s.resumes = alt(s.resumes, 0) + 1;
+        return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes without a completed task`);
+      }
+      const phase = jqText(field(s, 'phase'));
+      s.phaseResumes = alt(s.phaseResumes, 0) + 1;
+      s.resumes = s.progressMark === mark ? alt(s.resumes, 0) + 1 : 1;
+      s.progressMark = mark;
+      // Without progress wins when both limits are reached at once.
+      if (s.resumes >= AR_RESUME_CAP) return capStop(s, s.resumes, AR_RESUME_CAP, `${AR_RESUME_CAP} self-resumes in ${phase} without progress`);
+      return capStop(s, s.phaseResumes, AR_RESUME_CEILING, `${AR_RESUME_CEILING} self-resumes in ${phase}`);
     });
-    if (rc === 5) warn(`auto-run: stopped — ${AR_RESUME_CAP} self-resumes in a row without a completed task`);
+    if (rc === 5) warn(`auto-run: stopped — ${get('stopped')}`);
     if (rc !== 0) return rc;
   }
   return arUpdate((s) => {
@@ -1459,7 +1479,6 @@ function clear(args) {
 
 const AR_FAILURE_CAP = 2;
 const AR_STALL_CAP = 3;
-const AR_COMPACTION_CAP = 3;
 const AR_API_ERROR_CAP = 10;
 const PHASES = ['spec', 'plan', 'execute', 'final', 'finish'];
 const DIGITS = /^[0-9]+$/;
@@ -1557,6 +1576,23 @@ function sweepCloses() {
   }
 }
 
+// The kind and count of the run's own line: those of its phase. In execute
+// the attached plan's remaining tasks decide; a plan that is not attached or
+// cannot be read gives none.
+function lineKind(phase) {
+  if (phase === 'spec' || phase === 'plan') return ['plan'];
+  if (phase === 'final' || phase === 'finish') return ['final'];
+  const stored = phase === 'execute' ? get('plan') : '';
+  if (!stored) return [];
+  try {
+    const plan = planLocate(stored);
+    return isFile(plan) ? ctxPlanMode(plan, planLedger(plan) ?? '') : [];
+  } catch (error) {
+    if (!(error instanceof ExitError)) throw error;
+    return [];
+  }
+}
+
 // taskComplete: the progress counts start again, then the run's budget
 // line; 5 when the task landed where the run must not commit, or a carried
 // path was committed.
@@ -1587,17 +1623,19 @@ function taskComplete() {
     if (rc !== 0) return rc;
   }
   const rc = arUpdate((s) => Object.assign(s, {
-    resumes: 0, stalls: 0, stalledAt: null, compactionsSinceTask: 0, apiErrors: 0, setupDue: false,
+    resumes: 0, stalls: 0, stalledAt: null, apiErrors: 0, setupDue: false,
   }));
   if (rc !== 0) return rc;
   sweepCloses();
-  // The run's budget line last, so a compact verdict is the last thing the
-  // session reads; its verdict never changes this exit.
+  // The run's budget line last, so a handoff verdict is the last thing the
+  // session reads; its verdict never changes this exit, and printing it never
+  // moves the phase.
   // scripts/context-size, read in process: its line, then its usage mark.
   quiet(() => subshell(() => {
     try {
       process.env.CLAUDE_CODE_SESSION_ID = process.env.CLAUDE_CODE_SESSION_ID || process.env.AR_SESSION || '';
-      out(`${ctxLine().line}\n`);
+      const [kind = '', count = ''] = lineKind(p);
+      out(`${ctxLine(kind, count, { moveToFinal: false }).line}\n`);
       umMarkRequest(process.env.CTX_TOKENS || '');
     } catch {
       // context-size 2>/dev/null: its failure never changes this exit.
@@ -1612,9 +1650,51 @@ function taskCompleteCmd(args) {
   return taskComplete();
 }
 
-// compacted: book a compaction; the cap stops a run that compacts again and
-// again without a completed task. A compaction in final or finish is recorded,
-// so no later verdict books another.
+// progressMark: "<ledger lines>|<HEAD>|<newest mtime>" — the attached
+// plan's ledger line count, HEAD of the run's checkout, and the newest
+// modification time of the spec and of the plans whose Spec line names it.
+function progressMark() {
+  const primary = arRunPrimary() ?? '';
+  const plan = get('plan');
+  const spec = get('spec');
+  const checkout = quiet(() => arCheckout()) ?? '';
+  const rev = git(['-C', checkout, 'rev-parse', 'HEAD'], { quietErr: true });
+  const head = rev.status === 0 ? sub(rev.stdout.replace(/\r/g, '')) : '';
+  let lines = 0;
+  if (!primary) return `${lines}|${head}|`;
+  if (plan) {
+    let found = null;
+    try {
+      found = quiet(() => planLedgerAny(primary, plan));
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    const file = found === null ? '' : found[0];
+    if (file && isFile(file)) lines = fs.readFileSync(fsPath(file)).reduce((n, byte) => n + (byte === 10), 0);
+  }
+  let newest = '';
+  if (spec) {
+    // The spec's plan files; an exit ends the list where it stands.
+    const files = [];
+    try {
+      quiet(() => {
+        files.push(dagentsResolve(spec, primary));
+        dagentsStoresInit(primary);
+        for (const row of specPlanFiles(primary, spec, planRoots(primary))) files.push(row.split('\t')[1] ?? '');
+      });
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error;
+    }
+    for (const file of files) {
+      if (!file || !isFile(file)) continue;
+      const mt = Math.floor(stat(file).mtimeMs / 1000);
+      if (newest === '' || newest < mt) newest = mt;
+    }
+  }
+  return `${lines}|${head}|${newest}`;
+}
+
+// compacted: count a compaction and its seconds; nothing else in the run changes.
 function compacted(args) {
   let secs = 0;
   if (args.length === 2 && args[0] === '--seconds') {
@@ -1624,14 +1704,10 @@ function compacted(args) {
     return usage();
   }
   if (!bound()) return 3;
-  return capped((s, capStop) => {
+  return arUpdate((s) => {
     s.compactions = alt(s.compactions, null) + 1; // null + 1 is 1, as in jq
-    s.failures = 0;
-    s.pending = 'after-compact';
     addTotal(s, 'compactionSeconds', secs);
-    s.finalCompacted = alt(s.finalCompacted, false) !== false || s.phase === 'final' || s.phase === 'finish';
-    if (s.phase === 'execute') s.compactionsSinceTask = plusOne(s.compactionsSinceTask);
-    return capStop(s, alt(s.compactionsSinceTask, 0), AR_COMPACTION_CAP, `${AR_COMPACTION_CAP} compactions without a completed task`);
+    return s;
   });
 }
 
@@ -1749,80 +1825,16 @@ function switchCmd(args) {
     return 4;
   }
   return arUpdate((s) => Object.assign(s, {
-    pending: 'switch', phase: 'execute', setupDue: true, compactionsSinceTask: 0, resumePrompt: h.prompt,
+    pending: 'switch', phase: 'execute', setupDue: true, resumePrompt: h.prompt,
     launch: h.model === '' ? null : { model: h.model, effort: h.effort },
   }));
-}
-
-const VERDICT_FLAGS = { '--tokens': 'tokens', '--budget': 'budget', '--window': 'window', '--wave': 'n' };
-
-// verdict: "<ok|compact|handoff> <limit> <regime>" for a checkpoint covering N
-// tasks; 6 on compact, 5 on handoff.
-function verdict(args) {
-  const given = { tokens: '', budget: '', window: '', n: '1' };
-  for (let i = 0; i < args.length; i += 2) {
-    if (i + 1 >= args.length || !Object.hasOwn(VERDICT_FLAGS, args[i])) return usage();
-    given[VERDICT_FLAGS[args[i]]] = args[i + 1];
-  }
-  if (!Object.values(given).every((v) => DIGITS.test(v)) || Number(given.n) < 1) return usage();
-  if (!bound()) return 3;
-  const result = arVerdict(given.tokens, given.budget, given.window, given.n);
-  if (result.status !== 0) return result.status;
-  out(`${sub(result.out)}\n`);
-  const word = result.out.split(' ')[0];
-  return word === 'compact' ? 6 : word === 'handoff' ? 5 : 0;
-}
-
-const SETUP_DUE = "; setup due: begin at the execution skill's Setup, workspace first";
-
-function afterCompact(args) {
-  if (args.length !== 0) return usage();
-  if (!bound()) return 3;
-  const pending = get('pending');
-  if (pending === 'clear' || pending === 'handoff') {
-    out(`handoff — a ${pending} is already in progress; follow reference/auto-run.md §Clears\n`);
-    return 5;
-  }
-  // Measure the session the run is bound to, whatever the environment says.
-  process.env.CLAUDE_CODE_SESSION_ID = sessionId();
-  let model = '';
-  let tokens = '';
-  if (ctxFindTranscript()) {
-    const transcript = process.env.CTX_TRANSCRIPT;
-    model = subshell(() => ctxModel(transcript));
-    tokens = subshell(() => ctxMeasure(transcript)) ?? '';
-  }
-  const budget = subshell(() => ctxPinnedBudget()) || subshell(() => ctxBudget(model));
-  const window = subshell(() => ctxWindow(model));
-  let setup = get('setupDue') === 'true' ? SETUP_DUE : '';
-  if (!tokens) {
-    if (pending === 'after-compact') {
-      const rc = arUpdate((s) => Object.assign(s, { pending: null }));
-      if (rc !== 0) return rc;
-    }
-    out(`continue — the size after compaction is unknown; record that with auto-run ruling add, and Claude Code's own compaction stays the backstop${setup}\n`);
-    return 0;
-  }
-  let result;
-  // Only a booked compaction is settled into the run; any other pending
-  // action (a resume, a stale call) is measured and left as it is.
-  if (pending === 'after-compact') {
-    const settled = subshell(() => arSettle(tokens, budget, window));
-    if (settled.status !== 0) return settled.status;
-    result = settled.out;
-  } else {
-    result = arAfter(tokens, budget, window) === 'handoff' && !arHoldsSession() ? 'handoff' : 'continue';
-  }
-  if (result !== 'continue') setup = '';
-  out(`${result} — ${Math.trunc((Number(tokens) + 500) / 1000)}k after compaction; regime ${get('regime')}${setup}\n`);
-  return result === 'continue' ? 0 : 5;
 }
 
 const COMMANDS = {
   status, pending, counters, list, 'cd-prefix': cdPrefix, decision, ruling, 'review-skipped': reviewSkipped,
   start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase, 'task-complete': taskCompleteCmd,
   compacted, failure, stalled, 'api-error': apiError, total, 'review-skip': reviewSkip, resumed, carried,
-  switch: switchCmd, verdict, 'after-compact': afterCompact,
+  switch: switchCmd,
 };
 
 export function main(argv) {

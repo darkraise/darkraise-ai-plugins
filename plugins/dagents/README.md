@@ -667,8 +667,10 @@ plan's launch model, and the plan executes, is reviewed and finished
 into the branch the run started from, with no question to you. Finishing runs
 in a session of its own, after one more clear. What Opus cannot rule goes to
 Fable in one batch; what Fable cannot rule is deferred on the run's register.
-Instead of handing off, the session compacts at the handoff budget, and the
-cockpit clears and resumes it when a compaction leaves too much.
+A run hands off at the same budget an attended session does and never
+compacts on its own account: the session writes its handoff, and the cockpit
+clears it and resumes the run from that handoff. A compaction Claude Code
+starts is counted and changes nothing else.
 An auto run follows the `worktree` setting: `always` makes the execution
 worktree unasked, `never` works in this checkout on an `auto/<plan>` branch and
 leaves your uncommitted changes uncommitted, and `ask` asks at the spec review,
@@ -942,7 +944,9 @@ adds one note to the conversation saying the same, so a controller deep in a
 long turn sees it before its next task. While that note stands, the Stop hook
 holds each turn once that ends without the next-step block or a question, plan
 or not. A compaction clears the reading until the next response, and re-arms
-the note.
+the note. A session in an auto run gets the note with the run's wording, at
+the limit of the budget line its phase prints, and no **Hand off** button:
+the cockpit performs the clear.
 
 **Discord notifications.** The mod can post to a Discord channel when the
 session needs you, which works the same over ssh and tmux. Create a webhook
@@ -1014,7 +1018,7 @@ The same settings can be set with
 | Cockpit | `guardNestedWorktree` | `true` | Refuse `git worktree add` and `EnterWorktree` with no path while the session is in a linked worktree; a `--detach` review tree passes. |
 | Minimized | `bandLine1` | empty | The minimized band's first line, in order, comma-separated: `dir`, `git`, `model`, `effort`, `style`, `turn`, `run`, `agents`, `shells`, `ctx`, `cache`, `cost`, `5h`, `7d`, `time`. Empty shows `dir`, `git`, `model`, `effort`, `style`, `turn`, `run`, `agents`, `shells`; `none` hides the line. The tab's chips add a segment last on a line and take it off the other. |
 | Minimized | `bandLine2` | empty | The second line, from the same names. Empty shows `ctx`, `cache`, `cost`, `5h`, `7d`; `none` hides it. A name on both lines shows on the first. In the desktop app the picked `ctx`, `cache`, `5h` and `7d` are its meters and the rest its text rows. |
-| Context | `handoffTokens` | `0` | The handoff budget in tokens, for the pane and the budget scripts alike. `0` follows dagents's own rule: 93% of the smaller of `autoCompactWindow` and the model's window, minus 140,000, and never below a fifth of that window. `DAGENTS_BUDGET` overrides it; `relaxed` handoff mode ignores it while an auto run still uses it. |
+| Context | `handoffTokens` | `0` | The handoff budget in tokens, for the pane and the budget scripts alike. `0` follows dagents's own rule: 93% of the smaller of `autoCompactWindow` and the model's window, minus 140,000, and never below a fifth of that window. `DAGENTS_BUDGET` overrides it; an auto run hands off at the same budget; `relaxed` handoff mode ignores it, in an auto run too. |
 | Context | `handoffMode` | `strict` | `strict` hands off at the handoff budget, except that a plan's last two tasks and its final phase run past it to finish the plan. `relaxed` measures every task against the final-phase limit, 85% of the window, so a session carries a plan further; a worst-case fix loop late in such a session may compact, and the compaction snapshot carries it on. |
 | Context | `warnAt` | `80` | Where **Hand off** takes the accent color, as a percentage of the handoff budget (1-99). |
 | Context | `nudgeModel` | `true` | Add the one note to the conversation at the budget, in `dagents` sessions. |

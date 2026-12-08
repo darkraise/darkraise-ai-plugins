@@ -1997,8 +1997,7 @@ export function autoRunFor(text: string, sessionId: string): CockpitAutoRun | nu
   return {
     active: s.active === true,
     phase: word(s.phase) ?? 'spec',
-    regime: word(s.regime) ?? 'normal',
-    pending: word(s.pending),
+    pending: s.pending === 'clear' || s.pending === 'resume' || s.pending === 'switch' ? s.pending : null,
     plan: word(s.plan),
     compactions: count(s.compactions),
     resumes: count(s.resumes),
@@ -2146,7 +2145,7 @@ const PLAN_SCRIPT = /scripts[\\/](?:task-brief|task-step|task-close|next-step)$/
 const VALUED_OPTIONS = new Set(['--notes', '--draft', '--handoff', '--key', '--host', '--next', '--phase', '--suite', '--suite-base', '--rereview', '--review'])
 
 /** The line an auto run's turn ends on, by the pending action it answers. */
-export const AUTO_SENTINELS: Readonly<Record<string, string>> = { compact: 'Auto run: compacting', clear: 'Auto run: clearing', switch: 'Auto run: switching' }
+export const AUTO_SENTINELS: Readonly<Record<string, string>> = { clear: 'Auto run: clearing', switch: 'Auto run: switching' }
 
 /** Whether `answer`'s last non-blank line is the sentinel for `pending`. */
 export function endsOnSentinel(answer: string, pending: string | null): boolean {
@@ -2174,16 +2173,6 @@ export function reconcileStep(
 }
 
 /**
- * An auto run's compaction point (reference/auto-run.md): the task budget, or
- * 90% of min(autoCompactWindow, window) in the high regime.
- */
-export function autoLimitFor(regime: string, configured: number, window: number, compactWindow?: number): number {
-  if (regime !== 'high') return budgetFor(configured, window, compactWindow)
-  const room = compactWindow !== undefined && compactWindow > 0 ? Math.min(window, compactWindow) : window
-  return Math.floor(room * 0.9)
-}
-
-/**
  * `hard` (scripts/lib/auto-run.sh ar_hard): the lower of 125% of the budget and
  * the compaction point (93% of the room) less 40,000, never below the budget.
  */
@@ -2193,8 +2182,36 @@ export function hardFor(configured: number, window: number, compactWindow?: numb
   return Math.max(budget, Math.min(Math.floor((budget * 125) / 100), Math.floor((room * 93) / 100) - 40_000))
 }
 
-/** What `auto-run due` printed: the run's limit, its hard limit and the pending action (`none` for nothing); null for `due: unknown` or any other text. */
-export function dueOf(text: string): { limit: number; hard: number; pending: string } | null {
-  const found = /^due: limit=(\d+) hard=(\d+) pending=(\S+)$/.exec(text.trim())
-  return found === null ? null : { limit: Number(found[1]), hard: Number(found[2]), pending: found[3]! }
+/**
+ * The budget line an auto run's phase prints (reference/session-budget.md), as
+ * the cockpit measures it: `limit` is the budget the pane shows, `note` the
+ * size at which the run's handoff note is sent and `hard` the size at which
+ * the note of a tail or final phase is sent; null where the phase has none.
+ * Strict mode gives the plan and finishing lines hard as their limit and lets a
+ * plan's tail and its final phase run past the budget up to hard. Relaxed mode
+ * measures against the final-phase limit, the plan lines against 150% of the
+ * computed task budget, and never hands off once every task is complete.
+ */
+export function runLimits(
+  phase: string,
+  plan: { isTail: boolean; isDone: boolean },
+  isRelaxed: boolean,
+  configured: number,
+  window: number,
+  compactWindow?: number,
+): { limit: number; note: number | null; hard: number | null } {
+  const final = finalLimitFor(window, compactWindow)
+  if (isRelaxed) {
+    if (phase === 'spec' || phase === 'plan') {
+      const limit = Math.min(Math.floor((budgetFor(0, window, compactWindow) * 150) / 100), final)
+      return { limit, note: limit, hard: null }
+    }
+    const isOver = phase === 'final' || phase === 'finish' || plan.isDone
+    return { limit: final, note: isOver ? null : final, hard: null }
+  }
+  const hard = hardFor(configured, window, compactWindow)
+  if (phase === 'spec' || phase === 'plan' || phase === 'finish') return { limit: hard, note: hard, hard: null }
+  const limit = budgetFor(configured, window, compactWindow)
+  if (phase === 'final' || plan.isTail || plan.isDone) return { limit, note: null, hard }
+  return { limit, note: limit, hard: null }
 }

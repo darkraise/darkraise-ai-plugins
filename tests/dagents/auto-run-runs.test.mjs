@@ -136,9 +136,9 @@ gitRepo(L);
 let LEG = `${L}/.dagents/sdd/auto-run.json`; // legacy file
 write(LEG, pretty({
   active: true, session: 's-legacy-0001', runId: '5-5-5', rebind: false, stopped: null, startedAt: '2026-11-01T00:00:00Z',
-  spec: 'docs/leg-design.md', plan: null, register: 'docs/r.md', base: 'main', phase: 'spec', regime: 'normal', pending: null,
+  spec: 'docs/leg-design.md', plan: null, register: 'docs/r.md', base: 'main', phase: 'spec', pending: null,
   resumePrompt: null, launch: null, failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [], setupDue: false,
-  stalls: 0, stalledAt: null, compactionsSinceTask: 0,
+  stalls: 0, stalledAt: null,
   totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
   isolation: 'worktree', branch: null, branchBase: null, carried: null, startCheckout: null, version: null, root: null,
 }));

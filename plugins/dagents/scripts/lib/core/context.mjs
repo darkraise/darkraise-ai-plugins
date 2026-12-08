@@ -3,8 +3,8 @@
 // shell: a window from the model alone, a wave's width, no hard limit. Each function keeps its
 // shell twin's inputs and output: a printed line is a string, nothing printed
 // null, a test a boolean; a function whose caller reads both what it printed
-// and its status returns { line, status } (ar_settle, ar_verdict: { out,
-// status }). The shell's CTX_* globals live in process.env, as AR_RUN_FILE
+// and its status returns { line, status }. The shell's CTX_* globals live in
+// process.env, as AR_RUN_FILE
 // does in session.mjs, and a call the shell makes inside $(…) runs in
 // subshell(), so what it sets does not reach its caller.
 import childProcess from 'node:child_process';
@@ -13,8 +13,8 @@ import SCHEMA from '../../../config/schema.mjs';
 import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
-import { planPrimaryRoot, pwd } from './plan.mjs';
-import { arBound, arEnterFinal, arGet, arState, arTranscript, arUpdate } from './session.mjs';
+import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
+import { arBound, arEnterFinal, arTranscript } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dagents';
@@ -26,9 +26,6 @@ export const CTX_FINAL_PCT = 85;
 export const CTX_TAIL_TASKS = 2;
 export const CTX_PLAN_PCT = 150;
 export const CTX_ROLLOUT_SCAN = 40;
-export const AR_HIGH_PCT = 90;
-export const AR_AFTER_HANDOFF_PCT = 85;
-export const AR_AFTER_HIGH_PCT = 85;
 
 // ---- shell primitives -------------------------------------------------------
 
@@ -177,19 +174,6 @@ function selfIgnore(dir) {
   } catch {}
 }
 
-// read -r A B … <<<LINE: the first line split on blanks, the last name taking the rest.
-function readWords(text, count) {
-  let line = text.split('\n')[0].replace(/^[ \t]+/, '');
-  const out = [];
-  while (out.length < count - 1) {
-    const m = /^([^ \t]*)[ \t]*/.exec(line);
-    out.push(m[1]);
-    line = line.slice(m[0].length);
-  }
-  out.push(line.replace(/[ \t]+$/, ''));
-  return out;
-}
-
 // ---- what jq reads and prints ----------------------------------------------
 
 class JqError extends Error {}
@@ -306,70 +290,6 @@ export function dagentsSetting(key, dflt) {
     value = value.replace(/\r/g, '');
   }
   return value || dflt;
-}
-
-// ---- lib/auto-run.sh: the budget rule ----------------------------------------
-
-// Where a checkpoint covering N tasks compacts.
-export function arLimit(budget, window, n, regime) {
-  let limit = regime === 'high' ? div(num(window) * AR_HIGH_PCT, 100) : num(budget);
-  limit -= (num(n) - 1) * CTX_TASK_MARGIN;
-  if (!(limit > 0)) limit = 1;
-  return String(limit);
-}
-
-export function arAfter(p, budget, window) {
-  if (num(p) * 100 >= num(window) * AR_AFTER_HANDOFF_PCT) return 'handoff';
-  if (num(p) * 100 >= num(budget) * AR_AFTER_HIGH_PCT) return 'high';
-  return 'normal';
-}
-
-export function arHoldsSession() {
-  const state = arState();
-  return state !== null && ['plan', 'final', 'finish'].includes(state.phase);
-}
-
-const setPending = (value) => (state) => {
-  state.pending = value;
-  return state;
-};
-
-export function arSettle(p, budget, window) {
-  let result = arAfter(p, budget, window);
-  if (result === 'handoff' && arHoldsSession()) result = 'high';
-  if (result === 'handoff') {
-    const status = arUpdate(setPending('handoff'));
-    return status === 0 ? { out: 'handoff', status: 0 } : { out: null, status };
-  }
-  const status = arUpdate((state) => {
-    state.regime = result;
-    state.pending = null;
-    return state;
-  });
-  return status === 0 ? { out: 'continue', status: 0 } : { out: null, status };
-}
-
-// "<ok|compact|handoff> <limit> <regime>" for a checkpoint covering N tasks.
-export function arVerdict(tokens, budget, window, n = '1') {
-  const get = (key) => sub(subshell(() => arGet(key)) ?? '');
-  let pending = get('pending');
-  if (pending === 'after-compact') {
-    const settled = subshell(() => arSettle(tokens, budget, window));
-    if (settled.status !== 0) return { out: null, status: settled.status };
-    if (settled.out === 'handoff') pending = 'handoff';
-  }
-  const regime = get('regime') || 'normal';
-  const limit = num(arLimit(budget, window, n || '1', regime));
-  if (pending === 'handoff' || pending === 'clear') return { out: `handoff ${limit} ${regime}`, status: 0 };
-  if (num(tokens) >= limit && arState()?.finalCompacted !== true) {
-    const status = arUpdate(setPending('compact'));
-    return status === 0 ? { out: `compact ${limit} ${regime}`, status: 0 } : { out: null, status };
-  }
-  if (pending === 'compact' || pending === 'resume') {
-    const status = arUpdate(setPending(null));
-    if (status !== 0) return { out: null, status };
-  }
-  return { out: `ok ${limit} ${regime}`, status: 0 };
 }
 
 // ---- lib/context.sh: the transcript -----------------------------------------
@@ -644,6 +564,17 @@ export function ctxPinnedBudget() {
   return /^[0-9]+$/.test(pinned) && pinned !== '0' ? pinned : '';
 }
 
+// ctx_plan_mode PLAN_SRC LEDGER: [] where the shell prints nothing,
+// ['tail', R] for --tail R, ['final'] for --final.
+export function ctxPlanMode(planSrc, ledger) {
+  const done = new Set(isFile(ledger) ? ledgerDone(ledger) : []);
+  const tasks = new Set(planTasks(planSrc).map((row) => row.split('\t')[0]));
+  if (tasks.size === 0) return [];
+  const remaining = [...tasks].filter((n) => !done.has(n)).length;
+  if (remaining === 0) return ['final'];
+  return remaining <= CTX_TAIL_TASKS ? ['tail', String(remaining)] : [];
+}
+
 export function ctxPlanBudget(model, mode = '') {
   let task = '';
   if ((mode || 'strict') !== 'relaxed') task = ctxPinnedBudget();
@@ -687,28 +618,9 @@ export function ctxLogObservation(tokens) {
   return 0;
 }
 
-export function ctxAutoLabel(regime, width) {
-  let label = 'budget (auto';
-  if (regime === 'high') label += ', high';
-  if (num(width) > 1) label += `, wave of ${width}`;
-  return `${label})`;
-}
-
-// The budget line while an auto run is bound to this session.
-export function ctxAutoLine(tokens, model, width) {
-  let task = subshell(() => ctxPinnedBudget());
-  if (!task) task = subshell(() => ctxBudget(model));
-  const window = subshell(() => ctxWindow(model));
-  const verdict = subshell(() => arVerdict(tokens, task, window, width));
-  if (verdict.status !== 0) return { line: "budget (auto): unknown — unknown — the run's state could not be updated", status: 3 };
-  const [word, limit, regime] = readWords(verdict.out, 3);
-  const line = `${ctxAutoLabel(regime, width)}: ${kilo(tokens)}k of ${kilo(limit)}k (${div(num(tokens) * 100, num(limit))}%) — ${word} — source: ${env('CTX_SOURCE')}`;
-  return { line, status: word === 'compact' ? 6 : word === 'handoff' ? 5 : 0 };
-}
-
 // ctx_line [final | tail R | plan | wave W]: { line, status } — 0 ok,
-// 5 handoff, 6 compact (an auto run only), 3 unknown.
-export function ctxLine(kind = '', count = '') {
+// 5 handoff, 3 unknown. moveToFinal false leaves a bound run in its phase.
+export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
   let budget = '';
   let model = '';
   let found = 0;
@@ -717,8 +629,6 @@ export function ctxLine(kind = '', count = '') {
   let label = 'budget';
   let extra = 0;
   let limit = 'task';
-  let auto = 0;
-  let width = '1';
   let finishing = 0;
   process.env.CTX_TOKENS = '';
   const mode = subshell(() => dagentsSetting('handoffMode', 'strict'));
@@ -739,15 +649,10 @@ export function ctxLine(kind = '', count = '') {
   if (kind === 'wave') {
     label = `budget (wave of ${count || '1'})`;
     extra = (num(count || '1') - 1) * CTX_TASK_MARGIN;
-    width = count || '1';
   }
   if (kind !== 'plan') {
     process.env.AR_SESSION = env('AR_SESSION') || env('CLAUDE_CODE_SESSION_ID');
-    if (arBound()) {
-      auto = 1;
-      if (kind === 'final') arEnterFinal();
-      label = ctxAutoLabel('normal', width);
-    }
+    if (kind === 'final' && moveToFinal && arBound()) arEnterFinal();
   }
   if (limit === 'task' && mode === 'relaxed') {
     limit = 'relaxed';
@@ -781,20 +686,12 @@ export function ctxLine(kind = '', count = '') {
     if (!budget) budget = $(() => ctxBudget(model));
     budget = String(atLeastOne(num(budget) - extra));
   }
-  if (auto === 1) {
-    const regime = sub($(() => arGet('regime')) ?? '') || 'normal';
-    budget = $(() => ctxPinnedBudget());
-    if (!budget) budget = $(() => ctxBudget(model));
-    budget = $(() => arLimit(budget, ctxWindow(model), width, regime));
-    label = ctxAutoLabel(regime, width);
-  }
   const bk = kilo(budget);
   if (found === 0) return { line: `${label}: unknown of ${bk}k — unknown — no transcript found`, status: 3 };
   const tokens = $(() => ctxMeasure(env('CTX_TRANSCRIPT')));
   if (tokens === null) return { line: `${label}: unknown of ${bk}k — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
   process.env.CTX_TOKENS = tokens;
   ctxLogObservation(tokens);
-  if (auto === 1) return ctxAutoLine(tokens, model, width);
   const tk = kilo(tokens);
   const pct = div(num(tokens) * 100, num(budget));
   const past = num(tokens) >= num(budget) && finishing === 0;

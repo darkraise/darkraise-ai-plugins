@@ -1,18 +1,17 @@
-// The budget part of the auto-run checks: stop, the budget line's rules,
-// after-compact, the switch and the phases that never hand off; then the
+// The budget part of the auto-run checks: stop, the switch and finishing's
+// clear; then the
 // cd-prefix --dir checks and those of the retired node-port-auto-run suite,
 // which ran after every part of the shell suite and run once, here.
 import fs from 'node:fs';
 import {
-  AR, FLOCK, PROOT, S, SPEC, ar, arBackground, asst, after, background, beat, both, call, check, edit, field, git, gitRepo, grepC, json, line, lines,
-  measuredSession, partFixtures, read, rid, runStateFile, setup, sh, skip, sleep, stateFile, teardown, transcript, trim, useHome, waitFor, write,
+  AR, FLOCK, PROOT, S, SPEC, ar, arBackground, background, beat, both, call, check, edit, field, git, gitRepo, grepC, json, line, lines,
+  partFixtures, read, rid, runStateFile, setup, sh, skip, sleep, stateFile, teardown, trim, useHome, waitFor, write,
 } from './auto-run-parts.mjs';
 
 setup();
 partFixtures('side', 'stored', 'session');
 const quiet = async (p) => (await p).status;
 const startS1 = () => ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);
-const first = (s) => s.split(' ')[0];
 let r;
 
 // --- stop ---
@@ -24,80 +23,14 @@ check('a stopped run never blocks a start', await quiet(ar(['--session', 's-1', 
 await ar(['--session', 's-1', 'stop']);
 check('stop without a reason: finished', field('stopped'), 'null');
 
-// --- the rules (reference/auto-run.md §The budget line) ---
 await startS1();
-const regimeCompacted = () => ar(['--session', 's-1', 'compacted']);
-const verdictOf = async (args) => {
-  const res = await ar(['--session', 's-1', 'verdict', ...args]);
-  return { out: trim(res.stdout), status: res.status };
-};
-const verdict = (tokens, ...more) => verdictOf(['--budget', '465000', '--window', '800000', '--tokens', String(tokens), ...more]);
-let v = await verdict(464999);
-check('normal: under the budget', `${v.status}:${v.out}`, '0:ok 465000 normal');
-check('normal: ok leaves nothing pending', field('pending'), 'null');
-v = await verdict(465000);
-check('normal: at the budget, compact', `${v.status}:${v.out}`, '6:compact 465000 normal');
-check('compact is pending', field('pending'), 'compact');
-v = await verdict(185000, '--wave', '3');
-check('a wave of three reserves two tasks', `${v.status}:${v.out}`, '6:compact 185000 normal');
-v = await verdict(184999, '--wave', '3');
-check('a narrower probe that fits cancels the compaction', `${v.out}:${field('pending')}`, 'ok 185000 normal:null');
-await regimeCompacted();
-v = await verdict(395249);
-check('after a compaction under 85% of the budget: normal', `${v.out}:${field('pending')}`, 'ok 465000 normal:null');
-await regimeCompacted();
-check('after a compaction at 85% of the budget: high', (await verdict(395250)).out, 'ok 720000 high');
-check('high: under 90% of the window', (await verdict(719999)).out, 'ok 720000 high');
-v = await verdict(720000);
-check('high: at 90% of the window, compact', `${v.status}:${v.out}`, '6:compact 720000 high');
-await regimeCompacted();
-check('after a compaction under 85% of the window: high stays', (await verdict(679999)).out, 'ok 720000 high');
-await regimeCompacted();
-check('after a small compaction: back to normal', (await verdict(100000)).out, 'ok 465000 normal');
-await regimeCompacted();
-v = await verdict(680000);
-check('after a compaction at 85% of the window: handoff', `${v.status}:${first(v.out)}`, '5:handoff');
-check('a handoff stays pending', field('pending'), 'handoff');
-v = await verdict(10000);
-check('a re-probe before clear still hands off', `${v.status}:${first(v.out)}`, '5:handoff');
-await ar(['--session', 's-1', 'clear', '--phase']);
-v = await verdict(10000);
-check('a pending clear answers handoff', `${v.status}:${first(v.out)}`, '5:handoff');
-await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
-await regimeCompacted();
-check('another budget and window', (await verdictOf(['--tokens', '260000', '--budget', '300000', '--window', '400000'])).out, 'ok 360000 high');
-check('verdict for another session: exit 3', await quiet(ar(['--session', 's-x', 'verdict', '--tokens', '1', '--budget', '1', '--window', '1'])), '3');
-check('verdict without a window: exit 2', await quiet(ar(['--session', 's-1', 'verdict', '--tokens', '1', '--budget', '1'])), '2');
+check('verdict is no subcommand', await quiet(ar(['--session', 's-1', 'verdict', '--tokens', '1', '--budget', '1', '--window', '1'])), '2');
 
-// --- an ok verdict clears a resume the cockpit never confirmed ---
+// --- a rebind leaves a resume pending until the cockpit confirms it ---
 await ar(['--session', 's-1', 'clear', '--phase']);
 await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
 check('rebind: a resume is pending', field('pending'), 'resume');
-v = await verdict(10000);
-check('an ok verdict clears a stale resume', `${v.status}:${first(v.out)}:${field('pending')}`, '0:ok:null');
-
-// --- after-compact measures the session it names ---
-measuredSession();
-await regimeCompacted();
-const T = transcript();
-const measure = async () => {
-  const a = await after();
-  return { out: trim(a.stdout), status: a.status };
-};
-write(T, asst(30000));
-let m = await measure();
-check('after-compact: a small context continues', `${m.status}:${m.out}`, '0:continue — 30k after compaction; regime normal');
-check('after-compact: nothing pending', field('pending'), 'null');
-await regimeCompacted();
-write(T, asst(700000));
-m = await measure();
-check('after-compact: 85% of the window hands off', `${m.status}:${first(m.out)}`, '5:handoff');
-check('after-compact: the handoff stays pending', field('pending'), 'handoff');
-await regimeCompacted();
-write(T, '{}\n');
-m = await measure();
-check('after-compact: an unknown size continues and says to record it', `${m.status}:${m.out.split(';')[0]}`, '0:continue — the size after compaction is unknown');
-check('after-compact: unknown leaves nothing pending', field('pending'), 'null');
+await ar(['--session', 's-1', 'resumed']);
 
 // --- concurrent updates ---
 if (FLOCK) {
@@ -106,38 +39,6 @@ if (FLOCK) {
   await Promise.all(Array.from({ length: 12 }, (_, i) => arBackground(['--session', 's-1', 'ruling', 'add', `r${i + 1}`])));
   check('concurrent updates all land', grepC((await ar(['--session', 's-1', 'ruling', 'list'])).stdout, /./), '12');
 }
-
-// --- after-compact never overwrites a pending action it did not book ---
-write(T, asst(30000));
-await ar(['--session', 's-1', 'clear', '--phase']);
-m = await measure();
-check('after-compact: a pending clear is a handoff in progress', `${m.status}:${first(m.out)}:${field('pending')}:${field('rebind')}`, '5:handoff:clear:true');
-write(T, '{}\n');
-m = await measure();
-check('after-compact: a pending clear hands off when the size is unknown too', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:clear');
-await ar(['--session', 's-1', 'rebind', '--to', 's-1', '--run', rid('s-1')]);
-write(T, asst(30000));
-m = await measure();
-check('after-compact: a pending resume is measured, not written', `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:resume');
-write(T, asst(700000));
-m = await measure();
-check('after-compact: a large size with a pending resume hands off without writing', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:resume');
-await ar(['--session', 's-1', 'resumed']);
-write(T, asst(30000));
-m = await measure();
-check('after-compact: with nothing pending it only measures', `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:null');
-const keep = read(stateFile());
-edit(stateFile(), (s) => ({ ...s, regime: 'normal', phase: 'spec', pending: null }));
-write(T, asst(450000));
-m = await measure();
-check('after-compact: with nothing pending prints the stored regime', `${m.status}:${m.out}`, '0:continue — 450k after compaction; regime normal');
-write(stateFile(), keep);
-await regimeCompacted();
-write(T, asst(700000));
-await after();
-write(T, asst(30000));
-m = await measure();
-check('after-compact: a pending handoff stays a handoff', `${m.status}:${first(m.out)}:${field('pending')}`, '5:handoff:handoff');
 
 // --- resumed ends the failure count ---
 await ar(['--session', 's-1', 'clear', '--phase']);
@@ -204,31 +105,11 @@ check('finishing\'s clear: next-step\'s finishing prompt', field('resumePrompt')
 write(stored, kept);
 await startS1();
 
-// --- the plan, final and finish phases never hand off ---
-for (const phase of ['plan', 'final', 'finish']) {
-  await ar(['--session', 's-1', 'phase', phase]);
-  await regimeCompacted();
-  write(T, asst(700000));
-  m = await measure();
-  check(`after-compact in ${phase}: 85% of the window continues`, `${m.status}:${first(m.out)}:${field('pending')}`, '0:continue:null');
-}
-await call(`${S.TMP}/side`, ['--session', 's-1', 'phase', 'execute']);
-await regimeCompacted();
-m = await measure();
-check('after-compact in execute: 85% of the window still hands off', `${m.status}:${first(m.out)}`, '5:handoff');
-
-// --- once a final-phase compaction ran, every budget line is ok ---
+// --- a final-phase compaction records no exemption ---
 await startS1();
 await ar(['--session', 's-1', 'phase', 'final']);
-v = await verdict(465000);
-check('final, before a compaction: at the budget, compact', `${v.status}:${first(v.out)}`, '6:compact');
 await ar(['--session', 's-1', 'compacted']);
-check('a final-phase compaction is recorded', field('finalCompacted'), 'true');
-v = await verdict(750000);
-check('final, after a compaction: ok above the high limit', `${v.status}:${first(v.out)}:${field('pending')}`, '0:ok:null');
-await ar(['--session', 's-1', 'phase', 'finish']);
-v = await verdict(900000);
-check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}`, '0:ok');
+check('a final-phase compaction records no exemption', field('finalCompacted'), 'null');
 
 // --- cd-prefix --dir (the Resume button's prompt) ---
 {
@@ -434,11 +315,15 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   check('switch: pending switch', rsField(runStateFile(D, 's-4'), 'pending'), 'switch');
   setf({ pending: null, phase: 'final' });
   await npAr(D, ['--session', 's-4', 'compacted', '--seconds', '30']);
-  check('compacted, in final: recorded', rsField(runStateFile(D, 's-4'), 'finalCompacted'), 'true');
-  setf({ phase: 'execute', compactionsSinceTask: 1 });
+  const counted = () => {
+    const v = json(runStateFile(D, 's-4'));
+    return `${v.compactions}:${v.totals.compactionSeconds}:${v.phase}:${v.active}:${v.finalCompacted ?? 'none'}`;
+  };
+  check('compacted, in final: counted, no exemption recorded', counted(), '1:30:final:true:none');
+  setf({ phase: 'execute' });
   await npAr(D, ['--session', 's-4', 'compacted']);
   r = await npAr(D, ['--session', 's-4', 'compacted']);
-  check('compacted, the third without a task stops the run: exit 5', r.status, '5');
+  check('compacted, the third without a task: no cap, exit 0', `${r.status}:${counted()}`, '0:3:30:execute:true:none');
   await npStart(D, 's-4');
   await npStep(D, ['--session', 's-4', 'attach', '--plan', PLAN]);
   write(`${D}/scratch.txt`, 'scratch\n');
@@ -446,10 +331,10 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   setf({ isolation: 'in-place' });
   await npStep(D, ['--session', 's-4', 'setup-branch', 'auto/w']);
   await npAr(D, ['--session', 's-4', 'phase', 'execute']);
-  setf({ compactionsSinceTask: 2, resumes: 2, setupDue: true });
+  setf({ resumes: 2, setupDue: true });
   r = await npAr(D, ['--session', 's-4', 'task-complete']);
   check('task-complete: close markers for tasks 1 and 2', grepC(read(`${D}/.dagents/sdd/usage-markers.tsv`), (l) => (l.split('\t')[1] ?? '').startsWith('close')), '2');
-  check('task-complete: the budget line last', lines(r.stdout).map((l) => l.slice(0, 14)).join('\n'), 'budget (auto):');
+  check('task-complete: the budget line last', lines(r.stdout).map((l) => l.slice(0, 19)).join('\n'), 'budget (last task):');
   await npAr(D, ['--session', 's-4', 'phase', 'final']);
   git('-C', D, 'add', 'scratch.txt');
   git('-C', D, 'commit', '-q', '-m', 'scratch');
@@ -458,23 +343,6 @@ check('finish, after a final-phase compaction: ok', `${v.status}:${first(v.out)}
   r = await npAr(D, ['--session', 's-4', 'task-complete']);
   check('task-complete, a carried path committed: exit 5', r.status, '5');
   await npStart(D, 's-4');
-  setf({ phase: 'execute' });
-  setf({ pending: 'clear' });
-  r = await npAr(D, ['--session', 's-4', 'verdict', '--tokens', '1', '--budget', '465000', '--window', '800000']);
-  check('verdict, a clear in progress: exit 5', r.status, '5');
-  setf({ pending: 'after-compact' });
-  await npAr(D, ['--session', 's-4', 'verdict', '--tokens', '700000', '--budget', '465000', '--window', '800000']);
-  setf({ pending: 'clear' });
-  await npAr(D, ['--session', 's-4', 'after-compact']);
-  setf({ pending: 'after-compact', setupDue: true });
-  await npAr(D, ['--session', 's-4', 'after-compact']);
-  setf({ pending: 'after-compact' });
-  npTranscript(900000);
-  r = await npAr(D, ['--session', 's-4', 'after-compact']);
-  check('after-compact, a handoff: exit 5', r.status, '5');
-  setf({ pending: 'resume', phase: 'final' });
-  await npAr(D, ['--session', 's-4', 'after-compact']);
-  npTranscript(100000);
 
   // An attach during a ruling add paused under the run's lock: both run
   // beside the test, so both are the wrapper.

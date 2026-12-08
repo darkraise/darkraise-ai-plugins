@@ -219,7 +219,7 @@ date +%s > "$HOME/.claude/$PL/sessions/cockpit/$SID"
 (cd "$CWD" && bash "$AR" --session "$SID" start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
 turn "$SID"; set_ledger 'Task 2: complete (commits a..b, review clean)'
 auto_hold=$(stop "$SID" 'Task 2 is done. Everything looks good.')
-check "${PFX}A5: an auto run holds a summary without a question" "$(decision "$auto_hold"):$(reason "$auto_hold" | grep -c 'Auto run: compacting')" "block:1"
+check "${PFX}A5: an auto run holds a summary without a question" "$(decision "$auto_hold"):$(reason "$auto_hold" | grep -c 'Auto run: clearing')" "block:1"
 ask_cli 'Should I carry on?' >/dev/null 2>&1
 out=$(stop "$SID" 'Should I carry on?')
 check "${PFX}A5: an auto run's hold stands after scripts/ask" "$(decision "$out"):$(jq -r .systemMessage <<<"$out" | grep -c 'auto run, hold 1 of 3')" "block:1"

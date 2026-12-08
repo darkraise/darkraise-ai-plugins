@@ -99,17 +99,14 @@ ar --session s-x start --spec "$SPEC" --force >/dev/null 2>&1
 
 out=$(a --session s-x status 2>&1); status=$?
 check "resolver: status from another repository" "${out%%$'\n'*}|$status" "$(ar --session s-x status 2>&1 | head -n 1)|0"
-setf '.pending = "compact"'
+setf '.pending = "clear"'
 out=$(a --session s-x pending 2>&1); status=$?
-check "resolver: pending from another repository" "$out|$status" "compact|0"
-setf '.pending = "after-compact"'
-ar --session s-x after-compact >/dev/null 2>&1; here=$?
-setf '.pending = "after-compact"'
-a --session s-x after-compact >/dev/null 2>&1; there=$?
-check "resolver: after-compact from another repository" "$there|$(jq -r .pending "$(run_state_file "$STATE_REPO")")" "$here|null"
-setf '.pending = "compact"'
+check "resolver: pending from another repository" "$out|$status" "clear|0"
+setf '.compactions = 0'
+a --session s-x compacted >/dev/null 2>&1; there=$?
+check "resolver: compacted from another repository" "$there|$(jq -r .compactions "$(run_state_file "$STATE_REPO")")" "0|1"
 out=$(cd "$TMP" && bash "$AR" --session s-x pending 2>&1)
-check "resolver: outside any repository" "$out" "compact"
+check "resolver: outside any repository" "$out" "clear"
 setf '.pending = null | .rebind = true'
 a --session s-x rebind --to s-y --run "$(run_state_id "$STATE_REPO")" >/dev/null 2>&1; status=$?
 check "resolver: rebind from another repository binds the new session to the run's primary" \
@@ -258,11 +255,11 @@ check "resolver: a local run of the caller wins" "$(a --session s-x status | hea
 
 # A run of the caller's that ended here must not hide the active one its binding names.
 a --session s-x stop >/dev/null 2>&1
-setf '.active = true | .stopped = null | .pending = "compact"'
+setf '.active = true | .stopped = null | .pending = "clear"'
 out=$(a --session s-x pending 2>&1); status=$?
 setf '.active = false'
 out2=$(a --session s-x pending 2>&1); s2=$?
-check "resolver: an active bound run goes before an ended local run" "$out|$status|$s2" "compact|0|3"
+check "resolver: an active bound run goes before an ended local run" "$out|$status|$s2" "clear|0|3"
 
 a --session s-old start --spec docs/old.md --force >/dev/null 2>&1
 beat s-old && printf '%s\n' "$(( $(date +%s) - 1000 ))" > "$HOME/.claude/dforge/sessions/cockpit/s-old"

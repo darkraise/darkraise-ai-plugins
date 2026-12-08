@@ -358,43 +358,31 @@ stop_in() { # stop_in <cwd> <session> <last message> [transcript]
 sleep 1; prompt s-1
 out=$(stop s-1 'Task 2 is done. Everything looks good.')
 check "auto run: a summary is held" "$(decision "$out")" "block"
-check "auto run: the reason names the sentinel" "$(jq -r .reason <<<"$out" | grep -c 'Auto run: compacting')" "1"
+check "auto run: the reason names the clearing line" "$(jq -r .reason <<<"$out" | grep -c 'end with `Auto run: clearing`')" "1"
 check "auto run: the hold tells the user" "$(jq -r .systemMessage <<<"$out" | grep -c 'auto run, hold 1 of 3')" "1"
 check "auto run: the reason names the switching line" "$(jq -r .reason <<<"$out" | grep -c 'end with `Auto run: switching`')" "1"
 check "auto run: the stop command quotes the plugin root" "$(jq -r .reason <<<"$out" | grep -cF "run \`bash \"$SHOWN/scripts/auto-run\" stop --reason")" "1"
 check "auto run: the retry is held again" "$(decision "$(stop s-1 'Task 2 is done.' true)")" "block"
-pend compact
-check "auto run: the compacting line passes" "$(stop s-1 $'Task 2 is done.\n\nAuto run: compacting\n')" ""
-check "auto run: the clearing line does not answer compact" "$(decision "$(stop s-1 $'Done.\n\nAuto run: clearing')")" "block"
-check "auto run: the sentinel must be the last line" "$(decision "$(stop s-1 $'Auto run: compacting\n\nMore words.')")" "block"
+check "auto run: the clearing line does not pass with nothing pending" "$(decision "$(stop s-1 $'Done.\n\nAuto run: clearing')")" "block"
 pend clear
+check "auto run: the sentinel must be the last line" "$(decision "$(stop s-1 $'Auto run: clearing\n\nMore words.')")" "block"
 check "auto run: the clearing line passes a clear" "$(stop s-1 $'Handed off.\n\nAuto run: clearing')" ""
 pend switch
 check "auto run: the switching line passes a switch" "$(stop s-1 $'Plan saved.\n\nAuto run: switching')" ""
-out=$(stop s-1 $'Plan saved.\n\nAuto run: compacting')
-check "auto run: the compacting line does not answer a switch" "$(decision "$out")" "block"
+out=$(stop s-1 $'Plan saved.\n\nAuto run: clearing')
+check "auto run: the clearing line does not answer a switch" "$(decision "$out")" "block"
 check "auto run: the switch hold names the switching line" "$(jq -r .reason <<<"$out" | grep -c 'end your message with the line `Auto run: switching`')" "1"
 check "auto run: the switch hold quotes the plugin root" "$(jq -r .reason <<<"$out" | grep -cF "run \`bash \"$SHOWN/scripts/auto-run\" stop --reason")" "1"
-pend compact
-check "auto run: the switching line does not answer compact" "$(decision "$(stop s-1 $'Done.\n\nAuto run: switching')")" "block"
-pend after-compact
-out=$(stop s-1 $'Task 3: complete.\n\nAuto run: compacting')
-check "auto run: after a booked compaction the hold says to settle it" "$(jq -r .reason <<<"$out" | grep -c 'auto-run" after-compact')" "1"
-check "auto run: the after-compact hold quotes the plugin root" "$(jq -r .reason <<<"$out" | grep -cF "run \`bash \"$SHOWN/scripts/auto-run\" after-compact\` now")" "1"
-pend handoff
-out=$(stop s-1 $'Task 3: complete.\n\nAuto run: compacting')
-check "auto run: a pending handoff is held" "$(decision "$out")" "block"
-check "auto run: the hold says to hand off and clear" "$(jq -r .reason <<<"$out" | grep -c 'run dforge:handoff')" "1"
-check "auto run: the handoff hold quotes the plugin root" "$(jq -r .reason <<<"$out" | grep -cF "then \`bash \"$SHOWN/scripts/auto-run\" clear\`")" "1"
-check "auto run: the clearing line does not answer a handoff" "$(decision "$(stop s-1 $'Handed off.\n\nAuto run: clearing')")" "block"
+pend clear
+check "auto run: the switching line does not answer a clear" "$(decision "$(stop s-1 $'Done.\n\nAuto run: switching')")" "block"
 pend resume
 check "auto run: a pending resume is held without a sentinel" "$(decision "$(stop s-1 'Resumed.')")" "block"
-check "auto run: a pending resume does not pass the compacting line" "$(decision "$(stop s-1 $'Done.\n\nAuto run: compacting')")" "block"
+check "auto run: a pending resume does not pass the clearing line" "$(decision "$(stop s-1 $'Done.\n\nAuto run: clearing')")" "block"
 sleep 1; prompt s-2
 check "auto run: another session is not held" "$(stop s-2 'Here is the answer.')" ""
 git -C "$REPO" worktree add -q -b wt "$TMP/wt"
-pend compact
-check "auto run: found from a worktree" "$(stop_in "$TMP/wt" s-1 $'Done.\n\nAuto run: compacting')" ""
+pend clear
+check "auto run: found from a worktree" "$(stop_in "$TMP/wt" s-1 $'Done.\n\nAuto run: clearing')" ""
 check "auto run: held from a worktree" "$(decision "$(stop_in "$TMP/wt" s-1 'Done.')")" "block"
 check "auto run: a first stop starts the count again" "$(stop s-1 'Done.' | jq -r .systemMessage | grep -c 'hold 1 of 3')" "1"
 check "auto run: the second hold in a row" "$(stop s-1 'Done.' true | jq -r .systemMessage | grep -c 'hold 2 of 3')" "1"
@@ -429,7 +417,7 @@ lock_fails() {
 # hold past the cap says so, keeps the count, and the next retry passes.
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-7"
 (cd "$REPO" && bash "$AR" --session s-7 start --spec docs/s.md --register docs/r.md --force >/dev/null)
-pend compact
+pend clear
 cap=$(lock_fails stop s-7 'Done.' | jq -r '.decision // "none"')
 for i in 1 2 3 4; do
   out=$(lock_fails stop s-7 'Done.' true)
@@ -443,7 +431,7 @@ check "auto run: a stop that fails past the cap says to stop the run by hand" \
 # Both at once: a count that cannot be kept and a stop that fails.
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-8"
 (cd "$REPO" && bash "$AR" --session s-8 start --spec docs/s.md --register docs/r.md --force >/dev/null)
-pend compact
+pend clear
 cap=$(HOME="$H2" lock_fails stop s-8 'Done.' | jq -r '.decision // "none"')
 cap="$cap $(decision "$(HOME="$H2" lock_fails stop s-8 'Done.' true)")"
 check "auto run: an unkept count and a failed stop: the retry passes" "$cap" "block none"
@@ -457,8 +445,8 @@ stop s-6 'Done.' >/dev/null
 check "hold_books_total: a Stop hold adds one" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "1"
 stop s-6 'Done.' true >/dev/null
 check "hold_books_total: a held retry adds another" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
-pend compact
-stop s-6 $'Done.\n\nAuto run: compacting' >/dev/null
+pend clear
+stop s-6 $'Done.\n\nAuto run: clearing' >/dev/null
 check "hold_books_total: a sentinel ending books nothing" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
 stop s-other 'Done.' >/dev/null
 check "hold_books_total: another session's stop books nothing" "$(jq -r .totals.holds "$(run_state_file "$STATE_REPO")")" "2"
@@ -729,14 +717,14 @@ BSTATE_REPO="$RB" ASTATE_REPO="$RA"
 BIND="$HOME/.claude/dforge/sessions/run/s-h.json" BYID="$HOME/.claude/dforge/sessions/by-id/s-h.json"
 setj() { jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 has_reason() { jq -r --arg t "$2" '(.reason // "") | contains($t)' <<<"${1:-{\}}" 2>/dev/null; }
-setj "$(run_state_file "$BSTATE_REPO")" '.pending = "compact"'
+setj "$(run_state_file "$BSTATE_REPO")" '.pending = "clear"'
 o=$(stop_in "$RA" s-h 'Done.')
-check "binding: holds a turn without its sentinel (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: compact')" "block:true"
+check "binding: holds a turn without its sentinel (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: clear')" "block:true"
 check "binding: books the hold in B" "$(jq -r '.totals.holds' "$(run_state_file "$BSTATE_REPO")")" "1"
-o=$(stop_in "$RA" s-h $'Done.\n\nAuto run: compacting'); status=$?
+o=$(stop_in "$RA" s-h $'Done.\n\nAuto run: clearing'); status=$?
 check "binding: passes a turn that ends on its sentinel (A1)" "$status:$o" "0:"
 o=$(stop_in "$NOGIT" s-h 'Done.')
-check "binding: holds from outside any repository (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: compact')" "block:true"
+check "binding: holds from outside any repository (A1)" "$(decision "$o"):$(has_reason "$o" 'pending: clear')" "block:true"
 
 no_binding() { mv "$BIND" "$BIND.away"; stop_in "$RA" s-h 'Done.'; mv "$BIND.away" "$BIND"; }
 setj "$(run_state_file "$BSTATE_REPO")" '.active = false'

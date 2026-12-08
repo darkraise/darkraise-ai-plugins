@@ -508,7 +508,9 @@ jobs:
 
   # A record dispatch stores the shell side of every core twin case
   # (DR_SHELL_RECORD=1) on each platform, twice on two runners; record-compare
-  # fails when the two passes differ and uploads recordings-<platform>.
+  # fails when the two passes differ and uploads recordings-<platform>. Each
+  # pass starts from the platform's recordings in the checkout: a case whose
+  # shell function is gone has no other source for its entry.
   record:
     name: record ${{ matrix.platform }} ${{ matrix.plugin }} (pass ${{ matrix.pass }})
     if: ${{ inputs.record }}
@@ -569,9 +571,11 @@ jobs:
         env:
           DR_SHELL_RECORD: "1"
           PLUGIN: ${{ matrix.plugin }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           export DR_RECORD_DIR="$RUNNER_TEMP/recorded/$PLUGIN"
           mkdir -p "$DR_RECORD_DIR"
+          cp tests/"$PLUGIN"/core/fixtures/recorded/*."$PLATFORM".json "$DR_RECORD_DIR"/
           node --test tests/"$PLUGIN"/core/*.test.mjs
           ls -l "$DR_RECORD_DIR"
       # From pwsh with the environment the windows job's suites run in.
@@ -587,6 +591,7 @@ jobs:
         run: |
           $env:DR_RECORD_DIR = Join-Path $env:RUNNER_TEMP "recorded/$env:PLUGIN"
           New-Item -ItemType Directory -Force -Path $env:DR_RECORD_DIR | Out-Null
+          Copy-Item "tests/$env:PLUGIN/core/fixtures/recorded/*.win32.json" -Destination $env:DR_RECORD_DIR
           node --test "tests/$env:PLUGIN/core/*.test.mjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $env:DR_RECORD_DIR

@@ -3,8 +3,7 @@
 # budget line (see reference/session-budget.md).
 #
 # Usage: context-size [--final | --tail R | --plan | --finish | --observations]
-# Exit: 0 ok; 5 handoff due; 6 compact (an auto run, reference/auto-run.md);
-# 3 unknown; 2 usage.
+# Exit: 0 ok; 5 handoff due; 3 unknown; 2 usage.
 # In strict mode `hard` is the lower of 125% of the task budget and the
 # compaction point less 40,000 (ctx_hard).
 #   --final         the check after the last task's complete line: measured

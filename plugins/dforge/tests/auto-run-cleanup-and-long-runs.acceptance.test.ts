@@ -8,9 +8,8 @@ import type { On, RenderElement } from 'claude-code'
 // session's run binding, the auto-run state file, a plan's ledger), the
 // scripts/auto-run calls it makes (the directory travels in argv), the
 // commands it runs, the prompts it submits and the rows it appends. The
-// script is simulated by its documented behaviour: `due` books a compaction
-// and prints `due: limit=<n> hard=<n> pending=<action>` (exit 6 when it
-// booked), state-only verbs work from any directory, `clear` refuses a
+// script is simulated by its documented behaviour: state-only verbs work
+// from any directory, `clear` refuses a
 // directory outside the run's checkout with exit 7, `cd-prefix` prints
 // `cd '<checkout>' && ` for a run outside the session's starting directory.
 
@@ -24,7 +23,6 @@ const BINDING = (id: string) => `${HOME}/.claude/dforge/sessions/run/${id}.json`
 const AUTO = `${B_ROOT}/.dforge/sdd/auto-run.json`
 const FIRST_PROMPT = 'Execute docs/plan.md with dforge:executing-plans.'
 const SENTINEL = (stage: string) => `Stage done.\n\nAuto run: ${stage}`
-const CD_B = `cd '${B_ROOT}' &&`
 
 type World = {
   /** Where the session started and the root of the repository it started in. */
@@ -33,8 +31,6 @@ type World = {
   tokens: number
   window: number
   sessionId: string
-  /** What scripts/auto-run due answers: the run's limit and hard. */
-  due: { limit: number; hard: number }
   files: Record<string, { text: string }>
   rows: { type: string; text: string }[]
   prompts: string[]
@@ -52,7 +48,6 @@ const runState = (fields: Record<string, unknown> = {}) => ({
     active: true,
     session: 'sess-1',
     phase: 'execute',
-    regime: 'normal',
     pending: null,
     plan: 'docs/plan.md',
     compactions: 0,
@@ -159,15 +154,8 @@ function world(on: On, w: World) {
         w.files[AUTO] = { text: JSON.stringify(state) }
       }
       if (verb === 'cd-prefix') return finish(0, w.cdPrefix)
-      if (verb === 'due') {
-        const tokens = Number(words[4])
-        const isDue = tokens >= w.due.limit && state.pending === null
-        if (isDue) state.pending = 'compact'
-        save()
-        return finish(isDue ? 6 : 0, `due: limit=${w.due.limit} hard=${w.due.hard} pending=${String(state.pending ?? 'none')}\n`)
-      }
       if (verb === 'compacted') {
-        Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+        state.compactions = Number(state.compactions) + 1
         save()
         return finish(0)
       }
@@ -188,11 +176,6 @@ function world(on: On, w: World) {
         if (state.pending === 'resume') state.pending = null
         save()
         return finish(0)
-      }
-      if (verb === 'after-compact') {
-        state.pending = null
-        save()
-        return finish(0, 'continue — 100k after compaction; regime normal\n')
       }
       return finish(0)
     }
@@ -222,7 +205,6 @@ const fresh = (fields: Partial<World> = {}, run: { text: string } | null = runSt
   tokens: 100_000,
   window: 1_000_000,
   sessionId: 'sess-1',
-  due: { limit: 300_000, hard: 375_000 },
   files: run === null ? {} : { [AUTO]: run, [BINDING('sess-1')]: binding(B_ROOT) },
   rows: [],
   prompts: [],
@@ -262,36 +244,25 @@ async function begin($: Parameters<TestBody>[0], on: On, w: World) {
 
 describe('auto-run-cleanup-and-long-runs: the cockpit follows the binding (A2)', () => {
   test('A2: a main turn ending on the pending sentinel schedules the stage while the session is in another repository', async ($, on) => {
-    const w = fresh({ tokens: 310_000 }, runState({ pending: 'compact' }))
+    const w = fresh({ tokens: 310_000 }, runState({ pending: 'clear', rebind: true }))
     const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
+    await answer($, SENTINEL('clearing'))
     await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    const compacted = callsOf(w, 'compacted')
-    expect(compacted).toHaveLength(1)
-    expect(compacted[0]!.exit).toBe(0)
-    expect(stateOf(w).compactions).toBe(1)
+    expect(w.commands).toEqual(['/clear'])
+    const rebound = callsOf(w, 'rebind')
+    expect(rebound).toHaveLength(1)
+    expect(rebound[0]!.exit).toBe(0)
+    expect(stateOf(w).pending).toBeNull()
   })
 
   test("A2: the cockpit's run read returns B's run: the same turn, with the binding removed, schedules nothing", async ($, on) => {
-    const w = fresh({ tokens: 310_000 }, runState({ pending: 'compact' }))
+    const w = fresh({ tokens: 310_000 }, runState({ pending: 'clear', rebind: true }))
     delete w.files[BINDING('sess-1')]
     const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
+    await answer($, SENTINEL('clearing'))
     await settle(clock)
-    expect(w.compacts).toEqual([])
+    expect(w.commands).toEqual([])
     expect(w.calls).toEqual([])
-  })
-
-  test('A2: due books the compaction in B and succeeds', async ($, on) => {
-    const w = fresh({ tokens: 310_000 })
-    await begin($, on, w)
-    await bash($)
-    const due = callsOf(w, 'due')
-    expect(due.length).toBeGreaterThanOrEqual(1)
-    expect(due.every(call => call.exit === 0 || call.exit === 6)).toBe(true)
-    expect(due.every(call => primaryOf(call.dir) === B_ROOT || primaryOf(call.dir) === A_ROOT)).toBe(true)
-    expect(stateOf(w).pending).toBe('compact')
   })
 
   test('A2: the switch calls clear --phase in the run\'s checkout and rebinds the new session, both succeeding', async ($, on) => {
@@ -315,64 +286,10 @@ describe('auto-run-cleanup-and-long-runs: the cockpit follows the binding (A2)',
   })
 })
 
-describe('auto-run-cleanup-and-long-runs: the note at the limit (A10)', () => {
-  const PHASES = ['spec', 'plan', 'execute', 'final', 'finish'] as const
-  const limitText = /\b(312k|312,000|312000)\b/
-  for (const phase of PHASES)
-    test(`A10: in ${phase}, a main response past the limit books compact and appends exactly one note with the script's limit`, async ($, on) => {
-      const w = fresh({ tokens: 330_000, due: { limit: 312_000, hard: 390_000 } }, runState({ phase }))
-      await begin($, on, w)
-      await bash($)
-      expect(stateOf(w).pending).toBe('compact')
-      expect(notes(w)).toHaveLength(1)
-      expect(notes(w)[0]).toMatch(limitText)
-      expect(notes(w)[0]).toMatch(/330k/)
-      w.tokens = 340_000
-      await bash($)
-      await bash($)
-      expect(notes(w)).toHaveLength(1)
-    })
-
-  test('A10: in fast mode an auto run still gets the note', async ($, on) => {
-    const w = fresh({ tokens: 330_000, due: { limit: 312_000, hard: 390_000 } })
-    await begin($, on, w)
-    await $.tool.call({ tool: 'Skill', skill: 'dforge:brainstorming' })
-    await goFast($)
-    await bash($)
-    expect(stateOf(w).pending).toBe('compact')
-    expect(notes(w)).toHaveLength(1)
-    expect(notes(w)[0]).toMatch(limitText)
-  })
-
-  test('A10: a compaction re-arms the note', async ($, on) => {
-    const w = fresh({ tokens: 330_000, due: { limit: 312_000, hard: 390_000 } })
-    const clock = await begin($, on, w)
-    await bash($)
-    expect(notes(w)).toHaveLength(1)
-    await answer($, SENTINEL('compacting'))
-    await settle(clock)
-    expect(w.compacts).toHaveLength(1)
-    const state = stateOf(w)
-    w.files[AUTO] = { text: JSON.stringify({ ...state, pending: null }) }
-    w.tokens = 320_000
-    await bash($)
-    expect(notes(w)).toHaveLength(2)
-  })
-
-  test('A10: the limit in the note follows the script when it changes with the phase', async ($, on) => {
-    const w = fresh({ tokens: 380_000, due: { limit: 375_000, hard: 375_000 } }, runState({ phase: 'plan', regime: 'high' }))
-    await begin($, on, w)
-    await bash($)
-    expect(notes(w)).toHaveLength(1)
-    expect(notes(w)[0]).toMatch(/375k/)
-    expect(notes(w)[0]).not.toMatch(/720k|604k/)
-  })
-})
-
 describe('auto-run-cleanup-and-long-runs: no compaction before the step in hand is recorded (A11)', () => {
   for (const phase of ['execute', 'final'] as const)
     test(`A11: in ${phase} no note tells the session to compact before recording the step, and the cockpit compacts nothing mid-step`, async ($, on) => {
-      const w = fresh({ tokens: 310_000, due: { limit: 300_000, hard: 375_000 } }, runState({ phase }))
+      const w = fresh({ tokens: 310_000 }, runState({ phase }))
       await begin($, on, w)
       for (const tokens of [310_000, 375_000, 380_000, 450_000, 700_000, 900_000]) {
         w.tokens = tokens
@@ -380,7 +297,7 @@ describe('auto-run-cleanup-and-long-runs: no compaction before the step in hand 
       }
       expect(notes(w).length).toBeGreaterThanOrEqual(1)
       for (const note of notes(w)) {
-        expect(note).toMatch(/record it, then end the turn on `Auto run: compacting`/)
+        expect(note).toMatch(/record it, then hand off as reference\/auto-run\.md §Clears says/)
         expect(note).not.toMatch(/compact (now|immediately)|now compact|stop (now|what you)|without finishing|before (you )?(finish|record)/i)
       }
       expect(w.compacts).toEqual([])
@@ -456,32 +373,5 @@ describe('auto-run-cleanup-and-long-runs: notes only when due (A14)', () => {
     w.tokens = 900_000
     await bash($)
     expect(notes(w).length).toBeGreaterThanOrEqual(1)
-  })
-})
-
-describe('auto-run-cleanup-and-long-runs: prompts name the run\'s checkout (A44)', () => {
-  const afterCompaction = async ($: Parameters<TestBody>[0], on: On, w: World) => {
-    const clock = await begin($, on, w)
-    await answer($, SENTINEL('compacting'))
-    await settle(clock)
-    await clock.advance(5_000)
-    await settle(clock)
-    return w.prompts
-  }
-
-  test("A44: with the run bound and its checkout outside the session's starting directory the after-compaction prompt contains cd '<checkout>' &&", async ($, on) => {
-    const w = fresh({ tokens: 310_000, cdPrefix: `${CD_B} ` }, runState({ pending: 'compact' }))
-    const prompts = await afterCompaction($, on, w)
-    expect(w.compacts).toHaveLength(1)
-    expect(prompts.length).toBeGreaterThanOrEqual(1)
-    expect(prompts.some(prompt => prompt.includes(CD_B))).toBe(true)
-  })
-
-  test("A44: with the checkout inside the session's starting directory the prompt has no cd prefix", async ($, on) => {
-    const w = fresh({ cwd: B_CWD, root: B_ROOT, tokens: 310_000, cdPrefix: '' }, runState({ pending: 'compact' }))
-    const prompts = await afterCompaction($, on, w)
-    expect(w.compacts).toHaveLength(1)
-    expect(prompts.length).toBeGreaterThanOrEqual(1)
-    expect(prompts.some(prompt => prompt.includes(CD_B))).toBe(false)
   })
 })

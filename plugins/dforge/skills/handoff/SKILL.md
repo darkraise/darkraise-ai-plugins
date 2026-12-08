@@ -36,11 +36,12 @@ cleanly."
 - On Codex: after every 3 completed tasks, or after any task that needed 3 or
   more fix rounds. The budget line there reports a measured number with an
   `unknown` verdict, and the measured number does not override it.
-- An auto run ([auto-run.md](../../reference/auto-run.md)) hands off for
-  a compaction that left too much. A saved plan moves through the switch instead
-  (auto-run.md §The switch): only steps 0-3 below run, and the cockpit clears
-  the session. It also clears before finishing
-  (auto-run.md §Finishing), through dforge:finishing-a-development-branch.
+- An auto run ([auto-run.md](../../reference/auto-run.md)) hands off when a
+  budget line says `handoff`, in every phase, as an attended session does. A
+  saved plan moves through the switch instead (auto-run.md §The switch): only
+  steps 0-3 below run, and the cockpit clears the session. It also clears
+  before finishing (auto-run.md §Finishing), through
+  dforge:finishing-a-development-branch.
   On a handoff run steps 0-4 only: no resume guide, and the message does
   not print the next-step block, since the cockpit submits its first prompt.
   Return to the step that invoked this skill,
@@ -153,7 +154,9 @@ cleanly."
    - Execution: `scripts/next-step --notes <notes> PLAN_FILE`.
    - Design phase: `scripts/next-step --notes <notes> --draft DRAFT_FILE --next "<the next action, naming its skill>"`,
      for example `--next "Write the implementation plan with dforge:writing-plans."`
-     Once a plan file exists, DRAFT_FILE is the plan.
+     Once a plan file exists, DRAFT_FILE is the plan. In an auto run's `spec`
+     or `plan` phase the next action is the one auto-run.md §Clears gives,
+     which names the run.
    - Unplanned work: `scripts/next-step --notes <notes> --adhoc --phase <design|build> --next "<the next action, naming its skill>"`.
      The phase is `design` when the next action, or any item the next
      session may pick up, is unscoped or awaits a design decision or

@@ -271,7 +271,7 @@ jq '.phase = "execute" | .branch = "auto/tc"' "$(run_state_file "$AST_REPO")" > 
 run bash "$BRIEF" --open docs/auto-plan.md 1
 CLAUDE_CODE_SESSION_ID=s-tc run bash "$CLOSE" docs/auto-plan.md 1 "$CP"
 check "auto: task-close prints one budget line (A13)" \
-  "$rc|$(grep -c '^budget' <<<"$out")|$(tail -n 1 <<<"$out" | cut -c1-12)" "0|1|budget (auto"
+  "$rc|$(grep -c '^budget' <<<"$out")|$(tail -n 1 <<<"$out" | cut -c1-14)" "0|1|budget (final)"
 # A task-complete that fails with any status but 5 leaves the completion
 # unrecorded: task-close says so and exits 1.
 KIT="$TMP/kit"; mkdir -p "$KIT"; cp -R "$P/scripts" "$P/.claude-plugin" "$KIT/"

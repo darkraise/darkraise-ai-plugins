@@ -93,18 +93,14 @@ host, `rollout` (the session's own rollout file). `, window session file`
 follows it when the cockpit's state file gave the window. A line whose budget
 cannot be computed (the window is unknown and no pinned task budget applies)
 names no budget: `unknown — unknown — <reason>` when the size is unknown too,
-`<t>k measured — unknown — the model's window is unknown` when it is not. In
-an auto run an unknown window is never a size-based compaction or handoff: the
-line reads `unknown`, sets nothing pending, and a pending compaction settles
-to continue. `unknown` is
-never a reason to stop: carry on, as dforge:executing-plans and auto-run.md
-§The budget line say. The session still ends at §Stops and, on Codex, on the
+`<t>k measured — unknown — the model's window is unknown` when it is not.
+`unknown` is never a reason to stop, in an auto run either: carry on, as
+dforge:executing-plans and auto-run.md §The budget line say. The session still ends at §Stops and, on Codex, on the
 count rule.
 
 `scripts/task-brief` and `scripts/review-package` print it as their last line,
 so checking before every task and every review costs no extra request.
-`scripts/context-size` prints it on demand (exit 0 ok, 5 handoff, 6 compact
-in an auto run, 3 unknown);
+`scripts/context-size` prints it on demand (exit 0 ok, 5 handoff, 3 unknown);
 `scripts/repo-audit` includes it. Only the verdict matters: a high percentage
 under `ok` is not a reason to stop.
 
@@ -127,7 +123,7 @@ under `ok` is not a reason to stop.
   `Task N: complete` line, then hand off. Start no new task.
 - **brainstorming:** `context-size --plan` once, after the spec is committed.
   Below its limit the plan is written in the same session. In an auto run it
-  does not run: the plan is always written in the same session.
+  does not run: `scripts/auto-run phase plan` prints that line.
 - **Anywhere:** `context-size` when in doubt.
 
 ## Stops
@@ -175,21 +171,25 @@ past it up to the hard limit (581k), and compaction fires at about 744k.
 ## Auto run
 
 While an auto run is bound to the session ([auto-run.md](auto-run.md)), every
-budget line but `context-size --plan` prints the run's own verdict,
-`budget (auto…)`, and `context-size` exits 6 on `compact`. Every phase
-measures against the run's limit: the task budget, or 90% of the compaction
-window once a compaction has left 85% of the task budget or more; in `spec`,
-`plan`, `final` and `finish` that high limit is capped at the hard limit. In
-`execute`, `task-close` and `task-brief` say `compact` from the limit minus
-20% of the task budget, so the compaction falls between two tasks. A
-compaction that leaves 85% of the window or more hands off, and the cockpit
-clears and resumes the session, except in the `plan`, `final` and `finish`
-phases, which never hand off. Three compactions in `spec`, `plan`, `final` or
-`finish` with no ledger line, commit or saved draft between them stop the run
-(`3 compactions in <phase> without progress`). `auto-run phase plan`,
-`phase execute`, `phase final`, `task-complete` and `ruling add` print the
-budget line last. The tail rule, the final-phase limit and
-relaxed mode do not apply to it. Finishing runs in a session of its own.
+budget line is the attended one above: the same label, limit, verdict and
+exit status for the same kind, in strict and in relaxed mode. A run never
+compacts on its own account; on `handoff` it finishes the step in hand and
+hands off, in every phase. Two things are the run's own:
+
+- **The early boundary.** In `execute`, the plain task line `task-close` and
+  `task-brief` print says `handoff` from its limit minus 20% of the task
+  budget (240k at a 300k budget), so the handoff falls between two tasks.
+  A `--tail R`, `--final`, `--plan` or `--finish` line has none.
+- **The cockpit performs the clear and the resume.** After dforge:handoff,
+  the session runs `scripts/auto-run clear` and ends on `Auto run: clearing`;
+  the cockpit clears it and submits the handoff's first prompt
+  (auto-run.md §Clears). The third such clear in a row without a completed
+  task, or outside `execute` without progress, stops the run.
+
+`auto-run phase plan`, `phase execute`, `phase final`, `task-complete` and
+`ruling add` print the budget line last, with the kind of the run's phase. A
+compaction is counted and changes nothing else (auto-run.md §After a
+compaction). Finishing runs in a session of its own.
 
 ## Idle
 

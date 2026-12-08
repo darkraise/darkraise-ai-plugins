@@ -248,8 +248,6 @@ auto-run|repo|opt|ruling add 'a ruling'
 auto-run|repo|opt|decision add --id d1 --question 'Which store, again?'
 auto-run|repo|opt|decision clear
 auto-run|repo|opt|compacted
-auto-run|repo|opt|verdict --budget 465000 --window 800000 --tokens 10000
-auto-run|repo|opt|after-compact
 auto-run|repo|opt|failure
 auto-run|repo|opt|api-error
 auto-run|repo|opt|total holds
