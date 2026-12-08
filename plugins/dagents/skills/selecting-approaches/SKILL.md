@@ -87,7 +87,9 @@ send that choice to the advisor.
 ## Run advisor
 
 State your chosen approach in a paragraph, with the candidates you rejected and
-why, then dispatch one `dagents:judge-opus` to score it,
+why. First run `scripts/seat-floor --kind approach dagents:judge-opus` and
+dispatch the seat its `seat=` line names, once, to score it (a raised seat is
+the session's own model),
 naming the report file `<state>/approaches-<decision>-advisor-report.md`:
 write nothing else, and reply in at most 10 lines; its `## Verdict` section
 holds `verdict: sound | wrong`. The judge answers one question: is this

@@ -151,8 +151,10 @@ scoped to the wave's module:
    strengthen a kept one, and re-run.
 4. Coverage of the module does not drop either. Both must hold.
 
-**Without one**, the faults must still be caught. Before changing anything,
-dispatch dforge:judge-opus with the *fault* prompt in
+**Without one**, the faults must still be caught. First run
+`scripts/seat-floor --kind test-simplifier dforge:judge-opus` and dispatch the
+seat its `seat=` line names; a raised seat is the session's own model. Before
+changing anything, dispatch that seat with the *fault* prompt in
 [simplify-judge.md](references/simplify-judge.md): for each candidate it names
 three to five concrete faults that candidate catches today. Then make the wave's
 changes and, for each named fault, apply it to the production code as a
@@ -164,7 +166,9 @@ the last revert, `git status --porcelain` shows no production file.
 ### Verification
 
 Commit the wave, including its ledger section with the evidence, before the
-judge runs, and dispatch dforge:judge-opus with the *ruling* prompt in
+judge runs, and dispatch the seat
+`scripts/seat-floor --kind test-simplifier dforge:judge-opus` names with the
+*ruling* prompt in
 [simplify-judge.md](references/simplify-judge.md), naming that SHA and carrying
 its `git show` output, since the judge has no Bash. The working tree stays
 clean at that SHA until the verdict returns.

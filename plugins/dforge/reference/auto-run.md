@@ -224,7 +224,8 @@ background run and no turn end:
 2. **Opus, on an API budget first.** During execution, the ruling seat
    (`dforge:judge-opus`) as the execution skills dispatch it; CONFIRMED-GAP,
    PARK and AMEND are carried out as always. Before execution (a spec or
-   planning choice), the seat is given the question, its options with your
+   planning choice), the seat is the one
+   `scripts/seat-floor --kind ruling dforge:judge-opus` names; it is given the question, its options with your
    recommendation first, the spec's path and the plan's path when one
    exists; it is asked for `ruling: <choice> — <reason>` or `no ruling`,
    told the report file `<state>/rulings-preexec-<run id>-<k>-report.md` (the
@@ -251,7 +252,9 @@ background run and no turn end:
    the subscription seat directly: a `preflight` ruling, the fresh dispatch
    after `plan-amend` rejects an AMEND, and the independent confirmation
    of a Header amendment. A ruling the route gives to
-   `dforge:judge-sonnet-high` is dispatched as today.
+   `dforge:judge-sonnet-high` is dispatched as today. A ruling whose route
+   prints a raised seat goes to that seat directly and skips
+   `scripts/run-api-judge`.
 
    When `decisionApi` is `shadow` and this rung ruled a choice item, run
    `scripts/decide record --id <id> --ruling "<the option it chose, or other>"`.

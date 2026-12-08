@@ -49,7 +49,7 @@ STATE_DIR=$(bash <plugin-root>/scripts/dagents-path state) && [ -n "$STATE_DIR" 
   [ -s "$DIFF_FILE" ] && ! git diff --quiet "$BASE_SHA..$HEAD_SHA" || { echo "no diff file written: do not dispatch" >&2; false; }
 ```
 
-Dispatch `dagents:judge-opus` as `subagent_type`, with no `model` or `effort` argument, filling the template at [code-reviewer.md](references/code-reviewer.md). The judge has no shell and writes only its report file: the diff file is its view of the change, and its reply of at most 10 lines names the report.
+First run `scripts/seat-floor --kind requested dagents:judge-opus` and dispatch the seat its `seat=` line names; a raised seat is the session's own model. Dispatch it as `subagent_type`, with no `model` or `effort` argument, filling the template at [code-reviewer.md](references/code-reviewer.md). The judge has no shell and writes only its report file: the diff file is its view of the change, and its reply of at most 10 lines names the report.
 
 **Placeholders:**
 - `[DESCRIPTION]` - Brief summary of what you built
@@ -82,7 +82,7 @@ You: Let me request code review before proceeding.
 BASE_SHA=$(git log --oneline | grep "Task 1" | head -1 | awk '{print $1}')
 HEAD_SHA=$(git rev-parse HEAD)
 
-[Write the diff file, then dispatch dagents:judge-opus]
+[Write the diff file, run seat-floor, then dispatch the seat it names]
   DESCRIPTION: Added verifyIndex() and repairIndex() with 4 issue types
   DIFF_FILE: /home/me/project/.dagents/review-3df7661.diff
   PLAN_OR_REQUIREMENTS: Task 2 from <docs>/plans/deployment-plan.md

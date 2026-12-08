@@ -4,7 +4,7 @@ Use this template when dispatching the architecture critic: step 10 of the
 architectural checklist, after the spec self-review and before the spec review.
 
 ```
-Subagent (dforge:judge-opus; on a Codex host, a native judge at rank 8 or above):
+Subagent (the seat `scripts/seat-floor --kind critic dforge:judge-opus` names; on a Codex host, a native judge at rank 8 or above):
   description: "Critique the spec's design"
   prompt: |
     You are a principal engineer reviewing a design before anyone builds it.

@@ -136,5 +136,22 @@ check "A89: the transcript alone names the model" "$(sed -n 1p <<<"$out")" "skip
 check "A89: the transcript alone names the model (no state directory)" \
   "$([ -e "$HOME/.claude/dagents/sessions/state" ] && echo present || echo absent)" "absent"
 
+# --- A12: a skill that dispatches a judge by name runs seat-floor first ---
+# Wording a model follows: the table pins that each dispatch names the command
+# and its kind, which no script-level check can reach.
+while read -r file kind; do
+  check "A12: each direct judge dispatch runs seat-floor first ($file)" \
+    "$(grep -qF -- "seat-floor --kind $kind" "$P/$file" 2>/dev/null && echo named || echo missing)" "named"
+done <<'TABLE'
+skills/test-simplifier/SKILL.md test-simplifier
+skills/closing-a-milestone/SKILL.md milestone
+skills/distilling-docs/SKILL.md distillation
+skills/selecting-approaches/SKILL.md approach
+skills/using-dagents/SKILL.md read-only
+skills/ui-ux/references/walkthrough.md ui-proof
+skills/requesting-code-review/SKILL.md requested
+skills/brainstorming/references/architecture-critic.md critic
+TABLE
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

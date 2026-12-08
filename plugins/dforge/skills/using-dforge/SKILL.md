@@ -47,7 +47,7 @@ If a skill might apply, invoke it before any response or action, clarifying ques
 
 ## Seats
 
-Every dispatch names a seat: a `dforge:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks (register rows, findings, a claim) go to `dforge:judge-sonnet-high`, or `dforge:judge-opus` across several files.
+Every dispatch names a seat: a `dforge:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks (register rows, findings, a claim) go to `dforge:judge-sonnet-high`, or `dforge:judge-opus` across several files. First run `scripts/seat-floor --kind read-only <seat>` and dispatch its `seat=`.
 
 ## Process Depth
 

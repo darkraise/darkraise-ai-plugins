@@ -18,7 +18,7 @@ digraph brainstorming {
     "Offer an auto run\n(once, unless autoRun=off)" [shape=box];
     "Write design doc" [shape=box];
     "Spec self-review\n(one round, shown)" [shape=box];
-    "Architecture critic\n(one judge-opus round)" [shape=box];
+    "Architecture critic\n(one judge-opus round)" [shape=box, label="Architecture critic\n(one judge-opus round;\nskipped below the session's model)"];
     "User reviews spec?" [shape=diamond];
     "Invoke writing-plans skill" [shape=doublecircle];
     "Hidden complexity? Upgrade path" [shape=box];
