@@ -13,7 +13,11 @@
 # Exit: 0 when every command passed or reused a pass (and for none); 1 when any
 # command failed or could not launch, its line then reading
 # "ci: <cmd> — FAIL (exit <code>)"; 2 on a usage error, an unreadable plan, a
-# missing or malformed **CI:** line, or commands to run outside a git checkout.
+# missing or malformed **CI:** line, or commands to run outside a git checkout;
+# 3 busy: suite-run answered "suite: busy" for a command, whose line reads
+# "ci: <cmd> — busy" and is the last one printed. No later command runs and
+# the suite-run output, whose waiting lines name the slot's holder, goes to
+# stderr.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -92,6 +96,12 @@ status=0
 for cmd in "${cmds[@]}"; do
   out=$(bash "$HERE/suite-run" -- bash -c "$cmd" 2>&1)
   code=$?
+  # Keyed on the line, never on exit 75, which a command may return itself.
+  if [ "$(printf '%s\n' "$out" | tr -d '\r' | grep -cxF 'suite: busy')" -gt 0 ]; then
+    printf 'ci: %s — busy\n' "$cmd"
+    printf '%s\n' "$out" >&2
+    exit 3
+  fi
   verdict=$(printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^suite: //p' | head -n 1)
   # No verdict line means suite-run stopped before running the command.
   if [ -z "$verdict" ]; then
