@@ -7,6 +7,12 @@ first. Then nothing in this skill waits on your human partner:
 - **An approach or planning choice** you would ask about goes up the ladder
   in auto-run.md §Rulings, from its first rung.
   dforge:selecting-approaches runs as usual otherwise.
+- **A `handoff` budget line, or the cockpit's note:** finish the step in
+  hand, the plan draft or the review round through its saved file, then hand
+  off as auto-run.md §Clears says. Before `attach` that is dforge:handoff's
+  draft handoff, whose draft is the plan file once one is saved and the spec
+  before that, then `scripts/auto-run clear`; after `attach` the switch below
+  follows at once and answers the line.
 - **At the review cap,** a Critical finding or a score of 8 or below goes on
   the pending list, and the Fable batch rules on it with the rest.
 - **Once the plan is reviewed:**
