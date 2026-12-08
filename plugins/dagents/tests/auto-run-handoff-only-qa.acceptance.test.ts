@@ -2,8 +2,8 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { On, RenderElement, SessionMessage } from 'claude-code'
 
-// Acceptance tests (QA seat) for the dagents half (A15) of
-// docs/dforge/specs/2026-12-07-auto-run-handoff-only-design.md, the cockpit
+// Acceptance tests (QA seat) for the dagents half (A15) of the spec
+// 2026-12-07-auto-run-handoff-only-design.md, the cockpit
 // halves of A7, A8, A9, A11, A12, A13 and A14. The cockpit is reached only
 // through the engine's events: the files it reads, the scripts/auto-run calls
 // it makes, the commands it runs, the prompts it submits and the rows it
