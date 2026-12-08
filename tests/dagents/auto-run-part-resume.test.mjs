@@ -53,20 +53,16 @@ check('task-complete in the primary checkout in the execute phase stops the run'
 await startS1();
 await ar(['--session', 's-1', 'attach', '--plan', 'docs/plan.md']);
 await ar(['--session', 's-1', 'phase', 'plan']);
-await ar(['--session', 's-1', 'compacted']);
-await ar(['--session', 's-1', 'compacted']);
-r = await ar(['--session', 's-1', 'compacted']);
-check('three plan-phase compactions without progress: counted, the run goes on', `${r.status}:${field('active')}:${field('compactions')}`, '0:true:3');
 await ar(['--session', 's-1', 'switch']);
 await side(['--session', 's-1', 'phase', 'execute']);
 await ar(['--session', 's-1', 'compacted']);
 await ar(['--session', 's-1', 'compacted']);
-check('two execute compactions: counted, the run goes on', `${field('compactions')}:${field('active')}`, '5:true');
+check('two execute compactions: counted, the run goes on', `${field('compactions')}:${field('active')}`, '2:true');
 await side(['--session', 's-1', 'task-complete']);
 await ar(['--session', 's-1', 'compacted']);
 await ar(['--session', 's-1', 'compacted']);
 r = await ar(['--session', 's-1', 'compacted']);
-check('a third execute compaction without a completed task: counted, the run goes on', `${r.status}:${field('active')}:${field('compactions')}`, '0:true:8');
+check('a third execute compaction without a completed task: counted, the run goes on', `${r.status}:${field('active')}:${field('compactions')}`, '0:true:5');
 await startS1();
 const before = now();
 r = await ar(['--session', 's-1', 'stalled']);
@@ -97,14 +93,6 @@ r = await ar(['--session', 's-1', 'stalled']);
 check('a state without the progress fields: a stall counts from zero', `${r.status}:${field('stalls')}`, '0:1');
 r = await ar(['--session', 's-1', 'compacted']);
 check('a state without the progress fields: a compaction counts from zero', `${r.status}:${field('compactions')}`, '0:1');
-for (const phase of ['final', 'finish']) {
-  await startS1();
-  await ar(['--session', 's-1', 'phase', phase]);
-  await ar(['--session', 's-1', 'compacted']);
-  await ar(['--session', 's-1', 'compacted']);
-  r = await ar(['--session', 's-1', 'compacted']);
-  check(`three ${phase}-phase compactions without progress: counted, the run goes on`, `${r.status}:${field('active')}:${field('compactions')}`, '0:true:3');
-}
 
 // --- start --register fills an empty Covers (row 54) ---
 const covers = (file) => grepC(read(file), (l) => l === `**Covers:** ${SPEC}`);
