@@ -5,16 +5,27 @@
 #
 # One row per run goes to <state>/suites.tsv (<state> is `dforge-path state`):
 #   <HEAD sha> <clean|dirty> <command> <exit> <log path> <end epoch> <duration seconds>
-# separated by tabs, the command's arguments shell-quoted (printf %q) so two
-# commands that split the same text differently never share a row. The
-# duration is the command's wall time in whole seconds; a row written by an
-# earlier version has six columns and no duration. The output goes to
+#   <tree id> <task|heavy> <seconds waited for a slot> <run|reused|ci:<run id>>
+# eleven columns separated by tabs, the command's arguments shell-quoted
+# (printf %q) so two commands that split the same text differently never share
+# a row. The duration is the command's wall time in whole seconds, or "-" where
+# none is known; a row written by an earlier version has six or seven columns.
+# No column is ever empty: tab is IFS whitespace, so a shell read would close
+# the gap and shift the columns after it. The output goes to
 # <state>/suites/<start epoch>-<pid>.log, so the log name holds the run's start
 # and column 6 its end. Clean
 # means `git status --porcelain --untracked-files=all` printed nothing before
 # and after the run, and that HEAD did not move during it; ignored files, such
-# as a local .env, are outside the guarantee. A pass is reused only from a row with the same HEAD, the same
-# command and exit 0, clean when it ran and clean now. A dirty tree never
+# as a local .env, are outside the guarantee. A pass is reused only from a row with the same tree (a
+# row of an earlier version, which holds no tree: the same HEAD), the same
+# command and exit 0, clean when it ran and clean now. A reuse appends a row of
+# its own for the current HEAD, its source "reused", holding the log, end time
+# and duration of the run it rests on, so a chain of reuses keeps naming that
+# run. A row whose source is ci:<run id> was written for a CI run and holds the
+# run's URL in place of a log path. --from CHECKOUT also searches that
+# checkout's record, and copies the log it finds there into this checkout's
+# suites/, since the other checkout may be removed next. --no-reuse runs
+# whatever the record holds. A dirty tree never
 # reuses and never records a reusable row. Run from a subdirectory of the
 # checkout, the command is recorded as "(<subdir>) <command>", so the same
 # command run in two directories is two commands.
@@ -24,14 +35,14 @@
 # setting says how many run at one time across every checkout, and heavyRunWait
 # how many seconds a run waits for one (SUITE_RUN_SLOT_WAIT stands in for that
 # setting in tests). HEAD and the clean state are read again once the slot is
-# had, a pass recorded meanwhile is reused, and the timeout and the duration
+# had, a pass recorded meanwhile is reused (unless --no-reuse), and the timeout and the duration
 # count from there. The slot is kept until the row is written, so the next run
 # of the same command reads it. The holder's command runs with
 # DR_HEAVY_RUN_HELD=1, and a run that starts with it set takes no slot, so a
 # suite never waits on the run that started it. A --tier task run takes none
 # either.
 #
-# Usage: suite-run [--timeout SECONDS] [--tier task|heavy] -- COMMAND [ARG ...]
+# Usage: suite-run [--timeout SECONDS] [--tier task|heavy] [--no-reuse] [--from CHECKOUT] -- COMMAND [ARG ...]
 # Output: while a heavy run waits for a slot, at once and then at the heartbeat
 #         interval,
 #           suite-run: waiting for the heavy-run lock (<holder checkout>, held <m>m, <n> slot(s))
@@ -40,6 +51,7 @@
 #         (SUITE_RUN_HEARTBEAT overrides the interval and SUITE_RUN_KILL_AFTER
 #         the 10 seconds timeout waits after TERM, both for tests); then one of
 #           suite: reused pass at <sha7> (<age>)
+#           suite: reused pass at <sha7> (<age>; CI run <id>)
 #           suite: pass (exit 0)
 #           suite: FAIL (exit <code>)
 #         and, when it read them, "counts: <pass> pass, <fail> fail"; on a
@@ -59,10 +71,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/heavy-slot.sh"
 
 die() { printf 'suite-run: %s\n' "$1" >&2; exit 2; }
-usage() { die "usage: suite-run [--timeout SECONDS] [--tier task|heavy] -- COMMAND [ARG ...]"; }
+usage() { die "usage: suite-run [--timeout SECONDS] [--tier task|heavy] [--no-reuse] [--from CHECKOUT] -- COMMAND [ARG ...]"; }
 
 secs=3600
 tier=heavy
+no_reuse=""
+from=""
 while [ $# -gt 0 ]; do
   case $1 in
     --timeout)
@@ -72,6 +86,10 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || usage
       case $2 in task|heavy) tier=$2 ;; *) usage ;; esac
       shift 2 ;;
+    --no-reuse) no_reuse=1; shift ;;
+    --from)
+      [ $# -ge 2 ] && [ -n "$2" ] || usage
+      from=$2; shift 2 ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -87,6 +105,12 @@ mkdir -p "$state/suites" || die "cannot create $state/suites"
 dforge_self_ignore "$state"
 
 record="$state/suites.tsv"
+# A --from checkout that is gone, or holds no record, has no pass to offer.
+from_record=""
+if [ -n "$from" ] && [ -d "$from" ]; then
+  from_state=$(cd "$from" && bash "$HERE/dforge-path" state 2>/dev/null | tr -d '\r') || from_state=""
+  [ -z "$from_state" ] || from_record="$from_state/suites.tsv"
+fi
 command_text=$(printf '%q ' "$@")
 command_text=${command_text% }
 subdir=$(git rev-parse --show-prefix 2>/dev/null | tr -d '\r')
@@ -107,11 +131,13 @@ age() { # age SECONDS
   else printf '%sd' $(($1 / 86400)); fi
 }
 
-# read_checkout — HEAD and whether the tree is clean, as they are now.
+# read_checkout — HEAD, its tree and whether the checkout is clean, as they are now.
 read_checkout() {
   head=$(git rev-parse HEAD 2>/dev/null | tr -d '\r') || head=""
   [ -n "$head" ] || die "the checkout has no commit"
   short=${head:0:7}
+  tree=$(git rev-parse "$head^{tree}" 2>/dev/null | tr -d '\r') || tree=""
+  [ -n "$tree" ] || die "cannot read the tree of $short"
   clean_before=dirty
   if is_clean; then clean_before=clean; fi
   # HEAD read before the status: a checkout between the two would match a clean
@@ -119,18 +145,57 @@ read_checkout() {
   [ "$(git rev-parse HEAD 2>/dev/null | tr -d '\r')" = "$head" ] || clean_before=dirty
 }
 
-# reuse_lookup — end the run on a recorded clean pass of this command at HEAD.
-reuse_lookup() {
-  local hit hit_log hit_epoch now
-  [ "$clean_before" = clean ] && [ -f "$record" ] || return 0
-  hit=$(tr -d '\r' < "$record" | H=$head C=$command_text awk -F'\t' '
-    $1 == ENVIRON["H"] && $2 == "clean" && $3 == ENVIRON["C"] && $4 == "0" { row = $5 "\t" $6 }
+# reuse_find RECORD — the last row of RECORD that holds a clean pass of this
+# command for this tree (a row of an earlier version: for this HEAD), as
+# hit_sha, hit_log, hit_epoch, hit_took and hit_source. Returns 1 without one.
+reuse_find() {
+  local row
+  [ -f "$1" ] || return 1
+  row=$(tr -d '\r' < "$1" | H=$head T=$tree C=$command_text awk -F'\t' '
+    $2 == "clean" && $3 == ENVIRON["C"] && $4 == "0" && (NF >= 8 ? $8 == ENVIRON["T"] : $1 == ENVIRON["H"]) {
+      row = $1 "\t" $5 "\t" $6 "\t" ($7 == "" ? "-" : $7) "\t" ($11 == "" ? "-" : $11)
+    }
     END { if (row != "") print row }')
-  [ -n "$hit" ] || return 0
-  hit_log=${hit%%$'\t'*} hit_epoch=${hit##*$'\t'}
+  [ -n "$row" ] || return 1
+  IFS=$'\t' read -r hit_sha hit_log hit_epoch hit_took hit_source <<<"$row"
+}
+
+reuse_row() {
+  printf '%s\tclean\t%s\t0\t%s\t%s\t%s\t%s\t%s\t0\treused\n' \
+    "$head" "$command_text" "$hit_log" "$hit_epoch" "$hit_took" "$tree" "$tier" >> "$record"
+}
+
+# reuse_lookup — end the run on a recorded clean pass of this command for this
+# tree, from this checkout's record or else the --from checkout's.
+reuse_lookup() {
+  local now copy ci=""
+  [ -z "$no_reuse" ] && [ "$clean_before" = clean ] || return 0
+  if ! reuse_find "$record"; then
+    [ -n "$from_record" ] && reuse_find "$from_record" || return 0
+    case $hit_log in
+      http://* | https://*) ;;
+      *)
+        copy="$state/suites/${hit_log##*/}"
+        if [ -e "$copy" ] || cp -- "$hit_log" "$copy" 2>/dev/null; then hit_log=$copy; fi
+        ;;
+    esac
+  fi
+  # A reuse that rests on a CI row keeps the run's URL as its log, so a later
+  # reuse reads the run id from there.
+  case $hit_source in
+    ci:*) ci=${hit_source#ci:} ;;
+    reused)
+      case $hit_log in
+        http://* | https://*) ci=${hit_log%/}; ci=${ci##*/} ;;
+      esac
+      ;;
+  esac
   now=$(date +%s)
-  printf 'suite: reused pass at %s (%s)\n' "$short" "$(age $((now - hit_epoch)))"
+  printf 'suite: reused pass at %s (%s%s)\n' "${hit_sha:0:7}" "$(age $((now - hit_epoch)))" "${ci:+; CI run $ci}"
   printf 'log: %s\n' "$hit_log"
+  if ! { lock=$(dr_lock_base "$record") && dr_locked "$lock" reuse_row; }; then
+    echo "suite-run: suites.tsv is busy; this reuse is not recorded" >&2
+  fi
   exit 0
 }
 
@@ -197,7 +262,8 @@ if [ "$recorded" = clean ] && ! is_clean; then recorded=dirty; fi
 # alone, so its row proves nothing about $head.
 if [ "$recorded" = clean ] && [ "$(git rev-parse HEAD 2>/dev/null | tr -d '\r')" != "$head" ]; then recorded=dirty; fi
 record_row() {
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$head" "$recorded" "$command_text" "$code" "$log" "$end" "$((end - start))" >> "$record"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\trun\n' \
+    "$head" "$recorded" "$command_text" "$code" "$log" "$end" "$((end - start))" "$tree" "$tier" "$HEAVY_SLOT_WAITED" >> "$record"
 }
 if ! { lock=$(dr_lock_base "$record") && dr_locked "$lock" record_row; }; then
   echo "suite-run: suites.tsv is busy; this run is not recorded" >&2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# suite-run records a command's run per HEAD, reuses a clean pass at the same
-# HEAD, and prints a digest that never reports a failure as silence. Every case
+# suite-run records a command's run per HEAD, reuses a clean pass of the same
+# tree, and prints a digest that never reports a failure as silence. Every case
 # works in a throwaway git repository; HOME points into the temporary directory.
 set -uo pipefail
 
@@ -78,7 +78,9 @@ has "a pass prints its verdict" "$out" "suite: pass (exit 0)"
 has "a pass prints the counts it read" "$out" "counts: 3 pass, 0 fail"
 check "the digest ends with the log path" "$(printf '%s\n' "$out" | tail -n 1 | cut -c1-5)" "log: "
 check "the command ran once" "$(runs)" "1"
-check "the row has seven fields" "$(last_row | awk -F'\t' '{print NF}')" "7"
+check "A40: a run row has eleven columns" "$(last_row | awk -F'\t' '{print NF}')" "11"
+check "A40: the row records the tree" "$(field 8)" "$(git -C "$REPO" rev-parse 'HEAD^{tree}')"
+check "A40: a run inside a held slot records its tier, no wait and its source" "$(last_row | cut -f9-11 | tr '\t' ' ')" "heavy 0 run"
 check "the row records HEAD" "$(field 1)" "$HEAD1"
 check "the row records a clean tree" "$(field 2)" "clean"
 check "the row records the command" "$(field 3)" "bash $TMP/probe.sh 0 $TMP/out-tap-pass"
@@ -91,7 +93,7 @@ probe 0 "$TMP/out-tap-pass"
 check "a repeat at the same HEAD exits 0" "$rc" "0"
 has "a repeat reuses the pass" "$out" "suite: reused pass at ${HEAD1:0:7} ("
 check "a reuse does not run the command" "$(runs)" "1"
-check "a reuse records no row" "$(rows)" "1"
+check "A34: a reuse records a row of its own" "$(rows) $(field 11)" "2 reused"
 
 probe 0 "$TMP/out-opaque"
 check "another command runs" "$(runs)" "2"
@@ -279,6 +281,123 @@ out=$(cd "$REPO" && PATH="$(path_entry "$TMP/shim"):$PATH" bash "$SUITE" -- bash
 check "a HEAD switch during the clean check runs the command" "$(runs)" "$((before + 1))"
 lacks "a HEAD switch during the clean check: no reuse" "$out" "suite: reused pass"
 
+# --- the record's columns, and reuse by tree -----------------------------------
+# A fresh repository, so every case reads rows it wrote itself. probe.sh ignores
+# a third argument, which gives each case a command of its own.
+new_repo() { # new_repo DIR
+  git init -q -b main "$1"
+  git -C "$1" config user.name Tester
+  git -C "$1" config user.email tester@example.com
+  printf 'one\n' > "$1/a.txt"
+  git -C "$1" add a.txt
+  git -C "$1" commit -q -m one
+}
+REPO="$TMP/tree"
+new_repo "$REPO"
+RECORD="$REPO/.dforge/suites.tsv"
+PASS="$TMP/out-tap-pass"
+tree_id() { git -C "$REPO" rev-parse 'HEAD^{tree}'; }
+empty_commit() { git -C "$REPO" commit -q --allow-empty -m "$1"; }
+head_sha() { git -C "$REPO" rev-parse HEAD; }
+
+run --tier task -- bash "$TMP/probe.sh" 0 "$PASS" a40
+check "A40: a task-tier row has eleven columns" "$(last_row | awk -F'\t' '{print NF}')" "11"
+check "A40: a task-tier row records its tree, tier, wait and source" "$(last_row | cut -f8-11 | tr '\t' ' ')" "$(tree_id) task 0 run"
+
+probe 0 "$PASS" a34
+X=$(head_sha)
+run_row=$(last_row)
+# A second passes, so a reuse row stamped with its own time would differ.
+sleep 1
+empty_commit e1
+before=$(runs) n=$(rows)
+probe 0 "$PASS" a34
+has "A34: a pass is reused at another commit with the same tree" "$out" "suite: reused pass at ${X:0:7} ("
+check "A34: the reuse does not run the command" "$(runs)" "$before"
+check "A34: the reuse row names the new HEAD and its source" \
+  "$(rows) $(last_row | cut -f1,2,4,8,9,10,11 | tr '\t' ' ')" "$((n + 1)) $(head_sha) clean 0 $(tree_id) heavy 0 reused"
+check "A34: the reuse ends on the log of the run" "$(printf '%s\n' "$out" | tail -n 1)" "log: $(cut -f5 <<<"$run_row")"
+check "A62: a reuse row rests on the run row" "$(last_row | cut -f5-7)" "$(cut -f5-7 <<<"$run_row")"
+empty_commit e2
+probe 0 "$PASS" a34
+check "A62: a second reuse copies the run's log, end time and duration" "$(runs) $(field 11) $(last_row | cut -f5-7)" "$before reused $(cut -f5-7 <<<"$run_row")"
+
+commit a35
+before=$(runs)
+probe 0 "$PASS" a34
+check "A35: no reuse when the tree differs" "$(runs)" "$((before + 1))"
+printf 'x\n' > "$REPO/scratch.txt"
+probe 0 "$PASS" a34
+check "A35: no reuse when the checkout is dirty" "$(runs)" "$((before + 2))"
+lacks "A35: a dirty checkout prints no reuse" "$out" "suite: reused pass"
+rm "$REPO/scratch.txt"
+
+H7=$(head_sha)
+old_row() { printf '%s\tclean\tbash %s 0 %s %s\t0\t%s\t%s\t4\n' "$H7" "$TMP/probe.sh" "$PASS" "$1" "$legacy_log" "$(date +%s)" >> "$RECORD"; }
+old_row old7
+old_row old7b
+before=$(runs)
+probe 0 "$PASS" old7
+has "an old seven-column row still matches by HEAD" "$out" "suite: reused pass at ${H7:0:7} ("
+check "an old seven-column row: the command does not run" "$(runs)" "$before"
+check "an old seven-column row: the reuse row copies its duration" "$(field 7) $(field 11)" "4 reused"
+empty_commit e3
+probe 0 "$PASS" old7b
+check "an old seven-column row is not reused at another commit with the same tree" "$(runs)" "$((before + 1))"
+
+W="$TMP/tree-wt"
+git -C "$REPO" worktree add -q -b wt "$W"
+git -C "$W" commit -q --allow-empty -m w
+WH=$(git -C "$W" rev-parse HEAD)
+(cd "$W" && bash "$SUITE" -- bash "$TMP/probe.sh" 0 "$TMP/out-opaque" a45 > /dev/null 2>&1)
+w_log=$(tail -n 1 "$W/.dforge/suites.tsv" | tr -d '\r' | cut -f5)
+before=$(runs) n=$(rows)
+run --from "$W" -- bash "$TMP/probe.sh" 0 "$TMP/out-opaque" a45
+has "A45: --from reuses another checkout's pass" "$out" "suite: reused pass at ${WH:0:7} ("
+check "A45: --from runs nothing" "$(runs)" "$before"
+check "A45: the reused row goes to this checkout's record" "$(rows) $(last_row | cut -f1,11 | tr '\t' ' ')" "$((n + 1)) $(head_sha) reused"
+copy=$(field 5)
+check "A45, A62: the row names a copy of the log in this checkout" "$([ "$copy" -ef "$REPO/.dforge/suites/${w_log##*/}" ] && echo copy || echo "$copy")" "copy"
+check "A45, A62: the copy holds the other checkout's log" "$(cat "$copy" 2>&1)" "$(cat "$w_log")"
+check "A45: the digest names the copy" "$(printf '%s\n' "$out" | tail -n 1)" "log: $copy"
+before=$(runs)
+run --from "$TMP/no-such-checkout" -- bash "$TMP/probe.sh" 0 "$TMP/out-opaque" a45-none
+check "A45: --from a checkout that is gone runs the command" "$rc $(runs)" "0 $((before + 1))"
+run --from
+check "A45: --from without a checkout is a usage error" "$rc" "2"
+
+before=$(runs) n=$(rows)
+run --no-reuse --from "$W" -- bash "$TMP/probe.sh" 0 "$TMP/out-opaque" a45
+check "A93: --no-reuse runs where a pass exists" "$(runs)" "$((before + 1))"
+check "A93: --no-reuse records a run row" "$(rows) $(field 11)" "$((n + 1)) run"
+
+H94=$(head_sha)
+ci_row() { # ci_row RECORD NAME ID: a CI pass of probe NAME for the current tree, two minutes old
+  printf '%s\tclean\tbash %s 0 %s %s\t0\thttps://example.test/runs/%s\t%s\t-\t%s\theavy\t0\tci:%s\n' \
+    "$H94" "$TMP/probe.sh" "$PASS" "$2" "$3" "$(($(date +%s) - 120))" "$(tree_id)" "$3" >> "$1"
+}
+ci_row "$RECORD" a94 77
+before=$(runs)
+probe 0 "$PASS" a94
+check "A94: a reuse that rests on a CI row names the run, then the URL" "$out" \
+  "suite: reused pass at ${H94:0:7} (2m; CI run 77)"$'\n'"log: https://example.test/runs/77"
+check "A94: a reuse that rests on a CI row runs nothing" "$(runs)" "$before"
+check "A94, A62: the reused row keeps the URL and no duration" "$(last_row | cut -f5,7,11 | tr '\t' ' ')" "https://example.test/runs/77 - reused"
+empty_commit e4
+probe 0 "$PASS" a94
+has "A94: a reuse that rests on that reuse still names the run" "$out" "; CI run 77)"
+ci_row "$W/.dforge/suites.tsv" a94w 78
+logs=$(ls "$REPO/.dforge/suites" | wc -l | tr -d ' ')
+run --from "$W" -- bash "$TMP/probe.sh" 0 "$PASS" a94w
+has "A94: --from a CI row names the run" "$out" "; CI run 78)"
+check "A62: --from a CI row copies no log and keeps the URL" "$(ls "$REPO/.dforge/suites" | wc -l | tr -d ' ') $(field 5)" "$logs https://example.test/runs/78"
+
+run -- bash -c 'sleep 3'
+took=$(field 7)
+empty_commit e5
+run -- bash -c 'sleep 3'
+check "A78: a reused row carries the duration" "$([ "$took" -ge 3 ] && last_row | cut -f7,11 | tr '\t' ' ' || echo "took $took")" "$took reused"
+
 # --- the heavy-run slot ---------------------------------------------------------
 # These cases run outside any held slot and keep their slots under $TMP. slow.sh
 # is the probe: it writes its pid and "start <epoch-ms>" to the file it is given
@@ -304,14 +423,6 @@ else
 fi
 printf 'end %s\n' "$(now)" >> "$2"
 SLOW
-new_repo() { # new_repo DIR
-  git init -q -b main "$1"
-  git -C "$1" config user.name Tester
-  git -C "$1" config user.email tester@example.com
-  printf 'one\n' > "$1/a.txt"
-  git -C "$1" add a.txt
-  git -C "$1" commit -q -m one
-}
 R1="$TMP/r1" R2="$TMP/r2" WT="$TMP/r1-wt"
 new_repo "$R1"
 new_repo "$R2"
@@ -428,6 +539,11 @@ eh=$(stamp end 19h) sw=$(stamp start 19w)
 check "A19: that run waited for the holder" "$([ -n "$sw" ] && [ -n "$eh" ] && [ "$sw" -ge "$eh" ] && echo waited || echo "holder end $eh, start $sw")" "waited"
 took=$(tail -n 1 "$R2/.dforge/suites.tsv" | tr -d '\r' | cut -f7)
 check "A19: the recorded duration counts from the slot" "$([ -n "$took" ] && [ "$took" -lt 6 ] && echo short || echo "$took")" "short"
+# The holder was kept for 7 seconds after the waiting line, so the wait is at
+# least that long on any host; the holder's own cap bounds it from above.
+waited=$(tail -n 1 "$R2/.dforge/suites.tsv" | tr -d '\r' | cut -f10)
+check "A40: a heavy run records the seconds it waited for the slot" "$([[ $waited =~ ^[0-9]+$ ]] && [ "$waited" -ge 7 ] && [ "$waited" -le 40 ] && echo waited || echo "$waited")" "waited"
+check "A40: a heavy run records its tier and source" "$(tail -n 1 "$R2/.dforge/suites.tsv" | tr -d '\r' | cut -f9,11 | tr '\t' ' ')" "heavy run"
 out=$(cd "$R2" && bash "$SUITE" --timeout 1 -- bash "$TMP/slow.sh" 3 "$S/19t" 2>&1); rc=$?
 check "A19: a command past its timeout still exits 124" "$rc" "124"
 
@@ -464,6 +580,8 @@ settle
 check "a pass recorded during the wait is reused: the command ran once" "$(grep -c '^start ' "$S/20" 2>/dev/null)" "1"
 has "a pass recorded during the wait is reused: one run says so" "$(cat "$S/20a.out" "$S/20b.out" 2>&1)" "suite: reused pass at"
 check "a pass recorded during the wait is reused: both exit 0" "$(rc_of 20a) $(rc_of 20b)" "0 0"
+out=$(cd "$R1" && bash "$SUITE" --no-reuse -- bash "$TMP/slow.sh" 0 "$S/20" 2>&1); rc=$?
+check "A93: --no-reuse skips the lookup after the slot too" "$rc $(grep -c '^start ' "$S/20" 2>/dev/null)" "0 2"
 
 # exec, so that $! is suite-run itself and the signal reaches it.
 rm -rf "$DR_HEAVY_RUN_DIR"
