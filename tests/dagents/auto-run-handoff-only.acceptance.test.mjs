@@ -177,6 +177,24 @@ test('A10: progress restarts the count and the sixth plain clear stops the run',
   assert.equal(state(run.d).stopped, '6 self-resumes in final');
 });
 
+// A ledger line or a newer saved draft is progress as much as a commit is.
+for (const [name, phase, progress] of [
+  ['a new ledger line', 'final', (run, n) => ledger(run.d, n)],
+  ['a newer saved spec draft', 'spec', (run, n) => touch(`${run.d}/${SPEC}`, now() + 3600 * n)],
+  ['a newer saved plan draft', 'plan', (run, n) => touch(`${run.d}/${PLAN}`, now() + 3600 * n)],
+]) {
+  test(`A10: ${name} restarts the count (${phase})`, async () => {
+    const run = await started(phase, draftOf(phase));
+    const got = [];
+    for (const step of ['clear', 'clear', 1, 'clear', 'clear', 2, 'clear']) {
+      if (step === 'clear') got.push(`${(await run.clear()).status}:${counts(run.d)}`);
+      else progress(run, step);
+    }
+    assert.deepEqual(got, ['0:1:1', '0:2:2', '0:1:3', '0:2:4', '0:1:5']);
+    assert.equal(state(run.d).active, true);
+  });
+}
+
 test('A10: without progress is the reason when both limits are reached at once', async () => {
   const run = await started('final');
   for (const step of ['clear', 'clear', 'commit', 'clear', 'commit', 'clear', 'clear']) {
