@@ -180,6 +180,17 @@ test('A18: in strict mode a --final or --tail line never says handoff, with a ru
       }
     }
   }
+  // The line auto-run task-complete prints for the last two tasks and the final phases.
+  for (const [phase, done] of [['execute', 4], ['execute', 5], ['execute', 6], ['final', null], ['finish', null]]) {
+    for (const tokens of [320000, 500000, 900000]) {
+      const run = await started(phase, { plan: phase === 'final' || phase === 'finish' });
+      if (done !== null) ledger(run.d, done);
+      size(run.s, tokens, run.d);
+      const r = await ar(run.d, run.s, ['task-complete']);
+      assert.equal(r.status, 0, `${phase} ${done}: ${r.stdout}${r.stderr}`);
+      assert.match(lastLine(r.stdout), /^budget .* — ok — /, `${phase} ${done} ${tokens}: ${r.stdout}`);
+    }
+  }
   // The last two tasks and the final review through task-brief.
   const run = await executeRun();
   ledger(run.d, 4);
