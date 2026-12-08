@@ -115,8 +115,8 @@ for i in $(seq 500); do printf '{"type":"progress","n":%s}\n' "$i"; done >> "$TR
 check "no message field, the block far back in the transcript: passes" "$(stop s-1 '' false "$TR")" ""
 jq -nc '{type:"assistant",message:{content:[{type:"text",text:"Task 1 is done."}]}}' >> "$TR"
 check "no message field, a later summary: blocks" "$(decision "$(stop s-1 '' false "$TR")")" "block"
-check "finish-preference question: passes" "$(stop s-1 $'Before I start: when the implementation is done and its final review is\nclean, what should I do?\n\n1. Merge back to main locally\n2. Push and create a Pull Request\n3. Keep the branch as-is\n4. Ask me then: show the finish menu and wait for my answer\n\nWhich option?')" ""
-check "finish-preference question on a detached HEAD: passes" "$(stop s-1 $'Before I start: when the implementation is done and its final review is\nclean, what should I do?\n\n1. Push as new branch and create a Pull Request\n2. Keep as-is\n3. Ask me then: show the finish menu and wait for my answer\n\nWhich option?')" ""
+check "finish-preference question: passes" "$(stop s-1 $'Before Claude starts: when the implementation is done and its final review is\nclean, what should Claude do?\n\n1. Merge back to main locally\n2. Push and create a Pull Request\n3. Keep the branch as-is\n4. Decide then: show the finish menu and wait for your answer\n\nWhich option?')" ""
+check "finish-preference question on a detached HEAD: passes" "$(stop s-1 $'Before Claude starts: when the implementation is done and its final review is\nclean, what should Claude do?\n\n1. Push as new branch and create a Pull Request\n2. Keep as-is\n3. Decide then: show the finish menu and wait for your answer\n\nWhich option?')" ""
 write_ledger 'Task 1: complete (commits a..b, review clean)'
 out=$(stop s-1 $'Before I start: when the implementation is done, the finish menu waits for\nyour answer. If it gets none within 30 minutes, what should I do?\n\nWhich option?')
 check "the retired finish-preference question: blocks" "$(decision "$out")" "block"

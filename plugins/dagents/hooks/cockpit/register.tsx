@@ -207,7 +207,7 @@ function reconcilePrompt(root: string): string {
 // The tools that wait on the person by their nature: their dialog is the question.
 const ASKING_TOOLS = ['AskUserQuestion', 'ExitPlanMode']
 // The endings of a main turn that asks the person to pick: dagents's finish menu and its confirmations.
-const ASKING_ENDS = /(Which option\?|Type 'discard' to confirm\.?|Ask me then: show the finish menu\.?)$/
+const ASKING_ENDS = /(Which option\?|Type 'discard' to confirm\.?|Decide then: show the finish menu\.?)$/
 // Permission modes in which an "ask" is settled without the person.
 const UNATTENDED_MODES = ['auto', 'bypassPermissions', 'dontAsk']
 // The skills that run a plan's tasks in this session.
