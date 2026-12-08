@@ -356,6 +356,11 @@ block it prints, verbatim. When nothing follows, run
 `scripts/finish-choice clear` (the choice is used up) and end with: "No plan
 file — no follow-on work recorded."
 
+A session about to end on a block whose Next line starts `Nothing —` asks
+each open question through `scripts/ask "<question>"` instead and ends on
+the question, without the block, then runs the same `next-step` call again
+once it is answered.
+
 When the ledger holds a `CI:` line, the final message quotes it.
 
 ## Quick Reference

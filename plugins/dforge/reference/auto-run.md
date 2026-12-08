@@ -504,7 +504,9 @@ In every phase a `handoff` budget line, or the cockpit's note, means the
 same: finish the step in hand through its durable record (§The budget line),
 run dforge:handoff steps 0-4, then `scripts/auto-run clear`, and end the turn
 on `Auto run: clearing`. No phase holds the session. The step that hands off
-owns the clear; dforge:handoff itself never runs it.
+owns the clear; dforge:handoff itself never runs it. A clearing or switching
+message asks nothing: an undecided item goes up the ruling ladder (§Rulings)
+or onto the register first.
 
 - **`execute`, `final` and `finish`:** the handoff is the attached plan's,
   written by `scripts/next-step --notes <notes> PLAN_FILE`; its first prompt
