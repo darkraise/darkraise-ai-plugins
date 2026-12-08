@@ -231,7 +231,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   stop_payload "$RA" s-a 'Task 2 is done.'
   hook full "$END"
   check "turn-end, a bound run, node on PATH: holds for the sentinel" \
-    "$(result):$(jq -r .reason < "$TE/out" | grep -c 'Auto run: compacting')" "0|block:1"
+    "$(result):$(jq -r .reason < "$TE/out" | grep -c 'Auto run: clearing')" "0|block:1"
   hook nonode "$END"
   check "turn-end, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
 

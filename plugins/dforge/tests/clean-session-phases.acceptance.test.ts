@@ -32,7 +32,6 @@ function switchState(fields: Record<string, unknown> = {}) {
       active: true,
       session: 'sess-1',
       phase: 'execute',
-      regime: 'normal',
       pending: 'switch',
       plan: 'docs/plan.md',
       compactions: 0,
@@ -118,7 +117,7 @@ function world(on: On, w: World) {
       if (verb === 'clear' && exitCode === 0) Object.assign(state, { pending: 'clear', rebind: true })
       if (verb === 'rebind') Object.assign(state, { session: words[4], pending: 'resume' })
       if (verb === 'resumed' && state.pending === 'resume') state.pending = null
-      if (verb === 'compacted') Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+      if (verb === 'compacted') state.compactions = Number(state.compactions) + 1
       if (verb === 'failure') {
         state.failures = Number(state.failures ?? 0) + 1
         if (Number(state.failures) >= FAILURE_CAP) {
@@ -202,15 +201,6 @@ describe('clean-session-phases: the switch clears the session', () => {
     expect(w.autoRuns.filter(call => call.split(' ')[2] === 'compacted')).toEqual([])
     expect(w.autoRuns.filter(call => /compact/i.test(call))).toEqual([])
     for (const prompt of w.prompts) expect(prompt).not.toMatch(/after-compact|compact/i)
-  })
-
-  test('A2: an engine compaction over a pending switch is not booked as a compaction', async ($, on) => {
-    const w = fresh(switchState())
-    world(on, w)
-    await $.session.start(START)
-    await $.session.compact({ trigger: 'auto', messages: [SUMMARY] })
-    expect(w.autoRuns.filter(call => call.split(' ')[2] === 'compacted')).toEqual([])
-    expect(stateOf(w).pending).toBe('switch')
   })
 
   test('A13: a first clear --phase failure books one failure and retries; a second failure stops the run with a reason naming the switch', async ($, on) => {

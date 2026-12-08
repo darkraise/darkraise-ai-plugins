@@ -24,9 +24,9 @@ check('start: prints the register it created', trim(both(r)), reg);
 check('start: the register has the table header', grepC(read(`${S.REPO}/${reg}`), (l) => l === '| # | Item | Assigned | Acceptance | State | Note |'), '1');
 check('start: the register covers the spec', grepC(read(`${S.REPO}/${reg}`), (l) => l === `**Covers:** ${SPEC}`), '1');
 check('start: active, bound, based on main', `${field('active')} ${field('session')} ${field('base')}`, 'true s-1 main');
-check('start: phase spec, regime normal', `${field('phase')} ${field('regime')}`, 'spec normal');
+check('start: phase spec, no regime', `${field('phase')} ${field('regime')}`, 'spec null');
 check('start: nothing pending', field('pending'), 'null');
-check('start: no stalls, no compactions since a task', `${field('stalls')}:${field('stalledAt')}:${field('compactionsSinceTask')}`, '0:null:0');
+check('start: no stalls', `${field('stalls')}:${field('stalledAt')}`, '0:null');
 check('start: the state file is ignored by git', grepC(git('-C', S.REPO, 'status', '--porcelain', '--', '.dagents'), /./), '0');
 check('start: sdd ignores everything in it', trim(read(`${S.REPO}/.dagents/sdd/.gitignore`)), '*');
 
@@ -52,7 +52,7 @@ r = await ar(['--session', 's-2', 'stop']);
 check('another session cannot stop it', `${r.status}:${field('active')}`, '3:true');
 r = await ar(['--session', 's-1', 'status']);
 check('status: exit 0', r.status, '0');
-check('status: one line', trim(r.stdout), `auto run: spec — regime normal — pending none — 0 compactions — 0 resumes — 0 pending decisions — spec ${SPEC} — plan none — base main — register ${reg} — isolation worktree`);
+check('status: one line', trim(r.stdout), `auto run: spec — pending none — 0 compactions — 0 resumes — 0 pending decisions — spec ${SPEC} — plan none — base main — register ${reg} — isolation worktree`);
 check('pending: none', trim((await ar(['--session', 's-1', 'pending'])).stdout), 'none');
 check('the environment names the session', trim((await call(S.REPO, ['pending'], { CLAUDE_CODE_SESSION_ID: 's-1' })).stdout), 'none');
 
@@ -247,12 +247,11 @@ check('the stop says why', field('stopped'), '3 self-resumes without a completed
 const startS1 = () => ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);
 await startS1();
 await ar(['--session', 's-1', 'compacted']);
-check('compacted: counted, after-compact pending', `${field('compactions')} ${field('pending')}`, '1 after-compact');
+check('compacted: counted, nothing pending', `${field('compactions')} ${field('pending')}`, '1 null');
 r = await ar(['--session', 's-1', 'failure', '--reason', 'vetoed']);
 check('a first failure: exit 0, counted', `${r.status}:${field('failures')}:${field('active')}`, '0:1:true');
 await ar(['--session', 's-1', 'compacted']);
-check('a compaction resets the failures', field('failures'), '0');
-await ar(['--session', 's-1', 'failure']);
+check('a compaction leaves the failures', field('failures'), '1');
 r = await ar(['--session', 's-1', 'failure', '--reason', 'refused twice']);
 check('a second failure in a row stops the run', `${r.status}:${field('active')}:${field('stopped')}`, '5:false:refused twice');
 
@@ -385,8 +384,10 @@ for (const sub of ['failure', 'stalled', 'compacted']) {
   edit(runStateFile(S.REPO, 's-1'), (v) => ({ ...v, session: 's-left' }));
   r = await ar(['--session', 's-1', sub]);
   check(`${fn} for a session the run left: status 3`, `${r.status}:${field('session')}`, '3:s-left');
+  // A compaction is only counted: it has no cap to stop at.
+  const below = { failure: { failures: 1 }, stalled: { stalls: 2 } }[sub];
+  if (below === undefined) continue;
   if (HAS_FLOCK) {
-    const below = { failure: { failures: 1 }, stalled: { stalls: 2 }, compacted: { phase: 'execute', compactionsSinceTask: 2 } }[sub];
     edit(stateFile(), (v) => ({ ...v, ...below }));
     write(`${S.TMP}/flock.log`, '');
     r = await ar(['--session', 's-left', sub], { DAGENTS_FLOCK: `${S.TMP}/count-flock` });

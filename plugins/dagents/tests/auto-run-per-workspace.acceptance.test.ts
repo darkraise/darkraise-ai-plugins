@@ -187,8 +187,8 @@ describe('A17: several live runs in one repository', () => {
   const LEDGER = (plan: string) => `# SDD ledger — plan: ${plan}\nTask 1: implementer dagents:impl-sonnet-low (assigned; base abc1234)\n`
   const PLAN = '# Plan\n\n### Task 1: Add the helpers\n\n### Task 2: Draw the card\n'
   for (const [session, own, other, shown, hidden] of [
-    ['sess-1', 'a', 'b', /Auto run · execute · normal · 1 compaction · 0 resumes/, /Auto run · plan /],
-    ['sess-2', 'b', 'a', /Auto run · plan · normal · 2 compactions · 0 resumes/, /Auto run · execute /],
+    ['sess-1', 'a', 'b', /Auto run · execute · 1 compaction · 0 resumes/, /Auto run · plan /],
+    ['sess-2', 'b', 'a', /Auto run · plan · 2 compactions · 0 resumes/, /Auto run · execute /],
   ] as const)
     test(`A17: the pane of ${session} shows its own run's phase and plan among two live runs`, async ($, on) => {
       const w = fresh(

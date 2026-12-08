@@ -92,7 +92,7 @@ repo "$EMPTY"
 # --- one node start per call: every subcommand the wrapper sends to node ---
 for args in status pending counters list cd-prefix review-skipped "decision list" "ruling list" \
   start resume attach setup-branch clear rebind stop phase task-complete "ruling add" "decision add" \
-  "decision clear" compacted verdict after-compact failure api-error total review-skip switch resumed stalled carried; do
+  "decision clear" compacted failure api-error total review-skip switch resumed stalled carried; do
   # shellcheck disable=SC2086 # the words are the arguments
   run "$AR" "$EMPTY" --session s-none $args
   check "one node start per call: auto-run $args" "$starts" "auto-run "

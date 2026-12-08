@@ -11,7 +11,7 @@ import type { On, RenderElement, SessionMessage } from 'claude-code'
 const START = { cwd: '/home/me/code/shop/web', surface: 'terminal', isInteractive: true } as never
 const SUMMARY: SessionMessage = { role: 'user', text: 'Summary.', toolUses: [] }
 const AUTO = '/home/me/code/shop/.dagents/sdd/auto-run.json'
-const SENTINEL = 'Task 3: complete.\n\nAuto run: compacting'
+const SENTINEL = 'Task 3: complete.\n\nAuto run: clearing'
 const MIN = 60_000
 
 type World = {
@@ -28,7 +28,6 @@ function autoState(fields: Record<string, unknown> = {}) {
       active: true,
       session: 'sess-1',
       phase: 'execute',
-      regime: 'normal',
       pending: null,
       plan: 'docs/plan.md',
       compactions: 0,
@@ -101,7 +100,7 @@ function world(on: On, w: World) {
       const word = call.split(' ')[2] ?? ''
       if (w.autoFile !== undefined) {
         const state = JSON.parse(w.autoFile.text) as Record<string, unknown>
-        if (word === 'compacted') Object.assign(state, { pending: 'after-compact', compactions: Number(state.compactions) + 1 })
+        if (word === 'compacted') state.compactions = Number(state.compactions) + 1
         if (word === 'stalled') Object.assign(state, { stalls: Number(state.stalls ?? 0) + 1, stalledAt: Math.floor(clock.now() / 1000) })
         w.autoFile.text = JSON.stringify(state)
       }
@@ -218,7 +217,7 @@ describe('task-loop steps: the cockpit reconcile prompt', () => {
   })
 
   test("A13: with a stage pending, the reconcile prompt comes before the stage's 30-minute failure", async ($, on) => {
-    const w = fresh(autoState({ pending: 'compact' }))
+    const w = fresh(autoState({ pending: 'clear' }))
     const clock = world(on, w)
     await $.session.start(START)
     await launchAgent($)
@@ -231,11 +230,11 @@ describe('task-loop steps: the cockpit reconcile prompt', () => {
     expect(w.prompts).toHaveLength(1)
     expect(w.prompts[0]).toContain('scripts/in-flight')
     expect(failures(w)).toEqual([])
-    expect(w.compacts).toEqual([])
+    expect(w.autoRuns.filter(call => call.includes(' rebind '))).toEqual([])
   })
 
   test('A13: the third consecutive reconcile with nothing stopped books the failure instead of a fourth prompt', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh(autoState({ pending: 'compact' }))
+    const w = fresh(autoState({ pending: 'clear' }))
     const clock = world(on, w)
     await $.session.start(START)
     await launchAgent($)

@@ -24,10 +24,8 @@ check "lookups_block_early: no claim that the session has read the code" \
   "$(has "$(flat < "$SKILL")" 'session has read the code')" "no"
 
 # --- compact_instructions_bounded ---
-COCKPIT=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | awk '/^const AUTO_COMPACT_INSTRUCTIONS =/ { f = 1; next } f { print; exit }' | flat)
 BUDGET=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
 for phrase in 'at most 1,500 words' 'rulings only for the task in flight and plan-wide rulings' 'one line per finished task'; do
-  check "compact_instructions_bounded: the cockpit says '$phrase'" "$(has "$COCKPIT" "$phrase")" "yes"
   check "compact_instructions_bounded: session-budget.md says '$phrase'" "$(has "$BUDGET" "$phrase")" "yes"
 done
 
@@ -195,10 +193,10 @@ arrun "$RR" r1 total holds >/dev/null 2>&1; arrun "$RR" r1 total holds >/dev/nul
 arrun "$RR" r1 compacted --seconds 40 >/dev/null 2>&1
 arrun "$RR" r1 stalled >/dev/null 2>&1
 arrun "$RR" r1 api-error >/dev/null 2>&1
-jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
+jq '.failures = 2 | .resumes = 3 | .pending = "clear" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 BEFORE=$(state "$RR")
 check "A11: setup — the run's caps are non-zero before the stop" \
-  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask] | map(. > 0) | all' <<<"$BEFORE")" "true"
+  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors] | map(. > 0) | all' <<<"$BEFORE")" "true"
 arrun "$RR" r1 stop --reason "operator stop" >/dev/null 2>&1
 out=$(arrun "$RR" r2 resume 2>"$TMP/resume.err"); st=$?
 AFTER=$(state "$RR")
@@ -207,7 +205,7 @@ check "A11: resume prints the status line" "$(head -n 1 <<<"$out" | grep -c '^au
 check "A11: the run is active and bound to the calling session" "$(jq -c '[.active, .session]' <<<"$AFTER")" '[true,"r2"]'
 check "A11: phase, base, plan and totals are unchanged" \
   "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$AFTER")" "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$BEFORE")"
-check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask]' <<<"$AFTER")" "[0,0,0,0,0]"
+check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors]' <<<"$AFTER")" "[0,0,0,0]"
 check "A11: stalledAt, pending, resumePrompt and launch are null and rebind is false" \
   "$(jq -c '[.stalledAt, .pending, .resumePrompt, .launch, .rebind]' <<<"$AFTER")" "[null,null,null,null,false]"
 check "A11: the stop is in stopHistory with its reason" "$(jq -c '[.stopHistory[0].reason, (.stopHistory[0].at | type), (.stopHistory[0].resumedAt | type)]' <<<"$AFTER")" '["operator stop","string","string"]'
@@ -335,7 +333,7 @@ check "A18: a report that cannot be made exits 0 and names why in one line" "$st
 check "A18: nothing is saved when the report is missing" "$(ls "$RC3/.dagents/sdd"/usage-report-*.json 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 ARUN_BAD=$((fail - G1))
-# --- A13: task-complete prints the auto budget line after every task of an auto run ---
+# --- A13: task-complete prints the budget line after every task of an auto run ---
 G2=$fail
 RW="$TMP/rw"; newrepo "$RW"
 tscript w1 50000 >/dev/null
@@ -346,11 +344,11 @@ LW=$(find "$RW/.dagents/sdd" -name progress.md | head -1)
 printf 'Task 1: complete (commits aaa1111..bbb2222, unreviewed) — x\n' >> "$LW"
 out=$(CLAUDE_CODE_SESSION_ID=w1 arrun "$RW" w1 task-complete 2>/dev/null); st=$?
 check "A13: task 1 of 4 completes with exit 0" "$st" "0"
-check "A13: the last line is the auto budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
+check "A13: the last line is the budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(plan\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
 tscript w1 3000000 >/dev/null
 printf 'Task 2: complete (commits bbb2222..ccc3333, unreviewed) — x\n' >> "$LW"
 out=$(CLAUDE_CODE_SESSION_ID=w1 arrun "$RW" w1 task-complete 2>/dev/null); st=$?
-check "A13: over budget the line says compact and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): .* — compact — ')" "0:1"
+check "A13: over budget the line says handoff and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(plan\): .* — handoff — ')" "0:1"
 # a stop: the task is completed off the run's branch
 RS="$TMP/rs"; newrepo "$RS"; tscript s1 50000 >/dev/null
 arrun "$RS" s1 start --spec docs/s.md --register docs/r.md --isolation in-place >/dev/null 2>&1
@@ -383,7 +381,7 @@ arrun "$RQ" sess-q attach --plan docs/plans/p.md >/dev/null 2>&1
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$P/scripts/task-brief" docs/plans/p.md 1 >"$TMP/q1.out" 2>&1)
 tscript sess-q 75000 >/dev/null
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$P/scripts/task-brief" docs/plans/p.md 2 >"$TMP/q2.out" 2>&1)
-check "A27: auto path: the briefs printed the auto budget line" "$(grep -hc '^budget (auto' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
+check "A27: auto path: the briefs printed the budget line" "$(grep -hc '^budget' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
 OBSQ=$(cd "$RQ" && bash "$P/scripts/context-size" --observations 2>&1)
 check "A27: auto path: the growth between two task briefs of a Claude session" "$(grep -c '^sess-q  Task 1 -> Task 2  +45k$' <<<"$OBSQ")" "1"
 OBS_BAD=$((fail - G3))
@@ -758,9 +756,8 @@ mirrored() { # mirrored ITEM BAD — ok when BAD is 0, else when an n/a row with
   else echo "missing"; fi
 }
 SB=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
-CK=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | grep -A1 '^const AUTO_COMPACT_INSTRUCTIONS' | flat)
 COMPACT_BAD=0
-for t in "$SB" "$CK"; do
+for t in "$SB"; do
   [ "$(has "$t" '1,500 words')/$(has "$t" 'task in flight')/$(has "$t" 'plan-wide')" = "yes/yes/yes" ] || COMPACT_BAD=1
 done
 check "A19: polish 1 (bounded summary) is mirrored" "$(mirrored 1 "$COMPACT_BAD")" "mirrored"

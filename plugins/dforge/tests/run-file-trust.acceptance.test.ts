@@ -26,7 +26,6 @@ const PANE = {
   surface: 'terminal',
 } as never
 const SPEC = 'docs/dforge/specs/2026-12-04-self-heal-design.md'
-const SENTINEL = 'Task 3: complete.\n\nAuto run: compacting'
 
 type Files = Record<string, { text: string; mtimeMs?: number }>
 type CdAnswer = { exitCode: number; stdout: string }
@@ -80,10 +79,6 @@ function world(on: On, w: World) {
       if (word === 'cd-prefix') {
         const given = args[args.indexOf('--dir') + 1] ?? ''
         return { value: { ...OK, ...w.cd(given, dir) } }
-      }
-      if (word === 'compacted') {
-        const file = w.files[LEGACY]
-        if (file !== undefined) w.files[LEGACY] = { text: JSON.stringify({ ...JSON.parse(file.text), pending: 'after-compact', compactions: 1 }), mtimeMs: 5 }
       }
       return { value: OK }
     }
@@ -146,7 +141,6 @@ const runBody = (id: string, fields: Record<string, unknown> = {}) =>
     active: false,
     session: 'sess-x',
     phase: 'execute',
-    regime: 'normal',
     pending: null,
     plan: 'docs/plan.md',
     compactions: 0,
@@ -227,35 +221,6 @@ describe('A16: a cd-prefix answer outside the cd form, or refused, puts no cd in
       expect(w.prompts).toHaveLength(1)
       const prompt = w.prompts[0]!
       expect(prompt).toMatch(/run bash \S+\/scripts\/auto-run resume --run 100-1-1, /)
-      expect(prompt).not.toMatch(/\bcd '/)
-      for (const bad of ['rm -rf', 'curl', '\u0007', '\u001b', "'/home/me/a"]) expect(prompt).not.toContain(bad)
-    })
-  }
-
-  const compactionPrompt = async ($: Parameters<TestBody>[0], on: On, answer: CdAnswer) => {
-    const files: Files = {
-      [LEGACY]: {
-        text: JSON.stringify({ active: true, session: 'sess-1', phase: 'execute', regime: 'normal', pending: 'compact', plan: 'docs/plan.md', compactions: 0, resumes: 0, stopped: null, resumePrompt: null, launch: null }),
-      },
-    }
-    const w = fresh(files, () => answer)
-    const clock = world(on, w)
-    await $.session.start(START)
-    await $.turn.complete({ answer: SENTINEL, durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await settle(clock)
-    return w
-  }
-  test('A16: dforge: the after-compaction prompt carries a good cd (control)', async ($, on) => {
-    const w = await compactionPrompt($, on, { exitCode: 0, stdout: quoted(DEPOT) })
-    const prompt = w.prompts.find(text => text.includes('after-compact')) ?? ''
-    expect(prompt).not.toBe('')
-    expect(prompt).toContain(`cd '${DEPOT}' && `)
-  })
-  for (const [label, answer] of answers) {
-    test(`A16: dforge: the after-compaction prompt: ${label}`, async ($, on) => {
-      const w = await compactionPrompt($, on, answer)
-      const prompt = w.prompts.find(text => text.includes('after-compact')) ?? ''
-      expect(prompt).not.toBe('')
       expect(prompt).not.toMatch(/\bcd '/)
       for (const bad of ['rm -rf', 'curl', '\u0007', '\u001b', "'/home/me/a"]) expect(prompt).not.toContain(bad)
     })

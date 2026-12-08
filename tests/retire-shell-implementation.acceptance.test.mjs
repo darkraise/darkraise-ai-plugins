@@ -40,6 +40,8 @@ const listTree = (dir, rev = BASE) => gitRoot('ls-tree', '-r', '--name-only', re
 const version = p => JSON.parse(read(`plugins/${p.name}/.claude-plugin/plugin.json`)).version;
 // CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
 const NO_BASE = gitRoot('cat-file', '-e', `${BASE}^{commit}`).status === 0 ? false : `${BASE.slice(0, 8)} is not in this clone (a shallow checkout)`;
+// A12 and A20 judge this change's own diff: once a version has moved past the base commit's, a check a later commit deletes is that commit's.
+const RELEASED = !NO_BASE && PLUGINS.some(p => version(p) !== JSON.parse(show(`plugins/${p.name}/.claude-plugin/plugin.json`)).version) && 'the change is released: a plugin version has moved since the base commit';
 
 function cleanEnv(extra = {}) {
   const env = {};
@@ -654,7 +656,7 @@ function retiredSubject(context, deleted, helpers = new Set()) {
 const headText = (() => { let cache; return () => (cache ??= spawnSync('git', ['grep', '-h', '', '--', 'tests'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 29 }).stdout); })();
 const present = name => headText().includes(name) || headText().includes(name.replace(/'/g, "\\'"));
 
-test('A12: no check of a staying suite is deleted unless it exercises retired code', { skip: NO_BASE }, () => {
+test('A12: no check of a staying suite is deleted unless it exercises retired code', { skip: NO_BASE || RELEASED }, () => {
   const deleted = deletedFunctions();
   const changed = gitRoot('diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f));
   assert.ok(changed.length > 5);
@@ -670,7 +672,7 @@ test('A12: no check of a staying suite is deleted unless it exercises retired co
   assert.deepEqual(offenders, [], 'checks removed from a suite that stays, which exercise no deleted function or switch (the plan may list them by name)');
 });
 
-test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', { skip: NO_BASE }, () => {
+test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', { skip: NO_BASE || RELEASED }, () => {
   const deleted = deletedFunctions();
   const gone = gitRoot('diff', '--name-only', '--diff-filter=D', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f) && !/node-port/.test(f));
   const offenders = [];
@@ -692,7 +694,7 @@ test('A12: a converted suite keeps every check name of its shell original unless
   assert.deepEqual(offenders, []);
 });
 
-test('A20: a deleted node-port check that asserts something other than shell-equals-Node has a home', { skip: NO_BASE }, () => {
+test('A20: a deleted node-port check that asserts something other than shell-equals-Node has a home', { skip: NO_BASE || RELEASED }, () => {
   const deleted = deletedFunctions();
   const offenders = [];
   for (const p of PLUGINS) {

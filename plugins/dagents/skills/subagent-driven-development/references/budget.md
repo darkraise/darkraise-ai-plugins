@@ -24,7 +24,7 @@ request:
   saying `handoff` does not stop it. If the context fills, Claude Code's own
   compaction is the backstop, and After compaction resumes the final phase
   from the ledger. In an auto run `--final` also moves the run to the final
-  phase, and a `compact` line still ends the turn on `Auto run: compacting`.
+  phase.
 - On Codex the budget line carries a measured number but no verdict: hand off
   after every 3 completed tasks, or after any task that needed 3 or more fix
   rounds.

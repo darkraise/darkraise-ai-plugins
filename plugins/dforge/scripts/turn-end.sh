@@ -281,12 +281,12 @@ fi
 [ "$is_retry" = true ] && [ -z "$auto_pending" ] && exit 0
 
 # A turn of an auto run ends only on the sentinel line that answers its pending
-# action; the cockpit compacts, clears or switches on that line. Any other ending is held
+# action; the cockpit clears or switches on that line. Any other ending is held
 # once.
 if [ -n "$auto_pending" ]; then
   final_line=$(printf '%s\n' "$last" | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tail -n 1)
   case "$auto_pending:$final_line" in
-    'compact:Auto run: compacting' | 'clear:Auto run: clearing' | 'switch:Auto run: switching') rm -f "$stamp.holds"; exit 0 ;;
+    'clear:Auto run: clearing' | 'switch:Auto run: switching') rm -f "$stamp.holds"; exit 0 ;;
   esac
   holds=0
   [ "$is_retry" = true ] && holds=$(cat "$stamp.holds" 2>/dev/null || echo 0)
@@ -317,15 +317,9 @@ if [ -n "$auto_pending" ]; then
     fi
     exit 0
   fi
-  reason="An auto run is bound to this session (pending: ${auto_pending}; see reference/auto-run.md), so its turns end only on a sentinel line. Do not stop: continue the run. When a budget line said compact, finish the task in flight, then end your message with the line \`Auto run: compacting\`. After \`auto-run clear\` exits 0, end with \`Auto run: clearing\`. After \`auto-run switch\` exits 0, end with \`Auto run: switching\`. If the run must stop (your human partner asked, or a stop the reference names), run \`bash \"${root_shown}/scripts/auto-run\" stop --reason \"<why>\"\` first, then end as the attended flow would."
+  reason="An auto run is bound to this session (pending: ${auto_pending}; see reference/auto-run.md), so its turns end only on a sentinel line. Do not stop: carry on with the phase \`auto-run status\` names. When a budget line said handoff, finish the step in hand, record it and hand off as reference/auto-run.md §Clears says. After \`auto-run clear\` exits 0, end with \`Auto run: clearing\`. After \`auto-run switch\` exits 0, end with \`Auto run: switching\`. If the run must stop (your human partner asked, or a stop the reference names), run \`bash \"${root_shown}/scripts/auto-run\" stop --reason \"<why>\"\` first, then end as the attended flow would."
   if [ "$auto_pending" = switch ]; then
     reason="An auto run is bound to this session and the plan is saved (pending: switch; see reference/auto-run.md §The switch), so this turn ends only on the switching line. Do not stop: end your message with the line \`Auto run: switching\`; the cockpit then clears this session and starts the plan on its launch model. If the run must stop, run \`bash \"${root_shown}/scripts/auto-run\" stop --reason \"<why>\"\` first, then end as the attended flow would."
-  fi
-  if [ "$auto_pending" = after-compact ]; then
-    reason="An auto run is bound to this session and a compaction already ran (pending: after-compact; see reference/auto-run.md), so no sentinel ends this turn. Do not stop: run \`bash \"${root_shown}/scripts/auto-run\" after-compact\` now and follow what it prints (continue with the next task, or hand off and clear). If the run must stop, run \`bash \"${root_shown}/scripts/auto-run\" stop --reason \"<why>\"\` first, then end as the attended flow would."
-  fi
-  if [ "$auto_pending" = handoff ]; then
-    reason="An auto run is bound to this session and a compaction left too much behind (pending: handoff; see reference/auto-run.md §Clears), so this turn ends only on the clearing line, after the clear. Do not stop: finish the task in flight, run dforge:handoff, then \`bash \"${root_shown}/scripts/auto-run\" clear\` and end with the line \`Auto run: clearing\`. If the run must stop, run \`bash \"${root_shown}/scripts/auto-run\" stop --reason \"<why>\"\` first, then end as the attended flow would."
   fi
   prefix=$(cd "$root" 2>/dev/null && bash "${SCRIPT_DIR}/auto-run" --session "$session_id" cd-prefix 2>/dev/null) || prefix=""
   [ -z "$prefix" ] || reason="$reason Run every command as \`${prefix}…\`."

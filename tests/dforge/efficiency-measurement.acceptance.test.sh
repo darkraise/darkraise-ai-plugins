@@ -24,10 +24,8 @@ check "lookups_block_early: no claim that the session has read the code" \
   "$(has "$(flat < "$SKILL")" 'session has read the code')" "no"
 
 # --- compact_instructions_bounded ---
-COCKPIT=$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | awk '/^const AUTO_COMPACT_INSTRUCTIONS =/ { f = 1; next } f { print; exit }' | flat)
 BUDGET=$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)
 for phrase in 'at most 1,500 words' 'rulings only for the task in flight and plan-wide rulings' 'one line per finished task'; do
-  check "compact_instructions_bounded: the cockpit says '$phrase'" "$(has "$COCKPIT" "$phrase")" "yes"
   check "compact_instructions_bounded: session-budget.md says '$phrase'" "$(has "$BUDGET" "$phrase")" "yes"
 done
 
@@ -434,7 +432,7 @@ tscript sess-q 30000 >/dev/null; beat sess-q
   CLAUDE_CODE_SESSION_ID=sess-q bash "$BRIEF" --open docs/plans/p.md 1 >"$TMP/q1.out" 2>&1)
 tscript sess-q 75000 >/dev/null
 (cd "$RQ" && CLAUDE_CODE_SESSION_ID=sess-q bash "$BRIEF" --open docs/plans/p.md 2 >"$TMP/q2.out" 2>&1)
-check "A27: auto path: the briefs printed the auto budget line" "$(grep -hc '^budget (auto' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
+check "A27: auto path: the briefs printed the budget line" "$(grep -hc '^budget' "$TMP/q1.out" "$TMP/q2.out" | tr '\n' ' ')" "1 1 "
 OBSQ=$(cd "$RQ" && bash "$P/scripts/context-size" --observations 2>&1)
 check "A27: auto path: the growth between two task briefs of a Claude session" "$(grep -c '^sess-q  Task 1 -> Task 2  +45k$' <<<"$OBSQ")" "1"
 
@@ -524,10 +522,10 @@ arrun "$RR" r1 total holds >/dev/null 2>&1; arrun "$RR" r1 total holds >/dev/nul
 arrun "$RR" r1 compacted --seconds 40 >/dev/null 2>&1
 arrun "$RR" r1 stalled >/dev/null 2>&1
 arrun "$RR" r1 api-error >/dev/null 2>&1
-jq '.failures = 2 | .resumes = 3 | .compactionsSinceTask = 4 | .pending = "compact" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
+jq '.failures = 2 | .resumes = 3 | .pending = "clear" | .resumePrompt = "x" | .rebind = true' "$(run_state_file "$RR")" > "$TMP/st.json" && cp "$TMP/st.json" "$(run_state_file "$RR")"
 BEFORE=$(state "$RR")
 check "A11: setup — the run's caps are non-zero before the stop" \
-  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask] | map(. > 0) | all' <<<"$BEFORE")" "true"
+  "$(jq -c '[.stalls, .resumes, .failures, .apiErrors] | map(. > 0) | all' <<<"$BEFORE")" "true"
 arrun "$RR" r1 stop --reason "operator stop" >/dev/null 2>&1
 out=$(arrun "$RR" r2 resume 2>"$TMP/resume.err"); st=$?
 AFTER=$(state "$RR")
@@ -536,7 +534,7 @@ check "A11: resume prints the status line" "$(head -n 1 <<<"$out" | grep -c '^au
 check "A11: the run is active and bound to the calling session" "$(jq -c '[.active, .session]' <<<"$AFTER")" '[true,"r2"]'
 check "A11: phase, base, plan and totals are unchanged" \
   "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$AFTER")" "$(jq -c '[.phase, .base, .plan, .totals]' <<<"$BEFORE")"
-check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors, .compactionsSinceTask]' <<<"$AFTER")" "[0,0,0,0,0]"
+check "A11: cap counters are 0" "$(jq -c '[.stalls, .resumes, .failures, .apiErrors]' <<<"$AFTER")" "[0,0,0,0]"
 check "A11: stalledAt, pending, resumePrompt and launch are null and rebind is false" \
   "$(jq -c '[.stalledAt, .pending, .resumePrompt, .launch, .rebind]' <<<"$AFTER")" "[null,null,null,null,false]"
 check "A11: the stop is in stopHistory with its reason" "$(jq -c '[.stopHistory[0].reason, (.stopHistory[0].at | type), (.stopHistory[0].resumedAt | type)]' <<<"$AFTER")" '["operator stop","string","string"]'
@@ -640,12 +638,12 @@ rw task-brief --open docs/plans/p.md 1 >/dev/null 2>&1
 printf 'x\n' > "$RW/x.txt"; git -C "$RW" add x.txt; git -C "$RW" commit -q -m x
 out=$(rw task-close docs/plans/p.md 1 "$CP" 2>/dev/null); st=$?
 check "A13: task 1 of 3 closes with exit 0" "$st" "0"
-check "A13: the last line is the auto budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
+check "A13: the last line is the budget line, ok" "$(tail -n 1 <<<"$out" | grep -Ec '^budget \(last 2 tasks\): 50k of [0-9]+k \([0-9]+%\) — ok — ')" "1"
 rw task-brief --open docs/plans/p.md 2 >/dev/null 2>&1
 printf 'y\n' > "$RW/y.txt"; git -C "$RW" add y.txt; git -C "$RW" commit -q -m y
 tscript w1 3000000 >/dev/null
 out=$(rw task-close docs/plans/p.md 2 "$CP" 2>/dev/null); st=$?
-check "A13: over budget, the line says compact and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(auto[^)]*\): .* — compact — ')" "0:1"
+check "A13: over budget, the line says handoff and the exit code is still 0" "$st:$(tail -n 1 <<<"$out" | grep -Ec '^budget \(last task\): .* — handoff — ')" "0:1"
 tscript w1 50000 >/dev/null
 rw task-brief --open docs/plans/p.md 3 >/dev/null 2>&1
 printf 'z\n' > "$RW/z.txt"; git -C "$RW" add z.txt; git -C "$RW" commit -q -m z
@@ -1034,8 +1032,7 @@ check "A9: a Lookups heading of any level lies within the first 15,000 character
 check "A9: the skill never claims the session already read the code" \
   "$(has "$(flat <<<"$SK")" 'has read the code')/$(has "$(flat <<<"$SK")" 'already read the code')" "no/no"
 check "A9: the skill says an auto run starts in a cleared session" "$(has "$(flat <<<"$SK")" 'auto run starts in a cleared session')" "yes"
-for src in "cockpit:$(tr -d '\r' < "$P/hooks/cockpit/register.tsx" | grep -A1 '^const AUTO_COMPACT_INSTRUCTIONS' | flat)" \
-           "session-budget:$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)"; do
+for src in "session-budget:$(tr -d '\r' < "$P/reference/session-budget.md" | awk '/^# Compact instructions$/ { f = 1; next } f && /^```/ { exit } f' | flat)"; do
   n=${src%%:*}; t=${src#*:}
   check "A10: the $n instructions cap the summary at 1,500 words" "$(has "$t" '1,500 words')" "yes"
   check "A10: the $n instructions keep rulings only for the task in flight and plan-wide ones" "$(has "$t" 'task in flight')/$(has "$t" 'plan-wide')" "yes/yes"

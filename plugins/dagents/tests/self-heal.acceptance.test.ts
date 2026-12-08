@@ -42,7 +42,6 @@ const runText = (id: string, fields: Record<string, unknown>) =>
     session: 'sess-old',
     runId: id,
     phase: 'execute',
-    regime: 'normal',
     pending: null,
     spec: SPEC,
     plan: null,

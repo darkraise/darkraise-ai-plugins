@@ -18,9 +18,8 @@ const SCRIPTS = slash(fileURLToPath(new URL('../../../plugins/dforge/scripts/', 
 const FUNCTIONS = `ctx_native ctx_posix ctx_key ctx_candidates ctx_find_transcript ctx_count ctx_reduce ctx_measure
 ctx_model_reduce ctx_model ctx_window_sid _ctx_window_lookup ctx_window_prime ctx_model_window ctx_rollout_reduce
 ctx_measure_rollout ctx_rollout_files ctx_find_rollout ctx_auto_compact_window ctx_window ctx_budget ctx_final_budget
-ctx_pinned_budget ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text ctx_auto_label
-ctx_auto_line ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard ar_limit ar_after
-ar_holds_session ar_settle ar_verdict`.split(/\s+/);
+ctx_pinned_budget ctx_plan_mode ctx_plan_budget ctx_hard ctx_primary_root ctx_log_observation ctx_source_text
+ctx_line _um_field _um_plan_rel _um_append um_mark dforge_setting ar_hard`.split(/\s+/);
 
 const NOW = FIXED_NOW;
 const OPUS = 'claude-opus-5-5';
@@ -155,17 +154,17 @@ before(() => {
   // Runs bound to the auto sessions.
   const runs = `${main}/.dforge/sdd/auto-run`;
   const run = (id, session, more) => write(`${runs}/${id}.json`, json({ runId: id, active: true, session, phase: 'execute', startedAt: '2026-01-01T00:00:00Z', ...more }));
-  run('ra', 'a150', { regime: 'normal' });
-  run('rb', 'a240', { regime: 'high' });
+  run('ra', 'a150', {});
+  run('rb', 'a240', {});
   run('rc', 'a375', { pending: 'after-compact' });
-  run('rd', 'ap', { phase: 'plan', regime: 'high', pending: 'compact' });
+  run('rd', 'ap', { phase: 'plan', pending: 'compact' });
   run('re', 'af', { phase: 'final', pending: 'clear' });
-  run('rf', 'ar', { pending: 'resume', regime: 'normal' });
-  run('rg', 'ah', { phase: 'spec', regime: 'high', pending: 'handoff' });
-  run('rh', 'ax', { pending: 'after-compact', regime: 'high' });
+  run('rf', 'ar', { pending: 'resume' });
+  run('rg', 'ah', { phase: 'spec', pending: 'handoff' });
+  run('rh', 'ax', { pending: 'after-compact' });
   run('ri', 'afin', { plan: 'docs/dforge/plans/2026-01-01-t.md', workspace: main });
   run('rj', 'aq', { phase: 'final', pending: 'after-compact' });
-  run('rk', 'acp', { pending: 'compact', regime: 'normal' });
+  run('rk', 'acp', { pending: 'compact' });
 
   // Codex rollouts.
   const day = (d) => `${tmp}/codex/sessions/${d}`;
@@ -205,6 +204,12 @@ before(() => {
     F.homes[name] = `${tmp}/h-${name}`;
     write(`${F.homes[name]}/.dforge/config.json`, text);
   }
+
+  // A four-task plan, a plan with no task, and ledgers by their complete lines; outside every watched directory.
+  const done = (n) => `# SDD ledger — plan: p.md\n${Array.from({ length: n }, (_, i) => `Task ${i + 1}: complete (commits a..b)\n`).join('')}`;
+  write(`${tmp}/pm/plan.md`, '# P\n\n### Task 1: one\n\n### Task 2: two\n\n### Task 3: three\n\n### Task 4: four\n');
+  write(`${tmp}/pm/none.md`, '# P\n\nNo task here.\n');
+  for (const n of [0, 2, 3, 4]) write(`${tmp}/pm/l${n}.md`, done(n));
 
   BASE = caseEnv({ HOME: home, DFORGE_NOW: String(NOW), TZ: 'UTC', DFORGE_NO_SETTINGS: '1' });
   sleeper = wrapperSleeper();
@@ -279,9 +284,9 @@ function nodeCall(fn, shape) {
 
 // The state directories a call from CWD can write: its own and its primary's.
 // Functions that write nothing: their cases skip the capture of the state directories.
-const PURE = new Set(`ar_hard ar_after ar_limit ar_holds_session ctx_count ctx_auto_label ctx_source_text ctx_window_sid _um_field ctx_key
+const PURE = new Set(`ar_hard ctx_count ctx_source_text ctx_window_sid _um_field ctx_key
 ctx_native ctx_posix ctx_reduce ctx_model_reduce ctx_rollout_reduce ctx_measure ctx_model ctx_measure_rollout ctx_rollout_files dforge_setting
-ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript`.split(/\s+/));
+ctx_pinned_budget ctx_auto_compact_window ctx_candidates ctx_primary_root ctx_find_rollout ctx_find_transcript ctx_plan_mode`.split(/\s+/));
 
 const WATCHED = (cwd = F.main) => (cwd === F.norun ? [`${F.norun}/.dforge`] : cwd === F.wt ? [`${F.main}/.dforge`, `${F.wt}/.dforge`] : [`${F.main}/.dforge`]);
 // The values a case's result holds that differ from one run to the next.
@@ -396,14 +401,12 @@ test('diff: the budget line of an auto run', () => {
     cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: sid, DFORGE_BUDGET: '200000' }, ['plan']),
       lineCase({ AR_SESSION: sid, CLAUDE_CODE_SESSION_ID: 'o375', DFORGE_BUDGET: '600000' }, ['finish']));
   }
-  for (const [sid, model] of [['a240', OPUS], ['ax', 'gpt-x'], ['ah', OPUS], ['none', OPUS]]) {
-    for (const tokens of ['150000', '240000']) {
-      cases.push(c('ctx_auto_line', { AR_SESSION: sid, CTX_SOURCE: 'record', DFORGE_BUDGET: '300000' }, `ctx_auto_line ${tokens} ${model}`,
-        () => C.ctxAutoLine(tokens, model), 'result'));
-    }
+  // a240's run is in execute at 240k: a 300k budget puts its early boundary there, 300,001 one token above, and
+  // 240k is the limit itself. af's run is in final, where no boundary applies.
+  for (const caller of ['task-close:3', 'task-brief:3']) {
+    for (const budget of ['300000', '300001', '240000']) cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: 'a240', DFORGE_BUDGET: budget, DFORGE_BUDGET_CALLER: caller }));
+    cases.push(lineCase({ CLAUDE_CODE_SESSION_ID: 'af', DFORGE_BUDGET: '300000', DFORGE_BUDGET_CALLER: caller }));
   }
-  cases.push(c('ctx_auto_line', { AR_SESSION: 'a150', CTX_SOURCE: 'record', DFORGE_BUDGET_CALLER: 'task-brief:2' }, `ctx_auto_line 700000 ${OPUS}`,
-    () => C.ctxAutoLine('700000', OPUS), 'result'));
   compareMany(cases, F.main);
 });
 
@@ -411,26 +414,6 @@ test('diff: the run budget rule', () => {
   const cases = [];
   for (const [b, w] of [['300000', '1000000'], ['790000', '1000000'], ['46000', '200000'], ['100', '10']]) {
     cases.push(c('ar_hard', {}, `ar_hard ${q(b)} ${q(w)}`, () => C.arHard(b, w), 'line'));
-    for (const p of ['100000', '255000', '850000', '900000']) cases.push(c('ar_after', {}, `ar_after ${p} ${q(b)} ${q(w)}`, () => C.arAfter(p, b, w), 'line'));
-    for (const regime of ['normal', 'high']) {
-      for (const phase of ['execute', 'plan', 'final', 'finish', 'spec', '']) {
-        cases.push(c('ar_limit', {}, `ar_limit ${q(b)} ${q(w)} ${q(regime)} ${q(phase)}`, () => C.arLimit(b, w, regime, phase), 'line'));
-      }
-      for (const sid of ['a150', 'ap', 'none']) {
-        cases.push(c('ar_limit', { AR_SESSION: sid }, `ar_limit ${q(b)} ${q(w)} ${q(regime)}`, () => C.arLimit(b, w, regime), 'line'));
-      }
-    }
-  }
-  for (const sid of ['a150', 'a240', 'a375', 'ap', 'af', 'ar', 'ah', 'none']) {
-    cases.push(c('ar_holds_session', { AR_SESSION: sid }, 'ar_holds_session', () => C.arHoldsSession(), 'bool'));
-    for (const p of ['100000', '700000', '900000']) {
-      cases.push(c('ar_settle', { AR_SESSION: sid }, `ar_settle ${p} 790000 1000000`, () => C.arSettle(p, '790000', '1000000'), 'out'));
-    }
-    for (const [t, b, w, early] of [['100000', '300000', '1000000', '0'], ['250000', '300000', '1000000', '1'], ['250000', '300000', '1000000', '0'],
-      ['300000', '300000', '1000000', '0'], ['950000', '790000', '1000000', '1'], ['100000', '300000', '0', '0'], ['100000', '1', '1000000', '1']]) {
-      cases.push(c('ar_verdict', { AR_SESSION: sid }, `ar_verdict ${t} ${b} ${w} ${early}`, () => C.arVerdict(t, b, w, early), 'out'));
-    }
-    cases.push(c('ar_verdict', { AR_SESSION: sid }, 'ar_verdict 900000 790000 1000000', () => C.arVerdict('900000', '790000', '1000000'), 'out'));
   }
   compareMany(cases, F.main);
 });
@@ -492,7 +475,6 @@ test('diff: windows, budgets and settings', () => {
   for (const vars of [{ CTX_SOURCE: 'record' }, { CTX_SOURCE: 'record?', CTX_WINDOW_SOURCE: 'session file' }, { CTX_SOURCE: 'guessed', CTX_WINDOW_SOURCE: 'table' }]) {
     cases.push(c('ctx_source_text', vars, 'ctx_source_text', () => C.ctxSourceText(), 'text'));
   }
-  for (const regime of ['high', 'normal', '']) cases.push(c('ctx_auto_label', {}, `ctx_auto_label ${q(regime)}`, () => C.ctxAutoLabel(regime), 'text'));
   for (const v of ['', '0', '12', '012', '12\r', '\r12', '1.5', 'x', '-3', '99999999999999999999', '7\n']) {
     const arg = v.includes('\r') ? `${readFixture(`count-${JSON.stringify(v)}`.replace(/\W/g, '_'), v)} ctx_count "$v"` : `ctx_count ${q(v)}`;
     cases.push(c('ctx_count', {}, arg, () => C.ctxCount(v), 'found'));
@@ -588,6 +570,18 @@ test('diff: observations and usage markers write what the shell writes', () => {
   compareMany(cases, F.main);
   compareMany([cases[0], mark({ CLAUDE_CODE_SESSION_ID: 'o150' }, 'open', plan, '2', '9', 'w'), cases[cases.length - 1 - 6]], F.wt);
   compareMany([mark({ CLAUDE_CODE_SESSION_ID: 'o150' }, 'open', plan, '2'), cases.find(([l]) => l === 'ctx_log_observation')], F.outside);
+});
+
+test('diff: ctx_plan_mode names the tail and the final phase as the shell does', () => {
+  const pm = `${tmp}/pm`;
+  const cases = [];
+  for (const [plan, ledger] of [['plan.md', 'l0.md'], ['plan.md', 'l2.md'], ['plan.md', 'l3.md'], ['plan.md', 'l4.md'], ['plan.md', 'gone.md'], ['none.md', 'l2.md']]) {
+    cases.push(c('ctx_plan_mode', {}, `ctx_plan_mode ${q(`${pm}/${plan}`)} ${q(`${pm}/${ledger}`)}`, () => {
+      const mode = C.ctxPlanMode(`${pm}/${plan}`, `${pm}/${ledger}`);
+      return mode.length ? `--${mode.join(' ')}\n` : '';
+    }, 'text'));
+  }
+  compareMany(cases, F.main);
 });
 
 test('diff: every listed function has a case', () => {

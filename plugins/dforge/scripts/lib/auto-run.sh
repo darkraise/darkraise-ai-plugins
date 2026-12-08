@@ -23,7 +23,6 @@ AR_LIB_DIR=$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)
 AR_RESUME_CAP=3
 AR_FAILURE_CAP=2
 AR_STALL_CAP=3
-AR_COMPACTION_CAP=3
 AR_API_ERROR_CAP=10
 
 # A native jq.exe ends its lines CRLF; every script sourcing this sets
@@ -377,7 +376,7 @@ ar_version_check() {
 
 ar_status() {
   local line
-  line=$(ar_state | ar_jq -r '"auto run: \(.phase) — regime \(.regime) — pending \(.pending // "none") — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"') || return
+  line=$(ar_state | ar_jq -r '"auto run: \(.phase) — pending \(.pending | if . == "clear" or . == "resume" or . == "switch" then . else "none" end) — \(.compactions) compactions — \(.resumes) resumes — \(.decisions | length) pending decisions — spec \(.spec) — plan \(.plan // "none") — base \(.base // "none") — register \(.register) — isolation \(.isolation // "worktree")\(if .branch then " — branch \(.branch)" else "" end)\(if .setupDue == true then " — setup due" else "" end)"') || return
   printf '%s\n' "$line"
   if ar_seen_ok "$AR_SESSION"; then echo "cockpit: sees this run"; else echo "cockpit: does not see this run"; fi
 }
@@ -435,10 +434,6 @@ ar_enter_final() {
   ar_log phase final
 }
 
-AR_HIGH_PCT=90
-AR_AFTER_HANDOFF_PCT=85
-AR_AFTER_HIGH_PCT=85
-
 # ar_hard BUDGET WINDOW — the most a session may hold outside execute:
 # BUDGET plus a quarter, below Claude Code's compaction point (93% of the
 # window) by 40000, and never below BUDGET.
@@ -448,106 +443,6 @@ ar_hard() {
   [ "$hard" -le "$point" ] || hard=$point
   [ "$hard" -ge "$1" ] || hard=$1
   echo "$hard"
-}
-
-# ar_limit BUDGET WINDOW REGIME [PHASE] — where a checkpoint compacts: the
-# task budget, or AR_HIGH_PCT of the window in the high regime, capped at
-# ar_hard in the phases no compaction hands off from or before (spec, plan,
-# final, finish). PHASE defaults to the run's.
-ar_limit() {
-  local limit phase hard
-  if [ $# -ge 4 ]; then phase=$4; else phase=$(ar_get phase 2>/dev/null); fi
-  if [ "$3" = high ]; then
-    limit=$(( $2 * AR_HIGH_PCT / 100 ))
-    case $phase in
-      spec | plan | final | finish)
-        hard=$(ar_hard "$1" "$2")
-        [ "$limit" -le "$hard" ] || limit=$hard
-        ;;
-    esac
-  else
-    limit=$1
-  fi
-  [ "$limit" -gt 0 ] || limit=1
-  echo "$limit"
-}
-
-# ar_after P BUDGET WINDOW — the after-compaction rule: handoff, high or normal.
-ar_after() {
-  if [ $(( $1 * 100 )) -ge $(( $3 * AR_AFTER_HANDOFF_PCT )) ]; then echo handoff
-  elif [ $(( $1 * 100 )) -ge $(( $2 * AR_AFTER_HIGH_PCT )) ]; then echo high
-  else echo normal
-  fi
-}
-
-# ar_holds_session — true in the phases no compaction hands off from: the plan
-# is written, the final review runs, and finishing runs in its own session.
-ar_holds_session() {
-  ar_state | ar_jq -e '.phase == "plan" or .phase == "final" or .phase == "finish"' >/dev/null 2>&1
-}
-
-# ar_settle P BUDGET WINDOW — apply the after-compaction rule to the run: set
-# the regime, clear pending, print continue; a handoff keeps the regime and
-# stays pending until clear. A phase that holds the session takes the high
-# regime instead of a handoff.
-ar_settle() {
-  local result
-  result=$(ar_after "$1" "$2" "$3")
-  if [ "$result" = handoff ] && ar_holds_session; then result=high; fi
-  if [ "$result" = handoff ]; then
-    ar_update '.pending = "handoff"' || return $?
-    echo handoff
-    return
-  fi
-  ar_update '.regime = $r | .pending = null' --arg r "$result" || return $?
-  echo continue
-}
-
-# ar_verdict TOKENS BUDGET WINDOW [EARLY] — prints "<ok|compact|handoff>
-# <limit> <regime>". A compaction not yet measured is settled first with TOKENS
-# as its size; a pending clear is a handoff in progress. In execute the
-# boundary is limit - BUDGET/5: with EARLY 1 (a task boundary) a compaction is
-# due from there. An ok clears a pending compaction only below the boundary
-# (the limit outside execute), so one booked at a task boundary survives other
-# callers' lines; it also clears a resume the cockpit never confirmed: the
-# session measuring itself is the resumed one.
-# WINDOW 0 is an unknown window: "unknown 0 <regime>", status 3, and no
-# size-based compaction or handoff; a pending compaction settles to continue,
-# so a Stop hold that waits on it cannot repeat forever.
-ar_verdict() {
-  local tokens=$1 budget=$2 window=$3 early=${4:-0} pending regime limit settled boundary threshold
-  pending=$(ar_get pending)
-  if [ "$window" = 0 ]; then
-    if [ "$pending" = after-compact ]; then ar_update '.pending = null' || return $?; fi
-    regime=$(ar_get regime)
-    echo "unknown 0 ${regime:-normal}"
-    return 3
-  fi
-  if [ "$pending" = after-compact ]; then
-    settled=$(ar_settle "$tokens" "$budget" "$window") || return $?
-    [ "$settled" != handoff ] || pending=handoff
-  fi
-  regime=$(ar_get regime)
-  regime=${regime:-normal}
-  limit=$(ar_limit "$budget" "$window" "$regime")
-  boundary=$limit
-  if [ "$(ar_get phase)" = execute ]; then
-    boundary=$(( limit - budget / 5 ))
-    [ "$boundary" -ge 1 ] || boundary=1
-  fi
-  threshold=$limit
-  [ "$early" != 1 ] || threshold=$boundary
-  if [ "$pending" = handoff ] || [ "$pending" = clear ]; then
-    echo "handoff $limit $regime"
-  elif [ "$tokens" -ge "$threshold" ]; then
-    ar_update '.pending = "compact"' || return $?
-    echo "compact $limit $regime"
-  else
-    if { [ "$pending" = compact ] && [ "$tokens" -lt "$boundary" ]; } || [ "$pending" = resume ]; then
-      ar_update '.pending = null' || return $?
-    fi
-    echo "ok $limit $regime"
-  fi
 }
 
 _LOADED_AUTO_RUN=${BASH_SOURCE[0]}

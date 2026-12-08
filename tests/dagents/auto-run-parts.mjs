@@ -270,10 +270,9 @@ export function storedHandoff() {
   ].join('\n'));
   for (const f of ['plan', 'other']) if (!exists(`${S.REPO}/docs/${f}.md`)) write(`${S.REPO}/docs/${f}.md`, '# Plan\n\n### Task 1: One\n');
 }
-// The session after-compact measures: its settings, record and transcript.
+// The measured session: its settings, record and transcript.
 export const transcript = () => `${S.HOME}/.claude/projects/p/s-1.jsonl`;
 export const asst = (n) => `{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":${n}}}}\n`;
-export const after = () => call(S.REPO, ['--session', 's-1', 'after-compact'], { CLAUDE_CODE_SESSION_ID: 's-other', DAGENTS_BUDGET: '465000' });
 export function measuredSession() {
   write(`${S.HOME}/.claude/settings.json`, '{"autoCompactWindow": 800000}\n');
   live('s-1');
