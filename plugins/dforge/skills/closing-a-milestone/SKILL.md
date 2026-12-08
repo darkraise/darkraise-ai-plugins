@@ -34,7 +34,7 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    `Built, awaiting the audit:` sentence lists: both wait on this audit, so
    continue with them. Otherwise report the rows `scripts/roadmap open M<n>`
    lists, run `scripts/next-step --project`, and end the message with the
-   block it prints, verbatim.
+   block it prints, verbatim (a `Nothing —` block: step 9's rule).
 3. **Gates.** When `<docs>/gates.md` exists, run
    dforge:running-gates on the integration branch with the base `all`, so
    every gate runs, conditional ones included. A red gate stops the
@@ -58,8 +58,8 @@ or phases to close (`scripts/roadmap status` exits 2): report what
      `scripts/register set <file> <id> open --note "audit: <the judge's reason>"`
      (or `scripts/register add` for a gap no row names) and report them. Then
      run `scripts/next-step --project` and end the message with the block it
-     prints, verbatim. The milestone stays open; the reopened rows route like
-     any other.
+     prints, verbatim (a `Nothing —` block: step 9's rule). The milestone
+     stays open; the reopened rows route like any other.
    - Any `UNVERIFIABLE`: put the row to your human partner with what evidence
      would settle it. It counts as a GAP until they rule. A question to your
      human partner other than this skill's own stops goes through
@@ -124,3 +124,7 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    block it prints, verbatim: the next milestone's first open epic, or that
    every milestone is closed. If it exits 4, say the handoff could not be
    written.
+   A session about to end on a block whose Next line starts `Nothing —` asks
+   each open question through `scripts/ask "<question>"` instead and ends on
+   the question, without the block, then runs the same `next-step` call again
+   once it is answered.
