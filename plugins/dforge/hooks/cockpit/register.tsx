@@ -4102,6 +4102,12 @@ function compactedArgs(seconds: number): string[] {
 
 async function secondsSince($: EngineInterface, startedAt: number): Promise<number> {
   return Math.max(0, Math.round(((await $.clock.now()) - startedAt) / 1000))
+  // The stop is said here: the next read of the stopped file is no news, and
+  // what a read that sees a run end resets is reset now.
+  S.autoRunSeen = null
+  S.offerRanKey = null
+  S.offerDirStamp = null
+  S.launch = null
 }
 
 // The person's compaction from the pane, booked as /compact is. The mod's own
