@@ -740,23 +740,23 @@ a13() {
   mkdir -p "$TMP/a13"
   # Ten one-task waves; Task 5 is risk 3.
   wave_plan "1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10" 10 5 '**Wave check:** `npm run build && npm run test:unit`' > "$TMP/a13/with.md"
-  check "A13: every third wave, a risk-3 wave and the last run the full check; the rest the wave check" \
+  check "A13: every wave runs the wave check, the third, a risk-3 wave and the last included" \
     "$(due_all "$TMP/a13/with.md" 1 10)" \
-    "1:wave-check 2:wave-check 3:full 4:wave-check 5:full 6:full 7:wave-check 8:wave-check 9:full 10:full"
+    "1:wave-check 2:wave-check 3:wave-check 4:wave-check 5:wave-check 6:wave-check 7:wave-check 8:wave-check 9:wave-check 10:wave-check"
   wave_plan "1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10" 10 5 '' > "$TMP/a13/without.md"
-  check "A13: without a Wave check line the other waves run none" \
+  check "A13: without a Wave check line or a gates file every wave runs none" \
     "$(due_all "$TMP/a13/without.md" 1 10)" \
-    "1:none 2:none 3:full 4:none 5:full 6:full 7:none 8:none 9:full 10:full"
+    "1:none 2:none 3:none 4:none 5:none 6:none 7:none 8:none 9:none 10:none"
   # Waves are counted, not tasks: seven waves of three tasks, and the last has one.
   wave_plan "1-3 | 4-6 | 7-9 | 10-12 | 13-15 | 16-18 | 19" 19 0 '**Wave check:** `make quick`' > "$TMP/a13/wide.md"
   check "A13: waves of several tasks count by wave" \
     "$(due_all "$TMP/a13/wide.md" 1 7)" \
-    "1:wave-check 2:wave-check 3:full 4:wave-check 5:wave-check 6:full 7:full"
-  # A risk-3 task inside a wider wave also makes its wave full.
+    "1:wave-check 2:wave-check 3:wave-check 4:wave-check 5:wave-check 6:wave-check 7:wave-check"
+  # A risk-3 task inside a wider wave leaves its wave on the wave check.
   wave_plan "1-2 | 3-4 | 5-6 | 7-8" 8 4 '**Wave check:** `make quick`' > "$TMP/a13/risk.md"
-  check "A13: a wave holding a risk-3 task runs the full check (wave 2 holds Task 4)" \
+  check "A13: a wave holding a risk-3 task runs the wave check (wave 2 holds Task 4)" \
     "$(due_all "$TMP/a13/risk.md" 1 4)" \
-    "1:wave-check 2:full 3:full 4:full"
+    "1:wave-check 2:wave-check 3:wave-check 4:wave-check"
   # An older plan that adds the line through a Header amendment is read the same.
   local plan_before
   plan_before=$(cksum < "$TMP/a13/without.md")

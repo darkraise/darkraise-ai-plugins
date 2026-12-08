@@ -107,7 +107,7 @@ Constraints and Contracts.
 
 **Parallelism:** [sequential — <why> | waves — <ranges, e.g. 1 | 2-4 | 5>] (see Parallel waves)
 
-**Task check:** [`<fast command>` — <why>, or none — full suite every 3 tasks]
+**Task check:** [selected — gates.md task gates by path, or `<fast command>` — <why>, or none — the task's own tests]
 
 **Integration check:** [`<command>`: the full suite, on every plan]
 
@@ -115,7 +115,7 @@ Constraints and Contracts.
 
 **Worktree setup:** [waves only: what a fresh worktree runs before its tests, or `none`; never a command that creates a worktree]
 
-**Wave check:** [waves only, optional: a faster command — a build and the fast unit suite, say — run after the waves the full check skips; omit the line when there is none]
+**Wave check:** [waves only, optional: a faster command — a build and the fast unit suite, say — run after every wave; omit the line when there is none]
 
 **Program:** [only when the spec is one sub-project of a program design:
 `<program spec path>` — sub-project <k> of <n> — next: <title of sub-project
@@ -229,11 +229,10 @@ never invents parallelism the work does not have:
    merged wave works together — the full suite, as on every plan.
    `**Worktree setup:**` is what a fresh checkout needs before its tests run
    (`npm ci`, a code generator), or `none`.
-   `**Wave check:**`, optional, names a faster command run after the waves
-   `scripts/wave check-due` does not give the full check — the full
-   Integration check runs after every third wave, any wave holding a risk-3
-   task and the last wave; without a Wave check those waves rest on each
-   task's own tests and a clean merge.
+   `**Wave check:**`, optional, names a faster command run after every
+   wave; without one `scripts/wave check-due` closes a wave on the task
+   gates that apply to its files, or on nothing. The full Integration check
+   runs once, at the final head.
 8. **The Execution line names `subagent`**, `claude --model sonnet --effort
    high`: inline mode implements its tasks in the session itself, one after
    another, so it has nothing to run in parallel. Parallel waves apply only

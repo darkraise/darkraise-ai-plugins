@@ -101,7 +101,7 @@ ruling seat.
 **Review groups and wave checks.** A task at risk 0 or 1 with a total under 5 is
 reviewed in groups: one judge dispatch for up to four such tasks, or for a
 wave's such tasks before they merge. Riskier tasks keep their own review. Waves
-run the plan's full integration check every third wave, after any risk-3 wave and after the last; a red baseline
+close on the plan's Wave check, or without one on the task gates that apply to the wave's files; the full integration check runs once, at the final head. A red baseline
 whose failures do not grow counts as a pass. A `Host: codex` plan keeps
 `review_cap: 5` and per-task review.
 

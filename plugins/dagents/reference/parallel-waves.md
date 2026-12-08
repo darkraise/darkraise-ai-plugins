@@ -48,8 +48,9 @@ Wave <k>: integrated (head <sha7>; <command> → pass[; baseline failures only])
 Group <list>: review round R/2 (Task <N>: <k> open — <one-liners> | clean; …; commits <a7>..<b7> (Task <N>)[, <a7>..<b7> (Task <M>)])
 ```
 
-`<m>` is the next wave `scripts/wave check-due` prints `full` for. `merged`
-closes a wave as `integrated` does.
+`<m>` is `final`: the full check runs once, at the final head. A ledger
+written before that names a wave number there. `merged` closes a wave as
+`integrated` does.
 
 A wave task's assigned line ends `; wave <k>`, and its complete line carries
 `; merged <sha7>` after the commit range. `complete` keeps its meaning: the
@@ -261,23 +262,23 @@ When every task of the wave has a complete line:
    It never forces: a `kept` line is a worktree with uncommitted changes or a
    lock, left for your human partner; log each as a `Ruling:` line.
 2. Run `bash <plugin-root>/scripts/wave check-due PLAN_FILE <k>`. It prints
-   which check closes the wave: `full`, `wave-check` or `none`.
-3. `full`: run the plan's `**Worktree setup:**` (when it is not `none`) in the
-   checkout, then its `**Integration check:**` through
+   which check closes the wave: `wave-check`, `task-checks` or `none`.
+3. `wave-check`: run the plan's `**Worktree setup:**` (when it is not `none`)
+   in the checkout, then the header's Wave check (amendments applied) through
    `bash <plugin-root>/scripts/suite-run -- bash -c '<the check>'`, in the
    background when it can outrun Bash's ten-minute cap. The digest and the log
-   path it prints replace a hand-made output file. `wave-check`: run the
-   header's Wave check (amendments applied) through `suite-run` the same way.
-   `none`: run nothing.
-4. **Pass:** after a full check, log
-   `Wave <k>: integrated (head <sha7>; <command> → pass)`; after a Wave check
-   or none, log `Wave <k>: merged (head <sha7>; check at wave <m>)`. Then go
-   to the next wave.
+   path it prints replace a hand-made output file. `task-checks`: the second
+   line it prints is one command, the task gates of `<docs>/gates.md` that
+   apply to the files the wave's tasks name, then the header's own Task
+   check, joined with ` && `; run it after the same setup through
+   `bash <plugin-root>/scripts/suite-run --tier task -- bash -c '<the command>'`.
+   `none`: run nothing. The full suite never closes a wave: it runs once, at
+   the final head.
+4. **Pass:** log `Wave <k>: merged (head <sha7>; check at wave final)`. Then
+   go to the next wave.
 5. **Red baseline.** A failing check whose failing lines, taken as in §1, all
-   appear in `<workspace>/base-proof-failures.txt` counts as passing: a full
-   check logs
-   `Wave <k>: integrated (head <sha7>; <command> → pass; baseline failures only)`,
-   and a Wave check logs an ordinary merged line. Compare with TAP numbers
+   appear in `<workspace>/base-proof-failures.txt` counts as passing and logs
+   the same merged line. Compare with TAP numbers
    removed on both sides (`sed -E 's/^([[:space:]]*not ok) [0-9]+/\1/'`); the failures
    are a subset when the baseline file exists, `<current>` holds at least
    one line, and `grep -vxFf <baseline> <current>` exits 1 (it printed
@@ -318,8 +319,8 @@ check only every tenth wave because the baseline was red, say) follows this
 cadence from its next wave boundary once the installed plugin carries it.
 The earlier ruling is superseded by this cadence and the red-baseline rule,
 and you log one `Ruling:` line saying so. A plan without a Wave check line
-runs the full check on this cadence and nothing between; a Header AMEND in
-`amendments.md` can add one without editing the plan file.
+closes each wave on its task checks, or on nothing when none is selected; a
+Header AMEND in `amendments.md` can add one without editing the plan file.
 
 ## Recovery
 
@@ -353,7 +354,7 @@ says.
 |--------|---------|
 | "These two tasks touch different files, so the seat's coupling row is noise" | The seat found an interaction the file lists cannot show. Serialize the pair. |
 | "The merge conflict is two lines, I'll resolve it" | You never edit code. The task gets a fresh round on the merged head and a review of the result. |
-| "The integration check is slow; the task reviews were clean" | Clean reviews of tasks alone say nothing about the tasks together. `wave check-due` decides when the full check runs, never you; the check it names is the wave's gate. |
+| "The integration check is slow; the task reviews were clean" | Clean reviews of tasks alone say nothing about the tasks together. `wave check-due` names the check that closes the wave, never you; the full check runs once, at the final head. |
 | "Four tasks are ready, I'll start all four" | At most three run at once, and only as many as `context-size --wave` allows. |
 | "The budget says handoff, but the other tasks are nearly done" | Finish what is dispatched, integrate, then hand off. Start nothing new. |
 | "Serializing wastes the plan's waves" | Serializing is always correct; a wrong parallel run is a bug that every later wave builds on. |

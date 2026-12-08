@@ -19,6 +19,9 @@
 # review loop for a task it implements: step state and the ledger's identity
 # line, but no dispatch file and no task line, since the session writes its own
 # `implementer inline` assigned line. An executor task never takes it.
+# Without --suite, a start whose step file names no suite yet records the
+# task checks selected for its tasks' files (lib/plan.sh plan_selected_suite)
+# as the step's suite; with none selected it records none.
 # Exit: 0 ok; 2 usage, or any subcommand on a Host: codex plan; 3 no such task;
 # 4 an amendment does not apply, start was given a plan a feature workspace's
 # programme owns outside that workspace and its lanes, hold was refused
@@ -36,6 +39,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/timeout.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/gates.sh"
 
 die() { printf 'task-step: %s\n' "$1" >&2; exit "${2:-2}"; }
 # plan_budget_line SCRIPTS CALLER PLAN_SRC LEDGER — the session budget line,
@@ -319,27 +323,6 @@ drop_base_cache() {
   [ "$(suite_base_sha "$1")" != "$3" ] || [ "$(jq -r '.suite // empty' "$1" | tr -d '\r')" != "${4:-}" ] || return 0
   ws=$(dirname "$1")
   rm -f "$ws/task-$2-base-failures.txt" "$ws/task-$2-base-timeout" "$ws/task-$2-base.log" "$ws/task-$2-base.log.setup.log"
-}
-
-NONE_RE='^\*\*Task check:\*\*[[:space:]]*none([[:space:]]|$)'
-
-# require_scheduled_suite STEP_FILE N...: exits 2 when the plan is sequential,
-# its task check is none, one of tasks N... is due the integration check (a
-# multiple of 3, or the last task), and neither --suite nor STEP_FILE names a
-# suite. verdict would otherwise read the task as not scheduled.
-require_scheduled_suite() {
-  local step=$1 n last
-  shift
-  [ -z "$suite_arg" ] || return 0
-  [ -z "$(jq -r '.suite // empty' "$step" 2>/dev/null | tr -d '\r')" ] || return 0
-  [[ $(plan_header_line "$src" "Task check") =~ $NONE_RE ]] || return 0
-  [ "$(plan_parallelism "$src")" = sequential ] || return 0
-  last=$(plan_tasks "$src" | awk -F'\t' '$1 + 0 > m { m = $1 + 0 } END { print m + 0 }')
-  for n in "$@"; do
-    if [ $((n % 3)) -eq 0 ] || [ "$n" -eq "$last" ]; then
-      die "Task $n is due the integration check (task check none): pass --suite <integration check> --suite-base <sha>"
-    fi
-  done
 }
 
 # require_suite_base BASE_SHA N: exits 2 unless --suite-base is BASE_SHA, task
@@ -853,7 +836,7 @@ group_round_tasks() {
 do_start() {
   local base base7 out rc n a agent="" best=-1 rank unknown=0 exec_id="" suffix=")" label titles kept=0
   local template="$plugin_root/skills/subagent-driven-development/references/implementer-prompt.md"
-  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene
+  local dispatch="$ws/task-$first-dispatch.md" budget="" workfrom scene selected
 
   if [ -f "$state" ] && [ "$reset" -eq 0 ]; then
     kept=1
@@ -923,6 +906,15 @@ do_start() {
     if [ "$(tr -d '\r' < "$ledger" | grep -cF 'Ruling: suite command —')" -eq 0 ]; then
       printf 'Task %s: Ruling: suite command — %s — none\n' "$first" "$suite_arg" >> "$ledger"
     fi
+  elif [ -z "$(jq -r '.suite // empty' "$state" | tr -d '\r')" ]; then
+    # The selection is the plan's own choice, so it logs no ruling, and a suite
+    # the step file already names stays: a kept start need not repeat --suite.
+    selected=$(plan_selected_suite "$src" "$(dagents_docs_root "$ctx")/gates.md" "${ids[@]}")
+    if [ -n "$selected" ]; then
+      old_base=$(suite_base_sha "$state")
+      jq --arg s "$selected" '.suite = $s' "$state" > "$TMP/state.new" && dr_replace "$state" "$TMP/state.new" || die "cannot update $state"
+      drop_base_cache "$state" "$first" "$old_base" ""
+    fi
   fi
 
   if [ -z "$exec_id" ] && [ "$inline" -eq 0 ]; then
@@ -991,7 +983,6 @@ do_review() {
   # commit this checkout's HEAD never reached.
   basesha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || die "bad BASE: $base"
   headsha=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || die "bad head: $head"
-  require_scheduled_suite "$state" "${ids[@]}"
   require_suite_base "$basesha" "$first"
 
   gate=$(bash "${TASK_STEP_CODEX_GATE:-$HERE/codex-gate}" 2>/dev/null | tail -n 1 | tr -d '\r')
@@ -1146,7 +1137,6 @@ do_group() {
   [ -z "$pending" ] || die "already in group review rounds: $pending; re-review a member with task-step rereview" 4
   # suite_check reads a group's suite from its last member's step file.
   last_step="$ws/task-${members[${#members[@]}-1]}-step.json"
-  require_scheduled_suite "$last_step" "${members[@]}"
 
   if [ -n "$cwd_arg" ]; then
     [ -d "$cwd_arg" ] || die "bad --cwd: $cwd_arg"
@@ -1647,22 +1637,14 @@ verdict_val() {
 # written to $TMP/suite-findings, one "task, severity, file, line, summary" row
 # per new failing line, uncapped.
 suite_check() {
-  local target st rh head7 row kind code log fails nfail nnew nbase line suite_cmd next last
+  local target st rh head7 row kind code log fails nfail nnew nbase line suite_cmd
   suite_state=none suite_line="suite: none recorded"
   : > "$TMP/suite-findings"
   target=${members[${#members[@]}-1]}
   st=$ws/task-$target-step.json
   require_step_file "$st"
   suite_cmd=$(jq -r '.suite // empty' "$st" | tr -d '\r')
-  if [ -z "$suite_cmd" ]; then
-    if [[ $(plan_header_line "$src" "Task check") =~ $NONE_RE ]]; then
-      next=$(( (target / 3 + 1) * 3 ))
-      last=$(plan_tasks "$src" | awk -F'\t' '$1 + 0 > m { m = $1 + 0 } END { print m + 0 }')
-      [ "$last" -ge "$next" ] || next=$last
-      suite_line="suite: not scheduled (next at Task $next)"
-    fi
-    return 0
-  fi
+  [ -n "$suite_cmd" ] || return 0
   if [ "$vgroup" -eq 1 ] && [ -n "$(jq -r '.wave // empty' "$st" | tr -d '\r')" ]; then return 0; fi
   rh=$(jq -r '.reviewHead // empty' "$vstate" | tr -d '\r')
   head7=${rh:0:7}

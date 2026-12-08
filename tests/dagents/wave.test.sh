@@ -211,11 +211,11 @@ git add docs/cadence.md docs/cadence-nocheck.md && git commit -qm "docs: cadence
 due() { out=$(HOME="$TMP/home" bash "$WAVE" check-due "$@" 2>&1); status=$?; }
 got="" got_status=""
 for k in 1 2 3 4 5 6 7; do due docs/cadence.md "$k"; got="$got$out "; got_status="$got_status$status"; done
-check "check-due: every third wave, a risk-3 wave and the last run the full check" "$got" "wave-check wave-check full full wave-check full full "
+check "A43: check-due never prints full: with a Wave check every wave runs it" "$got" "wave-check wave-check wave-check wave-check wave-check wave-check wave-check "
 check "check-due: exits 0 for every wave" "$got_status" "0000000"
 got=""
 for k in 1 2 3 4 5 6 7; do due docs/cadence-nocheck.md "$k"; got="$got$out "; done
-check "check-due: without a Wave check line the other waves run none" "$got" "none none full full none full full "
+check "A43: check-due never prints full: with no Wave check and no gates file every wave runs none" "$got" "none none none none none none none "
 due docs/cadence.md 8
 check "check-due: a wave past the last exits 2" "$status" "2"
 due docs/cadence.md 0
@@ -227,7 +227,7 @@ check "check-due: no wave exits 2" "$status" "2"
 due docs/plan.md 1
 check "check-due: a one-task first wave of two runs the wave check or none" "$out" "none"
 due docs/plan.md 2
-check "check-due: the last wave runs the full check" "$out" "full"
+check "A43: check-due never prints full: the last wave of a plan with no Wave check runs none" "$out" "none"
 due "$TMP/seq.md" 1
 check "check-due: a sequential plan exits 2" "$status" "2"
 due "$TMP/bad.md" 1
@@ -244,6 +244,77 @@ printf '%s\n' '# SDD ledger — plan: docs/cadence-nocheck.md' 'Task 1: Ruling: 
 due docs/cadence-nocheck.md 1
 check "check-due: a ledger citing a missing amendment exits 2" "$status:$(grep -c 'the ledger cites amendment A2' <<<"$out")" "2:1"
 rm -f "$WS_C/progress.md"
+# Task gates close a wave that has no Wave check: the Task-check fixture and
+# three waves, the second a risk-3 task alone.
+sed 's/^|//' > docs/cadence-gates.md <<'PLAN'
+|# Gates Cadence Plan
+|
+|**Execution:** subagent — `claude --model sonnet --effort high` — waves
+|
+|**Parallelism:** waves — 1 | 2 | 3-4
+|
+|**Task check:** selected — gates.md task gates by path
+|**Integration check:** `bash full.sh`
+|
+|**Worktree setup:** none
+|
+|### Task 1: One
+|**Files:**
+|- Modify: `src/a/x.js`
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+|### Task 2: Two
+|**Files:**
+|- Modify: `docs/n.md`
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 3 = 3
+|### Task 3: Three
+|**Files:**
+|- Modify: `src/a/y.js`
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+|### Task 4: Four
+|**Files:**
+|- Modify: `src/b/z.js`
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+PLAN
+awk '{ print } /^\*\*Worktree setup:\*\*/ { print ""; print "**Wave check:** `bash quick.sh`" }' docs/cadence-gates.md > docs/cadence-gates-wc.md
+MANIFEST=$(HOME="$TMP/home" bash "$HERE/../../plugins/dagents/scripts/dagents-path" docs gates.md | tr -d '\r')
+mkdir -p "$(dirname "$MANIFEST")"
+sed 's/^|//' > "$MANIFEST" <<'GATES'
+|# Gates
+|
+|## 1. Validate
+|Tier: task
+|Command: `node v.mjs`
+|Evidence: exit
+|
+|## 2. A
+|Tier: task
+|Paths: src/a/*
+|Command: `node a.mjs`
+|Evidence: exit
+|
+|## 3. B
+|Tier: task
+|Paths: src/b/*
+|Command: `node b.mjs`
+|Evidence: exit
+|
+|## 4. Other
+|Tier: task
+|Repo: ../o
+|Command: `node o.mjs`
+GATES
+got="" got_status=""
+for k in 1 2 3; do due docs/cadence-gates.md "$k"; got="$got$out|"; got_status="$got_status$status"; done
+check "A43: check-due never prints full: task gates close a wave with no Wave check" "$got_status $got" \
+  $'000 task-checks\nnode v.mjs && node a.mjs|task-checks\nnode v.mjs|task-checks\nnode v.mjs && node a.mjs && node b.mjs|'
+got=""
+for k in 1 2 3; do due docs/cadence-gates-wc.md "$k"; got="$got$out "; done
+check "A43: check-due never prints full: a Wave check closes the wave before any task gate" "$got" "wave-check wave-check wave-check "
+got=""
+for k in 1 2; do due docs/plan.md "$k"; got="$got$out|"; done
+check "A43: check-due never prints full: tasks outside every Paths take the gate that has none" "$got" \
+  $'task-checks\nnode v.mjs|task-checks\nnode v.mjs|'
+rm -f "$MANIFEST" docs/cadence-gates.md docs/cadence-gates-wc.md
 
 
 count_in() { # count_in TEXT NEEDLE — how many times NEEDLE occurs in TEXT
