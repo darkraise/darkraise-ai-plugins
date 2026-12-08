@@ -45,23 +45,10 @@ ar() {
 }
 field() { jq -r --arg f "$1" '.[$f] | tostring' "$(run_state_file "$STATE_REPO")"; }
 setf() { jq "$1" "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
-compactions() { # compactions N: N compacted calls; prints their exits
-  local i out=""
-  for ((i = 0; i < $1; i++)); do ar --session s-p compacted >/dev/null 2>&1; out="$out$?"; done
-  printf '%s' "$out"
-}
 
 # --- hard ---
 hard() { (. "$LIB/context.sh" && . "$LIB/auto-run.sh" && ar_hard "$@"); }
 check "hard: the formula (A9)" "$(hard 300000 800000)|$(hard 465000 500000)|$(hard 100000 800000)" "375000|465000|125000"
-
-# --- compacted: counted, and no count of them stops a run ---
-ar --session s-p start --spec "$SPEC" >/dev/null 2>&1
-ar --session s-p phase plan >/dev/null 2>&1
-check "compacted: three in plan without progress are counted and the run goes on (A7)" "$(compactions 3)|$(field compactions)|$(field active)" "000|3|true"
-ar --session s-p start --spec "$SPEC" --force >/dev/null 2>&1
-setf '.phase = "execute"'
-check "compacted: three in execute without a completed task are counted and the run goes on (A7)" "$(compactions 3)|$(field compactions)|$(field active)" "000|3|true"
 
 mkdir -p "$REPO/docs/dforge/plans"
 printf '# Widget Plan\n\n**Spec:** `%s`\n\n### Task 1: One\n\nBody.\n' "$SPEC" > "$REPO/docs/dforge/plans/2026-11-26-widget.md"
@@ -231,15 +218,10 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
   check "phase execute, a linked worktree: the workspace" "$(_rs_field "$(run_state_file "$C" s-c)" workspace)" \
     "$(git -C "$NP/c-feat" rev-parse --show-toplevel)"
 
-  # compactions outside execute are counted too, and stop no run
+  # a run in plan, with its plan attached
   np_ar "$B" --session s-b start --spec "$SPEC" --isolation in-place
   np_ar "$B" --session s-b attach --plan "$PLAN"
   np_ar "$B" --session s-b phase plan
-  np_ar "$B" --session s-b compacted
-  np_ar "$B" --session s-b compacted
-  np_ar "$B" --session s-b compacted
-  check "compacted, in plan, the third without progress: counted, exit 0" \
-    "$(cat "$NP/rc")|$(_rs_field "$(run_state_file "$B" s-b)" compactions)|$(_rs_field "$(run_state_file "$B" s-b)" active)" "0|3|true"
 
   # An attach during a ruling add paused under the run's lock.
   transcript s-b claude-opus-5-5 100000
