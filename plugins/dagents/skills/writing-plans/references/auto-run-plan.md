@@ -14,6 +14,12 @@ first. Then nothing in this skill waits on your human partner:
   dagents:selecting-approaches runs as usual otherwise.
 - **The executor offer:** tick only what a constraint ticks without asking;
   start no timed question. In place, tick nothing when `scripts/auto-run status` prints `isolation in-place`.
+- **A `handoff` budget line, or the cockpit's note:** finish the step in
+  hand, the plan draft or the review round through its saved file, then hand
+  off as auto-run.md §Clears says. Before `attach` that is dagents:handoff's
+  draft handoff, whose draft is the plan file once one is saved and the spec
+  before that, then `scripts/auto-run clear`; after `attach` the switch below
+  follows at once and answers the line.
 - **At the review cap,** a Critical finding or a score of 8 or below goes on
   the pending list, and the Fable batch rules on it with the rest.
 - **Once the plan is reviewed:**
