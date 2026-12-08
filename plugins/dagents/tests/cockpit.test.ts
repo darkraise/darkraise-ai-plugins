@@ -7609,6 +7609,15 @@ describe('auto run', () => {
     expect(w.autoRuns).toContain('--session sess-1 compacted')
   })
 
+  test('books no compaction another hook refused', async ($, on) => {
+    const w: World = { ...SIGNED_IN, autoRuns: [], isCompactVetoed: true }
+    world(on, w)
+    signedIn(on, autoFiles({ pending: null }))
+    await $.session.start(START)
+    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+    expect(w.autoRuns?.filter(call => call.includes(' compacted'))).toEqual([])
+  })
+
   test("books the pane's Compact", async ($, on) => {
     const w: World = { ...SIGNED_IN, autoRuns: [], compacts: [] }
     world(on, w)
@@ -8059,15 +8068,6 @@ describe('auto run', () => {
     expect(w.prompts).toEqual([])
   })
 
-  test('leaves the run alone while a subagent runs', async ($, on) => {
-    const files = autoFiles({ pending: null })
-    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
-    const clock = world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.agent.spawn({
-      tool_use_id: 'toolu_1',
-      prompt: 'Implement task 4',
   test('carries the run on after a /compact that cut its turn', async ($, on) => {
     const files = autoFiles({ pending: null })
     const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
@@ -8144,6 +8144,15 @@ describe('auto run', () => {
     expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeDefined()
   })
 
+  test('leaves the run alone while a subagent runs', async ($, on) => {
+    const files = autoFiles({ pending: null })
+    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
+    const clock = world(on, w)
+    signedIn(on, files)
+    await $.session.start(START)
+    await $.agent.spawn({
+      tool_use_id: 'toolu_1',
+      prompt: 'Implement task 4',
       description: 'Task 4',
       subagentType: 'dagents:impl-sonnet-low',
       provider: { plugin: 'dagents', tier: 'user' },
