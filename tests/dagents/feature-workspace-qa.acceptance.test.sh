@@ -1004,6 +1004,11 @@ if selected A25; then
     printf 'skip - A25: every suite runs as its own job under test-all\n'
   elif ! git -C "$ROOT" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
     printf 'skip - A25: the base commit %s is not in this clone\n' "$BASE_SHA"
+  # A25 judges this change's own diff: once the version has moved past the
+  # base commit's, a case of a base suite that a later commit changes is that
+  # commit's.
+  elif [ "$(git -C "$ROOT" show "$BASE_SHA:plugins/$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null | jq -r .version | tr -d '\r')" != "$(jqf "$PLUGIN_ROOT/.claude-plugin/plugin.json" .version)" ]; then
+    printf 'skip - A25: the change is released: the plugin version has moved since the base commit\n'
   else
     base_tree="$TMP/base-tree"
     mkdir -p "$base_tree/plugins"
