@@ -40,7 +40,7 @@ keys on. The depth sizes the steps below:
 
 | Step | light | standard | full |
 |---|---|---|---|
-| 0 Gates | runs | runs | runs |
+| 0 Task gates | runs | runs | runs |
 | 0.2 UI proof | runs | runs | runs |
 | 0.5 Acceptance QA | skipped | runs | runs |
 | 1 Claude review | runs | runs | runs |
@@ -48,7 +48,8 @@ keys on. The depth sizes the steps below:
 | 2 Codex round | skipped | skipped | as today |
 | 3 Dedupe judge | never (one list) | never (one list) | with two lists |
 
-The fix wave and its scoped re-review run at every depth.
+The fix wave, its scoped re-review and the heavy run after them run at every
+depth.
 
 MERGE_BASE is the commit the branch started from, for example
 `git merge-base main HEAD`. After the depth line, step 0 runs first, then
@@ -68,33 +69,19 @@ lens seats, and step 2's round when it runs, have finished and their
 after-snapshot is taken, since those reviews need no concurrent writer; steps
 1 and 2 then read the branch head.
 
-0. **Gates.** Before the gates, run
-   `bash <plugin-root>/scripts/ci-mirror PLAN_FILE`, in the background when it
-   can outrun Bash's ten-minute cap, with the call's `timeout` set to
-   (3600 × <the CI line's local commands> + 120) × 1000 ms, since suite-run
-   bounds each command at 3600 seconds. Wait for it to exit before the gates run
-   and before step 1 starts the integration check. A gate or an integration
-   check whose command equals a `**CI:**`-line command then reuses ci-mirror's
-   pass at this HEAD instead of running a second time. When you run
-   dagents:running-gates, name PLAN_FILE to it, so its step 4 can match a gate
-   to the plan's `**CI:**` commands. Exit 0 goes on. Exit 1
-   prints one `ci: <command> — FAIL (exit <code>)` line per failing command.
-   Each such line becomes a finding on the Claude list (step 1), written
-   `[ci] <command> — FAIL (exit <code>)`. A `ci-mirror` failure is a
-   final-review finding, and it does not stop the review. In an auto run it
-   goes on the fix wave's list the same way. Exit 2 means the plan has no
-   usable `**CI:**` line (an older plan): say so in one line and go on, with
-   no finding. Run it again whenever the gates run again.
-
-   When the project declares `<docs>/gates.md`, run
-   dagents:running-gates before dispatching any reviewer. A red gate stops
-   the review, and so does a manifest defect: reviewing a branch that does not
-   build, or whose suites fail, spends both reviewer seats on findings the gate
-   already made. When the
+0. **Task gates.** When the project declares `<docs>/gates.md`, run every
+   `Tier: task` gate of it, whatever its paths, through
+   dagents:running-gates before dispatching any reviewer: they take seconds.
+   A red task gate stops the review, and so does a manifest defect: reviewing
+   a branch that does not build spends both reviewer seats on findings the
+   gate already made. Nothing heavier runs here or beside the reviewers: the
+   `branch` gates, the plan's `**Integration check:**` and its `**CI:**`
+   commands run once, after the fix wave (**The heavy run**, under Fixing
+   what it finds). When the
    project has no manifest, say so in one line and go to step 0.2. In an auto
-   run ([auto-run.md](auto-run.md)), a red gate does not stop the review: the
-   review runs, the red gate is the first finding on the one fix wave's
-   list, and the gates run again after that wave; a gate still red then runs
+   run ([auto-run.md](auto-run.md)), a red task gate does not stop the review:
+   the review runs, the red gate is the first finding on the one fix wave's
+   list, and the task gates run again after that wave; a gate still red then runs
    `scripts/auto-run stop --reason "gate <name> red"` and ends as auto-run.md
    §Stopping says; a manifest defect does the same with the reason
    `"gates manifest defect"`.
@@ -236,35 +223,6 @@ after-snapshot is taken, since those reviews need no concurrent writer; steps
    and include the printed path in each dispatch below, so a reviewer reads
    one file instead of re-deriving the branch diff with git commands.
 
-   **Integration check.** In the same message as the Claude review, start the
-   plan header's `**Integration check:**` command through
-   `bash <plugin-root>/scripts/suite-run -- bash -c '<integration check>'`
-   (a single quote escaped as [delegated-task.md](delegated-task.md) §2 says)
-   as a background command at the same HEAD the Claude review reads, on
-   every final review and in either execution mode, with the Bash call's
-   `timeout` set to (3600 + 120) × 1000 ms. A plan with no such line runs
-   the suite command [delegated-task.md](delegated-task.md) §1 resolves.
-   With QA skipped, run it from the checkout's top level. QA commits in the
-   checkout while it runs, so the run must not share it: when step 0's
-   ci-mirror printed a pass for the same command, that pass is this run and
-   nothing starts; otherwise run it from the top level of a temporary
-   detached worktree at that HEAD
-   (`git worktree add --detach <workspace>/integration <sha>`, then the
-   header's `**Worktree setup:**` command), and remove the worktree with
-   `git worktree remove --force` once step 3 has read the run's log.
-   A `**Worktree setup:**` command that runs `git worktree add` is not run:
-   report it as a failed setup naming the line.
-   A failing line that does not also fail at MERGE_BASE is a finding: run the
-   command once at MERGE_BASE in a temporary worktree and compare the failing
-   lines, as [parallel-waves.md](parallel-waves.md) §1 does. A run cut short
-   (`suite-run` exit 124, or 126 and up) is never baseline: it adds
-   `[suite] suite did not finish (exit <code>) at <head7>` whatever its
-   partial log shows, and a base run cut short makes every head failure new.
-   Write each such finding as `[suite] <failing line>`. A `[suite]` finding enters the fix
-   wave as confirmed, as a `[qa]` finding does. The fix subagent runs the
-   command again after its last commit through `suite-run` (**Suites.**
-   below), and finishing reuses a pass at the same commit.
-
    **Lenses.** Run `scripts/lens-route PLAN_FILE --final MERGE_BASE HEAD`. In
    the same message as the Claude review, dispatch each printed `seat` with
    the prompt below, so they run in parallel; on a Codex host, a native judge
@@ -325,8 +283,6 @@ after-snapshot is taken, since those reviews need no concurrent writer; steps
    report is never a clean round.
 3. **Wait for QA.** When step 0.5 dispatched QA, nothing below runs until its
    (c) to (e) are done and its `[qa]` findings have joined the Claude list.
-   The fix wave also waits for the integration check started in step 1: end
-   the turn and resume on its notification.
 
    **Wait for the round's status line first.** When step 2 launched the
    runner, there is no step 3 until it has printed `OK`, `FALLBACK`,
@@ -389,9 +345,10 @@ one-liner begins `deferred: test-simplifier — ` gates nothing on either list
 
 If confirmed findings remain, fix them in ONE wave with the complete list,
 given as report paths, never pasted: with two lists, the dedupe report plus
-every `[qa]`, `[suite]` and `[ci]` finding, which the verifier never sees and
-which enter as confirmed; with one list, the Claude review's and lens reports
-plus those same findings. Fix them in subagent mode with one fix
+every `[qa]` finding, which the verifier never sees and
+which enters as confirmed; with one list, the Claude review's and lens reports
+plus those same findings. A `[suite]` or `[ci]` finding comes later, from
+the heavy run, and is fixed there (**The heavy run** below). Fix them in subagent mode with one fix
 subagent, in inline mode in one pass of your own. Never one fixer per
 finding: per-finding fixers each rebuild context and re-run suites,
 and a real session's final-review fix wave cost more than all its tasks
@@ -481,19 +438,112 @@ in the register that covers the plan's spec, or names it in the final message
 when no register covers it, and counts it in its lens line's Important count
 only, neither fixed nor rejected.
 
-**Suites.** Any test or validation suite you run in the final review — the
-check after the fix wave, or the project's full suite in inline mode — goes
-through `bash <plugin-root>/scripts/suite-run -- bash -c '<command>'`
+**The heavy run.** The heavy tier runs once: after the fix wave, its scoped
+re-review and the ruling seat's verdicts on any residual findings, at the
+last commit they left (the branch head when no fix wave ran), on a clean
+tree. Nothing heavy runs earlier in the review. The heavy commands are the
+plan's `**Integration check:**` command, the command text of each `branch`
+gate of `<docs>/gates.md` that applies to the change, and the `local:`
+commands of the plan's `**CI:**` line. Each one that runs on this machine
+goes through `bash <plugin-root>/scripts/suite-run -- bash -c '<command>'`
 (suite-run takes `COMMAND [ARG ...]`, so an unwrapped `a && b` runs `b`
-unbounded and unrecorded), which records the HEAD it ran at and prints a
-digest in place of the output. Tell the fix
-subagent to run the plan's `**Integration check:**` command the same way,
-`bash <plugin-root>/scripts/suite-run -- bash -c '<integration check>'`,
-after its last commit, on a clean tree: finishing's verification then
-reuses that pass at the unchanged HEAD instead of running the suite again. A
-fix wave whose commits moved HEAD past that run is not reused.
+unbounded and unrecorded; a single quote is escaped as
+[delegated-task.md](delegated-task.md) §2 says), which waits for the
+machine's heavy-run slot, records the tree it ran at and prints a digest in
+place of the output. A Bash call that starts a heavy run in the background
+sets its `timeout` to (`heavyRunWait` + the command's timeout + 120) × 1000 ms
+(`scripts/dagents-config get heavyRunWait`; suite-run bounds a command at
+3600 seconds unless `--timeout` says otherwise): the default tool timeout
+would end the call while it waits for the slot.
 
-There is no second fix wave. Residual load-bearing findings surface to your
+- (a) **Push.** Run `bash <plugin-root>/scripts/ci-run push PLAN_FILE`. For
+  each `ci: run <id> (<workflow>)` line it prints, append
+  `Heavy run: pushed <sha7>, run <id> (<workflow>)` to the ledger, `<sha7>`
+  from its `ci: pushed <sha7> to origin/<branch>` line. When it prints
+  `ci: none — <reason>` instead, append `Heavy run: none — <reason>`, the
+  reason copied as printed, and go to **With no CI run** below.
+- (b) **Watch, and run what the runs do not cover.** Watch each run in the
+  background (`gh run watch <id>`, the call's `timeout` set to
+  (90 × 60 + 120) × 1000 ms, as [delegated-task.md](delegated-task.md)
+  §Early CI bounds its watch). Meanwhile run, under the slot, every command
+  the push printed as `local:`, and only those: the integration check
+  through `suite-run` as above; the applying `branch` gates through
+  dagents:running-gates, naming to it each gate whose command the push
+  printed as `covered:`, with the run id, so that it reports
+  `gate <n> (<title>): covered by CI run <id>` and does not run it; and the
+  `**CI:**` line's commands through
+  `bash <plugin-root>/scripts/ci-mirror PLAN_FILE` when the push printed
+  every one of them as `local:`, else each `local:` one through `suite-run`
+  itself. A command named twice runs once. No command printed as `covered:`
+  starts locally before `ci-run verdict` has printed.
+- (c) **Verdict.** When every watch has ended, run
+  `bash <plugin-root>/scripts/ci-run verdict PLAN_FILE` and read its exit
+  code. Exit 0: append `Heavy run: green`; each `suite: pass (CI run <id>)`
+  line is a recorded pass of a covered command, and a
+  `; skipped: <jobs>` suffix goes into the final message. Exit 1: append
+  `Heavy run: red`; each `[ci] <workflow>/<job> — <first failing line>` line
+  is a finding. Exit 3: append `Heavy run: none — <reason>`, the text after
+  `ci: none — ` copied as printed, then run the covered commands locally as
+  (b) runs the others, and say why in the final message.
+
+**With no CI run.** When `ci-run push` printed `ci: none`, no `covered:` or
+`local:` line follows it and every heavy command is local: the integration
+check through `suite-run`, dagents:running-gates for every applying `branch`
+gate, and `bash <plugin-root>/scripts/ci-mirror PLAN_FILE`. Its exit 2 means
+the plan has no usable `**CI:**` line: say so in one line and go on.
+
+**Busy.** `suite: busy` from `suite-run` (from `ci-mirror`,
+`ci: <command> — busy` and exit 3) means another heavy run holds the
+machine: run the same call again. After three in a row say so and ask; in an
+auto run, run `scripts/auto-run stop --reason "the heavy-run slot stayed busy"`
+and end as auto-run.md §Stopping says.
+
+**A red heavy run.** A heavy command that fails on this machine is compared
+with MERGE_BASE as [parallel-waves.md](parallel-waves.md) §1 does: one run of the
+failed command there, in a temporary detached worktree, through `suite-run`.
+A run cut short (`suite-run` exit 124, or 126 and up) is never baseline: it
+adds `[suite] suite did not finish (exit <code>) at <head7>` whatever its
+partial log shows, and a base run cut short makes every head failure new. A
+failing line the base does not share is a finding, written
+`[suite] <failing line>`, or `[ci] <command> — FAIL (exit <code>)` for a
+`ci-mirror` line. A `[ci]` line from `ci-run verdict` enters confirmed, with
+no baseline comparison. Fix each finding in the session with
+dagents:systematic-debugging, rerunning only the command that failed: for a
+finding from a CI run, the local command that run covered, and when that
+passes locally (a failure on a runner this host lacks) the confirming CI run
+is the only rerun. The fix is committed and gets the scoped re-review a
+fix-wave commit gets, over the fix's own range. One full heavy run, (a) to
+(c) again, then confirms the new head; a second `ci-run push` cancels the
+runs the first recorded. Three fix rounds that leave it red end as
+dagents:finishing-a-development-branch Step 1 ends on failing tests: a
+handoff attended, a stop in an auto run.
+
+**Finding the task.** When the failing lines do not name their cause, bisect
+the plan's task commits (the head of each `Task <N>: complete (commits
+<a>..<b>, …)` ledger line) with the failed command in a temporary detached
+worktree, since the checkout holds the work
+(`git worktree add --detach <workspace>/bisect <sha>`, then the header's
+`**Worktree setup:**` command), each step through `suite-run`, in at most
+log2(tasks) + 1 runs. Remove the worktree with `git worktree remove --force`.
+A bisect that spends its bound without an answer counts as one fix round.
+
+**After it passes.** The heavy run has passed when every heavy command has a
+pass at this head: from the CI run (`Heavy run: green`) or from its own run
+on this machine. Only then does the execution skill append
+`Final review: clean`; a `[suite]` or `[ci]` finding gates the handoff to
+finishing as any confirmed finding does.
+dagents:finishing-a-development-branch Step 1 reuses these passes at the
+unchanged tree and runs nothing again.
+
+**Resuming.** A session that resumes on a `Heavy run: pushed` ledger line
+with no result line after it runs `gh run view <id> --json status,conclusion`
+once for each such run and starts a new watch for one still running. When
+the watches have ended it runs `scripts/ci-run verdict PLAN_FILE` as (c)
+says, and (b)'s commands again, which `suite-run` answers from its record
+where they already passed at this tree.
+
+There is no second fix wave: a heavy-run fix round fixes only what the
+heavy run found. Residual load-bearing findings surface to your
 human partner when dagents:finishing-a-development-branch presents the options.
 Only the four stops dagents:executing-plans §Overview lists stop you here (an
 irreversible or destructive operation, a security-sensitive action, a side
