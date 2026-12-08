@@ -82,10 +82,12 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    (`bash <plugin-root>/scripts/dforge-path state`). The full-suite command is
    the `**Integration check:**` command of the plans the milestone merged, else
    the project's full test command. A row counts when column 2 is `clean`,
-   column 4 is `0`, column 7 is a non-negative integer, and column 3 equals the
+   column 4 is `0`, column 7 is a non-negative whole number, and column 3 equals the
    key suite-run writes for `bash -c '<command>'` run from the top level:
-   `printf '%q ' bash -c '<command>'` without the trailing space. A six-column
-   row has no duration and is skipped. `<d1>` is the duration of the last
+   `printf '%q ' bash -c '<command>'` without the trailing space. A `reused`
+   row counts: it carries the duration of the run it rests on. A row whose
+   duration is `-` (a `ci:` row) does not, and a six-column row has no
+   duration and is skipped. `<d1>` is the duration of the last
    counted row whose HEAD (column 1) is the milestone's head, the commit step 5
    gave the judge, or one of its ancestors (`git merge-base --is-ancestor`).
    `<d0>` is the duration of the last counted row at or before the previous
@@ -101,8 +103,9 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    the `Suite cost:` line in its own closing message, naming that checkout. It recommends the cleanup when
    the full suite grew by 20% or more (`<d1> * 100 >= <d0> * 120` and
    `<d1> > <d0>`) or passes a declared `Budget:`. The budget is the
-   `Budget: <seconds>s` line of the gate in `<docs>/gates.md` whose `Command`
-   equals the plan's `**Integration check:**`, byte for byte. Passing it means
+   `Budget: <seconds>s` line of the gate in `<docs>/gates.md` whose
+   `Setup && Command` (its `Command` when it has no `Setup`) equals the
+   plan's `**Integration check:**`, byte for byte. Passing it means
    `<d1>` is above the seconds. When no such gate exists, the audit uses the
    20% rule only. The recommendation is the line
    `Next: dforge:test-simplifier --modules <paths>`. `<paths>` are the distinct

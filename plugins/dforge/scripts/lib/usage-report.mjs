@@ -13,14 +13,14 @@ const PRICES = path.join(HERE, '..', '..', 'reference', 'api-prices.json');
 const FIELDS = ['input', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h', 'output'];
 const COLUMNS = ['time', 'event', 'plugin', 'version', 'root', 'plan', 'task', 'session',
   'transcript', 'bytes', 'context', 'caller', 'range', 'deferred'];
-const MULTI = new Set(['--markers', '--transcripts', '--repo']);
+const MULTI = new Set(['--markers', '--transcripts', '--repo', '--suites']);
 const SINGLE = new Set(['--plan', '--ledger', '--register', '--review-record', '--workspace',
   '--saved', '--from-archive', '--format']);
 
 class UsageError extends Error {}
 
 export function parseArgs(argv) {
-  const opts = { markers: [], transcripts: [], repo: [], format: 'md' };
+  const opts = { markers: [], transcripts: [], repo: [], suites: [], format: 'md' };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const key = flag.replace(/^--/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -785,6 +785,51 @@ export function reportPlan(plan, rows, opts, prices, foreign = new Map()) {
   };
 }
 
+// The rows of suite-run's records (suites.tsv), one array of columns each;
+// null when no record could be read. A file named twice is read once. A row
+// of fewer than six columns has no end time and is dropped.
+export function readSuites(files) {
+  let rows = null;
+  const seen = new Set();
+  for (const file of files) {
+    const real = path.resolve(file);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    rows = rows || [];
+    for (const line of text.split('\n')) {
+      const cols = line.replace(/\r$/, '').split('\t');
+      if (cols.length >= 6) rows.push(cols);
+    }
+  }
+  return rows;
+}
+
+// Check time of the rows that ended at or after FROM and, when TO is a
+// number, at or before it (epoch seconds). A row of fewer than 11 columns
+// predates the tier, wait and source columns: it is a heavy run that waited
+// for nothing. Only a run adds seconds: a reused row copies the duration of
+// the run it rests on, and a ci: row has none.
+export function checkTime(rows, from, to) {
+  const out = { task: { runs: 0, seconds: 0 }, heavy: { runs: 0, seconds: 0, waited: 0 }, reused: 0, ci: 0 };
+  const whole = (s) => (/^\d+$/.test(s ?? '') ? Number(s) : 0);
+  for (const cols of rows) {
+    const end = /^\d+$/.test(cols[5]) ? Number(cols[5]) : NaN;
+    if (!(end >= from) || (typeof to === 'number' && end > to)) continue;
+    const old = cols.length < 11;
+    const source = old ? 'run' : cols[10];
+    if (source === 'reused') out.reused++;
+    else if (source.startsWith('ci:')) out.ci++;
+    if (source !== 'run') continue;
+    const tier = !old && cols[8] === 'task' ? out.task : out.heavy;
+    tier.runs++;
+    tier.seconds += whole(cols[6]);
+    if (tier === out.heavy && !old) tier.waited += whole(cols[9]);
+  }
+  return out;
+}
+
 // The repository a row belongs to: an archive row's manifest project, a
 // marker row's checkout three above its sdd/usage-markers.tsv, else none.
 const repoOf = (r) => r.repo || (r.file && /[\\/]sdd[\\/]usage-markers\.tsv$/.test(r.file) ? path.resolve(r.file, '..', '..', '..') : '');
@@ -817,6 +862,7 @@ export function report(opts) {
   const spans = new Map([...byPlan].map(([key, g]) => [key, taskSpans(g.list, opts.transcripts)]));
   const wanted = (plan) => !opts.plan || plan === opts.plan || path.basename(plan) === path.basename(opts.plan);
   const saved = savedPlans(opts);
+  const suites = readSuites(opts.suites);
   return {
     plans: [...byPlan].filter(([, g]) => wanted(g.plan)).map(([key, { plan, list }]) => {
       const foreign = new Map();
@@ -829,6 +875,13 @@ export function report(opts) {
       transcriptCache.clear();
       const kept = saved.find((p) => p && (p.plan === plan || path.basename(String(p.plan)) === path.basename(plan)));
       if (kept && kept.quality) Object.assign(rep, { quality: kept.quality, asOf: 'finishing' });
+      // The window opens at the plan's first task open and has no end: no
+      // store records a finish, and the final review's runs come after the
+      // last close. A finished plan keeps what the saved report counted.
+      const opened = list.filter((r) => r.event === 'open' && /^\d+$/.test(r.task))
+        .map((r) => Math.floor(Date.parse(r.time) / 1000)).filter(Number.isFinite);
+      if (kept && kept.checkTime) rep.checkTime = kept.checkTime;
+      else if (suites && opened.length) rep.checkTime = checkTime(suites, Math.min(...opened));
       return rep;
     }),
     ...(pricesError ? { pricesError } : {}),
@@ -847,6 +900,7 @@ function savedPlans(opts) {
 }
 
 const usd = (n) => (n === null ? '-' : `$${n.toFixed(2)}`);
+const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 
 export function markdown(rep) {
   const out = [];
@@ -859,6 +913,8 @@ export function markdown(rep) {
       out.push(`| ${r.tasks.join(', ')} | ${r.label}${r.group ? ' (group)' : ''} | ${r.turns} | ${r.input} | ${r.cacheRead} | ${r.cacheWrite5m} | ${r.cacheWrite1h} | ${r.output} | ${usd(r.cost)}${r.unpriced.length ? ` (unpriced: ${r.unpriced.join(', ')})` : ''} |`);
     }
     out.push('', `Completed: ${p.completed}; unclosed: ${p.unclosed}; cost per task: ${p.costPerTask === null ? '-' : usd(p.costPerTask)}; outside tasks: ${usd(p.outside.cost)}${p.outside.unpriced?.length ? ` (unpriced: ${p.outside.unpriced.join(', ')})` : ''}`);
+    const c = p.checkTime;
+    if (c) out.push(`Check time (by time window): task ${runs(c.task.runs)}, ${c.task.seconds}s; heavy ${runs(c.heavy.runs)}, ${c.heavy.seconds}s, waited ${c.heavy.waited}s; reused ${c.reused}; CI ${c.ci}.`);
     for (const e of p.excluded) out.push(`Excluded: ${e}`);
     if (p.asOf) out.push(`Quality fields: as of ${p.asOf}`);
     out.push('');
