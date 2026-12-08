@@ -23,6 +23,11 @@ absent() { # absent <name> <file> <needle>
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+# The routes read the session's model (scripts/seat-floor): an empty home and
+# no CLAUDE_CONFIG_DIR keep this machine's own session out of every case.
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+unset CLAUDE_CONFIG_DIR
 
 # Routing reads this session's Codex gate file. A fixed session id and a
 # temporary directory keep the machine's real session state out of every case.
@@ -35,6 +40,16 @@ review_surface() { # review_surface <true|false|absent>
     > "$DAGENTS_CODEX_SESSION_DIR/review-route-test.json"
 }
 review_surface true
+# dagents keeps no session state file: the model is the transcript's, found
+# through the by-id record of the suite's own session.
+model_transcript() { # model_transcript <model id>
+  local t="$HOME/.claude/projects/fixture/$CLAUDE_CODE_SESSION_ID.jsonl"
+  mkdir -p "$HOME/.claude/projects/fixture" "$HOME/.claude/dagents/sessions/by-id"
+  printf '{"type":"assistant","isSidechain":false,"message":{"model":"%s","usage":{"input_tokens":1}}}\n' "$1" > "$t"
+  printf '{"session_id":"%s","transcript_path":"%s"}\n' "$CLAUDE_CODE_SESSION_ID" "$t" \
+    > "$HOME/.claude/dagents/sessions/by-id/$CLAUDE_CODE_SESSION_ID.json"
+}
+no_model() { rm -rf "$HOME/.claude"; }
 
 # Fixture lines carry a leading | so a plan that quotes this suite still lints:
 # plan-lint's part and Evaluation scans do not skip fenced blocks.
@@ -384,7 +399,7 @@ out=$(bash "$ROUTE" "$TMP/crlf.md" --task 4 2>/dev/null)
 check "a CRLF plan routes" "$out" "review-seat task=4 primary=codex:light fallback=dagents:judge-sonnet-high review=task reason=band"
 
 # --- ruling seat prose -----------------------------------------------------------
-absent "review-route never prints judge-fable" "$ROUTE" 'judge-fable'
+absent "review-route names no judge-fable seat of its own: only the floor raises to it" "$ROUTE" 'judge-fable'
 
 # --- the final whole-branch review ---
 shape_plan "$TMP/final-plain.md" '**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1' \
@@ -800,6 +815,97 @@ out=$(bash "$ROUTE" "$TMP/unscored.md" --task 1 2 2>/dev/null); rc=$?
 check "unscored: a batch holding an unscored task still exits 2" "$rc" "2"
 seat "$TMP/unscored.md" 2
 check "unscored: its scored neighbour routes as before" "$out" "review-seat task=2 primary=codex:light fallback=dagents:judge-sonnet-high review=group reason=band"
+
+# --- the session's model: no Claude plan-round or ruling seat below it -----------
+ROUND_ON="review-seat plan-round=1 primary=codex:plan fallback=dagents:judge-opus reason=round cap=2"
+CV="review-seat ruling=cannot-verify tasks=4 primary=dagents:judge-sonnet-high fallback=- reason=simple-kind"
+PRE="review-seat ruling=preflight tasks=plan primary=dagents:judge-opus fallback=- reason=intricate"
+FINAL="review-seat final primary=dagents:judge-opus fallback=- reason=plain"
+RESIDUAL="review-seat ruling=final-residual tasks=plan primary=dagents:judge-opus fallback=- reason=merge-gate"
+RESIDUAL_LIST="review-seat ruling=cannot-verify,final-residual tasks=plan primary=dagents:judge-opus fallback=- reason=merge-gate"
+AMBIGUOUS="review-seat ruling=acceptance-ambiguous tasks=plan primary=dagents:judge-opus fallback=- reason=routine"
+FIX_FLOOR="$FIXSEAT:impl-sonnet-high fallback=- reason=floor"
+FIX_TASK="$FIXSEAT:impl-opus-medium fallback=- reason=tasks:2"
+NATIVE_ROUND="review-seat plan-round=1 primary=native:gpt-6.2-astra/high fallback=- reason=round cap=2"
+
+review_surface false
+model_transcript claude-fable-5-2
+rround "$TMP/round.md" 1
+check "A89: a fable session skips the Claude plan round" "$rc:$out" \
+  "0:review-seat plan-round=1 primary=skip fallback=- reason=codex-off cap=2 floor=fable"
+rround "$TMP/round.md" 2
+check "A89: a fable session skips plan round 2" "$out" "review-seat plan-round=2 primary=skip fallback=- reason=round cap=2 floor=fable"
+review_surface true
+rround "$TMP/round.md" 1
+check "A89: a fable session skips the Codex round's Claude fallback" "$out" \
+  "review-seat plan-round=1 primary=codex:plan fallback=skip reason=round cap=2 floor=fable"
+native --plan-round 1
+check "A89: a Codex-host plan's round keeps its native seat on a fable session" "$out" "$NATIVE_ROUND"
+rule "$TMP/round.md" --ruling cannot-verify 4
+check "a ruling is raised, the final rulings are not: cannot-verify on a fable session" "$out" \
+  "review-seat ruling=cannot-verify tasks=4 primary=dagents:judge-fable fallback=- reason=simple-kind"
+rule "$TMP/round.md" --ruling preflight
+check "a ruling is raised, the final rulings are not: an Opus ruling on a fable session" "$out" \
+  "review-seat ruling=preflight tasks=plan primary=dagents:judge-fable fallback=- reason=intricate"
+no_model; model_transcript claude-opus-5-5
+rule "$TMP/round.md" --ruling cannot-verify 4
+check "a ruling is raised, the final rulings are not: cannot-verify on an opus session" "$out" \
+  "review-seat ruling=cannot-verify tasks=4 primary=dagents:judge-opus fallback=- reason=simple-kind"
+rround "$TMP/round.md" 1
+check "an opus session keeps the plan round" "$out" "$ROUND_ON"
+
+for model in claude-sonnet-5-5 claude-opus-5-5 claude-fable-5-2 none; do
+  no_model
+  [ "$model" = none ] || model_transcript "$model"
+  rule "$TMP/final-plain.md" --final
+  check "a ruling is raised, the final rulings are not ($model, --final)" "$out" "$FINAL"
+  rule "$TMP/light.md" --ruling final-residual
+  check "a ruling is raised, the final rulings are not ($model, final-residual)" "$out" "$RESIDUAL"
+  rule "$TMP/light.md" --ruling cannot-verify,final-residual
+  check "a ruling is raised, the final rulings are not ($model, a list naming final-residual)" "$out" "$RESIDUAL_LIST"
+  rule "$TMP/round.md" --ruling acceptance-ambiguous
+  check "a ruling is raised, the final rulings are not ($model, acceptance-ambiguous)" "$out" "$AMBIGUOUS"
+  fix zzz.txt
+  check "a ruling is raised, the final rulings are not ($model, --final-fix at the floor)" "$out" "$FIX_FLOOR"
+  fix b.txt
+  check "a ruling is raised, the final rulings are not ($model, --final-fix on a task)" "$out" "$FIX_TASK"
+done
+
+for model in claude-sonnet-5-5 none; do
+  no_model
+  [ "$model" = none ] || model_transcript "$model"
+  rround "$TMP/round.md" 1
+  check "a sonnet session and an unknown model route as today ($model, --plan-round 1)" "$out" "$ROUND_ON"
+  rule "$TMP/round.md" --ruling cannot-verify 4
+  check "a sonnet session and an unknown model route as today ($model, cannot-verify)" "$out" "$CV"
+  rule "$TMP/round.md" --ruling preflight
+  check "a sonnet session and an unknown model route as today ($model, preflight)" "$out" "$PRE"
+done
+
+# A task review keeps its seat: each line on a fable session is the line the
+# same call prints with no transcript.
+task_today() { # task_today <label> <surface true|false> <plan> <id>...
+  local label=$1 surface=$2 file=$3 base; shift 3
+  review_surface "$surface"
+  no_model
+  out=$(bash "$ROUTE" "$file" --task "$@" 2>/dev/null); base="$?:$out"
+  case $base in 0:review-seat\ task=*) ;; *) base="no line without a transcript ($base)" ;; esac
+  model_transcript claude-fable-5-2
+  out=$(bash "$ROUTE" "$file" --task "$@" 2>/dev/null)
+  check "A50: a task review routes as today on a fable session ($label)" "$?:$out" "$base"
+}
+task_today "executor" true "$TMP/plan.md" 5
+task_today "executor at risk 3" true "$TMP/plan.md" 11
+task_today "codex-off, Sonnet band" false "$TMP/plan.md" 1
+task_today "codex-off, Opus band" false "$TMP/plan.md" 12
+task_today "codex-off, risk 3" false "$TMP/plan.md" 8
+task_today "risk 3" true "$TMP/plan.md" 8
+task_today "band, Sonnet fallback" true "$TMP/plan.md" 1
+task_today "band, Opus fallback" true "$TMP/plan.md" 12
+task_today "a batch" true "$TMP/plan.md" 1 2
+task_today "unscored" true "$TMP/unscored.md" 1
+no_model
+review_surface true
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
