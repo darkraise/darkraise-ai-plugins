@@ -19,8 +19,24 @@
 # checkout, the command is recorded as "(<subdir>) <command>", so the same
 # command run in two directories is two commands.
 #
-# Usage: suite-run [--timeout SECONDS] -- COMMAND [ARG ...]
-# Output: "suite-run: running <m>m" every 300 seconds while the command runs
+# A heavy run (the default tier: a full suite, a gate, a CI mirror) first takes
+# one of the machine's heavy-run slots (lib/heavy-slot.sh): the heavyRunSlots
+# setting says how many run at one time across every checkout, and heavyRunWait
+# how many seconds a run waits for one (SUITE_RUN_SLOT_WAIT stands in for that
+# setting in tests). HEAD and the clean state are read again once the slot is
+# had, a pass recorded meanwhile is reused, and the timeout and the duration
+# count from there. The slot is kept until the row is written, so the next run
+# of the same command reads it. The holder's command runs with
+# DR_HEAVY_RUN_HELD=1, and a run that starts with it set takes no slot, so a
+# suite never waits on the run that started it. A --tier task run takes none
+# either.
+#
+# Usage: suite-run [--timeout SECONDS] [--tier task|heavy] -- COMMAND [ARG ...]
+# Output: while a heavy run waits for a slot, at once and then at the heartbeat
+#         interval,
+#           suite-run: waiting for the heavy-run lock (<holder checkout>, held <m>m, <n> slot(s))
+#         and "suite: busy" alone when none came free in time. Otherwise
+#         "suite-run: running <m>m" every 300 seconds while the command runs
 #         (SUITE_RUN_HEARTBEAT overrides the interval and SUITE_RUN_KILL_AFTER
 #         the 10 seconds timeout waits after TERM, both for tests); then one of
 #           suite: reused pass at <sha7> (<age>)
@@ -31,24 +47,31 @@
 #         lines starting FAIL) or, when none matched, "last 30 lines of <log>:"
 #         and those lines; the last line is "log: <log path>".
 # Default timeout 3600 seconds.
-# Exit: the command's exit code; 0 on a reuse; 124 on timeout; 2 usage, or not
-# in a git checkout, or no GNU timeout on PATH.
+# Exit: the command's exit code; 0 on a reuse; 124 on timeout; 75 busy;
+# 130 interrupted; 2 usage, or not in a git checkout, or no GNU timeout on PATH.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/dagents-dir.sh"
 . "$HERE/lib/timeout.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/dagents-env.sh"
+. "$HERE/lib/heavy-slot.sh"
 
 die() { printf 'suite-run: %s\n' "$1" >&2; exit 2; }
-usage() { die "usage: suite-run [--timeout SECONDS] -- COMMAND [ARG ...]"; }
+usage() { die "usage: suite-run [--timeout SECONDS] [--tier task|heavy] -- COMMAND [ARG ...]"; }
 
 secs=3600
+tier=heavy
 while [ $# -gt 0 ]; do
   case $1 in
     --timeout)
       [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage
       secs=$2; shift 2 ;;
+    --tier)
+      [ $# -ge 2 ] || usage
+      case $2 in task|heavy) tier=$2 ;; *) usage ;; esac
+      shift 2 ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -68,7 +91,6 @@ command_text=$(printf '%q ' "$@")
 command_text=${command_text% }
 subdir=$(git rev-parse --show-prefix 2>/dev/null | tr -d '\r')
 [ -z "$subdir" ] || command_text="(${subdir%/}) $command_text"
-short=${head:0:7}
 
 # A git status that fails (a corrupt index, a lock it cannot take) proves
 # nothing, so it is not clean.
@@ -85,29 +107,61 @@ age() { # age SECONDS
   else printf '%sd' $(($1 / 86400)); fi
 }
 
-clean_before=dirty
-if is_clean; then clean_before=clean; fi
-# HEAD read before the status: a checkout between the two would match a clean
-# tree at one commit with another commit's pass.
-[ "$(git rev-parse HEAD 2>/dev/null | tr -d '\r')" = "$head" ] || clean_before=dirty
+# read_checkout — HEAD and whether the tree is clean, as they are now.
+read_checkout() {
+  head=$(git rev-parse HEAD 2>/dev/null | tr -d '\r') || head=""
+  [ -n "$head" ] || die "the checkout has no commit"
+  short=${head:0:7}
+  clean_before=dirty
+  if is_clean; then clean_before=clean; fi
+  # HEAD read before the status: a checkout between the two would match a clean
+  # tree at one commit with another commit's pass.
+  [ "$(git rev-parse HEAD 2>/dev/null | tr -d '\r')" = "$head" ] || clean_before=dirty
+}
 
-if [ "$clean_before" = clean ] && [ -f "$record" ]; then
+# reuse_lookup — end the run on a recorded clean pass of this command at HEAD.
+reuse_lookup() {
+  local hit hit_log hit_epoch now
+  [ "$clean_before" = clean ] && [ -f "$record" ] || return 0
   hit=$(tr -d '\r' < "$record" | H=$head C=$command_text awk -F'\t' '
     $1 == ENVIRON["H"] && $2 == "clean" && $3 == ENVIRON["C"] && $4 == "0" { row = $5 "\t" $6 }
     END { if (row != "") print row }')
-  if [ -n "$hit" ]; then
-    hit_log=${hit%%$'\t'*} hit_epoch=${hit##*$'\t'}
-    now=$(date +%s)
-    printf 'suite: reused pass at %s (%s)\n' "$short" "$(age $((now - hit_epoch)))"
-    printf 'log: %s\n' "$hit_log"
-    exit 0
-  fi
+  [ -n "$hit" ] || return 0
+  hit_log=${hit%%$'\t'*} hit_epoch=${hit##*$'\t'}
+  now=$(date +%s)
+  printf 'suite: reused pass at %s (%s)\n' "$short" "$(age $((now - hit_epoch)))"
+  printf 'log: %s\n' "$hit_log"
+  exit 0
+}
+
+read_checkout
+reuse_lookup
+
+beat=${SUITE_RUN_HEARTBEAT:-300}
+held=""
+if [ "$tier" = heavy ] && [ "${DR_HEAVY_RUN_HELD-}" != 1 ]; then
+  slots=$(dagents_setting heavyRunSlots 1)
+  [[ $slots =~ ^[1-9][0-9]*$ ]] || slots=1
+  slot_wait=${SUITE_RUN_SLOT_WAIT:-$(dagents_setting heavyRunWait 3600)}
+  [[ $slot_wait =~ ^[0-9]+$ ]] || slot_wait=3600
+  trap heavy_slot_release EXIT
+  trap 'exit 130' INT TERM
+  heavy_slot_take "$slots" "$slot_wait" "$beat"
+  case $? in
+    0) held=1 ;;
+    75) printf 'suite: busy\n'; exit 75 ;;
+  esac
+  # The wait may have been long: HEAD may have moved, and another run may
+  # have recorded this command's pass.
+  read_checkout
+  reuse_lookup
 fi
 
+# Taken after the slot, so the timeout and the duration count from it.
 start=$(date +%s)
 log="$state/suites/$start-$$.log"
-beat=${SUITE_RUN_HEARTBEAT:-300}
 
+[ -z "$held" ] || export DR_HEAVY_RUN_HELD=1
 "$DAGENTS_TIMEOUT" -k "${SUITE_RUN_KILL_AFTER:-10}" "$secs" "$@" > "$log" 2>&1 < /dev/null &
 pid=$!
 # The ticker wakes once a second so that nothing outlives the command by more
@@ -124,10 +178,12 @@ pid=$!
   done
 ) &
 ticker=$!
-trap 'kill -TERM "$pid" "$ticker" 2>/dev/null; exit 130' INT TERM
+trap 'kill -TERM "$pid" "$ticker" 2>/dev/null; heavy_slot_release; exit 130' INT TERM
 wait "$pid"
 code=$?
-trap - INT TERM
+# A held slot is freed by the EXIT trap, which a signal reaches only through
+# an exit.
+if [ -n "$held" ]; then trap 'exit 130' INT TERM; else trap - INT TERM; fi
 kill "$ticker" 2>/dev/null
 wait "$ticker" 2>/dev/null
 end=$(date +%s)
@@ -146,6 +202,8 @@ record_row() {
 if ! { lock=$(dr_lock_base "$record") && dr_locked "$lock" record_row; }; then
   echo "suite-run: suites.tsv is busy; this run is not recorded" >&2
 fi
+heavy_slot_release
+trap - INT TERM
 
 counts=$(LC_ALL=C tr -d '\r' < "$log" | LC_ALL=C awk '
   /^# pass [0-9][0-9]*[ \t]*$/ { tp = $3; tap = 1 }
