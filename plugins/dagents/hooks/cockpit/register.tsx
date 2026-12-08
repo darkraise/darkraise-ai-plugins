@@ -3670,6 +3670,10 @@ async function endStoppedRun($: EngineInterface) {
 async function endUnboundRun($: EngineInterface, owner: string, reason: string) {
   await autoRunCall($, owner, ['stop', '--reason', reason])
   await update($, autoRun, () => null)
+  // With the atom cleared no later read sees the run end: what such a read resets is reset here.
+  S.offerRanKey = null
+  S.offerDirStamp = null
+  S.launch = null
   await notify($, { kind: 'blocked', title: '⛔ Auto run stopped', detail: reason, isPlain: true })
   await $.prompt.submit({ text: `The auto run stopped: ${reason}. End as reference/auto-run.md §Stopping says.`, asUser: true }).catch(() => undefined)
 }
