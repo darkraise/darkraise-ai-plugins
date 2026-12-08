@@ -221,9 +221,11 @@ ci_gates() {
 }
 
 # find_run FILE [EVENT] — the id of the workflow's run for the pushed commit,
-# or nothing.
+# or nothing. A run an earlier push recorded (OLD_IDS) is never this push's:
+# gh lists a cancelled run for the same commit until the new one exists. Nor
+# is a run another target already holds.
 find_run() {
-  local json id
+  local json id j
   if [ -n "${2-}" ]; then
     json=$(gh run list --workflow "$1" --commit "$sha" --event "$2" --limit 1 --json databaseId,headSha 2>/dev/null)
   else
@@ -232,6 +234,8 @@ find_run() {
   [ -n "$json" ] || return 0
   id=$(jq -r --arg sha "$sha" '[.[] | select(.headSha == $sha)][0].databaseId // empty' <<< "$json" 2>/dev/null | tr -d '\r')
   case $id in '' | *[!0-9]*) return 0 ;; esac
+  case " $OLD_IDS " in *" $id "*) return 0 ;; esac
+  for ((j = 0; j < T_N; j++)); do [ "${T_RUN[$j]}" != "$id" ] || return 0; done
   printf '%s\n' "$id"
 }
 
@@ -310,7 +314,8 @@ done < <(printf '%s\n%s' "$named" "$lookups" | LC_ALL=C sort -u)
 [ "$T_N" -gt 0 ] || none "the plan names no workflow"
 
 # --- push ---------------------------------------------------------------------
-for id in $(state_get '.runs[]?.id'); do
+OLD_IDS=$(state_get '.runs[]?.id' | tr '\n' ' ')
+for id in $OLD_IDS; do
   gh run cancel "$id" >/dev/null 2>&1 || true
 done
 created=false
