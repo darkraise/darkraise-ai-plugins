@@ -168,6 +168,18 @@ const ATTRIBUTION = [
   /claude\.ai\/code\/session_/i,
 ]
 
+const FIRST_PERSON = /(?:^|[^A-Za-z0-9/._-])(I'll|I've|I'm|I'd|I|[Mm][Yy][Ss][Ee][Ll][Ff]|[Mm][Ii][Nn][Ee]|[Mm][Ee]|[Mm][Yy])(?![A-Za-z0-9/._-])/
+
+/**
+ * The first first-person word in a question, or null: I and its contractions
+ * with a capital I only, me, my, mine and myself in any case. Text between two
+ * backticks or two double quotes on one line is not searched, and a word that
+ * touches a letter, a digit, "/", ".", "-" or "_" is not one (I/O, my.cnf).
+ */
+export function firstPersonWord(text: string): string | null {
+  return FIRST_PERSON.exec(text.replace(/`[^`\n]*`/g, ' ').replace(/"[^"\n]*"/g, ' '))?.[1] ?? null
+}
+
 /**
  * The first AI attribution line in a text, if any, without the quoting around
  * it: a shell command's closing quote, or a JSON string's escapes. A
