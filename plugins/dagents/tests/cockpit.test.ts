@@ -8140,18 +8140,27 @@ describe('auto run', () => {
     expect(w.prompts).toEqual([])
   })
 
-  test('draws a turn a /compact cut as idle', async ($, on) => {
-    const files = autoFiles({ pending: null })
-    const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
-    world(on, w)
-    signedIn(on, files)
-    await $.session.start(START)
-    await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
-    await $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /^○ idle/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeUndefined()
-  })
+  for (const when of ['while its compaction runs', 'once its compaction has ended'] as const) {
+    test(`draws a turn a /compact cut as idle ${when}`, async ($, on) => {
+      const files = autoFiles({ pending: null })
+      const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO], compactMs: 30_000 }
+      const clock = world(on, w)
+      signedIn(on, files)
+      await $.session.start(START)
+      await $.turn.complete({ answer: 'Task 3', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' })
+      const compacted = $.session.compact({ trigger: 'manual', messages: [SUMMARY] })
+      await settle(clock)
+      if (when === 'once its compaction has ended') {
+        await clock.advance(30_000)
+        await compacted
+      }
+      const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      expect(await ui.find({ type: 'Text', text: /^○ idle/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^■ interrupted/ })).toBeUndefined()
+      await clock.advance(30_000)
+      await compacted
+    })
+  }
 
   test('draws an Esc as interrupted after a later /compact', async ($, on) => {
     const files = autoFiles({ pending: null })
