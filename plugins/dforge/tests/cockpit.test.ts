@@ -8426,9 +8426,12 @@ describe('auto run', () => {
     await clock.advance(5_000)
     await settle(clock)
     expect(w.prompts?.filter(text => /could not book/.test(text))).toHaveLength(1)
+    expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
+    // The next read finds the file the stop wrote.
+    await $.tool.call({ tool: 'Bash', command: 'true' })
+    await settle(clock)
     const titles = fetches.map(one => (one.body.embeds as Record<string, unknown>[] | undefined)?.[0]?.title)
     expect(titles.filter(title => title === '⛔ Auto run stopped')).toHaveLength(1)
-    expect(w.autoRuns?.some(call => call.includes(' stop --reason '))).toBe(true)
   })
 
   test('says once that the run stopped when two reads of it overlap', async ($, on) => {
