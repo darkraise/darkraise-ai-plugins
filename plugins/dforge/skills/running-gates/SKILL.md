@@ -16,20 +16,21 @@ per-task loop, where a five-gate manifest would cost more than the plan. See
 
 ## The manifest format
 
-`gates.md` is a document a human maintains, read by a model. No shipped script
-parses it, so it is a convention with required fields — tight enough that two
-sessions read it the same way.
+`gates.md` is a document a human maintains, read by a model.
+`scripts/lib/gates.sh` parses it, so it is a convention with required fields —
+tight enough that two sessions read it the same way.
 
 - An H1, optionally followed by prose.
 - Each gate is `## <n>. <title>`, `<n>` the run order, contiguous from 1.
 - Under the heading, one `Field: value` line per field, in any order.
 - Required: **`Command`** and **`Green`** (what output or observation proves it).
-- Optional, nine of them: **`Applies`** (default `always`), **`Evidence`**
+- Optional, eleven of them: **`Applies`** (default `always`), **`Evidence`**
   (default `output`), **`Repo`**, **`Setup`**, **`Teardown`**,
   **`Known-flaky`** — the specific failure that is known noise — **`Why`**,
   the reason the gate exists, which is what stops a later session deleting it
   (a gate that looks obsolete still runs; if its `Why` is dead, propose
-  deleting it from the manifest), **`Tier`** and **`Budget`**.
+  deleting it from the manifest), **`Tier`**, **`Budget`**, **`Paths`** and
+  **`CI`**.
 - **Value form:** when a value both begins and ends with a backtick, those two
   delimiters are stripped and the rest is the value. Otherwise the value is the
   remainder of the line verbatim, backticks included.
@@ -59,6 +60,16 @@ sessions read it the same way.
   gate whose `Command` equals the `**Integration check:**` command of the plan;
   this skill ignores it, and dforge:closing-a-milestone compares the full
   suite's duration with it.
+- **`Paths`:** `<glob> [<glob> ...]`, shell patterns separated by spaces and
+  matched against repository-relative paths, where `*` also crosses `/`
+  (`Paths: src/* tests/*`). It decides whether the gate applies: the gate
+  applies to a change when one pattern matches one changed path, and a gate
+  with no `Paths` applies to every change. An `Applies:` beside it is
+  commentary.
+- **`CI`:** `<workflow file> [<input>=<value> ...]`, for example
+  `CI: validate.yml scope=slice from={base}`, `{base}` standing for the merge
+  base. It says a green run of that workflow for a commit proves the gate at
+  that commit.
 
 A complete example, and a blank skeleton, are in
 [gates-template.md](references/gates-template.md).
