@@ -43,11 +43,45 @@
 # counted gate with the same key has a recorded run for its CI: value, or it
 # is a local: command and a workflow the **CI:** line names has a recorded run.
 #
-# Exit: 0 for a push and for every "ci: none"; 2 on a usage error, an
-# unreadable plan, a malformed **CI:** line or no jq.
+# verdict reads the runs the push recorded, or the ones named by id, with
+# `gh run view <id> --json headSha,conclusion,status,url,jobs`. A run's
+# workflow is the file the push recorded for it, else the basename of the path
+# `gh api repos/{owner}/{repo}/actions/runs/<id>` reports; a run with neither
+# cannot be judged. Per run, the first that holds:
+#   "ci: none — <reason>": it names no workflow file, could not be read, is
+#     for another commit than the pushed one, is still running, was cancelled,
+#     timed out, concluded neither success nor skipped, or had every job
+#     skipped;
+#   red: one "[ci] <workflow>/<job> — <line>" per failed job, the line being
+#     the job's first failing-test line in `gh run view <id> --log-failed`
+#     (the pattern suite-run's digest uses), else its last line, cut to 200
+#     characters;
+#   green: "suite: pass (CI run <id>)", or "suite: pass (CI run <id>; skipped:
+#     <jobs>)", and one suites.tsv row for each command the run covers.
+# A green run covers each counted gate whose CI: file is the run's workflow,
+# the gates being counted against the pushed commit. It covers the local:
+# commands of the **CI:** line when that line names its workflow and no other
+# run of the call is red or "ci: none": those commands mirror the plan's CI as
+# a whole. The row is the one suite-run would write for a clean pass at the
+# pushed commit: that commit and its tree, the run's URL as the log, "-" for
+# the duration, tier heavy and source ci:<id>, so suite-run reuses it at any
+# HEAD with the same tree.
+#
+# drop-branch deletes origin's branch when the first push created it, by one
+# push under a lease on the pushed commit: "ci: deleted origin/<branch>". It
+# keeps a branch it did not create ("ci: kept origin/<branch> — not created by
+# ci-run") and one whose lease push fails ("… — the remote head moved"), and
+# prints "ci: none — no pushed commit recorded" for a plan with no push.
+#
+# Exit, push and drop-branch: 0, also for every "ci: none" and "ci: kept".
+# Exit, verdict: 1 when a run is red; else 3 when one is "ci: none"; else 0.
+# All: 2 on a usage error, an unreadable plan, a malformed **CI:** line or no
+# jq.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/dagents-dir.sh"
+. "$HERE/lib/lock.sh"
 . "$HERE/lib/dagents-env.sh"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/gates.sh"
@@ -60,13 +94,20 @@ none() { printf 'ci: none — %s\n' "$1"; exit 0; }
 sub=$1
 shift
 case $sub in
-  push) [ $# -eq 1 ] || usage ;;
-  verdict | drop-branch) [ $# -ge 1 ] || usage; die "$sub arrives with Task 16" ;;
+  push | drop-branch) [ $# -eq 1 ] || usage ;;
+  verdict) [ $# -ge 1 ] || usage ;;
   *) usage ;;
 esac
+plan_arg=$1
+shift
+IDS=""
+for id; do
+  case $id in '' | *[!0-9]*) usage ;; esac
+  IDS="$IDS$id "
+done
 
 command -v jq >/dev/null 2>&1 || die "ci-run needs jq"
-plan=$(plan_locate "$1")
+plan=$(plan_locate "$plan_arg")
 [ -f "$plan" ] && [ -r "$plan" ] || die "cannot read $plan"
 plan_amendments_ready "$plan"
 top=$(git rev-parse --show-toplevel 2>/dev/null | tr -d '\r')
@@ -192,17 +233,19 @@ declares_dispatch() {
     -e '^[[:space:]]*.?on.?[[:space:]]*:.*[^A-Za-z0-9_]workflow_dispatch([^A-Za-z0-9_]|$)'
 }
 
-# ci_gates MERGE_BASE — reads the gates manifest into COUNTED, one line per
-# counted gate, "<CI value><TAB><command text>" with the value's words joined
-# by one space, and BRANCH_CMDS, the command text of each branch gate that
-# applies, both in manifest order. A command text that is empty or spans
-# lines has no key a one-line row can carry, and is left out.
+# ci_gates MERGE_BASE [COMMIT] — reads the gates manifest into COUNTED, one
+# line per counted gate, "<CI value><TAB><command text>" with the value's
+# words joined by one space, and BRANCH_CMDS, the command text of each branch
+# gate that applies, both in manifest order. A gate applies to the files
+# changed from MERGE_BASE to COMMIT (HEAD when it is not given). A command
+# text that is empty or spans lines has no key a one-line row can carry, and
+# is left out.
 COUNTED="" BRANCH_CMDS=""
 ci_gates() {
   local file=$manifest paths n tier ci cmd
   local -a words
   [ -f "$file" ] || return 0
-  paths=$(git diff --name-only "$1...HEAD" 2>/dev/null | tr -d '\r')
+  paths=$(git diff --name-only "$1...${2:-HEAD}" 2>/dev/null | tr -d '\r')
   for n in $(gates_numbers "$file"); do
     tier=$(gates_field "$file" "$n" Tier)
     case $tier in task | branch) ;; *) continue ;; esac
@@ -261,6 +304,165 @@ state_write() {
   rm -f "$tmp"
   return 1
 }
+
+# --- drop-branch --------------------------------------------------------------
+if [ "$sub" = drop-branch ]; then
+  branch=$(state_get '.branch // empty')
+  sha=$(state_get '.sha // empty')
+  [ -n "$branch" ] && [ -n "$sha" ] || none "no pushed commit recorded"
+  if [ "$(state_get '.created')" != true ]; then
+    printf 'ci: kept origin/%s — not created by ci-run\n' "$branch"
+    exit 0
+  fi
+  # The lease names the pushed commit, so a branch someone has pushed to since
+  # is kept. Full ref names: a short one could also match a tag on origin.
+  if git push "--force-with-lease=refs/heads/$branch:$sha" origin ":refs/heads/$branch" > "$TMP/push" 2>&1; then
+    printf 'ci: deleted origin/%s\n' "$branch"
+  else
+    cat "$TMP/push" >&2
+    printf 'ci: kept origin/%s — the remote head moved\n' "$branch"
+  fi
+  exit 0
+fi
+
+# --- verdict ------------------------------------------------------------------
+# run_file ID — the basename of the run's workflow file: the one the push
+# recorded, else the path GitHub reports for the run. Never the display name
+# gh calls workflowName, which no gate and no **CI:** line names.
+run_file() {
+  local f
+  f=$(state_get "(.runs // [])[] | select(.id == $1) | .workflow" | sed -n 1p)
+  [ -n "$f" ] || f=$(gh api "repos/{owner}/{repo}/actions/runs/$1" --jq .path 2>/dev/null | tr -d '\r' | sed -n 1p)
+  f=${f%%@*}
+  printf '%s\n' "${f##*/}"
+}
+
+# view_get FILTER — a value of the run gh last answered.
+view_get() {
+  jq -r "$1" < "$TMP/view" 2>/dev/null | tr -d '\r'
+}
+
+# failing_line JOB — the job's line for a finding, from the failed-steps log
+# on stdin: its first failing-test line (TAP "not ok", Bun "(fail)", "FAIL",
+# as suite-run's digest reads them), else its last line, cut to 200
+# characters. gh writes "<job><TAB><step><TAB><timestamp> <text>", and a
+# step's first line has a byte order mark before the timestamp.
+failing_line() {
+  JOB=$1 awk -F'\t' '
+    $1 == ENVIRON["JOB"] {
+      line = $0
+      sub(/^[^\t]*\t[^\t]*\t/, "", line)
+      sub(/^[^0-9]?[^0-9]?[^0-9]?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* /, "", line)
+      last = line
+      if (hit == "" && line ~ /^[ \t]*(not ok|\(fail\)|FAIL)/) hit = line
+    }
+    END { print substr(hit != "" ? hit : last, 1, 200) }'
+}
+
+if [ "$sub" = verdict ]; then
+  sha=$(state_get '.sha // empty')
+  [ -n "$sha" ] || { printf 'ci: none — no pushed commit recorded\n'; exit 3; }
+  sha7=${sha:0:7}
+  command -v gh >/dev/null 2>&1 || { printf 'ci: none — no gh\n'; exit 3; }
+  tree=$(git rev-parse "$sha^{tree}" 2>/dev/null | tr -d '\r')
+  [ -n "$tree" ] || { printf 'ci: none — the pushed commit %s is not in this checkout\n' "$sha7"; exit 3; }
+  [ -n "$IDS" ] || IDS=$(state_get '.runs[]?.id' | tr '\n' ' ')
+  [ -n "${IDS// /}" ] || { printf 'ci: none — no run recorded for %s\n' "$sha7"; exit 3; }
+  ci_line
+  merge_base=$(git merge-base "$(ci_base)" "$sha" 2>/dev/null | tr -d '\r')
+  [ -z "$merge_base" ] || ci_gates "$merge_base" "$sha"
+  named=$(ci_named)
+
+  # The green runs: G_FILE is the workflow's basename, G_SKIPPED the names of
+  # its skipped jobs.
+  G_ID=() G_FILE=() G_URL=() G_SKIPPED=() G_N=0
+  red=0 unjudged=0
+  no_verdict() { printf 'ci: none — %s\n' "$1"; unjudged=1; }
+  for id in $IDS; do
+    file=$(run_file "$id")
+    [ -n "$file" ] || { no_verdict "run $id names no workflow file"; continue; }
+    head_sha=""
+    if gh run view "$id" --json headSha,conclusion,status,url,jobs > "$TMP/view" 2> "$TMP/err"; then
+      head_sha=$(view_get '.headSha // empty')
+    else
+      cat "$TMP/err" >&2
+    fi
+    [ -n "$head_sha" ] || { no_verdict "run $id could not be read"; continue; }
+    [ "$head_sha" = "$sha" ] || { no_verdict "run $id is for ${head_sha:0:7}, not $sha7"; continue; }
+    [ "$(view_get '.status // empty')" = completed ] || { no_verdict "run $id is still running"; continue; }
+    conclusion=$(view_get '.conclusion // empty')
+    case $conclusion in
+      cancelled) no_verdict "run $id was cancelled"; continue ;;
+      timed_out) no_verdict "run $id timed out"; continue ;;
+    esac
+    failed=$(view_get '.jobs[]? | select(.conclusion == "failure") | .name')
+    if [ -n "$failed" ]; then
+      red=1
+      gh run view "$id" --log-failed 2>/dev/null | tr -d '\r' > "$TMP/log" || true
+      while IFS= read -r job; do
+        [ -n "$job" ] || continue
+        text=$(failing_line "$job" < "$TMP/log")
+        printf '[ci] %s/%s — %s\n' "$file" "$job" "${text:-no failing line in the log}"
+      done <<< "$failed"
+      continue
+    fi
+    # A run that failed with no failed job (a workflow file GitHub could not
+    # start, say) proves nothing either way.
+    case $conclusion in
+      success | skipped) ;;
+      *) no_verdict "run $id concluded ${conclusion:-with no conclusion}"; continue ;;
+    esac
+    [ -n "$(view_get '.jobs[]? | select(.conclusion == "success") | .name')" ] \
+      || { no_verdict "every job of run $id was skipped"; continue; }
+    G_ID[$G_N]=$id G_FILE[$G_N]=$file G_URL[$G_N]=$(view_get '.url // empty')
+    G_SKIPPED[$G_N]=$(view_get '[.jobs[]? | select(.conclusion == "skipped") | .name] | join(", ")')
+    G_N=$((G_N + 1))
+  done
+
+  now=$(date +%s)
+  rows="" passes="" credited=""
+  credit() { # credit INDEX COMMAND — one row and one pass line for the command, once by key
+    local key
+    [ -n "$2" ] || return 0
+    key=$(ci_key "$2")
+    ! grep -qxF -- "$key" <<< "$credited" || return 0
+    credited="$credited$key"$'\n'
+    rows="$rows$(printf '%s\tclean\t%s\t0\t%s\t%s\t-\t%s\theavy\t0\tci:%s' \
+      "$sha" "$key" "${G_URL[$1]}" "$now" "$tree" "${G_ID[$1]}")"$'\n'
+    passes="${passes}suite: pass (CI run ${G_ID[$1]}${G_SKIPPED[$1]:+; skipped: ${G_SKIPPED[$1]}})"$'\n'
+  }
+  for ((i = 0; i < G_N; i++)); do
+    while IFS=$'\t' read -r value cmd; do
+      [ -n "$value" ] && [ "${value%% *}" = "${G_FILE[$i]}" ] || continue
+      credit "$i" "$cmd"
+    done <<< "$COUNTED"
+  done
+  if [ "$red" -eq 0 ] && [ "$unjudged" -eq 0 ]; then
+    for ((i = 0; i < G_N; i++)); do
+      grep -qxF -- "${G_FILE[$i]}" <<< "$named" || continue
+      while IFS= read -r cmd; do
+        credit "$i" "$cmd"
+      done <<< "$CI_LOCALS"
+      break
+    done
+  fi
+
+  if [ -n "$rows" ]; then
+    record_dir=$(bash "$HERE/dagents-path" state | tr -d '\r') || record_dir=""
+    [ -n "$record_dir" ] && mkdir -p "$record_dir" || die "no state directory"
+    dagents_self_ignore "$record_dir"
+    record="$record_dir/suites.tsv"
+    append_rows() { printf '%s' "$rows" >> "$record"; }
+    if ! { lock=$(dr_lock_base "$record") && dr_locked "$lock" append_rows; }; then
+      printf 'ci: none — suites.tsv is busy; no pass is recorded\n'
+      exit 3
+    fi
+    printf '%s' "$passes"
+  fi
+  [ "$red" -eq 0 ] || exit 1
+  [ "$unjudged" -eq 0 ] || exit 3
+  exit 0
+fi
 
 # --- push: the refusals -------------------------------------------------------
 [ "$(dagents_setting heavyRun ci)" != local ] || none "heavyRun is local"

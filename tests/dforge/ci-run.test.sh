@@ -6,6 +6,13 @@
 # is a bare repository beside it; gh is a PATH shim that logs its arguments and
 # answers `run list` from a file the case writes. HOME points into the
 # temporary directory.
+#
+# ci-run verdict reads each recorded run and writes one suites.tsv row per
+# command a green run covers; ci-run drop-branch deletes the branch a push
+# created, under a lease on the pushed commit. For them the shim answers
+# `run view <id> --json …` from $TMP/gh-view-<id>.json, `run view <id>
+# --log-failed` from $TMP/gh-log-<id>.txt and `api …/runs/<id> --jq .path` from
+# $TMP/gh-path-<id>.txt, printing nothing for a file that is absent.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,13 +65,27 @@ path_without() { # path_without NAME — PATH with a stand-in directory of links
 NOGH_PATH=$(path_without gh)
 
 export GH_LOG="$TMP/gh.log" GH_RUNS="$TMP/gh-runs.json" GIT_LOG="$TMP/git.log"
+export GH_DIR="$TMP" PROBE_LOG="$TMP/probe.log"
+: > "$PROBE_LOG"
 REAL_GIT=$(command -v git)
 export REAL_GIT
 mkdir -p "$TMP/shim" "$TMP/gitshim"
 cat > "$TMP/shim/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
-[ "${1-} ${2-}" = 'run list' ] || exit 0
+case "${1-} ${2-}" in
+  'run list') ;;
+  'run view')
+    case " $* " in
+      *' --log-failed '*) [ ! -f "$GH_DIR/gh-log-$3.txt" ] || cat "$GH_DIR/gh-log-$3.txt" ;;
+      *) [ -f "$GH_DIR/gh-view-$3.json" ] || exit 1; cat "$GH_DIR/gh-view-$3.json" ;;
+    esac
+    exit 0 ;;
+  api\ *)
+    [ ! -f "$GH_DIR/gh-path-${2##*/}.txt" ] || cat "$GH_DIR/gh-path-${2##*/}.txt"
+    exit 0 ;;
+  *) exit 0 ;;
+esac
 wf='' sha='' ev=''
 while [ $# -gt 0 ]; do
   case $1 in
@@ -133,7 +154,7 @@ sed 's/^|//' > "$MANIFEST" <<'GATES'
 |Evidence: exit
 GATES
 # One plan per case: a plan's workspace holds its own ci-run.json.
-for name in p q e z s pd r; do
+for name in p q e z s pd r v1 v2 v3 w k n; do
   sed 's/^|//' > "$REPO/docs/dforge/plans/$name.md" <<'PLAN'
 |# P
 |
@@ -150,6 +171,10 @@ for name in p q e z s pd r; do
 |body
 PLAN
 done
+# Plan w names one workflow, and no counted gate declares it.
+sed 's#workflows/\*\.yml#workflows/release.yml#' "$REPO/docs/dforge/plans/p.md" > "$REPO/docs/dforge/plans/w.md"
+# The integration check's command: it leaves a line each time it runs.
+printf '%s\n' "import { appendFileSync } from 'node:fs';" "appendFileSync(process.env.PROBE_LOG, 'ran\\n');" > "$REPO/t.mjs"
 printf 'one\n' > "$REPO/a.txt"
 g add -A
 g commit -q -m one
@@ -338,6 +363,235 @@ has "A64: the push went through git once, as a plain refspec" "$(grep '^push ' "
 check "A64: no git call forces or carries a + refspec" "$(grep -cE -- '--force|(^| )\+' "$GIT_LOG")" "0"
 check "A64: origin does not have the rejected branch" "$(git ls-remote "$ORIGIN" refs/heads/feat/l | wc -l | tr -d ' ')" "0"
 check "A64: a rejected push records nothing" "$([ -e "$(workspace r)/ci-run.json" ] && echo yes || echo no)" "no"
+
+# --- verdict: a green run is a pass suite-run reuses ---------------------------
+RECORD="$(cd "$REPO" && bash "$P/scripts/dforge-path" state | tr -d '\r')/suites.tsv"
+TAB=$'\t'
+key() { # key <command text> — the key suite-run records for bash -c <command text>
+  local k
+  k=$(printf '%q ' bash -c "$1")
+  printf '%s' "${k% }"
+}
+view() { # view <id> <head sha> <status> <conclusion> [<job>=<conclusion> ...] — what gh answers for the run
+  local id=$1 head=$2 status=$3 conclusion=$4 jobs='' j
+  shift 4
+  for j in "$@"; do jobs="$jobs${jobs:+,}{\"name\":\"${j%%=*}\",\"conclusion\":\"${j#*=}\"}"; done
+  printf '{"headSha":"%s","status":"%s","conclusion":"%s","url":"https://github.com/o/r/actions/runs/%s","workflowName":"Validate marketplace","jobs":[%s]}\n' \
+    "$head" "$status" "$conclusion" "$id" "$jobs" > "$TMP/gh-view-$id.json"
+}
+verdict() { # verdict <plan name> [<id> ...] — stdout in $out, stderr in $err, exit code in $rc
+  local name=$1
+  shift
+  out=$(cd "$REPO" && timeout 120 bash "$CI_RUN" verdict "docs/dforge/plans/$name.md" "$@" 2>"$TMP/err" < /dev/null); rc=$?
+  err=$(cat "$TMP/err")
+}
+rows() { # rows <source> — the record's rows of that source, the end time shown as T
+  [ -f "$RECORD" ] || return 0
+  tr -d '\r' < "$RECORD" | S=$1 awk 'BEGIN { FS = OFS = "\t" }
+    $11 == ENVIRON["S"] { $6 = ($6 ~ /^[0-9]+$/ ? "T" : "not a time: " $6); print }'
+}
+row() { # row <sha> <command text> <tree> <run id> — the row a green run writes
+  printf '%s\tclean\t%s\t0\thttps://github.com/o/r/actions/runs/%s\tT\t-\t%s\theavy\t0\tci:%s' "$1" "$(key "$2")" "$4" "$3" "$4"
+}
+row_count() { if [ -f "$RECORD" ]; then wc -l < "$RECORD" | tr -d ' '; else echo 0; fi; }
+probes() { wc -l < "$PROBE_LOG" | tr -d ' '; }
+integration() { # integration — suite-run of the integration check: stdout in $out, exit code in $rc
+  out=$(cd "$REPO" && timeout 120 bash "$P/scripts/suite-run" -- bash -c 'unset C && node t.mjs' 2>/dev/null < /dev/null); rc=$?
+}
+fresh() { # fresh <branch> <plan name> <run id> — a branch off main that changes plugins/u, pushed with that run dispatched
+  g checkout -q -b "$1" main
+  mkdir -p "$REPO/plugins/u"
+  printf '%s\n' "$1" > "$REPO/plugins/u/a.txt"
+  g add plugins/u/a.txt
+  g commit -q -m "$1"
+  run_at "$3" validate.yml
+  push "$2"
+}
+KEY_T=$(key 'unset C && node t.mjs')
+KEY_U=$(key 'node u.mjs')
+KEY_K=$(key 'node k.mjs')
+
+fresh feat/v1 v1 501
+PUSHED=$(g rev-parse HEAD)
+TREE=$(g rev-parse 'HEAD^{tree}')
+view 501 "$PUSHED" completed success job-a=success job-b=success
+: > "$GH_LOG"
+verdict v1
+check "A36, A73: a green run read from the state file is a pass for each covered command" "$rc|$out" "0|$(lines \
+  'suite: pass (CI run 501)' 'suite: pass (CI run 501)' 'suite: pass (CI run 501)')"
+check "A36, A68: each covered command gets a row at the pushed commit and its tree, with the run as its source" "$(rows ci:501)" "$(lines \
+  "$(row "$PUSHED" 'unset C && node t.mjs' "$TREE" 501)" \
+  "$(row "$PUSHED" 'node u.mjs' "$TREE" 501)" \
+  "$(row "$PUSHED" 'node k.mjs' "$TREE" 501)")"
+has "A73: the run is read with the fields the verdict needs" "$(cat "$GH_LOG")" "run view 501 --json headSha,conclusion,status,url,jobs"
+check "A73: a recorded run's workflow is not asked of gh" "$(grep -c '^api ' "$GH_LOG")" "0"
+integration
+check "A36, A68: suite-run reuses the CI pass for the integration check, and the command never runs" \
+  "$rc|$(sed 's/ ([^;]*; CI run / (AGE; CI run /' <<< "$out")|$(probes)" \
+  "0|$(lines "suite: reused pass at ${PUSHED:0:7} (AGE; CI run 501)" 'log: https://github.com/o/r/actions/runs/501')|0"
+
+# --- verdict: a run is matched by its workflow file ----------------------------
+# Every run gh answers carries the display name "Validate marketplace", which
+# is no file name: a credit matched on it would write no row above.
+check "A53: a recorded run credits its workflow's gate, and the display name is never asked for" \
+  "$(rows ci:501 | sed -n 1p | cut -f3)|$(grep -c 'workflowName' "$GH_LOG")" "$KEY_T|0"
+view 778 "$PUSHED" completed success job-a=success
+printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-778.txt"
+verdict v1 778
+check "A53: a run the state file does not hold is matched by the file gh reports for it" "$rc|$(rows ci:778 | cut -f3,11)" "0|$(lines \
+  "$KEY_T${TAB}ci:778" "$KEY_U${TAB}ci:778" "$KEY_K${TAB}ci:778")"
+has "A53: the file is asked by an endpoint with no leading slash" "$(cat "$GH_LOG")" "api repos/{owner}/{repo}/actions/runs/778 --jq .path"
+view 779 "$PUSHED" completed success job-a=success
+before=$(row_count)
+verdict v1 779
+check "A53: a run that names no workflow file credits nothing" "$rc|$out|$(($(row_count) - before))" \
+  "3|ci: none — run 779 names no workflow file|0"
+
+# --- verdict: the row names the pushed commit ----------------------------------
+fresh feat/v2 v2 511
+PUSHED2=$(g rev-parse HEAD)
+TREE2=$(g rev-parse 'HEAD^{tree}')
+printf 'later\n' >> "$REPO/a.txt"
+g commit -q -am later
+LATER=$(g rev-parse HEAD)
+view 511 "$PUSHED2" completed success job-a=success
+verdict v2
+check "A53: the row names the pushed commit and its tree, not HEAD" \
+  "$rc|$(rows ci:511 | cut -f1,8 | sort -u)|$([ "$LATER" != "$PUSHED2" ] && echo moved)" "0|$PUSHED2$TAB$TREE2|moved"
+: > "$PROBE_LOG"
+integration
+check "A53: suite-run at the new HEAD runs the command" "$rc|$(sed -n 1p <<< "$out")|$(probes)" "0|suite: pass (exit 0)|1"
+
+# --- verdict: a run of another head or another workflow ------------------------
+view 511 "$LATER" completed success job-a=success
+before=$(row_count)
+verdict v2
+check "A53: a run of another head credits nothing" "$rc|$out|$(($(row_count) - before))" \
+  "3|ci: none — run 511 is for ${LATER:0:7}, not ${PUSHED2:0:7}|0"
+view 777 "$PUSHED2" completed success job-a=success
+printf '.github/workflows/release.yml\n' > "$TMP/gh-path-777.txt"
+verdict v2 777
+check "A53: a green run of another workflow credits no gate of validate.yml, only the local command" \
+  "$rc|$out|$(rows ci:777 | cut -f3)" "0|suite: pass (CI run 777)|$KEY_K"
+
+# --- verdict: a red run ---------------------------------------------------------
+fresh feat/v3 v3 531
+PUSHED3=$(g rev-parse HEAD)
+view 531 "$PUSHED3" completed failure job-a=failure job-b=failure job-c=success
+LONG=$(printf '%0250d' 0)
+# gh prefixes each line with the job, the step and a timestamp, and a step's
+# first line carries a byte order mark before the timestamp.
+{
+  printf 'job-a\tSet up\t2026-12-09T09:59:59.0000000Z ok 1 - w\n'
+  printf 'job-a\tRun tests\t\357\273\2772026-12-09T10:00:00.0000000Z not ok 3 - x\n'
+  printf 'job-a\tRun tests\t2026-12-09T10:00:01.0000000Z not ok 4 - y\n'
+  printf 'job-b\tBuild\t2026-12-09T10:00:02.0000000Z compiling\n'
+  printf 'job-b\tBuild\t2026-12-09T10:00:03.0000000Z %s\n' "$LONG"
+} > "$TMP/gh-log-531.txt"
+before=$(row_count)
+verdict v3
+check "A46: a red run prints one finding per failed job, under its workflow file, and writes no row" \
+  "$rc|$out|$(($(row_count) - before))" "1|$(lines \
+  '[ci] validate.yml/job-a — not ok 3 - x' "[ci] validate.yml/job-b — ${LONG:0:200}")|0"
+
+# --- verdict: skipped jobs ------------------------------------------------------
+view 531 "$PUSHED3" completed success job-a=success job-b=skipped
+verdict v3
+check "A61: a skipped job is named on the pass line" "$rc|$out" "0|$(lines \
+  'suite: pass (CI run 531; skipped: job-b)' 'suite: pass (CI run 531; skipped: job-b)' 'suite: pass (CI run 531; skipped: job-b)')"
+view 531 "$PUSHED3" completed success job-a=skipped job-b=skipped
+before=$(row_count)
+verdict v3
+check "A61: a run whose every job was skipped credits nothing" "$rc|$out|$(($(row_count) - before))" \
+  "3|ci: none — every job of run 531 was skipped|0"
+
+# --- verdict: a cancelled, timed-out or running run -----------------------------
+before=$(row_count)
+view 531 "$PUSHED3" completed cancelled job-a=cancelled
+verdict v3
+got="$rc|$out"
+view 531 "$PUSHED3" completed timed_out job-a=timed_out
+verdict v3
+got="$got;$rc|$out"
+view 531 "$PUSHED3" in_progress '' job-a=success
+verdict v3
+got="$got;$rc|$out"
+check "a cancelled, timed-out or running run credits nothing" "$got|$(($(row_count) - before))" \
+  "3|ci: none — run 531 was cancelled;3|ci: none — run 531 timed out;3|ci: none — run 531 is still running|0"
+
+# --- verdict: several runs ------------------------------------------------------
+view 531 "$PUSHED3" completed failure job-a=failure
+verdict v3 531 779
+check "a red run outranks one that cannot be judged" "$rc|$out" "1|$(lines \
+  '[ci] validate.yml/job-a — not ok 3 - x' 'ci: none — run 779 names no workflow file')"
+view 780 "$PUSHED2" completed failure job-a=failure
+printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-780.txt"
+before=$(row_count)
+verdict v2 777 780
+check "a local command is not credited while another run of the call is red" "$rc|$out|$(($(row_count) - before))" \
+  "1|[ci] validate.yml/job-a — no failing line in the log|0"
+
+# --- verdict: a local command needs a run of a workflow the plan names ----------
+has "A74: a local command is credited by a green run of a workflow the **CI:** line names" "$(rows ci:501 | cut -f3)" "$KEY_K"
+fresh feat/w w 541
+PUSHED4=$(g rev-parse HEAD)
+has "A74: with no run of a named workflow the push leaves the local command local" "$out" "local: node k.mjs"
+view 541 "$PUSHED4" completed success job-a=success
+verdict w
+check "A74: and a green run of a workflow the line does not name gives it no row" "$rc|$(rows ci:541 | cut -f3)" "0|$(lines "$KEY_T" "$KEY_U")"
+
+# --- verdict: a gate with Repo --------------------------------------------------
+cp "$MANIFEST" "$TMP/gates.keep"
+printf '\n## 4. Other repository\nTier: branch\nCommand: `node r.mjs`\nRepo: ../o\nEvidence: exit\nCI: validate.yml scope=slice from={base}\n' >> "$MANIFEST"
+view 552 "$PUSHED4" completed success job-a=success
+printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-552.txt"
+verdict w 552
+check "A75: a gate with Repo gets no row" "$rc|$(rows ci:552 | cut -f3)" "0|$(lines "$KEY_T" "$KEY_U")"
+cp "$TMP/gates.keep" "$MANIFEST"
+
+# --- verdict: nothing to judge --------------------------------------------------
+verdict n
+check "a plan with no recorded push has no verdict" "$rc|$out" "3|ci: none — no pushed commit recorded"
+verdict v1 5x
+check "a run id that is no number is a usage error" "$rc|$out" "2|"
+
+# --- drop-branch ----------------------------------------------------------------
+drop() { # drop <plan name> — stdout in $out, stderr in $err, exit code in $rc
+  out=$(cd "$REPO" && timeout 120 bash "$CI_RUN" drop-branch "docs/dforge/plans/$1.md" 2>"$TMP/err" < /dev/null); rc=$?
+  err=$(cat "$TMP/err")
+}
+g checkout -q feat/x
+: > "$GIT_LOG"
+PATH="$(path_entry "$TMP/gitshim"):$PATH" drop p
+check "A71: drop-branch deletes the branch ci-run created" \
+  "$rc|$out|$(git ls-remote "$ORIGIN" refs/heads/feat/x | wc -l | tr -d ' ')" "0|ci: deleted origin/feat/x|0"
+check "A71: the delete is one push under a lease on the pushed commit" "$(grep '^push ' "$GIT_LOG")" \
+  "push --force-with-lease=refs/heads/feat/x:$SHA2 origin :refs/heads/feat/x"
+run_at 801 validate.yml
+push p
+git clone -q "$ORIGIN" "$TMP/other" 2>/dev/null
+git -C "$TMP/other" checkout -q feat/x
+printf 'other\n' >> "$TMP/other/a.txt"
+git -C "$TMP/other" -c user.name=Other -c user.email=other@example.com commit -q -am other
+git -C "$TMP/other" push -q origin feat/x 2>/dev/null
+MOVED=$(git -C "$ORIGIN" rev-parse refs/heads/feat/x)
+drop p
+check "A71: a branch whose remote head moved is kept" \
+  "$rc|$out|$(git -C "$ORIGIN" rev-parse refs/heads/feat/x)|$([ "$MOVED" != "$SHA2" ] && echo moved)" \
+  "0|ci: kept origin/feat/x — the remote head moved|$MOVED|moved"
+g fetch -q origin 2>/dev/null
+g reset -q --hard origin/feat/x
+printf 'k\n' >> "$REPO/a.txt"
+g commit -q -am k
+run_at 802 validate.yml
+push k
+: > "$GIT_LOG"
+PATH="$(path_entry "$TMP/gitshim"):$PATH" drop k
+check "A71: a branch that existed before the first push is kept, and nothing is pushed" \
+  "$rc|$out|$(git -C "$ORIGIN" rev-parse refs/heads/feat/x)|$(grep -c '^push ' "$GIT_LOG")" \
+  "0|ci: kept origin/feat/x — not created by ci-run|$(g rev-parse HEAD)|0"
+drop n
+check "a plan with no recorded push drops nothing" "$rc|$out" "0|ci: none — no pushed commit recorded"
 
 # --- no gh, no origin ---------------------------------------------------------
 before=$(pushes)
