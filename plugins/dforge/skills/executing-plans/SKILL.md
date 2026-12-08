@@ -271,12 +271,12 @@ For each task, in order:
    bonus.
 4. **Run the verifications as written.** A step that says `Expected: PASS` is
    not done until you have seen it pass. Run the focused test while you work
-   and the task check once before committing, in place of the full suite.
-   The task check is the `task check:` line `--open` printed (the plan
-   header's `**Task check:**` line). With a task check of `none`, the line
-   says whether the integration check is due: every task numbered a multiple
-   of 3 and the last. A plan with no `**Task check:**` line keeps the full
-   suite once before committing.
+   and each task check once before committing, in place of the full suite.
+   The task checks are the `task check:` lines `--open` printed (the gates
+   `task-brief` selects for the task's files, then the header's command): run
+   each as `scripts/suite-run --tier task -- bash -c '<command>'`. A
+   `gate <n> skipped` line is no command, and `none — the task's own tests`
+   leaves the step's verifications. The integration check is never one.
 5. **Self-review your own diff** against the brief before you commit. This is
    the only per-task gate this mode has, so it is not a formality: read
    `git diff`, and check that every step is done, that nothing outside the

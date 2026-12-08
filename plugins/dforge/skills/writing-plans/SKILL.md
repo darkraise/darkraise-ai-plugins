@@ -108,7 +108,7 @@ risk-3 task, or on a `Host: codex` plan, carries them.
 
 **Parallelism:** sequential — [why]
 
-**Task check:** [`<fast command>` — <why>, or none — full suite every 3 tasks]
+**Task check:** [selected — gates.md task gates by path, or `<fast command>` — <why>, or none — the task's own tests]
 
 **Integration check:** [`<command>`: the full suite, on every plan]
 
