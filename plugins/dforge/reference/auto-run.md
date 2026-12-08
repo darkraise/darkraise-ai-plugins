@@ -320,7 +320,7 @@ attended session gets for the same kind, size, window and settings
 
     budget: 212k of 300k (70%) — ok — source: record
     budget: 244k of 300k (81%) — handoff — source: record
-    budget (final): 340k of 375k (90%) — ok — source: record
+    budget (final): 340k of 300k (113%) — ok — source: record
 
 - `ok`: carry on, however high the percentage.
 - `unknown`: carry on, and record it with `scripts/auto-run ruling add`.
@@ -347,6 +347,14 @@ The run changes two things:
   read `handoff` below 100%. A line of any kind, `tail` included, has no
   early boundary: the last two tasks and the final review finish in the
   session, as the tail rule says.
+
+The limits are the attended ones, so they shrink with the window: a 200,000
+window, or an `autoCompactWindow` of that size, gives a task budget of 46k
+([session-budget.md](session-budget.md)). A session already past its line's
+limit when it resumes hands off before it completes a task, and the third
+such clear stops the run at the self-resume cap (§Clears). Before starting a
+run at a small window, raise the budget with the `handoffTokens` setting or
+`DFORGE_BUDGET`.
 
 A budget line reads the run only to learn that one is bound and its phase,
 and writes nothing to it. The one exception is `--final`, which moves a run
@@ -439,6 +447,9 @@ execution skill the plan's Execution line names, for the plan
 authority; a handoff in this checkout can predate the run, so do not resume
 from it. The next budget line measures the smaller session against the same
 limit. A run that compacts again and again shows in `scripts/auto-run counters`.
+A `/compact` typed while a turn is running ends that turn, as an interrupt
+does, and the cockpit still submits nothing: the person who typed it prompts
+the run on.
 
 ## The switch
 

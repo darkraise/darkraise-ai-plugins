@@ -91,7 +91,7 @@ phase plan|execute|final, task-complete and ruling add print the run's budget
 review-skipped exits 0 while the review family is skipped after a quota
       failure (review-skip records one), 1 when it is not.
 Exit: 0 done; 1 failed (no handoff file, or node failed); 2 usage; 3 no run bound to this session;
-      4 refused; 5 the run stopped, or handoff; 7 run from another checkout: run the printed command.
+      4 refused; 5 the run stopped; 7 run from another checkout: run the printed command.
 `;
 
 const out = (text) => process.stdout.write(text);

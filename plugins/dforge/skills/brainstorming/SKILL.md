@@ -288,7 +288,8 @@ Read [user-review-gate.md](references/user-review-gate.md) before you ask your h
 
 **Implementation:**
 
-- In an auto run skip this check: the plan is always written in this session.
+- In an auto run skip this check: the run's budget line and the cockpit's
+  note decide a handoff there ([auto-run.md](../../reference/auto-run.md) §Clears).
   Otherwise run `scripts/context-size --plan`
   (see using-dforge §Session Budget).
   In strict mode it measures against the hard limit, and in relaxed mode
