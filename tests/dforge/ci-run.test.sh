@@ -214,6 +214,18 @@ check "A72: the second push records its own run, and the branch is still one ci-
   "$(jq -c . < "$WS/ci-run.json" | tr -d '\r')" \
   "{\"branch\":\"feat/x\",\"sha\":\"$SHA2\",\"created\":true,\"runs\":[{\"id\":502,\"workflow\":\"validate.yml\",\"dispatched\":true}]}"
 
+# --- a push at the commit of the run it cancelled -----------------------------
+# gh still lists run 502 for this commit: the push cancelled it and must not
+# take it for the run of its own dispatch.
+: > "$GH_LOG"
+push p
+check "A72: a push at the same commit does not record the run it cancelled" "$rc|$out" "0|$(lines \
+  "ci: pushed $(sha7) to origin/feat/x" \
+  "ci: none — no run for $(sha7) within 1 s" \
+  'ci: none — release.yml does not run for a pushed branch')"
+check "A72: the cancelled run leaves the state file" "$(jq -c '[.sha, .runs]' < "$WS/ci-run.json" | tr -d '\r')" "[\"$SHA2\",[]]"
+has "A72: and it was cancelled before the new dispatch" "$(grep -E '^(run cancel|workflow run)' "$GH_LOG" | tr '\n' ';')" "run cancel 502;workflow run validate.yml"
+
 # --- a CI gate whose Paths match no changed file ------------------------------
 branch feat/y main
 run_at 601 validate.yml
