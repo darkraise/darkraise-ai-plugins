@@ -533,7 +533,7 @@ keep the branch, or ask then). `scripts/finish-choice` keeps the answer beside
 the ledger (`.dagents/sdd/<plan>/finish.json`, or `.dagents/sdd/finish.json` for
 work done without a plan). Finishing carries out that choice at once, with no
 menu, and stops wherever an attended finish would ask (failing tests, a
-rejected push, a refused worktree removal), ending on the menu. "Ask me then"
+rejected push, a refused worktree removal), ending on the menu. "Decide then"
 shows the menu and waits for your answer. The cockpit Run card shows the
 choice.
 

@@ -214,7 +214,7 @@ while IFS= read -r candidate; do
     [ "$asked" = 1 ] && continue
     ledger=$candidate clean=1
   else
-    ends_with 'Ask me then: show the finish menu' && continue
+    ends_with 'Decide then: show the finish menu' && continue
     wrote_block && continue
     tr -d '\r' < "$candidate" | sed '/^[[:space:]]*$/d' | tail -n 1 | grep -Eq '^Task [0-9]+: waiting[[:space:]]+(—|–|-)[[:space:]]' && continue
     [ "$asked" = 1 ] && continue

@@ -4,7 +4,7 @@ A run ends while its human is away more often than not, and a finishing menu
 nobody answers leaves the finished branch unintegrated. So the finish action
 is asked once, before the first task, and
 dforge:finishing-a-development-branch carries it out as soon as the final
-review is clean, with no menu and no wait. Choosing "Ask me then" keeps the
+review is clean, with no menu and no wait. Choosing "Decide then" keeps the
 menu.
 
 `scripts/finish-choice` keeps the choice (see using-dforge §Session
@@ -52,25 +52,25 @@ conversation, the branch's upstream), so the merge option names it. Then ask
 exactly this, as the last thing in the message:
 
 ```
-Before I start: when the implementation is done and its final review is
-clean, what should I do?
+Before Claude starts: when the implementation is done and its final review is
+clean, what should Claude do?
 
 1. Merge back to <base-branch> locally
 2. Push and create a Pull Request
 3. Keep the branch as-is
-4. Ask me then: show the finish menu and wait for my answer
+4. Decide then: show the finish menu and wait for your answer
 
 Which option?
 ```
 
 From a detached HEAD the merge option does not exist: offer "Push as new
-branch and create a Pull Request", "Keep as-is" and "Ask me then: show the
-finish menu and wait for my answer".
+branch and create a Pull Request", "Keep as-is" and "Decide then: show the
+finish menu and wait for your answer".
 
 Ask before this run writes anything to its ledger: the stop hook holds a turn
 that wrote a ledger and ends on anything but the next step. Record the answer,
 with the base branch the merge option named, and start work in the same turn
-("Ask me then" records `wait`):
+("Decide then" records `wait`):
 
 ```bash
 bash <plugin-root>/scripts/finish-choice set <merge|pr|keep|wait> --base <base-branch> [--plan PLAN_FILE]
