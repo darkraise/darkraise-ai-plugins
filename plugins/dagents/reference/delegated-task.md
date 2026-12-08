@@ -716,6 +716,8 @@ diff path filled in. It prints the seat and that file; dispatch the seat with
 the prompt "your complete instructions are in `<prompt file>`: read it first
 and follow it". It prints `dagents:judge-sonnet-high`; for a subtle
 concurrency fix dispatch `dagents:judge-opus` with the same file and say so.
+The task review and the re-review keep the seats the route and `rereview`
+print whatever the session's model: `scripts/seat-floor` is not run for them.
 When the seat returns, run
 `bash <plugin-root>/scripts/task-step verdict PLAN_FILE N --rereview <R>`.
 Its `fix round:` line says whether the round closed; its finding lines are

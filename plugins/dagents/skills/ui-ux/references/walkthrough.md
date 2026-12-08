@@ -113,9 +113,11 @@ stamp drops a judge line for another fingerprint, judge again.
 
 ## The judge
 
-Dispatch `dagents:judge-opus` at feature and product depth and
+The seat is `dagents:judge-opus` at feature and product depth and
 `dagents:judge-sonnet-high` at touch depth (on a Codex host, the native judge
-`reference/native-codex.md` names for that rank):
+`reference/native-codex.md` names for that rank). First run
+`scripts/seat-floor --kind ui-proof <that seat>` and dispatch the seat its
+`seat=` line names; a raised seat is the session's own model:
 
 ```
 Subagent (judge seat):

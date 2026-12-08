@@ -34,7 +34,9 @@ Then:
    multiple-choice prompt, at most four per call:
    - the spec path, `Depth: <d> — <reasons>` (the `depth=` and `reason=` of
      `scripts/depth-route --spec-triggers`, or `owner`), the `Critic: …` counts
-     (at `light`, `Critic: skipped (depth light)`) and the number of Fable
+     (at `light`, `Critic: skipped (depth light)`; for a critic `seat-floor`
+     skipped and Fable did not fold in,
+     `Critic: skipped (below the session's model, <family>)`) and the number of Fable
      rulings;
    - every statement rated below `high`, asked as Drafting acceptance asks it;
      a deferral runs

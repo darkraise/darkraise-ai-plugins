@@ -42,8 +42,10 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    `deferred` or `n/a` carry their notes and are audited as decisions, not as
    work.
 5. **Commit, then dispatch the judge.** Run `git status --porcelain`;
-   dispatch only when it prints nothing (commit first otherwise). Dispatch
-   dagents:judge-opus with [milestone-judge.md](references/milestone-judge.md),
+   dispatch only when it prints nothing (commit first otherwise). First run
+   `scripts/seat-floor --kind milestone dagents:judge-opus` and dispatch the seat
+   its `seat=` line names; a raised seat is the session's own model. Give it
+   [milestone-judge.md](references/milestone-judge.md),
    the commit SHA, the milestone's exit criteria, the product spec path, the
    rows, and the gate outputs, and the report file
    `<state>/milestone-M<n>-audit-report.md`, outside the tree so it stays clean.

@@ -20,7 +20,7 @@ calls.
 | Seat | Agent | Model argument |
 |---|---|---|
 | Task reviewer | The seat `scripts/review-route PLAN_FILE --task <N>` prints (§3); its `fallback` when the reviewer panel returns no list (`lists=0`); say every substitution aloud. On a Codex host, a native judge at Astra high or above ([native-codex.md](native-codex.md)) | None |
-| Scoped re-review | `dforge:judge-sonnet-high`; `dforge:judge-opus` for a subtle concurrency fix | None |
+| Scoped re-review | `dforge:judge-sonnet-high`, skipped when it is below the session's model (§4); for a subtle concurrency fix, the seat `scripts/seat-floor --kind rereview dforge:judge-opus` names | None |
 
 General-purpose seats always take an explicit model:
 [using-dforge](../skills/using-dforge/SKILL.md) §Seats.
@@ -166,8 +166,9 @@ needed.
   scores, one line per Critical or Important finding and the cannot-verify
   items, and verdict has already written the fix file and logged the Minor
   findings. A panel seat's line names the judge prompt and the judge,
-  `seat: panel:heavy+judge-opus prompt: <judge prompt>
-  then: dforge:judge-opus`, and `panel: <command>` and `timeout: <ms>`
+  `seat: panel:heavy+judge-<name> prompt: <judge prompt>
+  then: dforge:judge-<name>` (`<name>` is `opus`, or the session's own judge
+  when `scripts/seat-floor` raised it), and `panel: <command>` and `timeout: <ms>`
   follow it: run the panel as below, then the judge as Panel seats says. The
   judge prompt is already written, so you never run `review-route` again for
   it. Run a family's gate with `--refresh` before `task-step review` when that
@@ -362,8 +363,8 @@ its own one-shot fallback. Then, by `lists=`:
   with the judge prompt file and one added line, "No external
   review file exists: skip the Second Pass section", and say so with each
   reviewer's reason.
-- **`panel:heavy+judge-opus`, one or two lists:** dispatch
-  `dforge:judge-opus` with the judge prompt file, whose Second Pass already
+- **`panel:heavy+judge-<name>`, one or two lists:** dispatch
+  `dforge:judge-<name>`, the judge the seat line names, with the judge prompt file, whose Second Pass already
   names every list's path. The task's verdicts and scores are the judge's.
   Its findings, plus every external finding it marks CONFIRMED, drive the
   fix loop; each CONFIRMED cannot-verify item goes to the ruling seat as a
@@ -441,8 +442,14 @@ with the findings from your fix message, the brief, the report file and the
 diff path filled in. It prints the seat and that file; dispatch the seat with
 the prompt "your complete instructions are in `<prompt file>`: read it first
 and follow it". It prints `dforge:judge-sonnet-high`; for a subtle
-concurrency fix dispatch `dforge:judge-opus` with the same file and say so.
-When the seat returns, run
+concurrency fix run `scripts/seat-floor --kind rereview dforge:judge-opus` and,
+only when it prints a `seat=` line, dispatch that seat with the same file and
+say so. A `skip` from `rereview` (the seat is below the session's model: no
+prompt is written, and it prints the `Review skipped: rereview — …` line and a
+`state:` line ending `re-review skipped`) settles the round: append the
+`Review skipped:` line to the ledger, read the fix head's task-check verdict
+yourself, log each `REJECTED:` the fix carried as an `(unseated)` ruling, and
+run no `verdict --rereview`. Otherwise, when the seat returns, run
 `bash <plugin-root>/scripts/task-step verdict PLAN_FILE N --rereview <R>`.
 Its `fix round:` line says whether the round closed; its finding lines are
 every finding still open, new breakage in the fix diff included, and it has

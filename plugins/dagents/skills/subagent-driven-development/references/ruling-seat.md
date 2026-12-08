@@ -36,7 +36,8 @@ Items of different kinds at one point share one dispatch, and
 is `cannot-verify` or `executor-empty-diff` and no task it names is risk 3,
 and `dagents:judge-opus` otherwise; `preflight`, `plan-conflict`, `breaker`,
 `blocked-plan`, `final-residual` and `acceptance-ambiguous` always go to
-`dagents:judge-opus`. On any exit 2, dispatch `dagents:judge-opus` and say why,
+`dagents:judge-opus`. On any exit 2, dispatch the seat
+`scripts/seat-floor --kind ruling dagents:judge-opus` names and say why,
 quoting its message. Codex hosts, where `review-route` exits 2, use a native
 judge at Astra high or above ([native-codex.md](../../../reference/native-codex.md)).
 
@@ -68,7 +69,8 @@ verbatim:
   **A Header amendment is confirmed first.** Before `plan-amend`, write
   `<workspace>/rulings-<point>-<task>-confirm.md`: the original item entry
   unchanged, then the path of the first seat's report and the item's id. Confirm it with
-  a second, independent `dagents:judge-opus` dispatch, made directly
+  a second, independent dispatch of the seat
+  `scripts/seat-floor --kind ruling dagents:judge-opus` names, made directly
   rather than through `review-route`, with the same template and
   `[CONFIRM_NOTE]` filled; its `[REPORT_FILE]` is
   `<workspace>/rulings-<point>-<task>-confirm-report.md`, and its AMEND is

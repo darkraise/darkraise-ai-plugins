@@ -22,8 +22,11 @@
    come back since then, such as after a login. Every seat
    scores executability, coherence, coverage and assumptions (1-20) against
    [plan-review.md](../../../criteria/plan-review.md) and lists findings. On
-   exit 2, review with `dagents:judge-opus` (on a Codex-host plan, a native
-   judge at Astra high or above) and say why, quoting its message.
+   exit 2, review with the seat
+   `scripts/seat-floor --kind plan-round dagents:judge-opus` names (on a
+   Codex-host plan, a native judge at Astra high or above) and say why,
+   quoting its message; on its `skip` line no Claude round runs, as for
+   `primary=skip` below.
    - **`primary=native:<model>/<effort>`** (every round of a Codex-host plan).
      Dispatch a native judge at that pair or above
      ([native-codex.md](../../../reference/native-codex.md)): the full-plan
@@ -55,6 +58,15 @@
      `[REPORT_FILE]` set to `<workspace>/plan-review-round-1-report.md`, and say
      `codex off — <reason>`, quoting the gate line's `reason` (`untrusted`
      when it printed `usable=true`).
+   - **`primary=skip`, or `fallback=skip` when no external reviewer returned
+     a list** (the line ends `floor=<family>`: the Claude seat is below the
+     session's model). The round is recorded, not dispatched. Dispatch no
+     judge, state the line
+     `scripts/seat-floor --kind plan-round dagents:judge-opus` prints,
+     `Review skipped: plan-round — …`, and in step 4 write the plan's review
+     record as
+     `**Plan review:** <YYYY-MM-DD> — skipped (below the session's model, <family>)`.
+     An external reviewer's list is the round's review as usual.
    - **`primary=dagents:judge-opus`** (every later round). Write
      `diff -u <workspace>/plan-round-<r-1>.md PLAN_FILE > <workspace>/plan-delta-<r>.diff`,
      dispatch the seat with the Later rounds template, passing that file and

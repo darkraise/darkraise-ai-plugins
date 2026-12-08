@@ -146,7 +146,8 @@ The ladder for anything you would have asked:
 1. **Opus.** During execution, the ruling seat (`dagents:judge-opus`) as the
    execution skills dispatch it; CONFIRMED-GAP, PARK and AMEND are carried out
    as always. Before execution (a spec or planning choice), dispatch
-   `dagents:judge-opus` yourself with the question, its options with your
+   the seat `scripts/seat-floor --kind ruling dagents:judge-opus` names
+   yourself with the question, its options with your
    recommendation first, the spec's path and the plan's path when one exists,
    asking for `ruling: <choice> — <reason>` or `no ruling`, naming the report
    file `<state>/rulings-preexec-<run id>-<k>-report.md` (the run id is the
