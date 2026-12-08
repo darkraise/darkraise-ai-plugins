@@ -27,7 +27,9 @@
 # wrote no report, or one outside the grammar; 6 a required earlier step has
 # not run, or (verdict) a tracked file changed during the review; 7 the fix
 # loop is at its two-round cap (rereview), or (verdict) the step file names a
-# suite command with no record at the review head.
+# suite command with no record at the review head; 8 (verdict) a base run
+# found the heavy-run slot busy: it prints "suite: busy" and writes no fix
+# file, base cache or timeout marker, so the same call is run again.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -188,7 +190,10 @@ require_step_file() {
 # SECONDS (default 600). The setup is bounded by the same SECONDS and its
 # output is kept in OUT_LOG.setup.log, which is removed when no setup runs.
 # Copies the run's log to OUT_LOG and prints the command's exit code; a setup
-# that times out prints 124 and returns 0, with the setup log as OUT_LOG.
+# that times out prints 124 and returns 0, with the setup log as OUT_LOG. A
+# run that suite-run answers with the line "suite: busy" prints busy and
+# returns 0, with no OUT_LOG: the line decides, never exit 75, which COMMAND
+# may return itself. The setup takes no heavy-run slot.
 # Prints nothing, and returns 1, when the worktree cannot be made, the setup
 # fails or the run's log is missing. The header is read from $src, the amended
 # plan, when the caller has one.
@@ -238,7 +243,10 @@ run_at_base() {
     run=$(cd "$wt" && bash "$HERE/suite-run" --timeout "$secs" -- bash -c "$cmd")
     code=$?
     log=$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -n 's/^log: //p' | tail -n 1)
-    if [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
+    if [ "$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -cxF 'suite: busy')" -gt 0 ]; then
+      printf 'busy\n'
+      rc=0
+    elif [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
       printf '%s\n' "$code"
       rc=0
     fi
@@ -255,7 +263,9 @@ run_at_base() {
 # only then runs the suite at the base, for TASK_STEP_BASE_TIMEOUT seconds
 # (default 3600). A base run that cannot start writes no file, so a later call
 # tries again; one that timed out leaves task-N-base-timeout, so a later call
-# does not run it again. Every failing line counts as new meanwhile.
+# does not run it again. Every failing line counts as new meanwhile. A base
+# run the heavy-run slot kept waiting (run_at_base printed busy) writes
+# neither file and returns 8.
 # STEP_FILE has passed require_step_file in the caller.
 suite_base_lines() {
   local step=$1 n=$2 dir=${3:-} cmd base ws file marker row code log
@@ -285,6 +295,7 @@ suite_base_lines() {
     echo "task-step: no base run at ${base:0:7}; every failing line counts as new" >&2
     return 0
   fi
+  [ "$code" != busy ] || return 8
   if [ "$code" = 124 ]; then
     : > "$marker"
     echo "task-step: the base run at ${base:0:7} timed out; every failing line counts as new" >&2
@@ -1507,7 +1518,8 @@ plan_named_commands() {
 # Prints "<exists|baseline>\t<evidence>\t<match|mismatch>\t<check>, expect <answer>"
 # and returns 0; returns 1 for free text, an item without expect, a malformed
 # item or a check that could not run, and 2 for a baseline command the plan
-# does not name (a whole line of $named_file).
+# does not name (a whole line of $named_file), and 8 for a baseline run the
+# heavy-run slot kept waiting.
 settle_item() {
   local item=$1 base=$2 head=$3 log=$4 rest spec want got res target where sha hit ev cmd code grc
   case $item in
@@ -1560,6 +1572,7 @@ settle_item() {
       [ -n "${named_file:-}" ] && [ -r "$named_file" ] && LC_ALL=C grep -qxF -- "$cmd" "$named_file" || return 2
       [ -n "$base" ] || return 1
       code=$(run_at_base "$base" "$cmd" "$log") || return 1
+      [ "$code" != busy ] || return 8
       # Only an exit the command itself produced answers pass or fail: a
       # timeout, a command that cannot run and one that is not found go to the seat.
       ! suite_unfinished "$code" || return 1
@@ -1580,7 +1593,8 @@ settle_item() {
 # item loses its "cannot-verify: " prefix, which the digest line adds back.
 # A baseline item whose command the plan does not name (plan_named_commands)
 # is not run and is kept with " (command not named in the plan)" appended.
-# The k-th baseline item writes task-N-baseline-k.log.
+# The k-th baseline item writes task-N-baseline-k.log. Returns 8, with cvs as
+# it was, when a baseline run found the heavy-run slot busy.
 settle_cannot_verify() {
   local item out kind ev res label one line base head src_rc named_file bk=0 j seen="" open=()
   [ "$vgroup" -eq 0 ] || return 0
@@ -1608,6 +1622,8 @@ settle_cannot_verify() {
         ledger_init
         printf '%s\n' "$line" >> "$ledger"
       fi
+    elif [ "$src_rc" -eq 8 ]; then
+      return 8
     elif [ "$src_rc" -eq 2 ]; then
       open+=("${item#cannot-verify: } (command not named in the plan)")
     else
@@ -1627,7 +1643,7 @@ verdict_val() {
 }
 
 # suite_check: reads the suite record for the review head and sets suite_state
-# (none|pass|red|notrun) and suite_line; the findings a red suite adds are
+# (none|pass|red|notrun|busy) and suite_line; the findings a red suite adds are
 # written to $TMP/suite-findings, one "task, severity, file, line, summary" row
 # per new failing line, uncapped.
 suite_check() {
@@ -1670,6 +1686,10 @@ suite_check() {
   fi
   printf '%s\n' "$fails" > "$TMP/suite-fails"
   suite_base_lines "$st" "$target" "${cwd_arg:-.}" > "$TMP/suite-base"
+  if [ $? -eq 8 ]; then
+    suite_state=busy suite_line="suite: busy"
+    return 0
+  fi
   if [ -s "$TMP/suite-base" ]; then grep -vxF -f "$TMP/suite-base" "$TMP/suite-fails" > "$TMP/suite-new"; else cp "$TMP/suite-fails" "$TMP/suite-new"; fi
   nfail=$(grep -c '' "$TMP/suite-fails")
   nnew=$(grep -c '' "$TMP/suite-new")
@@ -1684,6 +1704,14 @@ suite_check() {
       *) line=${line//$'\t'/ }; printf '%s\tImportant\tsuite\t0\tsuite: %s fails at %s\n' "$target" "${line:0:200}" "$head7" ;;
     esac
   done < "$TMP/suite-new" > "$TMP/suite-findings"
+}
+
+# busy_exit: do_verdict's exit for a base run the heavy-run slot kept waiting.
+busy_exit() {
+  if [ "$vgroup" -eq 1 ]; then printf 'group %s: verdict from %s\n' "$list" "$rpath"
+  else printf 'task %s: verdict from %s\n' "$idlist" "$rpath"; fi
+  printf 'suite: busy\n'
+  exit 8
 }
 
 do_verdict() {
@@ -1736,6 +1764,7 @@ do_verdict() {
     printf '%s\n' "$suite_line"
     exit 7
   fi
+  [ "$suite_state" != busy ] || busy_exit
 
   : > "$TMP/serious"
   while IFS= read -r rec; do
@@ -1756,6 +1785,7 @@ do_verdict() {
     esac
   done <<<"$recs"
   settle_cannot_verify
+  [ $? -ne 8 ] || busy_exit
 
   if [ -s "$TMP/suite-findings" ]; then
     cat "$TMP/suite-findings" >> "$TMP/serious"

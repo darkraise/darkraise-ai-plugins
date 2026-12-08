@@ -704,5 +704,77 @@ check "setup that adds a worktree is refused: nothing was created" \
   "$(find "$TMP" -name setup.done | grep -c .):$(find "$TMP" -type d -name made | grep -c .):$(g show-ref --verify --quiet refs/heads/made && echo branch || echo nobranch)" "0:0:nobranch"
 check "setup that adds a worktree is refused: the worktree list is unchanged" "$(g worktree list --porcelain)" "$wt_before"
 
+# Tasks 25 and 26: a busy heavy-run slot is not a finding (A54). A heavy run in
+# a second repository holds the one slot until its gate file exists; it ends by
+# itself after 30 seconds.
+for n in 25 26; do
+  printf '\n### Task %s: Task %s\n\n**Files:**\n- Modify: `app.txt`\n\n**Implementer:** dagents:impl-sonnet-low\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n' "$n" "$n"
+  [ "$n" != 26 ] || printf '\nRun: `bash suite.sh`\n'
+done >> "$REPO/docs/plan.md"
+unset DR_HEAVY_RUN_HELD
+export DR_HEAVY_RUN_DIR="$TMP/slots"
+HOLD="$TMP/hold"
+git init -q "$HOLD"
+git -C "$HOLD" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
+hold_slot() {
+  local i=0
+  rm -f "$TMP/hold.up" "$TMP/hold.go"
+  (cd "$HOLD" && exec bash "$S/suite-run" --no-reuse -- bash -c \
+    ': > "$1"; i=0; while [ ! -e "$2" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done' _ "$TMP/hold.up" "$TMP/hold.go" > /dev/null 2>&1) &
+  holder=$!
+  while [ ! -e "$TMP/hold.up" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+}
+release_slot() { : > "$TMP/hold.go"; wait "$holder" 2>/dev/null; }
+busy_files() { for f in fix-1.md base-failures.txt base-timeout base.log; do [ -e "$WS/task-$1-$f" ] && printf y || printf n; done; }
+
+set_setup none
+set_failing $'not ok 1 - alpha\n'
+commit "a base for the busy slot"
+ts start docs/plan.md 25 --suite 'bash suite.sh'
+set_failing $'not ok 1 - alpha\nnot ok 2 - beta\n'
+commit "work 25"
+sr
+ts review docs/plan.md 25
+clean_report 25
+plain0=$(marks plain)
+hold_slot
+SUITE_RUN_SLOT_WAIT=1 ts verdict docs/plan.md 25
+check "A54: a busy base run is not a finding" "$rc $(grep -cxF 'suite: busy' <<<"$out") $(grep -c '^findings: ' <<<"$out")" "8 1 0"
+check "A54: a busy base run writes no fix file, base cache or timeout marker" "$(busy_files 25)" "nnnn"
+check "A54: a busy base run never starts the suite at the base" "$(($(marks plain) - plain0))" "0"
+check "A54: a busy base run leaves no worktree" "$(g worktree list | wc -l | tr -d ' ')" "1"
+release_slot
+ts verdict docs/plan.md 25
+check "A54: the same verdict compares with the base once the slot is free" "$rc $(grep '^suite: ' <<<"$out")" "0 suite: red (1 failing, 1 baseline)"
+
+ts start docs/plan.md 26
+printf 'impl 26\n' >> "$REPO/app.txt"
+commit "work 26"
+ts review docs/plan.md 26
+cat > "$WS/task-26-review-report.md" <<'REPORT'
+## Verdict
+spec: cannot-verify
+quality: approved
+scores: spec 15 / scope 17 / verification 12 / quality 16
+
+## Strengths
+Fine.
+
+## Findings
+
+## Cannot verify
+- cannot-verify: baseline bash suite.sh, expect fail — does the suite fail before the task
+
+## Assessment
+Fine.
+REPORT
+hold_slot
+SUITE_RUN_SLOT_WAIT=1 ts verdict docs/plan.md 26
+check "A54: a busy baseline run is not an answer" "$rc $(grep -cxF 'suite: busy' <<<"$out") $(grep -cE '^(cannot-verify: |findings: )' <<<"$out")" "8 1 0"
+check "A54: a busy baseline run settles nothing" "$(grep -c 'Task 26: Ruling: cannot-verify' "$WS/progress.md") $([ -e "$WS/task-26-fix-1.md" ] && echo file || echo nofile)" "0 nofile"
+release_slot
+ts verdict docs/plan.md 26
+check "A54: the same baseline item is settled once the slot is free" "$rc $(grep -c 'Task 26: Ruling: cannot-verify — settled by task-step check baseline' "$WS/progress.md")" "0 1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
