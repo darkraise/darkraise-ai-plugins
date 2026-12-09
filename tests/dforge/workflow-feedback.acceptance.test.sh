@@ -794,11 +794,17 @@ check "A62: a --from reuse of a ci: row exits 0" "$st" "0"
 check "A62: ... copies no log" "$(ls "$TMP/ciw/.dforge/suites" 2>/dev/null | wc -l | tr -d ' ')" "0"
 check "A62: ... and writes a reused row in the current checkout" "$(tail -n 1 "$TMP/ciw/.dforge/suites.tsv" | cut -f11)" "reused"
 
-# A53: HEAD moves after the push
+# A53: HEAD moves after the push, before the verdict
+rm -f "$CR/.dforge/suites.tsv"
+g checkout -q -b feat/mv "$SHA"; run_at 901 validate.yml
+cpush x
 printf 'moved\n' >> "$CR/plugins/u/a.txt"; g commit -q -am moved
-: > "$PROBE_LOG"
+view 901 "$SHA" completed success "unit=success" "lint=success"
+verdict x
+check "A53: the verdict wrote rows" "$([ "$(suites | wc -l | tr -d ' ')" -ge 1 ] && echo rows)" "rows"
+check "A53: every row is at the pushed commit's tree, not the moved HEAD's" "$(suites | cut -f8 | sort -u)" "$(g rev-parse "$SHA^{tree}")"
 out=$(cd "$CR" && bash "$SUITE" -- bash -c 'node u.mjs' 2>&1)
-check "A53: suite-run at the new HEAD does not reuse the ci: row (the command runs)" "$(printf '%s' "$out" | grep -c 'reused pass')" "0"
+check "A53: suite-run at the new HEAD does not reuse the row" "$(printf '%s' "$out" | grep -c 'reused pass')" "0"
 g reset -q --hard "$SHA"
 
 # A46: a red run
