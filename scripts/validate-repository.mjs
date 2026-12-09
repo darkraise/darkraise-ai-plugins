@@ -155,6 +155,10 @@ export function validateRepository(root, { names = maintained } = {}) {
   // tests and the migrate skill must spell them.
   const legacyAllowed = withDagents([
     'plugins/dforge/tests/cockpit.test.ts',
+    'plugins/dforge/tests/cockpit-auto-run.test.ts',
+    'plugins/dforge/tests/cockpit-guards.test.ts',
+    'plugins/dforge/tests/cockpit-settings.test.ts',
+    'plugins/dforge/tests/cockpit-shells.test.ts',
     'plugins/dforge/scripts/dforge-migrate',
     'tests/dforge/dforge-migrate.test.sh',
     'plugins/dforge/skills/migrate/SKILL.md',
