@@ -4184,6 +4184,13 @@ describe('shells and remote', () => {
     const rows = (await ui.findAll({ type: 'Text' })).map(one => one.text).filter(text => /^\$ Job \d+ 0s$/.test(text))
     expect(rows.length).toBe(20)
     for (const text of (await ui.findAll({ type: 'Text' })).map(one => one.text)) if (text.includes('Job ')) expect(text).not.toContain('\n')
+    await ui.unmount()
+    const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await desk.find({ key: 'shells-headline' }))?.text).toBe('20 running')
+    const left = []
+    for (let index = 0; index < 20; index++) left.push((await desk.find({ key: `shells-line-${index}-left` }))?.text)
+    expect(left).toEqual(Array.from({ length: 20 }, (_, index) => `$ Job ${index + 1}`))
+    expect(await desk.find({ key: 'shells-line-20-left' })).toBeUndefined()
   })
 
   test('drop a shell a subagent started once its notification reaches the subagent', async ($, on) => {
@@ -11181,6 +11188,9 @@ describe('question wording', () => {
       ['Keep `me` and "my" as is?', null],
       ['what about MYSELF', 'MYSELF'],
       ['i think', null],
+      ['Is this mine?', 'mine'],
+      ["Then I'll wait", "I'll"],
+      ["i'd wait", null],
     ]
     expect(rows.map(([text]) => firstPersonWord(text))).toEqual(rows.map(([, word]) => word))
   })
