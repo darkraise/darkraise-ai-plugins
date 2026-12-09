@@ -2,21 +2,17 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
-// Acceptance tests for docs/dforge/specs/2026-11-14-api-decisions-keep-warm-hydrogen-design.md,
-// the cockpit keep-warm statements (A21 to A24). They reach the cockpit only through the
-// engine's events: the settings file it reads, the auto-run state file, the tool calls that
-// start background shells, the turns it is told about and the prompts and webhook requests
-// it sends. The engine is simulated by the documented behaviour of those events.
+// Acceptance test for docs/dforge/specs/2026-11-14-api-decisions-keep-warm-hydrogen-design.md
+// A22: no keep-warm prompt while the session waits on the person. It reaches the cockpit only
+// through the engine's events, simulated by their documented behaviour. The spec's other
+// keep-warm statements (A21 to A24) are proved by the keep-warm block of cockpit-shells.test.ts.
 
 const START = { cwd: '/home/me/code/shop/web', surface: 'terminal', isInteractive: true } as never
 const CONFIG = '/home/me/.dforge/config.json'
-const AUTO = '/home/me/code/shop/.dforge/sdd/auto-run.json'
 const MIN = 60_000
 const KEEP_WARM =
   'Keep-warm: background work is still running and the prompt cache is about to expire. Reply with the single line `Still waiting.` and end the turn. Start nothing and call no tool.'
 const SHELL = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7k2' }, text: 'Running in the background' }
-const ENDED = '<task-notification>\n<task-id>b7k2</task-id>\n<status>completed</status>\n<summary>done</summary>\n</task-notification>'
-const WEBHOOK = 'https://discord.com/api/webhooks/123456789012/abcDEF_token-x'
 
 type World = {
   prompts: string[]
@@ -24,22 +20,6 @@ type World = {
   config: Record<string, unknown>
   files: Record<string, string>
 }
-
-const boundRun = JSON.stringify({
-  active: true,
-  session: 'sess-1',
-  phase: 'execute',
-  regime: 'normal',
-  pending: null,
-  plan: 'docs/plan.md',
-  compactions: 0,
-  resumes: 0,
-  failures: 0,
-  rebind: false,
-  stopped: null,
-  resumePrompt: null,
-  launch: null,
-})
 
 function world(on: On, w: World) {
   mock.env(on, { HOME: '/home/me' })
@@ -117,7 +97,6 @@ function world(on: On, w: World) {
 
 const fresh = (config: Record<string, unknown>): World => ({ prompts: [], fetches: [], config, files: {} })
 const keepWarmsOf = (w: World) => w.prompts.filter(one => one === KEEP_WARM)
-type Clock = ReturnType<typeof world>
 
 // A turn that sends a command to the background and ends with the command still running.
 async function beginWaiting($: Parameters<TestBody>[0], command = 'npm test') {
@@ -127,76 +106,7 @@ async function beginWaiting($: Parameters<TestBody>[0], command = 'npm test') {
   await $.turn.complete({ answer: 'Started it.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
 }
 
-// The turn the engine starts for the cockpit's own submitted prompt.
-async function keepWarmTurn($: Parameters<TestBody>[0], clock: Clock, turnId: string) {
-  await $.turn.start({ text: KEEP_WARM, turnId })
-  await clock.advance(2_000)
-  await $.turn.complete({ answer: 'Still waiting.', durationMs: 2_000, isAborted: false, turnId, reason: 'answer' })
-}
-
-// A turn of another origin: the person's prompt, or a task notification, and the turn it starts.
-async function otherTurn($: Parameters<TestBody>[0], origin: 'composer' | 'task-notification', turnId: string) {
-  await $.prompt.submit({ text: 'status?', origin: { kind: origin }, wait: false } as never)
-  await $.turn.start({ text: 'status?', turnId })
-  await $.turn.complete({ answer: 'Still running.', durationMs: 1, isAborted: false, turnId, reason: 'answer' })
-}
-
-const notified = (text: string) =>
-  ({
-    message: { type: 'user', role: 'user', content: [{ type: 'text', text }] },
-    door: 'prompt',
-    origin: { kind: 'task-notification' },
-    uuid: `row-${text.length}`,
-  }) as never
-
 describe('api-decisions-keep-warm-hydrogen: keep-warm', () => {
-  test('A21: with keepWarm=50 and a main-loop background shell running, the keep-warm prompt goes once after 50 minutes and once more per further 50', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50 })
-    const clock = world(on, w)
-    await beginWaiting($)
-    await clock.advance(49 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-    await clock.advance(2 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(1)
-    await keepWarmTurn($, clock, 'k1')
-    await clock.advance(47 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(1)
-    await clock.advance(4 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(2)
-    await keepWarmTurn($, clock, 'k2')
-    await clock.advance(51 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(3)
-  })
-
-  test('A22: no keep-warm prompt when keepWarm is 0', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 0 })
-    const clock = world(on, w)
-    await beginWaiting($)
-    await clock.advance(180 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-  })
-
-  test('A22: no keep-warm prompt while an auto run is bound to the session', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50 })
-    w.files[AUTO] = boundRun
-    const clock = world(on, w)
-    await beginWaiting($)
-    await clock.advance(180 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-  })
-
-  test('A22: no keep-warm prompt while a turn is live', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50 })
-    const clock = world(on, w)
-    await beginWaiting($)
-    await $.turn.start({ text: 'and the docs?', turnId: 't2' })
-    await clock.advance(100 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-    await $.turn.complete({ answer: 'Docs done.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
-    await clock.advance(51 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(1)
-  })
-
   test('A22: no keep-warm prompt while the session waits on the person', { timeoutMs: 30_000 }, async ($, on) => {
     const w = fresh({ keepWarm: 50 })
     on('tool.check', (_$, e, next) => (e.tool_use_id === 'toolu_9' ? { decision: 'ask' } : next(e)))
@@ -210,84 +120,5 @@ describe('api-decisions-keep-warm-hydrogen: keep-warm', () => {
     await $.turn.complete({ answer: 'Listed.', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
     await clock.advance(51 * MIN)
     expect(keepWarmsOf(w)).toHaveLength(1)
-  })
-
-  test('A22: no keep-warm prompt when only a service command runs in the background', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50 })
-    const clock = world(on, w)
-    await beginWaiting($, 'npm run dev')
-    await clock.advance(180 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-  })
-
-  test('A22: no keep-warm prompt when no background work runs', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50 })
-    const clock = world(on, w)
-    await $.session.start(START)
-    await $.turn.start({ text: 'hello', turnId: 't1' })
-    await $.turn.complete({ answer: 'Hello.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    await clock.advance(180 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(0)
-  })
-
-  test('A22: no seventh keep-warm prompt after six with no turn of another origin between', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 4 })
-    const clock = world(on, w)
-    await beginWaiting($)
-    for (let i = 1; i <= 10; i++) {
-      await clock.advance(5 * MIN)
-      if (keepWarmsOf(w).length === i) await keepWarmTurn($, clock, `k${i}`)
-    }
-    expect(keepWarmsOf(w)).toHaveLength(6)
-    await clock.advance(120 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(6)
-  })
-
-  for (const origin of ['composer', 'task-notification'] as const)
-    test(`A23: a ${origin} turn resets the keep-warm count, so a later wait sends six again and no more`, { timeoutMs: 30_000 }, async ($, on) => {
-      const w = fresh({ keepWarm: 4 })
-      const clock = world(on, w)
-      await beginWaiting($)
-      for (let i = 1; i <= 8; i++) {
-        await clock.advance(5 * MIN)
-        if (keepWarmsOf(w).length === i) await keepWarmTurn($, clock, `k${i}`)
-      }
-      expect(keepWarmsOf(w)).toHaveLength(6)
-      await otherTurn($, origin, 'u1')
-      for (let i = 7; i <= 16; i++) {
-        await clock.advance(5 * MIN)
-        if (keepWarmsOf(w).length === i) await keepWarmTurn($, clock, `k${i}`)
-      }
-      expect(keepWarmsOf(w)).toHaveLength(12)
-    })
-
-  test('A24: a keep-warm turn leaves the held Done in place and does not become its text', async ($, on) => {
-    const w = fresh({ keepWarm: 4, notifyAfter: 0 })
-    const clock = world(on, w)
-    mock.store(on, { notifyUrl: WEBHOOK })
-    await beginWaiting($, 'node codex-companion.mjs review')
-    await clock.advance(5 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(1)
-    await keepWarmTurn($, clock, 'k1')
-    expect(w.fetches).toHaveLength(0)
-    await $.session.append(notified(ENDED))
-    await clock.advance(6_000)
-    expect(w.fetches).toHaveLength(1)
-    const embed = (w.fetches[0]?.body.embeds as Record<string, unknown>[])[0]
-    expect(embed?.description).toBe('Started it.')
-    expect(JSON.stringify(w.fetches[0]?.body)).not.toContain('Still waiting.')
-  })
-
-  test('A24: a keep-warm turn sends no Done notification of its own', { timeoutMs: 30_000 }, async ($, on) => {
-    const w = fresh({ keepWarm: 50, notifyAfter: 0 })
-    const clock = world(on, w)
-    mock.store(on, { notifyUrl: WEBHOOK })
-    await beginWaiting($)
-    await clock.advance(51 * MIN)
-    expect(keepWarmsOf(w)).toHaveLength(1)
-    const before = w.fetches.length
-    await keepWarmTurn($, clock, 'k1')
-    await clock.advance(30_000)
-    expect(w.fetches).toHaveLength(before)
   })
 })

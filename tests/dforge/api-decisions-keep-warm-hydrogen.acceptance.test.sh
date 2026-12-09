@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Acceptance tests for docs/dforge/specs/2026-11-14-api-decisions-keep-warm-hydrogen-design.md,
 # the statements that reach scripts, config and reference files (A1-A18, A25, A27, A28, A31).
-# The cockpit statements (A21-A24) are in api-decisions-keep-warm-hydrogen.acceptance.test.ts.
+# The cockpit statements (A21-A24) are in the keep-warm block of
+# plugins/dforge/tests/cockpit-shells.test.ts, and A22's wait on the person in
+# plugins/dforge/tests/api-decisions-keep-warm-hydrogen.acceptance.test.ts.
 #
 # Usage: api-decisions-keep-warm-hydrogen.acceptance.test.sh [A<n>]...   (no argument runs every statement)
 #
