@@ -29,6 +29,8 @@ lacks() { # lacks <name> <text> <needle>
 TMP="$(mktemp -d)"
 trap 'cd / && rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
+. "$HERE/fixtures/cockpit-ack.sh"
+cockpit_ack_start "$HOME"
 export MSYS_NO_PATHCONV=1
 unset CLAUDE_CONFIG_DIR CLAUDE_CODE_SESSION_ID AR_SESSION DFORGE_BUDGET CLAUDE_PROJECT_DIR DR_HEAVY_RUN_HELD
 export CLAUDE_CODE_SESSION_ID=wf-acc
@@ -871,6 +873,94 @@ cpush glob
 has "A74: a named workflow with a run credits the local: command" "$out" "covered: node k.mjs"
 has "A74: a named workflow with no run and no dispatch is printed as no run" "$out" "no run: release.yml"
 lacks "A74: ... and its commands are not sent to a local run" "$out" "local: node k.mjs"
+
+
+# ------------------------------------------------------------- handoff
+H="$P/scripts/handoff"
+HR="$TMP/hrepo"; git init -q -b main "$HR"; git -C "$HR" config user.name T; git -C "$HR" config user.email t@e.c; git -C "$HR" commit -q --allow-empty -m init
+HD="$HR/.dforge/handoff"; mkdir -p "$HD"
+beat() { local f="$HOME/.claude/dforge/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"; mkdir -p "$(dirname "$f")"; printf '%s\n' "$(( $(date +%s) - ${2:-0} ))" > "$f"; }
+hf() { printf '# Handoff\n<!-- next-step: kind=plan key=%s session=- done=0 closed=0 subject=x at=1 -->\n\n## Status\n\nS.\n\n## Next session\n\n**Next:** Resume.\n' "$1" > "$HD/$1.md"; }
+as() { local sid=$1; shift; (cd "$HR" && CLAUDE_CODE_SESSION_ID=$sid bash "$H" "$@" 2>&1); }
+INSTR='Ask each of these with a dialog before any other work, and delete it once answered.'
+
+hf Q1
+out=$(as S1 claim "$HD/Q1.md")
+check "A28: claim on a handoff with no bullet prints what it prints today" "$out" "claimed Q1"
+as S1 question "$HD/Q1.md" 'Which name should Claude use?' >/dev/null
+body=$(cat "$HD/Q1.md")
+has "A28: the section is created" "$body" "## Open questions"
+has "A28: the section holds the instruction line" "$body" "$INSTR"
+has "A28: the bullet is added" "$body" "- Which name should Claude use?"
+oq=$(grep -n '^## Open questions' "$HD/Q1.md" | cut -d: -f1); ns=$(grep -n '^## Next session' "$HD/Q1.md" | cut -d: -f1)
+bl=$(grep -n '^- Which name should Claude use?' "$HD/Q1.md" | cut -d: -f1)
+check "A28: the section sits above ## Next session, the bullet under the section" "$([ "$oq" -lt "$bl" ] && [ "$bl" -lt "$ns" ] && echo ordered)" "ordered"
+as S1 question "$HD/Q1.md" 'And the second one?' >/dev/null
+check "A28: a second question joins the same section" "$(grep -c '^## Open questions' "$HD/Q1.md"):$(grep -c '^- ' "$HD/Q1.md")" "1:2"
+out=$(as S1 claim "$HD/Q1.md")
+check "A28: claim prints the open-questions line after claimed" "$out" "claimed Q1
+open questions: 2 — ask each with a dialog before any other work"
+# a takeover
+hf Q2; as S2 question "$HD/Q2.md" 'One?' >/dev/null
+mkdir -p "$HD/claims"; printf 'session=S2\nat=%s\n' "$(( $(date +%s) - 120 ))" > "$HD/claims/Q2"; beat S2 3600
+out=$(as S3 claim "$HD/Q2.md")
+has "A28: after a took over line" "$out" "took over the claim of S2"
+has "A28: ... the open-questions line follows" "$out" "open questions: 1 — ask each with a dialog before any other work"
+# held by
+hf Q3; as S2 question "$HD/Q3.md" 'One?' >/dev/null
+printf 'session=S2\nat=%s\n' "$(( $(date +%s) - 120 ))" > "$HD/claims/Q3"; beat S2
+out=$(as S3 claim "$HD/Q3.md")
+has "A28: a held-by claim prints held by" "$out" "held by S2"
+lacks "A28: ... and never the open-questions line" "$out" "open questions"
+
+# ------------------------------------------------------------- the Stop hook
+START="$P/scripts/turn-start.sh"; END="$P/scripts/turn-end.sh"; AR="$P/scripts/auto-run"
+TR="$TMP/trepo"; git init -q -b main "$TR"; git -C "$TR" config user.name T; git -C "$TR" config user.email t@e.c; git -C "$TR" commit -q --allow-empty -m init
+WSL="$TR/.dforge/sdd/2026-12-09-example"; mkdir -p "$WSL"
+export CLAUDE_CODE_SESSION_ID_SAVE="$CLAUDE_CODE_SESSION_ID"; unset CLAUDE_CODE_SESSION_ID
+prompt() { jq -n --arg sid "$1" --arg cwd "${2:-$TR}" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | (cd "$TMP" && bash "$START"); }
+stop() { # stop <session> <message> [active]
+  jq -n --arg sid "$1" --arg cwd "$TR" --arg msg "$2" --argjson active "${3:-false}" \
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | (cd "$TMP" && bash "$END"); }
+decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
+LATEST="$TR/.dforge/handoff/stored.md"
+wrote_next() { sleep 1; mkdir -p "${LATEST%/*}"; printf '# Handoff\n\n## Next session\n\n**Status:** x\n**Next:** %s\n' "$1" > "$LATEST"; }
+turn_rec() { local f="$HOME/.claude/dforge/sessions/turns/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-').next"; sleep 1; mkdir -p "${f%/*}"; printf 'status=%s\nnext=%s\n' "$2" "$3" > "$f"; }
+QB=$'## Next session\n\n**Status:** Plan p: 1 of 3 tasks complete.\n**Next:** Resume at Task 2.'
+QM=$'Should Claude keep the flag?\n\n'"$QB"
+sleep 1; prompt s-q1; wrote_next 'Resume at Task 2.'; turn_rec s-q1 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+out=$(stop s-q1 "$QM")
+check "A25: a question line above this turn's block is held" "$(decision "$out")" "block"
+has "A25: the hold names handoff question" "$(jq -r .reason <<<"$out")" "question"
+has "A25: the hold names the handoff script" "$(jq -r .reason <<<"$out")" "handoff"
+check "A25: the next such stop of the turn passes" "$(stop s-q1 "$QM")" ""
+sleep 1; prompt s-q2; wrote_next 'Resume at Task 2.'; turn_rec s-q2 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A25: held once also when it arrives as the retry of another hold" "$(decision "$(stop s-q2 "$QM" true)")" "block"
+check "A25: ... and the retry after that passes" "$(stop s-q2 "$QM" true)" ""
+sleep 1; prompt s-q3; wrote_next 'Resume at Task 2.'; turn_rec s-q3 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
+check "A26: a message that ends on the block and asks nothing is not held" "$(stop s-q3 $'Done.\n\n'"$QB")" ""
+check "A26: a '?' line only inside a code fence is not held" "$(stop s-q3 $'Run this:\n\n```\nwhat?\n```\n\n'"$QB")" ""
+# A65: a terminal block names scripts/ask
+sleep 1; prompt s-q5; wrote_next 'Nothing — the plan records no follow-on work.'; turn_rec s-q5 'Plan p is finished.' 'Nothing — the plan records no follow-on work.'
+out=$(stop s-q5 $'Should Claude delete the branch?\n\n## Next session\n\n**Status:** Plan p is finished.\n**Next:** Nothing — the plan records no follow-on work.')
+check "A65: a terminal block with a question is held" "$(decision "$out")" "block"
+has "A65: the hold names scripts/ask" "$(jq -r .reason <<<"$out")" "scripts/ask"
+lacks "A65: and not handoff question" "$(jq -r .reason <<<"$out")" "question \""
+check "A65: it is held once" "$(stop s-q5 $'Should Claude delete the branch?\n\n## Next session\n\n**Status:** Plan p is finished.\n**Next:** Nothing — the plan records no follow-on work.')" ""
+
+# A47: a clear or a switch is recorded, never held
+mkdir -p "$HOME/.claude/dforge/sessions/cockpit"; date +%s > "$HOME/.claude/dforge/sessions/cockpit/s-1"
+. "$HERE/fixtures/run-state.sh"
+(cd "$TR" && bash "$AR" --session s-1 start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
+pend() { local f; f=$(run_state_file "$TR"); jq --arg p "$1" '.pending = $p' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; }
+sleep 1; prompt s-1
+pend clear
+check "A47: a message that ends on Auto run: clearing and asks is not held" "$(stop s-1 $'Should Claude retry?\nAuto run: clearing')" ""
+check "A47: ... the question line is on the run's ruling list" "$(cd "$TR" && bash "$AR" --session s-1 ruling list 2>&1 | grep -cF 'Asked at a clear, unanswered: Should Claude retry?')" "1"
+pend switch
+check "A47: a message that ends on Auto run: switching and asks is not held" "$(stop s-1 $'Should Claude switch?\nAuto run: switching')" ""
+check "A47: ... its question line is on the list too" "$(cd "$TR" && bash "$AR" --session s-1 ruling list 2>&1 | grep -cF 'Asked at a clear, unanswered: Should Claude switch?')" "1"
+export CLAUDE_CODE_SESSION_ID="$CLAUDE_CODE_SESSION_ID_SAVE"
 
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
