@@ -427,7 +427,27 @@ B="$TMP/busy"; mkrepo "$B"
 (cd "$W1" && exec bash "$SUITE" -- bash -c "sleep 100" >/dev/null 2>&1) &
 hp=$!
 sleep 1
+cat > "$TMP/busy.md" <<MIRROR
+# P
+
+**Spec:** \`s.md\`
+
+**CI:** \`ci.yml\` — platforms: ubuntu-latest — local: \`echo first >> $TMP/mirror-runs\`; \`echo second >> $TMP/mirror-runs\` — uncovered: none
+
+### Task 1: One
+
+body
+MIRROR
+: > "$TMP/mirror-runs"
+(cd "$B" && bash "$P/scripts/ci-mirror" "$TMP/busy.md" > "$TMP/mirror.out" 2> "$TMP/mirror.err"; echo $? > "$TMP/mirror.rc") &
+mp=$!
 srun "$B" -- bash -c 'echo never16'
+wait "$mp"
+check "A54: with the slot busy past the bound ci-mirror exits 3" "$(cat "$TMP/mirror.rc")" "3"
+has "A54: ci-mirror prints ci: <cmd> — busy" "$(cat "$TMP/mirror.out")" "ci: echo first >> $TMP/mirror-runs — busy"
+check "A54: ci-mirror starts no command, the later one included" "$(wc -l < "$TMP/mirror-runs" | tr -d ' ')" "0"
+lacks "A54: ci-mirror's busy answer is no [ci] finding" "$(cat "$TMP/mirror.out" "$TMP/mirror.err")" "[ci]"
+lacks "A54: ci-mirror's busy answer is no [suite] finding" "$(cat "$TMP/mirror.out")" "[suite]"
 has "A16: the wait that ran out prints suite: busy" "$out" "suite: busy"
 check "A16: it exits 75" "$st" "75"
 check "A16: it records no row" "$([ -s "$B/.dforge/suites.tsv" ] && echo row || echo none)" "none"
@@ -961,6 +981,56 @@ pend switch
 check "A47: a message that ends on Auto run: switching and asks is not held" "$(stop s-1 $'Should Claude switch?\nAuto run: switching')" ""
 check "A47: ... its question line is on the list too" "$(cd "$TR" && bash "$AR" --session s-1 ruling list 2>&1 | grep -cF 'Asked at a clear, unanswered: Should Claude switch?')" "1"
 export CLAUDE_CODE_SESSION_ID="$CLAUDE_CODE_SESSION_ID_SAVE"
+
+
+# ------------------------------------------------------------- A95: next-step --complete twice
+NR="$TMP/nrepo"; mkrepo "$NR"; mkdir -p "$NR/docs/dforge/plans" "$NR/.dforge/sdd/2026-12-09-fin"
+cat > "$NR/docs/dforge/plans/2026-12-09-fin.md" <<'PLAN'
+# Fin Implementation Plan
+
+**Goal:** Demo.
+
+## Task index
+
+1. One
+
+### Task 1: One
+
+**Files:**
+- Create: `a.sh`
+
+**Implementer:** dforge:impl-sonnet-high
+**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1
+
+- [ ] **Step 1: Do it**
+PLAN
+printf '# SDD ledger — plan: docs/dforge/plans/2026-12-09-fin.md\nTask 1: complete (commits a..b, unreviewed)\n' > "$NR/.dforge/sdd/2026-12-09-fin/progress.md"
+printf '# Completed plans\n\n- 2026-12-09 — `docs/dforge/plans/2026-12-09-fin.md` — merged\n' > "$NR/docs/dforge/plans/completed.md"
+git -C "$NR" add -A; git -C "$NR" commit -q -m fin
+first=$(cd "$NR" && bash "$P/scripts/next-step" --complete docs/dforge/plans/2026-12-09-fin.md 2>&1)
+second=$(cd "$NR" && bash "$P/scripts/next-step" --complete docs/dforge/plans/2026-12-09-fin.md 2>&1)
+has "A95: the first --complete prints a terminal block" "$first" "Nothing —"
+check "A95: a second --complete prints the same block as the first" "$second" "$first"
+
+# ------------------------------------------------------------- A41, A78: usage-report
+UF="$HERE/fixtures/usage/check-time"
+if [ -d "$UF" ]; then
+  UR="$TMP/urepo"; git init -q -b main "$UR"; git -C "$UR" config user.name T; git -C "$UR" config user.email t@e.c
+  mkdir -p "$UR/docs/dforge/plans" "$UR/.dforge/sdd"
+  printf '# P\n\n### Task 1: one\n\nBody.\n' > "$UR/docs/dforge/plans/ct.md"
+  git -C "$UR" add -A; git -C "$UR" commit -q -m init
+  cp "$UF/markers.tsv" "$UR/.dforge/sdd/usage-markers.tsv"; cp "$UF/suites.tsv" "$UR/.dforge/suites.tsv"
+  UPROJ="$HOME/.claude/projects/$(git -C "$UR" rev-parse --show-toplevel | tr -d '\r\n' | tr -c 'A-Za-z0-9' '-')"
+  mkdir -p "$UPROJ"; cp -R "$UF/proj/." "$UPROJ/"
+  uout=$(cd "$UR" && bash "$P/scripts/usage-report" --plan docs/dforge/plans/ct.md 2>&1)
+  has "A41: usage-report prints a check-time line for the plan, by time window" "$uout" "by time window"
+  has "A41: ... with the task tier's seconds" "$uout" "task 1 run, 4s"
+  has "A41: ... with the heavy tier's runs" "$uout" "heavy"
+  has "A41: ... the reused passes" "$uout" "reused 1"
+  has "A41: ... and the seconds waited for the slot" "$uout" "waited 30s"
+  lacks "A78: seconds are counted from run rows only: the reused row's 120 s is not added" "$uout" "290s"
+  lacks "A78: a - duration adds nothing" "$uout" "NaN"
+fi
 
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
