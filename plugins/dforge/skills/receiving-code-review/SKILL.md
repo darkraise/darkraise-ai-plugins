@@ -76,7 +76,7 @@ IF suggestion seems wrong:
   Push back with technical reasoning
 
 IF can't easily verify:
-  Say so: "I can't verify this without [X]. Should Claude [investigate/ask/proceed]?"
+  Say so: "Claude can't verify this without [X]. Should Claude [investigate/ask/proceed]?"
 
 IF conflicts with your human partner's prior decisions:
   Stop and discuss with your human partner first
