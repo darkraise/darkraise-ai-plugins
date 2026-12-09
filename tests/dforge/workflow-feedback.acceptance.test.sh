@@ -841,6 +841,7 @@ has "A61: a green run with a skipped job names it" "$out" "suite: pass (CI run 5
 run_at 602 validate.yml; : > "$GH_LOG"; cpush s
 has "A72: a second push cancels the run the first started" "$(cat "$GH_LOG")" "run cancel 601"
 
+tried_push() { grep -cE '(^| )push( |$)' "$GIT_LOG"; }
 # A37, A38, A39, A64
 before=$(pushes)
 : > "$GH_RUNS"; : > "$GH_LOG"
@@ -850,27 +851,32 @@ has "A37: no run and no dispatchable workflow prints ci: none — <reason>" "$ou
 check "A37: it pushed at most once" "$([ $(( $(pushes) - before )) -le 1 ] && echo ok)" "ok"
 for b in main master; do
   g checkout -q -B "$b" feat/none 2>/dev/null; before=$(pushes); heads=$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')
-  cpush p
+  : > "$GIT_LOG"; cpush p
+  check "A38: no git push is even tried from $b" "$(tried_push)" "0"
   check "A38: nothing is pushed from $b" "$(pushes):$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')" "$before:$heads"
   has "A38: $b prints ci: none" "$out" "ci: none"
 done
 g checkout -q main; g branch -q -D master 2>/dev/null
 g checkout -q -b develop main; printf 'dv\n' > "$CR/dv.txt"; g add dv.txt; g commit -q -m dv
 git -C "$CR" push -q origin develop 2>/dev/null; git -C "$CR" remote set-head origin develop >/dev/null 2>&1
+printf 'dv2\n' >> "$CR/dv.txt"; g commit -q -am dv2
 before=$(pushes); heads=$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')
-cpush p
+: > "$GIT_LOG"; cpush p
+check "A38: no git push is even tried from the remote's default branch" "$(tried_push)" "0"
 check "A38: nothing is pushed from the remote's default branch" "$(pushes):$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')" "$before:$heads"
 has "A38: the remote's default branch prints ci: none" "$out" "ci: none"
 git -C "$CR" remote set-head origin main >/dev/null 2>&1
 g checkout -q --detach feat/none; before=$(pushes)
-cpush p
+: > "$GIT_LOG"; cpush p
+check "A38: no git push is even tried from a detached HEAD" "$(tried_push)" "0"
 check "A38: nothing is pushed from a detached HEAD" "$(pushes)" "$before"
 has "A38: a detached HEAD prints ci: none" "$out" "ci: none"
 g checkout -q feat/none
-printf 'base\n' > /dev/null
+printf 'more\n' >> "$CR/n.txt"; g commit -q -am 'a commit origin lacks'
 before=$(pushes)
 (cd "$CR" && bash "$P/scripts/dforge-config" set heavyRun local >/dev/null 2>&1)
-cpush p
+: > "$GIT_LOG"; cpush p
+check "A39: no git push is even tried with heavyRun=local" "$(tried_push)" "0"
 check "A39: with heavyRun=local nothing is pushed" "$(pushes)" "$before"
 has "A39: ... and it prints ci: none" "$out" "ci: none"
 (cd "$CR" && bash "$P/scripts/dforge-config" set heavyRun ci >/dev/null 2>&1)
