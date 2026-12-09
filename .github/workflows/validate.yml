@@ -613,12 +613,12 @@ jobs:
       matrix:
         platform: [linux, win32, darwin]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: record-${{ matrix.platform }}-*-1
           path: pass1
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: record-${{ matrix.platform }}-*-2
           path: pass2
