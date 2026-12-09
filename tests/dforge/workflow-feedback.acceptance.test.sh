@@ -896,6 +896,9 @@ git -C "$CR" push -q origin feat/pre 2>/dev/null
 printf 'p2\n' > "$CR/pp.txt"; g commit -q -am pre2; run_at 702 validate.yml
 cpush v
 out=$(cd "$CR" && bash "$CIR" drop-branch docs/dforge/plans/v.md 2>&1)
+EC="$P/skills/finishing-a-development-branch/references/execute-choice.md"
+check "A71: finishing runs drop-branch after a local merge and after a discard" "$(grep -c 'ci-run" drop-branch\|ci-run drop-branch' "$EC" | sed 's/^[2-9].*/twice or more/;s/^[1-9][0-9]\+$/twice or more/')" "twice or more"
+has "A71: a pull request keeps the pushed branch" "$(tr '\n' ' ' < "$EC")" "A pull request keeps the pushed branch"
 check "A71: a remote branch ci-run did not create is left in place" "$(git -C "$ORIGIN" rev-parse --verify -q feat/pre >/dev/null && echo kept)" "kept"
 
 
