@@ -43,8 +43,10 @@ printf '# Spec\n' > "$WORK/docs/s.md"
 git -C "$WORK" add -A
 git -C "$WORK" -c user.name=t -c user.email=t@example.invalid commit -qm init
 date +%s > "$HOME/.claude/dforge/sessions/cockpit/s1"
-(cd "$WORK" && bash "$P/scripts/auto-run" --session s1 start --spec docs/s.md >/dev/null 2>&1)
-check "fixture: an auto run is bound to the session" "$( (cd "$WORK" && bash "$P/scripts/auto-run" status >/dev/null 2>&1); echo $?)" "0"
+start_out=$(cd "$WORK" && bash "$P/scripts/auto-run" --session s1 start --spec docs/s.md 2>&1); start_rc=$?
+bound=$( (cd "$WORK" && bash "$P/scripts/auto-run" status >/dev/null 2>&1); echo $?)
+check "fixture: an auto run is bound to the session" "$bound" "0"
+[ "$bound" = 0 ] || printf '       start exited %s: %s\n' "$start_rc" "$start_out"
 printf 'Rule on the lock.\n' > "$TMP/prompt.md"
 
 run() { # run [env arguments…] — one ruling with the fixture prompt, the arguments given to env

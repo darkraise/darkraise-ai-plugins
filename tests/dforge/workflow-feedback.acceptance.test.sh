@@ -27,6 +27,8 @@ lacks() { # lacks <name> <text> <needle>
 }
 
 TMP="$(mktemp -d)"
+# With MSYS_NO_PATHCONV set, native git takes /tmp/… as a path on the drive, not Git Bash's /tmp.
+if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
 trap 'cd / && rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
 . "$HERE/fixtures/cockpit-ack.sh"
@@ -239,6 +241,8 @@ srun() { # srun <dir> <args...> — run suite-run in <dir>, output in $out, stat
   local d=$1; shift; out=$(cd "$d" && bash "$SUITE" "$@" 2>&1); st=$?
 }
 TL="$TMP/timeline"
+# suite-run prints a checkout as git does: C:/... on Git Bash, where pwd -P says /c/...
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 order() { # the labels of the timeline in time order
   sort -k2,2n "$TL" | awk '{printf "%s ", $1}' | sed 's/ $//'
 }
@@ -287,7 +291,7 @@ check "A14: a dforge heavy run and a dagents heavy run never overlap" "$r" "seri
 rm -f "$TL"
 (cd "$W1" && bash "$SUITE" -- bash -c "echo hs \$(date +%s%N) >> $TL; sleep 3; echo he \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
 p1=$!
-sleep 1
+for _ in $(seq 300); do grep -q '^hs ' "$TL" 2>/dev/null && break; sleep 0.1; done
 srun "$TMP/other" --tier task -- bash -c "echo ts \$(date +%s%N) >> $TL"
 check "A15: a task-tier run finishes while the heavy run still holds the slot" "$st:$(order)" "0:hs ts"
 wait $p1
@@ -304,7 +308,7 @@ printf 'two\n' >> "$TMP/other/a.txt"; git -C "$TMP/other" commit -q -am two
 newhead=$(git -C "$TMP/other" rev-parse HEAD)
 wait $p1 $p2
 wout=$(cat "$TMP/wait.out")
-has "A51: the waiting line names the holder's checkout and the slot count" "$wout" "suite-run: waiting for the heavy-run lock ($(cd "$W1" && pwd -P), held 0m, 1 slot(s))"
+has "A51: the waiting line names the holder's checkout and the slot count" "$wout" "suite-run: waiting for the heavy-run lock ($(native "$(cd "$W1" && pwd -P)"), held 0m, 1 slot(s))"
 row=$(tail -n 1 "$TMP/other/.dforge/suites.tsv")
 check "A56: the row records the commit made while the run waited, as clean" "$(printf '%s' "$row" | cut -f1,2)" "$(printf '%s\tclean' "$newhead")"
 
@@ -654,7 +658,9 @@ printf '%s\n' "$*" >> "$GIT_LOG"
 exec "$REAL_GIT" "$@"
 SHIM
 chmod +x "$TMP/shim/gh" "$TMP/shim/git"
-export PATH="$TMP/shim:$PATH"
+# A C:/ entry would split at the drive colon.
+path_entry() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+export PATH="$(path_entry "$TMP/shim"):$PATH"
 : > "$GH_LOG"; : > "$GIT_LOG"; : > "$PROBE_LOG"
 
 ORIGIN="$TMP/origin.git"; CR="$TMP/cirepo"
