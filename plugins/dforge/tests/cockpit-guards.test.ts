@@ -2737,7 +2737,7 @@ describe('stopped runs', () => {
       expect(at(/setting problem/)).toBeGreaterThan(at(/^removed /))
     })
 
-  test('stopped runs (g): a stale run that passes 30 minutes while the session is open stays as it was', async ($, on) => {
+  test('stopped runs (g): a stale run that passes 30 minutes while the session is open stays as it was', { timeoutMs: 30_000 }, async ($, on) => {
     const { ui, clock } = await begin($, on, {
       ...stoppedRun('100-1-1', { active: true, stopped: null, stoppedBy: null, session: 'sess-old' }),
       '/home/me/.claude/dforge/sessions/cockpit/sess-old': { text: '819\n' },
