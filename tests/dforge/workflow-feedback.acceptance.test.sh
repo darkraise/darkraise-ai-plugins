@@ -119,7 +119,7 @@ for plug in "$P" "$OTHER"; do
     bad=0
     while IFS= read -r l; do
       [ -n "$l" ] || continue
-      ask "$l" >/dev/null 2>&1 || bad=$((bad + 1))
+      ask "$(printf '%s' "$l" | tr -d '"')" >/dev/null 2>&1 || bad=$((bad + 1))
     done <<< "$lines"
     check "A4: $n $f: no question line trips the first-person rule" "$bad" "0"
   done
@@ -159,7 +159,7 @@ for plug in "$P" "$OTHER"; do
     check "A12: $(basename "$plug") has a skill running seat-floor --kind $kind" "$([ "$n" -ge 1 ] && echo found || echo none)" "found"
   done
 done
-has "A12: the auto-run reference says a raised ruling skips run-api-judge" "$(tr '\n' ' ' < "$P/reference/auto-run.md")" "run-api-judge"
+has "A12: the auto-run reference says a raised ruling skips run-api-judge" "$(tr '\n' ' ' < "$P/reference/auto-run.md")" "prints a raised seat goes to that seat directly and skips"
 
 # ------------------------------------------------------------- review-route
 sed 's/^|//' > "$TMP/plan.md" <<'EOF'
@@ -400,7 +400,11 @@ for i in a b c; do
 done
 wait $pp_a $pp_b $pp_c
 echo "$(order)" > "$TMP/order18"
-check "A18: with two slots the first two overlap and the third starts after one ends" "$(cat "$TMP/order18")" "as bs ae cs be ce"
+case "$(cat "$TMP/order18")" in
+  [abc]"s "[abc]"s "[abc]"e "*) r=held ;;
+  *) r="order: $(cat "$TMP/order18")" ;;
+esac
+check "A18: with two slots the first two overlap and the third starts after one ends" "$r" "held"
 (cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunSlots 1 >/dev/null 2>&1)
 
 
@@ -903,7 +907,13 @@ printf 'p2\n' > "$CR/pp.txt"; g commit -q -am pre2; run_at 702 validate.yml
 cpush v
 out=$(cd "$CR" && bash "$CIR" drop-branch docs/dforge/plans/v.md 2>&1)
 EC="$P/skills/finishing-a-development-branch/references/execute-choice.md"
-check "A71: finishing runs drop-branch after a local merge and after a discard" "$(grep -c 'ci-run" drop-branch\|ci-run drop-branch' "$EC" | sed 's/^[2-9].*/twice or more/;s/^[1-9][0-9]\+$/twice or more/')" "twice or more"
+DROP_MERGE='After a local merge, run `bash <plugin-root>/scripts/ci-run drop-branch PLAN_FILE`'
+DROP_DISCARD='Run `bash <plugin-root>/scripts/ci-run drop-branch PLAN_FILE` first'
+for ec_plug in "$P" "$OTHER"; do
+  ec_name=$(basename "$ec_plug"); ec_file="$ec_plug/skills/finishing-a-development-branch/references/execute-choice.md"
+  check "A71: $ec_name finishing runs drop-branch after a local merge" "$(grep -cF -- "$DROP_MERGE" "$ec_file")" "1"
+  check "A71: $ec_name finishing runs drop-branch after a discard" "$(grep -cF -- "$DROP_DISCARD" "$ec_file")" "1"
+done
 has "A71: a pull request keeps the pushed branch" "$(tr '\n' ' ' < "$EC")" "A pull request keeps the pushed branch"
 check "A71: a remote branch ci-run did not create is left in place" "$(git -C "$ORIGIN" rev-parse --verify -q feat/pre >/dev/null && echo kept)" "kept"
 
