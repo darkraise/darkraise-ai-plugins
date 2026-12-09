@@ -26,6 +26,8 @@ lacks() { # lacks <name> <text> <needle>
 }
 
 TMP="$(mktemp -d)"
+# With MSYS_NO_PATHCONV set, native git takes /tmp/… as a path on the drive, not Git Bash's /tmp.
+if command -v cygpath >/dev/null 2>&1; then TMP=$(cygpath -m -l "$TMP"); fi
 trap 'cd / && rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export MSYS_NO_PATHCONV=1
