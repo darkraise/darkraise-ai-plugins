@@ -593,5 +593,286 @@ TPL="$P/skills/running-gates/references/gates-template.md"
 check "A48: the template shows Paths:" "$(grep -c '^Paths:' "$TPL" | sed 's/^[1-9].*/some/')" "some"
 check "A48: the template shows CI:" "$(grep -c '^CI:' "$TPL" | sed 's/^[1-9].*/some/')" "some"
 
+
+# ------------------------------------------------------------- ci-run
+CIR="$P/scripts/ci-run"
+export CI_RUN_FIND_SECONDS=1
+export GH_LOG="$TMP/gh.log" GH_RUNS="$TMP/gh-runs.json" GH_DIR="$TMP" GIT_LOG="$TMP/git.log" PROBE_LOG="$TMP/probe.log"
+REAL_GIT=$(command -v git); export REAL_GIT
+mkdir -p "$TMP/shim"
+cat > "$TMP/shim/gh" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "${1-} ${2-}" in
+  'run view')
+    case " $* " in
+      *' --log-failed '*) [ ! -f "$GH_DIR/gh-log-$3.txt" ] || cat "$GH_DIR/gh-log-$3.txt" ;;
+      *) [ -f "$GH_DIR/gh-view-$3.json" ] || exit 1; cat "$GH_DIR/gh-view-$3.json" ;;
+    esac
+    exit 0 ;;
+  'run list') ;;
+  api\ *) [ ! -f "$GH_DIR/gh-path-${2##*/}.txt" ] || cat "$GH_DIR/gh-path-${2##*/}.txt"; exit 0 ;;
+  *) exit 0 ;;
+esac
+wf='' sha='' ev=''
+while [ $# -gt 0 ]; do
+  case $1 in --workflow) wf=$2; shift 2 ;; --commit) sha=$2; shift 2 ;; --event) ev=$2; shift 2 ;; *) shift ;; esac
+done
+[ -s "$GH_RUNS" ] || { printf '[]\n'; exit 0; }
+jq -c --arg w "$wf" --arg s "$sha" --arg e "$ev" \
+  '[.[] | select(.workflow == $w and .headSha == $s and ($e == "" or .event == $e)) | {databaseId, headSha}]' < "$GH_RUNS"
+SHIM
+cat > "$TMP/shim/git" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GIT_LOG"
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$TMP/shim/gh" "$TMP/shim/git"
+export PATH="$TMP/shim:$PATH"
+: > "$GH_LOG"; : > "$GIT_LOG"; : > "$PROBE_LOG"
+
+ORIGIN="$TMP/origin.git"; CR="$TMP/cirepo"
+git init -q --bare -b main "$ORIGIN"
+cat > "$ORIGIN/hooks/pre-receive" <<HOOK
+#!/bin/sh
+[ ! -e "$TMP/reject" ] || exit 1
+printf 'push\n' >> "$TMP/pushes"
+HOOK
+chmod +x "$ORIGIN/hooks/pre-receive"
+pushes() { if [ -f "$TMP/pushes" ]; then wc -l < "$TMP/pushes" | tr -d ' '; else echo 0; fi; }
+g() { git -C "$CR" "$@"; }
+mkrepo "$CR"
+mkdir -p "$CR/.github/workflows" "$CR/docs/dforge/plans" "$CR/plugins/u"
+printf 'name: Validate marketplace\non:\n  pull_request:\n  workflow_dispatch:\n    inputs:\n      scope:\n        default: full\n' > "$CR/.github/workflows/validate.yml"
+printf 'name: Release\non:\n  push:\n    branches: [main]\n' > "$CR/.github/workflows/release.yml"
+MANIFEST=$(cd "$CR" && bash "$P/scripts/dforge-path" docs gates.md | tr -d '\r')
+mkdir -p "$(dirname "$MANIFEST")"
+cat > "$MANIFEST" <<'GATES'
+# Gates
+
+## 1. Tests
+Tier: branch
+Setup: `unset C`
+Command: `node t.mjs`
+Green: exit 0
+Evidence: exit
+CI: validate.yml scope=slice from={base}
+
+## 2. Unit u
+Tier: branch
+Command: `node u.mjs`
+Green: exit 0
+Paths: plugins/u/*
+Evidence: exit
+CI: validate.yml scope=slice from={base}
+
+## 3. Lint
+Tier: branch
+Command: `node l.mjs`
+Green: exit 0
+Evidence: exit
+
+## 4. Elsewhere
+Tier: branch
+Command: `node e.mjs`
+Green: exit 0
+Paths: nowhere/*
+Evidence: exit
+CI: validate.yml scope=slice from={base}
+
+## 5. Other repo
+Tier: branch
+Command: `node r.mjs`
+Green: exit 0
+Repo: ../x
+Evidence: exit
+CI: validate.yml scope=slice from={base}
+GATES
+mkplan() { # mkplan <name> <workflow glob>
+  cat > "$CR/docs/dforge/plans/$1.md" <<PLAN
+# P
+
+**Goal:** Fixture.
+
+**Spec:** \`s.md\`
+
+**Integration check:** \`unset C && node t.mjs\`
+
+**CI:** \`$2\` — platforms: ubuntu-latest — local: \`node k.mjs\` — uncovered: none
+
+### Task 1: One
+
+body
+PLAN
+}
+for n in p q r s t u v w x y z; do mkplan $n '.github/workflows/validate.yml'; done
+mkplan rel '.github/workflows/release.yml'
+printf '%s\n' "import { appendFileSync } from 'node:fs';" "appendFileSync(process.env.PROBE_LOG, 'ran\\n');" > "$CR/t.mjs"
+printf 'a\n' > "$CR/a2.txt"
+g add -A; g commit -q -m ci-base
+g remote add origin "$ORIGIN"; g push -q origin main 2>/dev/null
+g checkout -q -b feat/x main
+printf 'u\n' > "$CR/plugins/u/a.txt"; g add plugins/u/a.txt; g commit -q -m u
+SHA=$(g rev-parse HEAD); MB=$(g merge-base main HEAD); SHA7=$(g rev-parse --short HEAD)
+run_at() { printf '[{"databaseId":%s,"workflow":"%s","headSha":"%s","event":"workflow_dispatch"}]\n' "$1" "$2" "$(g rev-parse HEAD)" > "$GH_RUNS"; }
+cpush() { out=$(cd "$CR" && timeout 120 bash "$CIR" push "docs/dforge/plans/$1.md" 2>"$TMP/cerr" </dev/null); rc=$?; cerr=$(cat "$TMP/cerr"); }
+verdict() { out=$(cd "$CR" && timeout 120 bash "$CIR" verdict "docs/dforge/plans/$1.md" "${@:2}" 2>"$TMP/cerr" </dev/null); rc=$?; cerr=$(cat "$TMP/cerr"); }
+view() { # view <id> <head> <status> <conclusion> [job=conclusion ...]
+  local id=$1 head=$2 status=$3 concl=$4 jobs='' j; shift 4
+  for j in "$@"; do jobs="$jobs${jobs:+,}{\"name\":\"${j%%=*}\",\"conclusion\":\"${j#*=}\"}"; done
+  printf '{"headSha":"%s","status":"%s","conclusion":"%s","url":"https://github.com/o/r/actions/runs/%s","workflowName":"Validate marketplace","jobs":[%s]}\n' "$head" "$status" "$concl" "$id" "$jobs" > "$TMP/gh-view-$id.json"
+}
+suites() { cat "$CR/.dforge/suites.tsv" 2>/dev/null; }
+
+# A52, A91: one dispatch for two counted gates with one CI: value; coverage lines
+run_at 501 validate.yml
+cpush p
+check "A91: push exits 0" "$rc" "0"
+has "A91: the integration check, a counted gate's Setup && Command, is covered" "$out" "covered: unset C && node t.mjs"
+has "A91: a Paths: gate whose paths match is covered" "$out" "covered: node u.mjs"
+has "A91: the plan's local: command, credited by the workflow's run, is covered" "$out" "covered: node k.mjs"
+has "A91: a gate with no CI: field is local" "$out" "local: node l.mjs"
+lacks "A91: a gate whose Paths: match no changed file is not counted" "$out" "node e.mjs"
+lacks "A75: a gate whose Paths: match no changed file is not covered" "$out" "covered: node e.mjs"
+lacks "A75: a gate with Repo takes no CI credit" "$out" "covered: node r.mjs"
+check "A91: the workflow is dispatched once for two counted gates" "$(grep -c '^workflow run validate.yml' "$GH_LOG")" "1"
+has "A52: the dispatch names the file and the branch" "$(grep '^workflow run' "$GH_LOG")" "workflow run validate.yml --ref feat/x"
+has "A52: the dispatch carries the gate's inputs, with {base} filled in" "$(grep '^workflow run' "$GH_LOG")" "scope=slice"
+has "A52: ... and the merge base" "$(grep '^workflow run' "$GH_LOG")" "from=$MB"
+lacks "A52: a workflow no gate's CI: field names is never dispatched" "$(cat "$GH_LOG")" "release.yml"
+check "A52: the branch reached origin" "$(git -C "$ORIGIN" rev-parse feat/x 2>/dev/null)" "$SHA"
+
+# A73: verdict with no id reads the recorded run ids
+view 501 "$SHA" completed success "unit=success" "lint=success"
+: > "$GH_LOG"
+verdict p
+has "A73: verdict reads the run id push recorded" "$(cat "$GH_LOG")" "run view 501"
+has "A36: a green run prints suite: pass (CI run 501)" "$out" "suite: pass (CI run 501)"
+rows=$(suites)
+has "A36: a row's source is ci:501" "$(printf '%s\n' "$rows" | cut -f11 | sort -u | tr '\n' ' ')" "ci:501"
+check "A36: a row is written for each command the run covers (3)" "$(printf '%s\n' "$rows" | grep -c 'ci:501')" "3"
+check "A78: a ci: row writes - as its duration" "$(printf '%s\n' "$rows" | cut -f7 | sort -u)" "-"
+check "A36: a ci: row's tree is the pushed commit's tree" "$(printf '%s\n' "$rows" | cut -f8 | sort -u)" "$(g rev-parse "$SHA^{tree}")"
+# A36, A68, A94: a later suite-run of the command at that tree reuses the row
+: > "$PROBE_LOG"
+out=$(cd "$CR" && bash "$SUITE" -- bash -c 'unset C && node t.mjs' 2>&1); st=$?
+check "A68: suite-run of the integration check at that tree starts nothing" "$st:$(wc -l < "$PROBE_LOG" | tr -d ' ')" "0:0"
+has "A94: the reuse line names the CI run" "$out" "suite: reused pass at $SHA7 ("
+has "A94: ... with the run id" "$out" "; CI run 501)"
+: > "$PROBE_LOG"
+out=$(cd "$CR" && bash "$SUITE" -- bash -c 'node u.mjs' 2>&1); st=$?
+check "A36: suite-run of a CI gate's command at that tree reuses it" "$st" "0"
+has "A36: ... and says so" "$out" "reused pass"
+
+# A62: a --from reuse resting on a ci: row copies no log
+git -C "$CR" worktree add -q "$TMP/ciw" -b ciw HEAD
+git -C "$TMP/ciw" commit -q --allow-empty -m 'same tree'
+out=$(cd "$TMP/ciw" && bash "$SUITE" --from "$CR" -- bash -c 'node u.mjs' 2>&1); st=$?
+check "A62: a --from reuse of a ci: row exits 0" "$st" "0"
+check "A62: ... copies no log" "$(ls "$TMP/ciw/.dforge/suites" 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "A62: ... and writes a reused row in the current checkout" "$(tail -n 1 "$TMP/ciw/.dforge/suites.tsv" | cut -f11)" "reused"
+
+# A53: HEAD moves after the push
+printf 'moved\n' >> "$CR/plugins/u/a.txt"; g commit -q -am moved
+: > "$PROBE_LOG"
+out=$(cd "$CR" && bash "$SUITE" -- bash -c 'node u.mjs' 2>&1)
+check "A53: suite-run at the new HEAD does not reuse the ci: row (the command runs)" "$(printf '%s' "$out" | grep -c 'reused pass')" "0"
+g reset -q --hard "$SHA"
+
+# A46: a red run
+rm -f "$CR/.dforge/suites.tsv"
+cpush q
+view 502 "$SHA" completed failure "unit=failure" "lint=failure" "docs=success"
+printf 'unit\tTest\t2026-12-09T00:00:00Z not ok 1 - a thing\nlint\tLint\t2026-12-09T00:00:00Z not ok 2 - another\n' > "$TMP/gh-log-502.txt"
+run_at 502 validate.yml; cpush r; verdict r 502
+check "A46: one [ci] finding per failed job" "$(printf '%s\n' "$out" | grep -c '\[ci\]')" "2"
+check "A46: no pass row is written" "$(suites | wc -l | tr -d ' ')" "0"
+
+# A53: a run whose head is another commit, and a green run of a workflow that covers nothing
+printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-503.txt"; printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-505.txt"; printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-506.txt"
+view 503 "0000000000000000000000000000000000000000" completed success "unit=success"
+verdict r 503
+check "A53: a run for another commit writes no row" "$(suites | wc -l | tr -d ' ')" "0"
+has "A53: ... and says ci: none" "$out" "ci: none"
+view 504 "$SHA" completed success "rel=success"
+printf '.github/workflows/release.yml\n' > "$TMP/gh-path-504.txt"
+verdict r 504
+check "A53: a green run of a workflow that does not cover the command writes no row" "$(suites | wc -l | tr -d ' ')" "0"
+
+# A61: skipped jobs
+view 505 "$SHA" completed success "unit=skipped" "lint=skipped"
+verdict r 505
+has "A61: a run whose jobs were all skipped is ci: none" "$out" "ci: none"
+check "A61: ... and writes no row" "$(suites | wc -l | tr -d ' ')" "0"
+view 506 "$SHA" completed success "unit=success" "docs=skipped"
+verdict r 506
+has "A61: a green run with a skipped job names it" "$out" "suite: pass (CI run 506; skipped: docs)"
+
+# A72: a second push of the same plan cancels the run the first started
+: > "$GH_LOG"; run_at 601 validate.yml; cpush s
+run_at 602 validate.yml; : > "$GH_LOG"; cpush s
+has "A72: a second push cancels the run the first started" "$(cat "$GH_LOG")" "run cancel 601"
+
+# A37, A38, A39, A64
+before=$(pushes)
+: > "$GH_RUNS"; : > "$GH_LOG"
+g checkout -q -b feat/none main; printf 'n\n' > "$CR/n.txt"; g add n.txt; g commit -q -m n
+cpush rel
+has "A37: no run and no dispatchable workflow prints ci: none — <reason>" "$out" "ci: none — "
+check "A37: it pushed at most once" "$([ $(( $(pushes) - before )) -le 1 ] && echo ok)" "ok"
+for b in main master; do
+  g checkout -q -B "$b" feat/none 2>/dev/null; before=$(pushes); heads=$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')
+  cpush p
+  check "A38: nothing is pushed from $b" "$(pushes):$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')" "$before:$heads"
+  has "A38: $b prints ci: none" "$out" "ci: none"
+done
+g checkout -q main; g branch -q -D master 2>/dev/null
+g checkout -q --detach feat/none; before=$(pushes)
+cpush p
+check "A38: nothing is pushed from a detached HEAD" "$(pushes)" "$before"
+has "A38: a detached HEAD prints ci: none" "$out" "ci: none"
+g checkout -q feat/none
+printf 'base\n' > /dev/null
+before=$(pushes)
+(cd "$CR" && bash "$P/scripts/dforge-config" set heavyRun local >/dev/null 2>&1)
+cpush p
+check "A39: with heavyRun=local nothing is pushed" "$(pushes)" "$before"
+has "A39: ... and it prints ci: none" "$out" "ci: none"
+(cd "$CR" && bash "$P/scripts/dforge-config" set heavyRun ci >/dev/null 2>&1)
+: > "$TMP/reject"; before=$(pushes); : > "$GIT_LOG"
+g checkout -q -b feat/rej main; printf 'r\n' > "$CR/r.txt"; g add r.txt; g commit -q -m r
+cpush t
+has "A64: a rejected push prints ci: none — push rejected" "$out" "ci: none — push rejected"
+check "A64: nothing was forced" "$(grep -cE 'push.*(--force( |$)| -f( |$)|\+refs|--force-with-lease)' "$GIT_LOG")" "0"
+rm -f "$TMP/reject"
+
+# A71: drop-branch after finishing
+g checkout -q -b feat/drop main; printf 'd\n' > "$CR/d.txt"; g add d.txt; g commit -q -m d
+DSHA=$(g rev-parse HEAD); run_at 701 validate.yml
+cpush u
+check "A71: ci-run created the remote branch" "$(git -C "$ORIGIN" rev-parse feat/drop 2>/dev/null)" "$DSHA"
+: > "$GIT_LOG"
+out=$(cd "$CR" && bash "$CIR" drop-branch docs/dforge/plans/u.md 2>&1); st=$?
+check "A71: the delete carries the lease on the last pushed sha" "$(grep -cE "push --force-with-lease=(refs/heads/)?feat/drop:$DSHA origin :(refs/heads/)?feat/drop" "$GIT_LOG")" "1"
+check "A71: the remote branch is gone" "$(git -C "$ORIGIN" rev-parse --verify -q feat/drop 2>/dev/null | wc -l | tr -d ' ')" "0"
+# a remote head that ci-run did not push is left in place
+g checkout -q -b feat/pre main; printf 'p\n' > "$CR/pp.txt"; g add pp.txt; g commit -q -m pre
+git -C "$CR" push -q origin feat/pre 2>/dev/null
+printf 'p2\n' > "$CR/pp.txt"; g commit -q -am pre2; run_at 702 validate.yml
+cpush v
+out=$(cd "$CR" && bash "$CIR" drop-branch docs/dforge/plans/v.md 2>&1)
+check "A71: a remote branch ci-run did not create is left in place" "$(git -C "$ORIGIN" rev-parse --verify -q feat/pre >/dev/null && echo kept)" "kept"
+
+
+# A74: a local: command is credited by a named workflow's run; one with no run is printed as no run
+mkplan glob '.github/workflows/*.yml'
+g add -A; g commit -q -m glob-plan
+g checkout -q -b feat/glob main; printf 'g\n' > "$CR/g.txt"; g add g.txt; g commit -q -m g
+run_at 801 validate.yml
+cpush glob
+has "A74: a named workflow with a run credits the local: command" "$out" "covered: node k.mjs"
+has "A74: a named workflow with no run and no dispatch is printed as no run" "$out" "no run: release.yml"
+lacks "A74: ... and its commands are not sent to a local run" "$out" "local: node k.mjs"
+
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
