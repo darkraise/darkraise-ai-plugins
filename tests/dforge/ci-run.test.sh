@@ -480,10 +480,11 @@ PUSHED3=$(g rev-parse HEAD)
 view 531 "$PUSHED3" completed failure job-a=failure job-b=failure job-c=success
 LONG=$(printf '%0250d' 0)
 # gh prefixes each line with the job, the step and a timestamp, and a step's
-# first line carries a byte order mark before the timestamp.
+# first line carries a byte order mark before the timestamp. A job may log
+# control characters, which a finding never carries.
 {
   printf 'job-a\tSet up\t2026-12-09T09:59:59.0000000Z ok 1 - w\n'
-  printf 'job-a\tRun tests\t\357\273\2772026-12-09T10:00:00.0000000Z not ok 3 - x\n'
+  printf 'job-a\tRun tests\t\357\273\2772026-12-09T10:00:00.0000000Z not ok 3 - \033\007x\n'
   printf 'job-a\tRun tests\t2026-12-09T10:00:01.0000000Z not ok 4 - y\n'
   printf 'job-b\tBuild\t2026-12-09T10:00:02.0000000Z compiling\n'
   printf 'job-b\tBuild\t2026-12-09T10:00:03.0000000Z %s\n' "$LONG"
@@ -547,6 +548,20 @@ view 552 "$PUSHED4" completed success job-a=success
 printf '.github/workflows/validate.yml\n' > "$TMP/gh-path-552.txt"
 verdict w 552
 check "A75: a gate with Repo gets no row" "$rc|$(rows ci:552 | cut -f3)" "0|$(lines "$KEY_T" "$KEY_U")"
+cp "$TMP/gates.keep" "$MANIFEST"
+
+# --- one workflow file under two CI: values ------------------------------------
+# gh cannot tell the runs of two input sets apart, so neither is credited.
+cp "$MANIFEST" "$TMP/gates.keep"
+printf '\n## 4. Full\nTier: branch\nCommand: `node f.mjs`\nEvidence: exit\nCI: validate.yml scope=full\n' >> "$MANIFEST"
+TWO='ci: none — validate.yml has two CI: values and its runs cannot be told apart'
+before=$(row_count)
+verdict w 552
+check "two CI: values on one workflow file: verdict credits no run" "$rc|$out|$(($(row_count) - before))" "3|$TWO|0"
+origin_before=$(remote)
+push n
+check "two CI: values on one workflow file: push refuses before it pushes" \
+  "$rc|$out|$([ "$(remote)" = "$origin_before" ] && echo same)|$([ -e "$(workspace n)/ci-run.json" ] && echo yes || echo no)" "0|$TWO|same|no"
 cp "$TMP/gates.keep" "$MANIFEST"
 
 # --- verdict: nothing to judge --------------------------------------------------
