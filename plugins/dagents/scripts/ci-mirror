@@ -96,8 +96,9 @@ status=0
 for cmd in "${cmds[@]}"; do
   out=$(bash "$HERE/suite-run" -- bash -c "$cmd" 2>&1)
   code=$?
-  # Keyed on the line, never on exit 75, which a command may return itself.
-  if [ "$(printf '%s\n' "$out" | tr -d '\r' | grep -cxF 'suite: busy')" -gt 0 ]; then
+  # Busy is exit 75 with the line: a command may return 75 itself, and a
+  # failing one may print the line, which the digest of its log then shows.
+  if [ "$code" -eq 75 ] && [ "$(printf '%s\n' "$out" | tr -d '\r' | grep -cxF 'suite: busy')" -gt 0 ]; then
     printf 'ci: %s — busy\n' "$cmd"
     printf '%s\n' "$out" >&2
     exit 3
