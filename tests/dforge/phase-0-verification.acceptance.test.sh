@@ -166,8 +166,8 @@ head=$(git -C "$CWD" rev-parse --short HEAD)
 turn "$SID"; set_ledger "Final review: clean (commits 0000000..$head)"
 clean_hold=$(stop "$SID" 'All tasks complete and the final review is clean.')
 check "${PFX}A2: a clean current final review is held without a question" "$(decision "$clean_hold")" "block"
-ask_cli 'Should I merge or open a pull request?' >/dev/null 2>&1
-check "${PFX}A2: a clean current final review: passes after scripts/ask" "$(stop "$SID" 'Should I merge or open a pull request?')" ""
+ask_cli 'Should Claude merge or open a pull request?' >/dev/null 2>&1
+check "${PFX}A2: a clean current final review: passes after scripts/ask" "$(stop "$SID" 'Should Claude merge or open a pull request?')" ""
 turn "$SID"; set_ledger "Final review: clean (commits 0000000..$head)"
 check "${PFX}A4: a clean final review: a question from an earlier turn releases nothing" "$(stop "$SID" 'All tasks complete and the final review is clean.')" "$clean_hold"
 
@@ -220,10 +220,10 @@ date +%s > "$HOME/.claude/$PL/sessions/cockpit/$SID"
 turn "$SID"; set_ledger 'Task 2: complete (commits a..b, review clean)'
 auto_hold=$(stop "$SID" 'Task 2 is done. Everything looks good.')
 check "${PFX}A5: an auto run holds a summary without a question" "$(decision "$auto_hold"):$(reason "$auto_hold" | grep -c 'Auto run: clearing')" "block:1"
-ask_cli 'Should I carry on?' >/dev/null 2>&1
-out=$(stop "$SID" 'Should I carry on?')
+ask_cli 'Should Claude carry on?' >/dev/null 2>&1
+out=$(stop "$SID" 'Should Claude carry on?')
 check "${PFX}A5: an auto run's hold stands after scripts/ask" "$(decision "$out"):$(jq -r .systemMessage <<<"$out" | grep -c 'auto run, hold 1 of 3')" "block:1"
-out=$(stop "$SID" 'Should I carry on?' true)
+out=$(stop "$SID" 'Should Claude carry on?' true)
 check "${PFX}A5: an auto run's retry is held again after scripts/ask" "$(decision "$out"):$(jq -r .systemMessage <<<"$out" | grep -c 'hold 2 of 3')" "block:1"
 
 use_repo bg
@@ -235,7 +235,7 @@ ENDING=$'Stopping here.\n\n## Next session\n\n**Status:** x\n**Next:** x'
 turn "$SID"
 bg_hold=$(stop "$SID" "$ENDING" false "$BG")
 check "${PFX}A5: a session-ending message over running work is held without a question" "$(decision "$bg_hold"):$(reason "$bg_hold" | grep -c '1 background launch')" "block:1"
-ask_cli 'Should I wait for it?' >/dev/null 2>&1
+ask_cli 'Should Claude wait for it?' >/dev/null 2>&1
 out=$(stop "$SID" "$ENDING" false "$BG")
 check "${PFX}A5: the session-ending hold over running work stands after scripts/ask" "$(decision "$out"):$(reason "$out" | grep -c '1 background launch')" "block:1"
 
