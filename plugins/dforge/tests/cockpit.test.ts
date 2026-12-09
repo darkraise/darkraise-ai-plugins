@@ -4114,9 +4114,9 @@ describe('shells and remote', () => {
     let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /^\$ Dev server 0s$/ })).toBeDefined()
     await ui.unmount()
-    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
-    await ui.unmount()
+    const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await desk.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
+    await desk.unmount()
     // A long one is cut to 40 characters, or to the card's inner width less 10 where that is narrower.
     const long = 'abcdefghij'.repeat(12)
     await $.tool.call({ tool: 'Bash', command: 'npm test', description: long, run_in_background: true } as never)
@@ -4128,8 +4128,8 @@ describe('shells and remote', () => {
       expect(await ui.find({ type: 'Text', text: `$ ${long.slice(0, kept)}… 0s` })).toBeDefined()
       await ui.unmount()
     }
-    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe(`$ ${long.slice(0, 39)}…`)
+    const deskLong = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await deskLong.find({ key: 'shells-line-0-left' }))?.text).toBe(`$ ${long.slice(0, 39)}…`)
   })
 
   test('A21: the fallbacks of the state matrix', async ($, on) => {
@@ -4146,15 +4146,15 @@ describe('shells and remote', () => {
     await $.tool.call({ tool: 'Bash', command: 'make deploy', description: `deploy with ${TOKEN}`, run_in_background: true } as never)
     await $.tool.call({ tool: 'Bash', command: 'make watch\nmore', description: 'Watcher', run_in_background: true } as never)
     const names = [`${'c'.repeat(39)}…`, 'Build the site', 'deploy with [token]', 'make watch']
-    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     for (const name of names) expect(await ui.find({ type: 'Text', text: `$ ${name} 0s` })).toBeDefined()
     expect(JSON.stringify(await ui.drawn())).not.toContain(TOKEN)
     await ui.unmount()
-    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
     const left = []
-    for (const index of [0, 1, 2, 3]) left.push((await ui.find({ key: `shells-line-${index}-left` }))?.text)
+    for (const index of [0, 1, 2, 3]) left.push((await desk.find({ key: `shells-line-${index}-left` }))?.text)
     expect(left).toEqual(names.map(name => `$ ${name}`))
-    expect(JSON.stringify(await ui.drawn())).not.toContain(TOKEN)
+    expect(JSON.stringify(await desk.drawn())).not.toContain(TOKEN)
   })
 
   test('A22: the description survives a reload', async ($, on) => {
@@ -4166,11 +4166,11 @@ describe('shells and remote', () => {
       return { value: { value: [{ id: 'b1', command: 'npm run dev', description: 'Dev server', startedAt: 0 }], version: held.value.version } }
     }) as never)
     await $.session.start(START)
-    let ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /^\$ Dev server \S+$/ })).toBeDefined()
     await ui.unmount()
-    ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-    expect((await ui.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
+    const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    expect((await desk.find({ key: 'shells-line-0-left' }))?.text).toBe('$ Dev server')
   })
 
   test('UX-2: twenty shells', async ($, on) => {
