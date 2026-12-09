@@ -224,5 +224,213 @@ for m in claude-sonnet-5-5 none; do
   route --task 2; has "A9/A10 ($m): reviewers off risk-3 task" "$out" "primary=dforge:judge-opus"
 done
 
+
+# ------------------------------------------------------------- suite-run
+SUITE="$P/scripts/suite-run"; SUITE_D="$OTHER/scripts/suite-run"
+WAIT_BIN=bash
+mkrepo() { # mkrepo <dir>
+  git init -q -b main "$1"
+  git -C "$1" config user.name Tester; git -C "$1" config user.email tester@example.com
+  printf 'one\n' > "$1/a.txt"; git -C "$1" add a.txt; git -C "$1" commit -q -m one
+}
+srun() { # srun <dir> <args...> — run suite-run in <dir>, output in $out, status in $st
+  local d=$1; shift; out=$(cd "$d" && bash "$SUITE" "$@" 2>&1); st=$?
+}
+TL="$TMP/timeline"
+order() { # the labels of the timeline in time order
+  sort -k2,2n "$TL" | awk '{printf "%s ", $1}' | sed 's/ $//'
+}
+timed() { # timed <label> <seconds> — a command that logs its start and end
+  printf 'bash -c "echo %s-s \\$(date +%%s%%N) >> %s; sleep %s; echo %s-e \\$(date +%%s%%N) >> %s"' "$1" "$TL" "$2" "$1" "$TL"
+}
+cmd_timed() { eval "set -- $(timed "$1" "$2")"; printf '%s\n' "$@"; }
+
+W1="$TMP/w1"; mkrepo "$W1"
+git -C "$W1" worktree add -q "$TMP/w2" -b w2
+mkrepo "$TMP/other"
+mkdir -p "$TMP/bin"
+
+# A13: two worktrees of one repository
+rm -f "$TL"
+(cd "$W1" && bash "$SUITE" -- bash -c "echo 1s \$(date +%s%N) >> $TL; sleep 2; echo 1e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p1=$!
+(cd "$TMP/w2" && bash "$SUITE" -- bash -c "echo 2s \$(date +%s%N) >> $TL; sleep 2; echo 2e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p2=$!
+wait $p1 $p2
+o=$(order)
+case "$o" in "1s 1e 2s 2e"|"2s 2e 1s 1e") r=serial ;; *) r="overlap: $o" ;; esac
+check "A13: two heavy runs from two worktrees of one repository never overlap" "$r" "serial"
+
+# A14: two repositories, and a dforge run against a dagents run
+rm -f "$TL"
+(cd "$W1" && bash "$SUITE" -- bash -c "echo 3s \$(date +%s%N) >> $TL; sleep 2; echo 3e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p1=$!
+(cd "$TMP/other" && bash "$SUITE" -- bash -c "echo 4s \$(date +%s%N) >> $TL; sleep 2; echo 4e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p2=$!
+wait $p1 $p2
+o=$(order)
+case "$o" in "3s 3e 4s 4e"|"4s 4e 3s 3e") r=serial ;; *) r="overlap: $o" ;; esac
+check "A14: two heavy runs from two repositories never overlap" "$r" "serial"
+rm -f "$TL"
+(cd "$W1" && bash "$SUITE" -- bash -c "echo 5s \$(date +%s%N) >> $TL; sleep 2; echo 5e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p1=$!
+(cd "$TMP/other" && bash "$SUITE_D" -- bash -c "echo 6s \$(date +%s%N) >> $TL; sleep 2; echo 6e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p2=$!
+wait $p1 $p2
+o=$(order)
+case "$o" in "5s 5e 6s 6e"|"6s 6e 5s 5e") r=serial ;; *) r="overlap: $o" ;; esac
+check "A14: a dforge heavy run and a dagents heavy run never overlap" "$r" "serial"
+
+# A15: a task-tier run starts at once while a heavy run holds the slot
+rm -f "$TL"
+(cd "$W1" && bash "$SUITE" -- bash -c "echo hs \$(date +%s%N) >> $TL; sleep 3; echo he \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p1=$!
+sleep 1
+srun "$TMP/other" --tier task -- bash -c "echo ts \$(date +%s%N) >> $TL"
+check "A15: a task-tier run finishes while the heavy run still holds the slot" "$st:$(order)" "0:hs ts"
+wait $p1
+
+# A56 prepares a holder too; A51 reads the waiting line.
+# A51 / A56: a waiter names the holder's checkout and slot count; HEAD is read after the wait
+(cd "$W1" && bash "$SUITE" -- bash -c "sleep 4" >/dev/null 2>&1) &
+p1=$!
+sleep 1
+(cd "$TMP/other" && bash "$SUITE" -- bash -c "echo waited" > "$TMP/wait.out" 2>&1) &
+p2=$!
+sleep 1.5
+printf 'two\n' >> "$TMP/other/a.txt"; git -C "$TMP/other" commit -q -am two
+newhead=$(git -C "$TMP/other" rev-parse HEAD)
+wait $p1 $p2
+wout=$(cat "$TMP/wait.out")
+has "A51: the waiting line names the holder's checkout and the slot count" "$wout" "suite-run: waiting for the heavy-run lock ($(cd "$W1" && pwd -P), held 0m, 1 slot(s))"
+row=$(tail -n 1 "$TMP/other/.dforge/suites.tsv")
+check "A56: the row records the commit made while the run waited, as clean" "$(printf '%s' "$row" | cut -f1,2)" "$(printf '%s\tclean' "$newhead")"
+
+# A19: the command's timeout counts from the moment the slot is taken
+(cd "$W1" && bash "$SUITE" -- bash -c "sleep 4; echo h19" >/dev/null 2>&1) &
+p1=$!
+sleep 1
+srun "$TMP/other" --timeout 3 -- bash -c "sleep 2; echo ran19"
+wait $p1
+check "A19: a command that outlasts its timeout only if the wait counted still passes" "$st" "0"
+has "A19: and its output is there" "$out" "pass"
+
+# A55: a suite-run started by the command that holds the slot starts at once
+rm -f "$TL"
+srun "$W1" -- bash -c "bash '$SUITE' -- bash -c 'echo inner55 >> $TL; true'"
+check "A55: a nested suite-run starts its command at once" "$st:$(cat "$TL" 2>/dev/null)" "0:inner55"
+
+# A57: an unwritable slot directory
+: > "$TMP/notadir"
+out=$(cd "$W1" && DR_HEAVY_RUN_DIR="$TMP/notadir/slots" bash "$SUITE" -- bash -c 'echo ran57' 2>&1); st=$?
+check "A57: with an unwritable slot directory the command still runs" "$st" "0"
+check "A57: exactly one warning line" "$(printf '%s\n' "$out" | grep -ciE 'warn|cannot|unwritable|no slot|without')" "1"
+
+# A93, A34, A35, A40, A62, A78: the record
+R="$TMP/rec"; mkrepo "$R"
+export PROBE_RUNS="$TMP/probe-runs"; : > "$PROBE_RUNS"
+runs() { wc -l < "$PROBE_RUNS" | tr -d ' '; }
+PROBE=(bash -c 'echo x >> "$PROBE_RUNS"; sleep 1; echo probe-out')
+srun "$R" -- "${PROBE[@]}"
+check "A34: the first run starts the command" "$st:$(runs)" "0:1"
+row=$(tail -n 1 "$R/.dforge/suites.tsv")
+check "A40: the row has eleven columns" "$(printf '%s' "$row" | awk -F'\t' '{print NF}')" "11"
+check "A40: the tree id column" "$(printf '%s' "$row" | cut -f8)" "$(git -C "$R" rev-parse 'HEAD^{tree}')"
+check "A40: the tier column" "$(printf '%s' "$row" | cut -f9)" "heavy"
+check "A40: the seconds-waited column is a number" "$(printf '%s' "$row" | cut -f10 | grep -cE '^[0-9]+$')" "1"
+check "A40: the source column" "$(printf '%s' "$row" | cut -f11)" "run"
+runrow=$row
+git -C "$R" commit -q --allow-empty -m 'same tree, new commit'
+srun "$R" -- "${PROBE[@]}"
+check "A34: a pass is reused at another commit with the same tree" "$(runs)" "1"
+has "A34: the line says reused" "$out" "reused pass"
+row=$(tail -n 1 "$R/.dforge/suites.tsv")
+check "A34: the reuse row's source is reused" "$(printf '%s' "$row" | cut -f11)" "reused"
+check "A62: the reuse row carries the end time of the run it rests on" "$(printf '%s' "$row" | cut -f6)" "$(printf '%s' "$runrow" | cut -f6)"
+check "A62: the reuse row carries the log of the run it rests on" "$(printf '%s' "$row" | cut -f5)" "$(printf '%s' "$runrow" | cut -f5)"
+check "A78: the reuse row carries the duration of the run it rests on" "$(printf '%s' "$row" | cut -f7)" "$(printf '%s' "$runrow" | cut -f7)"
+srun "$R" --no-reuse -- "${PROBE[@]}"
+check "A93: --no-reuse starts the command where a clean pass exists" "$(runs)" "2"
+printf 'two\n' >> "$R/a.txt"; git -C "$R" commit -q -am 'tree differs'
+srun "$R" -- "${PROBE[@]}"
+check "A35: a pass is not reused when the tree differs" "$(runs)" "3"
+printf 'dirty\n' >> "$R/a.txt"
+srun "$R" -- "${PROBE[@]}"
+check "A35: a pass is not reused on a dirty checkout" "$(runs)" "4"
+git -C "$R" checkout -q -- a.txt
+
+# A45, A62: --from
+FA="$TMP/fa"; mkrepo "$FA"
+git -C "$FA" worktree add -q "$TMP/fb" -b fb
+: > "$PROBE_RUNS"
+srun "$FA" -- "${PROBE[@]}"
+git -C "$TMP/fb" commit -q --allow-empty -m 'same tree in the other checkout'
+srun "$TMP/fb" --from "$FA" -- "${PROBE[@]}"
+check "A45: --from reuses the pass the other checkout recorded: no second start" "$st:$(runs)" "0:1"
+frow=$(tail -n 1 "$TMP/fb/.dforge/suites.tsv")
+check "A45: the reused row is written in the checkout it runs in" "$(printf '%s' "$frow" | cut -f11)" "reused"
+srcrow=$(tail -n 1 "$FA/.dforge/suites.tsv")
+check "A62: the --from reuse row carries the end time of the source run" "$(printf '%s' "$frow" | cut -f6)" "$(printf '%s' "$srcrow" | cut -f6)"
+srclog=$(printf '%s' "$srcrow" | cut -f5)
+copy="$TMP/fb/.dforge/suites/$(basename "$srclog")"
+check "A62: a --from reuse leaves a copy of the log in the current checkout" "$(cmp -s "$srclog" "$copy" && echo same || echo missing)" "same"
+
+# A67: the form a gate takes
+rm -f "$TL"
+G1="$TMP/g1"; mkrepo "$G1"; git -C "$G1" worktree add -q "$TMP/g2" -b g2
+(cd "$G1" && bash "$SUITE" -- bash -c "echo setup >/dev/null && echo g1s \$(date +%s%N) >> $TL; sleep 2; echo g1e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p1=$!
+(cd "$TMP/g2" && bash "$SUITE" -- bash -c "echo setup >/dev/null && echo g2s \$(date +%s%N) >> $TL; sleep 2; echo g2e \$(date +%s%N) >> $TL" >/dev/null 2>&1) &
+p2=$!
+wait $p1 $p2
+o=$(order)
+case "$o" in "g1s g1e g2s g2e"|"g2s g2e g1s g1e") r=serial ;; *) r="overlap: $o" ;; esac
+check "A67: two Setup && Command runs from two checkouts never overlap" "$r" "serial"
+check "A67: each writes its row" "$(wc -l < "$G1/.dforge/suites.tsv" | tr -d ' ')$(wc -l < "$TMP/g2/.dforge/suites.tsv" | tr -d ' ')" "11"
+
+# A18: two slots
+(cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunSlots 2 >/dev/null 2>&1)
+rm -f "$TL"
+for i in a b c; do
+  (cd "$TMP/other" && bash "$SUITE" -- bash -c "echo ${i}s \$(date +%s%N) >> $TL; sleep 3; echo ${i}e \$(date +%s%N) >> $TL; : $i" >/dev/null 2>&1) &
+  eval "pp_$i=$!"
+  sleep 0.7
+done
+wait $pp_a $pp_b $pp_c
+echo "$(order)" > "$TMP/order18"
+check "A18: with two slots the first two overlap and the third starts after one ends" "$(cat "$TMP/order18")" "as bs ae cs be ce"
+(cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunSlots 1 >/dev/null 2>&1)
+
+
+# A17: a holder killed with SIGKILL frees the slot for a waiter
+(cd "$W1" && exec bash "$SUITE" -- bash -c "sleep 120; echo h17" >/dev/null 2>&1) &
+hp=$!
+sleep 1
+kids=$(pgrep -P "$hp" | tr '\n' ' ')
+(cd "$TMP/other" && bash "$SUITE" -- bash -c "echo w17 > $TMP/w17" >/dev/null 2>&1) &
+wp=$!
+sleep 1
+kill -9 "$hp" 2>/dev/null
+# shellcheck disable=SC2086
+[ -z "$kids" ] || kill $kids 2>/dev/null
+t0=$(date +%s)
+for _ in $(seq 1 60); do kill -0 "$wp" 2>/dev/null || break; sleep 1; done
+t1=$(date +%s)
+kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+check "A17: a waiter takes the slot of a killed holder within 60 s" "$([ -f "$TMP/w17" ] && [ $((t1 - t0)) -lt 60 ] && echo took)" "took"
+
+# A16: a wait past heavyRunWait exits 75, prints suite: busy and records no row
+(cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunWait 60 >/dev/null 2>&1)
+B="$TMP/busy"; mkrepo "$B"
+(cd "$W1" && exec bash "$SUITE" -- bash -c "sleep 100" >/dev/null 2>&1) &
+hp=$!
+sleep 1
+srun "$B" -- bash -c 'echo never16'
+has "A16: the wait that ran out prints suite: busy" "$out" "suite: busy"
+check "A16: it exits 75" "$st" "75"
+check "A16: it records no row" "$([ -s "$B/.dforge/suites.tsv" ] && echo row || echo none)" "none"
+pkill -P "$hp" 2>/dev/null; kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+(cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunWait 3600 >/dev/null 2>&1)
+
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
