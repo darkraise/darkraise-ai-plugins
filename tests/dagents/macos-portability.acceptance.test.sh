@@ -363,7 +363,7 @@ host_patterns() { # every pattern of a grep -qE call on a Host: header in the pl
   done < <(/usr/bin/grep -rhF -e "grep -qE '^(\\*\\*)?Host:" "$S")
 }
 patterns=$(host_patterns)
-check "A8: dagents has eight Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "8"
+check "A8: dagents has nine Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "9"
 while IFS= read -r pat; do
   [ -n "$pat" ] || continue
   for mode in linux macos; do
