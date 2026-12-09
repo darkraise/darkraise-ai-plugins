@@ -47,8 +47,9 @@ export const windowsSeconds = {
   'tests/dforge/auto-run-binding.test.sh': 95,
   'tests/dforge/auto-run-budget.test.sh': 80,
   'tests/dforge/auto-run-cleanup-and-long-runs.acceptance.test.mjs': 215,
-  'tests/dforge/auto-run-handoff-only.acceptance.test.mjs': 120,
-  'tests/dforge/auto-run-handoff-only-qa.acceptance.test.mjs': 120,
+  'tests/dforge/auto-run-handoff-only.acceptance.test.mjs': 610,
+  'tests/dforge/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 675,
+  'tests/dforge/auto-run-handoff-only-qa.acceptance.test.mjs': 790,
   'tests/dforge/auto-run-per-workspace.acceptance.test.mjs': 440,
   'tests/dforge/auto-run-preflight.test.sh': 25,
   'tests/dforge/auto-run-runs.test.mjs': 90,
@@ -192,8 +193,9 @@ export const windowsSeconds = {
   'tests/dagents/workflow-feedback.acceptance.test.sh': 90,
   'tests/dagents/phase-0-verification.acceptance.test.sh': 65,
   'tests/dagents/auto-default.test.sh': 10,
-  'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 120,
-  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 120,
+  'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 365,
+  'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 625,
+  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 570,
   'tests/dagents/auto-run-per-workspace.acceptance.test.mjs': 375,
   'tests/dagents/auto-run-runs.test.mjs': 120,
   'tests/dagents/auto-run-skills.test.sh': 10,
@@ -370,6 +372,10 @@ export const windowsSeconds = {
 // run 46596101757, where they took 982 s to 1982 s whole: each limit above
 // that names one of them was the whole suite's, and the limit below is one
 // part's, at about twice the longest part's share of that time.
+// Run 48225944243 killed both auto-run-handoff-only QA suites at 1200 s (a
+// 600 s limit, two jobs at a time) before one test had reported. Each now runs
+// as two files weighed at 22x (dforge) and 26x (dagents) their local time, the
+// ratio their sibling suites showed in that run (609 s and 363 s).
 export const suiteSeconds = {
   'tests/dforge/workspace.test.sh': 1100,
   'tests/dagents/workspace.test.sh': 1100,
@@ -438,7 +444,8 @@ export const suiteParts = {
 // listed here, a listed file is missing, or a listed file has no weight.
 export const pluginNodeSuites = {
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
-  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 600,
+  'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
+  'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 800,
   'tests/dagents/auto-run-part-budget.test.mjs': 270,
   'tests/dagents/auto-run-part-resume.test.mjs': 590,
   'tests/dagents/auto-run-part-start.test.mjs': 395,
@@ -449,8 +456,9 @@ export const pluginNodeSuites = {
   'tests/dagents/next-step-registers.test.mjs': 320,
   'tests/dagents/next-step-worktrees.test.mjs': 295,
   'tests/dforge/auto-run-cleanup-and-long-runs.acceptance.test.mjs': 1375,
-  'tests/dforge/auto-run-handoff-only.acceptance.test.mjs': 600,
-  'tests/dforge/auto-run-handoff-only-qa.acceptance.test.mjs': 600,
+  'tests/dforge/auto-run-handoff-only.acceptance.test.mjs': 800,
+  'tests/dforge/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 1000,
+  'tests/dforge/auto-run-handoff-only-qa.acceptance.test.mjs': 1100,
   'tests/dforge/auto-run-part-budget.test.mjs': 325,
   'tests/dforge/auto-run-part-resume.test.mjs': 845,
   'tests/dforge/auto-run-part-start.test.mjs': 760,
