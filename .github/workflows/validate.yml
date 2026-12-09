@@ -393,7 +393,7 @@ jobs:
         run: if ('${{ matrix.shard }}' -eq 'slice') { node scripts/test-all.mjs --slice } else { node scripts/test-all.mjs --shard ${{ matrix.shard }}/9 --junit junit }
       - name: Upload JUnit timing
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: junit-windows-${{ matrix.shard }}
           path: junit
@@ -442,7 +442,7 @@ jobs:
         run: node scripts/test-all.mjs --plugin dagents --shard ${{ matrix.shard }}/8 --junit junit
       - name: Upload JUnit timing
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: junit-windows-dagents-${{ matrix.shard }}
           path: junit
@@ -595,7 +595,7 @@ jobs:
           node --test "tests/$env:PLUGIN/core/*.test.mjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $env:DR_RECORD_DIR
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: record-${{ matrix.platform }}-${{ matrix.plugin }}-${{ matrix.pass }}
           path: ${{ runner.temp }}/recorded
@@ -638,7 +638,7 @@ jobs:
             echo "::error::the two passes recorded different results"
             exit 1
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: recordings-${{ matrix.platform }}
           path: pass1
