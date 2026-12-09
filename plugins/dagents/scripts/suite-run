@@ -176,7 +176,11 @@ reuse_lookup() {
       http://* | https://*) ;;
       *)
         copy="$state/suites/${hit_log##*/}"
-        if [ -e "$copy" ] || cp -- "$hit_log" "$copy" 2>/dev/null; then hit_log=$copy; fi
+        if [ -e "$copy" ] || cp -- "$hit_log" "$copy" 2>/dev/null; then
+          hit_log=$copy
+        else
+          printf 'suite-run: could not copy the log; it stays at %s\n' "$hit_log" >&2
+        fi
         ;;
     esac
   fi
