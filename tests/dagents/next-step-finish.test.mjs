@@ -39,6 +39,11 @@ await run(TR, ['--complete', PLAN_REL], TERM);
 check('terminal: claims under other keys are released, their handoffs kept',
   `${R.status}:${exists(`${HDT}/claims/other`) ? 'held' : 'released'}:${exists(`${HDT}/other.md`) ? 'kept' : 'gone'}:${grepC(R.err, (l) => l.includes(`next-step: kept ${HDT}/other.md (released)`))}`,
   '0:released:kept:1');
+const term1 = R.out;
+await run(TR, ['--complete', PLAN_REL], TERM);
+check('A95: a second --complete prints the same terminal block',
+  `${R.status}:${R.out === term1 ? 'same' : 'differs'}:${grepC(term1, (l) => l.startsWith('**Next:** Nothing — '))}:${grepC(R.out, (l) => l.startsWith('**Next:** Nothing — '))}`,
+  '0:same:1:1');
 
 // --- --kept reads the finish record in the plan's checkout ---
 const KR = `${TMP}/kr`;

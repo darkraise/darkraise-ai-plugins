@@ -112,7 +112,9 @@ three conditions you must hold: the working tree is clean at that SHA when you
 dispatch, nothing is edited until the verdict returns, and the verdict names the
 SHA it was given. A verdict returned against an edited tree is void; re-judge.
 
-Dispatch dagents:judge-opus with
+First run `scripts/seat-floor --kind distillation dagents:judge-opus` and
+dispatch the seat its `seat=` line names; a raised seat is the session's own
+model. Give it
 [distil-judge.md](references/distil-judge.md), its `[REPORT_FILE]` set to
 `<state>/distil-<wave>-report.md` (outside the tree). It must work in one order:
 enumerate every fact in each source as a numbered list first, then map each

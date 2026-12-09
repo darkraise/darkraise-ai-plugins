@@ -146,7 +146,8 @@ The ladder for anything you would have asked:
 1. **Opus.** During execution, the ruling seat (`dagents:judge-opus`) as the
    execution skills dispatch it; CONFIRMED-GAP, PARK and AMEND are carried out
    as always. Before execution (a spec or planning choice), dispatch
-   `dagents:judge-opus` yourself with the question, its options with your
+   the seat `scripts/seat-floor --kind ruling dagents:judge-opus` names
+   yourself with the question, its options with your
    recommendation first, the spec's path and the plan's path when one exists,
    asking for `ruling: <choice> — <reason>` or `no ruling`, naming the report
    file `<state>/rulings-preexec-<run id>-<k>-report.md` (the run id is the
@@ -377,7 +378,9 @@ In every phase a `handoff` budget line, or the cockpit's note, means the
 same: finish the step in hand through its durable record (§The budget line),
 run dagents:handoff, then `scripts/auto-run clear`, and end the turn on `Auto run: clearing`.
 No phase holds the session. The step that hands off
-owns the clear; dagents:handoff itself never runs it.
+owns the clear; dagents:handoff itself never runs it. A clearing or switching
+message asks nothing: an undecided item goes up the ruling ladder (§Rulings)
+or onto the register first.
 
 - **`execute`, `final` and `finish`:** the handoff is the attached plan's,
   written by `scripts/next-step --notes <notes> PLAN_FILE`; its first prompt
@@ -569,7 +572,11 @@ taken before the fix wave, a failure that survives it is a deferred `A<n>:`
 row or a red test at finishing's first step, and one the fix wave fixed does
 not keep the branch. A `pr` with base `none` opens its request against the
 code host's default branch. No
-menu. Its final message lists every `Ruling:` ledger line, every line of
+menu. Its final message leads with the acceptance statements Acceptance QA
+verified (and the UI proof), then one line for the heavy run (the ledger's
+last `Heavy run:` line, any `skipped:` jobs a verdict named, and after a
+`none` why the commands ran on this machine) and the check-time line
+`scripts/usage-report` prints. It then lists every `Ruling:` ledger line, every line of
 `scripts/auto-run ruling list`, every deferred row the run added,
 every `demo` statement of the spec, every lens
 named by a `final review lens-skipped <id> reason=<reason>` line in the ledger,

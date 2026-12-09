@@ -912,12 +912,22 @@ has "a missing Integration check warns on a sequential plan" "$out" "WARN header
 has "a missing CI line warns" "$out" "WARN header: no **CI:** line yet"
 has "the three warnings add to the fixture's one" "$out" "plan-lint: 0 errors, 4 warnings"
 
-for bad in 'run the quick tests' 'none' '`bash a.sh` `bash b.sh` — two commands' '`none — full suite every 3 tasks`'; do
+for bad in 'run the quick tests' 'none' 'none — whatever' 'selected' '`bash a.sh` `bash b.sh` — two commands' '`none — full suite every 3 tasks`'; do
   variant tc-bad.md "s#^\*\*Task check:\*\* .*#**Task check:** $bad#"
   lint tc-bad.md
-  check "Task check '$bad': exit 1" "$status" "1"
-  has "Task check '$bad': malformed" "$out" 'ERROR header: **Task check:** must be one command code span or "none — full suite every 3 tasks"'
+  check "A32: Task check '$bad': exit 1" "$status" "1"
+  has "A32: Task check '$bad': malformed" "$out" "ERROR header: **Task check:** must be one command code span, \"selected — gates.md task gates by path\" or \"none — the task's own tests\""
 done
+for ok in 'selected — gates.md task gates by path' "none — the task's own tests"; do
+  variant tc-ok.md "s#^\*\*Task check:\*\* .*#**Task check:** $ok#"
+  lint tc-ok.md
+  check "A32: Task check '$ok': no finding" "$status|$(grep -c 'Task check' <<<"$out")" "0|0"
+done
+variant tc-same.md 's#^\*\*Task check:\*\* .*#**Task check:** `bash test.sh` — the suite#'
+lint tc-same.md
+check "A32: a task check equal to the integration check: exit 0" "$status" "0"
+has "A32: a task check equal to the integration check warns" "$out" "WARN header: **Task check:** equals the **Integration check:** command; the task check is never the full suite"
+has "A32: a task check equal to the integration check adds one warning" "$out" "plan-lint: 0 errors, 2 warnings"
 
 variant ic-empty.md 's#^\*\*Integration check:\*\* .*#**Integration check:**#'
 lint ic-empty.md
@@ -926,8 +936,9 @@ has "an Integration check with no command is an error" "$out" "ERROR header: **I
 CI_FULL='**CI:** `.github/workflows/validate.yml` — platforms: ubuntu-latest, windows-latest — local: `node scripts/test-all.mjs` — uncovered: Windows Git Bash'
 variant tc-none.md "s#^\*\*Task check:\*\* .*#**Task check:** none — full suite every 3 tasks#; s#^\*\*CI:\*\* none\$#${CI_FULL}#"
 lint tc-none.md
-check "the none form and a full CI line: exit 0" "$status" "0"
-has "the none form and a full CI line add no finding" "$out" "plan-lint: 0 errors, 1 warnings"
+check "A32: the retired none form and a full CI line: exit 0" "$status" "0"
+has "A32: the retired none form warns" "$out" "WARN header: **Task check:** none — full suite every 3 tasks: the every-third-task schedule is retired; the plan runs as none — the task's own tests"
+has "A32: the retired none form adds one warning and no error" "$out" "plan-lint: 0 errors, 2 warnings"
 
 for bad in 'maybe' \
   '`ci.yml` — platforms: linux — uncovered: none' \

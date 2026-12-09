@@ -177,7 +177,7 @@ and 11-12 run as Auto by default says)
 7. **Offer an auto run** — unless `autoRun=off` or on a Codex host: one question once the acceptance statements are settled (see After the Design)
 8. **Write design doc** — save to `<docs>/specs/YYYY-MM-DD-<topic>-design.md` with its `**Depth:**` line, and commit
 9. **Spec self-review** — one round for placeholders, contradictions, ambiguity, scope, acceptance and the riskiest assumption; post its block before the user review (see below)
-10. **Architecture critic** — one `dagents:judge-opus` round on the written spec; fix or answer every Blocker and High finding (see Architecture critic: depth light skips it, and depth standard folds it into Fable's first round when Fable reviews)
+10. **Architecture critic** — one `dagents:judge-opus` round on the written spec; fix or answer every Blocker and High finding (see Architecture critic: depth light skips it, depth standard folds it into Fable's first round when Fable reviews, and `scripts/seat-floor` skips it below the session's model)
 11. **User reviews written spec** — ask user to review the spec file before proceeding; under `autoRun=on` this is Auto by default's spec review message, after Fable's review at depth standard or full (an auto run started from the offer has Fable review it instead, at those depths)
 12. **Transition to implementation** — invoke writing-plans skill to create implementation plan
 

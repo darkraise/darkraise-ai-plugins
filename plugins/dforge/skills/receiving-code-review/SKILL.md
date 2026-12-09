@@ -76,7 +76,7 @@ IF suggestion seems wrong:
   Push back with technical reasoning
 
 IF can't easily verify:
-  Say so: "I can't verify this without [X]. Should I [investigate/ask/proceed]?"
+  Say so: "Claude can't verify this without [X]. Should Claude [investigate/ask/proceed]?"
 
 IF conflicts with your human partner's prior decisions:
   Stop and discuss with your human partner first
@@ -177,7 +177,7 @@ Reviewer: "Remove legacy code"
 **YAGNI (Good):**
 ```
 Reviewer: "Implement proper metrics tracking with database, date filters, CSV export"
-✅ "Grepped codebase - nothing calls this endpoint. Remove it (YAGNI)? Or is there usage I'm missing?"
+✅ "Grepped codebase - nothing calls this endpoint. Remove it (YAGNI)? Or is there usage Claude has missed?"
 ```
 
 ## GitHub Thread Replies

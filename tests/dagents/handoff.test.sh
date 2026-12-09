@@ -173,5 +173,69 @@ handoff_md "$HD/CR.md" plan
 out=$(cd "$REPO" && PATH="$TMP/crbin:$PATH" CLAUDE_CODE_SESSION_ID=$S2 bash "$H" claim "$HD/CR.md"); rc=$?
 check "claim_cr_toplevel: the claim lands in the primary's claims" "$rc:$(sed -n 1p "$CLAIMS/CR" 2>/dev/null)" "0:session=$S2"
 
+# question: the handoff's open questions, added above its Next session block
+QLINE='Ask each of these with a dialog before any other work, and delete it once answered.'
+handoff_full() { # handoff_full <file>: handoff_md's marker under a notes section and a Next session block
+  handoff_md "$1" plan
+  MARKER=$(sed -n 2p "$1")
+  printf '# Handoff\n\n## State\n- Stopped for: budget\n\n## Next session\n\n**Next:** Resume at Task 2.\n\n```\nResume the plan.\n```\n%s\n' "$MARKER" > "$1"
+}
+handoff_full "$HD/Q.md"
+sed -n '/^## Next session$/,$p' "$HD/Q.md" > "$TMP/Q.tail"
+out=$(as "$S2" question "$HD/Q.md" "Should Claude keep the flag?" 2>&1); rc=$?
+check "A28: question creates the section above Next session: exit 0, the count" "$rc:$out" "0:question added (1 open)"
+check "A28: question creates the section above Next session: the section's lines" "$(sed -n '/^## Open questions$/,/^## Next session$/p' "$HD/Q.md")" \
+  "$(printf '## Open questions\n%s\n\n- Should Claude keep the flag?\n\n## Next session' "$QLINE")"
+check "A28: question creates the section above Next session: the notes above are kept" "$(sed -n 1,6p "$HD/Q.md")" "$(printf '# Handoff\n\n## State\n- Stopped for: budget\n\n## Open questions')"
+out=$(as "$S2" question "$HD/Q.md" "Does the pill keep its fill?" 2>&1); rc=$?
+check "A28: question creates the section above Next session: a second call counts two" "$rc:$out" "0:question added (2 open)"
+check "A28: question creates the section above Next session: the second bullet is below the first" "$(sed -n '/^## Open questions$/,/^## Next session$/p' "$HD/Q.md")" \
+  "$(printf '## Open questions\n%s\n\n- Should Claude keep the flag?\n- Does the pill keep its fill?\n\n## Next session' "$QLINE")"
+check "A28: question creates the section above Next session: the block and its marker are byte-identical" \
+  "$(sed -n '/^## Next session$/,$p' "$HD/Q.md" | cmp -s - "$TMP/Q.tail" && echo same)" "same"
+check "A28: question creates the section above Next session: no temporary file is left" "$(ls "$HD" | grep -c '^Q\.md\.')" "0"
+# One line per question, whatever the text holds.
+handoff_full "$HD/F.md"
+as "$S2" question "$HD/F.md" "$(printf 'Keep\n  the\tflag \\n & $HOME?')" > /dev/null 2>&1
+check "question: the text is flattened to one line and taken as written" "$(grep -cxF -- '- Keep the flag \n & $HOME?' "$HD/F.md")" "1"
+# A section whose bullets were all answered and deleted takes the next one.
+printf '# Handoff\n\n## Open questions\n%s\n\n## Next session\n\n**Next:** x\n' "$QLINE" > "$HD/E.md"
+out=$(as "$S2" question "$HD/E.md" "Which base?" 2>&1); rc=$?
+check "question: an emptied section takes the bullet" "$rc:$out:$(sed -n '3,$p' "$HD/E.md")" \
+  "0:question added (1 open):$(printf '## Open questions\n%s\n\n- Which base?\n\n## Next session\n\n**Next:** x' "$QLINE")"
+# Notes with no Next session block yet: the section goes to the end.
+handoff_md "$HD/B.md" plan
+out=$(as "$S2" question "$HD/B.md" "Which base?" 2>&1); rc=$?
+check "question: with no Next session block the section is appended" "$rc:$out:$(sed -n '3,$p' "$HD/B.md")" \
+  "0:question added (1 open):$(printf '\n## Open questions\n%s\n\n- Which base?' "$QLINE")"
+
+# claim reports the open questions
+want_q='open questions: 2 — ask each with a dialog before any other work'
+beat "$S2"
+out=$(as "$S2" claim "$HD/Q.md"); rc=$?
+check "A28: claim reports the open questions: after claimed" "$rc:$out" "0:$(printf 'claimed Q\n%s' "$want_q")"
+out=$(as "$S3" claim "$HD/Q.md" 2>/dev/null); rc=$?
+check "A28: claim reports the open questions: a live holder gets the held line alone" "$rc:${out%% (*}:$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "3:held by S2000000:1"
+beat "$S2" $(( AR_BEAT_SECONDS + 60 ))
+out=$(as "$S3" claim "$HD/Q.md"); rc=$?
+check "A28: claim reports the open questions: after a takeover" "$rc:$out" "0:$(printf 'took over the claim of S2000000 (gone: beat 4m old)\n%s' "$want_q")"
+beat "$S2"
+handoff_full "$HD/Q0.md"
+out=$(as "$S2" claim "$HD/Q0.md"); rc=$?
+check "A28: claim reports the open questions: none, the output is unchanged" "$rc:$out" "0:claimed Q0"
+
+# question refuses bad input
+out=$(as "$S2" question "$HD/none.md" "Which base?" 2>/dev/null); rc=$?
+check "question refuses bad input: a missing file exits 2" "$rc:$out" "2:"
+check "question refuses bad input: a missing file is not made" "$([ -e "$HD/none.md" ] && echo there || echo none)" "none"
+cp "$HD/Q0.md" "$TMP/Q0.before"
+out=$(as "$S2" question "$HD/Q0.md" "" 2>/dev/null); rc=$?
+check "question refuses bad input: an empty question exits 2" "$rc:$out" "2:"
+out=$(as "$S2" question "$HD/Q0.md" "$(printf ' \n\t ')" 2>/dev/null); rc=$?
+check "question refuses bad input: a blank question exits 2" "$rc:$out" "2:"
+out=$(as "$S2" question "$HD/Q0.md" 2>/dev/null); rc=$?
+check "question refuses bad input: no question is a usage error" "$rc:$out" "2:"
+check "question refuses bad input: the handoff is byte-identical" "$(cmp -s "$HD/Q0.md" "$TMP/Q0.before" && echo same)" "same"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

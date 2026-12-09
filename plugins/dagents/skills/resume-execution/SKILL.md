@@ -20,6 +20,10 @@ session from memory or from a summary.
    before anything else: `scripts/handoff claim <the handoff>`.
    - Exit 0: this session holds it. A `no handoff file at <path>` note means
      nothing was written there yet; the ledger and `git log` are the record.
+   - `open questions: <n> — …` below the claim line: the handoff's
+     `## Open questions` section holds them. Once you have read the handoff,
+     ask each with a dialog (the AskUserQuestion tool where the host has it)
+     before any other work, and delete its bullet once answered.
    - Exit 3 from the claim (`held by <id8> (live, claimed <age> ago)`), or
      exit 7 from `dagents-path handoff`: another live session is working this
      plan. Stop and ask your human partner; in an auto run the script has

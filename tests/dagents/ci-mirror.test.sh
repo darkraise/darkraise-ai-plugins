@@ -102,7 +102,7 @@ mirror "$TMP/ci.md"
 check "a repeat at the same HEAD exits 0" "$rc" "0"
 check "a repeat reuses both passes" "$(printf '%s\n' "$out" | grep -c "reused pass at ${HEAD1:0:7} (")" "2"
 check "a reuse runs nothing" "$(runs)" "1"
-check "a reuse records no row" "$(rows)" "2"
+check "a reuse appends one reused row per command" "$(rows) $(tail -n 2 "$REPO/.dagents/suites.tsv" | tr -d '\r' | cut -f11 | tr '\n' ' ')" "4 reused reused "
 
 commit two
 mirror "$TMP/ci.md"
@@ -198,6 +198,43 @@ printf '## A1 — Header\n\nReason: x\nCost if wrong: y\n\n### Old\n\n````\n**CI
 mirror docs/amended.md
 has "an amended CI line is the one read" "$out$err" "none-amended"
 rm -rf "$REPO/.dagents/sdd/amended" "$REPO/docs/amended.md"
+
+# --- a busy heavy-run slot stops the mirror (A54) ---
+# A heavy run in a second repository holds the one slot until its gate file
+# exists; it ends by itself after 30 seconds.
+unset DR_HEAVY_RUN_HELD
+export DR_HEAVY_RUN_DIR="$TMP/slots"
+HOLD="$TMP/hold"
+git init -q -b main "$HOLD"
+git -C "$HOLD" config user.name Tester
+git -C "$HOLD" config user.email tester@example.com
+git -C "$HOLD" commit -q --allow-empty -m one
+(cd "$HOLD" && exec bash "$HERE/../../plugins/dagents/scripts/suite-run" --no-reuse -- bash -c \
+  ': > "$1"; i=0; while [ ! -e "$2" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done' _ "$TMP/hold.up" "$TMP/hold.go" > /dev/null 2>&1) &
+holder=$!
+i=0
+while [ ! -e "$TMP/hold.up" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
+cat > "$TMP/busy.md" <<'EOF'
+# P
+
+**Spec:** `s.md`
+
+**CI:** `ci.yml` — platforms: ubuntu-latest — local: `echo first >> "$PROBE_RUNS"`; `echo second >> "$PROBE_RUNS"` — uncovered: none
+
+### Task 1: One
+
+body
+EOF
+before=$(runs) rows0=$(rows)
+SUITE_RUN_SLOT_WAIT=1 mirror "$TMP/busy.md"
+check "A54: a busy slot stops the mirror" "$rc $out" '3 ci: echo first >> "$PROBE_RUNS" — busy'
+check "A54: a busy slot starts no command" "$(runs)" "$before"
+check "A54: a busy mirror records no row" "$(rows)" "$rows0"
+has "A54: a busy mirror's stderr holds the suite-run output" "$err" "suite: busy"
+: > "$TMP/hold.go"
+wait "$holder" 2>/dev/null
+mirror "$TMP/busy.md"
+check "A54: the same mirror passes once the slot is free" "$rc $(($(runs) - before))" "0 2"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

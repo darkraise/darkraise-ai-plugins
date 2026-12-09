@@ -52,6 +52,12 @@ review_surface() { # review_surface <true|false|absent>
   mkdir -p "$DR_CODEX_SESSION_DIR"
   printf '{"session_id":"task-step-test","usable":true,"review":%s,"lane":false}\n' "$1" > "$DR_CODEX_SESSION_DIR/task-step-test.json"
 }
+model_state() { # model_state <model id> — the state file of the suite's session
+  mkdir -p "$HOME/.claude/dforge/sessions/state"
+  jq -n --arg m "$1" --argjson now "$(($(date +%s) * 1000))" \
+    '{session:"task-step-test", updated:$now, window:200000, model:$m, partial:false, launches:[]}' \
+    > "$HOME/.claude/dforge/sessions/state/task-step-test.json"
+}
 
 REPO="$TMP/repo"
 git init -q "$REPO"
@@ -300,6 +306,12 @@ rm -rf "$SUB_REPO" "$TMP/empty"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "agy-gate usable=true reason=ok review=false resets_at=- claude=on claude_resets_at=- source=probe"' > "$TMP/agy-probe-stub"
 TASK_STEP_AGY_GATE="$TMP/agy-probe-stub" step review docs/plan.md 7
 check "review: a gate that probed prints the gate line, untrusted named" "$(grep '^gate:' <<<"$out")" "gate: agy=untrusted codex=open"
+# A session above Opus reviews its risk-3 task on its own judge.
+model_state claude-fable-5-2
+step review docs/plan.md 7
+check "A7: review on a fable session names judge-fable" \
+  "$(grep -c '^seat: panel:heavy+judge-fable prompt: .* then: dforge:judge-fable' <<<"$out")" "1"
+rm -rf "$HOME/.claude/dforge/sessions/state"
 review_surface false
 step review docs/plan.md 7
 check "review: risk 3 with reviewers off is a judge-opus seat" "$(grep '^seat:' <<<"$out")" "seat: dforge:judge-opus prompt: $JP7"
@@ -661,6 +673,43 @@ for flag in --base --head; do
   rr_run rereview docs/plan.md 1 "$flag" x
   check "rereview: $flag is no flag" "$rr_rc" "2"
 done
+
+# --- a re-review seat below the session's model is skipped ---
+rr_model() { # rr_model <model id> — the state file of rr_run's session
+  mkdir -p "$RR_TMP/home/.claude/dforge/sessions/state"
+  jq -n --arg m "$1" --argjson now "$(($(date +%s) * 1000))" \
+    '{session:"rr-test", updated:$now, window:200000, model:$m, partial:false, launches:[]}' \
+    > "$RR_TMP/home/.claude/dforge/sessions/state/rr-test.json"
+}
+rr_reset
+rr_model claude-fable-5-2
+rr_edit app.txt mod
+rr_fix 1 1 "- app.txt: wrong value"
+rr_run rereview docs/plan.md 1
+check "A58: a missing fix commit is refused before the skip" \
+  "$rr_rc $(grep -c 'commit the fix before rereview' <<<"$rr_err") $(grep -c '^skip ' <<<"$rr_out")" "6 1 0"
+rr_git add -A && rr_git commit -qm fix
+rr_run rereview docs/plan.md 1
+check "A58: rereview on a fable session is skipped" "$rr_rc $(sed -n 1,2p <<<"$rr_out")" \
+  "0 skip reason=below-session model=fable
+Review skipped: rereview — dforge:judge-sonnet-high is below the session's model (fable)"
+check "A58: rereview on a fable session is skipped (the state line)" \
+  "$(grep -cE '^state: base [0-9a-f]{7} review-head [0-9a-f]{7} round 1 t0 [0-9]+ re-review skipped$' <<<"$rr_out")" "1"
+check "A58: rereview on a fable session is skipped (no prompt, no seat line)" \
+  "$([ -e "$RR_WS/task-1-rereview-1-prompt.md" ] && echo yes || echo no) $(grep -c '^seat:' <<<"$rr_out")" "no 0"
+check "A58: rereview on a fable session is skipped (the step file)" \
+  "$(rr_state 1 '[.rereview, (.round | tostring), .reviewHead] | join(" ")')" "skipped 1 $(rr_git rev-parse HEAD)"
+rr_run verdict docs/plan.md 1 --rereview 1
+check "A58: a skipped round has no verdict" "$rr_rc $rr_err" "6 task-step: re-review round 1 was skipped; no verdict is due"
+rr_model claude-sonnet-5-5
+rr_reset
+rr_edit app.txt mod
+rr_git add -A && rr_git commit -qm fix
+rr_fix 1 1 "- app.txt: wrong value"
+rr_run rereview docs/plan.md 1
+check "A58: a sonnet session keeps its re-review" \
+  "$rr_rc $(grep -c '^seat: dforge:judge-sonnet-high prompt: ' <<<"$rr_out") $(rr_state 1 '.rereview // "none"')" "0 1 none"
+rm -rf "$RR_TMP/home/.claude/dforge/sessions/state"
 fi
 
 if want verdict; then

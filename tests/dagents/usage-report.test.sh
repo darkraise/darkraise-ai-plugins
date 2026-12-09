@@ -47,6 +47,45 @@ printf '{}\n' > "$PROJ/s1.jsonl"
 J=$(cd "$R" && bash "$WRAP" --plan docs/dagents/plans/p.md --format json 2>/dev/null)
 check "wrapper_reads_own_stores: --plan names the plan" "$(jq -c '[.plans[].completed]' <<<"$J" 2>/dev/null | tr -d '\r')" "[1]"
 
+# --- check time: the suite record's rows inside the plan's window ---
+# Fixture: fixtures/usage/check-time/ (markers.tsv, proj/, suites.tsv). The
+# plan's one task opens at 1767225610 and closes at 1767226200. The record
+# holds, by end time: before the open, a heavy run of 900 s; between the two
+# marks, a task run of 4 s and a seven-column row of 50 s; after the close,
+# where the final review's runs fall, a heavy run of 120 s that waited 30 s,
+# a reused row copying it and a ci:77 row with no duration.
+CT="$TMP/ct"
+git init -q "$CT"
+git -C "$CT" config user.name Darkraise
+git -C "$CT" config user.email dark@example.invalid
+mkdir -p "$CT/docs/dagents/plans" "$CT/.dagents/sdd"
+printf '# P\n\n### Task 1: one\n\nBody.\n' > "$CT/docs/dagents/plans/ct.md"
+git -C "$CT" add docs
+git -C "$CT" commit -q -m init
+cp "$HERE/fixtures/usage/check-time/markers.tsv" "$CT/.dagents/sdd/usage-markers.tsv"
+CTPROJ="$HOME/.claude/projects/$(git -C "$CT" rev-parse --show-toplevel | tr -d '\r\n' | tr -c 'A-Za-z0-9' '-')"
+mkdir -p "$CTPROJ"
+cp -R "$HERE/fixtures/usage/check-time/proj/." "$CTPROJ/"
+ct() { (cd "$CT" && bash "$WRAP" --plan docs/dagents/plans/ct.md "$@") 2>/dev/null; }
+check "no suites.tsv prints no line" "$(ct | grep -c '^Check time')" "0"
+check "no suites.tsv prints no line: the json has no checkTime" \
+  "$(ct --format json | jq -c '.plans[0] | has("checkTime")' | tr -d '\r')" "false"
+cp "$HERE/fixtures/usage/check-time/suites.tsv" "$CT/.dagents/suites.tsv"
+check "A41, A78: the check-time line counts run rows by tier" \
+  "$(ct | tr -d '\r' | awk '/^Completed: / { getline; print }')" \
+  "Check time (by time window): task 1 run, 4s; heavy 2 runs, 170s, waited 30s; reused 1; CI 1."
+check "A41, A78: the json carries the same counts" \
+  "$(ct --format json | jq -c '.plans[0].checkTime' | tr -d '\r')" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
+# A linked worktree keeps a record of its own: the report made in it reads
+# that record and the primary checkout's.
+git -C "$CT" worktree add -q "$TMP/ctw" -b ctw
+mkdir -p "$TMP/ctw/.dagents"
+awk -F'\t' 'BEGIN { OFS = "\t" } $9 == "task" { $7 = 6; print }' "$HERE/fixtures/usage/check-time/suites.tsv" > "$TMP/ctw/.dagents/suites.tsv"
+check "A41: the plan's own checkout adds its record to the primary's" \
+  "$( (cd "$TMP/ctw" && bash "$WRAP" --plan docs/dagents/plans/ct.md --format json) 2>/dev/null | jq -c '.plans[0].checkTime.task' | tr -d '\r')" \
+  '{"runs":2,"seconds":10}'
+
 # --- summary_missing_reasons ---
 nonode_path() { # PATH with no node: a directory holding it stood in for by links to its other programs
   local d f m out='' IFS=:
@@ -119,6 +158,22 @@ check "saved_report_reused: --save of a report holding no plan keeps the saved o
 REPORT="$HERE/../../plugins/dagents/scripts/lib/usage-report.mjs"
 if command -v cygpath >/dev/null 2>&1; then REPORT=$(cygpath -m "$REPORT"); fi
 q() { jq -c "$2" <<<"$1" 2>/dev/null | tr -d '\r'; }
+
+# --- check time on the core: the saved report, and a record named twice ---
+CTFX="$HERE/fixtures/usage/check-time"
+if command -v cygpath >/dev/null 2>&1; then CTFX=$(cygpath -m "$CTFX"); fi
+printf '{"plans":[{"plan":"docs/dagents/plans/ct.md","checkTime":{"task":{"runs":9,"seconds":9},"heavy":{"runs":9,"seconds":9,"waited":9},"reused":9,"ci":9}}]}\n' > "$TMP/saved-ct.json"
+ctcore() { # ctcore LEDGER [SUITES…] — the plan's checkTime, with a saved report and no workspace
+  local ledger=$1; shift
+  node "$REPORT" --markers "$CTFX/markers.tsv" --transcripts "$CTFX/proj" --suites "$CTFX/suites.tsv" "$@" \
+    --saved "$TMP/saved-ct.json" --workspace "$TMP/no-ct-workspace" --ledger "$ledger" --format json 2>/dev/null \
+    | jq -c '.plans[0].checkTime' | tr -d '\r'
+}
+check "A87: a saved report keeps its check time" "$(ctcore "$TMP/no-ct-ledger")" '{"task":{"runs":9,"seconds":9},"heavy":{"runs":9,"seconds":9,"waited":9},"reused":9,"ci":9}'
+check "A87: a plan whose ledger is there has its check time computed" "$(ctcore "$TMP/saved-ct.json")" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
+check "A41: a record named twice is read once" "$(ctcore "$TMP/saved-ct.json" "$CTFX/suites.tsv")" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
 # say FILE ID TIME INPUT [MODEL] [BASH] — append a main-chain record, with a Bash call when BASH is given
 say() {
   local content='[]'

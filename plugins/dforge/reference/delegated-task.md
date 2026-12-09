@@ -20,7 +20,7 @@ calls.
 | Seat | Agent | Model argument |
 |---|---|---|
 | Task reviewer | The seat `scripts/review-route PLAN_FILE --task <N>` prints (§3); its `fallback` when the reviewer panel returns no list (`lists=0`); say every substitution aloud. On a Codex host, a native judge at Astra high or above ([native-codex.md](native-codex.md)) | None |
-| Scoped re-review | `dforge:judge-sonnet-high`; `dforge:judge-opus` for a subtle concurrency fix | None |
+| Scoped re-review | `dforge:judge-sonnet-high`, skipped when it is below the session's model (§4); for a subtle concurrency fix, the seat `scripts/seat-floor --kind rereview dforge:judge-opus` names | None |
 
 General-purpose seats always take an explicit model:
 [using-dforge](../skills/using-dforge/SKILL.md) §Seats.
@@ -31,57 +31,45 @@ General-purpose seats always take an explicit model:
 (dforge:executing-plans §The Task Loop step 1) with the
 `implementer inline (assigned; base <sha7>)` line. That open line is the
 task's BASE: `task-step review` creates
-`<workspace>/task-<N>-step.json` from it, recording the suite command you pass
-as `--suite '<suite command>'` (below), so you never carry a SHA. Calling
+`<workspace>/task-<N>-step.json` from it, recording the task's selected suite
+(below), so you never carry a SHA. Calling
 `--open` again for a task that has its open line adds none, and the review
 still packages every commit made since that base. Exit 3 means the plan has no
 such task. `--open` works the same on a `Host: codex` plan; there `task-step`
 refuses, so the review runs through *The steps by hand* below.
 
-- **Suite command.** Read the plan header's `**Task check:**` line first,
-  then resolve the plan's suite command once:
-  - A plan with no `**Task check:**` line runs as it does today. Pass the
-    suite command to its first `task-step review` as
-    `--suite '<suite command>' --suite-base <base>`, `<base>` being the
-    `base <sha7>` on the task's open line: `review` exits 2 on a `--suite`
-    without `--suite-base`.
-    It is the command on the plan header's
-    `**Integration check:**` line; else the test command
-    `<docs>/gates.md` declares (the `Command` of the gate that runs the
-    project's tests); else one you decide from the project's manifest
-    (`package.json` `scripts.test`, a Makefile `test` target, `cargo test`,
-    `go test ./...`, `pytest`) and keep for the rest of the plan. `review`
-    records it as the step file's `suite`, and the first `review --suite` on
-    a plan logs `Task <N>: Ruling: suite command — <command> — none`. You run
-    only the focused tests that cover your change while you work; §2 runs the
-    suite.
-  - A command task check is the suite command: every `task-step review`
-    passes it, with `--suite-base` set to the task's base, never the
-    Integration check. The rest of the loop is
-    unchanged.
-  - With a task check of `none`, `review` passes no
-    `--suite` on a task the schedule skips. The integration check is the command the first sub-bullet
-    resolves. The schedule is by task number: the integration check runs on
-    every task whose number is a multiple of 3 and on the last task. The
-    controller decides at review time, in the same turn it starts the run.
-    For a scheduled task, `task-step review` takes
-    `--suite <integration check>` and `--suite-base <sha>`. `<sha>` is the head of the last full-suite run, or the plan base
-    before the first run. The last full-suite run is the last row of
-    `<state>/suites.tsv` (`dforge-path state`) whose command column is the
-    key `suite-run` records for `bash -c '<integration check>'`, whatever its
-    exit, and whose HEAD is the task's base or an ancestor of it
-    (`git merge-base --is-ancestor <row head> <task base>`). A row at the task's own head, left by an earlier
-    review of the task, never counts. The plan base is the base on Task 1's
-    open line in the ledger (`Task 1: implementer inline (assigned; base
-    <sha7>)`), which `task-brief --open` writes for every task, risk 3 or not. So a regression made by an earlier task is
-    not excused as a base failure. `review` exits 2 when `--suite` comes
-    without `--suite-base`, when `--suite-base` is not the task's base or an
-    ancestor of it, and when a scheduled task gets no `--suite` and its step
-    file records none. Normally `suites.tsv` already holds a row at `<sha>`, so the
-    comparison costs nothing, but when `suites.tsv` has no row at `<sha>`,
-    `verdict` runs the suite once there (for example after a fix round),
-    bounded at 3600 seconds (`TASK_STEP_BASE_TIMEOUT`). A fix round runs a
-    suite only when the review of its task did.
+- **Task checks and the suite.** `task-brief --open` prints the task's checks
+  as `task check:` lines: the command text of each `Tier: task` gate of
+  `<docs>/gates.md` that applies to the task's files, then the plan header's
+  own `**Task check:**` command, or `task check: none — the task's own tests`
+  when there is neither. A
+  `task check: gate <n> skipped — <field> needs dforge:running-gates` line
+  names a gate no script can run and judge (a `Repo`, a `Teardown`, or an
+  `Evidence` other than `exit`): it is no command, and dforge:running-gates
+  runs the gate before the final review. The integration check is never a
+  task check and no task number schedules it.
+  - A task below risk 3 has no step file. Run each printed task check once
+    before the task's commit, each through its own
+    `bash <plugin-root>/scripts/suite-run --tier task -- bash -c '<command text>'`
+    from the checkout's top level. Nothing is recorded for a verdict.
+  - For a risk-3 task, `task-step review` records the printed commands,
+    joined with ` && ` in print order, as the step file's `suite`, with the
+    task's base as its `suiteBase`; with no command printed it records no
+    suite. Run that one joined command, character for character, as a single
+    `suite-run --tier task -- bash -c '<selected suite>'` call beside the
+    review (§2), in place of the per-check calls: `verdict` finds its row by
+    the joined key. You run only the focused tests that cover your change
+    while you work.
+  - `task-step review --suite '<command>' --suite-base <sha>` overrides the
+    selection with a command you name, which a later `review` of the task
+    keeps without the flag, and the first such call on a plan logs
+    `Task <N>: Ruling: suite command — <command> — none`. `review` exits 2
+    when `--suite` comes without `--suite-base`, and when `--suite-base` is
+    not the task's base or an ancestor of it. Normally `suites.tsv` already
+    holds a row at the suite's base, so the comparison costs nothing, but
+    when it has none, `verdict` runs the suite once there (for example after
+    a fix round), bounded at 3600 seconds (`TASK_STEP_BASE_TIMEOUT`). A fix
+    round runs a suite only when the review of its task recorded one.
 - **UI tasks:** a brief that carries `## UI/UX contract items` is a UI task
   (dforge:ui-ux). Render the result through the project UI profile's harness
   before you write the report, and map each cited ID in the report to a
@@ -100,17 +88,19 @@ records `t0`.
 
 **The suite runs beside the review.** A task starts its suite as
 soon as its report is written and its work is committed. Run
-`bash <plugin-root>/scripts/suite-run -- bash -c '<suite command>'` as a
+`bash <plugin-root>/scripts/suite-run --tier task -- bash -c '<suite command>'` as a
 background Bash command from the checkout's top level, at the task's head, and in the same turn run
 `task-step review` and dispatch its seat (§3). `<suite command>` is the one
-`task-step review --suite` recorded, character for character: `verdict` finds
+`task-step review` records as the step file's `suite` (§1: the brief's task
+check commands joined with ` && `, or the `--suite` you passed), character for
+character: `verdict` finds
 the run by the quoted form `suite-run` records for that command, so a command
 typed differently, or run from a subdirectory, is never found. A command that
 holds a single quote writes each `'` as `'\''` inside `bash -c '…'`: the shell
 hands `bash -c` the original text, so the recorded key is unchanged. Every
 `bash -c '<command>'` form in dforge follows this rule. The report's
-`## Verified` section lists the focused tests you ran; this run is the full
-suite. The last `## Verified` section of the report is the current
+`## Verified` section lists the focused tests you ran; this run is the task's
+selected suite. The last `## Verified` section of the report is the current
 evidence: a fix round appends its own. End the turn when only waiting remains,
 and run `task-step verdict` only once both the seat's report and the suite's
 completion notification are in. A suite still running at a handoff shows in
@@ -118,10 +108,8 @@ completion notification are in. A suite still running at a handoff shows in
 On a `Host: codex` plan `task-step` does not run: *The steps by hand* §2 starts
 the suite.
 
-Under a `none` task check, a task that §1's schedule skips starts no suite and
-runs `task-step review` without `--suite`. A task the schedule names starts the
-integration check as this section describes and passes `--suite` and
-`--suite-base` to `task-step review`.
+A task whose review records no suite (no task check command was printed and
+no `--suite` was passed) starts none.
 
 ## 3. Review the task
 
@@ -166,8 +154,9 @@ needed.
   scores, one line per Critical or Important finding and the cannot-verify
   items, and verdict has already written the fix file and logged the Minor
   findings. A panel seat's line names the judge prompt and the judge,
-  `seat: panel:heavy+judge-opus prompt: <judge prompt>
-  then: dforge:judge-opus`, and `panel: <command>` and `timeout: <ms>`
+  `seat: panel:heavy+judge-<name> prompt: <judge prompt>
+  then: dforge:judge-<name>` (`<name>` is `opus`, or the session's own judge
+  when `scripts/seat-floor` raised it), and `panel: <command>` and `timeout: <ms>`
   follow it: run the panel as below, then the judge as Panel seats says. The
   judge prompt is already written, so you never run `review-route` again for
   it. Run a family's gate with `--refresh` before `task-step review` when that
@@ -265,11 +254,8 @@ digest carries exactly one `suite:` line, read from the run §2 started:
 - `suite: not run (<command>)`: no run was recorded at the review head, and
   `verdict` exits 7 with no fix file. Run the suite (§2) at the review head
   and call `verdict` again.
-- `suite: not scheduled (next at Task <N>)`: the plan's task check is `none`
-  and no suite was scheduled for this task. `verdict` exits 0, and the task
-  may complete.
-- `suite: none recorded`: the task was started before `--suite` existed; the
-  loop is as it was.
+- `suite: none recorded`: no task check command was selected for the task and
+  no `--suite` was passed. `verdict` exits 0, and the task may complete.
 
 The reviewer's
 `cannot-verify: exists <path|symbol> at <base|head>, expect <present|absent> — <why>`
@@ -362,8 +348,8 @@ its own one-shot fallback. Then, by `lists=`:
   with the judge prompt file and one added line, "No external
   review file exists: skip the Second Pass section", and say so with each
   reviewer's reason.
-- **`panel:heavy+judge-opus`, one or two lists:** dispatch
-  `dforge:judge-opus` with the judge prompt file, whose Second Pass already
+- **`panel:heavy+judge-<name>`, one or two lists:** dispatch
+  `dforge:judge-<name>`, the judge the seat line names, with the judge prompt file, whose Second Pass already
   names every list's path. The task's verdicts and scores are the judge's.
   Its findings, plus every external finding it marks CONFIRMED, drive the
   fix loop; each CONFIRMED cannot-verify item goes to the ruling seat as a
@@ -413,9 +399,9 @@ append your fix report to the same report file. Before dispatching the
 re-review, confirm the fix report contains the covering tests, the command
 run, and the output; dispatch the re-review once all three are present. Name the
 covering test files in the fix message — a one-line fix does not need the
-whole suite. The full suite is yours: when the fix is committed, start it at
-the new head as §2 says (under a `none` task check, only when the review of
-its task ran a suite) and run `rereview` in the same turn, so the fix head
+whole suite. The task's suite is yours: when the fix is committed, start it at
+the new head as §2 says (only when the review of its task recorded one) and
+run `rereview` in the same turn, so the fix head
 has its own suite run beside its re-review.
 
 **The fix message** is the file `<workspace>/task-<N>-fix-<R>.md`, `R` being
@@ -441,8 +427,14 @@ with the findings from your fix message, the brief, the report file and the
 diff path filled in. It prints the seat and that file; dispatch the seat with
 the prompt "your complete instructions are in `<prompt file>`: read it first
 and follow it". It prints `dforge:judge-sonnet-high`; for a subtle
-concurrency fix dispatch `dforge:judge-opus` with the same file and say so.
-When the seat returns, run
+concurrency fix run `scripts/seat-floor --kind rereview dforge:judge-opus` and,
+only when it prints a `seat=` line, dispatch that seat with the same file and
+say so. A `skip` from `rereview` (the seat is below the session's model: no
+prompt is written, and it prints the `Review skipped: rereview — …` line and a
+`state:` line ending `re-review skipped`) settles the round: append the
+`Review skipped:` line to the ledger, read the fix head's task-check verdict
+yourself, log each `REJECTED:` the fix carried as an `(unseated)` ruling, and
+run no `verdict --rereview`. Otherwise, when the seat returns, run
 `bash <plugin-root>/scripts/task-step verdict PLAN_FILE N --rereview <R>`.
 Its `fix round:` line says whether the round closed; its finding lines are
 every finding still open, new breakage in the fix diff included, and it has
@@ -471,7 +463,7 @@ discard is forbidden.
 
 A task is marked complete only after `task-step verdict` passes: its digest
 shows `fix: none` and a `suite:` line that is `pass`, `red` with 0 failing,
-`not scheduled` or `none recorded`. A `suite: not run` (exit 7) or a `red`
+or `none recorded`. A `suite: not run` (exit 7) or a `red`
 with failing lines leaves the task open, and the fix loop (§4) or a suite run
 (§2) comes first.
 
@@ -615,17 +607,16 @@ writing nothing, when `lens-route` does. Then run the mechanics yourself:
   plan too: BASE is the base its open line records, and `task-close` (§5)
   reads the same line.
 - **§2.** Once the report is written, run
-  `bash <plugin-root>/scripts/suite-run -- bash -c '<suite command>'`
+  `bash <plugin-root>/scripts/suite-run --tier task -- bash -c '<suite command>'`
   yourself in the background at the task's head (suite-run takes
   `COMMAND [ARG ...]`, so an unwrapped `a && b` runs `b` unbounded and
   unrecorded) and treat a non-baseline failure as §3's
-  Important finding. `<suite command>` is resolved as §1's Suite command
-  says: the task check, and under a `none` task check the integration check
-  on the tasks §1 schedules, and no suite on the others.
+  Important finding. `<suite command>` is the brief's task check commands
+  joined with ` && ` in print order, as §1 says; a task with none printed
+  runs no suite.
   A failing line that the task's base commit also fails is baseline: run the
   suite once there, in a temporary worktree, and compare the failing lines as
-  [final-review.md](final-review.md) **Baseline comparison** says. Under a `none` task check,
-  compare with `<sha>` from §1, not with the task base commit.
+  [final-review.md](final-review.md) **Baseline comparison** says.
 - **§3.** Run `scripts/review-package PLAN_FILE BASE HEAD` (or, without bash:
   `git log --oneline`, `git diff --stat` and `git diff -U10` for the range,
   redirected to one uniquely named file) and pass the reviewer the path it

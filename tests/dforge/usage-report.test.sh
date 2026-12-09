@@ -51,6 +51,8 @@ check "per_task_fields: cost per task, with and without outside" "$(q "$J" '.pla
 check "per_task_fields: by model" "$(q "$J" '.plans[0].byModel | keys')" '["claude-opus-5-5","claude-sonnet-5-5"]'
 check "per_task_fields: md has a row per task" \
   "$(node "$REPORT" --markers "$FX/basic/markers.tsv" --transcripts "$FX/basic/proj" | grep -c '^| [12] |')" "2"
+check "no suites.tsv prints no line: a report with no record" \
+  "$(node "$REPORT" --markers "$FX/basic/markers.tsv" --transcripts "$FX/basic/proj" | grep -c 'Check time'):$(q "$J" '.plans[0] | has("checkTime")')" "0:false"
 
 # --- deferred_excluded, unpriced_model, open_after_close_ignored ---
 J=$(rep misc)
@@ -218,6 +220,60 @@ check "saved_report_reused: quality as of finishing" "$(q "$J" '.plans[0] | [.qu
 check "saved_report_reused: the saved quality kept the breaker item" "$(q "$J" '.plans[0].quality.breakerItems')" "1"
 wrap "$WR" --save >/dev/null 2>&1
 check "saved_report_reused: --save without --plan exits 2" "$?" "2"
+
+# --- check time: the suite record's rows inside the plan's window ---
+# Fixture: fixtures/usage/check-time/ (markers.tsv, proj/, suites.tsv). The
+# plan's one task opens at 1767225610 and closes at 1767226200. The record
+# holds, by end time: before the open, a heavy run of 900 s; between the two
+# marks, a task run of 4 s and a seven-column row of 50 s; after the close,
+# where the final review's runs fall, a heavy run of 120 s that waited 30 s,
+# a reused row copying it and a ci:77 row with no duration.
+CT="$WT/ct"
+git init -q "$CT"
+git -C "$CT" config user.name Darkraise
+git -C "$CT" config user.email dark@example.invalid
+mkdir -p "$CT/docs/dforge/plans" "$CT/.dforge/sdd"
+printf '# P\n\n### Task 1: one\n\nBody.\n' > "$CT/docs/dforge/plans/ct.md"
+git -C "$CT" add docs
+git -C "$CT" commit -q -m init
+cp "$FX/check-time/markers.tsv" "$CT/.dforge/sdd/usage-markers.tsv"
+CTPROJ="$WT/home/.claude/projects/$(git -C "$CT" rev-parse --show-toplevel | tr -d '\r\n' | tr -c 'A-Za-z0-9' '-')"
+mkdir -p "$CTPROJ"
+cp -R "$FX/check-time/proj/." "$CTPROJ/"
+ct() { wrap "$CT" --plan docs/dforge/plans/ct.md "$@" 2>/dev/null; }
+check "no suites.tsv prints no line" "$(ct | grep -c '^Check time')" "0"
+check "no suites.tsv prints no line: the json has no checkTime" \
+  "$(ct --format json | jq -c '.plans[0] | has("checkTime")' | tr -d '\r')" "false"
+cp "$FX/check-time/suites.tsv" "$CT/.dforge/suites.tsv"
+check "A41, A78: the check-time line counts run rows by tier" \
+  "$(ct | tr -d '\r' | awk '/^Completed: / { getline; print }')" \
+  "Check time (by time window): task 1 run, 4s; heavy 2 runs, 170s, waited 30s; reused 1; CI 1."
+check "A41, A78: the json carries the same counts" \
+  "$(ct --format json | jq -c '.plans[0].checkTime' | tr -d '\r')" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
+# A linked worktree keeps a record of its own: the report made in it reads
+# that record and the primary checkout's.
+git -C "$CT" worktree add -q "$WT/ctw" -b ctw
+mkdir -p "$WT/ctw/.dforge"
+awk -F'\t' 'BEGIN { OFS = "\t" } $9 == "task" { $7 = 6; print }' "$FX/check-time/suites.tsv" > "$WT/ctw/.dforge/suites.tsv"
+check "A41: the plan's own checkout adds its record to the primary's" \
+  "$(wrap "$WT/ctw" --plan docs/dforge/plans/ct.md --format json 2>/dev/null | jq -c '.plans[0].checkTime.task' | tr -d '\r')" \
+  '{"runs":2,"seconds":10}'
+
+# --- check time on the core: the saved report, and a record named twice ---
+CTFX="$FX/check-time"
+printf '{"plans":[{"plan":"docs/dforge/plans/ct.md","checkTime":{"task":{"runs":9,"seconds":9},"heavy":{"runs":9,"seconds":9,"waited":9},"reused":9,"ci":9}}]}\n' > "$TMP/saved-ct.json"
+ctcore() { # ctcore LEDGER [SUITES…] — the plan's checkTime, with a saved report and no workspace
+  local ledger=$1; shift
+  node "$REPORT" --markers "$CTFX/markers.tsv" --transcripts "$CTFX/proj" --suites "$CTFX/suites.tsv" "$@" \
+    --saved "$TMP/saved-ct.json" --workspace "$TMP/no-ct-workspace" --ledger "$ledger" --format json 2>/dev/null \
+    | jq -c '.plans[0].checkTime' | tr -d '\r'
+}
+check "A87: a saved report keeps its check time" "$(ctcore "$TMP/no-ct-ledger")" '{"task":{"runs":9,"seconds":9},"heavy":{"runs":9,"seconds":9,"waited":9},"reused":9,"ci":9}'
+check "A87: a plan whose ledger is there has its check time computed" "$(ctcore "$TMP/saved-ct.json")" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
+check "A41: a record named twice is read once" "$(ctcore "$TMP/saved-ct.json" "$CTFX/suites.tsv")" \
+  '{"task":{"runs":1,"seconds":4},"heavy":{"runs":2,"seconds":170,"waited":30},"reused":1,"ci":1}'
 
 # --- summary_missing_reasons ---
 nonode_path() { # PATH with no node: a directory holding it stood in for by links to its other programs

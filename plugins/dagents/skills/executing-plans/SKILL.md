@@ -280,10 +280,10 @@ For each task, in order:
    not done until you have seen it pass. Run the focused test while you work
    and the task check once before committing, in place of the full suite.
    The task check is the plan header's `**Task check:**` line, read with
-   `scripts/task-brief --header PLAN_FILE`. With a task check of `none`, run
-   the integration check instead on tasks numbered a multiple of 3 and on the
-   last task. A plan with no `**Task check:**` line keeps the full suite once
-   before committing.
+   `scripts/task-brief --header PLAN_FILE`: a command, or for `selected` each
+   `Tier: task` gate of `<docs>/gates.md` whose `Paths` fit the task's files.
+   Run each as `scripts/suite-run --tier task -- bash -c '<command>'`. With
+   `none`, the step's verifications stand; the integration check is never one.
 5. **Self-review your own diff** against the brief before you commit. This is
    the only per-task gate this mode has, so it is not a formality: read
    `git diff`, and check that every step is done, that nothing outside the
@@ -301,11 +301,9 @@ For each task, in order:
    `scripts/context-size --final` (§Session Budget). After any other task, go
    to the next task's step 1: its brief prints the same budget line.
 
-**When a verification will not pass.** Fix, re-run, then append
-`Task <N>: fix round R/3 (<what failed>; commits a..b; passing | still failing)`
-with the round's outcome. Rounds 1 through 3 are yours. A task still failing
-after `3/3` goes to the ruling seat as a `breaker` item (in an auto run, the
-pending list) - not to a fourth round, and not to a complete line.
+**When a verification will not pass.** Fix, re-run, then append the
+`fix round R/3` line with the round's outcome; §The Ledger gives the cap and
+the `breaker` item after `3/3`, never a complete line.
 
 **When the plan is silent** - it does not say which of two reasonable things to
 do - rule, log it, and carry on.
@@ -333,19 +331,20 @@ deferred-minor lines.
 
 ## Finish
 
-When the final review is clean and its fixes are committed, append
+When the final review is clean, its fixes are committed and the heavy run has
+passed (final-review.md, **The heavy run**, which also says how to resume on
+a `Heavy run: pushed` line), append
 `Final review: clean (commits <merge-base7>..<head7>[, K parked])` to the
-ledger. Do not delete the workspace:
-dagents:finishing-a-development-branch removes it with the worktree once
-the work is merged or discarded, and until then it is what a later session
-resumes from.
+ledger, never earlier. Do not delete the workspace: finishing removes it once
+the work is merged or discarded, and a later session resumes from it.
 
 **Finishing is a Skill tool call in this same turn.** Call the Skill tool
 with `dagents:finishing-a-development-branch` right after the ledger
-line. Writing its name in a message is not invoking it, and a turn that ends
-on a summary of the run leaves your human partner with no integration menu
-and no next step. Write no wrap-up message of your own: finishing's message is
-the final one.
+line. Naming it in a message does not invoke it, and a turn that ends on a
+summary leaves your human partner no integration menu and no next step. Write
+no wrap-up of your own: finishing's message is the final one, and it leads
+with the acceptance statements Acceptance QA verified (and the UI proof), then
+one line for the heavy run and the check-time line of `scripts/usage-report`.
 
 Read [finish-rulings.md](references/finish-rulings.md) before you invoke finishing.
 

@@ -697,6 +697,21 @@ check "rereview prompt: the diff file exists" "$([ -s "$RR_DIFF" ] && echo yes |
 check "rereview prompt: the report and brief paths" "$(grep -c "$RR_WS/task-1-report.md\|$RR_WS/task-1-brief.md" "$RR_P")" "2"
 check "rereview prompt: the fence and indent are removed" "$(grep -c '^```\|^    You are re-reviewing' "$RR_P")" "0"
 
+# The task loop keeps its re-review seat whatever the session's model: the
+# same round, with a fable transcript for the fixture's session.
+mkdir -p "$RR_TMP/home/.claude/projects/fixture" "$RR_TMP/home/.claude/dagents/sessions/by-id"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-fable-5-2","usage":{"input_tokens":1}}}\n' \
+  > "$RR_TMP/home/.claude/projects/fixture/rr-test.jsonl"
+printf '{"session_id":"rr-test","transcript_path":"%s"}\n' "$RR_TMP/home/.claude/projects/fixture/rr-test.jsonl" \
+  > "$RR_TMP/home/.claude/dagents/sessions/by-id/rr-test.json"
+rr_reset
+rr_edit app.txt add4
+rr_git add -A && rr_git commit -qm fix
+rr_fix 1 1 "- app.txt: wrong value|- other.txt: stale"
+rr_run rereview docs/plan.md 1 --covered
+check "A50: the re-review seat is unchanged on a fable session" "$rr_rc $(grep '^seat:' <<<"$rr_out")" "0 seat: dagents:judge-sonnet-high prompt: $RR_P"
+rm -rf "$RR_TMP/home/.claude/projects/fixture" "$RR_TMP/home/.claude/dagents/sessions/by-id"
+
 # Rounds chain: the next round's base is the last round's head.
 RR_H1=$(rr_git rev-parse HEAD)
 rr_edit app.txt add4

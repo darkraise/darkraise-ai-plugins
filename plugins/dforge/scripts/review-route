@@ -20,6 +20,10 @@
 # Output: review-seat <scope> primary=<seat> fallback=<seat|-> reason=<why>
 #         (a plan round appends cap=<n>; --final appends external=on|off, off
 #         while no external reviewer's review surface is open)
+# A Claude seat is never below the session's model (scripts/seat-floor): a
+# plan round's is printed as skip, with floor=<family> ending the line; a
+# task's and a ruling's are raised to the session's judge. --final and the
+# final-residual and acceptance-ambiguous rulings keep their seat.
 # A Claude plan's round cap comes from scripts/depth-route's depth: light and
 # standard 1, full 2; any round past the cap exits 2.
 # A Host: codex plan routes only --plan-round, to a native seat printed as
@@ -114,6 +118,23 @@ native_shape() {
   cap_for "$max"
 }
 
+# floor KIND SEAT — SEAT as scripts/seat-floor answers it: FLOOR_SEAT is its
+# seat= value, or skip; FLOOR_FAMILY its model= value, or empty. A floor that
+# does not answer leaves the seat as given.
+floor() {
+  local out
+  FLOOR_SEAT=$2 FLOOR_FAMILY=""
+  out=$(bash "$HERE/seat-floor" --kind "$1" --plan "$plan" "$2" 2>/dev/null) || return 0
+  out=${out//$'\r'/}
+  case $out in
+    skip\ *) FLOOR_SEAT=skip ;;
+    seat=*) FLOOR_SEAT=${out#seat=}; FLOOR_SEAT=${FLOOR_SEAT%% *} ;;
+    *) return 0 ;;
+  esac
+  if [[ $out =~ model=([a-z]+) ]]; then FLOOR_FAMILY=${BASH_REMATCH[1]}; fi
+  return 0
+}
+
 native_pair() { # native_pair RANK — model/effort of an execution rank
   jq -r --argjson r "$1" '.execution[] | select(.rank == $r) | "\(.model)/\(.effort)"' < "$ROUTING" | tr -d '\r'
 }
@@ -121,7 +142,7 @@ native_pair() { # native_pair RANK — model/effort of an execution rank
 case "$1" in
   --plan-round)
     [ $# -eq 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage
-    r=$2 claude=$OPUS
+    r=$2
     # A Claude plan's cap follows its depth, never its totals, and it has no
     # cap-critical round: a round past the cap exits 2.
     if [ "$native" -eq 1 ]; then native_shape; else claude_cap; fi
@@ -138,12 +159,17 @@ case "$1" in
       reason=round
       [ "$r" -le "$cap" ] || reason=cap-critical
       printf 'review-seat plan-round=%s primary=%s fallback=- reason=%s cap=%s\n' "$r" "$judge" "$reason" "$cap"
-    elif [ "$r" -eq 1 ] && reviewers_on; then
-      printf 'review-seat plan-round=1 primary=panel:plan fallback=%s reason=round cap=%s\n' "$claude" "$cap"
-    elif [ "$r" -eq 1 ]; then
-      printf 'review-seat plan-round=1 primary=%s fallback=- reason=reviewers-off cap=%s\n' "$claude" "$cap"
     else
-      printf 'review-seat plan-round=%s primary=%s fallback=- reason=round cap=%s\n' "$r" "$OPUS" "$cap"
+      floor plan-round "$OPUS"
+      claude=$FLOOR_SEAT below=""
+      [ "$claude" != skip ] || below=" floor=$FLOOR_FAMILY"
+      if [ "$r" -eq 1 ] && reviewers_on; then
+        printf 'review-seat plan-round=1 primary=panel:plan fallback=%s reason=round cap=%s%s\n' "$claude" "$cap" "$below"
+      elif [ "$r" -eq 1 ]; then
+        printf 'review-seat plan-round=1 primary=%s fallback=- reason=reviewers-off cap=%s%s\n' "$claude" "$cap" "$below"
+      else
+        printf 'review-seat plan-round=%s primary=%s fallback=- reason=round cap=%s%s\n' "$r" "$claude" "$cap" "$below"
+      fi
     fi
     exit 0 ;;
   --ruling)
@@ -151,13 +177,14 @@ case "$1" in
     [ $# -ge 1 ] || usage
     kinds=$1; shift
     [[ "$kinds" =~ ^[a-z-]+(,[a-z-]+)*$ ]] || die "not a ruling kind: $kinds"
-    simple=1 residual=0 preflight=0
+    simple=1 residual=0 preflight=0 final=0
     for kind in ${kinds//,/ }; do
       case $kind in
         cannot-verify) ;;
         preflight) simple=0 preflight=1 ;;
-        final-residual) simple=0 residual=1 ;;
-        plan-conflict|breaker|blocked-plan|acceptance-ambiguous) simple=0 ;;
+        final-residual) simple=0 residual=1 final=1 ;;
+        acceptance-ambiguous) simple=0 final=1 ;;
+        plan-conflict|breaker|blocked-plan) simple=0 ;;
         *) die "not a ruling kind: $kind" ;;
       esac
     done
@@ -180,6 +207,8 @@ case "$1" in
     elif [ "$preflight" -eq 1 ] && [ "$intricate" -eq 1 ]; then reason=intricate
     else reason=routine
     fi
+    # The final review's rulings keep their seat whatever the session's model.
+    if [ "$final" -eq 0 ]; then floor ruling "$seat"; seat=$FLOOR_SEAT; fi
     printf 'review-seat ruling=%s tasks=%s primary=%s fallback=- reason=%s\n' "$kinds" "${ids:-plan}" "$seat" "$reason"
     exit 0 ;;
   --final)
@@ -208,12 +237,13 @@ done <<<"$evs"
 [ "$max_risk" -ge 3 ] || die "Task $n is risk $max_risk: only a risk-3 task gets a per-task review"
 
 # An **Executor:** line changes nothing: the session implements every task.
+floor task-review "$OPUS"
 if reviewers_on; then
-  primary=panel:heavy+judge-opus fallback=$OPUS reason=risk
+  primary=panel:heavy+${FLOOR_SEAT#dforge:} fallback=$FLOOR_SEAT reason=risk
 else
   # No external reviewer is open for this session, so there is nothing left
   # to fall back to.
-  primary=$OPUS fallback=- reason=reviewers-off
+  primary=$FLOOR_SEAT fallback=- reason=reviewers-off
 fi
 
 printf 'review-seat task=%s primary=%s fallback=%s reason=%s\n' "$n" "$primary" "$fallback" "$reason"
