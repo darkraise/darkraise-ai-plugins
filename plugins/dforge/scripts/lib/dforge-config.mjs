@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import SCHEMA, { RETIRED, isValidValue, listNames, resolveStored } from "../../config/schema.mjs";
 import { acquireLock } from "./darkmem-mirror.mjs";
+import { resolveCodex, schema as codexSchema } from "./codex-config.mjs";
 
 export class SettingError extends Error {}
 
@@ -268,12 +269,19 @@ function brokenFileLine(file) {
 
 // One line naming the skill-enforced keys that differ from their defaults, for
 // the session-start hook and the skills; empty when every one is at its default.
-// Codex runs autoRun=on as off, so a key that autoRun makes inert stays in force there.
+// Native settings have their own scopes and controller; Claude keeps its original policy.
 export function workflowLine(env = process.env, host = "claude") {
+  if (host === 'codex') {
+    const { values } = resolveCodex(process.cwd(), env);
+    const parts = Object.entries(codexSchema)
+      .filter(([key, spec]) => key === 'autoRun' || (spec.enforcedBy === 'skill' && values[key] !== spec.default))
+      .map(([key]) => `${key}=${values[key]}`);
+    return `dforge settings in force (each replaces the matching question or default in the skills): ${parts.join('; ')}`;
+  }
   const broken = brokenFileLine(configPath(env));
   if (broken) return broken;
   const values = resolve(env, () => {});
-  const inert = (spec) => spec.inertWhen && !(host === "codex" && spec.inertWhen.key === "autoRun")
+  const inert = (spec) => spec.inertWhen
     && values[spec.inertWhen.key] === spec.inertWhen.value;
   const parts = Object.entries(SCHEMA)
     .filter(([key, spec]) => spec.enforcedBy === "skill" && values[key] !== spec.default && !inert(spec))
@@ -537,13 +545,15 @@ function repairOptions(args) {
 export function main(argv, env = process.env, out = process.stdout) {
   const [command, ...rest] = argv;
   try {
+    const native = Boolean(env.CODEX_THREAD_ID || env.CODEX_SESSION_ID || env.DFORGE_CODEX_RUN_ID);
     if (command === "get" && rest.length === 1 && rest[0] === "--json") {
-      out.write(`${JSON.stringify(resolve(env))}\n`);
+      out.write(`${JSON.stringify({ ...resolve(env), ...(native ? resolveCodex(process.cwd(), env).values : {}) })}\n`);
       return 0;
     }
     if (command === "get" && rest.length === 1) {
       need(rest[0]);
-      out.write(`${resolve(env)[rest[0]]}\n`);
+      const values = native && codexSchema[rest[0]] ? resolveCodex(process.cwd(), env).values : resolve(env);
+      out.write(`${values[rest[0]]}\n`);
       return 0;
     }
     if (command === "set" && rest.length === 2) { setValue(rest[0], rest[1], env); return 0; }

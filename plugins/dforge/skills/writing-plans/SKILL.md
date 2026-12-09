@@ -3,6 +3,9 @@ name: writing-plans
 description: Use when you have a spec or requirements for a multi-step task, before touching code
 ---
 
+**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+
+
 # Writing Plans
 
 ## Overview
@@ -41,8 +44,7 @@ into sub-project specs during brainstorming. If it wasn't, suggest breaking this
 into separate plans — one per subsystem. Each plan should produce working,
 testable software on its own.
 Under `autoRun=on` the spec covers the whole request by design: write one plan for it, never suggest a split,
-and take a later change of scope through the ruling seat's AMEND path. That
-holds on Claude Code; on a Codex host `on` behaves as `off`.
+and take a later change of scope through the ruling seat's AMEND path. On Codex, follow [the native controller](../../reference/codex-auto-run.md).
 
 ## File Structure
 
