@@ -408,7 +408,7 @@ check "A18: with two slots the first two overlap and the third starts after one 
 (cd "$W1" && exec bash "$SUITE" -- bash -c "sleep 120; echo h17" >/dev/null 2>&1) &
 hp=$!
 sleep 1
-kids=$(pgrep -P "$hp" | tr '\n' ' ')
+kids=""; for c in $(pgrep -P "$hp"); do kids="$kids $c $(pgrep -P "$c" | tr '\n' ' ')"; done
 (cd "$TMP/other" && bash "$SUITE" -- bash -c "echo w17 > $TMP/w17" >/dev/null 2>&1) &
 wp=$!
 sleep 1
