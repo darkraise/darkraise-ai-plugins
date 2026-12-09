@@ -3,6 +3,9 @@ name: resume-execution
 description: Use when continuing a plan's execution in a fresh session after a handoff or compaction - verifies the worktree against the ledger, reloads the durable record, and hands control to the plan's execution skill
 ---
 
+**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+
+
 # Resume Execution
 
 **Announce at start:** "I'm using the resume-execution skill to pick up <plan>."
@@ -18,6 +21,7 @@ session from memory or from a summary.
    when it names none, it is the path
    `bash <plugin-root>/scripts/dforge-path handoff PLAN_FILE` prints. Claim it
    before anything else: `scripts/handoff claim <the handoff>`.
+   - Exit 6: no session identity was available; no claim was acquired. Read and ask the open questions, then resolve exclusive ownership before execution.
    - Exit 0: this session holds it. A `no handoff file at <path>` note means
      nothing was written there yet; the ledger and `git log` are the record.
    - `open questions: <n> — …` below the claim line: the handoff's

@@ -3,6 +3,9 @@ name: systematic-debugging
 description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
 ---
 
+**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+
+
 # Systematic Debugging
 
 ## Overview
@@ -12,13 +15,15 @@ a symptom leaves the cause in place, so the failure comes back somewhere else.
 
 ## Fast Mode
 
+On Codex, consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
+
 Before Phase 1, unless `fastMode=off`, ask once:
 "Fast mode, fast mode for this session, or the full dforge flow?" (the
 AskUserQuestion tool where the host has it). Fast mode fixes the bug the way plain Claude Code would; the full
 flow is the four phases below.
 Recommend the full flow when the failure is intermittent, spans components or
 has already resisted a fix, and fast mode for a plain, local failure. Take fast
-mode without asking when the request asks for it or for speed, or under
+mode without asking when the request asks for fast mode, or (Claude Code only) for speed, or under
 `fastMode=always`. Never offer it as a dispatched subagent, while a plan is
 executing, or during an auto run.
 

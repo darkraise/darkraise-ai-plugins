@@ -169,7 +169,7 @@ echo "## Handoff"
 # from their own checkout (the primary's for the mirror). A recompute that
 # finds nothing left to resume (exit 6) deletes the handoff, unless a live
 # session other than this one claims it; adhoc handoffs are only listed.
-sid=${CLAUDE_CODE_SESSION_ID:-}
+sid=$(session_current)
 claims="$(dforge_dir state "$(dr_native_path "$primary")")/handoff/claims"
 mirror_dir=""
 [ "$_DFORGE_PROGRESS_STORE" != darkmem ] || mirror_dir=$(_dforge_path "${_DFORGE_LEDGER_ROOT%/*}/handoff")

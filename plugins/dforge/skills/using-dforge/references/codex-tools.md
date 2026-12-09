@@ -115,14 +115,9 @@ not only on an early stop: a plan finishing, a milestone audit's stop or
 close, a handoff. Add `--host codex` to a `--project`, `--draft` or `--adhoc`
 call, and end the message with the block it prints, verbatim.
 
-Codex sets no `CLAUDE_CODE_SESSION_ID`, so a `--project` or `--adhoc` write
-without `--key` exits 2. First run the same call with `--target`; the basename
-of the path it prints, without `.md`, is the key (`adhoc-<8 hex>`); pass
-`--key <key>` on the write. Mint the key once per session: `--target` prints
-a new key on every call, so pass that same `--key` on every later
-`--project` or `--adhoc` call of the session. A session that resumed an `adhoc-` handoff passes
-the key its first prompt names. This covers every such call, closing-a-milestone
-steps 2, 6 and 9 and finishing-a-development-branch Steps 1 and 7 included.
+`next-step` now uses `CODEX_THREAD_ID` (or `CODEX_SESSION_ID`) to infer the native host and a stable per-thread ad hoc key. Explicit `--host codex` and a resumed handoff's `--key` still win. If neither native nor Claude identity exists, run with `--target`, retain the key it prints, and pass that same `--key` on the write and subsequent calls. Never mint a new key for each turn.
+
+Follow [native startup and preferences](../../../reference/codex-startup.md) when entering a skill directly. It surfaces the supported workflow, worktree and finish questions instead of assuming Claude startup hooks ran.
 
 ## Invoking a skill
 

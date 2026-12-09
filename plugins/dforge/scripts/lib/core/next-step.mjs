@@ -19,7 +19,7 @@ import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } f
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
 import { internalErrorLine } from './run.mjs';
-import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
+import { fsPath, sameFile, sessionAgeText, sessionGone, currentSessionId } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
@@ -302,7 +302,7 @@ function compute(argv, opts) {
   const usage = () => fail(2, USAGE);
   const nsHandoff = opts.handoff ?? process.env.DFORGE_NEXT_STEP_HANDOFF ?? '';
 
-  let host = 'claude';
+  let host = currentSessionId().startsWith('codex-') ? 'codex' : 'claude';
   let hostGiven = 0;
   let printOnly = 0;
   let targetOnly = 0;
@@ -447,15 +447,15 @@ function compute(argv, opts) {
     launchIn = liTop;
   }
 
-  const sessionId = process.env.CLAUDE_CODE_SESSION_ID || '';
+  const sessionId = currentSessionId();
   let key = '';
   if (latestMode === 1) {
     // no key
   } else if (printOnly === 1 && nsHandoff) {
     key = basenameOf(nsHandoff, '.md');
   } else if (adhoc === 1 || project === 1) {
-    if (sessionId) key = `adhoc-${[...sessionId].slice(0, 8).join('')}`;
-    else if (keyArg) key = keyArg;
+    if (keyArg) key = keyArg;
+    else if (sessionId) key = `adhoc-${sessionId.startsWith('codex-') ? crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 8) : [...sessionId].slice(0, 8).join('')}`;
     else if (printOnly === 1 || targetOnly === 1) key = `adhoc-${crypto.randomBytes(4).toString('hex')}`;
     else fail(2, 'an --adhoc or --project handoff needs CLAUDE_CODE_SESSION_ID or --key KEY (next-step --target prints one)');
   } else {
@@ -1046,7 +1046,7 @@ function compute(argv, opts) {
     const t = now();
     let at = claimField(file, 'at');
     at = /^[0-9]+$/.test(at) ? Number(at) : t;
-    const held8 = [...held].slice(0, 8).join('');
+    const held8 = held.startsWith('codex-') ? held.slice(-8) : [...held].slice(0, 8).join('');
     if (autoRunCall(['bound']).status === 0) {
       const stop = autoRunCall(['stop', '--reason', `handoff ${key} is held by ${held8}`]).status;
       if (stop !== 0) warn(`next-step: auto-run stop failed (status ${stop}); the run is still active`);
@@ -1064,7 +1064,7 @@ function compute(argv, opts) {
     const tBranch = gitStrict(['-C', dir, 'branch', '--show-current']);
     const tWhere = tBranch ? `branch ${tBranch}` : `detached at \`${gitStrict(['-C', dir, 'rev-parse', '--short', 'HEAD'])}\``;
     let claimClause = '';
-    if (host === 'claude') claimClause = "Before anything else, claim it with dforge's `scripts/handoff claim` on that file. ";
+    if (sessionId || host === 'claude') claimClause = "Before anything else, claim it with dforge's `scripts/handoff claim` on that file. ";
     else if (key.startsWith('adhoc-')) claimClause = `When you hand off, pass \`--key ${key}\` to next-step. `;
     let enter = `If your working directory is not \`${dir}\`, enter it first.`;
     // --print writes nothing, so it records no version mismatch either.
@@ -1216,7 +1216,7 @@ function compute(argv, opts) {
   // The turn record: the Stop hooks release a turn that ends on this block,
   // written or not. Without a session id there is no turn to name.
   const writeTurnRecord = () => {
-    if (!sessionId) return;
+    if (!process.env.CLAUDE_CODE_SESSION_ID) return;
     const f = `${msysVar('HOME') || ''}/.claude/dforge/sessions/turns/${trAlnum(sessionId)}.next`;
     const tmp = `${f}.${process.pid}`;
     try {

@@ -9,6 +9,8 @@
 // active profile and enforced the version allowlist; nothing here re-checks
 // that, and nothing here names the codex executable.
 import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 
@@ -45,6 +47,7 @@ const SHUTDOWN_GRACE_MS = 5000;
 // result now travels this path. Returning normally is not an option either -
 // nothing after an emit may run.
 let reapContext = null;
+let privateData = null;
 // Set once the turn request goes out: a failure before it leaves no turn behind.
 let turnSent = false;
 
@@ -59,6 +62,7 @@ async function emit(fields) {
       reaped = false;
     }
   }
+  if (privateData) { try { fs.rmSync(privateData, { recursive: true, force: true }); } catch {} }
   process.stdout.write(`${JSON.stringify({ ...EMPTY, ...fields, reaped, turnSent })}\n`, () => process.exit(0));
   return new Promise(() => {});
 }
@@ -166,6 +170,12 @@ async function main() {
   const req = parseRequest(await readStdin());
   if (!req) await emit({ reason: "bad-request", stderr: "the request is not a valid turn object" });
 
+  // The official plugin keys brokers by workspace and CLAUDE_PLUGIN_DATA.
+  // A unique root before import isolates both normal turns and interrupts
+  // from other reviews and the user's /codex sessions, including first-run races.
+  privateData = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-codex-'));
+  process.env.CLAUDE_PLUGIN_DATA = privateData;
+  delete process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT;
   let plugin;
   try {
     plugin = await loadPlugin(root);
@@ -178,10 +188,8 @@ async function main() {
     await emit({ reason: "unavailable", stderr: String(availability.detail ?? "codex is unavailable") });
   }
 
-  // Only a broker this run caused to exist may be reaped. The broker session is
-  // keyed by workspace root and CLAUDE_PLUGIN_DATA, not by who spawned it, so a
-  // session that already existed belongs to the user's own /codex:* work and
-  // must survive. Recording its absence here is what makes the reap safe.
+  // Private storage prevents another request from replacing this broker.
+  // Keep the pre-existing check as a conservative compatibility backstop.
   let preExisting = null;
   try {
     const lifecycle = await import(

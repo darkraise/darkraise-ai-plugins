@@ -88,6 +88,8 @@ function bumpCalls() {
 }
 
 async function turn(cwd, options, label) {
+  if (process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT) throw new Error("inherited broker endpoint");
+  log(`private-data ${process.env.CLAUDE_PLUGIN_DATA || "-"}`);
   const n = bumpCalls();
   if (process.env.STUB_PROMPT_LOG) fs.writeFileSync(process.env.STUB_PROMPT_LOG, options.prompt ?? "");
   log(`${label} ${options.model || "-"}/${options.effort || "-"} sandbox=${options.sandbox ?? "-"} schema=${options.outputSchema ? "yes" : "no"} resume=${options.resumeThreadId ?? "-"} persist=${options.persistThread === true}`);

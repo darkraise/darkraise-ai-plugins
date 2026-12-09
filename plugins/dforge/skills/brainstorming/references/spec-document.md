@@ -1,3 +1,5 @@
+Before writing on Codex, run `bash <plugin-root>/scripts/dforge-path docs` in the project checkout and use the returned absolute root for `<docs>`.
+
 **Documentation:**
 
 - Write the validated design (spec) to `<docs>/specs/YYYY-MM-DD-<topic>-design.md`

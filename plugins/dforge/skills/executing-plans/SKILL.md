@@ -3,13 +3,14 @@ name: executing-plans
 description: Use when a plan's Execution line names inline mode - the session implements every task, with the whole-branch final review as its gate
 ---
 
+**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+
+
 # Executing Plans
 
 ## After compaction
 
-If this session was compacted - a compaction snapshot or summary sits above -
-your memory of the run is gone, and only the start of this file may have come
-back. Before anything else:
+After compaction, reload durable state before continuing:
 
 0. In an auto run, when `scripts/auto-run status` says setup is due, or when
    no ledger names this plan, no task has started: skip the rest of this

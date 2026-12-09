@@ -191,5 +191,20 @@ out=$(run "$(req '{}')")
 check "quoted prose: not a refusal" "$(jq -r '.refusal' <<<"$out")" "false"
 unset STUB_TURN_STATUS STUB_FINAL_MESSAGE
 
+# Concurrent adapters must not share the caller's broker storage.
+export STUB_EVENT_LOG="$TMP/private.log" STUB_MODE=ok
+export CLAUDE_PLUGIN_DATA="$TMP/caller-state" CODEX_COMPANION_APP_SERVER_ENDPOINT="caller-broker"
+mkdir -p "$CLAUDE_PLUGIN_DATA"
+printf 'keep' > "$CLAUDE_PLUGIN_DATA/owner"
+run "$(req '{}')" >/dev/null &
+one=$!
+run "$(req '{}')" >/dev/null &
+two=$!
+wait "$one"; wait "$two"
+check "broker storage is private per invocation" "$(sed -n 's/^private-data //p' "$STUB_EVENT_LOG" | sort -u | wc -l | tr -d ' ')" "2"
+check "caller storage survives" "$(cat "$CLAUDE_PLUGIN_DATA/owner")" "keep"
+while IFS= read -r dir; do check "private storage removed" "$(test -d "$dir" && echo present || echo gone)" gone; done < <(sed -n 's/^private-data //p' "$STUB_EVENT_LOG")
+unset STUB_EVENT_LOG
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

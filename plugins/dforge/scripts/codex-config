@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib/native-path.sh"
+exec node "$(dr_native_path "$HERE/lib/codex-config.mjs")" "$@"

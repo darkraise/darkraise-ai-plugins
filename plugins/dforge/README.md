@@ -35,7 +35,7 @@ Four findings from real transcripts drove the fork:
   surgical changes, goal-driven verification: in the entry point, the plan
   template and TDD.
 
-**Codex host.** Read [native-codex.md](reference/native-codex.md). Its
+**Codex host.** Start with [native startup and preferences](reference/codex-startup.md). Codex asks supported workflow, worktree and finish choices once per thread. Codex supports unattended execution through its [native controller](reference/codex-auto-run.md), and settings through `dforge:configuring-dforge` or `scripts/codex-config`. The cockpit remains Claude-only. Disable legacy `dr-superpowers`/`dr-forge` before starting a new session to avoid conflicting document paths. Read [native-codex.md](reference/native-codex.md). Its
 `codex-v5` policy routes scores 0–9 through Luna, Sol and Astra with
 the same four raw axes; judges start at Astra high; the
 Claude hooks are disabled in the native manifest. Native reviewers have
@@ -1027,7 +1027,7 @@ The same settings can be set with
 | Workflow | `lensCap` | `5` | How many specialist review lenses (security, ui-ux, silent failures, test quality, and code quality: the language lenses, type design and docs grouped by the change's stack) the final review runs at most, in that priority order. At standard depth it runs at most 2 plus test quality and code quality. `0` turns them off. `DFORGE_LENS_CAP` overrides it. |
 | Workflow | `lensMinorFrom` | `20` | The plan size, in tasks, from which the final review's lenses also report Minor findings. A smaller plan's lenses report Critical and Important findings only, so the fix wave does not triage a long Minor tail. `0` always asks for Minor findings. `DFORGE_LENS_MINOR_FROM` overrides it. |
 | Workflow | `worktree` | `ask` | `always` isolates work in a git worktree without asking, `never` works in place, `ask` keeps the consent question. |
-| Workflow | `autoRun` | `on` | `on` runs the plan, execution, review and finish unattended once you approve the written spec (Claude Code only; `off` on Codex); `ask` offers that once the design is approved; `off` never runs one. See [Auto run](#auto-run). |
+| Workflow | `autoRun` | `on` | `on` runs the plan, execution, review and finish unattended once you approve the written spec (Codex uses its native controller and defaults to `ask`); `ask` offers that once the design is approved; `off` never runs one. See [Auto run](#auto-run). |
 | Process | `processBias` | `standard` | How readily a request gets a written spec and plan: `lighter` resolves doubt to a short in-chat design, `heavier` to a spec. |
 | Process | `fastMode` | `ask` | `ask` offers fast mode before brainstorming or debugging a request; `always` takes it without asking; `off` never offers it. See [Fast mode](#fast-mode). |
 | Process | `designApproval` | `sections` | `sections` approves each design section in turn; `whole` presents the design once with one approval. No effect under `autoRun=on` on Claude Code, which presents no design; the settings view locks the row then and the session-start line leaves it out. |

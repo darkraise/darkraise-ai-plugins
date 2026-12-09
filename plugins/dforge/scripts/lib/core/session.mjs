@@ -363,8 +363,15 @@ export function sessionBeatAge(sid) {
 
 // The reason SESSION is gone (the shell's SESSION_GONE_REASON), or null while
 // it is live. find -mmin reads the real clock; the age it reports, now().
+export function currentSessionId() {
+  if (process.env.CLAUDE_CODE_SESSION_ID) return process.env.CLAUDE_CODE_SESSION_ID;
+  const id = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID || '';
+  return /^[A-Za-z0-9_-]+$/.test(id) ? `codex-${id}` : '';
+}
+
 export function sessionGone(sid) {
   if (!sid) return 'no session';
+  if (sid.startsWith('codex-')) return null;
   if (isFile(sessionBeatFile(sid))) {
     const age = sessionBeatAge(sid);
     if (age === null) return 'beat unreadable';

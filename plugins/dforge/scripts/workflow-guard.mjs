@@ -14,7 +14,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const SIBLINGS = ['dforge', 'dagents', 'dflow'];
+const SIBLINGS = ['dforge', 'dagents', 'dflow', 'dr-superpowers', 'dr-forge'];
+const LEGACY = ['dr-superpowers', 'dr-forge'];
 const MARKETPLACE = 'darkraise';
 const MARKER_DAYS = 7;
 const USAGE = 'usage: workflow-guard.mjs --host claude|codex [--self <name>] [--hook session-start]';
@@ -84,7 +85,7 @@ function projectDir(env) {
   if (env.WORKFLOW_GUARD_PROJECT_DIR) return env.WORKFLOW_GUARD_PROJECT_DIR;
   if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
   // Inside the 5 s every caller gives the whole check.
-  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000 });
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'pipe'] });
   return top.status === 0 && top.stdout.trim() ? top.stdout.trim() : process.cwd();
 }
 
@@ -142,12 +143,17 @@ function tomlPlugins(file) {
   if (text === null) return plugins;
   let current = null;
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/\s+#.*$/, '').trim();
+    const line = raw.replace(/#.*$/, '').trim();
     if (!line || line.startsWith('#')) continue;
     const table = line.match(/^\[\s*plugins\s*\.\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]$/);
     if (table) {
       current = table[1] ?? table[2] ?? table[3];
       continue;
+    }
+    if (line === '[plugins]') { current = '@plugins'; continue; }
+    if (current === '@plugins') {
+      const inline = line.match(/^["']([^"']+)["']\s*=\s*\{\s*enabled\s*=\s*(true|false)\s*,?\s*\}$/);
+      if (inline) plugins[inline[1]] = inline[2] === 'true';
     }
     if (line.startsWith('[')) {
       current = null;
@@ -159,14 +165,39 @@ function tomlPlugins(file) {
   return plugins;
 }
 
+// Let Codex parse its complete TOML configuration and installation records.
+// A supplied fixture is the same JSON contract, without invoking the client.
+function codexInstalled(env) {
+  try {
+    const result = env.WORKFLOW_GUARD_CODEX_LIST
+      ? JSON.parse(readText(env.WORKFLOW_GUARD_CODEX_LIST) || 'null')
+      : (() => {
+        const call = spawnSync('codex', ['plugin', 'list', '--marketplace', MARKETPLACE, '--json'],
+          { env, cwd: projectDir(env), encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'pipe'] });
+        if (call.error || call.status !== 0) return null;
+        return JSON.parse(call.stdout);
+      })();
+    return Array.isArray(result?.installed) ? result.installed : null;
+  } catch { return null; }
+}
+
 function codexActive(env) {
   const scopes = [
     ['project', tomlPlugins(join(projectDir(env), '.codex', 'config.toml'))],
     ['user', tomlPlugins(join(env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'))],
   ];
+  const installed = codexInstalled(env);
   const active = [];
-  for (const name of SIBLINGS) {
+  for (const name of SIBLINGS.filter(name => name !== 'dflow')) {
     const id = `${name}@${MARKETPLACE}`;
+    if (installed !== null) {
+      const entry = installed.find(item => item.pluginId === id);
+      if (entry?.enabled === true) { active.push({ name, scope: 'effective' }); continue; }
+      // Older renamed plugins may still expose cached skills but are omitted
+      // from the current marketplace listing. Check only those legacy caches.
+      if (entry || !LEGACY.includes(name) || !existsSync(join(env.CODEX_HOME || join(homedir(), '.codex'), 'plugins', 'cache', MARKETPLACE, name))) continue;
+    }
+    if (installed === null && !existsSync(join(env.CODEX_HOME || join(homedir(), '.codex'), 'plugins', 'cache', MARKETPLACE, name))) continue;
     const decided = scopes.find(([, plugins]) => typeof plugins[id] === 'boolean');
     if (decided && decided[1][id]) active.push({ name, scope: decided[0] });
   }

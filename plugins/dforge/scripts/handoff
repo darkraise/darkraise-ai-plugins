@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Usage: handoff claim FILE
+# Usage: handoff claim FILE | handoff release FILE
 #        handoff question FILE QUESTION
 #        handoff list [--checkout] [--max-age SECONDS] [DIR]
 #
-# claim: record this session (CLAUDE_CODE_SESSION_ID) as the one resuming the
+# claim: record this session (Claude id or native Codex thread id) as the one resuming the
 # handoff FILE, in the repository-wide claim file
 # <primary>/<state>/handoff/claims/<key>, taken under claims/.lock. Exit 0
 # when claimed ("claimed <key>"), taken over from a gone session ("took over
 # the claim of <id8> (gone: <reason>)"), or not claimed because FILE is
-# missing or no session id is set; exit 3 when a live session holds it ("held
+# missing; exit 6 with open questions when no session id is set; exit 3 when a live session holds it ("held
 # by <id8> (live, claimed <age> ago)"), after stopping this session's auto run;
 # exit 4 when the plan or spec the handoff names belongs to a feature
 # workspace this checkout is neither in nor a lane of; exit 2 for an invalid
@@ -33,9 +33,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/lock.sh"
 . "$HERE/lib/session-live.sh"
 
-usage() { echo "usage: handoff claim FILE | handoff question FILE QUESTION | handoff list [--checkout] [--max-age SECONDS] [DIR]" >&2; exit 2; }
+usage() { echo "usage: handoff claim FILE | handoff release FILE | handoff question FILE QUESTION | handoff list [--checkout] [--max-age SECONDS] [DIR]" >&2; exit 2; }
 
-id8() { printf '%s' "${1:0:8}"; }
+id8() { case $1 in codex-*) printf '%s' "${1: -8}" ;; *) printf '%s' "${1:0:8}" ;; esac; }
 
 # claims_dir DIR — the primary checkout's claims directory, for any checkout.
 claims_dir() {
@@ -103,9 +103,26 @@ take_claim() {
   echo "claimed $key"
 }
 
+# Release only this session's claim, under the same lock as claim/write.
+release_claim() {
+  local claim=$1 sid=$2
+  [ -f "$claim" ] || return 0
+  [ -n "$sid" ] && [ "$(claim_field "$claim" session)" = "$sid" ] || { echo "handoff: another session owns this claim" >&2; return 3; }
+  rm -f "$claim"
+}
+
+cmd_release() {
+  [ $# -eq 1 ] || usage
+  local key
+  key=$(basename "$1" .md)
+  [[ $key =~ ^[A-Za-z0-9._-]+$ ]] && [ "$key" != latest ] || usage
+  claims_of "$1"
+  dr_locked "$CLAIMS/" release_claim "$CLAIMS/$key" "$(session_current)"
+}
+
 cmd_claim() {
   [ $# -eq 1 ] || usage
-  local file=$1 key dir out status stop_rc outside open sid=${CLAUDE_CODE_SESSION_ID:-}
+  local file=$1 key dir out status stop_rc outside open sid=$(session_current)
   key=$(basename "$file" .md)
   if [[ ! $key =~ ^[A-Za-z0-9._-]+$ ]] || [ "$key" = latest ]; then
     echo "handoff: invalid key $key" >&2
@@ -116,7 +133,12 @@ cmd_claim() {
     echo "handoff: $outside" >&2
     exit 4
   fi
-  if [ -z "$sid" ]; then echo "claims are Claude Code only; not claimed"; exit 0; fi
+  if [ -z "$sid" ]; then
+    echo "no session identity; not claimed"
+    open=$(open_questions "$file")
+    [ "$open" -eq 0 ] || echo "open questions: $open — ask each before any other work"
+    exit 6
+  fi
   claims_of "$file"
   dir=$CLAIMS
   out=$(dr_locked "$dir/" take_claim "$dir/$key" "$key" "$sid")
@@ -254,6 +276,7 @@ cmd_list() {
 
 [ $# -ge 1 ] || usage
 case $1 in
+  release) shift; cmd_release "$@" ;;
   claim) shift; cmd_claim "$@" ;;
   question) shift; cmd_question "$@" ;;
   list) shift; cmd_list "$@" ;;
