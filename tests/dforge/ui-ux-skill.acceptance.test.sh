@@ -719,11 +719,13 @@ t_A15() {
   cockpit_ack_start "$HX"
   date +%s > "$HX/.claude/dforge/sessions/cockpit/$SID"
   turn_start "$HX" "$SID" "$REPO"
-  (cd "$REPO" && HOME="$HX" timeout 30 bash "$AUTORUN" --session "$SID" start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
+  local sout src
+  sout=$(cd "$REPO" && HOME="$HX" timeout 30 bash "$AUTORUN" --session "$SID" start --spec docs/s.md --register docs/r.md 2>&1); src=$?
   ui_file "$REPO" src/App.tsx
   commit_path "$REPO" src/App.tsx
   o=$(stop_hook "$HX" "$SID" "$REPO" 'The dialog is done.' false "$NOUI_TRANSCRIPT")
   check "A15: an auto run bound to the session: the stop is not held" "$o" ""
+  [ -z "$o" ] || printf '       start exited %s: %s\n' "$src" "$sout"
   (cd "$REPO" && HOME="$HX" timeout 30 bash "$AUTORUN" --session "$SID" stop --reason "acceptance control" >/dev/null 2>&1)
   rm -f "$(run_state_file "$REPO")"
   o=$(stop_hook "$HX" "$SID" "$REPO" 'The dialog is done.' false "$NOUI_TRANSCRIPT")
