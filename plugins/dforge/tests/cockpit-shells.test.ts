@@ -693,8 +693,11 @@ describe('shells and remote', () => {
         await $.prompt.submit({ text: 'status?', origin: { kind: origin }, wait: false } as never)
         await $.turn.start({ text: 'status?', turnId: 'u1' })
         await $.turn.complete({ answer: 'Still running.', durationMs: 1, isAborted: false, turnId: 'u1', reason: 'answer' })
-        await clock.advance(5 * MIN)
-        expect(sentOf(w)).toHaveLength(7)
+        for (let i = 7; i <= 16; i++) {
+          await clock.advance(5 * MIN)
+          if (sentOf(w).length === i) await keepWarmTurn($, clock, `k${i}`)
+        }
+        expect(sentOf(w)).toHaveLength(12)
       })
 
     test('a keep-warm turn leaves the held Done in place and does not become its text', async ($, on) => {
@@ -711,6 +714,7 @@ describe('shells and remote', () => {
       await clock.advance(6_000)
       expect(fetches).toHaveLength(1)
       expect((fetches[0]?.body.embeds as Record<string, unknown>[])[0]?.description).toBe('Started it.')
+      expect(JSON.stringify(fetches[0]?.body)).not.toContain('Still waiting.')
     })
 
     test('a keep-warm turn sends no Done of its own', { timeoutMs: 30_000 }, async ($, on) => {
