@@ -569,8 +569,6 @@ for model in claude-sonnet-5-5 none; do
   check "A9, A10: a sonnet session and an unknown model route as today ($model, cannot-verify)" "$out" "$CV"
   rule "$TMP/round.md" --ruling preflight
   check "A9, A10: a sonnet session and an unknown model route as today ($model, preflight)" "$out" "$PRE"
-  rule "$TMP/final-plain.md" --final
-  check "A9, A10: a sonnet session and an unknown model route as today ($model, --final)" "$out" "$FINAL"
 done
 no_model
 

@@ -71,13 +71,14 @@ floor --kind requested "$OPUS"
 check "A59: a requested review is raised, never skipped" "$out" "seat=$FABLE raised-from=$OPUS model=fable"
 
 # --- each kind's treatment, below a fable session ---
-for kind in plan-round critic rereview; do
+# critic has its own row above (A11), and requested its own (A59).
+for kind in plan-round rereview; do
   floor --kind "$kind" "$OPUS"
   check "each kind's treatment: $kind is skipped" "$out" \
     "skip reason=below-session model=fable
 Review skipped: $kind — $OPUS is below the session's model (fable)"
 done
-for kind in task-review requested ruling ui-proof milestone distillation test-simplifier approach read-only; do
+for kind in task-review ruling ui-proof milestone distillation test-simplifier approach read-only; do
   floor --kind "$kind" "$OPUS"
   check "each kind's treatment: $kind is raised" "$out" "seat=$FABLE raised-from=$OPUS model=fable"
 done
