@@ -865,9 +865,7 @@ check "A71: a remote branch ci-run did not create is left in place" "$(git -C "$
 
 
 # A74: a local: command is credited by a named workflow's run; one with no run is printed as no run
-mkplan glob '.github/workflows/*.yml'
-g add -A; g commit -q -m glob-plan
-g checkout -q -b feat/glob main; printf 'g\n' > "$CR/g.txt"; g add g.txt; g commit -q -m g
+g checkout -q -b feat/glob main; mkplan glob '.github/workflows/*.yml'; printf 'g\n' > "$CR/g.txt"; g add -A; g commit -q -m g
 run_at 801 validate.yml
 cpush glob
 has "A74: a named workflow with a run credits the local: command" "$out" "covered: node k.mjs"
