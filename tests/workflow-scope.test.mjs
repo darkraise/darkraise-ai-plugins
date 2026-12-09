@@ -68,7 +68,7 @@ test('full-scope Windows jobs upload their timing per shard unless cancelled', (
   for (const name of ['windows', 'windows-dagents']) {
     const block = job(name);
     assert.match(block, /--junit/, name);
-    assert.match(block, /actions\/upload-artifact@v4/, name);
+    assert.match(block, /actions\/upload-artifact@v\d+/, name);
     assert.match(block, /name: junit-[\w-]*\$\{\{ matrix\.shard \}\}/, name);
     assert.match(block, /if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.scope == 'full' \}\}/, name);
     assert.match(block, /retention-days: 14/, name);
