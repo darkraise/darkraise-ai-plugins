@@ -1045,5 +1045,108 @@ if [ -d "$UF" ]; then
   lacks "A78: a - duration adds nothing" "$uout" "NaN"
 fi
 
+
+# ------------------------------------------------- task-step: A58 and A77
+TS="$P/scripts/task-step"
+TR2="$TMP/tsrepo"; mkrepo "$TR2"; mkdir -p "$TR2/docs/dforge/plans" "$TR2/lib"
+TS_PLAN=docs/dforge/plans/2026-12-09-ts.md
+cat > "$TR2/$TS_PLAN" <<'PLAN'
+# TS Implementation Plan
+
+**Goal:** Demo.
+
+**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 6
+
+**Task check:** selected — gates.md task gates by path
+
+**Integration check:** `bash full.sh`
+
+**CI:** none
+
+## Task index
+
+1. Lib thing
+2. Docs thing
+
+### Task 1: Lib thing
+
+**Files:**
+- Create: `lib/a.sh`
+
+**Implementer:** dforge:impl-sonnet-high
+**Evaluation:** files 1 - spec 1 - coupling 1 - risk 3 = 6
+
+- [ ] **Step 1: Do it**
+
+### Task 2: Docs thing
+
+**Files:**
+- Create: `docs/b.md`
+
+**Implementer:** dforge:impl-sonnet-high
+**Evaluation:** files 1 - spec 1 - coupling 1 - risk 3 = 6
+
+- [ ] **Step 1: Do it**
+PLAN
+mkdir -p "$TR2/docs/dforge"
+cat > "$TR2/docs/dforge/gates.md" <<'GATES'
+# Gates
+
+## 1. Lib check
+Command: `bash check-lib.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: lib/*
+Budget: 30s
+
+## 2. Always check
+Command: `bash always.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Budget: 30s
+GATES
+echo 0 > "$TR2/lib/a.sh"; git -C "$TR2" add -A; git -C "$TR2" commit -q -m base
+tsrun() { out=$(cd "$TR2" && env DFORGE_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 bash "$TS" "$@" 2>"$TMP/ts-err"); st=$?; err=$(cat "$TMP/ts-err"); }
+(cd "$TR2" && bash "$P/scripts/task-brief" --open "$TS_PLAN" 1 >/dev/null 2>&1; bash "$P/scripts/task-brief" --open "$TS_PLAN" 2 >/dev/null 2>&1)
+echo 1 > "$TR2/lib/a.sh"; printf 'd\n' > "$TR2/docs/b.md"; git -C "$TR2" add -A; git -C "$TR2" commit -q -m work
+TSWS=$(cd "$TR2" && bash "$P/scripts/sdd-workspace" "$TS_PLAN" | tr -d '\r')
+tsrun review "$TS_PLAN" 1
+check "A77: review on a risk-3 task with two selected task gates records one suite joined with &&, in manifest order" \
+  "$(jq -r '.suite // empty' "$TSWS/task-1-step.json" | tr -d '\r')" "bash check-lib.sh && bash always.sh"
+tsrun review "$TS_PLAN" 2
+check "A77: a task whose files match one path gate plus the no-Paths gate records those two" \
+  "$(jq -r '.suite // empty' "$TSWS/task-2-step.json" | tr -d '\r')" "bash always.sh"
+# no gate selected: a manifest with only a non-matching gate
+cat > "$TR2/docs/dforge/gates.md" <<'GATES'
+# Gates
+
+## 1. Elsewhere
+Command: `bash elsewhere.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: nowhere/*
+Budget: 30s
+GATES
+git -C "$TR2" add -A; git -C "$TR2" commit -q -m 'no match'
+rm -f "$TSWS/task-1-step.json"
+tsrun review "$TS_PLAN" 1
+check "A77: with none selected the step records no suite (a step file exists)" "$([ -f "$TSWS/task-1-step.json" ] && echo file):$(jq -r '.suite // empty' "$TSWS/task-1-step.json" | tr -d '\r')" "file:"
+
+# A58: rereview on a fable session
+mkdir -p "$HOME/.claude/dforge/sessions/state"
+model_state claude-fable-5-2
+printf -- '- lib/a.sh: wrong value\n\nFixed.\n' > "$TSWS/task-1-fix-1.md"
+tsrun rereview "$TS_PLAN" 1
+check "A58: a missing fix commit is refused before the skip" "$([ "$st" -ne 0 ] && echo refused):$(printf '%s' "$out" | grep -c '^skip ')" "refused:0"
+echo 2 > "$TR2/lib/a.sh"; git -C "$TR2" commit -q -am fix
+tsrun rereview "$TS_PLAN" 1
+check "A58: a fable session prints the skip line for a seat below it" "$st:$(printf '%s\n' "$out" | sed -n 1,2p)" "0:skip reason=below-session model=fable
+Review skipped: rereview — dforge:judge-sonnet-high is below the session's model (fable)"
+has "A58: the step state is re-review skipped" "$out" "re-review skipped"
+lacks "A58: no seat line, so no review is dispatched" "$out" "seat:"
+
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
