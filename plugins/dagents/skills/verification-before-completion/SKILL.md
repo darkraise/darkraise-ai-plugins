@@ -35,11 +35,26 @@ BEFORE claiming any status or expressing satisfaction:
 Skip any step = lying, not verifying
 ```
 
+## A recorded pass counts
+
+`scripts/suite-run` records each pass with the tree it ran at. A recorded
+pass at the same tree, for the same command, with a clean tree then and now,
+is fresh evidence for that command: suite-run answers
+`suite: reused pass at <sha7> (<age>)`, a pass credited from a CI run
+included (a `ci:` row, `suite: reused pass at <sha7> (<age>; CI run <id>)`),
+and running the command again proves nothing more. So no gate is re-proved
+after a change the heavy run has not yet seen: during a plan, a task's own
+tests and its task checks are the evidence for that task, and the heavy tier
+runs once, at the final head
+([final-review.md](../../reference/final-review.md), **The heavy run**). A
+pass at another tree, or one remembered with no `suite:` line in this
+message, is not evidence.
+
 ## Common Failures
 
 | Claim | Requires | Not Sufficient |
 |-------|----------|----------------|
-| Tests pass | Test command output: 0 failures | Previous run, "should pass" |
+| Tests pass | Test command output: 0 failures, or `suite: reused pass` at this tree | A run at another tree, "should pass" |
 | Linter clean | Linter output: 0 errors | Partial check, extrapolation |
 | Build succeeds | Build command: exit 0 | Linter passing, logs look good |
 | Bug fixed | Test original symptom: passes | Code changed, assumed fixed |

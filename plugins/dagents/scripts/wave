@@ -18,13 +18,17 @@
 #                                      since the task forked
 #   wave clean  PLAN_FILE K BASE       remove the worktrees and refs of wave K's
 #                                      merged tasks; never forces
-#   wave check-due PLAN_FILE K   which check closes wave K: full, wave-check or none
+#   wave check-due PLAN_FILE K   which check closes wave K: wave-check; or
+#                                      task-checks and, on a second line, the
+#                                      task checks selected for the files of
+#                                      the wave's tasks as one command; or none
 # Exit: 0 done; 1 refused (overlap, conflict, not merged); 2 usage or missing
 # input; 3 the checkout is not clean; 4 the plan's waves do not parse.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
+. "$HERE/lib/gates.sh"
 
 usage() {
   echo "usage: wave list PLAN_FILE | ref PLAN_FILE N | enter PLAN_FILE N START | status PLAN_FILE K BASE | merge PLAN_FILE N BASE | clean PLAN_FILE K BASE | check-due PLAN_FILE K" >&2
@@ -232,15 +236,17 @@ case $cmd in
     range=$(awk -F'\t' -v k="$k" '$1 == k { print $2, $3 }' <<<"$w")
     [ -n "$range" ] || die 2 "the plan has no wave $k"
     read -r a b <<<"$range"
-    last=$(grep -c . <<<"$w")
-    scores=$(plan_scores "$src")
-    risk3=$(awk -F'\t' -v a="$a" -v b="$b" '$1 >= a && $1 <= b && $3 == "3" { print $1 }' <<<"$scores")
-    if [ $((k % 3)) -eq 0 ] || [ "$k" -eq "$last" ] || [ -n "$risk3" ]; then echo full; exit 0; fi
     check=$(plan_header "$src" | awk "$_PLAN_AWK"'
       stop { next }
       in_fence($0) { next }
       index($0, "**Wave check:**") == 1 { print substr($0, 16); stop = 1 }')
-    if [ -n "$(tr -d ' \t' <<<"$check")" ]; then echo wave-check; else echo none; fi
+    if [ -n "$(tr -d ' \t' <<<"$check")" ]; then echo wave-check; exit 0; fi
+    # The full check never closes a wave: it runs once, at the final head.
+    ids=()
+    n=$((10#$a))
+    while [ "$n" -le "$((10#$b))" ]; do ids+=("$n"); n=$((n + 1)); done
+    check=$(plan_selected_suite "$src" "$(dagents_docs_root "$(_plan_ctx "$plan")")/gates.md" "${ids[@]}")
+    if [ -n "$check" ]; then printf 'task-checks\n%s\n' "$check"; else echo none; fi
     ;;
 
   *) usage ;;

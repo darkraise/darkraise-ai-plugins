@@ -52,7 +52,8 @@ otherwise. A delegated task's cannot-verify item that a `check identity:` or
 no seat: log
 `Task <N>: Ruling: cannot-verify — settled by task-step check <name> — none`.
 On any exit 2, dispatch
-`dagents:judge-opus` and say why, quoting its message - except on a
+the seat `scripts/seat-floor --kind ruling dagents:judge-opus` names and say why,
+quoting its message - except on a
 Codex host, where `review-route --ruling` exits 2 on every `Host: codex` plan and the
 seat is the native judge named in Select the host first.
 
@@ -73,7 +74,8 @@ verbatim:
   `A<k>` being the item's `Amendment:` line; never copy the entry by hand. On `amended: A<k> …`, write the amendment ledger line; your next
   `task-brief` carries the amendment. On `rejected: …`, make one fresh seat
   dispatch carrying the report path, the entry's id and the rejection output;
-  a second rejection is BLOCKED. A Header amendment is confirmed by a second, independent `judge-opus` dispatch
+  a second rejection is BLOCKED. A Header amendment is confirmed by a second, independent dispatch of the seat
+  `scripts/seat-floor --kind ruling dagents:judge-opus` names,
   before `plan-amend` runs, exactly as dagents:subagent-driven-development
   §The Ruling Seat describes, including its ledger line.
 - **BLOCKED** - log `Task <N>: BLOCKED — ruling seat — <decision>`, name it in

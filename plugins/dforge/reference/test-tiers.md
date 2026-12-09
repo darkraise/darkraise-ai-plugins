@@ -8,8 +8,8 @@ full run. The Sweep tier runs in CI.
 
 | Tier | Command source | Runs |
 |---|---|---|
-| Task check | the plan header's `**Task check:**` line | beside every task review, every fix round, and inline before every task commit |
-| Full suite | the plan header's `**Integration check:**` line | tasks whose number is a multiple of 3 (and the last task) when the task check is `none`, the final review, the fix wave, finishing |
+| Task check | the `Tier: task` gates of `<docs>/gates.md`, then the plan header's `**Task check:**` command | the gates `task-brief` selects for the task's files, once before its commit |
+| Full suite | the plan header's `**Integration check:**` line | once, at the final head, after the fix wave; on CI first |
 | Sweep | the project's CI | after the push |
 
 ## Impact selection

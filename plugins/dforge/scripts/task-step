@@ -4,7 +4,10 @@
 # filled prompt to a file in the plan workspace and prints a digest: review and
 # rereview print at most 15 lines; verdict prints at most 20 lines besides one
 # line per Critical or Important finding. A task's state lives in <workspace>/task-<N>-step.json; review
-# builds it from the task's open line, which task-brief --open writes.
+# builds it from the task's open line, which task-brief --open writes. Without
+# --suite, a review whose step file names no suite yet records the task checks
+# task-brief prints for the task, joined with " && ", as the step's suite;
+# with none selected it records none.
 #
 # Usage: task-step review PLAN_FILE N [--suite COMMAND] [--suite-base SHA]
 #        task-step rereview PLAN_FILE N
@@ -14,13 +17,16 @@
 # wrote no report, or one outside the grammar; 6 a required earlier step has
 # not run, or (verdict) a tracked file changed during the review; 7 the fix
 # loop is at its two-round cap (rereview), or (verdict) the step file names a
-# suite command with no record at the review head.
+# suite command with no record at the review head; 8 (verdict) a base run
+# found the heavy-run slot busy: it prints "suite: busy" and writes no fix
+# file, base cache or timeout marker, so the same call is run again.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/timeout.sh"
 . "$HERE/lib/lock.sh"
+. "$HERE/lib/gates.sh"
 
 die() { printf 'task-step: %s\n' "$1" >&2; exit "${2:-2}"; }
 # plan_budget_line SCRIPTS CALLER PLAN_SRC LEDGER — the session budget line,
@@ -162,7 +168,10 @@ require_step_file() {
 # SECONDS (default 600). The setup is bounded by the same SECONDS and its
 # output is kept in OUT_LOG.setup.log, which is removed when no setup runs.
 # Copies the run's log to OUT_LOG and prints the command's exit code; a setup
-# that times out prints 124 and returns 0, with the setup log as OUT_LOG.
+# that times out prints 124 and returns 0, with the setup log as OUT_LOG. A
+# run that suite-run answers with the line "suite: busy" prints busy and
+# returns 0, with no OUT_LOG: the line decides, never exit 75, which COMMAND
+# may return itself. The setup takes no heavy-run slot.
 # Prints nothing, and returns 1, when the worktree cannot be made, the setup
 # fails or the run's log is missing. The header is read from $src, the amended
 # plan, when the caller has one.
@@ -212,7 +221,10 @@ run_at_base() {
     run=$(cd "$wt" && bash "$HERE/suite-run" --timeout "$secs" -- bash -c "$cmd")
     code=$?
     log=$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C sed -n 's/^log: //p' | tail -n 1)
-    if [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
+    if [ "$(printf '%s\n' "$run" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -cxF 'suite: busy')" -gt 0 ]; then
+      printf 'busy\n'
+      rc=0
+    elif [ -n "$log" ] && [ -f "$log" ] && cp "$log" "$out"; then
       printf '%s\n' "$code"
       rc=0
     fi
@@ -229,7 +241,9 @@ run_at_base() {
 # only then runs the suite at the base, for TASK_STEP_BASE_TIMEOUT seconds
 # (default 3600). A base run that cannot start writes no file, so a later call
 # tries again; one that timed out leaves task-N-base-timeout, so a later call
-# does not run it again. Every failing line counts as new meanwhile.
+# does not run it again. Every failing line counts as new meanwhile. A base
+# run the heavy-run slot kept waiting (run_at_base printed busy) writes
+# neither file and returns 8.
 # STEP_FILE has passed require_step_file in the caller.
 suite_base_lines() {
   local step=$1 n=$2 dir=${3:-} cmd base ws file marker row code log
@@ -259,6 +273,7 @@ suite_base_lines() {
     echo "task-step: no base run at ${base:0:7}; every failing line counts as new" >&2
     return 0
   fi
+  [ "$code" != busy ] || return 8
   if [ "$code" = 124 ]; then
     : > "$marker"
     echo "task-step: the base run at ${base:0:7} timed out; every failing line counts as new" >&2
@@ -284,24 +299,33 @@ drop_base_cache() {
   rm -f "$ws/task-$2-base-failures.txt" "$ws/task-$2-base-timeout" "$ws/task-$2-base.log" "$ws/task-$2-base.log.setup.log"
 }
 
-NONE_RE='^\*\*Task check:\*\*[[:space:]]*none([[:space:]]|$)'
-
-# require_scheduled_suite STEP_FILE N: exits 2 when the plan's task check
-# is none, task N is due the integration check (a multiple of 3, or
-# the last task), and neither --suite nor STEP_FILE names a suite. verdict
-# would otherwise read the task as not scheduled.
-require_scheduled_suite() {
-  local step=$1 n last
-  shift
-  [ -z "$suite_arg" ] || return 0
-  [ -z "$(jq -r '.suite // empty' "$step" 2>/dev/null | tr -d '\r')" ] || return 0
-  [[ $(plan_header_line "$src" "Task check") =~ $NONE_RE ]] || return 0
-  last=$(plan_tasks "$src" | awk -F'\t' '$1 + 0 > m { m = $1 + 0 } END { print m + 0 }')
-  for n in "$@"; do
-    if [ $((n % 3)) -eq 0 ] || [ "$n" -eq "$last" ]; then
-      die "Task $n is due the integration check (task check none): pass --suite <integration check> --suite-base <sha>"
+# selected_suite N: the task checks task-brief prints for Task N as one
+# command, joined with " && " in print order: the command text of each
+# Tier: task gate of <docs>/gates.md that applies to the task's files and that
+# a script can run, then the header's own Task check command unless it is the
+# integration check's or already there. Prints nothing when nothing is
+# selected. Reads $src, the amended plan.
+selected_suite() {
+  local gates sel cmds="" line check integ out=""
+  gates="$(dforge_docs_root "$ctx")/gates.md"
+  if [ -f "$gates" ]; then
+    while IFS= read -r sel; do
+      case $sel in run$'\t'*) cmds="$cmds${sel#run$'\t'}"$'\n' ;; esac
+    done < <(plan_task_text "$src" "$1" | plan_task_paths | gates_selected "$gates")
+  fi
+  line=$(plan_header_line "$src" 'Task check')
+  if [ -n "$line" ] && ! [[ $line =~ ^\*\*Task\ check:\*\*[[:space:]]*selected([[:space:]]|$) ]]; then
+    check=$(header_command "${line#\*\*Task check:\*\*}")
+    line=$(plan_header_line "$src" 'Integration check')
+    integ=$(header_command "${line#\*\*Integration check:\*\*}")
+    if [ -n "$check" ] && [ "$check" != none ] && [ "$check" != "$integ" ] && ! grep -qxF -- "$check" <<<"$cmds"; then
+      cmds="$cmds$check"$'\n'
     fi
-  done
+  fi
+  while IFS= read -r sel; do
+    [ -z "$sel" ] || out="${out:+$out && }$sel"
+  done <<<"$cmds"
+  printf '%s' "$out"
 }
 
 # require_suite_base BASE_SHA N: exits 2 unless --suite-base is BASE_SHA, task
@@ -390,6 +414,25 @@ rereview_transition() {
     return 6
   fi
 
+  # A re-review seat below the session's model is skipped: the round is spent
+  # and recorded, and no prompt is written, so no verdict is due for it.
+  floor_out=$(bash "$here/seat-floor" --kind rereview --plan "$plan" dforge:judge-sonnet-high 2>/dev/null | tr -d '\r')
+  case $floor_out in
+    skip\ *)
+      now=$(date +%s)
+      old_base=$(suite_base_sha "$state")
+      old_suite=$(jq -r '.suite // empty' "$state" | tr -d '\r')
+      jq --arg rh "$head_sha" --argjson r "$new_round" --argjson t "$now" \
+        '.reviewHead = $rh | .round = $r | .t0 = $t | .rereview = "skipped"' \
+        "$state" > "$tmp/state.new" && dr_replace "$state" "$tmp/state.new" \
+        || { echo "task-step: cannot update $state" >&2; return 2; }
+      drop_base_cache "$state" "$first" "$old_base" "$old_suite"
+      printf '%s\n' "$floor_out"
+      printf 'state: base %s review-head %s round %s t0 %s re-review skipped\n' \
+        "$(jq -r '.base' "$state" | tr -d '\r' | cut -c1-7)" "${head_sha:0:7}" "$new_round" "$now"
+      return 0 ;;
+  esac
+
   pkg=$(bash "$here/review-package" "$plan" "$fix_base_sha" "$head_sha") || { printf '%s\n' "$pkg" >&2; return 2; }
   diff_file=$(printf '%s\n' "$pkg" | sed -n -E '/^wrote /{s/^wrote (.*): [0-9]+ commit\(s\), [0-9]+ bytes$/\1/;p;q;}')
 
@@ -417,7 +460,7 @@ rereview_transition() {
   old_base=$(suite_base_sha "$state")
   old_suite=$(jq -r '.suite // empty' "$state" | tr -d '\r')
   jq --arg rh "$head_sha" --argjson r "$new_round" --argjson t "$now" --argjson chk "$snap" \
-    '.reviewHead = $rh | .round = $r | .t0 = $t | .reviewCheck = $chk' \
+    '.reviewHead = $rh | .round = $r | .t0 = $t | .reviewCheck = $chk | del(.rereview)' \
     "$state" > "$tmp/state.new" && dr_replace "$state" "$tmp/state.new" \
     || { echo "task-step: cannot update $state" >&2; return 2; }
   drop_base_cache "$state" "$first" "$old_base" "$old_suite"
@@ -631,7 +674,7 @@ do_review() {
   local lens_files="" lout lrc n line secs timeout_ms cmd top drops=() unexpanded snap ids_ranked id gl gr probed=0
   local template="$plugin_root/reference/prompts/task-reviewer-prompt.md"
   local judge_prompt="$ws/task-$first-review-prompt.md" panel_prompt="$ws/task-$first-review-panel-prompt.md"
-  local panel_dir="$ws/task-$first-review-panel" external_files=""
+  local panel_dir="$ws/task-$first-review-panel" external_files="" suite_rec sbase_rec
 
   if [ ! -f "$state" ]; then
     # task-brief --open recorded the base on the task's ledger line.
@@ -650,8 +693,16 @@ do_review() {
   [ -n "$head" ] || head=HEAD
   basesha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || die "bad BASE: $base"
   headsha=$(git -C "$top" rev-parse --verify --quiet "$head^{commit}") || die "bad head: $head"
-  require_scheduled_suite "$state" "$first"
   require_suite_base "$basesha" "$first"
+  # An explicit --suite overrides the selection, and a suite the step file
+  # already records stays, so a later review of the task need not repeat
+  # --suite. The selection is compared with the step's own base unless
+  # --suite-base names another.
+  suite_rec=$suite_arg sbase_rec=$suite_base_sha_arg
+  if [ -z "$suite_arg" ] && [ -z "$(jq -r '.suite // empty' "$state" | tr -d '\r')" ]; then
+    suite_rec=$(selected_suite "$first")
+    [ -z "$suite_rec" ] || [ -n "$sbase_rec" ] || sbase_rec=$basesha
+  fi
 
   # One gate per reviewer family; the digest names each family's reason when
   # no surface is open, or when a gate probed.
@@ -676,11 +727,14 @@ do_review() {
   if [ "$rrc" -eq 0 ]; then
     primary=$(route_field primary) fallback=$(route_field fallback) reason=$(route_field reason)
   else
-    primary=dforge:judge-opus fallback=- reason=route-failed
+    primary=$(bash "$HERE/seat-floor" --kind task-review --plan "$plan" dforge:judge-opus 2>/dev/null \
+      | tr -d '\r' | sed -n 's/^seat=\([^ ]*\).*/\1/p')
+    [ -n "$primary" ] || primary=dforge:judge-opus
+    fallback=- reason=route-failed
     note=" (review-route exited $rrc: $(tr -d '\r' < "$TMP/route.err" | head -n 1))"
   fi
   case $primary in
-    panel:heavy+judge-opus) tier=heavy judge=dforge:judge-opus ;;
+    panel:heavy+judge-*) tier=heavy judge=dforge:${primary#panel:heavy+} ;;
     *) judge=$primary ;;
   esac
   case $judge in dforge:*) ;; *) judge=dforge:judge-opus ;; esac
@@ -740,7 +794,7 @@ do_review() {
   old_base=$(suite_base_sha "$state")
   old_suite=$(jq -r '.suite // empty' "$state" | tr -d '\r')
   jq --arg rh "$headsha" --argjson t0 "$t0" --argjson chk "$snap" \
-    --arg suite "$suite_arg" --arg sbase "$suite_base_sha_arg" \
+    --arg suite "$suite_rec" --arg sbase "$sbase_rec" \
     '.reviewHead = $rh | .t0 = $t0 | .reviewRound = (.round // 0)
      | .reviewCheck = $chk | (if $suite == "" then . else .suite = $suite end) | (if $sbase == "" then . else .suiteBase = $sbase end)' \
     "$state" > "$TMP/state.new" && dr_replace "$state" "$TMP/state.new" || die "cannot update $state"
@@ -756,7 +810,7 @@ do_review() {
     "$(git -C "$top" rev-list --count "$basesha..$headsha")" "$diff"
   if [ "$reason" = reviewers-off ] || [ "$probed" -eq 1 ]; then printf 'gate: %s\n' "${gate:--}"; fi
   case $tier in
-    heavy) printf 'seat: panel:heavy+judge-opus prompt: %s then: %s\n' "$judge_prompt" "$judge" ;;
+    heavy) printf 'seat: %s prompt: %s then: %s\n' "$primary" "$judge_prompt" "$judge" ;;
     *) printf 'seat: %s prompt: %s%s\n' "$judge" "$judge_prompt" "$note" ;;
   esac
   if [ -n "$tier" ]; then printf 'panel: %s\ntimeout: %s\n' "$cmd" "$timeout_ms"; fi
@@ -1005,7 +1059,8 @@ plan_named_commands() {
 # Prints "<exists|baseline>\t<evidence>\t<match|mismatch>\t<check>, expect <answer>"
 # and returns 0; returns 1 for free text, an item without expect, a malformed
 # item or a check that could not run, and 2 for a baseline command the plan
-# does not name (a whole line of $named_file).
+# does not name (a whole line of $named_file), and 8 for a baseline run the
+# heavy-run slot kept waiting.
 settle_item() {
   local item=$1 base=$2 head=$3 log=$4 rest spec want got res target where sha hit ev cmd code grc
   case $item in
@@ -1058,6 +1113,7 @@ settle_item() {
       [ -n "${named_file:-}" ] && [ -r "$named_file" ] && LC_ALL=C grep -qxF -- "$cmd" "$named_file" || return 2
       [ -n "$base" ] || return 1
       code=$(run_at_base "$base" "$cmd" "$log") || return 1
+      [ "$code" != busy ] || return 8
       # Only an exit the command itself produced answers pass or fail: a
       # timeout, a command that cannot run and one that is not found go to the seat.
       ! suite_unfinished "$code" || return 1
@@ -1078,7 +1134,8 @@ settle_item() {
 # item loses its "cannot-verify: " prefix, which the digest line adds back.
 # A baseline item whose command the plan does not name (plan_named_commands)
 # is not run and is kept with " (command not named in the plan)" appended.
-# The k-th baseline item writes task-N-baseline-k.log.
+# The k-th baseline item writes task-N-baseline-k.log. Returns 8, with cvs as
+# it was, when a baseline run found the heavy-run slot busy.
 settle_cannot_verify() {
   local item out kind ev res label one line base head src_rc named_file bk=0 j seen="" open=()
   named_file=$TMP/named-commands
@@ -1105,6 +1162,8 @@ settle_cannot_verify() {
         ledger_init
         printf '%s\n' "$line" >> "$ledger"
       fi
+    elif [ "$src_rc" -eq 8 ]; then
+      return 8
     elif [ "$src_rc" -eq 2 ]; then
       open+=("${item#cannot-verify: } (command not named in the plan)")
     else
@@ -1124,26 +1183,18 @@ verdict_val() {
 }
 
 # suite_check: reads the suite record for the review head and sets suite_state
-# (none|pass|red|notrun) and suite_line; the findings a red suite adds are
+# (none|pass|red|notrun|busy) and suite_line; the findings a red suite adds are
 # written to $TMP/suite-findings, one "task, severity, file, line, summary" row
 # per new failing line, uncapped.
 suite_check() {
-  local target st rh head7 row kind code log fails nfail nnew nbase line suite_cmd next last
+  local target st rh head7 row kind code log fails nfail nnew nbase line suite_cmd
   suite_state=none suite_line="suite: none recorded"
   : > "$TMP/suite-findings"
   target=$first
   st=$ws/task-$target-step.json
   require_step_file "$st"
   suite_cmd=$(jq -r '.suite // empty' "$st" | tr -d '\r')
-  if [ -z "$suite_cmd" ]; then
-    if [[ $(plan_header_line "$src" "Task check") =~ $NONE_RE ]]; then
-      next=$(( (target / 3 + 1) * 3 ))
-      last=$(plan_tasks "$src" | awk -F'\t' '$1 + 0 > m { m = $1 + 0 } END { print m + 0 }')
-      [ "$last" -ge "$next" ] || next=$last
-      suite_line="suite: not scheduled (next at Task $next)"
-    fi
-    return 0
-  fi
+  [ -n "$suite_cmd" ] || return 0
   rh=$(jq -r '.reviewHead // empty' "$vstate" | tr -d '\r')
   head7=${rh:0:7}
   row=$(suite_row "$st" "$rh" .)
@@ -1166,6 +1217,10 @@ suite_check() {
   fi
   printf '%s\n' "$fails" > "$TMP/suite-fails"
   suite_base_lines "$st" "$target" . > "$TMP/suite-base"
+  if [ $? -eq 8 ]; then
+    suite_state=busy suite_line="suite: busy"
+    return 0
+  fi
   if [ -s "$TMP/suite-base" ]; then grep -vxF -f "$TMP/suite-base" "$TMP/suite-fails" > "$TMP/suite-new"; else cp "$TMP/suite-fails" "$TMP/suite-new"; fi
   nfail=$(grep -c '' "$TMP/suite-fails")
   nnew=$(grep -c '' "$TMP/suite-new")
@@ -1180,6 +1235,13 @@ suite_check() {
       *) line=${line//$'\t'/ }; printf '%s\tImportant\tsuite\t0\tsuite: %s fails at %s\n' "$target" "${line:0:200}" "$head7" ;;
     esac
   done < "$TMP/suite-new" > "$TMP/suite-findings"
+}
+
+# busy_exit: do_verdict's exit for a base run the heavy-run slot kept waiting.
+busy_exit() {
+  printf 'task %s: verdict from %s\n' "$first" "$rpath"
+  printf 'suite: busy\n'
+  exit 8
 }
 
 do_verdict() {
@@ -1201,6 +1263,9 @@ do_verdict() {
   elif [ "$rereview_arg" != "${r:-0}" ]; then
     die "Task $first's step file is at round ${r:-0}, not $rereview_arg" 6
   fi
+  if [ -n "$rereview_arg" ] && [ "$(jq -r '.rereview // empty' "$vstate" | tr -d '\r')" = skipped ]; then
+    die "re-review round $rereview_arg was skipped; no verdict is due" 6
+  fi
   rpath=$ws/task-$first-review-report.md
   [ -z "$rereview_arg" ] || rpath=$ws/task-$first-rereview-$rereview_arg-report.md
   mode=review
@@ -1219,6 +1284,7 @@ do_verdict() {
     printf '%s\n' "$suite_line"
     exit 7
   fi
+  [ "$suite_state" != busy ] || busy_exit
 
   : > "$TMP/serious"
   while IFS= read -r rec; do
@@ -1239,6 +1305,7 @@ do_verdict() {
     esac
   done <<<"$recs"
   settle_cannot_verify
+  [ $? -ne 8 ] || busy_exit
 
   if [ -s "$TMP/suite-findings" ]; then
     cat "$TMP/suite-findings" >> "$TMP/serious"

@@ -2,30 +2,33 @@
 
 What proves a change works in this project, in the order it must run. This file
 is read by the running-gates skill. Every gate needs a `Command` field and a
-`Green` field; the nine optional ones are `Applies`, `Evidence`, `Repo`,
-`Setup`, `Teardown`, `Known-flaky`, `Why`, `Tier` and `Budget`.
+`Green` field; the eleven optional ones are `Applies`, `Evidence`, `Repo`,
+`Setup`, `Teardown`, `Known-flaky`, `Why`, `Tier`, `Budget`, `Paths` and `CI`.
 
 ## 1. Build
 Command: `npm run build`
 Green: exit 0 with no error lines
 Evidence: output
 Tier: task
+Paths: src/* tests/*
 
 ## 2. Test suite
 Command: `npm test`
 Green: `0 failed`
 Known-flaky: the reconnect timing test under load
 Budget: 900s
+CI: ci.yml
 
 ## 3. Full-corpus sweep
 Tier: sweep
 Setup:
 ```sh
-export SAMPLE_CORPUS="$HOME/data/sample-corpus"
+export SAMPLE_CORPUS="${TMPDIR:-/tmp}/sample-corpus"
+mkdir -p "$SAMPLE_CORPUS" && tar -xzf fixtures/corpus.tgz -C "$SAMPLE_CORPUS"
 ```
 Command: `npm run test:corpus`
 Green: `0 failed`
-Teardown: `unset SAMPLE_CORPUS`
+Teardown: `rm -rf "${TMPDIR:-/tmp}/sample-corpus"`
 Applies: changes touching the parser or any decoder table
 Why: the regular run never sets the corpus variable, so the suite otherwise
   reads only the handful of in-repo fixtures and passes green over a real decoding error

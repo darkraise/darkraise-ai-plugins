@@ -102,6 +102,41 @@ printf 'q\n' > "$TURNS/s-ask.asked"
 jq -n --arg cwd "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:"s-ask",cwd:$cwd,prompt:"go"}' | bash "$START"
 check "turn-start deletes the session's marker" "$([ -e "$TURNS/s-ask.asked" ] && echo yes || echo no)" "no"
 
+# --- questions name the agent (the Pronoun rule) ---
+RULE='Questions name the agent: write "Claude" where "I", "me" or "my" would stand, and "you" only for your human partner.'
+rm -f "$TURNS/s-ask.asked"; before=$(cksum < "$LEDGER")
+err=$(ask "$PLAN" 1 'Should I merge now?' 2>&1 >/dev/null); st=$?
+check "A1: a first-person question is refused" "$st:$err" "2:ask: $RULE Found \"I\". Pass --as-written to send the question unchanged."
+check "A1: a first-person question is refused: no ledger line, no marker" "$(cksum < "$LEDGER"):$([ -e "$TURNS/s-ask.asked" ] && echo yes || echo no)" "$before:no"
+ask --as-written "$PLAN" 1 'Should I merge now?' >/dev/null 2>&1; st=$?
+check "A1: --as-written sends it unchanged" "$st:$(tail -n 1 "$LEDGER"):$(cat "$TURNS/s-ask.asked" 2>/dev/null)" "0:Task 1: waiting — Should I merge now?:Should I merge now?"
+rm -f "$TURNS/s-ask.asked"
+ask 'Should Claude merge now, or will you review first?' >/dev/null 2>&1; st=$?
+check "A2: a question that names the agent passes" "$st:$(cat "$TURNS/s-ask.asked" 2>/dev/null)" "0:Should Claude merge now, or will you review first?"
+ask 'Is i the loop index you meant?' >/dev/null 2>&1; check "A2: a lowercase i is not a first-person word" "$?" "0"
+for w in "I'm" "I'll" "I've" "I'd" me My mine MYSELF; do
+  err=$(ask "Should $w wait?" 2>&1 >/dev/null); st=$?
+  check "A1: each listed word is found: $w" "$st:$(printf '%s\n' "$err" | grep -cF "Found \"$w\".")" "2:1"
+done
+ask 'Does `I` stay in the "tell me" template for you?' >/dev/null 2>&1
+check "A44: a word inside backticks or double quotes is not checked" "$?" "0"
+ask 'Is I/O through my.cnf safe for you?' >/dev/null 2>&1; check "A63: a word touching / or . is not a word" "$?" "0"
+ask 'Is me-too or my_var or I2C fine for you?' >/dev/null 2>&1; check "A63: a word touching - _ or a digit is not a word" "$?" "0"
+template() { # template <file under the plugin> <new line> <old line>
+  check "A4: no question template holds a first-person word: $1: $2" \
+    "$([ "$(grep -cF -- "$2" "$P/$1")" -ge 1 ] && echo new):$(grep -cF -- "$3" "$P/$1"):$(ask "$2" >/dev/null 2>&1; echo $?)" "new:0:0"
+}
+template skills/receiving-code-review/SKILL.md 'Should Claude [investigate/ask/proceed]?' 'Should I [investigate/ask/proceed]?'
+template skills/receiving-code-review/SKILL.md 'Or is there usage Claude has missed?' "Or is there usage I'm missing?"
+template skills/using-git-worktrees/SKILL.md 'Should Claude set up an isolated worktree?' 'Would you like me to set up an isolated worktree?'
+template skills/brainstorming/references/user-review-gate.md 'Please review it and say if you want any changes before Claude writes the implementation plan.' 'let me know if you want to make any changes'
+template reference/finish-preference.md 'Before Claude starts: when the implementation is done and its final review is' 'Before I start:'
+template reference/finish-preference.md 'clean, what should Claude do?' 'what should I do?'
+template reference/finish-preference.md '4. Decide then: show the finish menu and wait for your answer' 'wait for my answer'
+check "A4: the finish-preference option is Decide then, and Ask me then is gone" \
+  "$(grep -cxF '4. Decide then: show the finish menu and wait for your answer' "$P/reference/finish-preference.md"):$(grep -c 'Ask me then' "$P/reference/finish-preference.md")" "1:0"
+rm -f "$TURNS/s-ask.asked"
+
 # --- the Stop hooks ---
 END="$P/scripts/turn-end.sh"; UIEND="$P/scripts/ui-turn-end.sh"; AR="$P/scripts/auto-run"
 SHOWN="$(cd "$P" && pwd)"; if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m "$SHOWN"); fi

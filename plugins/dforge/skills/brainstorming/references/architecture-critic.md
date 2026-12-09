@@ -12,7 +12,10 @@ spec whose line reads `**Depth:** full — owner` and holds no risk trigger gets
 the separate critic. On a Codex host the spec phase runs as `full` at every
 depth: the critic runs, and no Fable round does.
 
-After the self-review block, dispatch the critic once with
+After the self-review block, first run
+`scripts/seat-floor --kind critic dforge:judge-opus`. On a `skip` line dispatch
+no critic and state `Critic: skipped (below the session's model, <family>)`
+in the review request. Otherwise dispatch the critic once with
 [architecture-critic-prompt.md](architecture-critic-prompt.md): the
 spec path, the approved design sections verbatim (under `autoRun=on`, the
 spec's `## Decisions` section) and the repository root. Set `[REPORT_FILE]` to
@@ -33,7 +36,10 @@ review as one Fable did not settle, or, in an auto run started from the
 offer, deferred to the register
 ([auto-run.md](../../../reference/auto-run.md) §The spec). Two seats find more
 than one on a risky or new design, so a spec at depth `full`, which a risk or
-new-subsystem trigger gives it, keeps the separate critic round.
+new-subsystem trigger gives it, keeps the separate critic round. The one
+exception is a critic `seat-floor` skipped at depth `full`: when Fable reviews
+the spec, the critic's job folds into Fable's first round exactly as at depth
+`standard`, since the Fable seat is never below the session's model.
 
 - Fix each Blocker and High finding in the spec, or keep the design with the
   finding answered in a `## Critic findings` section at the end of the spec:
@@ -55,7 +61,8 @@ new-subsystem trigger gives it, keeps the separate critic round.
   `Critic: <b> Blocker, <h> High (<f> fixed, <a> answered), <m> Medium`,
   followed by ` (in Fable's review)` when the critic was folded into it.
   At depth light the review request says `Critic: skipped (depth light)`
-  instead, since no critic ran.
+  instead, since no critic ran; a critic `seat-floor` skipped and Fable did
+  not take over says `Critic: skipped (below the session's model, <family>)`.
 
 **The spec review's report.** Every Fable spec review round names a report
 file, `<state>/spec-review-<spec name>-<r>-report.md`, and tells the seat to

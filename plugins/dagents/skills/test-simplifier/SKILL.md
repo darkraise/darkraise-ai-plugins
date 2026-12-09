@@ -84,13 +84,14 @@ impact-selection table come from [test-tiers.md](../../reference/test-tiers.md).
 
 | Tier | What runs | When |
 |---|---|---|
-| Task check | tests affected by the change set, or the fast layers | beside every task review and before each task commit |
-| Full suite | everything the plan's Integration check names | wave checks, tasks numbered a multiple of 3 and the last task when the task check is `none`, the final review, the fix wave, finishing |
+| Task check | tests affected by the change set, or the fast layers | the gates `task-step start` selects for the task's files, beside every task review and before each task commit |
+| Full suite | everything the plan's Integration check names | once, at the final head, after the fix wave; on CI first |
 | Sweep | everything, slow layers and quarantine included | in CI after push, or nightly |
 
 Propose the tiers to your human partner as a diff to `<docs>/gates.md`: a gate
 with `Tier: task` and a `Why:` for the Task check, and a `Budget: <seconds>s`
-line on the gate whose `Command` equals the plan's `**Integration check:**`.
+line on the gate whose `Setup && Command` (its `Command` when it has no
+`Setup`) equals the plan's `**Integration check:**`.
 Add one line for `CLAUDE.md` or `AGENTS.md` naming the task-check command,
 then apply them only on approval. Moving a slow layer out of the Full suite tier
 changes what proves a merge; it is their call, not yours. A Sweep that no
@@ -148,8 +149,10 @@ scoped to the wave's module:
    strengthen a kept one, and re-run.
 4. Coverage of the module does not drop either. Both must hold.
 
-**Without one**, the faults must still be caught. Before changing anything,
-dispatch dagents:judge-opus with the *fault* prompt in
+**Without one**, the faults must still be caught. First run
+`scripts/seat-floor --kind test-simplifier dagents:judge-opus` and dispatch the
+seat its `seat=` line names; a raised seat is the session's own model. Before
+changing anything, dispatch that seat with the *fault* prompt in
 [simplify-judge.md](references/simplify-judge.md): for each candidate it names
 three to five concrete faults that candidate catches today. Then make the wave's
 changes and, for each named fault, apply it to the production code as a
@@ -161,7 +164,9 @@ the last revert, `git status --porcelain` shows no production file.
 ### Verification
 
 Commit the wave, including its ledger section with the evidence, before the
-judge runs, and dispatch dagents:judge-opus with the *ruling* prompt in
+judge runs, and dispatch the seat
+`scripts/seat-floor --kind test-simplifier dagents:judge-opus` names with the
+*ruling* prompt in
 [simplify-judge.md](references/simplify-judge.md), naming that SHA and carrying
 its `git show` output, since the judge has no Bash. The working tree stays
 clean at that SHA until the verdict returns.

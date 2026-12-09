@@ -5,19 +5,36 @@
 # last, which releases the hold for this turn only. Prints the question,
 # flattened to one line. Run inside the checkout.
 #
-# Usage: ask [PLAN_FILE N] "<question>"
+# A question names the agent: one that holds a first-person word is refused
+# unless --as-written sends it unchanged.
+#
+# Usage: ask [--as-written] [PLAN_FILE N] "<question>"
 # Exit: 0 written (with a plan and no session id: the ledger line alone);
 #       1 the ledger line was appended but the marker could not be written;
-#       2 usage: N is not a number, the question is empty, no ledger names
-#         the plan, or there is neither a plan nor CLAUDE_CODE_SESSION_ID;
-#         nothing was written.
+#       2 usage: N is not a number, the question is empty or holds a
+#         first-person word, no ledger names the plan, or there is neither a
+#         plan nor CLAUDE_CODE_SESSION_ID; nothing was written.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib/roots.sh"
 . "$here/lib/ask-marker.sh"
 . "$here/lib/plan.sh"
 
-usage() { echo 'usage: ask [PLAN_FILE N] "<question>"' >&2; exit 2; }
+RULE='Questions name the agent: write "Claude" where "I", "me" or "my" would stand, and "you" only for your human partner.'
+
+# Prints the first first-person word of TEXT, or nothing. Backtick and
+# double-quote spans are dropped first; a word stands alone when neither
+# neighbour is a letter, a digit, "/", ".", "-" or "_".
+first_person_word() {
+  local text re edge='[^A-Za-z0-9/._-]'
+  text=$(printf '%s' "$1" | sed 's/`[^`]*`/ /g; s/"[^"]*"/ /g')
+  re="(^|$edge)(I'll|I've|I'm|I'd|I|[Mm][Yy][Ss][Ee][Ll][Ff]|[Mm][Ii][Nn][Ee]|[Mm][Ee]|[Mm][Yy])(\$|$edge)"
+  if [[ $text =~ $re ]]; then printf '%s\n' "${BASH_REMATCH[2]}"; fi
+}
+
+usage() { echo 'usage: ask [--as-written] [PLAN_FILE N] "<question>"' >&2; exit 2; }
+as_written=0
+if [ "${1:-}" = --as-written ]; then as_written=1; shift; fi
 case $# in
   1) plan="" n="" question=$1 ;;
   3) plan=$1 n=$2 question=$3 ;;
@@ -26,6 +43,13 @@ esac
 
 question=$(printf '%s' "$question" | tr '\n\t\r' '   ' | sed 's/  */ /g; s/^ //; s/ $//')
 [ -n "$question" ] || { echo "ask: the question is empty" >&2; exit 2; }
+if [ "$as_written" = 0 ]; then
+  word=$(first_person_word "$question")
+  if [ -n "$word" ]; then
+    printf 'ask: %s Found "%s". Pass --as-written to send the question unchanged.\n' "$RULE" "$word" >&2
+    exit 2
+  fi
+fi
 sid=${CLAUDE_CODE_SESSION_ID:-}
 ledger=""
 if [ -n "$plan" ]; then

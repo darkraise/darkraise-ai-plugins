@@ -127,20 +127,119 @@ check "plain brief: prints no brief body" "$(grep -c '^--- brief ---$' <<<"$out"
 check "plain brief: no assigned line for task 2" "$(grep -c '^Task 2:' "$LEDGER")" "0"
 has "plain brief: prints the task check" "$out" "task check: bash t.sh"
 
-# The integration check is due on every third task and the last.
-for t in 1 2 3; do
-  run bash "$BRIEF" docs/none.md "$t"
-  case $t in
-    3) has "none: task 3 names the integration check" "$out" "task check: none; the integration check is due: bash all.sh" ;;
-    *) has "none: task $t says it is not due" "$out" "task check: none; the integration check is not due" ;;
-  esac
+# --- the task check: the manifest's task gates by path, then the header's command ---
+task_checks() { grep '^task check' <<<"$out" | tr '\n' ';'; }
+# No brief names the integration check, at a multiple of 3 or at the last task.
+printf '\n### Task 4: fourth\n\n**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0\n' > "$TMP/task4"
+cat docs/none.md "$TMP/task4" > docs/none4.md
+sed 's/^\*\*Task check:\*\* .*/**Task check:** `bash all.sh`/' docs/plan.md | cat - "$TMP/task4" > docs/same4.md
+sed 's/^\*\*Integration check:\*\* .*/**Integration check:** bash all.sh/' docs/same4.md > docs/bare4.md
+sed '/^\*\*Task check:\*\*/d' docs/plan.md | cat - "$TMP/task4" > docs/unset4.md
+for row in "none4|none — full suite every 3 tasks" "same4|a task check equal to the integration check" \
+    "bare4|a task check equal to a bare integration check" "unset4|no Task check line"; do
+  for t in 3 4; do
+    run bash "$BRIEF" "docs/${row%%|*}.md" "$t"
+    check "A31: the integration check is never a task check: ${row#*|}, task $t" "$(task_checks)" \
+      "task check: none — the task's own tests;"
+  done
 done
-sed 's/^\*\*Integration check:\*\* .*/**Integration check:** bash all.sh/' docs/none.md > docs/bare.md
-run bash "$BRIEF" docs/bare.md 3
-has "none: a bare Integration check names its command" "$out" "task check: none; the integration check is due: bash all.sh"
-sed '/^\*\*Task check:\*\*/d' docs/plan.md > docs/unset.md
-run bash "$BRIEF" docs/unset.md 1
-has "unset: no Task check line says to run the full suite" "$out" "task check: no **Task check:** line; run the full suite once before committing"
+
+# The Task-check fixture: four task gates, two of them bound to paths.
+sed 's/^|//' > docs/sel.md <<'PLAN'
+|# Selected Fixture
+|
+|**Goal:** Fixture.
+|
+|**Execution:** inline — `claude --model opus --effort high` — fixture
+|
+|**Task check:** selected — gates.md task gates by path
+|**Integration check:** `bash all.sh`
+|
+|### Task 1: a
+|
+|**Files:**
+|- Modify: `src/a/x.js`
+|
+|**Evaluation:** files 1 - spec 1 - coupling 1 - risk 3 = 6
+|
+|### Task 2: notes
+|
+|**Files:**
+|- Modify: `docs/n.md`
+|
+|**Evaluation:** files 0 - spec 0 - coupling 0 - risk 0 = 0
+PLAN
+run bash "$BRIEF" --open docs/sel.md 2
+check "A30: nothing selected, no header command" "$(task_checks)" "task check: none — the task's own tests;"
+MANIFEST=$(bash "$P/scripts/dforge-path" docs gates.md)
+mkdir -p "$(dirname "$MANIFEST")"
+sed 's/^|//' > "$MANIFEST" <<'GATES'
+|# Gates
+|
+|## 1. Validate
+|Tier: task
+|Command: `node v.mjs`
+|Evidence: exit
+|
+|## 2. A
+|Tier: task
+|Paths: src/a/*
+|Command: `node a.mjs`
+|Evidence: exit
+|
+|## 3. B
+|Tier: task
+|Paths: src/b/*
+|Command: `node b.mjs`
+|Evidence: exit
+|
+|## 4. Other
+|Tier: task
+|Repo: ../o
+|Command: `node o.mjs`
+GATES
+SKIP4="task check: gate 4 skipped — Repo needs dforge:running-gates;"
+run bash "$BRIEF" --open docs/sel.md 1
+check "A29: the brief prints the gates whose paths match" "$(task_checks)" \
+  "task check: node v.mjs;task check: node a.mjs;$SKIP4"
+run bash "$BRIEF" docs/sel.md 2
+check "A29: a task gate with no Paths is printed for every task" "$(task_checks)" "task check: node v.mjs;$SKIP4"
+run bash "$BRIEF" docs/plan.md 1
+check "A29: a header that holds its own command keeps it, after the gate lines" "$(task_checks)" \
+  "task check: node v.mjs;${SKIP4}task check: bash t.sh;"
+sed 's/^\*\*Task check:\*\* .*/**Task check:** `node v.mjs` — gate 1/' docs/sel.md > docs/sel-dup.md
+run bash "$BRIEF" docs/sel-dup.md 1
+check "A76: a header command equal to a gate's command prints once" "$(task_checks)" \
+  "task check: node v.mjs;task check: node a.mjs;$SKIP4"
+sed 's/^|//' >> "$MANIFEST" <<'GATES'
+|
+|## 5. Stack
+|Tier: task
+|Command: `node s.mjs`
+|Teardown: `node down.mjs`
+|Evidence: exit
+|
+|## 6. Look
+|Tier: task
+|Command: `node l.mjs`
+|
+|## 7. Lines
+|Tier: task
+|Command:
+|  node m.mjs
+|  node n.mjs
+|Evidence: exit
+|
+|## 8. Full
+|Tier: branch
+|Command: `node full.mjs`
+|Evidence: exit
+GATES
+run bash "$BRIEF" docs/sel.md 2
+check "A60: a task gate a script cannot run and judge is skipped with its reason" "$(task_checks)" \
+  "task check: node v.mjs;${SKIP4}task check: gate 5 skipped — Teardown needs dforge:running-gates;task check: gate 6 skipped — Evidence needs dforge:running-gates;task check: gate 7 skipped — Command needs dforge:running-gates;"
+rm -f "$MANIFEST"
+rmdir "$(dirname "$MANIFEST")" 2>/dev/null || true
 
 # --- task-step review needs no start after --open ---
 rm -f "$WS/task-1-step.json"

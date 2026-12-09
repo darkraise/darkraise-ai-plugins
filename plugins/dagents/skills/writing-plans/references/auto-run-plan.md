@@ -10,7 +10,7 @@ first. Then nothing in this skill waits on your human partner:
   when it is `ask`). In place, write `sequential` whatever the spec says when `scripts/auto-run status` prints `isolation in-place`:
   a wave's checkout must be clean, and the carried paths never are.
 - **An approach or planning choice** you would ask about goes to
-  `dagents:judge-opus` first, then the ladder in auto-run.md §Rulings.
+  the seat `scripts/seat-floor --kind ruling dagents:judge-opus` names first, then the ladder in auto-run.md §Rulings.
   dagents:selecting-approaches runs as usual otherwise.
 - **The executor offer:** tick only what a constraint ticks without asking;
   start no timed question. In place, tick nothing when `scripts/auto-run status` prints `isolation in-place`.

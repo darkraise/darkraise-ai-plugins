@@ -23,10 +23,12 @@ check "exists: ${1:-references/gates-template.md}" \
 # The template is the worked example the format documents, so it must satisfy
 # the format. Line classes are enumerated rather than rejected by exclusion:
 # an H1, prose before the first gate, a gate heading, a blank line, a Field:
-# line with one of the eleven names, a two-space continuation, or a fenced line.
-awk_out=$(awk '
+# line with one of the thirteen names, a two-space continuation, or a fenced line.
+# format_findings FILE — one line per place FILE leaves the format.
+format_findings() {
+  awk '
   BEGIN {
-    split("Command Green Applies Evidence Repo Setup Teardown Known-flaky Why Tier Budget", f, " ")
+    split("Command Green Applies Evidence Repo Setup Teardown Known-flaky Why Tier Budget Paths CI", f, " ")
     for (i in f) field[f[i]] = 1
     split("output exit image judgment", e, " ")
     for (i in e) ev[e[i]] = 1
@@ -64,12 +66,56 @@ awk_out=$(awk '
       v = $0; sub(/^Budget:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
       if (v !~ /^[0-9]+s$/) print "bad budget: " v
     }
+    if (name == "Paths") {
+      v = $0; sub(/^Paths:[ \t]*/, "", v); gsub(/`/, "", v); sub(/[ \t]+$/, "", v)
+      if (v == "") print "bad paths: no pattern"
+    }
+    if (name == "CI") {
+      v = $0; sub(/^CI:[ \t]*/, "", v); gsub(/`/, "", v); sub(/[ \t]+$/, "", v)
+      split(v, w, /[ \t]+/)
+      if (w[1] !~ /\.ya?ml$/) print "bad ci: " v
+    }
     next
   }
   { print "stray line: " $0 }
   END { if (seen_gate && !(cmd && grn)) print "gate " prev " missing Command or Green" }
-' <(tr -d '\r' < "$TPL") 2>&1)
-check "template satisfies the documented format" "$awk_out" ""
+' <(tr -d '\r' < "$1") 2>&1
+}
+check "template satisfies the documented format" "$(format_findings "$TPL")" ""
+
+# The shipped template is read with the parser the scripts use, so this suite
+# and they cannot disagree about which gate holds a field.
+. "$P/scripts/lib/gates.sh"
+SHIPPED="$P/skills/running-gates/references/gates-template.md"
+with_paths=0 with_ci=0
+for n in $(gates_numbers "$SHIPPED"); do
+  [ -z "$(gates_field "$SHIPPED" "$n" Paths)" ] || with_paths=$((with_paths + 1))
+  [ -z "$(gates_field "$SHIPPED" "$n" CI)" ] || with_ci=$((with_ci + 1))
+done
+check "A48: the template's gates carry Paths and CI" \
+  "$([ "$with_paths" -ge 1 ] && [ "$with_ci" -ge 1 ] && echo yes || echo "Paths on $with_paths gates, CI on $with_ci")" "yes"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+
+# manifest FILE LINE... — a one-gate manifest holding those extra field lines.
+manifest() {
+  local file="$1"
+  shift
+  { printf '# Gates\n\n## 1. Unit\nCommand: `node a.mjs`\nGreen: exit 0\n'; printf '%s\n' "$@"; } > "$file"
+}
+
+manifest "$TMP/fields.md" 'Paths: src/* tests/*' 'CI: validate.yml scope=slice from={base}'
+check "A48: a manifest with Paths and CI lines satisfies the format" "$(format_findings "$TMP/fields.md")" ""
+manifest "$TMP/yaml.md" 'CI: `ci.yaml`'
+check "A48: a CI value may name a .yaml file" "$(format_findings "$TMP/yaml.md")" ""
+manifest "$TMP/empty-paths.md" 'Paths:'
+check "A48: a Paths line with no pattern is reported" "$(format_findings "$TMP/empty-paths.md")" "bad paths: no pattern"
+manifest "$TMP/bad-ci.md" 'CI: scope=slice validate.yml'
+check "A48: a CI value whose first word names no workflow file is reported" \
+  "$(format_findings "$TMP/bad-ci.md")" "bad ci: scope=slice validate.yml"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

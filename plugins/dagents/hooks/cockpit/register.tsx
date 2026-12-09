@@ -38,11 +38,13 @@ import {
   budgetFor,
   collapsedFrom,
   collapsedToggled,
+  clip,
   commandLine,
   duration,
   elapsed,
   endsOnSentinel,
   finalLimitFor,
+  firstPersonWord,
   runLimits,
   finishLine,
   fitBand,
@@ -82,6 +84,7 @@ import {
   hasUnresolvedRows,
   runList,
   shellAge,
+  shellName,
   runsWidth,
   SECTIONS,
   BAND_SEGMENTS,
@@ -207,7 +210,8 @@ function reconcilePrompt(root: string): string {
 // The tools that wait on the person by their nature: their dialog is the question.
 const ASKING_TOOLS = ['AskUserQuestion', 'ExitPlanMode']
 // The endings of a main turn that asks the person to pick: dagents's finish menu and its confirmations.
-const ASKING_ENDS = /(Which option\?|Type 'discard' to confirm\.?|Ask me then: show the finish menu\.?)$/
+const ASKING_ENDS = /(Which option\?|Type 'discard' to confirm\.?|Decide then: show the finish menu\.?)$/
+const QUESTION_RULE = 'Questions name the agent: write "Claude" where "I", "me" or "my" would stand, and "you" only for your human partner.'
 // Permission modes in which an "ask" is settled without the person.
 const UNATTENDED_MODES = ['auto', 'bypassPermissions', 'dontAsk']
 // The skills that run a plan's tasks in this session.
@@ -732,6 +736,7 @@ export const register: Register = on => {
     if (await standsDown($)) return next(e)
     if (e.agentId !== undefined) return next(e)
     S.isMainTurn = true
+    S.dialogDenials = 0
     S.isMainTurnEnding = false
     S.isCompactCut = false
     if (S.resumePrompt !== null && e.text === S.resumePrompt) {
@@ -959,6 +964,26 @@ export const register: Register = on => {
           // worktree add through, since it judges only git writes.
         }
         return { deny: `dagents: this session is already in a linked worktree (${top}). Work here, on a new branch if the work needs one. Set guardNestedWorktree off to lift this.` }
+      }
+    }
+    if (tool === 'AskUserQuestion' && e.agentId === undefined) {
+      try {
+        const questions = (e as { questions?: unknown }).questions
+        const sent = JSON.stringify(questions) ?? null
+        if (sent !== null && sent === S.dialogDenied) {
+          S.dialogDenied = null
+        } else if (S.dialogDenials < 2) {
+          const word = dialogTexts(questions).map(firstPersonWord).find((found): found is string => found !== null)
+          if (word !== undefined) {
+            S.dialogDenied = sent
+            S.dialogDenials += 1
+            const refusal: CockpitRefusal = { at: await $.clock.now(), tool, line: `first-person dialog: ${word}` }
+            await update($, refusals, list => [...list, refusal].slice(-20))
+            return { deny: `${QUESTION_RULE} Found "${word}". Reword the dialog; the same call sent again passes.` }
+          }
+        }
+      } catch {
+        // A dialog the check cannot read is shown as sent.
       }
     }
     const id = e.tool_use_id
@@ -1833,7 +1858,7 @@ export const register: Register = on => {
               <Text color="yellow" bold>
                 ${' '}
               </Text>
-              <Text>{clip(commandLine(shell.command), Math.max(10, inner - 10))}</Text>
+              <Text>{clip(shellName(shell), Math.min(40, Math.max(10, inner - 10)))}</Text>
               <Text color="yellow"> {elapsed(now - shell.startedAt)}</Text>
             </Text>
           )),
@@ -2126,7 +2151,7 @@ export const register: Register = on => {
             'Shells',
             'yellow',
             [{ text: `${background.length} running` }],
-            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${commandLine(shell.command)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
+            background.map(shell => ({ kind: 'text', left: [{ text: `$ ${clip(shellName(shell), 40)}`, mono: true }], right: [{ text: elapsed(now - shell.startedAt), mono: true, dim: true }] })),
           ),
         agents: panel(
           'agents',
@@ -2681,6 +2706,11 @@ const S = {
     // $.session.repo() names the main working tree.
     checkout: string | null
   },
+  // The dialog last refused for a first-person word, as the JSON of its
+  // questions: the same call sent again passes. And the dialogs refused this
+  // main turn, which stop at two.
+  dialogDenied: null as string | null,
+  dialogDenials: 0,
   // An approval or question the person has not answered yet, by tool call: its
   // timer, the Discord message sent for it (edited once it is answered), and
   // the subagent whose approval it is.
@@ -5093,11 +5123,6 @@ async function readVersion($: EngineInterface) {
   }
 }
 
-function clip(text: string, width: number): string {
-  const chars = [...text]
-  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…'
-}
-
 // The shells a task notification says ended leave the card.
 async function endShells($: EngineInterface, text: string) {
   const ended = new Set(tasksEnded(text).map(one => one.id))
@@ -5114,7 +5139,8 @@ async function trackShells($: EngineInterface, tool: string, e: object, result: 
     const id = (result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId
     if (typeof id !== 'string' || id === '') return
     // Masked here, so the pane never shows a secret the command carried.
-    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
+    const description = redact(commandLine(String((e as { description?: unknown }).description ?? '')))
+    const shell: CockpitShell = { id, command: redact(String((e as { command?: unknown }).command ?? '')), ...(description === '' ? {} : { description }), startedAt: await $.clock.now(), agentId: (e as { agentId?: string }).agentId ?? null }
     await update($, shells, list => [...list.filter(one => one.id !== id), shell].slice(-20))
     await syncTicker($)
     return
@@ -5512,6 +5538,16 @@ function callSummary(tool: string, input: unknown): string {
     if (typeof value === 'string' && value !== '') return value.split('\n')[0] ?? ''
   }
   return ''
+}
+
+// Every text an AskUserQuestion call shows: each question, option label and option description.
+function dialogTexts(questions: unknown): string[] {
+  const texts: unknown[] = []
+  for (const one of questions as { question?: unknown; options?: { label?: unknown; description?: unknown }[] }[]) {
+    texts.push(one.question)
+    for (const option of one.options ?? []) texts.push(option.label, option.description)
+  }
+  return texts.filter((text): text is string => typeof text === 'string')
 }
 
 // The question an AskUserQuestion call puts, or the plan ExitPlanMode shows, cut short.

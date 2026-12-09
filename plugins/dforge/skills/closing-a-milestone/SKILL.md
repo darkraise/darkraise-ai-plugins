@@ -34,7 +34,7 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    `Built, awaiting the audit:` sentence lists: both wait on this audit, so
    continue with them. Otherwise report the rows `scripts/roadmap open M<n>`
    lists, run `scripts/next-step --project`, and end the message with the
-   block it prints, verbatim.
+   block it prints, verbatim (a `Nothing —` block: step 9's rule).
 3. **Gates.** When `<docs>/gates.md` exists, run
    dforge:running-gates on the integration branch with the base `all`, so
    every gate runs, conditional ones included. A red gate stops the
@@ -44,8 +44,10 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    `deferred` or `n/a` carry their notes and are audited as decisions, not as
    work.
 5. **Commit, then dispatch the judge.** Run `git status --porcelain`;
-   dispatch only when it prints nothing (commit first otherwise). Dispatch
-   dforge:judge-opus with [milestone-judge.md](references/milestone-judge.md),
+   dispatch only when it prints nothing (commit first otherwise). First run
+   `scripts/seat-floor --kind milestone dforge:judge-opus` and dispatch the seat
+   its `seat=` line names; a raised seat is the session's own model. Give it
+   [milestone-judge.md](references/milestone-judge.md),
    the commit SHA, the milestone's exit criteria, the product spec path, the
    rows, and the gate outputs, and the report file
    `<state>/milestone-M<n>-audit-report.md`, outside the tree so it stays clean.
@@ -56,8 +58,8 @@ or phases to close (`scripts/roadmap status` exits 2): report what
      `scripts/register set <file> <id> open --note "audit: <the judge's reason>"`
      (or `scripts/register add` for a gap no row names) and report them. Then
      run `scripts/next-step --project` and end the message with the block it
-     prints, verbatim. The milestone stays open; the reopened rows route like
-     any other.
+     prints, verbatim (a `Nothing —` block: step 9's rule). The milestone
+     stays open; the reopened rows route like any other.
    - Any `UNVERIFIABLE`: put the row to your human partner with what evidence
      would settle it. It counts as a GAP until they rule. A question to your
      human partner other than this skill's own stops goes through
@@ -80,10 +82,12 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    (`bash <plugin-root>/scripts/dforge-path state`). The full-suite command is
    the `**Integration check:**` command of the plans the milestone merged, else
    the project's full test command. A row counts when column 2 is `clean`,
-   column 4 is `0`, column 7 is a non-negative integer, and column 3 equals the
+   column 4 is `0`, column 7 is a non-negative whole number, and column 3 equals the
    key suite-run writes for `bash -c '<command>'` run from the top level:
-   `printf '%q ' bash -c '<command>'` without the trailing space. A six-column
-   row has no duration and is skipped. `<d1>` is the duration of the last
+   `printf '%q ' bash -c '<command>'` without the trailing space. A `reused`
+   row counts: it carries the duration of the run it rests on. A row whose
+   duration is `-` (a `ci:` row) does not, and a six-column row has no
+   duration and is skipped. `<d1>` is the duration of the last
    counted row whose HEAD (column 1) is the milestone's head, the commit step 5
    gave the judge, or one of its ancestors (`git merge-base --is-ancestor`).
    `<d0>` is the duration of the last counted row at or before the previous
@@ -99,8 +103,9 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    the `Suite cost:` line in its own closing message, naming that checkout. It recommends the cleanup when
    the full suite grew by 20% or more (`<d1> * 100 >= <d0> * 120` and
    `<d1> > <d0>`) or passes a declared `Budget:`. The budget is the
-   `Budget: <seconds>s` line of the gate in `<docs>/gates.md` whose `Command`
-   equals the plan's `**Integration check:**`, byte for byte. Passing it means
+   `Budget: <seconds>s` line of the gate in `<docs>/gates.md` whose
+   `Setup && Command` (its `Command` when it has no `Setup`) equals the
+   plan's `**Integration check:**`, byte for byte. Passing it means
    `<d1>` is above the seconds. When no such gate exists, the audit uses the
    20% rule only. The recommendation is the line
    `Next: dforge:test-simplifier --modules <paths>`. `<paths>` are the distinct
@@ -119,3 +124,7 @@ or phases to close (`scripts/roadmap status` exits 2): report what
    block it prints, verbatim: the next milestone's first open epic, or that
    every milestone is closed. If it exits 4, say the handoff could not be
    written.
+   A session about to end on a block whose Next line starts `Nothing —` asks
+   each open question through `scripts/ask "<question>"` instead and ends on
+   the question, without the block, then runs the same `next-step` call again
+   once it is answered.

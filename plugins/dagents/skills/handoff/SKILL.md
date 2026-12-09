@@ -42,6 +42,9 @@ cleanly."
   end on the next-step block: return to the step that invoked this skill,
   which runs `scripts/auto-run clear` and ends the turn (auto-run.md §Clears).
   This skill never runs `scripts/auto-run clear` itself.
+  A clearing message asks nothing, and step 3 writes no `## Open questions`
+  section: an undecided item goes up the ruling ladder or onto the register
+  first.
 - dagents:finishing-a-development-branch finds the suite failing at Step 1:
   it names step 4's call.
 - Your human partner says they are stepping away for more than an hour, or
@@ -129,7 +132,19 @@ cleanly."
 
    ## Do not
    - <owner constraints and prohibitions>
+
+   ## Open questions
+   Ask each of these with a dialog before any other work, and delete it once answered.
+
+   - <a question, with its options and a recommendation>
    ```
+
+   `## Open questions` is written only when a question is open. It holds each
+   question this session still has for your human partner, one `- ` bullet
+   each and self-contained, with its options and a recommendation: the next
+   session has none of this context. A question in `<ledger dir>/handoff.md`
+   that still needs an answer is copied there. The next session's claim counts
+   the bullets, and that session asks them before any other work.
 
    In a design phase, `State` names the draft instead of a plan and ledger,
    on the line ``- Draft: `<spec path>` `` in place of the `- Plan:` line, where
@@ -163,7 +178,11 @@ cleanly."
    It prints the `## Next session` block and writes the handoff step 3
    named: the notes, then the block. Its first prompt opens by naming that
    checkout and that handoff. A terminal block (its Next line starts
-   `Nothing —`) is printed, not written, and the notes file is deleted. Once
+   `Nothing —`) is printed, not written, and the notes file is deleted. A
+   session about to end on such a block asks each open question through
+   `scripts/ask "<question>"` instead and ends on the question, without the
+   block, then runs the same `next-step` call again once it is answered
+   (without `--notes`: that file is gone). Once
    the handoff is written, this session's claim on it is released: the
    handoff belongs to the next session. If it exits 4, say the handoff could
    not be written. If it exits 7, another live session took the key since
@@ -178,6 +197,9 @@ cleanly."
 5. **End the session.** Your final message is one line on why you stopped,
    then the block, verbatim, as the last thing. The block is the resume guide:
    the launch command, the directory to launch it in, and the first prompt.
+   The message holds no question: one that came up after step 3 is added with
+   `scripts/handoff question <the handoff> "<question>"`, and the message may
+   say that questions wait, as a statement.
    A caller that continues in this session instead, as a light plan of 1-3
    tasks with room does, stops after step 4 and claims the handoff step 4
    wrote, `scripts/handoff claim <that file>`, so the plan it executes is

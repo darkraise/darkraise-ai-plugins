@@ -54,6 +54,13 @@ In phase `finish`, follow this skill with these changes:
 
 ## Step 1: Verify Tests
 
+Run the heavy step only when no pass covers the tree. After a final review
+`suite-run` answers `suite: reused pass` for the integration check and for
+each applying gate, and nothing runs again; a plan with no final review, or
+a tree changed since, runs what follows. `suite: busy` means another heavy
+run holds the machine: run the call again, and after three in a row say so
+and ask (in an auto run, stop with that reason).
+
 When the project declares `<docs>/gates.md`, run
 dagents:running-gates — it determines its own base, so it works here even
 though Step 3 has not established one yet. Otherwise run the project's full test
@@ -66,8 +73,9 @@ when it can outrun Bash's ten-minute cap. A plan with an
 form the final review recorded, so its pass is reused; a plan without one
 keeps `suite-run -- <test command>`. It prints a digest, never the whole
 output, and reuses a recorded pass (`suite: reused pass at <sha7>`) only at
-the same HEAD, with a clean tree then and now, for the same command: a fix
-wave's passing run at this HEAD stands, and any other tree runs the suite.
+the same tree, with a clean tree then and now, for the same command: the
+final review's heavy run at this tree stands, a pass credited from a CI run
+included, and any other tree runs the suite.
 Its exit code is the verdict.
 
 **If tests fail**, run `scripts/context-size --finish`. Unless it exits 5
@@ -347,6 +355,11 @@ finding awaiting a ruling), run
 block it prints, verbatim. When nothing follows, run
 `scripts/finish-choice clear` (the choice is used up) and end with: "No plan
 file — no follow-on work recorded."
+
+A session about to end on a block whose Next line starts `Nothing —` asks
+each open question through `scripts/ask "<question>"` instead and ends on
+the question, without the block, then runs the same `next-step` call again
+once it is answered.
 
 When the ledger holds a `CI:` line, the final message quotes it.
 

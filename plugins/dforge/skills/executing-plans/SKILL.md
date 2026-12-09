@@ -271,12 +271,12 @@ For each task, in order:
    bonus.
 4. **Run the verifications as written.** A step that says `Expected: PASS` is
    not done until you have seen it pass. Run the focused test while you work
-   and the task check once before committing, in place of the full suite.
-   The task check is the `task check:` line `--open` printed (the plan
-   header's `**Task check:**` line). With a task check of `none`, the line
-   says whether the integration check is due: every task numbered a multiple
-   of 3 and the last. A plan with no `**Task check:**` line keeps the full
-   suite once before committing.
+   and each task check once before committing, in place of the full suite.
+   The task checks are the `task check:` lines `--open` printed (the gates
+   `task-brief` selects for the task's files, then the header's command): run
+   each as `scripts/suite-run --tier task -- bash -c '<command>'`. A
+   `gate <n> skipped` line is no command, and `none — the task's own tests`
+   leaves the step's verifications. The integration check is never one.
 5. **Self-review your own diff** against the brief before you commit. This is
    the only per-task gate this mode has, so it is not a formality: read
    `git diff`, and check that every step is done, that nothing outside the
@@ -331,16 +331,17 @@ deferred-minor lines.
 
 ## Finish
 
-When the final review is clean and its fixes are committed, append
+When the final review is clean, its fixes are committed and the heavy run has
+passed (final-review.md, **The heavy run**, which also says how to resume on
+a `Heavy run: pushed` line), append
 `Final review: clean (commits <merge-base7>..<head7>[, K parked])` to the
-ledger. Do not delete the workspace:
-dforge:finishing-a-development-branch removes it with the worktree once
-the work is merged or discarded, and until then it is what a later session
-resumes from.
+ledger, never earlier. Do not delete the workspace: finishing removes it once
+the work is merged or discarded, and a later session resumes from it.
 
 **Finishing is a Skill tool call in this same turn.** Call the Skill tool
 with `dforge:finishing-a-development-branch` right after the ledger
-line. Writing its name in a message is not invoking it, and a turn that ends
-on a summary of the run leaves your human partner with no integration menu
-and no next step. Write no wrap-up message of your own: finishing's message is
-the final one.
+line. Naming it in a message does not invoke it, and a turn that ends on a
+summary leaves your human partner no integration menu and no next step. Write
+no wrap-up of your own: finishing's message is the final one, and it leads
+with the acceptance statements Acceptance QA verified (and the UI proof), then
+one line for the heavy run and the check-time line of `scripts/usage-report`.

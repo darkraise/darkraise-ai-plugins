@@ -48,7 +48,8 @@ cannot-verify item that a `check identity:` or
 no seat: log
 `Task <N>: Ruling: cannot-verify — settled by task-step check <name> — none`.
 On any exit 2, dispatch
-`dforge:judge-opus` and say why, quoting its message - except on a
+the seat `scripts/seat-floor --kind ruling dforge:judge-opus` names and say why,
+quoting its message - except on a
 Codex host, where `review-route --ruling` exits 2 on every `Host: codex` plan and the
 seat is the native judge named in Select the host first.
 
@@ -64,7 +65,8 @@ with one `--add-dir` for each directory outside the worktree the prompt
 points at. End the turn, and change nothing in the worktree until it ends.
 Exit 0: the report is the seat's verdict. Exit 3, or any other exit:
 dispatch the seat as below. When `scripts/auto-run status` prints
-`api rungs: off`, dispatch the seat at once. A `preflight` ruling, the fresh
+`api rungs: off`, dispatch the seat at once. A ruling whose route prints a
+raised seat, a `preflight` ruling, the fresh
 dispatch after `plan-amend` rejects an AMEND, and a Header amendment's
 confirmation skip it and go to the seat directly.
 
@@ -85,7 +87,8 @@ verbatim:
   `A<k>` being the item's `Amendment:` line; never copy the entry by hand. On `amended: A<k> …`, write the amendment ledger line; your next
   `task-brief` carries the amendment. On `rejected: …`, make one fresh seat
   dispatch carrying the report path, the entry's id and the rejection output;
-  a second rejection is BLOCKED. A Header amendment is confirmed by a second, independent `judge-opus` dispatch
+  a second rejection is BLOCKED. A Header amendment is confirmed by a second, independent dispatch of the seat
+  `scripts/seat-floor --kind ruling dforge:judge-opus` names,
   before `plan-amend` runs; log it as the `Ruling: amendment A<k> (Header)`
   ledger line.
 - **BLOCKED** - log `Task <N>: BLOCKED — ruling seat — <decision>`, name it in

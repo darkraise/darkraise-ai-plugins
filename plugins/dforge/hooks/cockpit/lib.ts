@@ -1,5 +1,5 @@
 import SHARED from '../../config/services.mjs'
-import type { CockpitAutoRun, CockpitFinish, CockpitRoots, CockpitStoppedRun } from '../../types'
+import type { CockpitAutoRun, CockpitFinish, CockpitRoots, CockpitShell, CockpitStoppedRun } from '../../types'
 
 // Pure helpers, kept apart from the hooks so tests can reach them directly.
 
@@ -161,6 +161,18 @@ const ATTRIBUTION = [
   /generated with \[?claude code/i,
   /claude\.ai\/code\/session_/i,
 ]
+
+const FIRST_PERSON = /(?:^|[^A-Za-z0-9/._-])(I'll|I've|I'm|I'd|I|[Mm][Yy][Ss][Ee][Ll][Ff]|[Mm][Ii][Nn][Ee]|[Mm][Ee]|[Mm][Yy])(?![A-Za-z0-9/._-])/
+
+/**
+ * The first first-person word in a question, or null: I and its contractions
+ * with a capital I only, me, my, mine and myself in any case. Text between two
+ * backticks or two double quotes on one line is not searched, and a word that
+ * touches a letter, a digit, "/", ".", "-" or "_" is not one (I/O, my.cnf).
+ */
+export function firstPersonWord(text: string): string | null {
+  return FIRST_PERSON.exec(text.replace(/`[^`\n]*`/g, ' ').replace(/"[^"\n]*"/g, ' '))?.[1] ?? null
+}
 
 /**
  * The first AI attribution line in a text, if any, without the quoting around
@@ -1733,6 +1745,17 @@ export type ActivityWork = { shells: readonly { command: string; startedAt: numb
 /** A command's first line that is not blank, trimmed; empty when every line is. */
 export function commandLine(command: string): string {
   return (command.split('\n').find(line => line.trim() !== '') ?? '').trim()
+}
+
+/** A shell's name on its row: its description's first line that is not blank, else its command's. */
+export function shellName(shell: CockpitShell): string {
+  return commandLine(shell.description ?? '') || commandLine(shell.command)
+}
+
+/** Text cut to `width` characters, the last an ellipsis. */
+export function clip(text: string, width: number): string {
+  const chars = [...text]
+  return chars.length <= width ? text : chars.slice(0, width - 1).join('') + '…'
 }
 
 /** A command's first line, cut to `width` characters with an ellipsis. */

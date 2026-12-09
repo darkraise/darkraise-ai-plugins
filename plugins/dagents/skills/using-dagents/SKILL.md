@@ -9,13 +9,7 @@ If you were dispatched as a subagent to execute a specific task, ignore this ski
 
 ## The Rule
 
-If a skill might apply to what you are doing, invoke it before any response or action, clarifying questions and exploration included. Announce "Using [skill] to [purpose]" and follow it; a checklist gets a todo per item. Before entering plan mode, brainstorm.
-
-| Thought | Reality |
-|---|---|
-| "This is just a simple question" | Questions are tasks. Check for skills. |
-| "Let me explore first" | Skills tell you how to explore. Check first. |
-| "I remember this skill" | Skills evolve. Read the current version. |
+If a skill might apply, invoke it before any response or action, clarifying questions and exploration included. Announce "Using [skill] to [purpose]" and follow it; a checklist gets a todo per item. Before entering plan mode, brainstorm.
 
 ## Routing
 
@@ -50,10 +44,11 @@ If a skill might apply to what you are doing, invoke it before any response or a
 - **Simplicity first.** The least code that meets the goal; no speculative abstraction.
 - **Surgical changes.** Touch only what the task needs; report adjacent problems instead of fixing them.
 - **Goal-driven.** Define a verifiable success check up front, and run it before you claim done.
+- **Questions name the agent.** In every question to your human partner, write "Claude" ("Codex" on Codex) for "I", "me" and "my"; "you" means only your human partner. Other prose keeps the first person.
 
 ## Seats
 
-Every dispatch names a seat: a `dagents:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks (register rows, findings, a claim) go to `dagents:judge-sonnet-high`, or `dagents:judge-opus` across several files.
+Every dispatch names a seat: a `dagents:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks (register rows, findings, a claim) go to `dagents:judge-sonnet-high`, or `dagents:judge-opus` across several files. First run `scripts/seat-floor --kind read-only <seat>` and dispatch its `seat=`.
 
 ## Process Depth
 

@@ -485,7 +485,7 @@ keep the branch, or ask then). `scripts/finish-choice` keeps the answer beside
 the ledger (`.dforge/sdd/<plan>/finish.json`, or `.dforge/sdd/finish.json` for
 work done without a plan). Finishing carries out that choice at once, with no
 menu, and stops wherever an attended finish would ask (failing tests, a
-rejected push, a refused worktree removal), ending on the menu. "Ask me then"
+rejected push, a refused worktree removal), ending on the menu. "Decide then"
 shows the menu and waits for your answer. The cockpit Run card shows the
 choice.
 
@@ -1033,6 +1033,9 @@ The same settings can be set with
 | Process | `designApproval` | `sections` | `sections` approves each design section in turn; `whole` presents the design once with one approval. No effect under `autoRun=on` on Claude Code, which presents no design; the settings view locks the row then and the session-start line leaves it out. |
 | Process | `specReview` | `true` | Stop for you to review the written spec before the plan is written. No effect under `autoRun=on` on Claude Code: the spec review always happens; the settings view locks the row then and the session-start line leaves it out. |
 | Process | `questionStyle` | `single` | `single` asks one clarifying question per message; `batched` asks them all in one. |
+| Process | `heavyRun` | `ci` | Where a plan's heavy checks run. `ci` pushes the work branch and reads CI's verdict, with a local run as the fallback; `local` never pushes. |
+| Process | `heavyRunSlots` | `1` | How many full suites, gates and CI mirrors may run on this machine at one time, across every checkout (1 to 16). |
+| Process | `heavyRunWait` | `3600` | How long a heavy run waits for a free slot before it answers busy, in seconds (60 to 86400). |
 | Finish | `finishAction` | `ask` | What finishing does once the final review is clean. `ask` keeps the question before the first task; `merge`, `pr` or `keep` skips it and runs that action at once; `wait` skips it and shows the finish menu then. |
 | Notifications | `limitAlertAt` | `90` | The share at which a usage limit sends the Discord `limit` message, in percent. `0` turns it off. |
 | Notifications | `notifyOn` | empty | The Discord events to send, comma-separated (see above). Empty sends the default set; `none` sends nothing. `dforge-config` rejects a value naming an unknown event; in a value written by hand into the settings file, unknown names are dropped and the known ones are sent, and a value with no known name sends nothing. |
