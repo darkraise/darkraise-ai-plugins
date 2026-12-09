@@ -849,6 +849,13 @@ for b in main master; do
   has "A38: $b prints ci: none" "$out" "ci: none"
 done
 g checkout -q main; g branch -q -D master 2>/dev/null
+g checkout -q -b develop main; printf 'dv\n' > "$CR/dv.txt"; g add dv.txt; g commit -q -m dv
+git -C "$CR" push -q origin develop 2>/dev/null; git -C "$CR" remote set-head origin develop >/dev/null 2>&1
+before=$(pushes); heads=$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')
+cpush p
+check "A38: nothing is pushed from the remote's default branch" "$(pushes):$(git -C "$ORIGIN" for-each-ref | wc -l | tr -d ' ')" "$before:$heads"
+has "A38: the remote's default branch prints ci: none" "$out" "ci: none"
+git -C "$CR" remote set-head origin main >/dev/null 2>&1
 g checkout -q --detach feat/none; before=$(pushes)
 cpush p
 check "A38: nothing is pushed from a detached HEAD" "$(pushes)" "$before"
