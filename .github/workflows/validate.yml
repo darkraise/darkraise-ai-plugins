@@ -97,7 +97,9 @@ jobs:
           command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
-            timeout 120s sudo apt-get update
+            # One unreachable third-party source fails the update, yet apt still
+            # saves the lists it fetched; the install below fails if those lack a package.
+            timeout 120s sudo apt-get update || echo "::warning::apt-get update reported a failing package source"
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
@@ -169,7 +171,9 @@ jobs:
           command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
-            timeout 120s sudo apt-get update
+            # One unreachable third-party source fails the update, yet apt still
+            # saves the lists it fetched; the install below fails if those lack a package.
+            timeout 120s sudo apt-get update || echo "::warning::apt-get update reported a failing package source"
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
@@ -281,7 +285,9 @@ jobs:
           command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
-            timeout 120s sudo apt-get update
+            # One unreachable third-party source fails the update, yet apt still
+            # saves the lists it fetched; the install below fails if those lack a package.
+            timeout 120s sudo apt-get update || echo "::warning::apt-get update reported a failing package source"
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
@@ -337,7 +343,9 @@ jobs:
           command -v strace > /dev/null || missing+=(strace)
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "Missing on this runner: ${missing[*]}"
-            timeout 120s sudo apt-get update
+            # One unreachable third-party source fails the update, yet apt still
+            # saves the lists it fetched; the install below fails if those lack a package.
+            timeout 120s sudo apt-get update || echo "::warning::apt-get update reported a failing package source"
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
@@ -542,7 +550,9 @@ jobs:
           command -v jq > /dev/null || missing+=(jq)
           command -v rg > /dev/null || missing+=(ripgrep)
           if [ "${#missing[@]}" -gt 0 ]; then
-            timeout 120s sudo apt-get update
+            # One unreachable third-party source fails the update, yet apt still
+            # saves the lists it fetched; the install below fails if those lack a package.
+            timeout 120s sudo apt-get update || echo "::warning::apt-get update reported a failing package source"
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
       - name: Install Windows prerequisites
