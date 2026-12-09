@@ -343,11 +343,17 @@ if [ -n "$auto_pending" ]; then
     'clear:Auto run: clearing' | 'switch:Auto run: switching')
       # Nobody reads this message, so a question it asks is recorded, never
       # held: it reaches the run's final message with the other rulings.
+      # A refused add (a session the run no longer names) would lose the
+      # question without a trace, so it is said where the transcript keeps it.
+      lost=""
       while IFS= read -r qline; do
         [ -n "$qline" ] || continue
-        (cd "$root" 2>/dev/null && AR_NO_BUDGET_LINE=1 bash "${SCRIPT_DIR}/auto-run" --session "$session_id" ruling add "Asked at a clear, unanswered: ${qline}" >/dev/null 2>&1 </dev/null) || true
+        why=$(cd "$root" 2>/dev/null && AR_NO_BUDGET_LINE=1 bash "${SCRIPT_DIR}/auto-run" --session "$session_id" ruling add "Asked at a clear, unanswered: ${qline}" 2>&1 >/dev/null </dev/null) \
+          || lost="$lost$qline ($(printf '%s\n' "$why" | tail -n 1))"$'\n'
       done < <(question_lines "$last")
-      rm -f "$stamp.holds"; exit 0 ;;
+      rm -f "$stamp.holds"
+      [ -z "$lost" ] || jq -n --arg msg "dforge could not record a question asked at a clear: ${lost%$'\n'}" '{systemMessage: $msg}'
+      exit 0 ;;
   esac
   holds=0
   [ "$is_retry" = true ] && holds=$(cat "$stamp.holds" 2>/dev/null || echo 0)
