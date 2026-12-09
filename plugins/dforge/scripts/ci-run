@@ -248,6 +248,7 @@ ci_gates() {
   paths=$(git diff --name-only "$1...${2:-HEAD}" 2>/dev/null | tr -d '\r')
   for n in $(gates_numbers "$file"); do
     tier=$(gates_field "$file" "$n" Tier)
+    tier=${tier:-branch}
     case $tier in task | branch) ;; *) continue ;; esac
     gates_applies "$file" "$n" <<< "$paths" || continue
     cmd=$(gates_command "$file" "$n")
@@ -262,6 +263,19 @@ ci_gates() {
     COUNTED="$COUNTED${words[*]}"$'\t'"$cmd"$'\n'
   done
 }
+
+# two_values — the first workflow file COUNTED names under two distinct CI:
+# values, or nothing. gh lists a workflow's runs by file, commit and event, so
+# the runs of two input sets cannot be told apart, and a green run of one
+# would be credited to the gate of the other.
+two_values() {
+  awk -F'\t' '$1 != "" {
+    file = $1; sub(/ .*/, "", file)
+    if (file in value && value[file] != $1) { print file; exit }
+    value[file] = $1
+  }' <<< "$COUNTED"
+}
+TWO_VALUES='has two CI: values and its runs cannot be told apart'
 
 # find_run FILE [EVENT] — the id of the workflow's run for the pushed commit,
 # or nothing. A run an earlier push recorded (OLD_IDS) is never this push's:
@@ -345,7 +359,7 @@ view_get() {
 # failing_line JOB — the job's line for a finding, from the failed-steps log
 # on stdin: its first failing-test line (TAP "not ok", Bun "(fail)", "FAIL",
 # as suite-run's digest reads them), else its last line, cut to 200
-# characters. gh writes "<job><TAB><step><TAB><timestamp> <text>", and a
+# characters, with the control characters a job may log removed. gh writes "<job><TAB><step><TAB><timestamp> <text>", and a
 # step's first line has a byte order mark before the timestamp.
 failing_line() {
   JOB=$1 awk -F'\t' '
@@ -356,7 +370,7 @@ failing_line() {
       last = line
       if (hit == "" && line ~ /^[ \t]*(not ok|\(fail\)|FAIL)/) hit = line
     }
-    END { print substr(hit != "" ? hit : last, 1, 200) }'
+    END { print substr(hit != "" ? hit : last, 1, 200) }' | LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 
 if [ "$sub" = verdict ]; then
@@ -371,6 +385,8 @@ if [ "$sub" = verdict ]; then
   ci_line
   merge_base=$(git merge-base "$(ci_base)" "$sha" 2>/dev/null | tr -d '\r')
   [ -z "$merge_base" ] || ci_gates "$merge_base" "$sha"
+  two=$(two_values)
+  [ -z "$two" ] || { printf 'ci: none — %s %s\n' "$two" "$TWO_VALUES"; exit 3; }
   named=$(ci_named)
 
   # The green runs: G_FILE is the workflow's basename, G_SKIPPED the names of
@@ -482,6 +498,8 @@ merge_base=$(git merge-base "$base" HEAD 2>/dev/null | tr -d '\r')
 # stands for (empty for a workflow that is only looked up), T_RUN its run id.
 ci_line
 ci_gates "$merge_base"
+two=$(two_values)
+[ -z "$two" ] || none "$two $TWO_VALUES"
 named=$(ci_named)
 # T_WAIT is 0 for a dispatch gh refused: no run will come, so nothing waits.
 # The loops count to T_N: expanding an empty array is an error under set -u
