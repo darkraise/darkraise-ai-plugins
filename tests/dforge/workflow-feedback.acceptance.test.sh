@@ -432,5 +432,166 @@ check "A16: it records no row" "$([ -s "$B/.dforge/suites.tsv" ] && echo row || 
 pkill -P "$hp" 2>/dev/null; kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
 (cd "$REPO" && bash "$P/scripts/dforge-config" set heavyRunWait 3600 >/dev/null 2>&1)
 
+
+# ------------------------------------------------- task-brief and plan-lint
+TB="$P/scripts/task-brief"; PL="$P/scripts/plan-lint"
+GR="$TMP/gates-repo"; mkrepo "$GR"; mkdir -p "$GR/docs/dforge/plans"
+cat > "$GR/docs/dforge/gates.md" <<'GATES'
+# Gates
+
+## 1. Lib check
+Command: `bash check-lib.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: lib/*
+Budget: 30s
+
+## 2. Docs check
+Command: `bash check-docs.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: docs/*
+Budget: 30s
+
+## 3. Always check
+Command: `bash always.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Budget: 30s
+
+## 4. Teardown gate
+Command: `bash td.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Teardown: rm -f x
+Budget: 30s
+
+## 5. Image gate
+Command: `bash img.sh`
+Green: looks right
+Evidence: image
+Tier: task
+Budget: 30s
+
+## 6. Repo gate
+Command: `bash other.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Repo: ../other
+Budget: 30s
+GATES
+git -C "$GR" add -A; git -C "$GR" commit -q -m gates
+gen_plan() { # gen_plan <slug> <header lines> <task count> [file prefix dir]
+  local slug=$1 hdr=$2 count=$3 f="$GR/docs/dforge/plans/2026-12-09-$1.md" i
+  {
+    printf '# %s Implementation Plan\n\n**Goal:** Demo.\n\n**Execution:** inline — `claude --model sonnet --effort high` — Task 1 scores 1\n\n' "$slug"
+    [ -z "$hdr" ] || printf '%s\n\n' "$hdr"
+    printf '**Integration check:** `bash full.sh`\n\n**CI:** none\n\n## Task index\n\n'
+    for i in $(seq 1 "$count"); do printf '%s. Thing %s\n' "$i" "$i"; done
+    for i in $(seq 1 "$count"); do
+      printf '\n### Task %s: Thing %s\n\n**Files:**\n- Create: `%s/f%s.sh`\n\n**Implementer:** dforge:impl-sonnet-high\n**Evaluation:** files 0 - spec 0 - coupling 1 - risk 0 = 1\n\n- [ ] **Step 1: Do it**\n' "$i" "$i" "${4:-lib}" "$i"
+    done
+  } > "$f"
+  git -C "$GR" add -A; git -C "$GR" commit -q -m "plan $slug"
+}
+brief() { # brief <slug> <n>
+  out=$(cd "$GR" && bash "$TB" --open "docs/dforge/plans/2026-12-09-$1.md" "$2" 2>&1 </dev/null | sed -n '/^task check:/p'); }
+
+gen_plan sel '**Task check:** selected — gates.md task gates by path' 2 lib
+brief sel 1
+has "A29: the lib task prints the lib gate's command" "$out" "task check: bash check-lib.sh"
+lacks "A29: and not the docs gate's command" "$out" "check-docs.sh"
+has "A29: a task gate with no Paths: is printed" "$out" "task check: bash always.sh"
+gen_plan seldocs '**Task check:** selected — gates.md task gates by path' 2 docs
+brief seldocs 2
+has "A29: the docs task prints the docs gate's command" "$out" "task check: bash check-docs.sh"
+lacks "A29: and not the lib gate's command" "$out" "check-lib.sh"
+has "A29: a task gate with no Paths: is printed for every task" "$out" "task check: bash always.sh"
+
+# A60
+has "A60: a Teardown gate is not selected and the brief says why" "$out" "task check: gate 4 skipped — Teardown needs dforge:running-gates"
+has "A60: an image-evidence gate is not selected and the brief says why" "$out" "task check: gate 5 skipped — Evidence needs dforge:running-gates"
+has "A60: a Repo gate is not selected and the brief says why" "$out" "task check: gate 6 skipped — Repo needs dforge:running-gates"
+lacks "A60: no skipped gate's command is a task check" "$out" "task check: bash td.sh"
+
+# A30: no task gate matches and the header names no command
+git -C "$GR" mv docs/dforge/gates.md docs/dforge/gates-all.md 2>/dev/null
+cat > "$GR/docs/dforge/gates.md" <<'GATES'
+# Gates
+
+## 1. Lib check
+Command: `bash check-lib.sh`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: lib/*
+Budget: 30s
+GATES
+git -C "$GR" add -A; git -C "$GR" commit -q -m 'one gate'
+gen_plan nomatch '**Task check:** none — the task'"'"'s own tests' 2 docs
+brief nomatch 1
+check "A30: a task matching no task gate prints the none line" "$out" "task check: none — the task's own tests"
+
+# A31: the integration check is never a task check
+for variant in 'none — full suite every 3 tasks' '`bash full.sh`' ''; do
+  slug="neg$(printf '%s' "$variant" | tr -c 'a-z' x | cut -c1-8)"
+  if [ -n "$variant" ]; then gen_plan "$slug" "**Task check:** $variant" 7 docs; else gen_plan "$slug" "" 7 docs; fi
+  bad=0
+  for i in 1 2 3 4 5 6 7; do
+    brief "$slug" "$i"
+    case "$out" in *"bash full.sh"*) bad=$((bad + 1)) ;; esac
+  done
+  check "A31: no task brief of any of 7 tasks names the integration check (Task check: ${variant:-absent})" "$bad" "0"
+  brief "$slug" 1
+  check "A31: the brief prints the none line instead (Task check: ${variant:-absent})" "$out" "task check: none — the task's own tests"
+done
+
+# A76: a header command equal to a selected gate's command prints once
+gen_plan dup '**Task check:** `bash check-lib.sh`' 1 lib
+brief dup 1
+check "A76: a header command equal to a selected gate's command prints once" "$(printf '%s\n' "$out" | grep -cxF 'task check: bash check-lib.sh')" "1"
+
+# A32: plan-lint
+lint() { out=$(cd "$GR" && bash "$PL" "docs/dforge/plans/2026-12-09-$1.md" 2>&1); st=$?; }
+gen_plan lintsel '**Task check:** selected — gates.md task gates by path' 1 lib; lint lintsel
+base_err=$(printf '%s\n' "$out" | grep -c '^ERROR')
+lacks "A32: 'selected — gates.md task gates by path' is accepted without a Task check warning" "$out" "Task check"
+gen_plan lintsame '**Task check:** `bash full.sh`' 1 lib; lint lintsame
+has "A32: a Task check equal to the Integration check warns" "$out" "WARN"
+check "A32: ... on the Task check line" "$(printf '%s\n' "$out" | grep '^WARN' | grep -ci 'task check')" "1"
+check "A32: ... and adds no error" "$(printf '%s\n' "$out" | grep -c '^ERROR')" "$base_err"
+gen_plan lintnone '**Task check:** none — full suite every 3 tasks' 1 lib; lint lintnone
+check "A32: 'none — full suite every 3 tasks' is accepted with a warning" "$(printf '%s\n' "$out" | grep '^WARN' | grep -ci 'task check')" "1"
+check "A32: ... and no error" "$(printf '%s\n' "$out" | grep -c '^ERROR')" "$base_err"
+
+# A48: the manifest test accepts Paths: and CI:
+cat > "$TMP/manifest.md" <<'GATES'
+# Gates
+
+## 1. Build
+Command: `npm run build`
+Green: exit 0
+Evidence: exit
+Tier: task
+Paths: src/* tests/*
+Budget: 30s
+
+## 2. Suite
+Command: `npm test`
+Green: `0 failed`
+Tier: branch
+CI: validate.yml scope=slice from={base}
+GATES
+out=$(bash "$HERE/gates-manifest.test.sh" "$TMP/manifest.md" 2>&1); st=$?
+check "A48: gates-manifest.test.sh accepts a manifest whose gates carry Paths: and CI:" "$st" "0"
+TPL="$P/skills/running-gates/references/gates-template.md"
+check "A48: the template shows Paths:" "$(grep -c '^Paths:' "$TPL" | sed 's/^[1-9].*/some/')" "some"
+check "A48: the template shows CI:" "$(grep -c '^CI:' "$TPL" | sed 's/^[1-9].*/some/')" "some"
+
 echo "# part 1: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
