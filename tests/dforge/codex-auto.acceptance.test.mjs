@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const lib = path.join(root, 'plugins/dforge/scripts/lib');
 function fixture(t) {
-  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-auto-')));
+  // The long name: Windows hands out TEMP in its 8.3 form, git prints the long one.
+  const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-auto-')));
   const cwd = path.join(temp, 'repo'); fs.mkdirSync(cwd);
   const env = { ...process.env, HOME: temp, CODEX_HOME: path.join(temp, 'codex'), CODEX_THREAD_ID: '', CODEX_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '' };
   const git = (...args) => spawnSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -30,7 +31,8 @@ function fixture(t) {
         await delay(50);
       }
     }
-    fs.rmSync(temp, { recursive: true, force: true });
+    // Windows releases an exited worker's directory handle a moment late.
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   return { temp, cwd, env, call, git };
 }
@@ -227,7 +229,9 @@ test('configured external docs can be run without granting the controller direct
   assert.ok(!state.writableRoots.some(p => path.resolve(p) === dir));
 });
 
-test('completed cleanup may remove its worktree without turning a verified result into a failure', t => {
+// The fixture server removes its own working directory, which Windows refuses while a process runs in it.
+const removesLiveCwd = { skip: process.platform === 'win32' };
+test('completed cleanup may remove its worktree without turning a verified result into a failure', removesLiveCwd, t => {
   const f = fixture(t);
   const r = f.call('codex-auto', ['start', '--plan', 'plan.md', '--isolation', 'current', '--finish', 'merge', '--foreground'], runner(f, 'removed'));
   assert.equal(r.status, 0, r.stderr);
@@ -434,7 +438,7 @@ test('keep and wait reject a terminal result from a changed branch', t => {
   }
 });
 
-test('recovery can adopt verified integration after its authorized worktree was removed', t => {
+test('recovery can adopt verified integration after its authorized worktree was removed', removesLiveCwd, t => {
   const f = fixture(t), work = path.join(f.temp, 'linked');
   assert.equal(f.git('worktree', 'add', '-qb', 'linked', work).status, 0);
   const start = spawnSync(process.execPath, [path.join(lib, 'codex-auto.mjs'), 'start', '--plan', 'plan.md', '--isolation', 'separate', '--finish', 'merge', '--foreground'],
