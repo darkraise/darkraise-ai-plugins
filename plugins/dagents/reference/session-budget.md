@@ -40,13 +40,18 @@ reads `autoCompactWindow` from the user, then the project, then the local
 `settings.json` (the last that sets it wins, as in Claude Code; project files
 only when `CLAUDE_PROJECT_DIR` is set) and the model from the transcript, so
 the budget follows either when they change, and agrees with the cockpit's.
+The window comes from the cockpit's session state file
+(`scripts/lib/session-state.sh` `ss_window`), else from the table above; a
+model the table does not list, with no state file, has no window and its line
+reads `<t>k measured — unknown — the model's window is unknown`.
 
 ## The budget line
 
 ```
 budget: 312k of 465k (67%) — ok — source: record
 budget: 470k of 465k (101%) — handoff — source: record
-budget: unknown of 465k — unknown — no transcript found
+budget: unknown — unknown — no transcript found
+budget: 300k measured — unknown — the model's window is unknown
 budget (last task): 512k of 465k (110%) — ok — source: record
 budget (relaxed): 512k of 680k (75%) — ok — source: record
 ```
