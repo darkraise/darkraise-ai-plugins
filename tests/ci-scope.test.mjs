@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/ci-scope.mjs', import.meta.url));
+const CHECK_TWINS = fileURLToPath(new URL('../scripts/check-twins.mjs', import.meta.url));
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-scope-'));
@@ -37,7 +38,7 @@ function scratch(t) {
     const outputs = Object.fromEntries(readFileSync(out, 'utf8').split('\n').filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
     return { status: result.status, notice: result.stdout.split('\n').filter(line => line.startsWith('::notice::')), outputs };
   };
-  return { commit, gh, plan };
+  return { repo, commit, gh, plan };
 }
 const full = sha => ({ databaseId: 11, displayTitle: 'Validate marketplace (full)', headSha: sha });
 const slice = sha => ({ databaseId: 12, displayTitle: 'Validate marketplace (slice)', headSha: sha });
@@ -45,12 +46,13 @@ const SHARDS = JSON.stringify(Array.from({ length: 9 }, (_, i) => i + 1));
 const LINUX = { linux: '["1/3","2/3","3/3"]', linux_dagents: '["1/2","2/2"]' };
 
 test('a push and a pull request run the slice', t => {
-  const { commit, plan } = scratch(t);
-  const sha = commit('a.txt', 'feat: a');
-  for (const EVENT of ['push', 'pull_request']) {
-    const r = plan({ EVENT, SHA: sha });
+  const { commit, gh, plan } = scratch(t);
+  const before = commit('a.txt', 'feat: a');
+  const sha = commit('b.txt', 'feat: b');
+  for (const [EVENT, env, twins] of [['push', { BEFORE: before }, `judge:${before}`], ['pull_request', { REF: 'refs/pull/7/merge', BASE_SHA: before }, `judge:${before}`]]) {
+    const r = plan({ EVENT, SHA: sha, CI_SCOPE_GH: gh([]), ...env });
     assert.equal(r.status, 0);
-    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]', ...LINUX, last_full: '' }, EVENT);
+    assert.deepEqual(r.outputs, { scope: 'slice', run: 'true', windows: '["slice"]', ...LINUX, last_full: '', twins }, EVENT);
     assert.equal(r.notice.length, 1);
   }
 });
@@ -58,9 +60,9 @@ test('a push and a pull request run the slice', t => {
 test('a dispatch is full unless it asks for the slice', t => {
   const { commit, gh, plan } = scratch(t);
   const sha = commit('a.txt', 'feat: a');
-  assert.equal(plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: 'slice', SHA: sha }).outputs.scope, 'slice');
+  assert.equal(plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: 'slice', SHA: sha, CI_SCOPE_GH: gh([]) }).outputs.scope, 'slice');
   const r = plan({ EVENT: 'workflow_dispatch', SCOPE_INPUT: '', SHA: sha, CI_SCOPE_GH: gh([full(sha)]) });
-  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...LINUX, last_full: sha }, 'a full dispatch never skips');
+  assert.deepEqual(r.outputs, { scope: 'full', run: 'true', windows: SHARDS, ...LINUX, last_full: sha, twins: `judge:${sha}` }, 'a full dispatch never skips');
 });
 
 test('a full run names the last green full run for dagents-changes, or none when it cannot', t => {
@@ -98,7 +100,7 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
   for (const [name, file] of [['a real change', gh([full(base)])], ['a release subject touching code', gh([full(base)])], ['no earlier full run', gh([slice(base)])], ['an unknown commit', gh([full('f'.repeat(40))])]]) {
     const sha = name === 'a release subject touching code' ? sneaky : head;
     const r = plan({ EVENT: 'schedule', SHA: sha, CI_SCOPE_GH: file });
-    const { last_full: _, ...outputs } = r.outputs;
+    const { last_full: _, twins: __, ...outputs } = r.outputs;
     assert.deepEqual(outputs, { scope: 'full', run: 'true', windows: SHARDS, ...LINUX }, name);
   }
   const failed = plan({ EVENT: 'schedule', SHA: head, CI_SCOPE_GH: gh([], true) });
@@ -106,11 +108,62 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
   assert.match(failed.notice[0], /HTTP 403/);
 });
 
+test('ci-scope.test.mjs::A6: plan emits the twins range', t => {
+  const { commit, gh, plan } = scratch(t);
+  const F = commit('a.txt', 'feat: a');
+  const X = commit('b.txt', 'feat: b');
+  const head = commit('c.txt', 'fix: c');
+  const green = gh([slice(head), full(F)]);
+  const none = gh([slice(head)]);
+  for (const [name, env, twins] of [
+    ['a push of main with a green full run', { EVENT: 'push', BEFORE: X, CI_SCOPE_GH: green }, `judge:${F}`],
+    ['a schedule with a green full run', { EVENT: 'schedule', CI_SCOPE_GH: green }, `judge:${F}`],
+    ['a slice dispatch of main with from', { EVENT: 'workflow_dispatch', SCOPE_INPUT: 'slice', FROM: X, CI_SCOPE_GH: green }, `judge:${X}`],
+    ['a full dispatch of main with from', { EVENT: 'workflow_dispatch', FROM: X, CI_SCOPE_GH: green }, `judge:${X}`],
+    ['a pull request', { EVENT: 'pull_request', REF: 'refs/pull/7/merge', BASE_SHA: X, CI_SCOPE_GH: green }, `judge:${X}`],
+    ['a push of main with no green full run', { EVENT: 'push', BEFORE: X, CI_SCOPE_GH: none }, `judge:${X}`],
+    ['a schedule with no green full run', { EVENT: 'schedule', CI_SCOPE_GH: none }, 'skip'],
+    ['a dispatch of main with no from and no green full run', { EVENT: 'workflow_dispatch', CI_SCOPE_GH: none }, 'skip'],
+    ['a dispatch off main with no from', { EVENT: 'workflow_dispatch', REF: 'refs/heads/feature', CI_SCOPE_GH: green }, 'skip'],
+    ['a dispatch off main with from', { EVENT: 'workflow_dispatch', REF: 'refs/heads/feature', FROM: X, CI_SCOPE_GH: green }, `judge:${X}`],
+  ]) {
+    const r = plan({ SHA: head, ...env });
+    assert.equal(r.status, 0, name);
+    assert.equal(r.outputs.twins, twins, name);
+  }
+});
+
+test('ci-scope.test.mjs::A20: a lookup error fails twins', t => {
+  const { commit, gh, plan } = scratch(t);
+  const before = commit('a.txt', 'feat: a');
+  const sha = commit('b.txt', 'feat: b');
+  for (const EVENT of ['push', 'schedule']) {
+    const r = plan({ EVENT, SHA: sha, BEFORE: before, CI_SCOPE_GH: gh([], true) });
+    assert.equal(r.status, 0, EVENT);
+    assert.equal(r.outputs.twins, 'fail:last green full run lookup failed (HTTP 403: Resource not accessible)', EVENT);
+  }
+});
+
+test('ci-scope.test.mjs::A19: a later push re-judges an unpaired change', t => {
+  const { repo, commit, gh, plan } = scratch(t);
+  commit('plugins/dforge/scripts/lib/core/session.mjs', 'feat: session module');
+  const F = commit('plugins/dforge/scripts/lib/session-live.sh', 'feat: session shell');
+  const S = commit('plugins/dforge/scripts/lib/session-live.sh', 'fix: shell only');
+  const U = commit('README.md', 'docs: unrelated');
+  const r = plan({ EVENT: 'push', SHA: U, BEFORE: S, CI_SCOPE_GH: gh([full(F)]) });
+  assert.equal(r.outputs.twins, `judge:${F}`);
+  const checkTwins = (from, to) => spawnSync(process.execPath, [CHECK_TWINS, from, to], { cwd: repo, encoding: 'utf8' });
+  const judged = checkTwins(F, U);
+  assert.equal(judged.status, 1, judged.stdout + judged.stderr);
+  assert.match(judged.stdout, /plugins\/dforge\/scripts\/lib\/session-live\.sh changed without/);
+  assert.equal(checkTwins(S, U).status, 0, 'the pushed range alone misses the earlier change');
+});
+
 test('plan without EVENT or GITHUB_OUTPUT is a usage error', () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, 'plan'], { encoding: 'utf8', env: { PATH: process.env.PATH } }).status, 2);
 });
 
-const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const needs = (over = {}, drop = []) => JSON.stringify(Object.fromEntries(JOBS.filter(job => !drop.includes(job)).map(job => [job, { result: over[job] ?? 'success', outputs: {} }])));
 const release = env => spawnSync(process.execPath, [SCRIPT, 'release'], { encoding: 'utf8', env: { PATH: process.env.PATH, SCOPE: 'full', REF: 'refs/heads/main', ...env } });
 
@@ -246,6 +299,21 @@ test('the workflow titles a record dispatch (record)', async () => {
   const releaseIf = /^ {4}if: (.*)$/m.exec(block(block(text, 'jobs', 0), 'release', 2));
   assert.ok(releaseIf, 'the release job has an if');
   assert.match(releaseIf[1], /!inputs\.record\b/);
+});
+
+test('ci-scope.test.mjs::A5: a failed twins blocks a slice release', t => {
+  const failed = sliceRelease(t, [lastFull('success')], { NEEDS: sliceNeeds('true', { twins: 'failure' }) });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout.trim(), 'No release: twins is failure, not success.');
+  for (const result of ['cancelled', undefined]) {
+    const all = JSON.parse(sliceNeeds('true'));
+    if (result) all.twins.result = result; else delete all.twins;
+    assert.equal(sliceRelease(t, [lastFull('success')], { NEEDS: JSON.stringify(all) }).status, 1, `twins ${result ?? 'missing'}`);
+  }
+  assert.equal(sliceRelease(t, [lastFull('success')], { NEEDS: sliceNeeds('true', { twins: 'skipped' }) }).status, 0, 'a skipped twins');
+  assert.equal(release({ NEEDS: needs({ twins: 'skipped' }) }).status, 0, 'a skipped twins in a full run');
+  const releaseNeeds = /^ {4}needs: \[(.*)\]$/m.exec(block(block(readFileSync(WORKFLOW, 'utf8'), 'jobs', 0), 'release', 2));
+  assert.ok(releaseNeeds && releaseNeeds[1].split(/,\s*/).includes('twins'), 'the release job needs twins');
 });
 
 test('a record run is never the last full run', t => {

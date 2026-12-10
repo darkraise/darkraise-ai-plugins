@@ -16,7 +16,7 @@ const WINDOWS_SHARDS = Array.from({ length: 9 }, (_, i) => i + 1);
 // this many jobs beside validate and validate-dagents.
 const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
-const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
 
 const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
@@ -59,19 +59,35 @@ function onlyReleaseCommits(base, sha) {
   }
 }
 
-function decide({ EVENT: event, SCOPE_INPUT: scopeInput = '', SHA: sha = '', REPOSITORY: repository = '' }) {
+// Every run of main judges twins from the last green full run, so a later push
+// re-judges an unpaired change until it is paired; a dispatch's from re-anchors.
+function twinsDecision({ EVENT: event, REF: ref = '', BEFORE: before = '', FROM: from = '', BASE_SHA: baseSha = '' }, lookup) {
+  if (event === 'pull_request') return `judge:${baseSha}`;
+  if (event === 'workflow_dispatch' && from) return `judge:${from}`;
+  if (ref !== 'refs/heads/main') return 'skip';
+  const { run, error } = lookup();
+  if (error) return `fail:last green full run lookup failed (${error})`;
+  if (run) return `judge:${run.headSha}`;
+  return event === 'push' ? `judge:${before}` : 'skip';
+}
+
+function decide(env) {
+  const { EVENT: event, SCOPE_INPUT: scopeInput = '', SHA: sha = '', REPOSITORY: repository = '' } = env;
+  let found;
+  const lookup = () => (found ??= lastFullRun(repository));
+  const twins = twinsDecision(env, lookup);
   const full = event === 'schedule' || (event === 'workflow_dispatch' && scopeInput !== 'slice');
-  if (!full) return { scope: 'slice', run: true, lastFull: '', why: `${event} runs the Windows portability slice` };
+  if (!full) return { scope: 'slice', run: true, lastFull: '', twins, why: `${event} runs the Windows portability slice` };
   // lastFull is the commit dagents-changes compares against in a full run; an
   // empty one makes it run dagents' Windows shards.
-  const { run, error } = lastFullRun(repository);
+  const { run, error } = lookup();
   const lastFull = run?.headSha ?? '';
-  if (event !== 'schedule') return { scope: 'full', run: true, lastFull, why: `${event} asked for the full run` };
-  if (error) return { scope: 'full', run: true, lastFull, why: `the last full run could not be looked up (${error}), so this run proceeds` };
-  if (!run) return { scope: 'full', run: true, lastFull, why: 'no earlier successful full run, so this run proceeds' };
-  if (run.headSha === sha) return { scope: 'full', run: false, lastFull, why: `full run ${run.databaseId} already validated ${sha}, so this run is skipped` };
-  if (onlyReleaseCommits(run.headSha, sha)) return { scope: 'full', run: false, lastFull, why: `only release commits follow ${run.headSha}, validated by full run ${run.databaseId}, so this run is skipped` };
-  return { scope: 'full', run: true, lastFull, why: `${sha} has changes since ${run.headSha}, validated by full run ${run.databaseId}, so this run proceeds` };
+  if (event !== 'schedule') return { scope: 'full', run: true, lastFull, twins, why: `${event} asked for the full run` };
+  if (error) return { scope: 'full', run: true, lastFull, twins, why: `the last full run could not be looked up (${error}), so this run proceeds` };
+  if (!run) return { scope: 'full', run: true, lastFull, twins, why: 'no earlier successful full run, so this run proceeds' };
+  if (run.headSha === sha) return { scope: 'full', run: false, lastFull, twins, why: `full run ${run.databaseId} already validated ${sha}, so this run is skipped` };
+  if (onlyReleaseCommits(run.headSha, sha)) return { scope: 'full', run: false, lastFull, twins, why: `only release commits follow ${run.headSha}, validated by full run ${run.databaseId}, so this run is skipped` };
+  return { scope: 'full', run: true, lastFull, twins, why: `${sha} has changes since ${run.headSha}, validated by full run ${run.databaseId}, so this run proceeds` };
 }
 
 function plan(env) {
@@ -83,7 +99,7 @@ function plan(env) {
   const windows = decision.scope === 'full' ? WINDOWS_SHARDS : ['slice'];
   const linux = Object.entries(LINUX_SHARDS)
     .map(([name, count]) => `${name}=${JSON.stringify(Array.from({ length: count }, (_, i) => `${i + 1}/${count}`))}\n`).join('');
-  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\n${linux}last_full=${decision.lastFull}\n`);
+  appendFileSync(env.GITHUB_OUTPUT, `scope=${decision.scope}\nrun=${decision.run}\nwindows=${JSON.stringify(windows)}\n${linux}last_full=${decision.lastFull}\ntwins=${decision.twins}\n`);
   console.log(`::notice::scope ${decision.scope}, run ${decision.run}: ${decision.why}`);
   return 0;
 }
@@ -97,10 +113,11 @@ function releaseBlocker({ SCOPE: scope, REF: ref, REPOSITORY: repository = '' },
   const dagentsUnchanged = needs['dagents-changes']?.outputs?.dagents === 'false';
   // dagents' Windows shards are skipped when dagents-changes found no change
   // since the last green full run, which ran them; a slice never runs them,
-  // and runs dagents' Linux jobs only when dagents changed.
-  const skippable = name => needs[name]?.result === 'skipped' && (name === 'windows-dagents'
+  // and runs dagents' Linux jobs only when dagents changed. twins is skipped
+  // only where plan found no range to judge.
+  const skippable = name => needs[name]?.result === 'skipped' && (name === 'twins' || (name === 'windows-dagents'
     ? scope === 'slice' || dagentsUnchanged
-    : scope === 'slice' && dagentsUnchanged && (name === 'validate-dagents' || name === 'validate-dagents-shards'));
+    : scope === 'slice' && dagentsUnchanged && (name === 'validate-dagents' || name === 'validate-dagents-shards')));
   const job = RELEASE_GATE.find(name => needs[name]?.result !== 'success' && !skippable(name));
   if (job) return `${job} is ${needs[job]?.result ?? 'missing'}, not success`;
   if (scope === 'full') return undefined;
