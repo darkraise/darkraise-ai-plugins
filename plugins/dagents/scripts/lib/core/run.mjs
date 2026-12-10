@@ -31,6 +31,7 @@ export function internalErrorLine(name, error) {
 export function reportInternalError(name, error) {
   const line = internalErrorLine(name, error);
   process.stderr.write(line + '\n');
+  if (error && (error.code === 'EPERM' || error.code === 'EACCES')) process.stderr.write('The host blocked a subprocess or file access. Use the host permission flow; if it stays blocked, preserve progress and state the next action in chat.\n');
   if (name === 'next-step') process.stdout.write(line + '\n');
   if (process.env.DAGENTS_DEBUG === '1' && error instanceof Error && error.stack) process.stderr.write(error.stack + '\n');
   return 1;

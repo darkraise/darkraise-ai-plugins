@@ -140,6 +140,9 @@ function commandFor(name) {
 // globs its unquoted arguments, braces included (HEAD^{commit} loses them),
 // unless MSYS holds noglob.
 export function spawnFound(name, args, options = {}) {
+  // A no-input command must not allocate a writable stdin pipe. Managed
+  // Codex sandboxes can reject that pipe with EPERM even after git succeeds.
+  if (options.stdio === undefined && options.input === undefined) options = { ...options, stdio: ['ignore', 'pipe', 'pipe'] };
   const [file, lead] = commandFor(name);
   if (lead.length === 0) return childProcess.spawnSync(file, args, options);
   const env = { ...(options.env ?? process.env) };
