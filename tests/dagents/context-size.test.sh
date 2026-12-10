@@ -46,7 +46,7 @@ settings 650000
 
 asst() { # asst <tokens> [isSidechain] [model]
   printf '{"type":"assistant","isSidechain":%s,"message":{"model":"%s","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":%s}}}\n' \
-    "${2:-false}" "${3:-claude-opus-5}" "$1"
+    "${2:-false}" "${3:-claude-opus-5-5}" "$1"
 }
 boundary() { # boundary <postTokens>
   printf '{"type":"system","subtype":"compact_boundary","isSidechain":false,"compactMetadata":{"trigger":"auto","preTokens":460000,"postTokens":%s}}\n' "$1"
@@ -63,7 +63,7 @@ T="$PROJ/s-1.jsonl"
 if [ -n "${DAGENTS_TEST_BASH32:-}" ]; then
   b32=$($DAGENTS_TEST_BASH32 "$(cd "$HERE/../.." && pwd)/plugins/dagents/scripts/context-size" 2>"$TMP/b32.err"); b32s=$?
   check "bash 3.2: a plain call prints its budget line" "$b32s|$b32|$(grep -c 'unbound variable' "$TMP/b32.err")" \
-    "3|budget: unknown of 790k — unknown — no jq|0"
+    "3|budget: unknown — unknown — no jq|0"
 else
   printf 'skip - bash 3.2: a plain call prints its budget line (DAGENTS_TEST_BASH32 unset)\n'
 fi
@@ -97,7 +97,7 @@ run
 check "whole-file fallback: line" "$out" "budget: 50k of 465k (10%) — ok — source: record"
 
 # --- no usage entry ---
-userline > "$T"
+{ userline; asst 0; } > "$T"
 run
 check "no usage: exit 3" "$status" "3"
 posix() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
@@ -133,7 +133,7 @@ check "the dagents name wins" "$out" "budget: 285k of 380k (75%) — ok — sour
 asst 30000 false claude-haiku-4-5-20251001 > "$T"
 run
 check "haiku: 200k window caps the compaction point" "$out" "budget: 30k of 46k (65%) — ok — source: record"
-asst 285000 false claude-sonnet-5 > "$T"
+asst 285000 false claude-sonnet-5-5 > "$T"
 settings 2000000
 run
 check "window beats a larger autoCompactWindow" "$out" "budget: 285k of 790k (36%) — ok — source: record"
@@ -155,11 +155,11 @@ check "a per-model autoCompactWindow is not the top-level one" "$out" "budget: 2
 settings 650000
 run
 check "project settings are read only under CLAUDE_PROJECT_DIR" "$out" "budget: 285k of 465k (61%) — ok — source: record"
-asst 15000 false claude-sonnet-5 > "$T"
+asst 15000 false claude-sonnet-5-5 > "$T"
 settings 100000
 run
 check "a small window holds a fifth of it" "$out" "budget: 15k of 20k (75%) — ok — source: record"
-asst 285000 false claude-sonnet-5 > "$T"
+asst 285000 false claude-sonnet-5-5 > "$T"
 settings 650000
 DAGENTS_BUDGET=junk run
 check "invalid override is ignored" "$out" "budget: 285k of 465k (61%) — ok — source: record"
@@ -198,12 +198,12 @@ mv "$ALT/projects/$KEY" "$PROJ"
 # --- nothing to read ---
 HOME="$TMP/empty" run
 check "no transcript: exit 3" "$status" "3"
-check "no transcript: line, no settings" "$out" "budget: unknown of 790k — unknown — no transcript found"
+check "no transcript: line, no settings" "$out" "budget: unknown — unknown — no transcript found"
 
 # --- no jq ---
 DAGENTS_JQ=no-such-jq run
 check "no jq: exit 3" "$status" "3"
-check "no jq: line" "$out" "budget: unknown of 465k — unknown — no jq"
+check "no jq: line" "$out" "budget: unknown — unknown — no jq"
 
 # --- usage ---
 run extra
@@ -275,7 +275,7 @@ asst 30000 false claude-haiku-4-5-20251001 > "$T"
 run --final
 check "final: haiku's 200k window" "$out" "budget (final): 30k of 46k (65%) — ok — source: record"
 DAGENTS_JQ=no-such-jq run --final
-check "final: no jq: line" "$out" "budget (final): unknown of 465k — unknown — no jq"
+check "final: no jq: line" "$out" "budget (final): unknown — unknown — no jq"
 run --final extra
 check "final: arguments: exit 2" "$status" "2"
 
@@ -360,8 +360,28 @@ check "moved transcript: its source is the session's own" "$(src)" "record"
 rm -rf "$MOVED"
 CLAUDE_CODE_SESSION_ID=s-a run
 check "no own transcript: another session's record is not measured" "$status:$out" \
-  "3:budget: unknown of 465k — unknown — no transcript found"
+  "3:budget: unknown — unknown — no transcript found"
 rm -rf "$SESS/by-id" "$TA" "$TB"
+record s-1 "$T"
+
+# --- the window: the session state file, else the model table, else unknown (A10) ---
+TW="$PROJ/s-win.jsonl"
+asst 300000 false claude-mystery-9 > "$TW"
+record s-win "$TW"
+run
+check "unlisted model, no state file: unknown, exit 3" "$status|$out" "3|budget: 300k measured — unknown — the model's window is unknown"
+check "unlisted model: no arithmetic error" "$(grep -c 'syntax error\|integer expression' "$TMP/stderr")" "0"
+for m in claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-7; do
+  asst 300000 false "$m" > "$TW"
+  run
+  check "a later $m, no state file: the table's window, not unknown" "$(grep -c ' — unknown — ' <<<"$out"):$(grep -c 'budget: 300k of' <<<"$out")" "0:1"
+done
+asst 300000 false claude-mystery-9 > "$TW"
+mkdir -p "$SESS/state"
+printf '{"session":"s-win","updated":1,"window":200000,"model":"claude-mystery-9"}\n' > "$SESS/state/s-win.json"
+run
+check "the state file's window sets the limit" "$status|$out" "5|budget: 300k of 46k (652%) — handoff — source: record"
+rm -f "$SESS/state/s-win.json"
 record s-1 "$T"
 
 # --- Codex rollout measurement ---

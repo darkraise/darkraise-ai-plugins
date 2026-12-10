@@ -14,7 +14,7 @@ import { resolve as resolveSettings } from '../dagents-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
-import { arBound, arEnterFinal, arTranscript } from './session.mjs';
+import { arBound, arEnterFinal, arTranscript, ssWindow } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dagents';
@@ -432,9 +432,47 @@ export function ctxModel(file) {
   return out;
 }
 
-// The model's window: haiku's, else a million.
-export function ctxModelWindow(model) {
-  return /haiku/.test(model) ? '200000' : '1000000';
+// What ctx_window_sid prints.
+export function ctxWindowSid() {
+  if (env('CLAUDE_CODE_SESSION_ID')) return env('CLAUDE_CODE_SESSION_ID');
+  if (env('CTX_TRANSCRIPT')) return `${basename(env('CTX_TRANSCRIPT'), '.jsonl')}\n`;
+  return '';
+}
+
+// Sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE (session file | table).
+export function ctxWindowLookup(model, sid) {
+  let w = '';
+  process.env.CTX_WINDOW_SOURCE = '';
+  const read = sid ? subshell(() => ssWindow(sid)) : null;
+  if (read !== null) {
+    w = sub(read);
+    process.env.CTX_WINDOW_SOURCE = 'session file';
+  } else {
+    if (/haiku/.test(model)) w = '200000';
+    else if (/^claude-(fable|opus|sonnet)-5-/.test(model)) w = '1000000';
+    if (w) process.env.CTX_WINDOW_SOURCE = 'table';
+  }
+  process.env.CTX_WINDOW_FOUND = w;
+}
+
+export function ctxWindowPrime(model) {
+  const sid = sub(subshell(() => ctxWindowSid()));
+  ctxWindowLookup(model, sid);
+  process.env.CTX_WINDOW_CACHE_KEY = `${model}|${sid}`;
+  process.env.CTX_WINDOW_CACHE_SOURCE = env('CTX_WINDOW_SOURCE');
+  process.env.CTX_WINDOW_CACHE_VALUE = env('CTX_WINDOW_FOUND');
+}
+
+// The model's window, or null; SID: the window's session when not given.
+export function ctxModelWindow(model, ...rest) {
+  const sid = rest.length >= 1 ? rest[0] : sub(subshell(() => ctxWindowSid()));
+  if ((process.env.CTX_WINDOW_CACHE_KEY ?? '') === `${model}|${sid}`) {
+    process.env.CTX_WINDOW_SOURCE = env('CTX_WINDOW_CACHE_SOURCE');
+    process.env.CTX_WINDOW_FOUND = env('CTX_WINDOW_CACHE_VALUE');
+  } else {
+    ctxWindowLookup(model, sid);
+  }
+  return env('CTX_WINDOW_FOUND') || null;
 }
 
 // ---- lib/context.sh: Codex rollouts -----------------------------------------
@@ -535,7 +573,8 @@ export function ctxAutoCompactWindow() {
 }
 
 export function ctxWindow(model) {
-  let window = ctxModelWindow(model);
+  let window = subshell(() => ctxModelWindow(model));
+  if (window === null) return null;
   const acw = ctxAutoCompactWindow();
   if (acw && num(acw) > 0 && num(acw) < num(window)) window = acw;
   return window;
@@ -543,13 +582,15 @@ export function ctxWindow(model) {
 
 export function ctxBudget(model) {
   const window = ctxWindow(model);
+  if (window === null) return null;
   let budget = div(num(window) * CTX_COMPACT_PCT, 100) - CTX_TASK_MARGIN;
   if (budget < div(num(window), 5)) budget = div(num(window), 5);
   return String(budget);
 }
 
 export function ctxFinalBudget(model) {
-  return String(div(num(ctxWindow(model)) * CTX_FINAL_PCT, 100));
+  const window = ctxWindow(model);
+  return window === null ? null : String(div(num(window) * CTX_FINAL_PCT, 100));
 }
 
 // The pinned task budget: DAGENTS_BUDGET, else the handoffTokens setting; ''.
@@ -576,10 +617,11 @@ export function ctxPlanMode(planSrc, ledger) {
 }
 
 export function ctxPlanBudget(model, mode = '') {
+  const final = ctxFinalBudget(model);
+  if (final === null) return null;
   let task = '';
   if ((mode || 'strict') !== 'relaxed') task = ctxPinnedBudget();
-  if (!task) task = ctxBudget(model);
-  const final = ctxFinalBudget(model);
+  if (!task) task = ctxBudget(model) ?? '';
   let plan = div(num(task) * CTX_PLAN_PCT, 100);
   if (plan > num(final)) plan = num(final);
   return String(plan);
@@ -676,23 +718,30 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
     process.env.CTX_TRANSCRIPT = claude;
     model = subshell(() => ctxModel(claude));
   }
+  ctxWindowPrime(model);
   const $ = (fn) => subshell(fn);
   const atLeastOne = (n) => (n > 0 ? n : 1);
-  if (limit === 'final') budget = $(() => ctxFinalBudget(model));
-  else if (limit === 'plan') budget = $(() => ctxPlanBudget(model, mode));
-  else if (limit === 'relaxed') budget = String(atLeastOne(num($(() => ctxFinalBudget(model))) - extra));
-  else {
+  // An unknown window leaves the budget empty: only a pinned task budget
+  // stands without one.
+  if (limit === 'final') budget = $(() => ctxFinalBudget(model)) ?? '';
+  else if (limit === 'plan') budget = $(() => ctxPlanBudget(model, mode)) ?? '';
+  else if (limit === 'relaxed') {
+    const final = $(() => ctxFinalBudget(model));
+    budget = final === null ? '' : String(atLeastOne(num(final) - extra));
+  } else {
     budget = $(() => ctxPinnedBudget());
-    if (!budget) budget = $(() => ctxBudget(model));
-    budget = String(atLeastOne(num(budget) - extra));
+    if (!budget) budget = $(() => ctxBudget(model)) ?? '';
+    if (budget) budget = String(atLeastOne(num(budget) - extra));
   }
-  const bk = kilo(budget);
-  if (found === 0) return { line: `${label}: unknown of ${bk}k — unknown — no transcript found`, status: 3 };
+  const of = budget ? ` of ${kilo(budget)}k` : '';
+  if (found === 0) return { line: `${label}: unknown${of} — unknown — no transcript found`, status: 3 };
   const tokens = $(() => ctxMeasure(env('CTX_TRANSCRIPT')));
-  if (tokens === null) return { line: `${label}: unknown of ${bk}k — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
+  if (tokens === null) return { line: `${label}: unknown${of} — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
   process.env.CTX_TOKENS = tokens;
   ctxLogObservation(tokens);
   const tk = kilo(tokens);
+  if (!budget) return { line: `${label}: ${tk}k measured — unknown — the model's window is unknown`, status: 3 };
+  const bk = kilo(budget);
   const pct = div(num(tokens) * 100, num(budget));
   const past = num(tokens) >= num(budget) && finishing === 0;
   return { line: `${label}: ${tk}k of ${bk}k (${pct}%) — ${past ? 'handoff' : 'ok'} — source: ${env('CTX_SOURCE')}`, status: past ? 5 : 0 };
