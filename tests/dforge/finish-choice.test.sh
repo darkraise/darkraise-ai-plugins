@@ -22,6 +22,8 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1 TZ=UTC
+# A no-plan record names the session that wrote it; the host's must not leak in.
+unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID
 # The temporary home holds no identity, and a CI runner's account has no name for git to fall back on.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q "$TMP/repo"
@@ -364,6 +366,13 @@ check "A5: off the workspace branch prints merge and the workspace base — a la
 wfc "$FLANE" answer keep --blocked workspace-busy "workspace busy: plan Q has an unfinished ledger" --plan "$FP" >/dev/null 2>&1
 check "workspace-busy: a lane keeps its branch with the new case" \
   "$?:$(jq -r '.blocked.case // empty' "$FLANE/.dforge/sdd/2026-11-29-data-gates/finish.json" 2>/dev/null)" "0:workspace-busy"
+
+git init -q "$TMP/sess"
+cd "$TMP/sess" || exit 1
+CLAUDE_CODE_SESSION_ID=S0 fc set pr >/dev/null
+check "A8: a no-plan write records the session" "$(jq -r '.session // "none"' .dforge/sdd/finish.json)" "S0"
+fc answer keep >/dev/null
+check "A8: a no-plan write with no session drops the key" "$(jq -r 'has("session")' .dforge/sdd/finish.json)" "false"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
