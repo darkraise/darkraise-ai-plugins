@@ -411,6 +411,8 @@ function directoryLocked(base, fn) {
   const record = ownerRecord();
   // One conversion for every path under the lock directory.
   const dir = `${toNative(base.replace(/\/+$/, ''))}${base.endsWith('/') ? '/' : ''}.lockd`;
+  // mkdir fails here for a reason no wait cures; read as busy, it would wait.
+  if (!fs.existsSync(path.dirname(dir))) throw new LockFailed(`${base}.lockd: No such file or directory`);
   const tenths = count(TENTHS, '100');
   let claimed = false;
   for (let i = 0; i <= tenths; i++) {

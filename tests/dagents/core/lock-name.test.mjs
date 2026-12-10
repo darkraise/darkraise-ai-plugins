@@ -165,7 +165,7 @@ test('flock: a lock file that cannot be opened fails the lock with its reason', 
     let ran = false;
     assert.throws(() => locked(base, () => {
       ran = true;
-    }), (error) => error instanceof LockFailed && error.message === `${base}.lock: No such file or directory`);
+    }), (error) => error instanceof LockFailed && error.message === `${base}.lockd: No such file or directory`);
     assert.equal(ran, false);
   } finally {
     if (kept !== undefined) process.env.DAGENTS_FLOCK = kept;
