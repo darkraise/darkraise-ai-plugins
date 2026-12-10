@@ -37,6 +37,7 @@ export const windowsSeconds = {
   'tests/dforge/codex-auto.acceptance.test.mjs': 200,
   'tests/dforge/codex-native.acceptance.test.mjs': 20,
   'tests/check-twins.test.mjs': 255,
+  'tests/check-plugin-pairs.test.mjs': 20,
   'tests/guard-isolation.test.mjs': 620,
   'tests/dflow/board.test.mjs': 240,
   'tests/dforge/agy-gate.test.sh': 70,
