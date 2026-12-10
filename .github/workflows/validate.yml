@@ -232,7 +232,7 @@ jobs:
             echo "dagents=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\.mjs$|\.github/workflows/validate\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename|check-plugin-pairs)\.mjs$|scripts/plugin-pairs\.json$|\.github/workflows/validate\.yml$)'; then
             echo "dagents=true" >> "$GITHUB_OUTPUT"
           else
             echo "dagents=false" >> "$GITHUB_OUTPUT"

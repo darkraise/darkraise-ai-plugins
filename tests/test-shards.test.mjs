@@ -256,7 +256,7 @@ test('dagents Windows shards cover every dagents suite exactly once', () => {
 test('dagents jobs run only when a change can reach them', () => {
   const workflow = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /^ {2}dagents-changes:$/m);
-  assert.ok(workflow.includes('^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\\.mjs$|\\.github/workflows/validate\\.yml$)'), 'the path filter');
+  assert.ok(workflow.includes('^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename|check-plugin-pairs)\\.mjs$|scripts/plugin-pairs\\.json$|\\.github/workflows/validate\\.yml$)'), 'the path filter');
   const dagentsJob = workflow.slice(workflow.indexOf('  validate-dagents:')).slice(0, 600);
   assert.match(dagentsJob, /needs\.dagents-changes\.outputs\.dagents == 'true'/, 'validate-dagents');
   const windowsDagents = workflow.slice(workflow.indexOf('  windows-dagents:')).slice(0, 900);

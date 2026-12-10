@@ -1,0 +1,298 @@
+{
+  "plugins/dforge/hooks/cockpit/config.ts": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "9527e70957b05e73e5360b38afb657d674b4f9fb0c412dcabad7bae66c4981de"
+  },
+  "plugins/dforge/hooks/cockpit/lib.ts": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "199e9ba00f39c9cb5815940e65bc78f08b7ade98b0f008efe4a1b59e40775a68"
+  },
+  "plugins/dforge/hooks/cockpit/notify.ts": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "523f89a2495e673ce69ab6923de9bdfe8ed3563778145c8cf6c1ef8bdd5d72be"
+  },
+  "plugins/dforge/hooks/cockpit/register.tsx": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "65ef1243cfab57dcb17a3d40eb06573ec03ef616970d5d38a5da6df3d0453008"
+  },
+  "plugins/dforge/hooks/cockpit/settings-view.tsx": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "97e0d8f787920f7d9b0abef6138b67725630f0aa412c798c41158a26f5e11018"
+  },
+  "plugins/dforge/hooks/hooks.json": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "e3cff8b62e3bfafc937db0f454b5a9ae41888d29629f4a93fe39e7e90a92f247"
+  },
+  "plugins/dforge/scripts/agy-gate": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "7b81f55b156e895a8d97882e2e87f87eadfa99e7c2c8bd56ee50046c1201672f"
+  },
+  "plugins/dforge/scripts/ci-mirror": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "90098314ed331d27c3a5eb8356f09ac333ff21a34e15c4fd24e5311d871e34e1"
+  },
+  "plugins/dforge/scripts/ci-run": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "7cc35bab9753ce8ec410a6bc1edb925531b57ec28d7450c8158d6fee8408c2d5"
+  },
+  "plugins/dforge/scripts/codex-gate": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "2a019e44d7ba5cf7f8ab5e27ddbee43063fa843b5d96c1b42385d61ab514344e"
+  },
+  "plugins/dforge/scripts/context-size": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "72ba6f6976d185e470b9b15267231f37351accf8adda1caf801ea01675a2a3de"
+  },
+  "plugins/dforge/scripts/depth-route": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "7c7720de0b4b1c5e61c021fd5c331b08126d2c89d86625d1321b647452b32069"
+  },
+  "plugins/dforge/scripts/dforge-config": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "b669527442c7b3cf4b771d6ce28e5d720617ea90280886e32ae35f0e4b13905c"
+  },
+  "plugins/dforge/scripts/dforge-migrate": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "0695e6256c22f1c7068e5ab371b367ea4b30cce029e868d2e0b944ba4f7bb247"
+  },
+  "plugins/dforge/scripts/dforge-path": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "ec1c9d526e55d55cf5fce7271e000cb216c7def86aa8d183d40687089c5ca3c9"
+  },
+  "plugins/dforge/scripts/doctor": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "60d6522654193f45d529d3b022ecca7905f198b8ba97a6abc394a16d8d1ee852"
+  },
+  "plugins/dforge/scripts/executors": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "c246a0966e34d06918fd25cf866ff6879c0804402741c36b337d870732151b46"
+  },
+  "plugins/dforge/scripts/finish-choice": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "a6ba4009a4a64071a3f9ce2d1d7f0f7f369e9e9bd2e90d04127155870e943154"
+  },
+  "plugins/dforge/scripts/finish-lock": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "051441dd597604a0ec6bde6774d2f47af68f79f3e5b1d84997e6bf3dbbeffef3"
+  },
+  "plugins/dforge/scripts/handoff": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "47df348876712f4a147d00e4c04a17368e14d674ea82042acd588d79f82a039e"
+  },
+  "plugins/dforge/scripts/impl-stop-gate": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "4c1d9b99f4be892fcc6edd6ae94446ffbb66f34635abb9f62306f8ce811b906e"
+  },
+  "plugins/dforge/scripts/in-flight": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "5d766ed2f46a400403cb759b69f56066352304629bdaad26b5614ba6915851ec"
+  },
+  "plugins/dforge/scripts/lens-route": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "844171afa8cd6fc973e7ec80e72c30142a3123c531bea3b530bd9e454a189484"
+  },
+  "plugins/dforge/scripts/lib/auto-run.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "8b415e10f7fa657e52a4c5b92e6fb63590432cc4215d763d55d7d55ca0e6e747"
+  },
+  "plugins/dforge/scripts/lib/codex-client.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "8a16e2468de97a6d0730910ad5349f2554326fd701ef9116993f7d44fb6c147c"
+  },
+  "plugins/dforge/scripts/lib/context.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "7ef125631bdb08ab02d9c0c38ea49e06df76bf5d87c9c2f844edd763e6b6dca3"
+  },
+  "plugins/dforge/scripts/lib/core/auto-run.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "d80cb034a2494a3d386256333049fff201fe612f9ca32cef54884f228cb132a9"
+  },
+  "plugins/dforge/scripts/lib/core/context.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "8cef2ac9015dbce273911b4d16f59ff5ab9dd23f8b73b5fc45dd2024aa6219f7"
+  },
+  "plugins/dforge/scripts/lib/core/env.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "dd291503ddf320eec6a2ac09ff15e40690cf92571fe1bfce6bc27a10b69a9834"
+  },
+  "plugins/dforge/scripts/lib/core/finish-lock.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "cb9b3c61cfbbe3ef7c536e45f9485643e276185a159b3c65af39d9cf17b8006c"
+  },
+  "plugins/dforge/scripts/lib/core/in-flight.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "948f0d8d0075ab55d6b68cc7d91a72d20f939234cf090766a09d779fb549f42e"
+  },
+  "plugins/dforge/scripts/lib/core/lock.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "522de28794588be4bb22c3a0192411334c6535dee8c8ff9b1633b2aae2950fcf"
+  },
+  "plugins/dforge/scripts/lib/core/next-step.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "39bc74cd5f6a19c43e7e1a581b638eb879b2eda3a4ab3441ae7eceb5e0c35d9c"
+  },
+  "plugins/dforge/scripts/lib/core/paths.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "51e6eb56a539f94536d8afa06ad8f44e50057d4b1e0e00d8d9013cf49d7ce492"
+  },
+  "plugins/dforge/scripts/lib/core/plan.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "21358f2bc88cc4a66db7427a6038121cb3781eb5b0701a397181bbaf2b57d03b"
+  },
+  "plugins/dforge/scripts/lib/core/register.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "3baa3a3bf6ea3f0af0b61b291b24f6d315d4eeb4042e0c2a48455adf750f5c66"
+  },
+  "plugins/dforge/scripts/lib/core/roadmap.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "d0c63ceaaa1b6c3338df79966a0f564c2ca9ec8591cf27804a9788fae4c6bfe0"
+  },
+  "plugins/dforge/scripts/lib/core/route.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "d1ed8ca7598513c5879fb6ab20e3367c8158c7147d12d8cf821b702cd2030daa"
+  },
+  "plugins/dforge/scripts/lib/core/session.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "626e004b30b0970df364fae54ae235e78d4d877142e37be7e71a9942ae0dce9e"
+  },
+  "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "af6b3c6a3ed7552b8574c4126635504a06803d94a8447b05f8d8ecf2cb7da127"
+  },
+  "plugins/dforge/scripts/lib/depth.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "57ed55097e0da7cdab0d03a7e0279bf3adeb5ecfec2c469deb63756a0c164287"
+  },
+  "plugins/dforge/scripts/lib/dforge-config.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "30f6ca712d6bbc18c49563ec3df1afd40c8022b1750187347e9ee2e51c1f728e"
+  },
+  "plugins/dforge/scripts/lib/dforge-dir.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "e06eb4217cd09b4e638564bc62bdae375b002a4660829cd1c83abe7e8b0fb6aa"
+  },
+  "plugins/dforge/scripts/lib/dforge-env.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "acfa014858fee588d0ea2deb07ac7bd2dbba3c534ffa21aaee830a3f892950fa"
+  },
+  "plugins/dforge/scripts/lib/dforge-home-migrate.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "6c5f4e88744bd1d4f5e9b53a44efbffc271ab36d9e640791087e1cecbcd8ef75"
+  },
+  "plugins/dforge/scripts/lib/executor-session.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "6a10b11fd15ea051c0029001ed42a1c596a0c8381e6722a1788ee93ad9de6514"
+  },
+  "plugins/dforge/scripts/lib/finish-lock.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "177bf803522274324be292de41a1f4983b8c9a28f8e1e16e057a0f03bb40a218"
+  },
+  "plugins/dforge/scripts/lib/heavy-slot.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "0ca40d944c3310967133594120824ade071a275455123deabd4ccbb42f271c03"
+  },
+  "plugins/dforge/scripts/lib/in-flight.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "7a0f56dd721f4d62442a291c7e019f3df49321a33ec5d27cae81fc7fe67f132e"
+  },
+  "plugins/dforge/scripts/lib/lock.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "2eac46263c21d299c568a683d80e0b096bfbad7684fbe2eef83651c6758c94c8"
+  },
+  "plugins/dforge/scripts/lib/plan.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "4eaf5c31d2f3253865e03f1665208da3ccbf9334e2ad4f4ad44761e2eb706539"
+  },
+  "plugins/dforge/scripts/lib/roots.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
+  },
+  "plugins/dforge/scripts/lib/session-live.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "28b1085b4f92312b6bccd0cb5a186bf2fe1a8026af90934b52b3bb822cd29925"
+  },
+  "plugins/dforge/scripts/lib/session-state.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "b5886660eb1ade8da15765a55dada0e1f886c9aef2100cc2f651105221532b57"
+  },
+  "plugins/dforge/scripts/lib/snapshot.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "4e958655af4575c676ef912e71b498aef9861dc6fb2bb0f8d88811c80e898f9e"
+  },
+  "plugins/dforge/scripts/lib/stand-down.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "667b5e5a68175d3022757fe2c559ecf73b845fecc5bba19abd6efcb150c997da"
+  },
+  "plugins/dforge/scripts/lib/ui-ux.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "633307c2deee2d56ab989f841e26504c09b33a2ca61dde69dce5768f3f65d737"
+  },
+  "plugins/dforge/scripts/plan-amend": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "217780e22cb2336f86f8a3fd7ed84b3f0ecd2556e18b5cbd06e80f58395f44fc"
+  },
+  "plugins/dforge/scripts/plan-lint": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "408305f9d48e35cddbfbdfdcc229ebaa3f6d3839cdf230379a096165e5559ce5"
+  },
+  "plugins/dforge/scripts/repo-audit": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "9198b3b815c7de3d2c50e4b1cdde829d8e67be2d8f83fc3798fe846ccabc43ba"
+  },
+  "plugins/dforge/scripts/review-route": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "28d4985e9e4bc71f7254b5baf8099631d6c396559fbc76c24bd36107dd7da258"
+  },
+  "plugins/dforge/scripts/run-codex-review.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "0eac1fd3b45ceaa20a4fb15b11369b8d6f042722b2524eb76df77fb3b51e8528"
+  },
+  "plugins/dforge/scripts/sdd-workspace": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "004b363f9a2a8613a7d6629c09387eb873cf9e7399a42761d4fe4c33d9112072"
+  },
+  "plugins/dforge/scripts/seat-floor": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "3af21b14c47c2f4e65f6188a862e9570210fa2113ef9982b785ce8c9b2f941b7"
+  },
+  "plugins/dforge/scripts/session-start.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "af02f05fae02674c4b820b9e579bedd3f554d65f8b499b865e69bfda0b0755cf"
+  },
+  "plugins/dforge/scripts/suite-run": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "3ea345882935f8267ce0dd1d6e18fe6340fad28fed210b9c9448b80806f24fcd"
+  },
+  "plugins/dforge/scripts/task-brief": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "97d5466c8659bb336d9d453764701970093848d876b1d4637018036eba5e1a7b"
+  },
+  "plugins/dforge/scripts/task-step": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "05c432794b25547e76b54e5dc6f3066ac686b573447fc5b8b30ae2e4523e3c75"
+  },
+  "plugins/dforge/scripts/turn-end.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "18a88f144c736be848504c2e04fd31763fa548c58530e6ef74e213e9d5676160"
+  },
+  "plugins/dforge/scripts/turn-start.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "ec1b73060c1bd06bb781d66b7295e960976e428c9763781cccd4d50f9adb3a94"
+  },
+  "plugins/dforge/scripts/ui-edit-hook.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "1ae7f404a8f470e040b6a4167e8fef163dfe67e4a365f4517344429d0faa4d94"
+  },
+  "plugins/dforge/scripts/ui-turn-end.sh": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "dce33eb9d46f9c2153be95d911c5ffb523c092fce4f2afc05462a8e756bb7dee"
+  },
+  "plugins/dforge/scripts/workflow-guard.mjs": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "d363e1cf818932fe1be6cbed129b5bf6e82b26e31d0c6a2d8b9df1fa7b3cfeef"
+  },
+  "plugins/dforge/scripts/workspace": {
+    "reason": "unreviewed drift, seeded 2026-12-11",
+    "pin": "a24d670e9b1f3a88ca912f56f849e2c725354068e615ffd8c1611ae26cf05e40"
+  }
+}
