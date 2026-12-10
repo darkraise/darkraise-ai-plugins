@@ -58,6 +58,7 @@ jobs:
       linux: ${{ steps.plan.outputs.linux }}
       linux_dagents: ${{ steps.plan.outputs.linux_dagents }}
       last_full: ${{ steps.plan.outputs.last_full }}
+      twins: ${{ steps.plan.outputs.twins }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,6 +74,9 @@ jobs:
           SCOPE_INPUT: ${{ inputs.scope }}
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          FROM: ${{ inputs.from }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: timeout 60s node scripts/ci-scope.mjs plan
 
   validate:
@@ -236,12 +240,14 @@ jobs:
 
   # A change to a shell file the Node port mirrors must change one of its
   # modules or recordings too, unless a commit message of the range carries a
-  # Twin-exempt line for the file (scripts/check-twins.mjs). A schedule, or a
-  # dispatch with no from, has no range to judge. Not in release's needs: a
-  # full run skips it.
+  # Twin-exempt line for the file (scripts/check-twins.mjs). ci-scope.mjs plan
+  # names the range's start: a run of main judges from the last green full run,
+  # so an unpaired change stays red until it is paired, and a dispatch's from
+  # re-anchors. In release's needs: only a skip, where plan found no range,
+  # lets a release through.
   twins:
     needs: scope
-    if: needs.scope.outputs.run == 'true' && github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.from != '')
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.twins != 'skip'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -252,14 +258,18 @@ jobs:
         with:
           node-version: "22"
       - env:
-          EVENT: ${{ github.event_name }}
-          FROM: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || inputs.from }}
+          TWINS: ${{ needs.scope.outputs.twins }}
           TO: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          # A force push leaves the old head out of the clone: no range to judge.
-          if [ "$EVENT" = push ] && ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
-            echo "::notice::twins: the pushed range's old head is not in the clone; nothing to judge"
-            exit 0
+          case "$TWINS" in
+            fail:*) echo "::error::twins: ${TWINS#fail:}"; exit 1 ;;
+            judge:?*) FROM=${TWINS#judge:} ;;
+            *) echo "::error::twins: ci-scope.mjs plan gave no range ('$TWINS')"; exit 1 ;;
+          esac
+          # A history rewrite leaves the anchor out of the clone.
+          if ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "::error::twins: $FROM is not in the clone; dispatch validate.yml with from=<a reachable commit> to re-anchor"
+            exit 1
           fi
           timeout 60s node scripts/check-twins.mjs "$FROM" "$TO"
 
@@ -660,7 +670,7 @@ jobs:
   # dispatch carries the commit, and release.mjs releases nothing if main
   # moved past it.
   release:
-    needs: [scope, validate, validate-shards, dagents-changes, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
+    needs: [scope, validate, validate-shards, dagents-changes, twins, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
     if: ${{ !cancelled() && !inputs.record }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
