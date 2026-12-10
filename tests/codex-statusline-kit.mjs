@@ -10,9 +10,16 @@ import { fileURLToPath } from 'node:url';
 export function statuslineTests(name) {
   const plugin = fileURLToPath(new URL(`../plugins/${name}/`, import.meta.url));
   function world(t) {
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'statusline-')));
+    // The long name: Windows hands out TEMP in its 8.3 form, git prints the long one.
+    const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'statusline-')));
     const cwd = path.join(home, 'repo'); fs.mkdirSync(cwd);
-    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const children = [];
+    // Hooks run in the order registered, and Windows refuses to remove a live process's working directory.
+    t.after(async () => {
+      await Promise.all(children.map(child => child.exitCode !== null || child.signalCode !== null ? null
+        : new Promise(resolve => { child.once('exit', resolve); child.kill(); })));
+      fs.rmSync(home, { recursive: true, force: true });
+    });
     const env = { ...process.env, HOME: home, CODEX_THREAD_ID: 'native-a', CODEX_HOME: path.join(home, 'codex') };
     for (const k of ['CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDE_CONFIG_DIR']) delete env[k];
     const run = (cmd, args, dir = cwd, extra = {}) => spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8', timeout: 20000 });
@@ -23,7 +30,7 @@ export function statuslineTests(name) {
     const plan = put(path.join(cwd, `docs/${name}/plans/demo.md`), '# Demo\n\n### Task 1: First\n### Task 2: Second\n```md\n### Task 99: Example\n```\n');
     const ledger = put(path.join(state, 'sdd/demo/progress.md'), `# SDD ledger — plan: docs/${name}/plans/demo.md\nTask 1: complete — verified\nTask 2: implementer inline (assigned; base abcdef0)\n`);
     const call = (args = [], dir = cwd, extra) => run('bash', [path.join(plugin, 'scripts/codex-statusline'), ...args], dir, extra);
-    return { home, cwd, state, plan, ledger, call, put, git, env };
+    return { home, cwd, state, plan, ledger, call, put, git, env, children };
   }
   function client(t, w) {
     const child = spawn(process.execPath, [path.join(plugin, 'scripts/lib/codex-statusline.mjs')], { cwd: w.cwd, env: w.env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -38,7 +45,7 @@ export function statuslineTests(name) {
       }
     });
     child.on('exit', () => { for (const p of pending.values()) p.reject(new Error(`provider exited: ${errors}`)); pending.clear(); });
-    t.after(() => child.kill());
+    w.children.push(child);
     const call = (method, params = {}) => new Promise((resolve, reject) => {
       const id = ++seq; const timer = setTimeout(() => { pending.delete(id); reject(new Error(`MCP ${method} timed out`)); }, 6000);
       pending.set(id, { resolve: x => { clearTimeout(timer); resolve(x); }, reject: e => { clearTimeout(timer); reject(e); } });
