@@ -5,6 +5,9 @@ description: Use when completing tasks, implementing major features, or before m
 
 # Requesting Code Review
 
+**Codex review dispatch:** Follow [native review entry points](../../reference/native-codex.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at rank 8 or above with explicit model/effort and read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
+
+
 Dispatch a code reviewer subagent to catch issues before they cascade. The reviewer gets precisely crafted context for evaluation — never your session's history.
 
 **Core principle:** Review early, review often.

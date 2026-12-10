@@ -318,6 +318,11 @@ None
 EOF
   }
   codex_plan 'gpt-6.2-astra / medium' > "$REPO/docs/plans/a12a.md"
+  sed 's/risk=2; weighted routing score=7/risk=3; weighted routing score=9/' "$REPO/docs/plans/a12a.md" > "$REPO/docs/plans/risk.md"
+  brief "$REPO/docs/plans/risk.md" 2 "$TMP/native-risk.md"
+  check "A12: a recovered native risk-3 brief routes to per-task review" "$(sed -n 2p "$TMP/native-risk.md")" '**Review:** per-task — risk 3'
+  brief "$REPO/docs/plans/risk.md" 1 "$TMP/native-low.md"
+  unmatched "A12: a low-risk native task has no per-task review marker" "$(cat "$TMP/native-low.md")" '^\*\*Review:\*\*'
   lint "$REPO/docs/plans/a12a.md"
   check "A12: inline Codex plan, pair at the highest score: exit 0" "$lrc" "0"
   unmatched "A12: no ERROR (pair at the highest score)" "$lout" '^ERROR'

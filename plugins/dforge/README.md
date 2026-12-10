@@ -35,7 +35,9 @@ Four findings from real transcripts drove the fork:
   surgical changes, goal-driven verification: in the entry point, the plan
   template and TDD.
 
-**Codex host.** Start with [native startup and preferences](reference/codex-startup.md). Codex asks supported workflow, worktree and finish choices once per thread. Codex supports unattended execution through its [native controller](reference/codex-auto-run.md), and settings through `dforge:configuring-dforge` or `scripts/codex-config`. The cockpit remains Claude-only. Disable legacy `dr-superpowers`/`dr-forge` before starting a new session to avoid conflicting document paths. Read [native-codex.md](reference/native-codex.md). Its
+**Native Codex cockpit.** Use `dforge:codex-cockpit` to configure the native statusline: workflow progress, pending-question counts, repository status and supplied Codex metrics, refreshed automatically. See [the cockpit guide](reference/codex-cockpit.md).
+
+**Codex host.** Start with [native startup and preferences](reference/codex-startup.md). Codex asks supported workflow, worktree and finish choices once per thread. Codex supports unattended execution through its [native controller](reference/codex-auto-run.md), and settings through `dforge:configuring-dforge` or `scripts/codex-config`. Disable legacy `dr-superpowers`/`dr-forge` before starting a new session to avoid conflicting document paths. Read [native-codex.md](reference/native-codex.md). Its
 `codex-v5` policy routes scores 0–9 through Luna, Sol and Astra with
 the same four raw axes; judges start at Astra high; the
 Claude hooks are disabled in the native manifest. Native reviewers have
@@ -405,7 +407,7 @@ stands dforge down when more than one is.
   `codex-tools.md` reference has the session run
   `node <plugin-root>/scripts/workflow-guard.mjs --host codex`, which reads the
   project's `.codex/config.toml` and then `$CODEX_HOME/config.toml`, and stop
-  on exit 3. Codex runs no hooks and no cockpit.
+  on exit 3. Codex does not run the Claude cockpit mod; use its native statusline provider instead.
 - **Skills stay invocable.** Claude Code gives a plugin no way to hide its
   skills, so a stood-down dforge's skills, commands and scripts still run when
   asked for by name; the hook's instruction to the model is the only check.
@@ -1072,8 +1074,9 @@ codex plugin add dforge@darkraise
 
 Register the repository root (its Git URL or a checkout's absolute path), not
 the catalog file, so root discovery selects `.agents/plugins/marketplace.json`.
-The Codex manifest declares no hooks, so the cockpit and the Stop hooks do not
-run there; see [native-codex.md](reference/native-codex.md).
+The Codex manifest declares no hooks, so the Claude cockpit mod and Stop hooks
+do not run there. Use the [native statusline provider](reference/codex-cockpit.md);
+see [native-codex.md](reference/native-codex.md) for workflow details.
 
 An installed copy stays at the version it was installed at. To take a new
 release, run `claude plugin update dforge@darkraise` and start a new session

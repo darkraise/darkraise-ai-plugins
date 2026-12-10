@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { spawnFoundAsync } from './core/paths.mjs';
 
 export class CodexRpc {
-  constructor(cwd, env = process.env) {
+  constructor(cwd, env = process.env, onQuestion) {
+    this.onQuestion = onQuestion;
     const fixture = env.NODE_ENV === 'test' && env.DFORGE_CODEX_TEST_SERVER;
     const command = fixture ? process.execPath : 'codex';
     const args = fixture ? [fixture] : ['app-server'];
@@ -48,6 +49,8 @@ export class CodexRpc {
     } else if (message.id !== undefined || ['turn/started', 'turn/completed', 'serverRequest/resolved'].includes(message.method) ||
       (message.method === 'item/started' && message.params?.item?.type === 'fileChange') ||
       (message.method === 'item/completed' && message.params?.item?.type === 'agentMessage')) {
+      // The turn loop can already be interrupting when another required input arrives.
+      if (message.method === 'item/tool/requestUserInput' && message.id !== undefined) this.onQuestion?.(message);
       if (this.events.length >= 1000) throw new Error('Codex protocol event queue exceeded its limit');
       this.events.push(message);
     }
@@ -71,8 +74,8 @@ export class CodexRpc {
   }
   async next() {
     if (!this.events.length && !this.error) await delay(100);
+    if (this.events.length) return this.events.shift();
     if (this.error) throw this.error;
-    return this.events.shift();
   }
   async close(threadId, turnId) {
     if (this.closed) return;

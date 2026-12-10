@@ -336,7 +336,7 @@ hand, which would bypass the scoped staging the write set exists to enforce.
 
 | Failure | Response |
 |---------|----------|
-| `note=writer-unconfirmed`, after a timeout, a transport error or a client that returned no result | The turn was not confirmed stopped, so the task is `blocked`. Do not retry or hand back: confirm the executor's turn ended, then follow [external-task-recovery.md](external-task-recovery.md) |
+| `note=writer-unconfirmed`, whenever the wrapper lacks evidence that the writer stopped | The turn was not confirmed stopped, so the task is `blocked`. Do not retry or hand back: confirm the executor's turn ended, then follow [external-task-recovery.md](external-task-recovery.md) |
 | Git guard - the report's `- note:` line says `agy changed git refs: <ref>` or `agy changed the git index`, and the task is `blocked` | Do not retry, take the successor rung or resume: the wrapper refuses a `blocked` task, and `--handback` accepts only a `pending` or `complete` one. Compare `refs-before.txt` with `refs-after.txt` beside the task's `state.json` to see what moved. Undo agy's own git writes, or judge the change a concurrent writer's and leave it, with the index clean either way; then follow [external-task-recovery.md](external-task-recovery.md): `--accept-baseline`, with the user's approval, returns the task to `pending`, and `--handback` follows. Record the handback on the assigned line, `executor agy HANDBACK - git guard: <ref or index>`, so the per-plan breaker counts it |
 | Transient - network, rate limit, quota, 5xx, named in the report's `## <Id> error` section, without `note=writer-unconfirmed` | Retry once at the same rung. An `agy` quota the wrapper marked (`marked=lane` or `marked=fallback` under `reason=quota`) is not retried: read `agy-gate --refresh`, then `HANDBACK` now. A lane quota records `executor agy HANDBACK - quota`, plus ` until <iso>` taking `<iso>` from that line's `resets_at` when it is not `-`; a fallback quota records `executor agy HANDBACK - fallback quota until <iso>`, taking `<iso>` from its `fallback_resets_at` (`until session end` when it is `-`). A `marked=none` quota keeps the one retry |
 | Timeout - `note=timed-out` on the status line, `exit=124` or `timedOut=true` in the error section, without `note=writer-unconfirmed` | Retry once at the same rung with `--timeout` raised. Do not take the successor rung: it is a slower model and would time out too |
@@ -363,18 +363,18 @@ report still tails it underneath.
   never 2, because a wrapper that exits 2 dies before printing a status line at
   all - which is why the exit table above reads exit 2 as "no status line was
   printed" and sends you to stderr. Do not read this field as a CLI exit code.
-  `exit=1` with a `## <Id> error` section is an ordinary failed run. `exit=0`
-  with `status=BLOCKED` is the odd one: the executor finished cleanly and wrote no
-  verdict, which is a capability failure.
-- **`note=timed-out`**, with `exit=124`, means the client reported that its own
-  deadline expired and it interrupted the turn. You do not have to infer this
-  from wall time - which you could not do anyway, since the wrapper runs as a
-  background call and you are not watching the clock. When the interrupt was
-  not acknowledged and the broker was not one this run could reap, the line
-  also carries `note=writer-unconfirmed` and the task is recorded `blocked`.
-  A transport error the client reports as `reason=plugin-api` without a turn
-  status gets the same note and record under the same condition, because the
-  turn may have started before the connection failed.
+  `exit=1` with a `## <Id> error` section is a failed run. Codex also
+  returns 1 when its final message does not satisfy the task report schema.
+  A valid report can explicitly return `status=BLOCKED` on a successful turn.
+- **`note=timed-out`**, with `exit=124`, means the deadline expired.
+  Codex requests an interrupt and attempts to stop its private broker. An
+  interrupt acknowledgement can arrive while the turn is still running, and the
+  official client can retry on a direct connection. The task wrapper requires
+  the final client call to settle with evidence that the root turn ended before
+  allowing another writer. A terminal notification or terminal start response
+  supplies that evidence. When it is missing, including after inferred success,
+  a signal, or a lost response, the wrapper records `blocked` and prints
+  `note=writer-unconfirmed`. Reconcile the turn before retry or handback.
 
 A second `NEEDS_CONTEXT` on the same task is a capability failure: take the
 successor rung or hand back. A one-shot agent that could not resolve the brief

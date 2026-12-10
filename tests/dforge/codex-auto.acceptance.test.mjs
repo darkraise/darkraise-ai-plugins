@@ -66,7 +66,12 @@ test('runner continues across turns and a fresh handoff, then completes and reap
   assert.equal(turn.sandboxPolicy.networkAccess, false);
   assert.equal(turn.sandboxPolicy.excludeTmpdirEnvVar, true);
   assert.equal(turn.sandboxPolicy.excludeSlashTmp, true);
-  assert.deepEqual(turn.sandboxPolicy.writableRoots.map(p => path.resolve(p)), [path.resolve(f.cwd)]);
+  assert.ok(fs.statSync(state.reviewScratch).isDirectory());
+  assert.deepEqual(turn.sandboxPolicy.writableRoots.map(p => path.resolve(p)), [path.resolve(f.cwd), state.reviewScratch]);
+  assert.ok(path.relative(state.reviewScratch, state.stateFile).startsWith('..'));
+  assert.ok(path.relative(f.cwd, state.reviewScratch).startsWith('..'));
+  assert.match(turn.input[0].text, /DFORGE_CODEX_REVIEW_SCRATCH/);
+  assert.equal(messages.find(m => m.fixtureScratch).fixtureScratch, state.reviewScratch);
   assert.ok(path.relative(f.cwd, state.stateFile).startsWith('..'), 'the model cannot write its approval channel');
 });
 
@@ -177,6 +182,11 @@ test('file approvals expose the diff for a child thread and user-input responses
     const response = path.join(f.temp, 'response.json');
     fs.writeFileSync(response, mode === 'files' ? '{"decision":"acceptForSession"}' : '{"answers":{}}');
     assert.equal(f.call('codex-auto', ['respond', id, '--request', waiting.pending.token, '--response-file', response]).status, 2);
+    if (mode === 'question') {
+      fs.writeFileSync(response, '{"answers":{"choice":{"answers":["  "]}}}');
+      assert.equal(f.call('codex-auto', ['respond', id, '--request', waiting.pending.token, '--response-file', response]).status, 2);
+      assert.equal(JSON.parse(f.call('codex-auto', ['status', id]).stdout).pending.token, waiting.pending.token);
+    }
     fs.writeFileSync(response, mode === 'files' ? '{"decision":"decline"}' : '{"answers":{"choice":{"answers":["first"]}}}');
     assert.equal(f.call('codex-auto', ['respond', id, '--request', waiting.pending.token, '--response-file', response]).status, 0);
     await statusUntil(f, id, s => s.status === 'complete' && !s.workerAlive);
@@ -219,7 +229,7 @@ test('configured external docs can be run without granting the controller direct
 
 test('completed cleanup may remove its worktree without turning a verified result into a failure', t => {
   const f = fixture(t);
-  const r = f.call('codex-auto', [...startArgs, '--foreground'], runner(f, 'removed'));
+  const r = f.call('codex-auto', ['start', '--plan', 'plan.md', '--isolation', 'current', '--finish', 'merge', '--foreground'], runner(f, 'removed'));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).status, 'complete');
   assert.equal(fs.existsSync(f.cwd), false);
@@ -296,4 +306,192 @@ test('native config is shared across worktrees and concurrent answers survive', 
   const r = spawnSync(process.execPath, [path.join(lib, 'codex-config.mjs'), 'show'], { cwd: work, env: f.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(r.status, 0, r.stderr); const result = JSON.parse(r.stdout);
   assert.equal(result.values.maxTurns, 5); assert.equal(result.values.finishAction, 'keep');
+});
+
+const rpcCalls = (f, method) => fs.readFileSync(path.join(f.temp, 'rpc.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(m => m.method === method);
+const planWithPair = '# Approved plan\n**Execution:** inline — codex gpt-6.2-astra / xhigh — implementation\n';
+
+test('an asynchronous question survives server resolution and turn completion', t => {
+  const f = fixture(t);
+  const paused = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, 'async')).stdout);
+  assert.equal(paused.status, 'paused');
+  assert.match(JSON.stringify(paused.openQuestions), /Which target/);
+  assert.match(JSON.stringify(paused.openQuestions), /Which region/);
+  assert.equal(paused.pending, null);
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
+  assert.match(paused.nextAction, /--message/);
+  assert.equal(f.call('codex-auto', ['resume', paused.id, '--foreground'], runner(f, 'complete')).status, 2);
+  const resumed = f.call('codex-auto', ['resume', paused.id, '--foreground', '--message', 'Use staging in Europe'], runner(f, 'complete'));
+  assert.equal(JSON.parse(resumed.stdout).status, 'complete');
+  assert.match(rpcCalls(f, 'turn/start').at(-1).params.input[0].text, /Which target/);
+});
+
+test('a blocking question survives its deadline and the live token expires', async t => {
+  const f = fixture(t);
+  const env = { ...runner(f, 'question'), DFORGE_CODEX_TURN_TIMEOUT_SECONDS: '2' };
+  const { id } = JSON.parse(f.call('codex-auto', startArgs, env).stdout);
+  const waiting = await statusUntil(f, id, s => s.pending);
+  const paused = await statusUntil(f, id, s => s.status === 'paused' && !s.workerAlive);
+  assert.match(JSON.stringify(paused.openQuestions), /Which option/);
+  assert.match(paused.nextAction, /--message/);
+  assert.equal(paused.pending, null);
+  const reply = path.join(f.temp, 'reply.json');
+  fs.writeFileSync(reply, '{"answers":{"choice":{"answers":["first"]}}}');
+  assert.equal(f.call('codex-auto', ['respond', id, '--request', waiting.pending.token, '--response-file', reply]).status, 2);
+  assert.equal(f.call('codex-auto', ['resume', id, '--message', '  '], env).status, 2);
+  const resumed = f.call('codex-auto', ['resume', id, '--message', 'first', '--foreground'], runner(f, 'complete'));
+  assert.equal(JSON.parse(resumed.stdout).status, 'complete');
+});
+
+for (const mode of ['eof', 'lost-completion', 'lost-start-reply', 'crash']) {
+  test(`${mode} reconciles the previous turn before any new dispatch`, t => {
+    const f = fixture(t);
+    let state = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, mode)).stdout);
+    if (mode !== 'eof') {
+      assert.equal(state.status, 'failed'); assert.ok(state.turnId || state.dispatchId);
+      state = JSON.parse(f.call('codex-auto', ['resume', state.id, '--foreground'], runner(f, 'paged-history')).stdout);
+    }
+    assert.equal(state.status, mode === 'crash' ? 'paused' : 'complete');
+    if (mode === 'lost-completion') assert.equal(state.last.verification, 'persisted verification');
+    assert.equal(rpcCalls(f, 'turn/start').length, 1);
+  });
+}
+
+test('a branch switch during work never changes the authorized continuation', t => {
+  const f = fixture(t), original = f.git('symbolic-ref', 'HEAD').stdout.trim();
+  const state = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, 'switch-branch')).stdout);
+  assert.match(state.reason, /identity|branch/);
+  assert.equal(state.identity.branch, original);
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
+});
+
+test('plan pair is used across handoffs with per-setting overrides', t => {
+  for (const override of [false, true]) {
+    const f = fixture(t);
+    fs.writeFileSync(path.join(f.cwd, 'plan.md'), planWithPair);
+    const env = runner(f);
+    if (override) env.DFORGE_CODEX_EFFORT = 'high';
+    const done = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], env).stdout);
+    assert.equal(done.status, 'complete');
+    assert.deepEqual(rpcCalls(f, 'thread/start').map(m => m.params.model), ['gpt-6.2-astra', 'gpt-6.2-astra']);
+    assert.deepEqual(rpcCalls(f, 'turn/start').map(m => m.params.effort), Array(3).fill(override ? 'high' : 'xhigh'));
+  }
+});
+
+test('spec planning names the generated plan explicitly or waits for its path', t => {
+  for (const mode of ['spec-handoff', 'spec-ambiguous']) {
+    const f = fixture(t);
+    fs.writeFileSync(path.join(f.cwd, 'created-plan.md'), planWithPair);
+    const env = runner(f, mode);
+    let done = JSON.parse(f.call('codex-auto', ['start', '--spec', 'plan.md', '--finish', 'keep', '--isolation', 'current', '--foreground'], env).stdout);
+    if (mode === 'spec-ambiguous') {
+      assert.equal(done.status, 'paused');
+      assert.match(done.nextAction, /--plan/);
+      assert.equal(rpcCalls(f, 'turn/start').length, 1);
+      done = JSON.parse(f.call('codex-auto', ['resume', done.id, '--plan', 'created-plan.md', '--foreground'], runner(f, 'complete')).stdout);
+    }
+    assert.equal(done.status, 'complete');
+    assert.equal(rpcCalls(f, 'thread/start').at(-1).params.model, 'gpt-6.2-astra');
+    assert.equal(rpcCalls(f, 'turn/start').at(-1).params.effort, 'xhigh');
+  }
+});
+
+test('older failed controller records reconcile the latest saved server turn', t => {
+  const f = fixture(t);
+  const failed = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, 'lost-completion')).stdout);
+  const older = JSON.parse(fs.readFileSync(failed.stateFile));
+  delete older.execution; delete older.dispatchId; delete older.openQuestions;
+  older.turnId = null;
+  fs.writeFileSync(failed.stateFile, JSON.stringify(older));
+  const done = JSON.parse(f.call('codex-auto', ['resume', failed.id, '--foreground'], runner(f, 'paged-history')).stdout);
+  assert.equal(done.last.verification, 'persisted verification');
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
+});
+
+test('turn completion and server cleanup cannot authorize an unanswered blocking question', t => {
+  for (const mode of ['resolved-question', 'completed-question']) {
+    const f = fixture(t);
+    const state = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, mode)).stdout);
+    assert.equal(state.status, 'paused');
+    assert.match(JSON.stringify(state.openQuestions), /Which target/);
+    const done = JSON.parse(f.call('codex-auto', ['resume', state.id, '--foreground', '--message', 'staging'], runner(f, 'complete')).stdout);
+    assert.equal(done.status, 'paused');
+    assert.match(done.nextAction, /review/i);
+    assert.equal(rpcCalls(f, 'turn/start').length, 1, 'a completed finish cannot be repeated to deliver the answer');
+  }
+});
+
+test('keep and wait reject a terminal result from a changed branch', t => {
+  for (const finish of ['keep', 'wait']) {
+    const f = fixture(t);
+    const branch = f.git('branch', '--show-current').stdout.trim();
+    const done = JSON.parse(f.call('codex-auto', ['start', '--plan', 'plan.md', '--isolation', 'current', '--finish', finish, '--foreground'], runner(f, 'switch-and-finish')).stdout);
+    assert.equal(done.status, 'failed');
+    assert.match(done.reason, /branch/);
+    assert.equal(f.git('switch', '-q', branch).status, 0);
+    assert.equal(f.call('codex-auto', ['resume', done.id, '--foreground'], runner(f, 'complete')).status, 2);
+    assert.equal(rpcCalls(f, 'turn/start').length, 1);
+  }
+});
+
+test('recovery can adopt verified integration after its authorized worktree was removed', t => {
+  const f = fixture(t), work = path.join(f.temp, 'linked');
+  assert.equal(f.git('worktree', 'add', '-qb', 'linked', work).status, 0);
+  const start = spawnSync(process.execPath, [path.join(lib, 'codex-auto.mjs'), 'start', '--plan', 'plan.md', '--isolation', 'separate', '--finish', 'merge', '--foreground'],
+    { cwd: work, env: runner(f, 'lost-cleanup'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 });
+  assert.equal(start.status, 1, start.stderr);
+  assert.equal(fs.existsSync(work), false);
+  const done = f.call('codex-auto', ['resume', JSON.parse(start.stdout).id, '--foreground'], runner(f, 'complete'));
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(JSON.parse(done.stdout).last.verification, 'persisted verification');
+  assert.equal(rpcCalls(f, 'thread/read').length, 1);
+  assert.equal(rpcCalls(f, 'thread/resume').length, 0);
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
+});
+
+test('recovering an unseen blocked decision requires an answer to that question', t => {
+  const f = fixture(t);
+  const failed = JSON.parse(f.call('codex-auto', [...startArgs, '--foreground'], runner(f, 'lost-blocked')).stdout);
+  const paused = JSON.parse(f.call('codex-auto', ['resume', failed.id, '--message', 'check progress', '--foreground'], runner(f, 'complete')).stdout);
+  assert.equal(paused.status, 'paused');
+  assert.match(paused.nextAction, /--message/);
+  assert.equal(f.call('codex-auto', ['resume', failed.id, '--foreground'], runner(f, 'complete')).status, 2);
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
+});
+
+test('pause invalidates the live approval token as soon as the stop is requested', { skip: process.platform === 'win32' }, async t => {
+  const f = fixture(t), env = runner(f, 'question');
+  const { id } = JSON.parse(f.call('codex-auto', startArgs, env).stdout);
+  const waiting = await statusUntil(f, id, s => s.pending);
+  const reply = path.join(f.temp, 'reply.json');
+  fs.writeFileSync(reply, '{"answers":{"choice":{"answers":["first"]}}}');
+  process.kill(waiting.pid, 'SIGSTOP');
+  try {
+    const pausing = JSON.parse(f.call('codex-auto', ['pause', id]).stdout);
+    assert.doesNotMatch(pausing.nextAction, /respond/);
+    assert.equal(f.call('codex-auto', ['respond', id, '--request', waiting.pending.token, '--response-file', reply]).status, 2);
+  } finally { process.kill(waiting.pid, 'SIGCONT'); }
+});
+
+test('a configured store inside another run directory cannot become a writable root', t => {
+  const f = fixture(t), dir = path.join(f.temp, '.dforge');
+  const mirror = path.join(dir, 'codex-runs', 'other-repository', 'mirror');
+  fs.mkdirSync(path.join(mirror, 'dforge'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ darkmemEnabled: true, darkmem: { url: 'http://127.0.0.1:9', api_key_env: 'DARKMEM_API_KEY', repos: { [f.cwd]: { project: 'project' } } } }));
+  fs.writeFileSync(path.join(dir, 'stores.json'), JSON.stringify({ [f.cwd]: { project: 'project', mirror, documents: 'darkmem', progress: 'darkmem' } }));
+  const r = f.call('codex-auto', [...startArgs, '--foreground'], { ...runner(f, 'complete'), DARKMEM_API_KEY: 'fixture' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /controller storage overlaps/);
+});
+
+test('history-only recovery permanently rejects nonterminal work from a changed checkout', t => {
+  const f = fixture(t), branch = f.git('branch', '--show-current').stdout.trim();
+  const start = f.call('codex-auto', ['start', '--plan', 'plan.md', '--isolation', 'current', '--finish', 'merge', '--foreground'], runner(f, 'lost-continue-switch'));
+  const { id } = JSON.parse(start.stdout);
+  const rejected = JSON.parse(f.call('codex-auto', ['resume', id, '--foreground'], runner(f, 'complete')).stdout);
+  assert.equal(rejected.status, 'failed');
+  assert.equal(rejected.rejectedResult?.status, 'continue');
+  assert.equal(f.git('switch', '-q', branch).status, 0);
+  assert.equal(f.call('codex-auto', ['resume', id, '--foreground'], runner(f, 'complete')).status, 2);
+  assert.equal(rpcCalls(f, 'turn/start').length, 1);
 });

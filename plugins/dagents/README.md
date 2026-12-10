@@ -40,6 +40,8 @@ Four findings from real transcripts drove the fork:
   surgical changes, goal-driven verification: in the entry point, the plan
   template, the implementer template and TDD.
 
+**Native Codex cockpit.** Use `dagents:codex-cockpit` to configure the native statusline: workflow progress, pending-question counts, repository status and supplied Codex metrics, refreshed automatically. See [the cockpit guide](reference/codex-cockpit.md).
+
 **Codex host.** Read [native-codex.md](reference/native-codex.md). Its
 `codex-v5` policy routes scores 0–9 through Luna, Sol and Astra with
 the same four raw axes; judges start at Astra high; the
@@ -399,8 +401,10 @@ action and writes it into a handoff per piece of work,
 writes the one in the checkout the next session works in (a plan's worktree
 while it runs), and its first prompt opens by naming that checkout and that
 file. The session that resumes a handoff claims it first (`scripts/handoff
-claim`), so a second session in the same repository neither resumes nor
-overwrites it. Disable the
+claim`) and resolves its open questions before continuing. Claude session IDs
+and native Codex thread IDs protect the claim across checkouts. Its owner
+releases it by writing the next handoff or running `scripts/handoff release FILE`.
+With no session identity, the command reports pending questions and exits 6. Disable the
 upstream `superpowers` plugin: same-named skills in two enabled plugins can
 double-trigger.
 
@@ -459,7 +463,7 @@ stands dagents down when more than one is.
   `codex-tools.md` reference has the session run
   `node <plugin-root>/scripts/workflow-guard.mjs --host codex`, which reads the
   project's `.codex/config.toml` and then `$CODEX_HOME/config.toml`, and stop
-  on exit 3. Codex runs no hooks and no cockpit.
+  on exit 3. Codex does not run the Claude cockpit mod; use its native statusline provider instead.
 - **Skills stay invocable.** Claude Code gives a plugin no way to hide its
   skills, so a stood-down dagents' skills, commands and scripts still run when
   asked for by name; the hook's instruction to the model is the only check.
@@ -1074,8 +1078,9 @@ codex plugin add dagents@darkraise
 
 Register the repository root (its Git URL or a checkout's absolute path), not
 the catalog file, so root discovery selects `.agents/plugins/marketplace.json`.
-The Codex manifest declares no hooks, so the cockpit and the Stop hooks do not
-run there; for how dagents runs on Codex, see
+The Codex manifest declares no hooks, so the Claude cockpit mod and Stop hooks
+do not run there. Use the [native statusline provider](reference/codex-cockpit.md);
+for how dagents runs on Codex, see
 [native-codex.md](reference/native-codex.md).
 
 An installed copy stays at the version it was installed at. To take a new

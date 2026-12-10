@@ -31,7 +31,7 @@ export WORKFLOW_GUARD_CLAUDE_DIR="$TMP/workflow-guard" WORKFLOW_GUARD_MANAGED_DI
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
-unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR AR_SESSION DFORGE_BUDGET DAGENTS_BUDGET CLAUDE_PROJECT_DIR \
+unset CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR AR_SESSION DFORGE_BUDGET DAGENTS_BUDGET CLAUDE_PROJECT_DIR \
   DFORGE_DOCUMENT_STORE DFORGE_PROGRESS_SOURCE DAGENTS_DOCUMENT_STORE DAGENTS_PROGRESS_SOURCE
 export DFORGE_NO_SETTINGS=1 DAGENTS_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -288,9 +288,9 @@ claims_its_handoff "first_prompt_claims: an adhoc prompt" "$T"
 ns "$S1" "$TOP" --print --handoff "$T"
 claims_its_handoff "first_prompt_claims: a recomputed prompt" "$T"
 ns "" "$TOP" --host codex --print --draft "$DOCS/specs/D.md" --next "Write the plan"
-lacks "first_prompt_claims: a Codex draft prompt has no claim clause" "$OUT" "scripts/handoff claim"
+has "first_prompt_claims: a Codex draft prompt requests a claim" "$OUT" "scripts/handoff claim"
 ns "" "$TOP" --host codex --print --adhoc --phase build --next "Finish item C"
-lacks "first_prompt_claims: nor a Codex adhoc prompt" "$OUT" "scripts/handoff claim"
+has "first_prompt_claims: a Codex adhoc prompt requests a claim" "$OUT" "scripts/handoff claim"
 k=$(grep -o 'adhoc-[0-9a-f]\{8\}\.md' <<<"$OUT" | head -n 1)
 check "first_prompt_claims: a Codex adhoc prompt names an adhoc handoff" "$([ -n "$k" ] && echo named)" "named"
 has "first_prompt_claims: and the key to pass" "$OUT" "When you hand off, pass \`--key ${k%.md}\` to next-step."

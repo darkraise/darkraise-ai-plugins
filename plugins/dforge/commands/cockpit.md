@@ -4,7 +4,7 @@ argument-hint: [settings | notify test | notify mention <id>]
 disable-model-invocation: true
 ---
 
-On native Codex the visual cockpit is unavailable. For settings use `dforge:configuring-dforge`; for unattended execution and run control use `dforge:codex-auto-run`; for project status use `dforge:project-status`. Do not run the Claude cockpit command.
+On native Codex, use [dforge:codex-cockpit](../skills/codex-cockpit/SKILL.md) to configure the native statusline provider and select its plan. The following fallback applies only to Claude Code.
 
 The dforge cockpit mod answers this command itself, before any model turn. You
 are reading this because it did not load, which happens on a Claude Code that

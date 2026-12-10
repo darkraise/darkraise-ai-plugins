@@ -20,7 +20,7 @@ import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } f
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { reviewRouteTask, routeRows, specPlanFiles } from './route.mjs';
 import { internalErrorLine } from './run.mjs';
-import { fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
+import { currentSessionId, fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
@@ -41,6 +41,25 @@ const isFile = (f) => Boolean(f) && fs.statSync(fsPath(f), { throwIfNoEntry: fal
 const isDir = (d) => Boolean(d) && fs.statSync(fsPath(d), { throwIfNoEntry: false })?.isDirectory() === true;
 const lines = (text) => (text === '' ? [] : text.split('\n'));
 const absolute = (p) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
+
+// Handoff questions are top-level bullets. Keep any option or context lines
+// below each bullet when replacing notes, including across checkouts.
+const questionSection = /^## Open questions[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
+function openQuestions(text) {
+  const section = questionSection.exec(text);
+  if (!section) return [];
+  return section[1].replace(/\r\n/g, '\n').split(/(?=^- )/m).filter((q) => q.startsWith('- ')).map((q) => q.trimEnd());
+}
+
+function carryQuestions(text, questions) {
+  const present = new Set(openQuestions(text));
+  const missing = [...new Set(questions)].filter((q) => !present.has(q));
+  if (!missing.length) return text;
+  const section = questionSection.exec(text);
+  const at = section ? section.index + section[0].length : text.search(/^## Next session\s*$/m);
+  const before = section ? text.slice(0, at).trimEnd() + '\n' : text.slice(0, at) + '## Open questions\n\n';
+  return before + missing.join('\n') + '\n\n' + text.slice(at);
+}
 
 function git(args, cwd) {
   return spawnFound('git', args, { encoding: 'utf8', cwd });
@@ -343,7 +362,8 @@ function compute(argv, opts) {
   const usage = () => fail(2, USAGE);
   const nsHandoff = opts.handoff ?? process.env.DAGENTS_NEXT_STEP_HANDOFF ?? '';
 
-  let host = 'claude';
+  const sessionId = currentSessionId();
+  let host = sessionId.startsWith('codex-') ? 'codex' : 'claude';
   let hostGiven = 0;
   let printOnly = 0;
   let targetOnly = 0;
@@ -488,15 +508,15 @@ function compute(argv, opts) {
     launchIn = liTop;
   }
 
-  const sessionId = process.env.CLAUDE_CODE_SESSION_ID || '';
   let key = '';
   if (latestMode === 1) {
     // no key
   } else if (printOnly === 1 && nsHandoff) {
     key = basenameOf(nsHandoff, '.md');
   } else if (adhoc === 1 || project === 1) {
-    if (sessionId) key = `adhoc-${[...sessionId].slice(0, 8).join('')}`;
-    else if (keyArg) key = keyArg;
+    if (keyArg) key = keyArg;
+    else if (sessionId.startsWith('codex-')) key = `adhoc-${crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 8)}`;
+    else if (sessionId) key = `adhoc-${[...sessionId].slice(0, 8).join('')}`;
     else if (printOnly === 1 || targetOnly === 1) key = `adhoc-${crypto.randomBytes(4).toString('hex')}`;
     else fail(2, 'an --adhoc or --project handoff needs CLAUDE_CODE_SESSION_ID or --key KEY (next-step --target prints one)');
   } else {
@@ -570,9 +590,17 @@ function compute(argv, opts) {
     let latest = handoffFile;
     if (!absolute(latest)) latest = `${pwd()}/${latest}`;
     if (!isFile(latest)) gone(`no handoff at ${latest}`);
+    const source = fs.readFileSync(fsPath(latest), 'utf8').replace(/\r\n/g, '\n');
+    const questions = openQuestions(source);
+    if (questions.length) {
+      const marker = source.match(/^<!-- next-step: .* -->$/gm)?.at(-1);
+      out(`## Next session\n\n**Status:** Handoff \`${latest}\` awaits an answer.\n**Next:** Claim the handoff and resolve its open questions before continuing.\n\n${questions.join('\n')}\n`);
+      if (marker) out(`${marker}\n`);
+      return 0;
+    }
     const section = [];
     let on = false;
-    for (const line of (readText(latest) ?? '').replace(/\n$/, '').split('\n')) {
+    for (const line of source.replace(/\n$/, '').split('\n')) {
       if (/^## Next session[ \t]*$/.test(line)) {
         on = true;
         section.push(line);
@@ -1187,7 +1215,7 @@ function compute(argv, opts) {
     const t = now();
     let at = claimField(file, 'at');
     at = /^[0-9]+$/.test(at) ? Number(at) : t;
-    const held8 = [...held].slice(0, 8).join('');
+    const held8 = held.startsWith('codex-') ? held.slice(-8) : [...held].slice(0, 8).join('');
     if (autoRunCall(['status']).status === 0) {
       const stop = autoRunCall(['stop', '--reason', `handoff ${key} is held by ${held8}`]).status;
       if (stop !== 0) warn(`next-step: auto-run stop failed (status ${stop}); the run is still active`);
@@ -1204,9 +1232,9 @@ function compute(argv, opts) {
   if (prompt) {
     const tBranch = gitStrict(['-C', dir, 'branch', '--show-current']);
     const tWhere = tBranch ? `branch ${tBranch}` : `detached at \`${gitStrict(['-C', dir, 'rev-parse', '--short', 'HEAD'])}\``;
-    let claimClause = '';
-    if (host === 'claude') claimClause = "Before anything else, claim it with dagents' `scripts/handoff claim` on that file. ";
-    else if (key.startsWith('adhoc-')) claimClause = `When you hand off, pass \`--key ${key}\` to next-step. `;
+    let claimClause = "Before anything else, claim it with dagents' `scripts/handoff claim` on that file. ";
+    claimClause += 'If another session holds it, stop. Read the handoff and resolve its Open questions before continuing. ';
+    if (host === 'codex' && key.startsWith('adhoc-')) claimClause += `When you hand off, pass \`--key ${key}\` to next-step. `;
     prompt = `Start in \`${dir}\` (${tWhere}); its handoff is \`${handoff}\`. If your working directory is not \`${dir}\`, enter it first. ${claimClause}${prompt}`;
   }
 
@@ -1290,7 +1318,7 @@ function compute(argv, opts) {
         const kept_ = [];
         let skip = false;
         let last = 0;
-        for (const line of awkRecords(readText(fsPath(notesFile)) ?? '')) {
+        for (const line of awkRecords(fs.readFileSync(fsPath(notesFile), 'utf8').replace(/\r/g, ''))) {
           if (/^## Next session[ \t]*$/.test(line)) {
             skip = true;
             continue;
@@ -1328,6 +1356,8 @@ function compute(argv, opts) {
         }
         if (!found) text += `\n${merged}\n`;
       }
+      const prior = key.startsWith('adhoc-') ? [handoff].filter(isFile) : copiesOf(key);
+      text = carryQuestions(text, prior.flatMap(fileQuestions));
       pause('ns-handoff-locked');
       replace(handoff, text);
     } catch {
@@ -1339,7 +1369,7 @@ function compute(argv, opts) {
   // The turn record: the Stop hooks release a turn that ends on this block,
   // written or not. Without a session id there is no turn to name.
   const writeTurnRecord = () => {
-    if (!sessionId) return;
+    if (!process.env.CLAUDE_CODE_SESSION_ID) return;
     const f = `${msysVar('HOME') || ''}/.claude/dagents/sessions/turns/${trAlnum(sessionId)}.next`;
     const tmp = `${f}.${process.pid}`;
     try {
@@ -1354,6 +1384,7 @@ function compute(argv, opts) {
 
   // copies_of KEY — every handoff of KEY in every checkout and the mirror.
   const copiesOf = (k) => dagentsHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
+  const fileQuestions = (file) => openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
 
   // release_claim KEY — remove this session's claim on KEY.
   const releaseClaim = (k) => {
@@ -1388,6 +1419,7 @@ function compute(argv, opts) {
   // goes.
   const consumeClaims = (force = '') => {
     if (!sessionId) return;
+    const carried = new Set(notesFile && force !== 'keep' ? fileQuestions(handoff) : []);
     let names = [];
     try {
       names = fs.readdirSync(fsPath(claims)).filter((name) => !name.startsWith('.')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -1399,7 +1431,7 @@ function compute(argv, opts) {
       const paths = [];
       for (const f of copiesOf(k)) {
         paths.push(f);
-        if (keep === 0 && handoffUnfinished(f)) keep = 1;
+        if (keep === 0 && (handoffUnfinished(f) || fileQuestions(f).some((q) => !carried.has(q)))) keep = 1;
       }
       for (const f of paths) {
         if (keep === 1) warn(`next-step: kept ${f} (released)`);
@@ -1417,6 +1449,12 @@ function compute(argv, opts) {
   // inside. It ends on Exit 0, 4 or 7.
   const handOff = () => {
     refuseIfHeld();
+    if (terminal) {
+      const files = copiesOf(key);
+      if (notesFile) files.push(notesFile);
+      const pending = files.find((file) => fileQuestions(file).length);
+      if (pending) fail(4, `resolve the open questions in ${pending} before closing this handoff`);
+    }
     out(`${block}\n`);
     writeTurnRecord();
     // The no-plan finish record has done its job once finishing has an

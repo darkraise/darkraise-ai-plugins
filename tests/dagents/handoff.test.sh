@@ -3,7 +3,7 @@
 # from a gone session, and a listing of every checkout's handoffs with their
 # claim states.
 set -uo pipefail
-unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ID AR_SESSION
+unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CODEX_SESSION_ID AR_SESSION
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
@@ -92,12 +92,12 @@ check "claim_edges: the older layout's latest.md is no key" "$rc:$out" "2:handof
 check "claim_edges: and is not claimed" "$([ -e "$CLAIMS/latest" ] && echo claimed || echo none)" "none"
 handoff_md "$HD/N.md" adhoc
 out=$(cd "$REPO" && bash "$H" claim "$HD/N.md"); rc=$?
-check "claim_edges: no session id exits 0" "$rc" "0"
-check "claim_edges: no session id says so" "$out" "claims are Claude Code only; not claimed"
+check "claim_edges: no session identity cannot claim" "$rc" "6"
+check "claim_edges: no session id says so" "$out" "no session identity; not claimed"
 check "claim_edges: no session id writes no claim" "$([ -e "$CLAIMS/N" ] && echo claimed || echo none)" "none"
 out=$(as S2 claim 2>&1); rc=$?
 check "claim_edges: no file is a usage error" "$rc" "2"
-out=$(cd "$REPO" && bash "$H" release x 2>&1); rc=$?
+out=$(cd "$REPO" && bash "$H" bogus x 2>&1); rc=$?
 check "claim_edges: an unknown command is a usage error" "$rc" "2"
 
 # claim_is_repository_wide
@@ -223,6 +223,40 @@ beat "$S2"
 handoff_full "$HD/Q0.md"
 out=$(as "$S2" claim "$HD/Q0.md"); rc=$?
 check "A28: claim reports the open questions: none, the output is unchanged" "$rc:$out" "0:claimed Q0"
+
+# A Codex plan can start without a ledger. Resolve the notes before Setup.
+N="$HERE/../../plugins/dagents/scripts/next-step"
+native_next() { local sid=$1; shift; (cd "$REPO" && CODEX_THREAD_ID=$sid bash "$N" "$@"); }
+mkdir -p "$REPO/docs/plans"
+printf '# P\n\nHost: codex\n\n**Execution:** inline — codex gpt-6.2-sol / high — plan\n\n### Task 1: Start\n' > "$REPO/docs/plans/native.md"
+out=$(native_next first docs/plans/native.md); rc=$?
+check "native first prompt: asks to read open questions before Setup" "$(case "$out" in *'Open questions'*Setup*) echo yes ;; *) echo no ;; esac)" yes
+file="$HD/native.md"
+as '' question "$file" "Which build target?" >/dev/null
+out=$(native_next first --print --handoff "$file"); rc=$?
+check "recomputing a handoff surfaces its pending question before plan routing" "$rc:$(grep -c '^\*\*Next:\*\*.*open question' <<<"$out")" "0:1"
+out=$(as '' claim "$file"); rc=$?
+check "no identity: reports the question" "$rc:$(grep -c 'open questions: 1' <<<"$out")" "6:1"
+out=$(CODEX_THREAD_ID=first as '' claim "$file"); rc=$?
+check "native claim: owner and open questions" "$rc:$(head -n 1 "$CLAIMS/native" 2>/dev/null):$(grep -c 'open questions: 1' <<<"$out")" "0:session=codex-first:1"
+out=$(cd "$REPO" && CODEX_THREAD_ID=first bash "$HERE/../../plugins/dagents/scripts/repo-audit")
+check "startup audit identifies the native thread's handoff and pending decision" "$(grep -c "native.md.*(this session's)" <<<"$out"):$(grep -A3 "native.md.*(this session's)" <<<"$out" | grep -c '^[-] \*\*Next:\*\*.*open question')" "1:1"
+CODEX_THREAD_ID=second as '' claim "$file" >/dev/null 2>&1
+check "a second native thread cannot claim" "$?" "3"
+native_next second docs/plans/native.md >/dev/null 2>&1
+check "a second native thread cannot replace the handoff" "$?" "7"
+CODEX_THREAD_ID=second as '' release "$file" >/dev/null 2>&1
+check "a second native thread cannot release the claim" "$?" "3"
+printf '## State\r\nBuild ready.\r\n\r\n## Open questions\r\n- Which archive?\r\n\r\n## Next session\r\nStale instructions.\r\n' > "$TMP/new.md"
+native_next first --notes "$TMP/new.md" docs/plans/native.md >/dev/null
+check "replacement retains both open questions in one section" "$(sed -n '/^## Open questions$/,/^## /p' "$file" | grep -c '^- Which '):$(grep -c '^## Open questions$' "$file")" "2:1"
+check "CRLF notes keep only the computed next-session block" "$(grep -c 'Stale instructions' "$file"):$(grep -c '^## Next session' "$file")" "0:1"
+out=$(CODEX_THREAD_ID=third as '' claim "$WT/.dagents/handoff/native.md" 2>&1); rc=$?
+check "a stale launch path refuses resume and identifies the live copy" "$rc:$(grep -cF "$file" <<<"$out")" "4:1"
+check "native next-step releases its own claim" "$([ -f "$CLAIMS/native" ] && echo held || echo free)" free
+CODEX_SESSION_ID=second as '' claim "$file" >/dev/null
+CODEX_SESSION_ID=second as '' release "$file" >/dev/null
+check "the owner can release using Codex session identity" "$?:$([ -f "$CLAIMS/native" ] && echo held || echo free)" "0:free"
 
 # question refuses bad input
 out=$(as "$S2" question "$HD/none.md" "Which base?" 2>/dev/null); rc=$?

@@ -10,11 +10,12 @@
 #
 # Usage: finish-choice <command> [--plan PLAN_FILE] [args]
 #   set ACTION [--base BRANCH]  record the choice: merge | pr | keep | wait
+#   peek                        read only the existing record; exit 3 if absent.
 #   get                         print the file; exit 3 when nothing is chosen.
 #                               With nothing chosen, record first the plan's
 #                               spec's `Finish:` line in ## Decisions (with
 #                               --plan), else the finishAction setting when it
-#                               is anything but ask.
+#                               is anything but ask and no plan ledger exists.
 #   next                        what finishing does now, after get's fallbacks:
 #                               merge | pr | keep | menu, then `base <branch>`
 #                               when one is recorded, then `blocked <case>
@@ -70,16 +71,22 @@ checkout=$root
 if [ -n "$plan" ]; then
   checkout=$(plan_checkout "$root" "$(plan_locate "$plan")")
   if [ "$checkout" -ef "$root" ]; then
-    dir=$(bash "$HERE/sdd-workspace" "$plan")
+    flags=()
+    [ "$cmd" != peek ] || flags=(--path-only)
+    dir=$(bash "$HERE/sdd-workspace" "${flags[@]+"${flags[@]}"}" "$plan")
   else
     dir=$(dforge_workspace "$(basename "$plan" .md)" "$checkout")
-    mkdir -p "$dir"
-    dforge_self_ignore "$(dirname "$dir")"
+    if [ "$cmd" != peek ]; then
+      mkdir -p "$dir"
+      dforge_self_ignore "$(dirname "$dir")"
+    fi
   fi
 else
   dir="$(dforge_dir state "$root")/sdd"
-  mkdir -p "$dir"
-  dforge_self_ignore "$dir"
+  if [ "$cmd" != peek ]; then
+    mkdir -p "$dir"
+    dforge_self_ignore "$dir"
+  fi
 fi
 file="$dir/finish.json"
 now=${FINISH_CHOICE_NOW:-$(date +%s)}
@@ -107,6 +114,8 @@ need_file() { [ -s "$file" ] || { echo "no finish action chosen" >&2; exit 3; };
 # test and the write see the same record.
 from_setting() {
   [ ! -s "$file" ] || return 0
+  # A resumed plan keeps the decision available at its finish menu.
+  if [ -n "$plan" ] && [ -f "$(dforge_ledger_dir "$(basename "$plan" .md)" "$checkout")/progress.md" ]; then return 0; fi
   local action
   action=$(dforge_setting finishAction ask)
   valid_action "$action" || return 0
@@ -136,12 +145,18 @@ spec_finish() { # spec_finish SPEC_FILE — the line's action, or nothing
 }
 from_spec() {
   [ -n "$plan" ] && [ ! -s "$file" ] || return 0
-  local located name spec action
+  local located name spec action context checkout_plan
   located=$(plan_locate "$plan")
+  context=$(_plan_ctx "$located")
+  checkout_plan=$(dforge_resolve "$(dforge_name "$located" "$context")" "$checkout")
+  if [ -f "$checkout_plan" ]; then
+    located=$checkout_plan
+    context=$checkout
+  fi
   [ -f "$located" ] || return 0
   name=$(plan_header_line "$located" Spec | sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/')
   [ -n "$name" ] || return 0
-  spec=$(dforge_resolve "$name") || return 0
+  spec=$(dforge_resolve "$name" "$context") || return 0
   [ -f "$spec" ] || return 0
   action=$(spec_finish "$spec")
   [ -n "$action" ] || return 0
@@ -249,6 +264,12 @@ case $cmd in
     if [ $# -ge 2 ] && [ "$1" = "--base" ]; then base=$2; shift 2; fi
     [ $# -eq 0 ] || usage
     body=(choose "$action" "$base")
+    ;;
+  peek)
+    [ $# -eq 0 ] || usage
+    need_file
+    cat "$file"
+    exit
     ;;
   get)
     [ $# -eq 0 ] || usage
