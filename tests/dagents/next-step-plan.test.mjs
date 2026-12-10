@@ -236,7 +236,26 @@ write(`${WT}/.dagents/sdd/finish.json`, '{"action":"pr"}\n');
 write(`${REPO}/.dagents/sdd/finish.json`, '{"action":"pr"}\n');
 await run(WT, ['--adhoc', '--phase', 'build', '--next', 'Ship the fix'], { CLAUDE_CODE_SESSION_ID: S0 });
 check('worktree: adhoc clears the no-plan record finish-choice wrote there', kept(`${WT}/.dagents/sdd/finish.json`), 'gone');
-check("worktree: adhoc clears the primary's no-plan record too", kept(`${REPO}/.dagents/sdd/finish.json`), 'gone');
+check("A7: adhoc in a worktree keeps the primary's record with no session", kept(`${REPO}/.dagents/sdd/finish.json`), 'kept');
+// The primary's record belongs to the session it names: removed when that is
+// the caller or a session that is gone, kept while another session lives.
+const LIVE = 'a1000000-0000-0000-0000-000000000000';
+const GONE = 'a2000000-0000-0000-0000-000000000000';
+write(`${HOME}/.claude/dagents/sessions/cockpit/${LIVE}`, `${Math.floor(Date.now() / 1000)}\n`);
+write(`${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${LIVE}"}\n`);
+await run(WT, ['--adhoc', '--phase', 'build', '--next', 'Ship the fix'], { CLAUDE_CODE_SESSION_ID: S0 });
+check("A7: a live other session's primary record is kept", kept(`${REPO}/.dagents/sdd/finish.json`), 'kept');
+for (const [name, file, record] of [
+  ["the caller's own primary record", `${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${S0}"}`],
+  ["a gone session's primary record", `${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${GONE}"}`],
+  ['an unparsable record in the caller\'s checkout', `${WT}/.dagents/sdd/finish.json`, 'not json'],
+]) {
+  write(file, `${record}\n`);
+  await run(WT, ['--adhoc', '--phase', 'build', '--next', 'Ship the fix'], { CLAUDE_CODE_SESSION_ID: S0 });
+  check(`A8: ${name} is removed`, kept(file), 'gone');
+}
+rm(`${REPO}/.dagents/sdd/finish.json`);
+rm(`${HOME}/.claude/dagents/sessions/cockpit/${LIVE}`);
 // The primary finds a worktree's ledger, so the cases below start from none.
 rm(`${WT}/.dagents/sdd/2026-01-01-demo`);
 
