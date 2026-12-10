@@ -1388,9 +1388,9 @@
     "stdout": "2000000"
   },
   "ctx_budget:  ctx_budget '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": ""
   },
   "ctx_budget:  ctx_budget 'claude-fable-5-2' in <TMP>/main with {}": {
     "status": 0,
@@ -1403,9 +1403,9 @@
     "stdout": "46000\n"
   },
   "ctx_budget:  ctx_budget 'claude-opus-4-1' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": ""
   },
   "ctx_budget:  ctx_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1418,9 +1418,9 @@
     "stdout": "790000\n"
   },
   "ctx_budget:  ctx_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": ""
   },
   "ctx_budget:  ctx_budget 'my-haiku' in <TMP>/main with {}": {
     "status": 0,
@@ -1430,17 +1430,17 @@
   "ctx_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "46000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_budget 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1453,9 +1453,9 @@
     "stdout": "790000\n"
   },
   "ctx_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": ""
   },
   "ctx_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1468,24 +1468,24 @@
     "stdout": "199450\n"
   },
   "ctx_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "199450\n"
+    "stdout": ""
   },
   "ctx_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "46000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_budget 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": "232000\n"
   },
   "ctx_budget: export DAGENTS_BUDGET='1'; ctx_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1498,9 +1498,9 @@
     "stdout": "790000\n"
   },
   "ctx_budget: export DAGENTS_BUDGET='1'; ctx_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "790000\n"
+    "stdout": ""
   },
   "ctx_candidates:  ctx_candidates in <TMP>/main with {}": {
     "status": 0,
@@ -1678,9 +1678,9 @@
     "stdout": ""
   },
   "ctx_final_budget:  ctx_final_budget '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_final_budget:  ctx_final_budget 'claude-fable-5-2' in <TMP>/main with {}": {
     "status": 0,
@@ -1693,9 +1693,9 @@
     "stdout": "170000\n"
   },
   "ctx_final_budget:  ctx_final_budget 'claude-opus-4-1' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_final_budget:  ctx_final_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1708,9 +1708,9 @@
     "stdout": "850000\n"
   },
   "ctx_final_budget:  ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_final_budget:  ctx_final_budget 'my-haiku' in <TMP>/main with {}": {
     "status": 0,
@@ -1720,17 +1720,17 @@
   "ctx_final_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_final_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "170000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_final_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_final_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1743,9 +1743,9 @@
     "stdout": "850000\n"
   },
   "ctx_final_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_final_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_final_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1758,24 +1758,24 @@
     "stdout": "310250\n"
   },
   "ctx_final_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "310250\n"
+    "stdout": ""
   },
   "ctx_final_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_final_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "170000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_final_budget 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_final_budget: export DAGENTS_BUDGET='1'; ctx_final_budget 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -1788,9 +1788,9 @@
     "stdout": "850000\n"
   },
   "ctx_final_budget: export DAGENTS_BUDGET='1'; ctx_final_budget 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_find_rollout:  ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/main with {}": {
     "status": 0,
@@ -2164,7 +2164,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line:  ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/link with {}": {
     "files": {
@@ -2243,7 +2243,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line:  ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -2322,7 +2322,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line:  ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/norun with {}": {
     "files": {
@@ -2341,7 +2341,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 10k of 790k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl||\n"
+    "stdout": "budget: 10k of 790k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl|table|\n"
   },
   "ctx_line:  ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/outside with {}": {
     "files": {
@@ -2412,7 +2412,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||\n"
   },
   "ctx_line:  ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/wt with {}": {
     "files": {
@@ -2491,7 +2491,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export AR_SESSION='a150'; export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='600000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -2783,7 +2783,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='170000'; export DAGENTS_BUDGET_CALLER='task-brief:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -2862,7 +2862,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='170000'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -2941,7 +2941,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 170k (88%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3020,7 +3020,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3099,7 +3099,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3178,7 +3178,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last 2 tasks): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (last 2 tasks): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3257,7 +3257,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 160k (93%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (wave of 2): 150k of 160k (93%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3336,7 +3336,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3415,7 +3415,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3494,7 +3494,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a150'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3573,7 +3573,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl||a150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/a150.jsonl|table|a150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3652,7 +3652,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3731,7 +3731,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3810,7 +3810,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3889,7 +3889,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -3968,7 +3968,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4047,7 +4047,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4126,7 +4126,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a240'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4205,7 +4205,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl||a240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/a240.jsonl|table|a240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4284,7 +4284,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (final): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4363,7 +4363,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last 2 tasks): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (last 2 tasks): 375k of 300k (125%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4442,7 +4442,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 375k of 160k (234%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (wave of 2): 375k of 160k (234%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4521,7 +4521,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4600,7 +4600,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4679,7 +4679,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='a375'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4758,7 +4758,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl||a375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/a375.jsonl|table|a375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -4971,7 +4971,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5042,7 +5042,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget (final): unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='acp'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5113,7 +5113,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||acp\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||acp\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5192,7 +5192,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5271,7 +5271,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (last 2 tasks): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5350,7 +5350,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5429,7 +5429,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5508,7 +5508,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5587,7 +5587,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='af'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5666,7 +5666,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl||af\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/af.jsonl|table|af\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5745,7 +5745,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 900k of 300k (300%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget (final): 900k of 300k (300%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl|table|afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5824,7 +5824,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 900k of 300k (300%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 300k (300%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl|table|afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5903,7 +5903,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl|table|afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -5982,7 +5982,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget (final): 900k of 790k (113%) — ok — source: record\n0\n900000|record|<HOME>/.claude/projects/p/afc.jsonl|table|afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afc'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6061,7 +6061,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl||afc\n"
+    "stdout": "budget: 900k of 790k (113%) — handoff — source: record\n5\n900000|record|<HOME>/.claude/projects/p/afc.jsonl|table|afc\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6144,7 +6144,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6223,7 +6223,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6302,7 +6302,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6385,7 +6385,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='afin'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6464,7 +6464,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl||afin\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/afin.jsonl|table|afin\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6543,7 +6543,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6622,7 +6622,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6701,7 +6701,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6780,7 +6780,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ah'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6859,7 +6859,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl||ah\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ah.jsonl|table|ah\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -6938,7 +6938,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||\n"
+    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7017,7 +7017,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7096,7 +7096,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7175,7 +7175,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7254,7 +7254,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ap'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7333,7 +7333,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl||ap\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ap.jsonl|table|ap\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7412,7 +7412,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 700k of 300k (233%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget (final): 700k of 300k (233%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7491,7 +7491,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 700k of 300k (233%) — handoff — source: record\n5\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 300k (233%) — handoff — source: record\n5\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7570,7 +7570,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7649,7 +7649,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget (final): 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='aq'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7728,7 +7728,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl||aq\n"
+    "stdout": "budget: 700k of 790k (88%) — ok — source: record\n0\n700000|record|<HOME>/.claude/projects/p/aq.jsonl|table|aq\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7807,7 +7807,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7886,7 +7886,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; export DAGENTS_BUDGET_CALLER='task-close:3'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -7965,7 +7965,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8044,7 +8044,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ar'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8123,7 +8123,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl||ar\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/ar.jsonl|table|ar\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8360,7 +8360,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8439,7 +8439,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget (final): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='ax'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8518,7 +8518,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
+    "stdout": "budget: 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/ax.jsonl||ax\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8589,7 +8589,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8660,7 +8660,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8731,7 +8731,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): unknown of 510k — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
+    "stdout": "budget (wave of 3): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8802,7 +8802,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
+    "stdout": "budget: unknown — unknown — no usage entry in <HOME>/.claude/projects/p/bad.jsonl\n3\n|record|<HOME>/.claude/projects/p/bad.jsonl||bad\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='bad'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -8952,7 +8952,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl||big\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl|table|big\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='big'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9031,7 +9031,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl||\n"
+    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='big'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9110,7 +9110,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 510k (47%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl||big\n"
+    "stdout": "budget (wave of 3): 240k of 510k (47%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl|table|big\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='big'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9189,7 +9189,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl||big\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl|table|big\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='big'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9268,7 +9268,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl||big\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/big.jsonl|table|big\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='c375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9347,7 +9347,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl||c375\n"
+    "stdout": "budget (final): 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl|table|c375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='c375'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9426,7 +9426,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 375k of 850k (44%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl||\n"
+    "stdout": "budget (plan): 375k of 850k (44%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='c375'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9505,7 +9505,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 375k of 510k (73%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl||c375\n"
+    "stdout": "budget (wave of 3): 375k of 510k (73%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl|table|c375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='c375'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9584,7 +9584,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl||c375\n"
+    "stdout": "budget: 375k of 790k (47%) — ok — source: record\n0\n375000|record|<HOME>/.claude/projects/p/c375.jsonl|table|c375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='c375'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9663,7 +9663,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/c375.jsonl||c375\n"
+    "stdout": "budget: 375k of 300k (125%) — handoff — source: record\n5\n375000|record|<HOME>/.claude/projects/p/c375.jsonl|table|c375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9742,7 +9742,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 46k (521%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/h240.jsonl||h240\n"
+    "stdout": "budget (final): 240k of 46k (521%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/h240.jsonl|table|h240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9821,7 +9821,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 69k (347%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 69k (347%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9900,7 +9900,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 0k (24000000%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl||h240\n"
+    "stdout": "budget (wave of 3): 240k of 0k (24000000%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl|table|h240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -9979,7 +9979,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 46k (521%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl||h240\n"
+    "stdout": "budget: 240k of 46k (521%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/h240.jsonl|table|h240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10058,7 +10058,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/h240.jsonl||h240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/h240.jsonl|table|h240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='n'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10129,7 +10129,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='n'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10200,7 +10200,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='n'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10271,7 +10271,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): unknown of 510k — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
+    "stdout": "budget (wave of 3): unknown — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='n'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10342,7 +10342,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
+    "stdout": "budget: unknown — unknown — no usage entry in <HOME>/.claude/projects/p/n.jsonl\n3\n|record|<HOME>/.claude/projects/p/n.jsonl||n\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='n'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10484,7 +10484,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no transcript found\n3\n||||none\n"
+    "stdout": "budget (final): unknown — unknown — no transcript found\n3\n||||none\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='none'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10555,7 +10555,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no transcript found\n3\n||||\n"
+    "stdout": "budget (plan): unknown — unknown — no transcript found\n3\n||||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='none'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10626,7 +10626,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): unknown of 510k — unknown — no transcript found\n3\n||||none\n"
+    "stdout": "budget (wave of 3): unknown — unknown — no transcript found\n3\n||||none\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='none'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10697,7 +10697,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no transcript found\n3\n||||none\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||none\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='none'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10839,7 +10839,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10918,7 +10918,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -10997,7 +10997,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11076,7 +11076,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11155,7 +11155,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 60k (250%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 2): 150k of 60k (250%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line 'wave' '9'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11234,7 +11234,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 9): 150k of 0k (15000000%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 9): 150k of 0k (15000000%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11313,7 +11313,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 200k (75%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11392,7 +11392,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='300000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11471,7 +11471,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 450k (33%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 450k (33%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11550,7 +11550,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11629,7 +11629,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 160k (93%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 2): 150k of 160k (93%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11708,7 +11708,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 300k (50%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='600000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11787,7 +11787,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='600000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11866,7 +11866,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='600000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11945,7 +11945,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='600000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12024,7 +12024,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 460k (32%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 2): 150k of 460k (32%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='600000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12103,7 +12103,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 600k (25%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12182,7 +12182,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; unset DAGENTS_BUDGET; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12261,7 +12261,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; unset DAGENTS_BUDGET; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12340,7 +12340,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; unset DAGENTS_BUDGET; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12419,7 +12419,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 650k (23%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 2): 150k of 650k (23%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12498,7 +12498,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export DAGENTS_BUDGET_CALLER='task-brief:4'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12569,7 +12569,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 139k — unknown — no transcript found\n3\n||||o240\n"
+    "stdout": "budget: unknown — unknown — no transcript found\n3\n||||o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12648,7 +12648,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 199k (120%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 199k (120%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export CODEX_HOME='<TMP>/codex'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12727,7 +12727,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='0'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12806,7 +12806,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='200000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12885,7 +12885,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 200k (120%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (final): 240k of 200k (120%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='200000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -12964,7 +12964,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='200000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13043,7 +13043,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 240k of 200k (120%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (last task): 240k of 200k (120%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='200000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13122,7 +13122,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 60k (400%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (wave of 2): 240k of 60k (400%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='200000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13201,7 +13201,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 200k (120%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 200k (120%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='300000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13280,7 +13280,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (final): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='300000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13359,7 +13359,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 450k (53%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 450k (53%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13438,7 +13438,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (last task): 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='300000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13517,7 +13517,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (wave of 2): 240k of 160k (150%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13596,7 +13596,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='600000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13675,7 +13675,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (final): 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='600000'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13754,7 +13754,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='600000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13833,7 +13833,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (last task): 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='600000'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13912,7 +13912,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 460k (52%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (wave of 2): 240k of 460k (52%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='600000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -13991,7 +13991,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 600k (40%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='9000000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14070,7 +14070,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; unset DAGENTS_BUDGET; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14149,7 +14149,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; unset DAGENTS_BUDGET; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14228,7 +14228,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; unset DAGENTS_BUDGET; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14307,7 +14307,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (last task): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; unset DAGENTS_BUDGET; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14386,7 +14386,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 240k of 650k (36%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (wave of 2): 240k of 650k (36%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o240'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14465,7 +14465,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='200000'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -14607,7 +14607,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 300k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='200000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15033,7 +15033,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 450k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='300000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15388,7 +15388,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; export DAGENTS_BUDGET='600000'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15672,7 +15672,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; unset DAGENTS_BUDGET; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15743,7 +15743,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; unset DAGENTS_BUDGET; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15814,7 +15814,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (last task): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; unset DAGENTS_BUDGET; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15885,7 +15885,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): unknown of 650k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (wave of 2): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o375'; unset DAGENTS_BUDGET; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -15956,7 +15956,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget: unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='u240'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16035,7 +16035,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
+    "stdout": "budget (final): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='u240'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16114,7 +16114,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||\n"
+    "stdout": "budget (plan): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='u240'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16193,7 +16193,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 510k (47%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
+    "stdout": "budget (wave of 3): 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='u240'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16272,7 +16272,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
+    "stdout": "budget: 240k measured — unknown — the model's window is unknown\n3\n240000|record|<HOME>/.claude/projects/p/u240.jsonl||u240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='u240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16430,7 +16430,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl||w240\n"
+    "stdout": "budget (final): 240k of 232k (103%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl|session file|w240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='w240'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16509,7 +16509,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl||\n"
+    "stdout": "budget (plan): 240k of 340k (70%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl|session file|\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='w240'; ctx_line 'wave' '3'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16588,7 +16588,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 510k (47%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl||w240\n"
+    "stdout": "budget (wave of 3): 240k of 0k (24000000%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/w240.jsonl|session file|w240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='w240'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16667,7 +16667,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 790k (30%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl||w240\n"
+    "stdout": "budget: 240k of 232k (103%) — handoff — source: record\n5\n240000|record|<HOME>/.claude/projects/p/w240.jsonl|session file|w240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='w240'; export DAGENTS_BUDGET='300000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16746,7 +16746,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl||w240\n"
+    "stdout": "budget: 240k of 300k (80%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/w240.jsonl|session file|w240\n"
   },
   "ctx_line: export CODEX_HOME='<TMP>/codex'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/norun with {}": {
     "files": {
@@ -16765,7 +16765,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 10k of 850k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl||\n"
+    "stdout": "budget (plan): 10k of 850k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl|table|\n"
   },
   "ctx_line: export CODEX_HOME='<TMP>/codex'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16863,7 +16863,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 10k of 790k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl||\n"
+    "stdout": "budget: 10k of 790k (1%) — ok — source: guessed\n0\n10000|guessed|<HOME>/.claude/projects/<TMP:key>-norun/g0.jsonl|table|\n"
   },
   "ctx_line: export CODEX_HOME='<TMP>/codex'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/wt with {}": {
     "files": {
@@ -17021,7 +17021,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 240k of 200k (120%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl||\n"
+    "stdout": "budget (last task): 240k of 200k (120%) — ok — source: record?\n0\n240000|record?|<HOME>/.claude/projects/p/o240.jsonl|table|\n"
   },
   "ctx_line: export HOME='<TMP>/h-both'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17100,7 +17100,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-both'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17179,7 +17179,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (relaxed): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-both'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o240'; export DAGENTS_BUDGET='100000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17258,7 +17258,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl||o240\n"
+    "stdout": "budget (relaxed): 240k of 850k (28%) — ok — source: record\n0\n240000|record|<HOME>/.claude/projects/p/o240.jsonl|table|o240\n"
   },
   "ctx_line: export HOME='<TMP>/h-both'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17329,7 +17329,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-both'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17400,7 +17400,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (relaxed): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-broken'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17479,7 +17479,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-broken'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17558,7 +17558,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-broken'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17629,7 +17629,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-broken'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17700,7 +17700,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget: unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-invalid'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17779,7 +17779,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-invalid'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17858,7 +17858,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 790k (18%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-invalid'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -17929,7 +17929,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-invalid'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18000,7 +18000,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: unknown of 790k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget: unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18079,7 +18079,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18158,7 +18158,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 375k (40%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 375k (40%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18237,7 +18237,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18316,7 +18316,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 2): 150k of 110k (136%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (wave of 2): 150k of 110k (136%) — handoff — source: record\n5\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18395,7 +18395,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget: 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget: 150k of 250k (60%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18537,7 +18537,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 375k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export HOME='<TMP>/h-pinned'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18829,7 +18829,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (final): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18908,7 +18908,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||\n"
+    "stdout": "budget (plan): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -18987,7 +18987,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (last task): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19066,7 +19066,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed, wave of 2): 150k of 710k (21%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (relaxed, wave of 2): 150k of 710k (21%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o150'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19145,7 +19145,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl||o150\n"
+    "stdout": "budget (relaxed): 150k of 850k (17%) — ok — source: record\n0\n150000|record|<HOME>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'final'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19216,7 +19216,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (final): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (final): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'plan'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19287,7 +19287,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (plan): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
+    "stdout": "budget (plan): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'tail' '1'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19358,7 +19358,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (last task): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (last task): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line 'wave' '2'; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19429,7 +19429,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed, wave of 2): unknown of 710k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (relaxed, wave of 2): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_line: export HOME='<TMP>/h-relaxed'; export CLAUDE_CONFIG_DIR='<HOME>/.claude'; unset DAGENTS_NO_SETTINGS; export CLAUDE_CODE_SESSION_ID='o375'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -19500,7 +19500,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (relaxed): unknown of 850k — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
+    "stdout": "budget (relaxed): unknown — unknown — no usage entry in <HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl\n3\n|record|<HOME>/.claude/projects/<TMP:key>-rec-same/o375.jsonl||o375\n"
   },
   "ctx_log_observation: export CLAUDE_CODE_SESSION_ID='sx'; export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/o150.jsonl'; ctx_log_observation 123456; ctx_log_observation 7 in <TMP>/main with {}": {
     "files": {
@@ -20403,9 +20403,9 @@
     "stdout": "claude-opus-5-5|\n"
   },
   "ctx_model_window:  ctx_model_window '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_model_window:  ctx_model_window 'claude-fable-5-2' in <TMP>/main with {}": {
     "status": 0,
@@ -20418,9 +20418,9 @@
     "stdout": "200000\n"
   },
   "ctx_model_window:  ctx_model_window 'claude-opus-4-1' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_model_window:  ctx_model_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
@@ -20433,9 +20433,9 @@
     "stdout": "1000000\n"
   },
   "ctx_model_window:  ctx_model_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_model_window:  ctx_model_window 'my-haiku' in <TMP>/main with {}": {
     "status": 0,
@@ -20445,17 +20445,17 @@
   "ctx_model_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_model_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "200000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_model_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_model_window 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_model_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -20468,9 +20468,9 @@
     "stdout": "1000000\n"
   },
   "ctx_model_window: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_model_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_model_window: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_model_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -20483,24 +20483,24 @@
     "stdout": "1000000\n"
   },
   "ctx_model_window: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_model_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_model_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_model_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "200000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_model_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_model_window 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_model_window: export DAGENTS_BUDGET='1'; ctx_model_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -20513,9 +20513,9 @@
     "stdout": "1000000\n"
   },
   "ctx_model_window: export DAGENTS_BUDGET='1'; ctx_model_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_native:  ctx_native '<TMP>/main' in <TMP>/main with {}": {
     "status": 0,
@@ -21134,19 +21134,19 @@
     "stdout": "250000"
   },
   "ctx_plan_budget:  ctx_plan_budget '' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget '' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget '' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'claude-fable-5-2' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21179,19 +21179,19 @@
     "stdout": "69000\n"
   },
   "ctx_plan_budget:  ctx_plan_budget 'claude-opus-4-1' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'claude-opus-4-1' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'claude-opus-4-1' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'claude-opus-5-5' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21224,19 +21224,19 @@
     "stdout": "850000\n"
   },
   "ctx_plan_budget:  ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget:  ctx_plan_budget 'my-haiku' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21256,47 +21256,47 @@
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-haiku-4-5' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-haiku-4-5' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-haiku-4-5' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-opus-5-5' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-opus-5-5' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'claude-opus-5-5' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CODE_SESSION_ID='w240'; ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_plan_budget 'claude-haiku-4-5' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21329,19 +21329,19 @@
     "stdout": "850000\n"
   },
   "ctx_plan_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_plan_budget 'claude-haiku-4-5' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21374,64 +21374,64 @@
     "stdout": "299175\n"
   },
   "ctx_plan_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "299175\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "299175\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "299175\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-haiku-4-5' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-haiku-4-5' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-haiku-4-5' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "69000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-opus-5-5' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-opus-5-5' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'claude-opus-5-5' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": "340000\n"
   },
   "ctx_plan_budget: export DAGENTS_BUDGET='1'; ctx_plan_budget 'claude-haiku-4-5' '' in <TMP>/main with {}": {
     "status": 0,
@@ -21464,19 +21464,19 @@
     "stdout": "1\n"
   },
   "ctx_plan_budget: export DAGENTS_BUDGET='1'; ctx_plan_budget 'gpt-x' '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export DAGENTS_BUDGET='1'; ctx_plan_budget 'gpt-x' 'relaxed' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "850000\n"
+    "stdout": ""
   },
   "ctx_plan_budget: export DAGENTS_BUDGET='1'; ctx_plan_budget 'gpt-x' 'strict' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1\n"
+    "stdout": ""
   },
   "ctx_plan_mode:  ctx_plan_mode '<TMP>/pm/none.md' '<TMP>/pm/l2.md' in <TMP>/main with {}": {
     "status": 0,
@@ -21794,9 +21794,9 @@
     "stdout": "0|\n"
   },
   "ctx_window:  ctx_window '' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_window:  ctx_window 'claude-fable-5-2' in <TMP>/main with {}": {
     "status": 0,
@@ -21809,9 +21809,9 @@
     "stdout": "200000\n"
   },
   "ctx_window:  ctx_window 'claude-opus-4-1' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_window:  ctx_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
@@ -21824,9 +21824,9 @@
     "stdout": "1000000\n"
   },
   "ctx_window:  ctx_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_window:  ctx_window 'my-haiku' in <TMP>/main with {}": {
     "status": 0,
@@ -21836,17 +21836,17 @@
   "ctx_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "200000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export CLAUDE_CODE_SESSION_ID='w240'; ctx_window 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -21859,9 +21859,9 @@
     "stdout": "1000000\n"
   },
   "ctx_window: export CLAUDE_CONFIG_DIR='<TMP>/cfg'; export CLAUDE_PROJECT_DIR='<TMP>/proj4'; ctx_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "ctx_window: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -21874,24 +21874,24 @@
     "stdout": "365000\n"
   },
   "ctx_window: export CLAUDE_PROJECT_DIR='<TMP>/proj'; ctx_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "365000\n"
+    "stdout": ""
   },
   "ctx_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "200000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_window 'claude-opus-5-5' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export CTX_TRANSCRIPT='<HOME>/.claude/projects/p/w240.jsonl'; ctx_window 'gpt-x' in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": "400000\n"
   },
   "ctx_window: export DAGENTS_BUDGET='1'; ctx_window 'claude-haiku-4-5' in <TMP>/main with {}": {
     "status": 0,
@@ -21904,9 +21904,9 @@
     "stdout": "1000000\n"
   },
   "ctx_window: export DAGENTS_BUDGET='1'; ctx_window 'gpt-x' in <TMP>/main with {}": {
-    "status": 0,
+    "status": 1,
     "stderr": "",
-    "stdout": "1000000\n"
+    "stdout": ""
   },
   "dagents_setting: export HOME='<TMP>/h-both'; export DAGENTS_NO_SETTINGS='1'; dagents_setting handoffMode 'strict' in <TMP>/main with {}": {
     "status": 0,
