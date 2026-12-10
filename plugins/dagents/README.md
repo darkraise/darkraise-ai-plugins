@@ -1387,6 +1387,9 @@ task commits to, `status` of a wave's tasks, `merge` one reviewed task, and
 `gates.md`, `plans/completed.md` and `distilled/` — and the precedence order that
 settles a disagreement between them.
 
+[reference/workspaces.md](reference/workspaces.md) says what a feature workspace
+and a lane are, how to open a lane and how a lane finishes.
+
 `criteria/` holds the verifier criteria, including `plan-review.md` for plan
 review, `codex-review-schema.json` for the Codex task seats, and
 `codex-plan-review-schema.json` for the Codex plan-review round;
