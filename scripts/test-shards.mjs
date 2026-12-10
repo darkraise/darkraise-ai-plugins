@@ -297,6 +297,7 @@ export const windowsSeconds = {
   'tests/dagents/finish-and-worktree-fixes.acceptance.test.sh': 200,
   'tests/dagents/seat-floor.test.sh': 20,
   'tests/dagents/session-live.test.sh': 10,
+  'tests/dagents/session-state.test.sh': 10,
   'tests/dagents/route.test.sh': 40,
   'tests/dagents/run-file-trust.acceptance.test.sh': 100,
   'tests/dagents/run-agy-task.test.sh': 410,
