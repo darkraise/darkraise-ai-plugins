@@ -80,7 +80,7 @@ const dagentsMatrix = outputs => {
   return key === undefined ? undefined : outputs[key];
 };
 
-const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(RELEASE_JOBS.map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
 const releaseGate = (env, needs) => spawnSync(process.execPath, [join(ROOT, 'scripts/ci-scope.mjs'), 'release'], {
   encoding: 'utf8', timeout: 60000,
@@ -108,8 +108,12 @@ test('A12: ci-scope release exits non-zero for a ref other than main', () => {
 
 test('A12: ci-scope release exits non-zero when any needed job failed, was cancelled or was skipped', () => {
   for (const job of RELEASE_JOBS) {
-    for (const result of ['failure', 'cancelled', 'skipped']) assert.notEqual(releaseGate({}, needsJson({ [job]: result })), 0, `${job} ${result}`);
+    for (const result of ['failure', 'cancelled', ...(job === 'twins' ? [] : ['skipped'])]) assert.notEqual(releaseGate({}, needsJson({ [job]: result })), 0, `${job} ${result}`);
   }
+});
+
+test('A12: a skipped twins job does not block a full run of main', () => {
+  assert.equal(releaseGate({}, needsJson({ twins: 'skipped' })), 0);
 });
 
 test('A14: ci-scope plan gives slice for a push or a pull request, with the one-job Windows slice matrix', t => {

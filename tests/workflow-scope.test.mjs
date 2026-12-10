@@ -9,7 +9,7 @@ const needsOf = name => {
   const m = /^ {4}needs: (?:\[([^\]]*)\]|([\w-]+))$/m.exec(job(name));
   return m ? (m[1] ?? m[2]).split(',').map(need => need.trim()).filter(Boolean) : [];
 };
-const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos', 'release'];
+const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos', 'release'];
 
 test('every job exists and needs scope', () => {
   for (const name of JOBS) assert.ok(job(name), name);
