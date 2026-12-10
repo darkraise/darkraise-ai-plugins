@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dforge-statusline": {
+      "command": "node",
+      "args": [
+        "scripts/lib/codex-statusline.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}

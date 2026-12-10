@@ -896,11 +896,14 @@ as its fix-round line's last slot, and the session finishes the task in this
 loop from the round it was in, never closing it `unreviewed`.
 [executor-lane.md](executor-lane.md)'s "Never fall back silently" still holds.
 
-**Codex host.** `task-brief` writes the `**Review:**` line on Claude-host
-plans only, and `task-step` and `review-route --task` exit 2 on a
-`Host: codex` plan. There the loop runs for a task whose `**Evaluation:**`
-line reads `risk=3`, through §The steps by hand §3 and §4, with a native judge
-at Astra high or above as the seat ([native-codex.md](native-codex.md)).
+**Codex host.** A native task or active part with `risk=3` in its amended
+`**Evaluation:**` enters this loop, including on recovery.
+Use §The steps by hand §3 and §4 with a native judge at Astra high or above
+([native-codex.md](native-codex.md)). Include the reviewed commit range and
+judge pair in the dispatch and require the judge to return them with its
+verdict. Check the range against the implementation head and
+apply §5's verdict and finding rules before appending a reviewed complete line.
+A missing or stale report requires review at the current head.
 
 ## The steps by hand
 

@@ -5,6 +5,9 @@ description: Use when a test sweep has become slow or heavy - long local runs, r
 
 # Test Simplifier
 
+**Codex review dispatch:** Follow [native review entry points](../../reference/native-codex.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at rank 8 or above with explicit model/effort and read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
+
+
 **Announce at start:** "I'm using the test-simplifier skill to make <suite> faster without losing what it catches."
 
 TDD adds a test every cycle and never takes one away. Over many plans a suite

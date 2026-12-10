@@ -1,5 +1,8 @@
 # Simplification judge contract
 
+**Native output contract:** The dispatch must specify the restriction mode. With enforced read-only access or instruction-only restrictions, write no files and return the full report as text; the controller saves it after verification. Only when the host enforces permission to write the designated report file do the file-output and short-reply instructions below apply. Read-only inspection commands are permitted on Codex; tests and other mutations are not.
+
+
 The two dispatch prompts for dforge:test-simplifier's judge seat. Fill
 the placeholders and send one prompt as the whole instruction set: the judge
 has no other context and no Bash, so everything it must compare is either a

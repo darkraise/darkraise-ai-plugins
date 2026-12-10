@@ -25,14 +25,28 @@ const EMPTY = {
 // refusal message read as a refusal: a 2026-09-14 --kind final run left 10,590
 // stderr lines carrying 20 false matches.
 const REFUSAL = /(unsupported|unknown|invalid|not (supported|available|found)).*(model|effort)|(model|effort).*(unsupported|unknown|invalid|not (supported|available|found))/i;
-const QUOTA = /usage limit|rate_limit_reached/i;
+const QUOTA = /usage limit|rate[ _-]limit(?:[ _-](?:reached|exceeded))?\b/i;
 
-function classify(result) {
-  const message = String(result?.error?.message ?? "");
+function classify(message = "") {
   if (!message) return { refusal: false, quota: false };
   if (QUOTA.test(message)) return { refusal: false, quota: true };
   if (REFUSAL.test(message)) return { refusal: true, quota: false };
   return { refusal: false, quota: false };
+}
+
+// A broker can also wrap a socket failure (and quoted diagnostics) in a
+// generic server error. Invalid-parameter errors identify the rejected RPC;
+// for other codes require a directly reported model, effort or limit error.
+function classifyRpcError(error) {
+  if (!Number.isInteger(error?.rpcCode)) return classify();
+  const message = String(error.message ?? "").split("\n", 1)[0].trim();
+  const modelError = /^(?:(?:unsupported|unknown|invalid|requested|selected) )?(?:model|(?:reasoning )?effort)\b/i;
+  const namedModel = /^the (?:['"`][^'"`]+['"`] )?model\b/i;
+  const limitError = /^(?:you(?:'ve| have) (?:hit|reached|exceeded) (?:your |the )?)?(?:usage limit|rate[ _-]limit(?:[ _-](?:reached|exceeded))?)\b/i;
+  if (error.rpcCode === -32602 || modelError.test(message) || namedModel.test(message) || limitError.test(message)) {
+    return classify(message);
+  }
+  return classify();
 }
 
 // The shutdown RPC settles only on the broker's reply, an error or a close
@@ -48,21 +62,32 @@ const SHUTDOWN_GRACE_MS = 5000;
 // nothing after an emit may run.
 let reapContext = null;
 let privateData = null;
+let emitting = false;
 // Set once the turn request goes out: a failure before it leaves no turn behind.
 let turnSent = false;
 
 async function emit(fields) {
+  // A signal and the pending turn can settle together. Only the first path
+  // may tear down the broker and publish the evidence.
+  if (emitting) return new Promise(() => {});
+  emitting = true;
   let reaped = false;
+  let keepBrokerData = false;
   if (reapContext) {
-    const { root, cwd } = reapContext;
+    const { lifecycle, cwd } = reapContext;
     reapContext = null;
     try {
-      reaped = await reap(root, cwd);
+      const stopped = await reap(lifecycle, cwd);
+      reaped = stopped === true;
+      keepBrokerData = stopped === false;
     } catch {
-      reaped = false;
+      keepBrokerData = true;
     }
   }
-  if (privateData) { try { fs.rmSync(privateData, { recursive: true, force: true }); } catch {} }
+  if (keepBrokerData) fields.brokerData = privateData;
+  else if (privateData) {
+    try { fs.rmSync(privateData, { recursive: true, force: true }); } catch {}
+  }
   process.stdout.write(`${JSON.stringify({ ...EMPTY, ...fields, reaped, turnSent })}\n`, () => process.exit(0));
   return new Promise(() => {});
 }
@@ -95,72 +120,67 @@ async function loadPlugin(root) {
 // daemon, and that hook does not run in a profile where the plugin is not
 // enabled - which is the profile this plugin is developed in. So every run
 // shuts down the broker it caused to exist, or it leaks one per run.
-async function reap(root, cwd) {
-  let lifecycle;
-  try {
-    lifecycle = await import(
-      pathToFileURL(path.join(root, "scripts", "lib", "broker-lifecycle.mjs")).href
-    );
-  } catch {
-    return false;
-  }
-  let session;
-  try {
-    session = lifecycle.loadBrokerSession(cwd);
-  } catch {
-    return false;
-  }
-  if (!session) return false;
+async function reap(lifecycle, cwd) {
+  const session = lifecycle.loadBrokerSession(cwd);
+  if (!session) return null; // Direct transport, or no broker ever started.
+  if (!Number.isSafeInteger(session.pid) || session.pid <= 1) return false;
 
-  // The broker answers broker/shutdown before it exits and never removes
-  // broker.json (app-server-broker.mjs:102-114,160-164; clearBrokerSession is
-  // called only by ensureBrokerSession and the SessionEnd hook), so the session
-  // file says nothing about whether it died, and sendBrokerShutdown itself
-  // resolves undefined (broker-lifecycle.mjs:43-57). Teardown therefore always
-  // follows, exactly as the plugin's own SessionEnd hook does
-  // (session-lifecycle-hook.mjs:98-111): the kill lands on a broker still
-  // closing its app-server, or on a PID that exited milliseconds earlier, and
-  // teardown removes the pid file, log and session directory that a graceful
-  // exit leaves behind.
-  let grace = null;
+  let grace;
   try {
     await Promise.race([
       lifecycle.sendBrokerShutdown(session.endpoint),
-      new Promise((settle) => {
-        grace = setTimeout(() => settle(null), SHUTDOWN_GRACE_MS);
-      })
+      new Promise((resolve) => { grace = setTimeout(resolve, SHUTDOWN_GRACE_MS); })
     ]);
   } catch {
-    // An unreachable endpoint is already down, or never came up.
+    // A failed shutdown can still be recovered by terminating the private tree.
+  } finally {
+    clearTimeout(grace);
   }
-  clearTimeout(grace);
-  try {
-    // killProcess carries the Windows knowledge: taskkill walks the native
-    // process tree, and a plain kill leaves the node children of the broker
-    // running.
-    lifecycle.teardownBrokerSession({ ...session, killProcess: killTree });
-  } catch {
-    // The session file is still cleared below; a leaked temp dir is not fatal.
+
+  // The detached Unix broker and its app-server share a process group.
+  // Teardown unlinks even a live endpoint; only invoke it after verifying exit.
+  const windows = process.platform === "win32";
+  const gone = () => processAbsent(session.pid) && (windows || processAbsent(-session.pid));
+  if (await waitForExit(gone, 500)) {
+    // On Windows a graceful broker removes its pid file after appClient.close().
+    if (windows) {
+      if (!session.pidFile) return false;
+      try { fs.statSync(session.pidFile); return false; }
+      catch (error) { if (error?.code !== "ENOENT") return false; }
+    }
+  } else {
+    if (windows) {
+      const result = spawnSync("taskkill", ["/F", "/T", "/PID", String(session.pid)], {
+        stdio: "ignore", timeout: SHUTDOWN_GRACE_MS
+      });
+      if (result.error || result.status !== 0) return false;
+    } else {
+      try { process.kill(-session.pid, "SIGTERM"); }
+      catch (error) { if (error?.code !== "ESRCH") return false; }
+    }
+    if (!await waitForExit(gone, SHUTDOWN_GRACE_MS)) return false;
   }
-  try {
-    lifecycle.clearBrokerSession(cwd);
-  } catch {
-    // A session file we cannot clear is stale, not fatal.
-  }
+  lifecycle.teardownBrokerSession(session);
+  lifecycle.clearBrokerSession(cwd);
   return true;
 }
 
-function killTree(pid) {
-  if (!pid) return;
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
-    return;
-  }
+function processAbsent(pid) {
   try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    // Already gone.
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error?.code === "ESRCH";
   }
+}
+
+async function waitForExit(gone, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (!gone()) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
 }
 
 async function main() {
@@ -188,18 +208,14 @@ async function main() {
     await emit({ reason: "unavailable", stderr: String(availability.detail ?? "codex is unavailable") });
   }
 
-  // Private storage prevents another request from replacing this broker.
-  // Keep the pre-existing check as a conservative compatibility backstop.
-  let preExisting = null;
+  // If the plugin uses different storage or its lookup fails, ownership is
+  // unknown. Never reap a session obtained through such a lookup.
   try {
-    const lifecycle = await import(
-      pathToFileURL(path.join(root, "scripts", "lib", "broker-lifecycle.mjs")).href
-    );
-    preExisting = lifecycle.loadBrokerSession(req.cwd);
+    const lifecycle = await import(pathToFileURL(path.join(root, "scripts", "lib", "broker-lifecycle.mjs")).href);
+    if (!lifecycle.loadBrokerSession(req.cwd)) reapContext = { lifecycle, cwd: req.cwd };
   } catch {
-    preExisting = null;
+    // No verified private lifecycle API.
   }
-  reapContext = preExisting ? null : { root, cwd: req.cwd };
 
   // The progress reporter is the only place a thread id and a turn id surface
   // while the turn is still running, which is what Task 3's deadline needs to
@@ -296,9 +312,11 @@ async function main() {
     result = await Promise.race([plugin.runAppServerTurn(req.cwd, options), expiry]);
   } catch (error) {
     clearTimeout(timer);
+    const message = String(error?.message ?? error);
+    const { refusal, quota } = classifyRpcError(error);
     await emit({
-      reason: "plugin-api", threadId: seen.threadId, turnId: seen.turnId,
-      stderr: String(error?.message ?? error)
+      reason: quota ? "quota" : refusal ? "refusal" : "plugin-api",
+      refusal, quota, threadId: seen.threadId, turnId: seen.turnId, stderr: message
     });
   }
   clearTimeout(timer);
@@ -312,7 +330,7 @@ async function main() {
   }
 
   const turnStatus = typeof result?.status === "number" ? result.status : null;
-  const { refusal, quota } = classify(result);
+  const { refusal, quota } = classify(result?.error?.message);
   let reason = null;
   if (turnStatus !== 0) {
     if (quota) reason = "quota";

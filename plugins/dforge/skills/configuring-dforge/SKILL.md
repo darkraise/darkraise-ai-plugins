@@ -5,6 +5,8 @@ description: Use when the user wants to configure dforge, inspect settings, chan
 
 # Configure dforge
 
+**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner). Required questions wait for an answer; apply already explicit settings requests without asking again.
+
 On Codex, resolve this plugin's root from this skill file and run `bash <plugin-root>/scripts/codex-config show` in the user's checkout. This inspection does not require starting a workflow or resolving a workflow-plugin conflict. Show relevant settings, their values and sources, and the available choices from `schema`. Do not show the entire schema unless requested.
 
 Apply explicit requests directly with `codex-config set KEY VALUE`. The default scope is this repository, shared across its worktrees. Use `set --scope user KEY VALUE` only when the user asks for defaults across repositories. `unset [--scope repo|user] KEY` removes that override. Re-read `show` and report the effective value; a higher-priority environment override may still win. If the user only asks to configure dforge, ask which settings to change, offering workflow/auto-run, isolation/finish, or model/limits. A settings change does not start a run.

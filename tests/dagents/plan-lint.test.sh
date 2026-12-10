@@ -204,6 +204,16 @@ lint codex.md
 check "clean Codex plan: exit 0" "$status" "0"
 check "clean Codex plan: summary" "$out" "plan-lint: 0 errors, 0 warnings"
 codex_out=$out
+codex_plan | sed 's/Assignment source:\*\* rubric/Assignment source:** human/; s/Implementer:\*\* codex gpt-6.2-sol \/ low/Implementer:** dagents:impl-sonnet-medium/' > native-pin.md
+lint native-pin.md
+check "a Claude implementer cannot be a native human pin" "$status" "1"
+has "invalid human pin names the required pair syntax" "$out" "Implementer does not match 'codex <model> / <effort>'"
+sed 's/dagents:impl-sonnet-medium/codex gpt-5.6-older \/ low/' native-pin.md > old-pin.md
+sed 's/codex gpt-5.6-older \/ low/codex gpt-5.6-older \/ low`/' old-pin.md > malformed-pin.md
+lint malformed-pin.md
+check "a trailing delimiter cannot be part of a native pair" "$status" "1"
+lint old-pin.md
+check "a valid older human pin needs no rubric rank" "$out" "plan-lint: 0 errors, 0 warnings"
 codex_plan | sed "s/^Host: codex\$/Host:$(printf '\t')codex/" > codex-tab.md
 lint codex-tab.md
 check "a tab after Host: still reads as a codex plan" "$out" "$codex_out"

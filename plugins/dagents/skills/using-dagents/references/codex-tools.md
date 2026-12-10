@@ -54,7 +54,9 @@ disagree.
 Codex runs no session-start hook, so nothing reports a repository or home that
 still uses an older layout. Run `scripts/repo-audit` once at the start of a
 session; if it prints an `older layout` line, use the `dagents:migrate` skill
-before any other work.
+before any other work. When the first prompt names a handoff, claim it with
+`scripts/handoff claim FILE`, read its notes and resolve its open questions
+before choosing the next workflow action. A held claim stops the resume.
 
 ## Waiting on children
 
@@ -123,14 +125,12 @@ not only on an early stop: a plan finishing, a milestone audit's stop or
 close, a handoff. Add `--host codex` to a `--project`, `--draft` or `--adhoc`
 call, and end the message with the block it prints, verbatim.
 
-Codex sets no `CLAUDE_CODE_SESSION_ID`, so a `--project` or `--adhoc` write
-without `--key` exits 2. First run the same call with `--target`; the basename
-of the path it prints, without `.md`, is the key (`adhoc-<8 hex>`); pass
-`--key <key>` on the write. Mint the key once per session: `--target` prints
-a new key on every call, so pass that same `--key` on every later
-`--project` or `--adhoc` call of the session. A session that resumed an `adhoc-` handoff passes
-the key its first prompt names. This covers every such call, closing-a-milestone
-steps 2, 6 and 9 and finishing-a-development-branch Steps 1 and 7 included.
+A native thread with `CODEX_THREAD_ID` or `CODEX_SESSION_ID` can claim its
+handoff and has a stable unplanned-work key. A session resuming an `adhoc-`
+handoff passes the previous key named in its first prompt. Without a native
+identity, `handoff claim` reports open questions and exits 6. For unplanned
+work, mint a key once with `--target` and pass that basename (without
+`.md`) as `--key` on subsequent `--project` or `--adhoc` calls.
 
 ## Invoking a skill
 
@@ -162,3 +162,7 @@ names, commit messages, and PR descriptions for the user to copy.
 Ask the finish preference before a run and record it. Finishing carries out a
 recorded choice at once, so it needs no scheduler
 ([finish-preference.md](../../../reference/finish-preference.md)).
+
+## Native cockpit
+
+Use [dagents:codex-cockpit](../../codex-cockpit/SKILL.md) for the native MCP statusline. It shows workflow progress and question counts alongside supplied Codex metrics, refreshing automatically. Select it through `/statusline`; bind the displayed plan with `scripts/codex-statusline --select-plan FILE`. There is no Markdown/sidebar fallback.

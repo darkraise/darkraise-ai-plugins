@@ -58,11 +58,15 @@ fi
 # new row kind needs no change here. The lines are computed here so an
 # executing session never re-scores a task. A plan with no Execution line
 # predates it and runs inline by invocation, so it gets the same lines.
-dispatch=0
+dispatch=0 native_inline=0
 exec_line=$(plan_header_line "$src" Execution)
-if ! grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$(plan_header "$src")" \
-   && { [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[[:blank:]]*`?inline' <<<"$exec_line"; }; then
-  dispatch=1
+if [ -z "$exec_line" ] || grep -qE '^\*\*Execution:\*\*[[:blank:]]*`?inline' <<<"$exec_line"; then
+  host_header=$(plan_header "$src" | awk "$_PLAN_AWK"'!in_fence($0) { print }')
+  if grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$host_header"; then
+    native_inline=1
+  else
+    dispatch=1
+  fi
 fi
 delegated="" heavy=""
 if [ "$dispatch" -eq 1 ]; then
@@ -93,7 +97,8 @@ else
     t=$(cut -f2 <<<"$row") r=$(cut -f3 <<<"$row")
     awk -v d="**Dispatch:** delegated — total $t, risk $r" 'NR == 1 { print; print d; next } { print }' "$out" > "$out.tmp"
     mv "$out.tmp" "$out"
-  elif [ "$dispatch" -eq 1 ] && [ "$(plan_scores "$src" | awk -F'\t' -v n="$n" '$1 == n { print $3 }')" = 3 ]; then
+  elif { [ "$dispatch" -eq 1 ] && [ "$(plan_scores "$src" | awk -F'\t' -v n="$n" '$1 == n { print $3 }')" = 3 ]; } ||
+       { [ "$native_inline" -eq 1 ] && grep -qE ', risk=0*3;' <<<"$(plan_eval_lines < "$out")"; }; then
     awk -v d="**Review:** per-task — risk 3" 'NR == 1 { print; print d; next } { print }' "$out" > "$out.tmp"
     mv "$out.tmp" "$out"
   fi

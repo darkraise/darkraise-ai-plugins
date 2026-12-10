@@ -136,6 +136,59 @@ check 'an unreaped transport error blocks the task' \
 check 'an unreaped transport error is flagged on the status line' "$(grep -c 'note=writer-unconfirmed' "$fixture/out")" 1
 check 'an unreaped transport error is not reported as a timeout' "$(grep -c 'note=timed-out' "$fixture/out")" 0
 
+# A stop signal can reach the adapter after a writer was dispatched.
+git -C "$fixture/primary" worktree add -qb signal-case "$fixture/signal"
+STUB_MODE=signal STUB_NO_BROKER=1 STUB_INTERRUPT_FAILS=1 run --cwd "$fixture/signal"
+check 'signal without stop evidence is flagged' "$(grep -c 'note=writer-unconfirmed' "$fixture/out")" 1
+check 'signal without stop evidence blocks retries' \
+  "$(jq -r .phase "$(git -C "$fixture/signal" rev-parse --absolute-git-dir)/dagents/tasks/$task_key/state.json")" blocked
+
+# The official library can infer completion from a final_answer item, and its
+# interrupt response acknowledges a request before the turn finishes.
+node -e 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)' "$fixture/active-writer.pid" &
+writer_job=$!
+for _ in $(seq 1 100); do [ -s "$fixture/active-writer.pid" ] && break; sleep 0.05; done
+writer_pid=$(cat "$fixture/active-writer.pid")
+for scenario in inferred ack direct-fallback immediate; do
+  repo="$fixture/$scenario"
+  git -C "$fixture/primary" worktree add -qb "$scenario" "$repo"
+  case $scenario in
+    inferred) STUB_SURVIVOR_PID=$writer_pid STUB_MODE=inferred STUB_PRE_EXISTING=1 run --cwd "$repo"; rc=$? ;;
+    ack) STUB_SURVIVOR_PID=$writer_pid STUB_MODE=hang STUB_ACK_ONLY=1 STUB_PRE_EXISTING=1 run --cwd "$repo" --timeout 1; rc=$? ;;
+    direct-fallback) STUB_MODE=direct-fallback run --cwd "$repo"; rc=$? ;;
+    immediate) STUB_MODE=immediate STUB_NO_BROKER=1 run --cwd "$repo"; rc=$? ;;
+  esac
+  scenario_state="$(git -C "$repo" rev-parse --absolute-git-dir)/dagents/tasks/$task_key/state.json"
+  if [ "$scenario" = immediate ]; then
+    check "a terminal start response on direct transport can commit" "$rc:$(jq -r .phase "$scenario_state")" "0:complete"
+  else
+    check "$scenario without terminal evidence blocks another writer" "$rc:$(jq -r .phase "$scenario_state")" "1:blocked"
+    check "$scenario has a surviving process at the retry boundary" "$(kill -0 "$writer_job" 2>/dev/null && echo alive)" alive
+    if [ "$scenario" = direct-fallback ]; then
+      check "the separate private broker was reaped" "$(jq -r .reaped "$scenario_state")" true
+    fi
+    check "$scenario keeps HEAD unchanged" "$(git -C "$repo" rev-parse HEAD)" "$before"
+  fi
+done
+kill -TERM "$writer_job" 2>/dev/null || true
+wait "$writer_job" 2>/dev/null || true
+
+# A terminal turn can leave edits and a truncated or invalid report. Retry
+# the same attempt on its pending snapshot; only the final valid report commits.
+git -C "$fixture/primary" worktree add -qb report-case "$fixture/invalid-report"
+report_state="$(git -C "$fixture/invalid-report" rev-parse --absolute-git-dir)/dagents/tasks/$task_key/state.json"
+valid=$(final_message DONE)
+for mutation in '{status,commit_subject}' '.summary=42' '.assumptions=[3]' '.unexpected=true' '.status="OK"' '.,.'; do
+  invalid=$(jq -c "$mutation" <<<"$valid")
+  STUB_FINAL_MESSAGE="$invalid" run --cwd "$fixture/invalid-report"
+  check "report $mutation blocks DONE" "$?" 1
+  check "report $mutation leaves edits unstaged" "$(git -C "$fixture/invalid-report" status --porcelain)" '?? produced.txt'
+  check "report $mutation remains recoverable" "$(jq -r .phase "$report_state")" pending
+  check "report $mutation explains the schema failure" "$(grep -ci 'report schema' "$fixture/report.md")" 1
+done
+run --cwd "$fixture/invalid-report"
+check 'valid report commits the recovered work' "$?:$(git -C "$fixture/invalid-report" show HEAD:produced.txt)" 0:produced
+
 # A client that dies without printing a result proves nothing about the turn,
 # so it blocks the task exactly as an unconfirmed stop does.
 git -C "$fixture/primary" worktree add -qb died-case "$fixture/died"
@@ -198,10 +251,10 @@ check 'initial unstaged changes are rejected' "$?" 2
 git -C "$fixture/primary" worktree add -qb thread-case "$fixture/thread"
 run --cwd "$fixture/thread"
 thread_state="$(git -C "$fixture/thread" rev-parse --absolute-git-dir)/dagents/tasks/$task_key/state.json"
-STUB_MODE=throw run --cwd "$fixture/thread"
-check 'a transport failure keeps the recorded thread' "$(jq -r .thread "$thread_state")" stub-thread
+STUB_LOAD_FAILS=1 run --cwd "$fixture/thread"
+check 'a pre-dispatch failure keeps the recorded thread' "$(jq -r .thread "$thread_state")" stub-thread
 STUB_WRITE_CONTENT=after-throw run --cwd "$fixture/thread" --resume stub-thread
-check 'the task resumes after a transport failure' "$?" 0
+check 'the task resumes after a pre-dispatch failure' "$?" 0
 mkdir -p "$DAGENTS_CODEX_SESSION_DIR"
 printf '{"session_id":"executor-recovery-test","usable":true,"review":true,"lane":true,"reason":"ok","plugin_version":"1.0.3"}\n' > "$DAGENTS_CODEX_SESSION_DIR/executor-recovery-test.json"
 STUB_MODE=quota run --cwd "$fixture/thread" --resume stub-thread

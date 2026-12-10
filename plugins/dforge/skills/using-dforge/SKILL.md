@@ -9,7 +9,7 @@ If you were dispatched as a subagent to execute a specific task, ignore this ski
 
 ## The Rule
 
-If a skill might apply, invoke it before any response or action, clarifying questions and exploration included. Announce "Using [skill] to [purpose]" and follow it; a checklist gets a todo per item. Before entering plan mode, brainstorm.
+Invoke applicable skills before responding or acting, including questions and exploration. Announce "Using [skill] to [purpose]"; track checklist items. Brainstorm before plan mode.
 
 ## Routing
 
@@ -39,11 +39,12 @@ If a skill might apply, invoke it before any response or action, clarifying ques
 
 ## Principles
 
-- **Think before coding.** State assumptions. Ask only in design phases; during execution, rule and log the ruling.
-- **Simplicity first.** The least code that meets the goal; no speculative abstraction.
-- **Surgical changes.** Touch only what the task needs; report adjacent problems instead of fixing them.
-- **Goal-driven.** Define a verifiable success check up front, and run it before you claim done.
+- **Think before coding.** State assumptions. During execution, rule and log choices within existing authorization; ask when a required user decision remains.
+- **Simplicity.** Write the least code needed; avoid speculative abstraction.
+- **Scope.** Change only what the task needs; report adjacent problems.
+- **Verify.** Define success checks first; run them before claiming done.
 - **Questions name the agent.** In questions, use "Claude" ("Codex" on Codex) for "I/me/my"; "you" means the human. Other prose keeps first person.
+- **Codex questions:** [Required questions pause execution until answered](references/codex-tools.md#asking-your-human-partner), even when the tool returns immediately.
 
 ## Seats
 
@@ -58,8 +59,8 @@ With the darkmem MCP, prefer its `code_search` over Explore subagents.
 ## Session Budget
 
 - Run scripts as `bash <plugin-root>/scripts/<name>` inside the project worktree; relative plans resolve there. Plugin root is printed below (Codex: parent of `skills/`).
-- Finish the plan; budgets guard against auto-compaction. `scripts/task-brief`, `scripts/review-package` and `scripts/context-size` print a budget line. `ok`: continue at any percentage; `handoff`: finish the task in flight, then use dforge:handoff. See [session-budget.md](../../reference/session-budget.md).
-- Picking up earlier work: run `scripts/repo-audit` first; a plan with a ledger resumes through dforge:resume-execution.
+- Finish the plan; budgets guard against auto-compaction. `task-brief`, `review-package` and `context-size` print the budget: `ok` means continue; `handoff` means finish the current task, then use dforge:handoff. See [session-budget.md](../../reference/session-budget.md).
+- Resuming: run `scripts/repo-audit`; use dforge:resume-execution for a plan with a ledger.
 - After compaction, trust the snapshot, ledger and `git log` over the summary.
 - `<state>`, `<docs>`, `<ledger dir>` and `<handoff>` in these skills: `bash <plugin-root>/scripts/dforge-path state|docs [RELATIVE]|ledger <plan>|handoff <next-step mode arguments>` prints each in the checkout it runs in, or in the darkmem mirror where `documentStore` or `progressSource` keeps it ([project-state.md](../../reference/project-state.md)).
 

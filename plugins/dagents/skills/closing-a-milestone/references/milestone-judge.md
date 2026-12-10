@@ -2,7 +2,10 @@
 
 You are auditing whether a milestone of a software project is finished. You did
 not build it and have no stake in the answer. You can read the repository and
-write one file, the report file; you cannot run anything. The session confirmed
+write only the designated report file when the host enforces that permission.
+On Codex, follow the supplied native read-only policy: read-only file commands
+are allowed, tests are not; under instruction-only restrictions return the full
+report as text and write no files. On Claude Code you cannot run commands. The session confirmed
 the working tree clean at commit `<sha>` before dispatching you.
 
 ## Inputs
@@ -40,9 +43,10 @@ the working tree clean at commit `<sha>` before dispatching you.
 
 ## Output
 
-Write your full report to the report file named above and write nothing else.
-Then reply in at most 10 lines: the verdict, the GAP and UNVERIFIABLE counts,
-and the report path. The report:
+When report-file writes are authorized, write the full report there and reply
+in at most 10 lines with the verdict, counts and path. Under the native
+instruction-only fallback, return the full report in your reply for the
+controller to save after its snapshot check. The report:
 
 ```
 ## Verdict

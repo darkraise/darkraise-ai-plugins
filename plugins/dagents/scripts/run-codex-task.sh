@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib/schema-check.sh"
 LADDER="$HERE/../reference/ladder.md"
 SCHEMA="$HERE/codex-report-schema.json"
 # Tests point this at a stub gate. Unset in production, where scripts/codex-gate
@@ -261,8 +262,11 @@ client_rc=$?
 # then fail and take the runner with it. One guard here covers all of them. It
 # may have died after the turn went out, so nothing proves the turn stopped.
 no_result=no
-[ -n "$result" ] || { result='{}'; no_result=yes; }
 printf '%s\n' "$result" > "$jsonl"
+if [ "$client_rc" -ne 0 ] || ! jq -se 'length == 1 and (.[0] | type == "object")' <<<"$result" >/dev/null 2>&1; then
+  result='{}'
+  no_result=yes
+fi
 
 # The report the verdict is read from. The client returns the model's structured
 # output as finalMessage; lines below parse $last for status, summary and
@@ -293,15 +297,13 @@ timed_out=no
 rc=0
 [ "$(jq -r '.ok' <<<"$result")" = true ] || rc=1
 [ "$timed_out" = yes ] && rc=124
-# Only an acknowledged interrupt or a reaped broker proves the turn stopped. A
-# pre-existing broker is never reaped, so a failed interrupt there - or a client
-# killed by the outer bound - can leave Codex writing into this worktree. A
-# plugin-api failure without a turn status, once the turn request went out, is
-# a transport error that may have come after the turn started, so it proves no
-# more than a timeout does, and neither does a client that printed no result.
-writer_stopped=yes
-if [ "$timed_out" = yes ] || [ "$no_result" = yes ] || [ "$(jq -r '.reason == "plugin-api" and .turnSent == true and (.turnStatus | type) != "number"' <<<"$result")" = true ]; then
-  [ "$(jq -r '.interrupted == true or .reaped == true' <<<"$result")" = true ] || writer_stopped=no
+# Only the root turn's terminal notification or terminal start response
+# confirms the writer stopped. The plugin can infer numeric success from the
+# final message, acknowledge an interrupt early, and retry on direct transport
+# while its original broker remains registered.
+writer_stopped=no
+if [ "$no_result" = no ] && jq -e '.turnSent == false or .turnTerminal == true' <<<"$result" >/dev/null; then
+  writer_stopped=yes
 fi
 
 # Event field naming has varied across Codex releases, so match on any of the
@@ -340,16 +342,20 @@ summary=""
 subject=""
 discovered=""
 assumptions=""
-if [ -f "$last" ]; then
+if dr_schema_valid "$SCHEMA" "$last"; then
   status=$(jq -r '.status // "BLOCKED"' "$last" 2>/dev/null || echo BLOCKED)
   summary=$(jq -r '.summary // ""' "$last" 2>/dev/null || true)
   subject=$(jq -r '.commit_subject // ""' "$last" 2>/dev/null || true)
   discovered=$(jq -r '(.discovered_issues // [])[] | "- " + .' "$last" 2>/dev/null || true)
   assumptions=$(jq -r '(.assumptions // [])[] | "- " + .' "$last" 2>/dev/null || true)
+elif [ "$rc" -eq 0 ]; then
+  codex_error='The final message must contain exactly one complete object matching the task report schema.'
+  rc=1
 fi
 # The verdict is forced to BLOCKED on a non-zero exit, which is why $rc is
 # reported separately below: collapsing the two makes an argument-parse failure
 # at 50 ms and a model that gave up after 20 minutes read identically.
+if [ "$writer_stopped" = no ] && [ "$rc" -eq 0 ]; then rc=1; fi
 [ "$rc" -eq 0 ] || status=BLOCKED
 
 committed=no
@@ -380,7 +386,7 @@ head=$(git -C "$cwd" rev-parse HEAD)
   elif [ "$writer_stopped" = no ] && [ "$no_result" = yes ]; then
     printf -- '- note: the codex client returned no result and the codex turn could not be confirmed stopped; the task is blocked until it is\n'
   elif [ "$writer_stopped" = no ]; then
-    printf -- '- note: the connection to codex failed and the codex turn could not be confirmed stopped; the task is blocked until it is\n'
+    printf -- '- note: the client returned without confirming that the codex turn stopped; the task is blocked until it is\n'
   elif [ "$timed_out" = yes ]; then
     printf -- '- note: timed out after %ss and the codex turn was stopped; raise --timeout rather than taking the successor rung\n' "$timeout_s"
   fi

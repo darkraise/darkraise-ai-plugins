@@ -358,17 +358,18 @@ for n in $nums; do
     [ "$s" -le "$max_score" ] || max_score=$s
     source=$(line 'Assignment source')
     [[ "$source" =~ ^\*\*Assignment\ source:\*\*\ (rubric|human)[[:space:]]*$ ]] || say ERROR "$where" "missing or invalid **Assignment source:** (rubric|human)"
-    if [[ "$source" == *rubric* ]] && [ "$policy_ok" -eq 1 ]; then
-      if [[ "$impl" =~ ^\*\*Implementer:\*\*\ \`?codex\ ([a-z0-9.-]+)\ /\ ([a-z]+)\`?[[:space:]]*$ ]]; then
-        rank=$(jq -r --arg m "${BASH_REMATCH[1]}" --arg e "${BASH_REMATCH[2]}" \
+    if [[ "$impl" =~ ^\*\*Implementer:\*\*\ (\`?)codex\ ([a-z0-9.-]+)\ /\ ([a-z]+)(\`?)[[:space:]]*$ ]] &&
+       [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[4]}" ]; then
+      if [[ "$source" == *rubric* ]] && [ "$policy_ok" -eq 1 ]; then
+        rank=$(jq -r --arg m "${BASH_REMATCH[2]}" --arg e "${BASH_REMATCH[3]}" \
           '.execution[] | select(.model == $m and .effort == $e) | .rank' < "$ROUTING" 2>/dev/null | tr -d '\r')
         if [ -z "$rank" ]; then say "$sev" "$where" "Implementer pair is not an execution tier in codex-routing.json"
         elif [ "$rank" -lt "$s" ]; then say "$sev" "$where" "Implementer rank $rank is below routing score $s"
         elif [ "$rank" -gt "$s" ]; then say WARN "$where" "Implementer rank $rank is above routing score $s (promotion)"
         fi
-      else
-        say ERROR "$where" "Implementer does not match 'codex <model> / <effort>'"
       fi
+    else
+      say ERROR "$where" "Implementer does not match 'codex <model> / <effort>'"
     fi
   else
     if [[ "$ev" =~ ^\*\*Evaluation:\*\*\ files\ ([0-9]+)$SEP"spec "([0-9]+)$SEP"coupling "([0-9]+)$SEP"risk "([0-9]+)\ =\ ([0-9]+) ]]; then
