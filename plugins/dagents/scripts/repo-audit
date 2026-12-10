@@ -172,7 +172,7 @@ echo "## Handoff"
 # from their own checkout. A recompute that
 # finds nothing left to resume (exit 6) deletes the handoff, unless a live
 # session other than this one claims it; adhoc handoffs are only listed.
-sid=${CLAUDE_CODE_SESSION_ID:-}
+sid=$(session_current)
 claims="$(dagents_dir state "$(dr_native_path "$primary")")/handoff/claims"
 listed=0 stale=""
 

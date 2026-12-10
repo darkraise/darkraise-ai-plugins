@@ -110,28 +110,52 @@ Include all of the following directly in each child's task message:
 - Task brief, approved files, repository instructions, and relevant criteria.
 - The verification-before-completion instructions and required evidence.
 - Its exact model/effort and the expected report format.
-- For judges: no file writes except the one report file the prompt names, and no further delegation. The judge writes the full report there and replies in at most 10 lines; read the report from the file.
+- For judges: no further delegation. Select the report contract from the restriction mode below and replace any conflicting file-write or short-reply instructions in the role template before dispatch. With an enforced report-file exception, the judge writes that file and returns its path; with read-only access or instruction-only restrictions, it writes nothing and returns the full report as text.
 
 Claude agent frontmatter does not supply native restrictions or skill context.
-Apply enforced per-agent read-only restrictions when the active tool supports
-them. A judge's restriction must still allow its report file: scope the write
-permission to that one path. If the tool cannot, keep the judge read-only, have
-it return the full report in its reply, and write that reply to the report path
-yourself. Otherwise disclose that the restrictions are instruction-only, ensure no
-concurrent writers (in the final review, Acceptance QA waits for the review:
-[final-review.md](final-review.md) step 0.5), and take a snapshot before and
-after the review:
+Use enforced read-only restrictions when available. Allow only the designated
+report file if the host can scope that write; otherwise the judge returns the
+report as text and the controller writes it after verification.
+
+When the host cannot enforce read-only access, disclose that restrictions are
+instruction-only. The judge writes **no files**, including its report: it returns
+the full report in its reply. Allow read-only file inspection commands, not tests
+or other commands that can write. Ensure no concurrent writers (Acceptance QA
+waits for review), and capture the checkout and protected workflow state before
+dispatch:
 
 ```bash
 source <plugin-root>/scripts/lib/worktree-snapshot.sh
-dr_snapshot <worktree> <snapshot-file-outside-worktree>
-dr_task_assert_snapshot <snapshot-file-outside-worktree>
+dr_review_snapshot <worktree> <snapshot-outside-protected-roots> <state-root> <docs-root> <progress-root> <handoff-root> <preference-state>/native
+# Dispatch the read-only judge and receive its report as text.
+dr_task_assert_snapshot <snapshot-outside-protected-roots>
+# Only after a successful comparison, save the returned report.
 ```
 
-Any HEAD, index, tracked-file, or untracked-file change invalidates the review
-and blocks continuation. Preserve those changes for inspection. These snapshots
-detect drift, not authorship. If user/task policy requires enforced isolation,
-stop when the client cannot provide it; instruction-only review is unavailable.
+Use a writable scratch directory outside the checkout and all protected roots.
+In an automated run, use `$DFORGE_CODEX_REVIEW_SCRATCH`, which the controller
+provides separately from its records. The snapshot helper creates comparison files
+beside the baseline, so a checkout-local `TMPDIR` does not affect the check.
+If no suitable scratch directory is writable, use enforced read-only review or
+report the missing capability before dispatch.
+
+Resolve the protected directories from `dforge-path` and the active plan's
+configured stores. Also include `preferenceState/native` from `codex-session show`:
+thread preferences and checkpoints live in the primary checkout even when review
+runs in a linked worktree. Include external mirrored documents/progress/handoffs as well
+as local ignored state; keep the snapshot outside all those roots. Missing roots
+may be supplied so their creation is detected. A configured root may resolve through a symlink; changes to that resolution are
+detected. Nested symlinks within protected state are refused: use enforced
+read-only review for those layouts. Every file in the supplied roots
+is protected, including other reports and ledgers; there are no report-output
+exceptions. The ordinary `dr_snapshot` is for task recovery and omits ignored
+files: it is insufficient for this review fallback.
+
+Any HEAD, index, tracked-file, nonignored untracked-file, or protected-state
+change invalidates the review. Preserve changes for inspection. Unrelated ignored
+build/cache directories are not covered. These checks detect drift, not authorship.
+If user/task policy requires enforced isolation, stop when the client cannot
+provide it; instruction-only review is unavailable.
 
 Judges start at rank 8 (Astra high) or above.
 For rubric routing, evaluate the bounded review brief itself. An
@@ -176,6 +200,17 @@ final-review.md's Retained lines names. An `Applies: ui-paths` clause
 matches a changed file that `scripts/ui-proof paths` lists, and only when the project has a UI
 profile (`<docs>/ui-ux/profile.md`) or the plan's spec has a
 `## UI/UX contract`.
+
+## Other native review entry points
+
+Standalone code review, milestone audits, documentation distillation and test
+simplification use this same native judge protocol. On Codex, do not run
+`seat-floor` to obtain a Claude role or pass `subagent_type`. Choose an advertised
+native judge at rank 8 or above, supply an isolated context and explicit model
+and effort, and include that skill's criteria and role brief in the task message.
+Read-only file commands replace Claude-specific Read/Grep tools and no-shell
+wording; test execution remains the controller's responsibility. Apply the
+restriction and report-handling rules above to every such judge.
 
 ## Claude plans
 

@@ -450,10 +450,12 @@ await npNs('plain, no session: no turn record or claim', NREPO2, [P('final')], C
 
 // --- supersede, release, consume ---
 CALL = { CLAUDE_CODE_SESSION_ID: S1 };
-write(`${WT}/.dagents/handoff/${K('resume')}.md`, '# Handoff\n\nstale copy\n');
+write(`${WT}/.dagents/handoff/${K('resume')}.md`, '# Handoff\n\n## Open questions\n- Which workspace?\n  Include the build path.\n');
 claim(K('resume'), S1, 60);
 await npNs('a copy in another checkout is superseded, the claim released', NREPO2, [P('resume')], CALL);
 check('supersede: the other copy goes', errCount(new RegExp(`^next-step: superseded .*/\\.wt/feature/\\.dagents/handoff/${K('resume')}\\.md$`)), '1');
+has('supersede: the new checkout retains the question and its options',
+  read(`${HO}/${K('resume')}.md`), '- Which workspace?\n  Include the build path.');
 // Session S1 claimed two other handoffs: one names finished work, one a plan
 // in flight. With --notes the first is consumed and the second kept.
 const marked = (kind, key, subject) => `# Handoff\n\n## Next session\n\nx\n<!-- next-step: kind=${kind} key=${key} session=${S1} done=1 closed=0 subject=${subject} at=${NOW} -->\n`;
@@ -483,9 +485,21 @@ write(`${HO}/${K('done')}.md`, '# Handoff\n\nold\n');
 claim(K('done'), S1, 60);
 claim(K('resume'), S1, 60);
 write(NOTES, 'terminal notes\n');
+const doneCopy = `${WT}/.dagents/handoff/${K('done')}.md`;
+write(doneCopy, '# Handoff\n\n## Open questions\n- Publish the report?\n');
+await npNs('terminal finish stops for an unanswered question in another checkout', NREPO2, ['--notes', NOTES, '--complete', P('done')], CALL, 4);
+check('terminal refusal preserves the original question, notes and claim', [doneCopy, NOTES, `${CLAIMS}/${K('done')}`].filter(exists).length, '3');
+write(doneCopy, '# Handoff\n\nold\n');
 await npNs('--complete, terminal: copies removed, notes deleted', NREPO2, ['--notes', NOTES, '--complete', P('done')], CALL);
 check('--complete, terminal: Next is Nothing', grepC(NPR.out, (l) => l.startsWith('**Next:** Nothing — ')), '1');
 check('--complete, terminal: no copy of the key is left', [`${HO}/${K('done')}.md`, `${WT}/.dagents/handoff/${K('done')}.md`].filter(exists).length, '0');
+const nativeProject = { CODEX_THREAD_ID: 'project-scope' };
+await npNs('native project: create handoff', NREPO2, ['--adhoc', '--phase', 'build', '--next', 'Publish'], nativeProject);
+await npNs('native project: find handoff', NREPO2, ['--project', '--target'], nativeProject);
+const projectHandoff = trim(NPR.out);
+write(projectHandoff, '# Handoff\n\n## Open questions\n- Publish the archive?\n');
+await npNs('terminal project asks the question in its existing handoff', NREPO2, ['--project'], nativeProject, 4);
+has('terminal project names the handoff that needs an answer', NPR.err, projectHandoff);
 await npNs('--project, terminal: the adhoc handoff stays', NREPO2, ['--project'], CALL);
 check('--project, terminal: Next is Nothing', grepC(NPR.out, (l) => l.startsWith('**Next:** Nothing — ')), '1');
 

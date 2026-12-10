@@ -175,7 +175,7 @@ export function setup() {
     ...process.env, HOME: S.HOME, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
   };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'AR_SESSION', 'NODE_TEST_CONTEXT']) delete BASE[key];
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AR_SESSION', 'NODE_TEST_CONTEXT']) delete BASE[key];
   // node:test ends the root test before a file's top-level await settles: a
   // part calls teardown() as its last step.
   process.on('exit', () => {

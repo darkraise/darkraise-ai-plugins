@@ -170,22 +170,19 @@ cleanly."
    - Between plans on a roadmap or register project:
      `scripts/next-step --notes <notes> --project`, preferred over `--adhoc`
      there. It routes from the roadmap and registers.
-   With no session id (Codex, or a shell outside Claude Code), the
+   With no Claude session or native Codex identity, the
    unplanned-work and between-plans calls carry `--key <key>`: when this
    session resumed an `adhoc-` handoff, the key its first prompt names, on
    step 3's `--target` call and on this one; otherwise the key step 3's
    `--target` printed, on this call.
    It prints the `## Next session` block and writes the handoff step 3
    named: the notes, then the block. Its first prompt opens by naming that
-   checkout and that handoff. A terminal block (its Next line starts
-   `Nothing —`) is printed, not written, and the notes file is deleted. A
-   session about to end on such a block asks each open question through
-   `scripts/ask "<question>"` instead and ends on the question, without the
-   block, then runs the same `next-step` call again once it is answered
-   (without `--notes`: that file is gone). Once
-   the handoff is written, this session's claim on it is released: the
-   handoff belongs to the next session. If it exits 4, say the handoff could
-   not be written. If it exits 7, another live session took the key since
+   checkout and that handoff. A successful terminal block starts with
+   `Nothing —` and consumes its notes file. If exit 4 names open questions,
+   read the named handoff or notes, ask with the host's question tool or in
+   chat, wait for the answer and remove the answered bullet. Retry the same
+   command with the preserved notes. For other exit-4 errors, report the
+   write failure. A successful write releases this session's claim. If it exits 7, another live session took the key since
    step 3: report the line it printed and ask, as step 3 does.
 
    Then record the session's durable facts

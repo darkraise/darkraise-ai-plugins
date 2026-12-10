@@ -219,6 +219,11 @@ present "the fallback line names the model that ran" "$out" "codex-judge gpt-6.2
 check "FALLBACK exits 0" "$rc" "0"
 check "the fallback runs exactly one extra seat" "$(cat "$TMP/calls")" "2"
 
+out=$(STUB_MODE=rpc-refusal STUB_SECOND_MODE=ok seat final --out "$TMP/o.md" --base main)
+present "a structured RPC refusal reaches the fallback seat" "$out" "status=FALLBACK"
+out=$(STUB_MODE=transport-quote seat final --out "$TMP/o.md" --base main)
+check "a transport exception quoting a refusal runs one seat" "$(cat "$TMP/calls")" 1
+
 out=$(STUB_MODE=refusal seat final --out "$TMP/o.md" --base main)
 present "a fallback that also fails is FAILED" "$out" "status=FAILED"
 check "the fallback is attempted at most once" "$(cat "$TMP/calls")" "2"

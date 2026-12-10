@@ -12,5 +12,6 @@
     "displayName": "dagents",
     "developerName": "Darkraise"
   },
-  "hooks": {}
+  "hooks": {},
+  "mcpServers": "./.codex-plugin/mcp.json"
 }

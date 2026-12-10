@@ -68,12 +68,12 @@ session_beat_age() {
 
 # session_gone SESSION — status 0 when the session is gone: its cockpit beat
 # is older than AR_BEAT_SECONDS, or, with no beat file, its transcript was not
-# written within AR_STALE_MINUTES or it has none; status 1 when it is live.
-# SESSION_GONE_REASON says why it is gone.
+# written within AR_STALE_MINUTES. Native claims stay live until released.
 session_gone() {
   local sid=$1 tp age mtime
   SESSION_GONE_REASON=""
   if [ -z "$sid" ]; then SESSION_GONE_REASON="no session"; return 0; fi
+  case $sid in codex-*) return 1 ;; esac
   if [ -f "$(session_beat_file "$sid")" ]; then
     if ! age=$(session_beat_age "$sid"); then SESSION_GONE_REASON="beat unreadable"; return 0; fi
     [ "$age" -gt "$AR_BEAT_SECONDS" ] || return 1
@@ -137,3 +137,12 @@ session_dead() {
 }
 
 _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
+
+# Native claims remain live until released; a quiet transcript is no proof
+# that an unattended native thread has ended.
+session_current() {
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
+  elif [[ ${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}} =~ ^[A-Za-z0-9_-]+$ ]]; then
+    printf 'codex-%s' "${CODEX_THREAD_ID:-$CODEX_SESSION_ID}"
+  fi
+}

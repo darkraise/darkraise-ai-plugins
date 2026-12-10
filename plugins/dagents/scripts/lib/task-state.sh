@@ -167,11 +167,38 @@ _dr_submodule_head() {
   printf '%s' "$head"
 }
 
+# dr_review_snapshot ROOT OUTPUT STATE_ROOT... — protect ignored/mirrored workflow
+# data as well as Git files. Reviewers return text; save their report after the
+# comparison so no output path is exempt from the review's no-write contract.
+dr_review_snapshot() {
+  [ "$#" -ge 3 ] || return 2
+  local root="$1" output="$2" base enriched
+  shift 2
+  base="$(mktemp "${output}.base.XXXXXX")" || return 2
+  enriched="$(mktemp "${output}.state.XXXXXX")" || { rm -f "$base"; return 2; }
+  if ! dr_snapshot "$root" "$base" ||
+      ! node "${BASH_SOURCE[0]%/*}/review-state.mjs" "$base" "$output" "$@" > "$enriched"; then
+    rm -f "$base" "$enriched"
+    return 2
+  fi
+  mv -f -- "$enriched" "$output"
+  local result=$?
+  rm -f "$base" "$enriched"
+  return "$result"
+}
+
 dr_task_assert_snapshot() {
   local expected="$1" actual root
   root="$(jq -er .root "$expected")" || return 2
-  actual="$(mktemp)" || return 2
-  dr_snapshot "$root" "$actual" || { rm -f "$actual"; return 2; }
+  local protected=() item
+  while IFS= read -r -d '' item; do protected+=("$item"); done < <(jq -j '.reviewRoots // [] | .[] | ., "\u0000"' "$expected")
+  if [ "${#protected[@]}" -gt 0 ]; then
+    actual="$(mktemp "${expected}.check.XXXXXX")" || return 2
+    dr_review_snapshot "$root" "$actual" "${protected[@]}" || { rm -f "$actual"; return 2; }
+  else
+    actual="$(mktemp)" || return 2
+    dr_snapshot "$root" "$actual" || { rm -f "$actual"; return 2; }
+  fi
   jq -e --slurpfile actual "$actual" '. == $actual[0]' "$expected" >/dev/null
   local result=$?
   rm -f "$actual"

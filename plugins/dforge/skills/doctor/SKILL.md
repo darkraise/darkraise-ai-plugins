@@ -5,6 +5,8 @@ description: Use when something in the workspace is broken, the pane warns (a st
 
 # Doctor
 
+**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner) instead of assuming `AskUserQuestion` is available. Required questions wait for an answer.
+
 **Announce at start:** "I'm using the doctor skill to check this workspace and fix what it finds."
 
 `scripts/doctor` finds and fixes what goes wrong between sessions: auto

@@ -18,18 +18,18 @@ session from memory or from a summary.
    when it names none, it is the path
    `bash <plugin-root>/scripts/dagents-path handoff PLAN_FILE` prints. Claim it
    before anything else: `scripts/handoff claim <the handoff>`.
-   - Exit 0: this session holds it. A `no handoff file at <path>` note means
-     nothing was written there yet; the ledger and `git log` are the record.
-   - `open questions: <n> — …` below the claim line: the handoff's
-     `## Open questions` section holds them. Once you have read the handoff,
-     ask each with a dialog (the AskUserQuestion tool where the host has it)
-     before any other work, and delete its bullet once answered.
-   - Exit 3 from the claim (`held by <id8> (live, claimed <age> ago)`), or
-     exit 7 from `dagents-path handoff`: another live session is working this
-     plan. Stop and ask your human partner; in an auto run the script has
-     already stopped the run.
+   - Exit 0 with a claim line means this session owns the handoff. A
+     `no handoff file at <path>` message means the ledger and git are the record.
+   - Exit 3 from the claim, or exit 7 from `dagents-path handoff`, means another
+     live session owns the work. Stop and report the holder.
+   - Exit 4 means the handoff or its workspace moved. Follow the reported
+     checkout and claim the handoff there before routing.
+   - Exit 6 means this shell lacks a session identity. Read the notes and use
+     the reported question count. Resolve ownership before resuming shared work.
 
-   Then read the handoff.
+   Read the handoff before routing to Setup, recovery or finishing. Ask each
+   bullet in `## Open questions` with the host's question tool or in chat,
+   wait for the answer and delete the answered bullet from the handoff.
 2. **Verify the worktree** named in the handoff's `## State` (with no handoff
    file, the checkout that path is in) against
    `git worktree list --porcelain`. Normalise both paths before comparing:

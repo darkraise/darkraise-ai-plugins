@@ -32,6 +32,8 @@ export const platformSuites = {
 // plan-lint's do: task-step's start and verdict parts together overran one
 // shard at an even split, and plan-lint's paths part is a small fraction of it.
 export const windowsSeconds = {
+  'tests/dforge/codex-statusline.test.mjs': 15,
+  'tests/dagents/codex-statusline.test.mjs': 15,
   'tests/dforge/codex-auto.acceptance.test.mjs': 90,
   'tests/dforge/codex-native.acceptance.test.mjs': 20,
   'tests/check-twins.test.mjs': 255,
@@ -445,6 +447,8 @@ export const suiteParts = {
 // on every platform, and refuses to list or run when a file on disk is not
 // listed here, a listed file is missing, or a listed file has no weight.
 export const pluginNodeSuites = {
+  'tests/dforge/codex-statusline.test.mjs': 60,
+  'tests/dagents/codex-statusline.test.mjs': 60,
   'tests/dforge/codex-auto.acceptance.test.mjs': 180,
   'tests/dforge/codex-native.acceptance.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,

@@ -5,6 +5,8 @@ description: Use when a budget line says handoff, at a hard phase stop (plan sav
 
 # Handoff
 
+**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner), including where this skill names `scripts/ask`. Required questions wait for an answer.
+
 End this session so a fresh one continues without loss. Past its budget a
 session re-reads its whole context on every request, and near the auto-compact
 point compaction drops the reports, findings and rulings a controller needs.

@@ -102,6 +102,15 @@ async function turn(cwd, options, label) {
   // A turn against a logged-out account fails at the turn, not at an auth probe.
   // Without this branch the logged-out case would return status 0 and the suite
   // would assert nothing.
+  if (m === "rpc-refusal" || m === "rpc-quota") {
+    const refusal = m === "rpc-refusal";
+    const message = refusal ? "unsupported model for this account" : "rate_limit_reached";
+    throw Object.assign(new Error(message), { rpcCode: refusal ? -32602 : -32000 });
+  }
+  if (m === "rpc-transport") {
+    throw Object.assign(new Error("codex app-server broker connection closed: unsupported model"), { rpcCode: -32000 });
+  }
+  if (m === "transport-quote") throw new Error("connection closed: unsupported model");
   if (m === "logged-out") {
     return {
       status: 1, threadId: "stub-thread", turnId: "stub-turn", finalMessage: null,
@@ -118,6 +127,10 @@ async function turn(cwd, options, label) {
   // interrupt, so the stub emits them exactly as the real plugin does.
   options.onProgress?.({ message: "Thread ready (stub-thread).", phase: "starting", threadId: "stub-thread" });
   options.onProgress?.({ message: "Turn started.", phase: "running", threadId: "stub-thread", turnId: "stub-turn" });
+  if (m === "signal") {
+    process.emit("SIGTERM");
+    await new Promise(() => {});
+  }
   if (m === "hang") {
     await new Promise(() => {});
   }

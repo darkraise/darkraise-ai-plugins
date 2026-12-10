@@ -149,7 +149,7 @@ check "reap: session cleared" "$(grep -c '^clearBrokerSession' "$STUB_EVENT_LOG"
 : > "$STUB_EVENT_LOG"
 export STUB_SHUTDOWN_FAILS=1
 out=$(run "$(req '{}')")
-check "reap: teardown when the session survives shutdown"   "$(grep -c '^teardownBrokerSession 4242' "$STUB_EVENT_LOG")" "1"
+check "reap: teardown when the session survives shutdown"   "$(grep -c '^teardownBrokerSession ' "$STUB_EVENT_LOG")" "1"
 check "reap: still reports reaped" "$(jq -r '.reaped' <<<"$out")" "true"
 unset STUB_SHUTDOWN_FAILS
 
@@ -205,6 +205,52 @@ check "broker storage is private per invocation" "$(sed -n 's/^private-data //p'
 check "caller storage survives" "$(cat "$CLAUDE_PLUGIN_DATA/owner")" "keep"
 while IFS= read -r dir; do check "private storage removed" "$(test -d "$dir" && echo present || echo gone)" gone; done < <(sed -n 's/^private-data //p' "$STUB_EVENT_LOG")
 unset STUB_EVENT_LOG
+
+# Exercise the detached process group that the official Unix broker starts.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    export STUB_REAL_BROKER_PATH="$TMP/broker.pid"
+    out=$(STUB_SHUTDOWN_FAILS=1 run "$(req '{}')")
+    broker_pid=$(cat "$STUB_REAL_BROKER_PATH")
+    check "forced stop confirms the detached process exited" "$(jq -r .reaped <<<"$out")" true
+    check "the stopped broker PID is gone" "$(kill -0 "$broker_pid" 2>/dev/null && echo alive || echo gone)" gone
+    kill -TERM "$broker_pid" 2>/dev/null || true
+    unset STUB_REAL_BROKER_PATH
+    ;;
+esac
+
+# A Unix writer can survive the group signal. Its endpoint, PID and log must
+# remain available for recovery. Only its owning test stops this process.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    node -e 'process.on("SIGTERM", () => {}); require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 45000)' "$TMP/survivor.pid" &
+    survivor_job=$!
+    for _ in $(seq 1 100); do [ -s "$TMP/survivor.pid" ] && break; sleep 0.05; done
+    export STUB_SURVIVOR_PID="$(cat "$TMP/survivor.pid")"
+    out=$(TMPDIR="$TMP" STUB_RECOVERY_FILES=1 STUB_SHUTDOWN_FAILS=1 run "$(req '{}')")
+    recovery="$(jq -r .brokerData <<<"$out")/recovery"
+    check "surviving broker remains unconfirmed" "$(jq -r .reaped <<<"$out")" false
+    check "live broker keeps its endpoint, PID and log" \
+      "$(cat "$recovery/socket" 2>/dev/null):$(cat "$recovery/broker.pid" 2>/dev/null):$(cat "$recovery/broker.log" 2>/dev/null)" "listener:$STUB_SURVIVOR_PID:diagnostic"
+    kill -KILL "$survivor_job" 2>/dev/null || true
+    wait "$survivor_job" 2>/dev/null || true
+    unset STUB_SURVIVOR_PID
+    ;;
+esac
+out=$(TMPDIR="$TMP" TMP="$TMP" TEMP="$TMP" STUB_SHUTDOWN_FAILS=1 STUB_TEARDOWN_FAILS=1 run "$(req '{}')")
+check "failed cleanup is reported as unconfirmed" "$(jq -r .reaped <<<"$out")" false
+
+for mode in rpc-refusal rpc-quota transport-quote rpc-transport; do
+  out=$(STUB_MODE=$mode run "$(req '{}')")
+  case $mode in
+    rpc-refusal) expected='refusal/true/false' ;;
+    rpc-quota) expected='quota/false/true' ;;
+    transport-quote|rpc-transport) expected='plugin-api/false/false' ;;
+  esac
+  check "$mode classification" "$(jq -r '[.reason,.refusal,.quota] | map(tostring) | join("/")' <<<"$out")" "$expected"
+done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

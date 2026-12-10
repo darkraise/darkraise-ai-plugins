@@ -41,7 +41,7 @@ export WORKFLOW_GUARD_CLAUDE_DIR="$TMP/workflow-guard" WORKFLOW_GUARD_MANAGED_DI
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
-unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR AR_SESSION DFORGE_BUDGET DAGENTS_BUDGET CLAUDE_PROJECT_DIR \
+unset CODEX_THREAD_ID CODEX_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR AR_SESSION DFORGE_BUDGET DAGENTS_BUDGET CLAUDE_PROJECT_DIR \
   DFORGE_DOCUMENT_STORE DFORGE_PROGRESS_SOURCE DAGENTS_DOCUMENT_STORE DAGENTS_PROGRESS_SOURCE
 export DFORGE_NO_SETTINGS=1 DAGENTS_NO_SETTINGS=1 GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -266,11 +266,11 @@ ns - "$TOP" --host codex --target --adhoc --phase build --next "x"
 CK=$(basename "$OUT" .md)
 ns - "$TOP" --host codex --adhoc --key "$CK" --phase build --next "codex work"
 cp_=$(prompt_of "$OUT")
-lacks "A5: a Codex adhoc prompt carries no claim clause" "$(tr 'A-Z' 'a-z' <<<"$cp_")" "claim"
+has "A5: a Codex adhoc prompt requests a claim" "$(tr 'A-Z' 'a-z' <<<"$cp_")" "claim"
 has "A5: a Codex adhoc prompt names the key to pass with --key" "$cp_" "--key $CK"
 has "A5: a Codex adhoc prompt names its handoff" "$cp_" "$HD/$CK.md"
 ns - "$TOP" --host codex --draft "$DOCS/specs/E.md" --next "x"
-lacks "A5: a Codex draft prompt carries no claim clause" "$(tr 'A-Z' 'a-z' <<<"$(prompt_of "$OUT")")" "claim"
+has "A5: a Codex draft prompt requests a claim" "$(tr 'A-Z' 'a-z' <<<"$(prompt_of "$OUT")")" "claim"
 
 # ---------------------------------------------------------------- A6
 fixture
@@ -303,8 +303,8 @@ printf 'x\n' > "$HD/bad@key.md"
 hc $S3 "$TOP" claim "$HD/bad@key.md"
 check "A6: a malformed key: exit 2" "$RC" "2"
 hc - "$TOP" claim "$F"
-check "A6: without a session id: exit 0" "$RC" "0"
-check "A6: without a session id: says claims are Claude Code only" "$OUT" "claims are Claude Code only; not claimed"
+check "A6: without a session id: exit 6" "$RC" "6"
+check "A6: without a session id: reports no claim" "$OUT" "no session identity; not claimed"
 
 # ---------------------------------------------------------------- A7
 fixture

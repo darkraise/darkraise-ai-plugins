@@ -24,8 +24,8 @@ the run as the table's last column says.
 
 `finishAction` (`scripts/dforge-config`, or the cockpit's Finish tab): `ask`,
 the default, keeps the question below. With `merge`, `pr`, `keep` or `wait`,
-`scripts/finish-choice get` records and prints that action whenever nothing is
-chosen yet, so the question is never asked: the "skip the question when `get`
+`scripts/finish-choice get` records and prints that action for new work with
+no existing choice, so the question is never asked: the "skip the question when `get`
 prints a choice" rule already covers it. A choice recorded this way has no base
 branch (`base` is null): finishing finds it as its Step 4 says.
 

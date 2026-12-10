@@ -119,8 +119,8 @@ up, not before. Delegated tasks are never batched.
 **Risk-3 tasks.** A brief whose second line is `**Review:** per-task — risk 3`
 is yours to implement, and a judge reviews it before its complete line: run
 [delegated-task.md](../../reference/delegated-task.md) §The session review
-loop for it. On a Codex host, which writes no such line, the trigger is an
-`**Evaluation:**` line reading `risk=3`.
+loop for it. On a Codex host the marker comes from an effective
+`**Evaluation:**` line reading `risk=3` on the task or any active part.
 
 **Why no per-task review of your own tasks.** Risk 3 is the exception. The rest
 is caught by the plan's verification steps, your self-review of each diff and
@@ -267,7 +267,8 @@ For each task, in order:
    `**Dispatch:** delegated`, run
    [delegated-task.md](../../reference/delegated-task.md) for this task instead
    of steps 2 to 7, then go to step 8. If it is
-   `**Review:** per-task — risk 3`, run that file's §The session review loop
+   `**Review:** per-task — risk 3`, or a native task or active part has
+   `risk=3` in its Evaluation, run that file's §The session review loop
    instead of steps 2 to 7, then go to step 8.
 2. **Open the task.** Take the base commit (`git rev-parse --short HEAD`) and
    append `Task <N>: implementer inline (assigned; base <sha7>)`.
@@ -291,7 +292,9 @@ For each task, in order:
    unimplemented function. A test that passes with `return <constant>` is not
    a test.
 6. **Commit** as the task's commit step specifies.
-7. **Close the task.** Append the complete line with its checkpoint, in the
+7. **Close the task.** A native risk-3 task requires its current-head judge
+   report and the reviewed completion line from the session review loop. For
+   an ordinary inline task, append the complete line with its checkpoint, in the
    same message as your other bookkeeping, and mark the todo complete. In an
    auto run, run `scripts/auto-run task-complete`, then the Fable batch when
    `scripts/auto-run decision list` prints anything. Then
