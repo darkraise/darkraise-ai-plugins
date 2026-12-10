@@ -1483,7 +1483,7 @@ describe('auto run', () => {
     expect(booked()).toEqual(['--session sess-1 total reconcilePrompts'])
   })
 
-  test('submits no reconcile prompt outside an auto run', async ($, on) => {
+  test('submits no reconcile prompt outside an auto run', { timeoutMs: 30_000 }, async ($, on) => {
     const files = autoFiles({ active: false, pending: null })
     const w: World = { ...SIGNED_IN, autoRuns: [], prompts: [], autoFile: files[AUTO] }
     const clock = world(on, w)

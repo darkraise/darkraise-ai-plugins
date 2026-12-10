@@ -16,7 +16,7 @@ function world(t) {
   const json = (file, value) => writeFileSync(file, JSON.stringify(value));
   const installs = (entries) => json(join(claude, 'plugins/installed_plugins.json'), { version: 2, plugins: entries });
   const userInstall = name => ({ [`${name}@darkraise`]: [{ scope: 'user', installPath: '/x', version: '1' }] });
-  const env = { ...process.env, WORKFLOW_GUARD_CLAUDE_DIR: claude, WORKFLOW_GUARD_MANAGED_DIR: managed, WORKFLOW_GUARD_PROJECT_DIR: project, CODEX_HOME: codex, CLAUDE_PLUGIN_DATA: data };
+  const env = { ...process.env, WORKFLOW_GUARD_CLAUDE_DIR: claude, WORKFLOW_GUARD_MANAGED_DIR: managed, WORKFLOW_GUARD_PROJECT_DIR: project, CODEX_HOME: codex, CLAUDE_PLUGIN_DATA: data, WORKFLOW_GUARD_CODEX_LIST: join(dir, "native-list.json") };
   const run = (args, input) => spawnSync(process.execPath, [guard, ...args], { encoding: 'utf8', env, input, timeout: 30000 });
   return { dir, claude, managed, project, codex, data, json, installs, userInstall, run };
 }
@@ -175,6 +175,7 @@ test('the guard writes no settings file and no install record', t => {
 
 test('Codex reads config.toml and never combines hosts', t => {
   const w = world(t);
+  for (const name of ['dforge', 'dagents']) mkdirSync(join(w.codex, 'plugins/cache/darkraise', name), { recursive: true });
   writeFileSync(join(w.codex, 'config.toml'), '[plugins."dforge@darkraise"]\nenabled = true\n\n[plugins."dagents@darkraise"]\nenabled = true\n');
   assert.equal(w.run(['--host', 'codex']).status, 3);
   writeFileSync(join(w.project, '.codex/config.toml'), '[plugins."dagents@darkraise"]\nenabled = false\n');
@@ -186,4 +187,24 @@ test('Codex reads config.toml and never combines hosts', t => {
   assert.equal(w.run(['--host', 'claude']).status, 0);
   assert.equal(w.run(['--host', 'codex']).status, 0);
   assert.equal(w.run([]).status, 2);
+});
+
+
+test('Codex uses effective installed state, excludes stale dflow, and detects legacy workflow skills', t => {
+  const w = world(t);
+  w.json(join(w.dir, 'native-list.json'), { installed: [
+    { pluginId: 'dforge@darkraise', enabled: true },
+    { pluginId: 'dagents@darkraise', enabled: true }
+  ] });
+  assert.equal(w.run(['--host', 'codex', '--self', 'dforge']).status, 3);
+  w.json(join(w.dir, 'native-list.json'), { installed: [{ pluginId: 'dforge@darkraise', enabled: true }] });
+  writeFileSync(join(w.codex, 'config.toml'), '[plugins."dflow@darkraise"]\nenabled = true\n');
+  assert.equal(w.run(['--host', 'codex', '--self', 'dforge']).status, 0);
+  mkdirSync(join(w.codex, 'plugins/cache/darkraise/dr-superpowers/1'), { recursive: true });
+  writeFileSync(join(w.codex, 'config.toml'), '[plugins]\n"dr-superpowers@darkraise" = { enabled = true } # old install\n');
+  const conflict = w.run(['--host', 'codex', '--self', 'dforge']);
+  assert.equal(conflict.status, 3);
+  assert.match(conflict.stdout, /dr-superpowers@darkraise/);
+  w.json(join(w.dir, 'native-list.json'), { installed: [{ pluginId: 'dr-superpowers@darkraise', enabled: false }] });
+  assert.equal(w.run(['--host', 'codex', '--self', 'dforge']).status, 0);
 });

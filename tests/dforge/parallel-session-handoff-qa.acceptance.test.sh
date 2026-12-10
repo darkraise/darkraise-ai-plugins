@@ -308,8 +308,8 @@ printf 'x\n' > "$HD/bad@key.md"
 hc $S3 "$TOP" claim "$HD/bad@key.md"
 check "A6: a malformed key: exit 2" "$RC" "2"
 hc - "$TOP" claim "$F"
-check "A6: without a session id: exit 0" "$RC" "0"
-check "A6: without a session id: says claims are Claude Code only" "$OUT" "claims are Claude Code only; not claimed"
+check "A6: without a session id: exit 6" "$RC" "6"
+check "A6: without a session id: reports no ownership" "$OUT" "no session identity; not claimed"
 
 # ---------------------------------------------------------------- A7
 fixture

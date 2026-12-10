@@ -167,6 +167,8 @@ export function validateRepository(root, { names = maintained } = {}) {
   // citations, migrates a pre-3.0 layout, cites this repository's historical
   // specs, or credits upstream.
   const superpowersAllowed = withDagents([
+    'plugins/dforge/scripts/workflow-guard.mjs',
+    'plugins/dforge/reference/codex-startup.md',
     'plugins/dforge/README.md',
     'plugins/dforge/hooks/cockpit/lib.ts',
     'plugins/dforge/scripts/dforge-migrate',
@@ -191,6 +193,7 @@ export function validateRepository(root, { names = maintained } = {}) {
   // history and is not a retired name.
   const retiredForge = /dr-forge|(?<!D)FORGE|(?<![A-Za-z0-9d])forge(?![a-z])/;
   const forgeAllowed = withDagents([
+    'plugins/dforge/scripts/workflow-guard.mjs',
     'plugins/dforge/README.md',
     'plugins/dforge/hooks/cockpit/lib.ts',
     'plugins/dforge/scripts/dforge-migrate',

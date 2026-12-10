@@ -1,6 +1,8 @@
 **Offering an auto run:**
 
-Unless `autoRun=off` (see Settings) or this is a Codex host, ask this once, as
+On Codex use [native startup](../../../reference/codex-startup.md) and dforge:codex-auto-run instead of this Claude cockpit procedure.
+
+On Claude Code, unless `autoRun=off` (see Settings), ask this once, as
 its own message, right after the Draft acceptance step and before you
 write the spec. `<finish>` follows the `finishAction`
 setting (`scripts/dforge-config get finishAction`): `merge` reads "merge to
