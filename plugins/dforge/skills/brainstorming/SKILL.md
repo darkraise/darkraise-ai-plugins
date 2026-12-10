@@ -3,6 +3,9 @@ name: brainstorming
 description: "You MUST use this before any creative work - creating features, building components, adding functionality, or modifying behavior. Explores user intent, requirements and design before implementation."
 ---
 
+**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+
+
 # Brainstorming Ideas Into Designs
 
 Help turn ideas into fully formed designs and specs through natural collaborative dialogue.
@@ -22,6 +25,8 @@ partner choosing it is the approval.
 
 ## Fast Mode
 
+On Codex, consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
+
 Unless `fastMode=off`, offer fast mode in the message that states your
 Process line, before your first clarifying question, as one question (the
 AskUserQuestion tool where the host has it):
@@ -30,7 +35,7 @@ works the request the way plain Claude Code would; the full flow is the path
 the Process line named.
 Recommend fast mode for a spike or a bounded request, the full flow when a
 trigger holds. Take fast mode without asking when the request already asks
-for it or for speed ("fast mode", "quick", "just do it"), or under
+for it ("fast mode"), or, on Claude Code only, for speed ("quick", "just do it"), or under
 `fastMode=always`. Never offer it during an auto run
 (`scripts/auto-run status` exits 0).
 
@@ -114,8 +119,7 @@ your human partner's standing choice of fast mode, which is itself the approval.
 - `autoRun=on`, the default: the architectural path runs as Auto by default
   says, and its one stop is the spec review. `autoRun=ask` offers an auto run
   once on the architectural path (see After the Design).
-  `autoRun=off`: never offer an auto run. On a Codex host `on` behaves as
-  `off`; say so in one line.
+  `autoRun=off`: never offer an auto run. On Codex, [native startup](../../reference/codex-startup.md) resolves the setting and launches the native controller after authorization.
 
 ## Red Flags
 
@@ -161,7 +165,7 @@ and 11-12 run as Auto by default says)
 4. **Propose 2-3 approaches** — with trade-offs and your recommendation
 5. **Present design** — in sections scaled to their complexity, get user approval after each section
 6. **Draft acceptance** — numbered, tagged, rated statements; ask your human partner about every one rated below `high` (see Drafting acceptance)
-7. **Offer an auto run** — unless `autoRun=off` or on a Codex host: one question once the acceptance statements are settled (see After the Design)
+7. **Offer an auto run** — unless `autoRun=off` (Codex follows native startup): one question once the acceptance statements are settled (see After the Design)
 8. **Write design doc** — save to `<docs>/specs/YYYY-MM-DD-<topic>-design.md` with its `**Depth:**` line, and commit
 9. **Spec self-review** — one round for placeholders, contradictions, ambiguity, scope, acceptance and the riskiest assumption; post its block before the user review (see below)
 10. **Architecture critic** — one `dforge:judge-opus` round on the written spec; fix or answer every Blocker and High finding (see Architecture critic: depth light skips it, depth standard folds it into Fable's first round when Fable reviews, and `scripts/seat-floor` skips it below the session's model)

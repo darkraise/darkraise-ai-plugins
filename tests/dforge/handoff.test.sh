@@ -95,12 +95,12 @@ check "claim_edges: the older layout's latest.md is no key" "$rc:$out" "2:handof
 check "claim_edges: and is not claimed" "$([ -e "$CLAIMS/latest" ] && echo claimed || echo none)" "none"
 handoff_md "$HD/N.md" adhoc
 out=$(cd "$REPO" && bash "$H" claim "$HD/N.md"); rc=$?
-check "claim_edges: no session id exits 0" "$rc" "0"
-check "claim_edges: no session id says so" "$out" "claims are Claude Code only; not claimed"
+check "claim_edges: no session id exits 6" "$rc" "6"
+check "claim_edges: no session id says so" "$out" "no session identity; not claimed"
 check "claim_edges: no session id writes no claim" "$([ -e "$CLAIMS/N" ] && echo claimed || echo none)" "none"
 out=$(as S2 claim 2>&1); rc=$?
 check "claim_edges: no file is a usage error" "$rc" "2"
-out=$(cd "$REPO" && bash "$H" release x 2>&1); rc=$?
+out=$(cd "$REPO" && bash "$H" unknown-command x 2>&1); rc=$?
 check "claim_edges: an unknown command is a usage error" "$rc" "2"
 
 # claim_is_repository_wide

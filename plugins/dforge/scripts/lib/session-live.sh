@@ -72,7 +72,7 @@ session_beat_age() {
 # SESSION_GONE_REASON says why it is gone.
 session_gone() {
   local sid=$1 tp age mtime
-  SESSION_GONE_REASON=""
+  SESSION_GONE_REASON=""; case "$sid" in codex-*) return 1 ;; esac
   if [ -z "$sid" ]; then SESSION_GONE_REASON="no session"; return 0; fi
   if [ -f "$(session_beat_file "$sid")" ]; then
     if ! age=$(session_beat_age "$sid"); then SESSION_GONE_REASON="beat unreadable"; return 0; fi
@@ -137,3 +137,12 @@ session_dead() {
 }
 
 _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
+
+# Native claims remain live until released; a quiet transcript is no proof
+# that an unattended native thread has ended.
+session_current() {
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
+  elif [[ ${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}} =~ ^[A-Za-z0-9_-]+$ ]]; then
+    printf 'codex-%s' "${CODEX_THREAD_ID:-$CODEX_SESSION_ID}"
+  fi
+}

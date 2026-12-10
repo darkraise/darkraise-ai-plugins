@@ -98,10 +98,7 @@ yet, so the count rule, not the number, decides when to hand off.
 the resume block names the Codex client; for a plan it reads `Host: codex` from
 the header itself.
 
-Codex runs no session-start hook, so the settings line never arrives on its
-own: run `scripts/dforge-config workflow --host codex` once before the first
-question. It prints the same line as on Claude Code, except that Codex runs
-`autoRun=on` as `off`, so the settings an auto run makes inert stay in force.
+This plugin declares no native session-start hook. Follow [native startup](codex-startup.md), which reads scoped Codex settings and captured run choices. `scripts/dforge-config workflow --host codex` also reads those values. `autoRun=on` selects [the native controller](codex-auto-run.md) after execution is authorized; `ask` is the native default. An active worker never launches another controller.
 
 ## Dispatch and review
 

@@ -11,7 +11,7 @@ dforge repository; this file is the contract the skills cite. Every
 `scripts/…` command runs as `bash <plugin-root>/scripts/<name>`.
 
 Claude Code only: the cockpit mod switches and clears the session.
-No run starts on Codex, where `autoRun=on` behaves as `off`.
+Codex uses a separate [native controller and configuration interface](codex-auto-run.md). The cockpit procedures in this document apply to Claude Code.
 
 ## Starting
 

@@ -199,8 +199,10 @@ test('A12: the guard never writes a settings file or the install record, under a
 });
 
 // A18
-test('A18: Codex reads config.toml, and the two hosts never combine', t => {
+test('A18: Codex fallback reads config.toml for installed plugins, and the two hosts never combine', t => {
   const w = world(t);
+  w.env.WORKFLOW_GUARD_CODEX_LIST = join(w.dir, 'unavailable-cli.json');
+  for (const name of ['dforge', 'dagents']) mkdirSync(join(w.codex, 'plugins/cache/darkraise', name), { recursive: true });
   w.write(join(w.codex, 'config.toml'), '[plugins."dforge@darkraise"]\nenabled = true\n\n[plugins."dagents@darkraise"]\nenabled = true\n');
   for (const owner of SIBLINGS) assert.equal(w.run(owner, ['--host', 'codex']).status, 3, owner);
   w.write(join(w.codex, 'config.toml'), '[plugins."dagents@darkraise"]\nenabled = true\n');

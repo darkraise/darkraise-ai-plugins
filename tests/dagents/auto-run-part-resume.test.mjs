@@ -244,12 +244,18 @@ check('stop --stale (b): the caller\'s own run stays active', `${st1}|${st2}|${r
 // (c) --run takes only the runs it names
 t3Repo();
 await t3Start('t3c-a', 't3c-b', 't3c-u');
+// Run IDs can share a prefix; exercise that case instead of depending on RNG.
+for (const [sid, id] of [['t3c-a', '100-1-12'], ['t3c-b', '100-1-1']]) {
+  const file = t3File(sid);
+  edit(file, (v) => { v.runId = id; });
+  fs.renameSync(file, `${T3R}/.dagents/sdd/auto-run/${id}.json`);
+}
 beat('t3c-a', 1800);
 beat('t3c-b', 1800);
 t3Unreadable('t3c-u');
 r = await t3(['--session', 't3-caller', 'stop', '--stale', '--run', t3Id('t3c-a')]);
 check('stop --stale --run (c): stops the named run and says nothing of another',
-  `${r.status}|${t3Active('t3c-a')}|${t3Active('t3c-b')}|${grepC(r.stdout, (l) => l.includes(t3Id('t3c-b')))}|${grepC(r.stdout, /t3c-b/)}`, '0|false|true|0|0');
+  `${r.status}|${t3Active('t3c-a')}|${t3Active('t3c-b')}|${grepC(r.stdout, (l) => l.split(/\s+/).includes(t3Id('t3c-b')))}|${grepC(r.stdout, /t3c-b/)}`, '0|false|true|0|0');
 r = await t3(['--session', 't3-caller', 'stop', '--stale', '--run', t3Id('t3c-u')]);
 check('stop --stale --run (c): a named run whose beat is unreadable stays, said',
   `${r.status}|${t3Active('t3c-u')}|${trim(r.stdout)}`, `3|true|auto-run: gone, not dead: ${t3Id('t3c-u')} (${t3Spec('t3c-u')}) — owner session t3c-u, beat unreadable`);

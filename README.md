@@ -59,7 +59,7 @@ plugins can trigger twice.
 
 ```text
 codex plugin marketplace add https://github.com/darkraise/darkraise-ai-plugins.git
-codex plugin list --marketplace darkraise --available
+codex plugin list --marketplace darkraise --available --json
 codex plugin add dforge@darkraise
 ```
 

@@ -32,6 +32,8 @@ export const platformSuites = {
 // plan-lint's do: task-step's start and verdict parts together overran one
 // shard at an even split, and plan-lint's paths part is a small fraction of it.
 export const windowsSeconds = {
+  'tests/dforge/codex-auto.acceptance.test.mjs': 90,
+  'tests/dforge/codex-native.acceptance.test.mjs': 20,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
   'tests/dflow/board.test.mjs': 240,
@@ -443,6 +445,8 @@ export const suiteParts = {
 // on every platform, and refuses to list or run when a file on disk is not
 // listed here, a listed file is missing, or a listed file has no weight.
 export const pluginNodeSuites = {
+  'tests/dforge/codex-auto.acceptance.test.mjs': 180,
+  'tests/dforge/codex-native.acceptance.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
   'tests/dagents/auto-run-handoff-only-qa.acceptance.test.mjs': 800,
@@ -546,6 +550,9 @@ export function checkShellWeights(jobs, weights = windowsSeconds) {
 // job runs it against an empty directory unless its environment names one.
 export function guardIsolation(env, dir) {
   const isolated = { ...env };
+  // Fixtures opt into native identity explicitly; never inherit the test runner thread.
+  delete isolated.CODEX_THREAD_ID;
+  delete isolated.CODEX_SESSION_ID;
   for (const name of ['WORKFLOW_GUARD_CLAUDE_DIR', 'WORKFLOW_GUARD_MANAGED_DIR', 'WORKFLOW_GUARD_PROJECT_DIR']) {
     if (isolated[name] === undefined) isolated[name] = dir;
   }

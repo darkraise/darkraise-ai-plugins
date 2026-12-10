@@ -49,7 +49,9 @@ STATE_DIR=$(bash <plugin-root>/scripts/dforge-path state) && [ -n "$STATE_DIR" ]
   [ -s "$DIFF_FILE" ] && ! git diff --quiet "$BASE_SHA..$HEAD_SHA" || { echo "no diff file written: do not dispatch" >&2; false; }
 ```
 
-First run `scripts/seat-floor --kind requested dforge:judge-opus` and dispatch the seat its `seat=` line names; a raised seat is the session's own model. Dispatch it as `subagent_type`, with no `model` or `effort` argument, filling the template at [code-reviewer.md](references/code-reviewer.md). The judge has no shell and writes only its report file: the diff file is its view of the change, and its reply of at most 10 lines names the report.
+On Codex, dispatch an isolated native judge using the active `spawn_agent` schema: `fork_turns: "none"`, `model: "gpt-6.2-astra"`, `reasoning_effort: "high"` (or an advertised higher native judge pair). Follow [native-codex.md](../../reference/native-codex.md) for role instructions, criteria, write restrictions and report handling. Do not pass `subagent_type` or rely on Claude agent frontmatter.
+
+On Claude Code, first run `scripts/seat-floor --kind requested dforge:judge-opus` and dispatch the seat its `seat=` line names; a raised seat is the session's own model. Dispatch it as `subagent_type`, with no `model` or `effort` argument, filling the template at [code-reviewer.md](references/code-reviewer.md). The judge has no shell and writes only its report file: the diff file is its view of the change, and its reply of at most 10 lines names the report.
 
 **Placeholders:**
 - `[DESCRIPTION]` - Brief summary of what you built

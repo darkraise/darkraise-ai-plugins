@@ -15,6 +15,8 @@ calls `scripts/next-step` only with `--print`, which writes nothing. See
 
 ## Steps
 
+On Codex, first inspect `scripts/codex-auto status`. If a controller is running or waiting, report its progress and pending request; use dforge:codex-auto-run for control. Do not start another implementation or resume-execution in its checkout. A paused or failed controller needs diagnosis and explicit resume.
+
 1. **Orient in one call.** Run `scripts/repo-audit`
    (see using-dforge §Session Budget). It gives branch and HEAD, worktrees, dirty files, plans with
    ledgers, every checkout's handoffs, and recent commits. Each piece of work
