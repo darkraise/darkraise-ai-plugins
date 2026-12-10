@@ -410,6 +410,20 @@ export function sessionDead(sid, runfile = '') {
   return { dead: true, reason: 'orphan run file' };
 }
 
+// ---- lib/session-state.sh --------------------------------------------------
+
+export function ssFile(sid) {
+  return `${homeVar()}/${SESSIONS}/state/${sessionSafe(sid)}.json`;
+}
+
+// The window the cockpit recorded for SID, as a decimal string, or null.
+export function ssWindow(sid) {
+  const v = readJson(ssFile(sid));
+  if (!isObject(v) || v.session !== sid) return null;
+  const w = v.window;
+  return typeof w === 'number' && w > 0 && Number.isInteger(w) ? String(w) : null;
+}
+
 // ---- lib/auto-run.sh: where runs live --------------------------------------
 
 export function arPrimaryRoot() {

@@ -671,3 +671,23 @@ test('auto-run.test.sh: heartbeat ages (Node)', async (t) => {
   }
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('A10: ssWindow reads the recorded window', () => {
+  const dir = `${F.home}/.claude/dagents/sessions/state`;
+  const state = (text) => write(`${dir}/s-1.json`, text);
+  const rows = [
+    ['a state file with window 200000', `${JSON.stringify({ session: 's-1', updated: 1, window: 200000, model: 'claude-x' })}\n`, '200000'],
+    ['no state file', null, null],
+    ['an unparseable file', 'not json\n', null],
+    ['a file naming another session', `${JSON.stringify({ session: 's-2', updated: 1, window: 200000, model: 'claude-x' })}\n`, null],
+    ['a null window', `${JSON.stringify({ session: 's-1', updated: 1, window: null, model: 'claude-x' })}\n`, null],
+    ['a zero window', `${JSON.stringify({ session: 's-1', updated: 1, window: 0, model: 'claude-x' })}\n`, null],
+  ];
+  for (const [label, text, want] of rows) {
+    fs.rmSync(`${dir}/s-1.json`, { force: true });
+    if (text !== null) state(text);
+    assert.equal(inProcess(F.main, { ...BASE }, () => S.ssWindow('s-1')), want, label);
+  }
+  assert.equal(inProcess(F.main, { ...BASE }, () => S.ssFile('a:b')), `${F.home}/.claude/dagents/sessions/state/a-b.json`, 'the file name is the sanitised id');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
