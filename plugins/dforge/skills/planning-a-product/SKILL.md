@@ -5,6 +5,8 @@ description: Use when starting a new product or project from scratch, or when a 
 
 # Planning a Product
 
+**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner). Required questions wait for an answer.
+
 **Announce at start:** "I'm using the planning-a-product skill to set up the roadmap before any feature work."
 
 A greenfield project spans many specs and many sessions. What goes missing is

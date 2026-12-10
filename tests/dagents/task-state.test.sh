@@ -22,6 +22,54 @@ check 'primary checkout is rejected' "$?" 2
 dr_task_open "$fixture/work" task-1 "$fixture/scope.json"
 check 'linked clean worktree is accepted' "$?" 0
 check 'task starts ready' "$(jq -r .phase "$DAGENTS_TASK_DIR/state.json")" ready
+
+# Native review snapshots also protect ignored workflow and external mirror state.
+mkdir -p "$fixture/work/.review-state" "$fixture/review-mirror"
+printf '.review-state/\n' >> "$fixture/primary/.git/info/exclude"
+printf 'Task 1: assigned\n' > "$fixture/work/.review-state/progress.md"
+printf 'spec\n' > "$fixture/review-mirror/spec.md"
+dr_review_snapshot "$fixture/work" "$fixture/review.json" "$fixture/work/.review-state" "$fixture/review-mirror" 2>/dev/null
+check 'review snapshot captures ignored and external workflow roots' "$?" 0
+dr_task_assert_snapshot "$fixture/review.json" >/dev/null 2>&1
+check 'unchanged protected review state passes' "$?" 0
+printf 'Task 1: complete\n' > "$fixture/work/.review-state/progress.md"
+dr_task_assert_snapshot "$fixture/review.json" >/dev/null 2>&1
+check 'ignored ledger edits invalidate a review' "$?" 1
+printf 'Task 1: assigned\n' > "$fixture/work/.review-state/progress.md"
+printf 'unapproved report\n' > "$fixture/work/.review-state/other-report.md"
+dr_task_assert_snapshot "$fixture/review.json" >/dev/null 2>&1
+check 'new ignored workflow files invalidate a review' "$?" 1
+rm "$fixture/work/.review-state/other-report.md"
+printf 'changed spec\n' > "$fixture/review-mirror/spec.md"
+dr_task_assert_snapshot "$fixture/review.json" >/dev/null 2>&1
+check 'external mirrored documents are protected' "$?" 1
+dr_review_snapshot "$fixture/work" "$fixture/work/.review-state/snapshot.json" "$fixture/work/.review-state" >/dev/null 2>&1
+check 'review snapshot cannot be stored inside protected state' "$?" 2
+
+# Keep the configured root spelling: retargeting a symlink must invalidate it.
+if ln -s "$fixture/review-mirror" "$fixture/work/.review-alias" 2>/dev/null && [ -L "$fixture/work/.review-alias" ]; then
+  printf '.review-alias\n' >> "$fixture/primary/.git/info/exclude"
+  dr_review_snapshot "$fixture/work" "$fixture/alias.json" "$fixture/work/.review-alias"
+  mkdir -p "$fixture/other-mirror"
+  printf 'different state\n' > "$fixture/other-mirror/spec.md"
+  rm "$fixture/work/.review-alias"
+  ln -s "$fixture/other-mirror" "$fixture/work/.review-alias"
+  dr_task_assert_snapshot "$fixture/alias.json" >/dev/null 2>&1
+  check 'retargeted protected roots invalidate a review' "$?" 1
+  ln -s "$fixture/review-mirror/spec.md" "$fixture/work/.review-state/linked-ledger.md"
+  dr_review_snapshot "$fixture/work" "$fixture/nested-link.json" "$fixture/work/.review-state" >/dev/null 2>&1
+  check 'unmeasured nested state symlinks refuse the review fallback' "$?" 2
+  rm "$fixture/work/.review-state/linked-ledger.md"
+  rm "$fixture/work/.review-alias"
+fi
+
+mkdir -p "$fixture/work/.review-state/tmp" "$fixture/snapshot-dir"
+TMPDIR="$fixture/work/.review-state/tmp" dr_review_snapshot "$fixture/work" "$fixture/inside-tmp.json" "$fixture/work/.review-state"
+TMPDIR="$fixture/work/.review-state/tmp" dr_task_assert_snapshot "$fixture/inside-tmp.json" >/dev/null 2>&1
+check 'review comparison uses baseline scratch when TMPDIR is protected' "$?" 0
+dr_review_snapshot "$fixture/work" "$fixture/snapshot-dir" "$fixture/work/.review-state" >/dev/null 2>&1
+check 'review snapshot destination must be a filename' "$?" 2
+
 dr_snapshot "$fixture/work" "$fixture/before.json"
 printf 'unrelated\n' > "$fixture/work/unrelated.txt"
 dr_task_assert_snapshot "$fixture/before.json" >/dev/null 2>&1

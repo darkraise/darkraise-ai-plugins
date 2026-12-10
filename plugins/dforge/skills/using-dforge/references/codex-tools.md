@@ -127,10 +127,46 @@ the skill in a message is still not invoking it.
 
 ## Asking your human partner
 
-`scripts/ask` with no plan argument exits 2 on Codex (no session
-id), and it only releases a Claude Code Stop hook. Ask in chat and end
-the turn on the question. This covers finishing-a-development-branch's
-`scripts/ask "<question>"` and closing-a-milestone step 6.
+Apply this policy whenever a skill asks for clarification, a preference or a
+decision, including during execution. Honor answers and authorization already
+given; ask only when something remains unresolved.
+
+**A required question stays pending until the user answers.** Showing a question
+does not itself pause Codex. Before asking, decide whether the answer is required
+to choose scope, approach or the next action. If it is, ask and wait; do not
+continue workflow execution while it is pending. Treat a question as optional
+only when the work can proceed within existing authorization without its answer.
+Identify optional questions as optional; independent work may continue while
+waiting for that feedback, following the host's timing rules.
+
+Choose by the active tool schema and current mode, not the tool's name alone:
+
+| Available mechanism | Required question |
+| --- | --- |
+| Blocking question tool, such as `request_user_input` in Plan mode | Call it and wait for the user's answer. |
+| Only an asynchronous tool, such as `request_user_input_async` | Ask once, leave the question pending, and yield control until the answer arrives. If the host requires a final message, say which answer is awaited and end the turn. |
+| No usable question tool | Ask in the final chat message and end the turn on the question. |
+
+Do not call a Plan-only tool outside Plan mode or switch modes merely to force
+a blocking dialog. A tool returning successfully, an empty or cancelled response,
+a preselected option, silence, or elapsed time is not an answer. Resume only when
+the user supplies the required decision or explicitly changes the request so it
+is no longer needed. Do not send duplicate questions or run sleep/poll loops to
+simulate a blocking tool. Use the host's approval mechanism for permission
+requests when its tool schema requires it.
+
+For an active [Codex auto-run worker](../../../reference/codex-auto-run.md), use a
+blocking question tool if available. Otherwise return the worker result with
+`status: "blocked"` and the question in `next`; do not return `continue` or issue
+an async question and then advance. The controller records a paused run. On
+resume, check that the user supplied the decision; a resume command alone is
+not an answer. If the decision is still missing, return `blocked` again.
+
+`scripts/ask` records a question and releases a Claude Code Stop hook; it does
+not wait for an answer. Without a plan or `CLAUDE_CODE_SESSION_ID` it exits 2.
+On Codex use the policy above instead. This covers finishing-a-development-branch's
+`scripts/ask "<question>"` and closing-a-milestone step 6. These instructions govern
+agent behavior; they do not add a blocking dialog to the host UI.
 
 ## Codex App Finishing
 
@@ -162,3 +198,7 @@ that moved or stayed and why. At the stop points
 [project-state.md](../../../reference/project-state.md) §darkmem sync points
 names, run `bash <plugin-root>/scripts/darkmem-sync push`;
 nothing pushes for you at the end of a turn.
+
+## Native cockpit
+
+Use [dforge:codex-cockpit](../../codex-cockpit/SKILL.md) for the native MCP statusline. It shows workflow progress and question counts alongside supplied Codex metrics, refreshing automatically. Select it through `/statusline`; bind the displayed plan with `scripts/codex-statusline --select-plan FILE`. There is no Markdown/sidebar fallback.

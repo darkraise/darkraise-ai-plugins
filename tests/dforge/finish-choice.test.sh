@@ -30,6 +30,21 @@ mkdir -p docs/plans && printf '# Plan\n' > docs/plans/p.md
 fc() { bash "$SCRIPT" "$@"; }
 T0=1760000000
 
+# Read-only startup in an untouched plan and after a ledger has been opened.
+printf '# Plan\n' > docs/plans/resumed.md
+native_fc() { CODEX_THREAD_ID=finish-fixture DFORGE_CODEX_FINISH_ACTION=merge fc "$@" --plan docs/plans/resumed.md; }
+native_fc peek >/dev/null 2>&1
+check "peek: an absent record exits 3" "$?" "3"
+check "peek: creates no state on an empty checkout" "$([ -e .dforge ] && echo state || echo clean)" "clean"
+mkdir -p .dforge/sdd/resumed
+printf '# SDD ledger — plan: docs/plans/resumed.md\n' > .dforge/sdd/resumed/progress.md
+native_fc get >/dev/null 2>&1
+check "resumed get: the current default cannot choose the finish" "$?" "3"
+check "resumed next: a missing choice routes to the menu" "$(native_fc next)" "menu"
+check "resumed next: no record seeded" "$([ -f .dforge/sdd/resumed/finish.json ] && echo seeded || echo absent)" "absent"
+native_fc set pr --base main >/dev/null
+check "peek: prints the recorded decision verbatim" "$(native_fc peek)" "$(cat .dforge/sdd/resumed/finish.json)"
+
 # --- a plan run ---
 FINISH_CHOICE_NOW=$T0 fc set pr --base main --plan docs/plans/p.md >/dev/null
 file=".dforge/sdd/p/finish.json"
@@ -266,6 +281,12 @@ git -C "$R" add docs && git -C "$R" commit -q -m plan
 git -C "$R" worktree add -q ../pc-wt -b wt
 W=$(git -C "$TMP/pc-wt" rev-parse --show-toplevel)
 mkdir -p "$W/.dforge/sdd/p" && printf '# SDD ledger — plan: docs/plans/p.md\n' > "$W/.dforge/sdd/p/progress.md"
+printf '# Plan\n\n**Spec:** docs/primary-spec.md\n' > "$R/docs/plans/p.md"
+printf '# Plan\n\n**Spec:** docs/feature-spec.md\n' > "$W/docs/plans/p.md"
+printf '## Decisions\nFinish: merge\n' > "$R/docs/primary-spec.md"
+printf '## Decisions\nFinish: pr\n' > "$R/docs/feature-spec.md"
+printf '## Decisions\nFinish: keep\n' > "$W/docs/feature-spec.md"
+check "resumed spec uses the execution checkout's plan and its spec" "$(cd "$R" && fc next --plan docs/plans/p.md)" "keep"
 (cd "$R" && fc set merge --base main --plan docs/plans/p.md >/dev/null && fc answer keep --blocked git "refused" --plan docs/plans/p.md)
 check "plan's checkout: the ledger's worktree holds the record" \
   "$(jq -r .action "$W/.dforge/sdd/p/finish.json" 2>/dev/null):$([ -e "$R/.dforge/sdd/p/finish.json" ] && echo primary || echo none)" "merge:none"

@@ -20,6 +20,20 @@ function log(entry) {
   }
 }
 
+// Hold concurrent auth/turn calls until both have registered an owner in
+// their plugin data root; cleanup must retrieve that invocation's endpoint.
+async function registerConcurrentBroker() {
+  const barrier = process.env.STUB_BROKER_BARRIER;
+  if (!barrier) return;
+  fs.writeFileSync(path.join(process.env.CLAUDE_PLUGIN_DATA, "fixture-owner"), String(process.pid));
+  fs.writeFileSync(path.join(barrier, String(process.pid)), "");
+  const deadline = Date.now() + 5000;
+  while (fs.readdirSync(barrier).length < 2) {
+    if (Date.now() >= deadline) throw new Error("fixture timed out waiting for the second caller");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 export function getCodexAvailability() {
   if (mode() === "unavailable") {
     return { available: false, detail: "stub: codex not installed" };
@@ -32,6 +46,9 @@ export function getCodexAvailability() {
 // the plan would let the suite pass while production reported logged-out
 // forever.
 export async function getCodexAuthStatus(cwd) {
+  if (process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT) throw new Error("inherited broker endpoint");
+  log(`private-data ${process.env.CLAUDE_PLUGIN_DATA || "-"}`);
+  await registerConcurrentBroker();
   log(`getCodexAuthStatus ${cwd ?? "-"}`);
   if (mode() === "throw") {
     throw new Error("stub: app-server exploded");
@@ -45,6 +62,8 @@ export async function getCodexAuthStatus(cwd) {
   return { available: true, loggedIn: true, detail: "stub: logged in", source: "app-server" };
 }
 
+let completeInterruptedTurn;
+
 export async function interruptAppServerTurn(cwd, { threadId, turnId } = {}) {
   log(`interruptAppServerTurn ${threadId || "-"} ${turnId || "-"}`);
   if (!threadId || !turnId) {
@@ -53,6 +72,7 @@ export async function interruptAppServerTurn(cwd, { threadId, turnId } = {}) {
   if (process.env.STUB_INTERRUPT_FAILS === "1") {
     return { attempted: true, interrupted: false, transport: "stub", detail: "stub: interrupt refused" };
   }
+  if (!process.env.STUB_ACK_ONLY) completeInterruptedTurn?.();
   return { attempted: true, interrupted: true, transport: "stub", detail: `Interrupted ${turnId}.` };
 }
 
@@ -88,6 +108,9 @@ function bumpCalls() {
 }
 
 async function turn(cwd, options, label) {
+  if (process.env.CODEX_COMPANION_APP_SERVER_ENDPOINT) throw new Error("inherited broker endpoint");
+  log(`private-data ${process.env.CLAUDE_PLUGIN_DATA || "-"}`);
+  await registerConcurrentBroker();
   const n = bumpCalls();
   if (process.env.STUB_PROMPT_LOG) fs.writeFileSync(process.env.STUB_PROMPT_LOG, options.prompt ?? "");
   log(`${label} ${options.model || "-"}/${options.effort || "-"} sandbox=${options.sandbox ?? "-"} schema=${options.outputSchema ? "yes" : "no"} resume=${options.resumeThreadId ?? "-"} persist=${options.persistThread === true}`);
@@ -100,6 +123,22 @@ async function turn(cwd, options, label) {
   // A turn against a logged-out account fails at the turn, not at an auth probe:
   // getCodexAuthStatus is only reached by op:"auth". Without this branch the
   // logged-out case would return status 0 and the suite would assert nothing.
+  if (m === "rpc-refusal" || m === "rpc-quota") {
+    const refusal = m === "rpc-refusal";
+    const message = refusal ? "unsupported model for this account" : "rate_limit_reached";
+    throw Object.assign(new Error(message), { rpcCode: refusal ? -32602 : -32000 });
+  }
+  if (m === "rpc-transport") {
+    throw Object.assign(new Error("codex app-server broker connection closed: unsupported model"), { rpcCode: -32000 });
+  }
+  if (m === "direct-fallback") {
+    options.onProgress?.({ phase: "starting", message: "Starting Codex task thread." });
+    options.onProgress?.({ phase: "finalizing", message: "Turn completed." });
+    // withAppServer can reenter its callback on a direct connection.
+    options.onProgress?.({ phase: "starting", message: "Starting Codex task thread." });
+    throw new Error("stub: direct connection lost");
+  }
+  if (m === "transport-quote") throw new Error("connection closed: unsupported model");
   if (m === "logged-out") {
     return {
       status: 1, threadId: "stub-thread", turnId: "stub-turn", finalMessage: null,
@@ -116,8 +155,17 @@ async function turn(cwd, options, label) {
   // interrupt, so the stub emits them exactly as the real plugin does.
   options.onProgress?.({ message: "Thread ready (stub-thread).", phase: "starting", threadId: "stub-thread" });
   options.onProgress?.({ message: "Turn started.", phase: "running", threadId: "stub-thread", turnId: "stub-turn" });
-  if (m === "hang") {
+  if (m === "signal") {
+    process.emit("SIGTERM");
     await new Promise(() => {});
+  }
+  if (m === "hang") {
+    return new Promise((resolve) => {
+      completeInterruptedTurn = () => {
+        options.onProgress?.({ phase: "finalizing", message: "Turn interrupted." });
+        resolve({ status: 1, threadId: "stub-thread", turnId: "stub-turn" });
+      };
+    });
   }
   // A turn that blocks the event loop, so the client's own deadline never
   // fires and only the runner's outer timeout can stop it.
@@ -149,7 +197,15 @@ async function turn(cwd, options, label) {
   if (process.env.STUB_DELETE_PATH) {
     fs.rmSync(path.join(cwd, process.env.STUB_DELETE_PATH), { force: true });
   }
+  const inferred = m === "inferred";
+  if (m !== "immediate") {
+    options.onProgress?.({
+      phase: "finalizing",
+      message: inferred ? "Turn completion inferred after the main thread finished and subagent work drained." : "Turn completed."
+    });
+  }
   return {
+    turn: { id: "stub-turn", status: "completed", ...(inferred ? {} : { items: [], error: null }) },
     status: Number(process.env.STUB_TURN_STATUS || 0),
     threadId: "stub-thread", turnId: "stub-turn",
     finalMessage: process.env.STUB_EMPTY === "1" ? "" : (process.env.STUB_FINAL_MESSAGE ?? '{"ok":true}'),

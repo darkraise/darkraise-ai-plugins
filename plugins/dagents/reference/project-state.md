@@ -116,20 +116,21 @@ another live session holds, and releases this session's claim once it writes.
 In an auto run both scripts stop the run themselves before they exit. When
 this session claimed one handoff and writes another key with `--notes`, the
 claimed handoff is consumed (deleted), unless it is a plan or design draft
-still in progress; an `adhoc-` handoff is deleted only that way.
+still in progress or carries open questions missing from the new notes. An `adhoc-` handoff is deleted only that way.
 
 Claims have limits:
 
-- A claim belongs to the session id that took it (`CLAUDE_CODE_SESSION_ID`).
+- A Claude claim belongs to the session id that took it (`CLAUDE_CODE_SESSION_ID`).
   `/clear` starts a new id, and `/resume` takes back the resumed
   conversation's own id, so a claim taken under one id reads as another
   session's until that session reads as gone.
-- A session reads as gone when its cockpit heartbeat is older than
+- A Claude session reads as gone when its cockpit heartbeat is older than
   `AR_BEAT_SECONDS`, or, with no heartbeat, when its transcript has gone
   unwritten for `AR_STALE_MINUTES`; a quiet session without the cockpit can
   lose its claim to the next `handoff claim`.
-- Codex has no session id: it claims nothing, and its unplanned handoff keeps
-  one file only through the `--key` its first prompt names.
+- Native Codex claims use `CODEX_THREAD_ID` or `CODEX_SESSION_ID` and stay
+  live until their owner writes a handoff or runs `scripts/handoff release FILE`.
+  Without an identity, claim reports open questions and exits 6.
 - Claims are local to one machine.
 - Two sessions deliberately working one plan share its ledger and branch; the
   claim refusal is the only guard.
