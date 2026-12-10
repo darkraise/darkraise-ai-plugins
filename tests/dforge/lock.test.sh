@@ -139,5 +139,15 @@ else
   printf 'skip - a background child of the locked command does not keep the lock: no flock\n'
 fi
 
+# A25: nine writers racing at the default wait all get the lock in turn.
+printf '0\n' > "$TMP/c"
+pids=()
+for _ in 1 2 3 4 5 6 7 8 9; do
+  dr_locked "$TMP/nine" bash -c 'n=$(cat "$0"); echo $((n + 1)) > "$0"' "$TMP/c" & pids+=($!)
+done
+statuses=""
+for p in "${pids[@]}"; do wait "$p"; statuses="$statuses$?"; done
+check "A25: nine concurrent writers all get the lock" "$(cat "$TMP/c"):$statuses" "9:000000000"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

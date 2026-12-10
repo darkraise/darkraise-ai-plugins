@@ -122,9 +122,11 @@ export class LockFailed extends Error {
   }
 }
 
+// DETAIL, when given, follows the message in parentheses: the holder of a
+// lock directory, or `flock` for a flock had by another process.
 export class LockBusy extends LockFailed {
-  constructor(base) {
-    super(`${naming.plugin}: ${base} is locked by another process`);
+  constructor(base, detail) {
+    super(`${naming.plugin}: ${base} is locked by another process${detail ? ` (${detail})` : ''}`);
     this.name = 'LockBusy';
   }
 }
@@ -186,7 +188,7 @@ function flockLocked(flock, base, fn) {
     const wait = String(Math.floor((count(TENTHS, '100') + 9) / 10));
     // 75 is no code flock itself uses, so only a timeout reads as a busy lock.
     const status = exitStatus(childProcess.spawnSync(flock, ['-w', wait, '-E', '75', '9'], { stdio }));
-    if (status === 75) throw new LockBusy(base);
+    if (status === 75) throw new LockBusy(base, 'flock');
     if (status !== 0) throw new LockFailed(`${naming.plugin}: cannot lock ${base} (flock exited ${status})`);
     pause('lock-held');
     return fn();
@@ -418,8 +420,12 @@ function directoryLocked(base, fn) {
     }
     if (i !== tenths) sleep(100);
   }
-  if (!claimed || !claim(dir, record)) throw new LockBusy(base);
-  pause('lock-held');
+  if (!claimed || !claim(dir, record)) {
+    // dr_lock_busy: the holder's pid and host, when its owner record reads.
+    const pid = readValue(`${dir}/pid`);
+    const host = readValue(`${dir}/host`);
+    throw new LockBusy(base, pid && host ? `pid ${pid} on ${host}; if it is gone, remove ${base}.lockd` : '');
+  }
   try {
     return fn();
   } finally {
@@ -427,15 +433,22 @@ function directoryLocked(base, fn) {
   }
 }
 
-// locked(base, fn) — dr_locked: run fn holding BASE's lock: flock on
-// BASE.lock where the flock program answers, except on win32, where bash
-// takes the directory too; else the directory BASE.lockd with its owner
-// record. Returns fn's value; throws LockBusy when the lock is not had within
-// the wait, LockFailed when flock fails otherwise and when DFORGE_FAIL_AT is
-// `lock`, before either lock is tried.
+// locked(base, fn) — dr_locked: run fn holding BASE's lock: the directory
+// BASE.lockd with its owner record always, then, holding it, flock on
+// BASE.lock where the flock program answers (never on win32, where bash
+// never takes it). An older release locks with flock alone, so the inner
+// flock still excludes it, while every process of this release meets on the
+// directory whatever its PATH. Returns fn's value; throws LockBusy when
+// either lock is not had within the wait (a busy flock after the directory
+// is released), LockFailed when flock fails otherwise and when DFORGE_FAIL_AT
+// is `lock`, before either lock is tried.
 export function locked(base, fn) {
   if (failAt('lock')) throw new LockFailed(`${naming.plugin}: cannot lock ${base} (DFORGE_FAIL_AT)`);
   const flock = process.env[FLOCK] || 'flock';
-  if (!win32 && commandAnswers(flock)) return flockLocked(flock, base, fn);
-  return directoryLocked(base, fn);
+  const inner = !win32 && commandAnswers(flock);
+  return directoryLocked(base, () => {
+    if (inner) return flockLocked(flock, base, fn);
+    pause('lock-held');
+    return fn();
+  });
 }
