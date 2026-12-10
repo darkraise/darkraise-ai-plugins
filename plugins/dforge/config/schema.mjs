@@ -229,7 +229,7 @@ export default {
   heavyRun: {
     type: 'enum', values: ['ci', 'local'], default: 'ci', enforcedBy: 'script', group: 'Process', target: 'dforge',
     label: 'Heavy run', title: 'Heavy run',
-    description: 'Where a plan\'s heavy checks run. ci pushes the work branch and reads CI\'s verdict, with a local run as the fallback; local never pushes.',
+    description: 'Where a plan\'s heavy checks run. ci pushes the work branch and reads CI\'s verdict, with a local run as the fallback; local never pushes. In an auto run, ci pushes only with the plan\'s Early CI consent.',
   },
   heavyRunSlots: {
     type: 'number', default: 1, min: 1, max: 16, step: 1, enforcedBy: 'script', group: 'Process', target: 'dforge',
