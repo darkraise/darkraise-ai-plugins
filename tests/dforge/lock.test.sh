@@ -149,5 +149,12 @@ statuses=""
 for p in "${pids[@]}"; do wait "$p"; statuses="$statuses$?"; done
 check "A25: nine concurrent writers all get the lock" "$(cat "$TMP/c"):$statuses" "9:000000000"
 
+# A missing parent directory fails at once with its reason, running nothing.
+t0=$SECONDS
+err=$(dr_locked "$TMP/no-such-dir/x" touch "$TMP/ran" 2>&1 >/dev/null); status=$?
+check "a missing parent directory: fails with its reason" "$status:$err" "1:$TMP/no-such-dir/x.lockd: No such file or directory"
+check "a missing parent directory: fails at once" "$((SECONDS - t0 < 2))" "1"
+check "a missing parent directory: the command does not run" "$([ -e "$TMP/ran" ] && echo ran || echo no)" "no"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

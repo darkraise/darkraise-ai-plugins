@@ -222,12 +222,16 @@ dr_lock_busy() {
 # DAGENTS_LOCK_TENTHS tenths or flock fails for another reason; the message says
 # which. DAGENTS_FAIL_AT=lock fails it before either lock is tried.
 dr_locked() {
-  local base="$1" status i claimed=0
+  local base="$1" status i claimed=0 parent
   shift
   if dr_fail_at lock; then
     echo "dagents: cannot lock $base (DAGENTS_FAIL_AT)" >&2
     return 1
   fi
+  # mkdir fails here for a reason no wait cures; read as busy, it would wait.
+  parent="${base%/*}"
+  [ "$parent" != "$base" ] || parent=.
+  [ -d "${parent:-/}" ] || { echo "$base.lockd: No such file or directory" >&2; return 1; }
   for ((i = 0; i <= DAGENTS_LOCK_TENTHS; i++)); do
     if dr_lock_take "$base.lockd"; then claimed=1; break; fi
     [ "$i" -eq "$DAGENTS_LOCK_TENTHS" ] || sleep 0.1
