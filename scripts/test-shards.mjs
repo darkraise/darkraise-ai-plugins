@@ -34,7 +34,7 @@ export const platformSuites = {
 export const windowsSeconds = {
   'tests/dforge/codex-statusline.test.mjs': 15,
   'tests/dagents/codex-statusline.test.mjs': 15,
-  'tests/dforge/codex-auto.acceptance.test.mjs': 90,
+  'tests/dforge/codex-auto.acceptance.test.mjs': 200,
   'tests/dforge/codex-native.acceptance.test.mjs': 20,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
@@ -449,7 +449,7 @@ export const suiteParts = {
 export const pluginNodeSuites = {
   'tests/dforge/codex-statusline.test.mjs': 60,
   'tests/dagents/codex-statusline.test.mjs': 60,
-  'tests/dforge/codex-auto.acceptance.test.mjs': 180,
+  'tests/dforge/codex-auto.acceptance.test.mjs': 300,
   'tests/dforge/codex-native.acceptance.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
