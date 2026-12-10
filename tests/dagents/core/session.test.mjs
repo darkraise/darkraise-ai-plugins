@@ -688,6 +688,10 @@ test('A10: ssWindow reads the recorded window', () => {
     if (text !== null) state(text);
     assert.equal(inProcess(F.main, { ...BASE }, () => S.ssWindow('s-1')), want, label);
   }
-  assert.equal(inProcess(F.main, { ...BASE }, () => S.ssFile('a:b')), `${F.home}/.claude/dagents/sessions/state/a-b.json`, 'the file name is the sanitised id');
+  // ssFile spells HOME as the shell does (/tmp/… under Git Bash), so the name
+  // is checked by its tail and by reading the file written at the native path.
+  assert.ok(inProcess(F.main, { ...BASE }, () => S.ssFile('a:b')).endsWith('/.claude/dagents/sessions/state/a-b.json'), 'the file name is the sanitised id');
+  write(`${dir}/a-b.json`, `${JSON.stringify({ session: 'a:b', updated: 1, window: 300000, model: 'claude-x' })}\n`);
+  assert.equal(inProcess(F.main, { ...BASE }, () => S.ssWindow('a:b')), '300000', 'the sanitised file is the one read');
   fs.rmSync(dir, { recursive: true, force: true });
 });
