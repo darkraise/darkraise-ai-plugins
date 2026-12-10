@@ -33,7 +33,12 @@ function fixture(t) {
     }
     // Windows keeps the checkout busy for up to ~20 s after a background worker
     // exits, with no process of ours left (probe runs 48500306759, 48501219368).
-    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 });
+    // rmSync's maxRetries does not cover EBUSY on a nested directory, so wait here.
+    for (let waited = 0; ; waited += 250) {
+      try { fs.rmSync(temp, { recursive: true, force: true }); break; }
+      catch (error) { if (process.platform !== 'win32' || error.code !== 'EBUSY' || waited >= 30000) throw error; }
+      await delay(250);
+    }
   });
   return { temp, cwd, env, call, git };
 }

@@ -18,7 +18,7 @@ export function statuslineTests(name) {
     t.after(async () => {
       await Promise.all(children.map(child => child.exitCode !== null || child.signalCode !== null ? null
         : new Promise(resolve => { child.once('exit', resolve); child.kill(); })));
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      fs.rmSync(home, { recursive: true, force: true });
     });
     const env = { ...process.env, HOME: home, CODEX_THREAD_ID: 'native-a', CODEX_HOME: path.join(home, 'codex') };
     for (const k of ['CLAUDE_CODE_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDE_CONFIG_DIR']) delete env[k];
