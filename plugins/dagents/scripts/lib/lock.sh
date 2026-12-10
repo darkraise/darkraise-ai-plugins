@@ -1,5 +1,6 @@
-# Sourced. Locks for a read-modify-write of a shared file: flock where it
-# exists, else a lock directory that records its owner. Defines functions only.
+# Sourced. Locks for a read-modify-write of a shared file: a lock directory
+# that records its owner, with flock inside it where flock exists. Defines
+# functions only.
 
 # Scripts and libraries source one another, so one shell names this file
 # several times; it loads once for each path it is named by.
@@ -198,12 +199,28 @@ dr_lock_base() {
   fi
 }
 
+# dr_lock_busy BASE — the message for a lock directory held by another
+# process: its holder's pid and host when its owner record reads, so a holder
+# on another machine, which is never reclaimed, can be found and removed.
+dr_lock_busy() {
+  local pid host
+  pid="$(cat "$1.lockd/pid" 2>/dev/null)"
+  host="$(cat "$1.lockd/host" 2>/dev/null)"
+  if [ -n "$pid" ] && [ -n "$host" ]; then
+    echo "dagents: $1 is locked by another process (pid $pid on $host; if it is gone, remove $1.lockd)" >&2
+  else
+    echo "dagents: $1 is locked by another process" >&2
+  fi
+}
+
 # dr_locked BASE COMMAND [ARGS…] — run COMMAND in a subshell holding BASE's
-# lock: flock on BASE.lock, else the directory BASE.lockd, which is the only
-# lock on MSYS and Cygwin, where Node never takes flock. Returns COMMAND's
-# status, or 1 when the lock is not had within DAGENTS_LOCK_TENTHS tenths or flock
-# fails for another reason; the message says which. DAGENTS_FAIL_AT=lock fails
-# it before either lock is tried.
+# lock: the directory BASE.lockd always, then, holding it, flock on BASE.lock
+# where flock answers (never on MSYS or Cygwin, where Node never takes it). An
+# older release locks with flock alone, so the inner flock still excludes it,
+# while every process of this release meets on the directory whatever its
+# PATH. Returns COMMAND's status, or 1 when either lock is not had within
+# DAGENTS_LOCK_TENTHS tenths or flock fails for another reason; the message says
+# which. DAGENTS_FAIL_AT=lock fails it before either lock is tried.
 dr_locked() {
   local base="$1" status i claimed=0
   shift
@@ -211,14 +228,26 @@ dr_locked() {
     echo "dagents: cannot lock $base (DAGENTS_FAIL_AT)" >&2
     return 1
   fi
+  for ((i = 0; i <= DAGENTS_LOCK_TENTHS; i++)); do
+    if dr_lock_take "$base.lockd"; then claimed=1; break; fi
+    [ "$i" -eq "$DAGENTS_LOCK_TENTHS" ] || sleep 0.1
+  done
+  [ "$claimed" -eq 1 ] && dr_lock_claim "$base.lockd" || { dr_lock_busy "$base"; return 1; }
   if [[ ${OSTYPE-} != msys* && ${OSTYPE-} != cygwin* ]] && command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1; then
+    # Only the directory's holder writes or reads the marker, so one a killed
+    # holder left is cleared here; inside the directory it would stop a reclaim.
+    [ ! -e "$base.flock-busy" ] || rm -f -- "$base.flock-busy"
     (
       # 75 is no code flock itself uses, so only a timeout reads as a busy lock.
       "${DAGENTS_FLOCK:-flock}" -w $(( (DAGENTS_LOCK_TENTHS + 9) / 10 )) -E 75 9
       status=$?
       case $status in
         0) ;;
-        75) echo "dagents: $base is locked by another process" >&2; exit 1 ;;
+        # Marked, since COMMAND may exit 75 itself; the busy line follows the
+        # directory's release.
+        75) : > "$base.flock-busy" 2>/dev/null ||
+              echo "dagents: $base is locked by another process (flock)" >&2
+            exit 1 ;;
         *) echo "dagents: cannot lock $base (flock exited $status)" >&2; exit 1 ;;
       esac
       dr_pause lock-held
@@ -226,13 +255,16 @@ dr_locked() {
       # holds no lock (a forked subshell that never execs still does).
       "$@" 9>&-
     ) 9>>"$base.lock"
-    return
+    status=$?
+    if [ -e "$base.flock-busy" ]; then
+      rm -f -- "$base.flock-busy"
+      dr_lock_release "$base.lockd"
+      echo "dagents: $base is locked by another process (flock)" >&2
+      return 1
+    fi
+    dr_lock_release "$base.lockd"
+    return "$status"
   fi
-  for ((i = 0; i <= DAGENTS_LOCK_TENTHS; i++)); do
-    if dr_lock_take "$base.lockd"; then claimed=1; break; fi
-    [ "$i" -eq "$DAGENTS_LOCK_TENTHS" ] || sleep 0.1
-  done
-  [ "$claimed" -eq 1 ] && dr_lock_claim "$base.lockd" || { echo "dagents: $base is locked by another process" >&2; return 1; }
   dr_pause lock-held
   ( "$@" )
   status=$?
