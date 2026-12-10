@@ -31,8 +31,9 @@ function fixture(t) {
         await delay(50);
       }
     }
-    // Windows releases an exited worker's directory handle a moment late.
-    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // Windows keeps the checkout busy for up to ~20 s after a background worker
+    // exits, with no process of ours left (probe runs 48500306759, 48501219368).
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 25, retryDelay: 100 });
   });
   return { temp, cwd, env, call, git };
 }
