@@ -217,7 +217,9 @@ destructive operation, a security-sensitive action, or a side effect
 outside the execution workspace (a push, a publish, a merge before finishing). Defer the task, as
 above, with a register row naming the operation. The finish action is the
 first exception. The second is the `**Early CI:**` push and workflow dispatch,
-performed only when the header line carries `— consented <YYYY-MM-DD>`.
+and the final review's heavy-run push (`ci-run push`), performed only when the
+header line carries `— consented <YYYY-MM-DD>`; without it the final review
+runs every heavy command on this machine.
 
 ## The budget line
 

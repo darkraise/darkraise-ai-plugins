@@ -608,6 +608,45 @@ check "A71: a branch that existed before the first push is kept, and nothing is 
 drop n
 check "a plan with no recorded push drops nothing" "$rc|$out" "0|ci: none — no pushed commit recorded"
 
+# --- an auto run pushes only with the Early CI consent ------------------------
+# The auto-run program is a stub whose status exits $STUB_STATUS.
+printf '#!/usr/bin/env bash\nexit "${STUB_STATUS:-3}"\n' > "$TMP/auto-run-stub"
+for name in a1 a18 a2c a2n; do cp "$REPO/docs/dagents/plans/p.md" "$REPO/docs/dagents/plans/$name.md"; done
+awk '/^### Task 1: One$/ { print "**Early CI:** after task 1 — consented 2026-12-11"; print "" } { print }' \
+  "$REPO/docs/dagents/plans/p.md" > "$REPO/docs/dagents/plans/a2c.md"
+auto_push() { # auto_push <plan name> <stub status>
+  : > "$GH_LOG"
+  out=$(cd "$REPO" && CI_RUN_AUTO_RUN="$TMP/auto-run-stub" STUB_STATUS=$2 timeout 120 bash "$CI_RUN" push "docs/dagents/plans/$1.md" 2>"$TMP/err" < /dev/null); rc=$?
+  err=$(cat "$TMP/err")
+}
+on_origin() { git ls-remote "$ORIGIN" "refs/heads/$1" | tr -d '\r' | grep -c .; }
+
+branch auto/a1 main
+auto_push a1 0
+check "A1: an auto run without consent pushes nothing" \
+  "$rc|$out|$(on_origin auto/a1)|$(grep -c . "$GH_LOG")" "0|ci: none — auto run without Early CI consent|0|0"
+
+branch auto/a18 main
+for status in 1 2 5; do
+  before=$(remote)
+  auto_push a18 "$status"
+  check "A18: an unreadable run state (exit $status) pushes nothing" \
+    "$rc|$out|$([ "$(remote)" = "$before" ] && echo unchanged)|$(grep -c . "$GH_LOG")" \
+    "0|ci: none — auto-run state unreadable (exit $status)|unchanged|0"
+done
+
+branch auto/a2c main
+run_at 901 validate.yml
+auto_push a2c 0
+check "A2: an auto run with the Early CI consent pushes" \
+  "$rc|$(head -n 1 <<<"$out")|$(git -C "$ORIGIN" rev-parse refs/heads/auto/a2c)" "0|ci: pushed $(sha7) to origin/auto/a2c|$(g rev-parse HEAD)"
+
+branch auto/a2n main
+run_at 902 validate.yml
+auto_push a2n 3
+check "A2: no auto run pushes as before" \
+  "$rc|$(head -n 1 <<<"$out")|$(git -C "$ORIGIN" rev-parse refs/heads/auto/a2n)" "0|ci: pushed $(sha7) to origin/auto/a2n|$(g rev-parse HEAD)"
+
 # --- no gh, no origin ---------------------------------------------------------
 before=$(pushes)
 if PATH="$NOGH_PATH" command -v gh >/dev/null 2>&1; then
