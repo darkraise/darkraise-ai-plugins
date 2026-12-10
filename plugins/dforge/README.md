@@ -1537,6 +1537,9 @@ classify the outcome as `OK`, `FALLBACK`, `TIMEOUT` or `FAILED`.
 `gates.md`, `plans/completed.md` and `distilled/` — and the precedence order that
 settles a disagreement between them.
 
+[reference/workspaces.md](reference/workspaces.md) says what a feature workspace
+and a lane are, how to open a lane and how a lane finishes.
+
 `criteria/` holds the verifier criteria, including `plan-review.md` for plan
 review, `codex-review-schema.json` for the external task reviews,
 `codex-plan-review-schema.json` for the plan-review round, and
