@@ -128,8 +128,8 @@
     "pin": "d0c62e28b17a12f5d22a0022d12d464a938e6b8c9a1fe27b6a6af02c3dc24309"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "d3c0840479c9ec62a908872069216667c041b17a16cc1151521e9590a3179ef3"
+    "reason": "both carry a claimed handoff's open questions; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix",
+    "pin": "ea81d1d489cfdc95e2f504576de30ad3a9ae1ca4b13d2c00389ef69e0261c86f"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
