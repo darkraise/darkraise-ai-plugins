@@ -135,10 +135,11 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const sleep = ms => Atomics.wait(sleeper, 0, 0, ms);
 let lockSleep = sleep;
 let reclaims = 0;
+registerReset(() => { lockSleep = sleep; reclaims = 0; });
 
 // Test seams: fn receives each wait sleep in milliseconds in place of
 // sleeping (null restores the real sleep); the count of reclaim calls since
-// the module loaded.
+// the module loaded or its last test reset.
 export function setLockSleepForTest(fn) {
   lockSleep = fn || sleep;
 }

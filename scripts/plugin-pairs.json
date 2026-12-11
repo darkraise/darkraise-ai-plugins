@@ -125,7 +125,7 @@
   },
   "plugins/dforge/scripts/lib/core/lock.mjs": {
     "reason": "dagents' copy differs only in its header comment on the variables lib/lock.sh reads",
-    "pin": "d0c62e28b17a12f5d22a0022d12d464a938e6b8c9a1fe27b6a6af02c3dc24309"
+    "pin": "f8e885d376de5eb2ba93cf33a09979c5ef62a933f2922261518a72116b35ee4b"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "both carry a claimed handoff's open questions; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix",

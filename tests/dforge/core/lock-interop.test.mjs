@@ -75,7 +75,7 @@ try {
 }
 `;
 // Asks for FILE's lock once and prints what the wait did: the busy message,
-// the milliseconds spent, the sleeps (recorded in place of sleeping when ARG
+// the milliseconds spent, the sleeps (logged in place of sleeping when ARG
 // is `record`; when it is `signal`, slept after MARKER is written before the
 // first; when it is `rehost`, the lock's host is rewritten to another
 // machine's while held), the reclaim calls and, when it had the lock, the
