@@ -184,20 +184,16 @@ const hasJq = spawnSync("jq", ["--version"]).status === 0;
 const hasGnuTimeout = /GNU coreutils/.test(spawnSync("timeout", ["--version"], { encoding: "utf8" }).stdout ?? "");
 const runHook = (name, payload, options) => bash([path.join(SCRIPTS, name)], { ...options, input: JSON.stringify(payload) });
 
-test("the hooks are bounded: SessionStart 300 seconds, Stop 120 then the UI proof hold at 60, and the darkmem push runs in the background", () => {
+test("the hooks are bounded: SessionStart 300 seconds, Stop 120 with the UI proof hold in it, and the darkmem push runs in the background", () => {
   const hooks = JSON.parse(fs.readFileSync(HOOKS_JSON, "utf8")).hooks;
   assert.equal(hooks.SessionStart[0].hooks[0].timeout, 300);
-  const [turnEnd, stopPush, ...more] = hooks.Stop[0].hooks;
+  const [turnEnd, stopPush, ...rest] = hooks.Stop[0].hooks;
   assert.equal(turnEnd.command, 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop');
   assert.equal(turnEnd.async, false);
   assert.equal(turnEnd.timeout, 120);
   assert.match(stopPush.command, /scripts\/darkmem-stop-push\.sh/);
   assert.equal(stopPush.async, true);
   assert.equal(stopPush.timeout, undefined, "Claude Code does not enforce an async hook's timeout; the push bounds itself");
-  const [uiTurnEnd, ...rest] = more;
-  assert.match(uiTurnEnd.command, /scripts\/ui-turn-end\.sh/);
-  assert.equal(uiTurnEnd.async, false);
-  assert.equal(uiTurnEnd.timeout, 60);
   assert.deepEqual(rest, []);
 });
 

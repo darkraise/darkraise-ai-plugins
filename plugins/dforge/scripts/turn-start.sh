@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook: stamp the start of this session's turn, so the Stop
 # hook (hook stop) can tell whether this turn wrote a plan's ledger,
-# and record the branch heads it starts from, which scripts/ui-turn-end.sh
-# compares UI changes against.
+# and record the branch heads it starts from, which its UI check compares UI
+# changes against.
 # Prints nothing and always exits 0; without jq or a session id it does nothing,
 # and the Stop hook then has no stamp and checks nothing.
 set -uo pipefail

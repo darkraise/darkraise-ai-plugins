@@ -244,7 +244,7 @@ test('A2: only session start names the variable, in one notice line', t => {
     assert.deepEqual(named, [`${p.name}: ${p.P}_IMPL is no longer read; auto-run and next-step run on node`]);
     assert.doesNotMatch(withIt.stderr, /_IMPL/);
     // The Stop hooks and the other entry points stay silent about it.
-    for (const hook of ['hook stop', 'ui-turn-end.sh']) {
+    for (const hook of ['hook stop']) {
       const r = run(w, hook, { input: stdinFor('s-notice', w.repo), env: { [`${p.P}_IMPL`]: 'sh' } });
       assert.doesNotMatch(r.stdout + r.stderr, /_IMPL/, `${p.name} ${hook}`);
     }
@@ -269,7 +269,7 @@ test('A3: without node, or with node below 22, the entry points and hooks stop q
       assert.equal(ns.status, 2, `${p.name} next-step IMPL=${impl}`);
       assert.equal(ns.stderr, 'next-step: node is required but not on PATH\n');
       assert.equal(ns.stdout, 'next-step: node is required but not on PATH\n', 'next-step names it on both streams');
-      for (const hook of ['hook stop', 'ui-turn-end.sh']) {
+      for (const hook of ['hook stop']) {
         const r = run(w, hook, { input: stdinFor('s-nn', w.repo), env });
         assert.equal(r.status, 0, `${p.name} ${hook} IMPL=${impl}`);
         assert.equal(r.stdout + r.stderr, '', `${p.name} ${hook} prints nothing`);
@@ -295,7 +295,7 @@ test('A3: a node below 22 behaves the same with the version named', t => {
       assert.equal(ns.stdout, 'next-step: node 22 or newer is required (found 20.11.0)\n');
       const ss = w.script('session-start.sh', [], { input: stdinFor('s-old', w.repo), env: extra });
       assert.match(JSON.parse(ss.stdout).hookSpecificOutput.additionalContext, new RegExp(`${p.name}: auto-run and next-step need node 22 or newer on PATH \\(found 20\\.11\\.0\\)`));
-      for (const hook of ['hook stop', 'ui-turn-end.sh']) {
+      for (const hook of ['hook stop']) {
         const r = run(w, hook, { input: stdinFor('s-old', w.repo), env: extra });
         assert.equal(r.status, 0, `${p.name} ${hook}`);
         assert.equal(r.stdout + r.stderr, '', `${p.name} ${hook} prints nothing`);

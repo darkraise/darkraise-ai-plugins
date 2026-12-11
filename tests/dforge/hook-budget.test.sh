@@ -92,14 +92,14 @@ within "edit of a non-UI file" "$n" 13
 prompt b-2
 sleep 1
 printf 'more\n' >> "$REPO/README.md"
-n=$(stop b-2 'Done.' | starts "$SCRIPTS/ui-turn-end.sh")
-check "stop with a non-UI change: ui-turn-end is silent" "$(cat "$TMP/out")" ""
-within "stop with a non-UI change: ui-turn-end" "$n" 18
+printf '. "%s"\nrun_hook stop\n' "$HERE/fixtures/hook-run.sh" > "$TMP/run-stop.sh"
+n=$(stop b-2 'Done.' | starts "$TMP/run-stop.sh")
+check "stop with a non-UI change: hook stop is silent" "$(cat "$TMP/out")" ""
+within "stop with a non-UI change: hook stop" "$n" 18
 git -C "$REPO" checkout -q -- README.md
 
 # --- a stop with a stamp, no ledger, a message that asks nothing ---
 prompt b-3
-printf '. "%s"\nrun_hook stop\n' "$HERE/fixtures/hook-run.sh" > "$TMP/run-stop.sh"
 n=$(stop b-3 'Done.' | starts "$TMP/run-stop.sh")
 check "stop with no ledger: turn-end is silent" "$(cat "$TMP/out")" ""
 within "stop with a stamp, no ledger, no question: turn-end" "$n" 19

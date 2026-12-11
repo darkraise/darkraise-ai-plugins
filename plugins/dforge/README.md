@@ -505,9 +505,10 @@ A `PostToolUse` hook on `Edit` and `Write` runs
 `hook edit` (`scripts/lib/core/hooks/edit.mjs`, in node): for a UI file
 (`scripts/ui-proof paths`) it
 returns `scripts/ui-lint` findings as additional context and, once per
-session, names `dforge:ui-ux`; it never blocks. A third `Stop` hook,
-`scripts/ui-turn-end.sh`, holds a turn once when it leaves UI changes without
-a passing `ui-proof check` in a project with a UI profile (or a session that
+session, names `dforge:ui-ux`; it never blocks. The `hook stop`
+registration also runs the UI check (`scripts/lib/core/hooks/ui-check.mjs`),
+which holds a turn once when it leaves UI changes without a passing
+`ui-proof check` in a project with a UI profile (or a session that
 ran the skill); the line `UI proof: pending — <why>` releases it. It stands
 down on the retry, while an auto run is bound, in fast mode, when the message
 carries the `## Next session` block `next-step` wrote this turn, when a ledger
