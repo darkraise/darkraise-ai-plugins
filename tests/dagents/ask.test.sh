@@ -29,8 +29,8 @@ STAMP="$TURNS/s-lib"; touch "$STAMP"
 nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 ENDINGS="$(nat "$P/scripts/lib/core/endings.mjs")"
 released() {
-  node --input-type=module -e 'const [url, ...a] = process.argv.slice(1); const { askMarkerReleased } = await import(url);
-process.stdout.write(askMarkerReleased(...a) ? "released" : "held");' "file:///${ENDINGS#/}" "$(nat "$1")" "$(nat "$2")" "$(nat "$3")"
+  node --input-type=module -e 'const [file, ...a] = process.argv.slice(1); const { pathToFileURL } = await import("node:url"); const { askMarkerReleased } = await import(pathToFileURL(file).href);
+process.stdout.write(askMarkerReleased(...a) ? "released" : "held");' "$ENDINGS" "$(nat "$1")" "$(nat "$2")" "$(nat "$3")"
 }
 rel() { released "$STAMP" "$LR" "$DOCS"; }
 check "no marker: held" "$(rel)" "held"
