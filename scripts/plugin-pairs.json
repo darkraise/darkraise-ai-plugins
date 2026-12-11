@@ -4,16 +4,16 @@
     "pin": "9527e70957b05e73e5360b38afb657d674b4f9fb0c412dcabad7bae66c4981de"
   },
   "plugins/dforge/hooks/cockpit/lib.ts": {
-    "reason": "dforge adds ASCII glyphs, darkmem roots, run bindings, a hard limit, a shared services list with a sleep timer, and task-close; dagents adds group review rounds, a warnAt share, a raw budget env and isAtLeast",
-    "pin": "199e9ba00f39c9cb5815940e65bc78f08b7ade98b0f008efe4a1b59e40775a68"
+    "reason": "dforge adds ASCII glyphs, darkmem roots, run bindings, a hard limit, a shared services list with a sleep timer, and task-close; dagents adds group review rounds, a warnAt share, a raw budget env and isAtLeast; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "17373f1f6dd679ab9c10dbb147ad6bf0583e8be25cee5d5e081af2a7ab73f127"
   },
   "plugins/dforge/hooks/cockpit/notify.ts": {
     "reason": "dagents exports an isPing helper for its own callers; every redaction fix (Google keys, URL passwords, JWTs, PEM keys, escaped values, author and footer) is on both",
     "pin": "523f89a2495e673ce69ab6923de9bdfe8ed3563778145c8cf6c1ef8bdd5d72be"
   },
   "plugins/dforge/hooks/cockpit/register.tsx": {
-    "reason": "dforge adds keep-warm, hard limit, run binding, darkmem roots, API keys, consent, ASCII glyphs, launch lists; dagents adds warnAt, version-gated underline, runPlace, dr-cockpit import; deferred: dagents lacks 7 dforge fixes (overlapping session reads on a poll, a duplicate Discord stop notice, a ~3 min retry after a throwing stage, stale Discord approval pings, an older git status overwriting a newer one, two uncaught timer errors)",
-    "pin": "937e7ae89c90ed34ef6af4aaf6bacea7be120001eda0b09a91038eeaaca218ed"
+    "reason": "dforge adds keep-warm, hard limit, run binding, darkmem roots, API keys, consent, ASCII glyphs, launch lists; dagents adds warnAt, version-gated underline, runPlace, dr-cockpit import; deferred: dagents lacks 7 dforge fixes (overlapping session reads on a poll, a duplicate Discord stop notice, a ~3 min retry after a throwing stage, stale Discord approval pings, an older git status overwriting a newer one, two uncaught timer errors); the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "9a97be5183620bb59ed301717579f03eaefff6183fd4fed613d20d039c49ced9"
   },
   "plugins/dforge/hooks/cockpit/settings-view.tsx": {
     "reason": "dforge adds per-row trailing elements, a shown value on steppers and an API-key save note; the buttons-above-rows and webhook-store note fixes are on both",
@@ -52,8 +52,8 @@
     "pin": "b669527442c7b3cf4b771d6ce28e5d720617ea90280886e32ae35f0e4b13905c"
   },
   "plugins/dforge/scripts/dforge-migrate": {
-    "reason": "dagents-migrate also moves dforge 4.x names (.dforge, docs/dforge, dforge: prefixes), keeps dforge ignore lines with a twin, refuses live dforge runs or darkmem stores, and drops dforge's darkmem-mirror handling",
-    "pin": "0695e6256c22f1c7068e5ab371b367ea4b30cce029e868d2e0b944ba4f7bb247"
+    "reason": "dagents-migrate also moves dforge 4.x names (.dforge, docs/dforge, dforge: prefixes), keeps dforge ignore lines with a twin, refuses live dforge runs or darkmem stores, and drops dforge's darkmem-mirror handling; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "a69871a6a1969ca0247e77d506e638d9b0f7f85eeab656877f31052e43c0c37f"
   },
   "plugins/dforge/scripts/dforge-path": {
     "reason": "dforge adds the `store` and `project` subcommands for darkmem stores and project mapping; dagents keeps every path in the checkout and has no darkmem",
@@ -76,8 +76,8 @@
     "pin": "051441dd597604a0ec6bde6774d2f47af68f79f3e5b1d84997e6bf3dbbeffef3"
   },
   "plugins/dforge/scripts/handoff": {
-    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock",
-    "pin": "47df348876712f4a147d00e4c04a17368e14d674ea82042acd588d79f82a039e"
+    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "2c06e5c6826eb6a30c1ecb2968b04f8485c17f09a604be0e1f498e23742af8eb"
   },
   "plugins/dforge/scripts/impl-stop-gate": {
     "reason": "dforge checks one QA seat's report for a Verdict or UI-proof head; dagents checks every implementer's DONE status and report sections; the symlink, unkept-counter and UI-proof fixes are on both",
@@ -104,8 +104,8 @@
     "pin": "f096d643695fd77e541ff748fc7bba9f880231269b0a11556ef293fb2df6ba10"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
-    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark",
-    "pin": "5069cdb6cdc2fec4bf736c0cd34cdb7aa49fed9a7874ab02cd1fb3599803539a"
+    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "187b1959dc146aa22e458b9ff46ee5402cc0d18499052110e95594a6da233a0d"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
     "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
@@ -128,8 +128,8 @@
     "pin": "f8e885d376de5eb2ba93cf33a09979c5ef62a933f2922261518a72116b35ee4b"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
-    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget",
-    "pin": "df4b10a690d63d6f75526dad8d8731944579d42b1a45c942a569f14c3d8913e2"
+    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "f253524e306523f1291d16aec2459742aada84e1292a3b6c9c28ca49e2fbe06a"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes are on both",
@@ -152,8 +152,8 @@
     "pin": "952a58f7a186e13413aaef6fff77062dd6dceb587a6d79e41f945e0cc7211bc9"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
-    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly",
-    "pin": "72624b45731ddd27fc0ffde1cbd8b0ca56f3bc6f2f1977191a19487f46acc788"
+    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "a483761622c6e15d7564f09a55a8452034d3ad912e2cbdbac017a64e24c7133b"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
     "reason": "dagents adds umMarkRequest to read the USAGE_MARK request variables for its callers; the spawnFound fix is on both",
@@ -208,8 +208,8 @@
     "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
-    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs",
-    "pin": "8f880509fffc4b27cf731281fd513637cb3af641c1717260a4a73caa334ec9fa"
+    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "pin": "8fc68a01d57ed7ad95ce646e7448a077575b7bc4f471fa781aea18bc2d127b53"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
     "reason": "both carry the window model check; dforge's reader also serves model and launches and logs, dagents has only ss_window",

@@ -272,7 +272,7 @@ has "terminal_blocks: its block is written" "$(cat "$HD/$P.md" 2>/dev/null)" "Ta
 fixture
 claims_its_handoff() { # claims_its_handoff NAME FILE — OUT's first prompt names FILE as its handoff and claims that file
   has "$1 names its handoff" "$OUT" "its handoff is \`$2\`."
-  has "$1 claims it" "$OUT" "Before anything else, claim it with dagents' \`scripts/handoff claim\` on that file."
+  has "$1 claims it" "$OUT" "Before anything else, claim it with dagents' \`bash <plugin-root>/scripts/handoff claim\` on that file."
 }
 ns "$S1" "$TOP" --target "$DOCS/plans/$P.md"; T=$OUT
 ns "$S1" "$TOP" --print "$DOCS/plans/$P.md"
