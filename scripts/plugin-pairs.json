@@ -128,8 +128,8 @@
     "pin": "f8e885d376de5eb2ba93cf33a09979c5ef62a933f2922261518a72116b35ee4b"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
-    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix",
-    "pin": "738cf8684179ecc68c03f25734cf831dd4a97074036f25c685cc796fef35d928"
+    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget",
+    "pin": "3b2f5455cda6b6bca8471fd90f1ef128ad7ff27cf39f2d84a76bed8ed912e8ce"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes are on both",

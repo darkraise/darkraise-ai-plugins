@@ -1169,6 +1169,10 @@ function compute(argv, opts) {
   if (map) markerClosed = roadmapRows(map).filter((row) => row.split('\t')[4] === 'closed').length;
   const marker = `<!-- next-step: kind=${markerKind} key=${key} session=${sessionId || '-'}${host === 'codex' ? ' host=codex' : ''} done=${markerDone} closed=${markerClosed} subject=${markerSubject} at=${now()} -->`;
 
+  // The key's copies as the write saw them, under the handoff's lock: the
+  // superseded sweep reuses them rather than listing every checkout again.
+  let copiesAtWrite = null;
+
   // Read, merged and replaced under the handoff's lock, so a concurrent
   // writer's notes are never overwritten with the copy read before them.
   // Returns 0, or 1 when the handoff could not be written.
@@ -1224,7 +1228,8 @@ function compute(argv, opts) {
         }
         if (!found) text += `\n${merged}\n`;
       }
-      const prior = key.startsWith('adhoc-') ? [handoff].filter(isFile) : copiesOf(key);
+      if (!key.startsWith('adhoc-')) copiesAtWrite = copiesOf(key);
+      const prior = copiesAtWrite ?? [handoff].filter(isFile);
       text = carryQuestions(text, prior.flatMap(fileQuestions));
       pause('ns-handoff-locked');
       replace(handoff, text);
@@ -1359,7 +1364,7 @@ function compute(argv, opts) {
     // resumes it. An adhoc- handoff is the exception: only a consume deletes
     // one, since its notes are the only record of unplanned work.
     if (!key.startsWith('adhoc-')) {
-      for (const f of copiesOf(key)) {
+      for (const f of copiesAtWrite ?? copiesOf(key)) {
         if (!sameFile(f, handoff) && removeFile(f)) warn(`next-step: superseded ${f}`);
       }
     }
