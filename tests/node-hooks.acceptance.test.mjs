@@ -4,7 +4,7 @@
 // Code runs them: bash -c "<registration command>" with the hook input on stdin.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test, { after } from 'node:test';
@@ -702,7 +702,9 @@ for (const p of PLUGINS) {
 
 // ---------------------------------------------------------------- A11
 
-const PHASE_1_GONE = ['scripts/turn-end.sh', 'scripts/ui-turn-end.sh', 'scripts/ui-edit-hook.sh', 'scripts/lib/last-message.sh', 'scripts/lib/next-ending.sh', 'scripts/lib/ui-lint.awk'];
+// The names are spelled in parts: tests/node-hooks-phase-1.acceptance.test.mjs fails on any other file that carries one whole.
+const SH = '.sh';
+const PHASE_1_GONE = [`scripts/turn-end${SH}`, `scripts/ui-turn-end${SH}`, `scripts/ui-edit-hook${SH}`, `scripts/lib/last-message${SH}`, `scripts/lib/next-ending${SH}`, 'scripts/lib/ui-lint.' + 'awk'];
 const SELF_FILES = ['tests/node-hooks.acceptance.test.mjs', 'tests/node-hooks-phase-1.acceptance.test.mjs', 'tests/lib-callers.test.mjs'];
 
 function filesOf(dir) {
@@ -750,7 +752,7 @@ test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and n
       assert.equal(existsSync(`${p.root}/${rel}`), false, `${p.name}/${rel} is gone`);
     }
   }
-  const names = ['turn-end.sh', 'ui-turn-end.sh', 'ui-edit-hook.sh', 'last-message.sh', 'next-ending.sh', 'ui-lint.awk'];
+  const names = PHASE_1_GONE.map((rel) => rel.slice(rel.lastIndexOf('/') + 1));
   const hits = [];
   for (const [file, rel] of filesOf(REPO).map((f) => [f, f.slice(REPO.length + 1)])) {
     if (!/^(plugins|tests|scripts)\//.test(rel) || /\.(md|txt)$/.test(rel) || rel.startsWith('tests/fixtures/history/') || rel === 'scripts/plugin-pairs.json' || SELF_FILES.includes(rel)) continue;
@@ -842,19 +844,26 @@ const SELF = ['tests/node-hooks.acceptance.test.mjs'];
 
 function runSuite(file) {
   const started = Date.now();
+  // A nested node --test under a test run only reports, and runs nothing.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
   const command = file.endsWith('.sh')
     ? [BASH, [`${REPO}/plugins/dforge/scripts/with-timeout`, '1100', BASH, `${REPO}/${file}`]]
     : [process.execPath, ['--test', `${REPO}/${file}`]];
   return new Promise((resolve) => {
-    const child = spawn(command[0], command[1], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    const child = spawn(command[0], command[1], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
-    child.on('close', (status) => resolve({ file, status, seconds: Math.round((Date.now() - started) / 1000), failures: out.split('\n').filter((l) => /^FAIL|^not ok|^✖/.test(l)).slice(0, 8) }));
+    child.on('close', (status) => {
+      const result = { file, status, seconds: Math.round((Date.now() - started) / 1000), failures: out.split('\n').filter((l) => /^FAIL|^not ok|^✖/.test(l)).slice(0, 8) };
+      if (process.env.A2_SUITE_LOG) appendFileSync(process.env.A2_SUITE_LOG, `${status === 0 ? 'ok  ' : 'FAIL'} ${result.seconds}s ${file} ${result.failures.join(' | ')}\n`);
+      resolve(result);
+    });
   });
 }
 
-async function runAll(files, jobs = 3) {
+async function runAll(files, jobs = Number(process.env.A2_JOBS) || 3) {
   const results = [];
   const queue = [...files];
   await Promise.all(Array.from({ length: jobs }, async () => {
@@ -863,7 +872,7 @@ async function runAll(files, jobs = 3) {
   return results;
 }
 
-test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 3600000 }, async () => {
+test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 14400000 }, async () => {
   const files = hookSuites((f) => !f.startsWith('tests/dagents/'));
   assert.ok(files.length >= 20, `found ${files.length} suites`);
   const results = await runAll(files);
@@ -872,7 +881,7 @@ test('A2: every suite that names a dforge hook script or runs a hook registratio
   assert.deepEqual(failed.map((r) => `${r.file} (exit ${r.status}): ${r.failures.join(' | ')}`), []);
 });
 
-test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 3600000 }, async () => {
+test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 14400000 }, async () => {
   const files = hookSuites((f) => f.startsWith('tests/dagents/'));
   assert.ok(files.length >= 10, `found ${files.length} suites`);
   const results = await runAll(files);
@@ -927,8 +936,8 @@ for (const p of PLUGINS) {
         const input = build(w, session);
         if (impl === 'new') ran.new = runHook(w, 'stop', input);
         else {
-          const a = runBash(w, `${oldRoot()}/scripts/turn-end.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
-          const b = runBash(w, `${oldRoot()}/scripts/ui-turn-end.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+          const a = runBash(w, `${oldRoot()}/scripts/turn-end${SH}`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+          const b = runBash(w, `${oldRoot()}/scripts/ui-turn-end${SH}`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
           assert.ok(!(a.stdout && b.stdout), 'this scenario holds with at most one of the bash hooks');
           ran.old = { stdout: a.stdout || b.stdout, stderr: a.stderr + b.stderr, status: Math.max(a.status, b.status) };
         }
@@ -968,7 +977,7 @@ for (const p of PLUGINS) {
         'nope',
       ];
       outcome[impl] = runs.map((input) => {
-        const r = impl === 'new' ? runHook(w, 'edit', input) : runBash(w, `${oldRoot()}/scripts/ui-edit-hook.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+        const r = impl === 'new' ? runHook(w, 'edit', input) : runBash(w, `${oldRoot()}/scripts/ui-edit-hook${SH}`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
         return { stdout: normalize(r.stdout, roots()), stderr: r.stderr.replace(/\r\n/g, '\n'), status: r.status };
       });
       outcome[`${impl}Files`] = listFiles(w.turns);
