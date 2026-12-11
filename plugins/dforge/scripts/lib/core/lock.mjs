@@ -456,7 +456,7 @@ function waitTake(dir) {
 }
 
 function release(dir, record) {
-  if (readValue(`${dir}/pid`) !== record.pid) return;
+  if (readValue(`${dir}/pid`) !== record.pid || !hostIsSelf(readValue(`${dir}/host`))) return;
   removeFiles(dir, 'pid', 'start', 'host', 'claim');
   removeDir(dir);
 }

@@ -125,7 +125,7 @@
   },
   "plugins/dforge/scripts/lib/core/lock.mjs": {
     "reason": "dagents' copy differs only in its header comment on the variables lib/lock.sh reads",
-    "pin": "4e86681fcbdb624143944f712994bafa7872df46a11fb1886e8bb7d3f6ab1591"
+    "pin": "d0c62e28b17a12f5d22a0022d12d464a938e6b8c9a1fe27b6a6af02c3dc24309"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
