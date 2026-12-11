@@ -570,8 +570,8 @@ for (const plugin of PLUGINS) {
     const named = join(dir, 'a) b c d');
     copyFileSync(run('bash', ['-c', 'command -v bash']).stdout.trim(), named);
     chmodSync(named, 0o755);
-    const child = spawn(named, ['-c', 'sleep 120; :'], { stdio: 'ignore' });
-    t.after(() => child.kill('SIGKILL'));
+    const child = spawn(named, ['-c', 'sleep 120; :'], { stdio: 'ignore', detached: true });
+    t.after(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } });
     const pid = child.pid;
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
     assert.ok(stat.includes('(a) b c d)'), `the holder's command name holds ") " and spaces: ${stat.slice(0, 60)}`);
