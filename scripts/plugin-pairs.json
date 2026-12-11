@@ -12,7 +12,7 @@
     "pin": "523f89a2495e673ce69ab6923de9bdfe8ed3563778145c8cf6c1ef8bdd5d72be"
   },
   "plugins/dforge/hooks/cockpit/register.tsx": {
-    "reason": "dforge adds keep-warm, hard limit, run binding, darkmem roots, API keys, consent, ASCII glyphs, launch lists; dagents adds warnAt, version-gated underline, runPlace, dr-cockpit import; dagents lacks 7 fixes; the missing fix is deferred to register row 33",
+    "reason": "dforge adds keep-warm, hard limit, run binding, darkmem roots, API keys, consent, ASCII glyphs, launch lists; dagents adds warnAt, version-gated underline, runPlace, dr-cockpit import; deferred: dagents lacks 7 dforge fixes (overlapping session reads on a poll, a duplicate Discord stop notice, a ~3 min retry after a throwing stage, stale Discord approval pings, an older git status overwriting a newer one, two uncaught timer errors)",
     "pin": "937e7ae89c90ed34ef6af4aaf6bacea7be120001eda0b09a91038eeaaca218ed"
   },
   "plugins/dforge/hooks/cockpit/settings-view.tsx": {
@@ -76,7 +76,7 @@
     "pin": "051441dd597604a0ec6bde6774d2f47af68f79f3e5b1d84997e6bf3dbbeffef3"
   },
   "plugins/dforge/scripts/handoff": {
-    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; the missing fix is deferred to register row 34",
+    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock",
     "pin": "47df348876712f4a147d00e4c04a17368e14d674ea82042acd588d79f82a039e"
   },
   "plugins/dforge/scripts/impl-stop-gate": {
@@ -176,7 +176,7 @@
     "pin": "acfa014858fee588d0ea2deb07ac7bd2dbba3c534ffa21aaee830a3f892950fa"
   },
   "plugins/dforge/scripts/lib/dforge-home-migrate.mjs": {
-    "reason": "dforge renames mirrors, stores records and darkmem documents; dagents drops darkmem keys, leaves mirror/stores.json alone, refuses darkmem-held families and copies 4.x settings and variable names; the missing fix is deferred to register row 28",
+    "reason": "dforge renames mirrors, stores records and darkmem documents; dagents drops darkmem keys, leaves mirror/stores.json alone, refuses darkmem-held families and copies 4.x settings and variable names; deferred: dforge reads a mirror whose .sync-state.json does not parse as nothing to migrate, so dforge-migrate exits 0 silently",
     "pin": "6c5f4e88744bd1d4f5e9b53a44efbffc271ab36d9e640791087e1cecbcd8ef75"
   },
   "plugins/dforge/scripts/lib/executor-session.sh": {
@@ -256,7 +256,7 @@
     "pin": "45cd6234293422c495116dcb738f77cffc81b290403422275834290c078cd313"
   },
   "plugins/dforge/scripts/session-start.sh": {
-    "reason": "dforge adds darkmem sync, store sharing, a no-node store notice, parallel probes and a skip when no config file exists; dagents adds the dforge 4.x layout notice and its own watchdog runner; the missing fix is deferred to register row 32",
+    "reason": "dforge adds darkmem sync, store sharing, a no-node store notice, parallel probes and a skip when no config file exists; dagents adds the dforge 4.x layout notice and its own watchdog runner; deferred: without GNU timeout, dagents' open-handoff count and legacy-handoff scan come back empty and its workflow guard runs with no time limit",
     "pin": "af02f05fae02674c4b820b9e579bedd3f554d65f8b499b865e69bfda0b0755cf"
   },
   "plugins/dforge/scripts/suite-run": {
@@ -280,7 +280,7 @@
     "pin": "ec1b73060c1bd06bb781d66b7295e960976e428c9763781cccd4d50f9adb3a94"
   },
   "plugins/dforge/scripts/ui-edit-hook.sh": {
-    "reason": "dforge reads its hook fields in one jq -j call and strips CR from git's output; dagents reads them with one jq -r call each and strips no CR; the mark-after-print fix is on both; the missing fix is deferred to register row 31",
+    "reason": "dforge reads its hook fields in one jq -j call; dagents reads them with one jq -r call each; the mark-after-print fix is on both; deferred: dagents strips no CR from its jq and git reads, so on Windows its file check fails and the hook exits silently",
     "pin": "1ae7f404a8f470e040b6a4167e8fef163dfe67e4a365f4517344429d0faa4d94"
   },
   "plugins/dforge/scripts/ui-turn-end.sh": {
