@@ -27,6 +27,7 @@ check('start: active, bound, based on main', `${field('active')} ${field('sessio
 check('start: phase spec, no regime', `${field('phase')} ${field('regime')}`, 'spec null');
 check('start: nothing pending', field('pending'), 'null');
 check('start: no stalls', `${field('stalls')}:${field('stalledAt')}`, '0:null');
+check('start: no resumes in all', json(stateFile()).totals.resumes, '0');
 check('start: the state file is ignored by git', grepC(git('-C', S.REPO, 'status', '--porcelain', '--', '.dforge'), /./), '0');
 check('start: sdd ignores everything in it', trim(read(`${S.REPO}/.dforge/sdd/.gitignore`)), '*');
 
@@ -236,11 +237,17 @@ await ar(['--session', 's-9', 'rebind', '--to', 's-9', '--run', rid('s-20')]);
 await ar(['--session', 's-9', 'resumed']);
 
 // --- self-resumes ---
+const resumed = () => String(json(stateFile()).totals.resumes);
+const total = Number(resumed());
+check('a phase clear is not in the total', total, 0);
 await ar(['--session', 's-9', 'clear']);
 await ar(['--session', 's-9', 'rebind', '--to', 's-10', '--run', rid('s-9')]);
 check('a clear without --phase counts', field('resumes'), '1');
+check('a clear without --phase adds to the total', resumed(), String(total + 1));
 await side(['--session', 's-10', 'task-complete']);
 check('task-complete resets the count', field('resumes'), '0');
+check('task-complete keeps the total', resumed(), String(total + 1));
+check('the status line shows the total', grepC((await ar(['--session', 's-10', 'status'])).stdout, (l) => l.includes(` — ${total + 1} resumes — `)), '1');
 await ar(['--session', 's-10', 'clear']);
 await ar(['--session', 's-10', 'rebind', '--to', 's-11', '--run', rid('s-10')]);
 await ar(['--session', 's-11', 'clear']);
@@ -248,6 +255,7 @@ await ar(['--session', 's-11', 'rebind', '--to', 's-12', '--run', rid('s-11')]);
 r = await ar(['--session', 's-12', 'clear']);
 check('the third self-resume in a row stops the run', `${r.status}:${field('active')}`, '5:false');
 check('the stop says why', field('stopped'), '3 self-resumes without a completed task');
+check('a clear the cap refused is not in the total', resumed(), String(total + 3));
 
 // --- compactions and failures ---
 const startS1 = () => ar(['--session', 's-1', 'start', '--spec', SPEC, '--register', 'docs/r.md', '--force']);

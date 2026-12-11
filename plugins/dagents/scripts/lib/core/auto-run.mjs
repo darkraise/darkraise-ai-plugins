@@ -125,7 +125,7 @@ function statusLine(state) {
   const decisions = jqLength(f('decisions'));
   if (decisions === undefined) return null;
   return `auto run: ${jqText(f('phase'))} — pending ${pendingOf(state) ?? 'none'}`
-    + ` — ${jqText(f('compactions'))} compactions — ${jqText(f('resumes'))} resumes — ${decisions} pending decisions`
+    + ` — ${jqText(f('compactions'))} compactions — ${jqText(alt(jqField(alt(f('totals'), {}), 'resumes'), 0))} resumes — ${decisions} pending decisions`
     + ` — spec ${jqText(f('spec'))} — plan ${jqText(alt(f('plan'), 'none'))} — base ${jqText(alt(f('base'), 'none'))}`
     + ` — register ${jqText(f('register'))} — isolation ${jqText(alt(f('isolation'), 'worktree'))}`
     + `${alt(f('branch'), null) !== null ? ` — branch ${jqText(f('branch'))}` : ''}${f('setupDue') === true ? ' — setup due' : ''}`;
@@ -281,7 +281,7 @@ function counters(args) {
     } else {
       const total = (key) => jqText(alt(field(t, key), 0));
       lines.push(`compactions: ${jqText(alt(field(state, 'compactions'), 0))} (${total('compactionSeconds')} s)`,
-        `holds: ${total('holds')}`, `stalls: ${total('stalls')}`, `API errors: ${total('apiErrors')}`,
+        `resumes: ${total('resumes')}`, `holds: ${total('holds')}`, `stalls: ${total('stalls')}`, `API errors: ${total('apiErrors')}`,
         `reconcile prompts: ${total('reconcilePrompts')}`, `panel failures: ${total('panelFailures')}`);
       const m = field(state, 'mismatch');
       if (m !== null) {
@@ -795,7 +795,7 @@ function startBound(spec, given, force, iso) {
     failures: 0, compactions: 0, resumes: 0, decisions: [], rulings: [],
     setupDue: false, stalls: 0, stalledAt: null,
     progressMark: null, resumePhase: null, phaseResumes: 0,
-    totals: { compactionSeconds: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
+    totals: { compactionSeconds: 0, resumes: 0, holds: 0, stalls: 0, apiErrors: 0, reconcilePrompts: 0, panelFailures: 0 },
     isolation: iso, branch: null, branchBase: null, carried: null,
     startCheckout: started === '' ? null : started,
     workspace: workspace === '' ? null : workspace,
@@ -1458,6 +1458,7 @@ function arClear(isPhase) {
     if (rc !== 0) return rc;
   }
   return arUpdate((s) => {
+    if (!isPhase) addTotal(s, 'resumes', 1);
     s.pending = 'clear';
     s.rebind = true;
     s.resumePrompt = h.prompt;

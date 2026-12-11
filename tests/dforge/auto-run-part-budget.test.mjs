@@ -180,7 +180,7 @@ check('a final-phase compaction records no exemption', field('finalCompacted'), 
     `${(await npAr(REPO, ['--session', 's-1', 'review-skipped', 'codex'])).status}${(await npAr(REPO, ['--session', 's-1', 'review-skipped', 'agy'])).status}`, '01');
   // git may spell the checkout another way (macOS: /private/var for /var).
   check('run in another checkout: cd-prefix names it', grepC((await npAr(REPO, ['--session', 's-2', 'cd-prefix'])).stdout, /^cd '.*\/other' && $/), '1');
-  check('stopped run: counters still read it', line((await npAr(STOPPED, ['--session', 's-3', 'counters'])).stdout, 2), 'holds: 1');
+  check('stopped run: counters still read it', line((await npAr(STOPPED, ['--session', 's-3', 'counters'])).stdout, 3), 'holds: 1');
   edit(RUN, (s) => ({ ...s, version: '0.0.1-test' }));
   r = await npAr(REPO, ['--session', 's-1', 'counters'], { DFORGE_NOW: '1700000000' });
   check('version mismatch: counters name the recorded one', grepC(r.stdout, /^version mismatch: 0\.0\.1-test at /), '1');

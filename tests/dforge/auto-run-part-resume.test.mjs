@@ -665,9 +665,9 @@ r = await rsResume(D);
 check('counters_after_events: resumed', r.status, '0');
 r = await rs(D, ['--session', 's2', 'counters']);
 check('counters_after_events: task-complete and resume keep the totals', `${r.status}:${trim(both(r))}`,
-  '0:compactions: 1 (120 s)\nholds: 1\nstalls: 1\nAPI errors: 1\nreconcile prompts: 1\npanel failures: 1');
+  '0:compactions: 1 (120 s)\nresumes: 0\nholds: 1\nstalls: 1\nAPI errors: 1\nreconcile prompts: 1\npanel failures: 1');
 edit(runStateFile(D), (v) => ({ ...v, mismatch: { run: '5.1.1', root: 'R1', call: '5.2.0', callRoot: 'R2', at: '2026-01-01T00:00:00Z' } }));
-check('counters_after_events: a recorded mismatch adds the version line', lines(both(await rs(D, ['--session', 's2', 'counters']))).slice(6).join('\n'), 'version mismatch: 5.1.1 at R1 vs 5.2.0 at R2');
+check('counters_after_events: a recorded mismatch adds the version line', lines(both(await rs(D, ['--session', 's2', 'counters']))).slice(7).join('\n'), 'version mismatch: 5.1.1 at R1 vs 5.2.0 at R2');
 r = await rs(D, ['--session', 's9', 'counters']);
 check('counters_after_events: counters from a session that owns no run exits 3', `${r.status}|${trim(r.stderr)}`, '3|auto-run: no auto run in this checkout');
 await rs(D, ['--session', 's2', 'stop', '--reason', 'y']);

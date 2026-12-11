@@ -63,7 +63,8 @@ end as Stopping says.
 ## While a run is bound to this session
 
 `scripts/auto-run status` exits 0 and names the phase, the pending action,
-the compactions and resumes counted, the plan, the base and the register.
+the compactions and resumes counted over the run (the self-resume cap keeps
+its own count), the plan, the base and the register.
 Every `scripts/auto-run` command
 exits 0 when done, 1 when it failed (no handoff file to read, or `jq` or
 `mktemp` failed), 2 on bad usage, 3 when no run is bound to this session, 4

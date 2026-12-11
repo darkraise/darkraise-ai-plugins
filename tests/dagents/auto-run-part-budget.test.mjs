@@ -269,7 +269,7 @@ check('a final-phase compaction records no exemption', field('finalCompacted'), 
   for (const sid of ['s-1', 's-2', 's-3']) npBeat(sid);
   check('bound run: codex is skipped, agy is not',
     `${(await npAr(REPO, ['--session', 's-1', 'review-skipped', 'codex'])).status}${(await npAr(REPO, ['--session', 's-1', 'review-skipped', 'agy'])).status}`, '01');
-  check('stopped run: counters still read it', line((await npAr(STOPPED, ['--session', 's-3', 'counters'])).stdout, 2), 'holds: 1');
+  check('stopped run: counters still read it', line((await npAr(STOPPED, ['--session', 's-3', 'counters'])).stdout, 3), 'holds: 1');
   edit(RUN, (s) => ({ ...s, version: '0.0.1-test' }));
   r = await npAr(REPO, ['--session', 's-1', 'counters'], { DAGENTS_NOW: '1700000000' });
   check('version mismatch: counters name the recorded one', grepC(r.stdout, /^version mismatch: 0\.0\.1-test at /), '1');
