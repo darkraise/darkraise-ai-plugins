@@ -82,6 +82,17 @@ o1=$(DFORGE_BUDGET=300000 ar --session s-d attach --plan docs/dforge/plans/2026-
 o2=$(DFORGE_BUDGET=300000 ar --session s-d phase finish 2>/dev/null)
 check "line: attach and phase finish print none (A13)" "$(grep -c '^budget' <<<"$o1$o2")" "0"
 
+# A transcript path that is a directory makes ctxLine throw (EISDIR).
+ar --session s-d start --spec "$SPEC" --force >/dev/null 2>&1
+git -C "$REPO" checkout -q -b auto/fail
+setf '.isolation = "in-place" | .branch = "auto/fail" | .phase = "plan"'
+rm -f "$HOME/.claude/projects/p/s-d.jsonl"
+mkdir "$HOME/.claude/projects/p/s-d.jsonl"
+DFORGE_BUDGET=300000 ar --session s-d phase execute >/dev/null 2>"$TMP/fail.err"; s1=$?
+DFORGE_BUDGET=300000 ar --session s-d ruling add "x" >/dev/null 2>>"$TMP/fail.err"; s2=$?
+check "line: a failing budget line leaves the change and exit 0" \
+  "$s1|$s2|$(field phase)|$(jq -r '.rulings[-1]' "$(run_state_file "$STATE_REPO")")|$(cat "$TMP/fail.err")" "0|0|execute|x|"
+
 # --- The Node checks of the retired node-port-auto-run-budget suite, on their own HOME ---
 printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/np.counts"
 (
