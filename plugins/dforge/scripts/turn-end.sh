@@ -38,11 +38,14 @@ set -uo pipefail
 
 AUTO_HOLD_CAP=3
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# Builtins where they can stand in for a process: most stops are held by
+# nothing, and each process costs tens of milliseconds under Git Bash.
+SCRIPT_DIR=.
+case ${BASH_SOURCE[0]} in */* | *\\*) SCRIPT_DIR=${BASH_SOURCE[0]%[/\\]*} ;; esac
+case $SCRIPT_DIR in /* | [A-Za-z]:[/\\]*) ;; *) SCRIPT_DIR=$PWD/$SCRIPT_DIR ;; esac
 
 command -v jq >/dev/null 2>&1 || exit 0
-stdin_json="$(cat 2>/dev/null || true)"
+IFS= read -r -d '' stdin_json 2>/dev/null || :
 # One jq call; \037 separates the fields, so an empty one keeps its place.
 fields=$(jq -j '[(.session_id? // ""), (.cwd? // ""), (.transcript_path? // ""), (.stop_hook_active? // false)]
   | map(tostring) | join("\u001f")' <<<"$stdin_json" 2>/dev/null) || exit 0
@@ -66,7 +69,7 @@ hold() { # hold <reason> <what the user sees>
 
 # Set while a session-ending message over running work has been held; a stop
 # that is no retry starts a fresh count.
-[ "$is_retry" = true ] || rm -f "$stamp.bg-held" 2>/dev/null
+[ "$is_retry" = true ] || { [ ! -e "$stamp.bg-held" ] && [ ! -L "$stamp.bg-held" ]; } || rm -f "$stamp.bg-held" 2>/dev/null
 # An auto run bound to this session (reference/auto-run.md) lives in the
 # primary checkout, whichever worktree the turn ran in: its pending action. It
 # is read before the stamp gate, so a session with no stamp (a cleared one,
@@ -81,7 +84,8 @@ root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || root=$(st
 auto_pending=$([ -n "$root" ] && cd "$root" 2>/dev/null && AR_RESOLVE=local bash "${SCRIPT_DIR}/auto-run" --session "$session_id" pending 2>/dev/null) || auto_pending=""
 # A run of this session's in another repository: its binding names the
 # primary, which then stands in for the session's repository.
-if [ -z "$auto_pending" ]; then
+# No binding can exist without the directory that holds them.
+if [ -z "$auto_pending" ] && [ -d "${HOME:-}/.claude/dforge/sessions/run" ]; then
   bfile="${HOME:-}/.claude/dforge/sessions/run/$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9' '-').json"
   bprimary=""
   [ ! -f "$bfile" ] || bprimary=$(jq -r '.primary // empty | strings' < "$bfile" 2>/dev/null | tr -d '\r') || bprimary=""
@@ -96,11 +100,32 @@ fi
 . "${SCRIPT_DIR}/lib/roots.sh"
 # The checks below resolve the stores in subshells and scripts of their own.
 dforge_stores_share "$root"
+. "${SCRIPT_DIR}/lib/last-message.sh"
+last=$(last_message "$stdin_json" "$transcript_path")
+# The stop most turns make, which every check below passes: no auto run, no
+# due handoff, a message that neither asks (no "?") nor ends the session, and
+# no ledger, completed.md or roadmap written this turn. A file as new as the
+# stamp counts as written, since -nt and find -newer may differ in precision.
+# Outside a workspace or a lane the roadmap is <docs>/roadmap.md; inside one,
+# the checks below read its programme.
+if [ -z "$auto_pending" ] && [ -n "${DFORGE_STORES_SHARED:-}" ] && [ -f "$stamp" ] && [ ! -s "$stamp.handoff" ]; then
+  case $last in
+    *'?'* | *'## Next session'*) ;;
+    *)
+      written=""
+      for f in "$_DFORGE_LEDGER_ROOT"/*/progress.md "$_DFORGE_LEDGER_ROOT"/.[!.]*/progress.md \
+               "$_DFORGE_LEDGER_ROOT"/..?*/progress.md "$_DFORGE_DOCS_ROOT/plans/completed.md" "$_DFORGE_DOCS_ROOT/roadmap.md"; do
+        if [ -e "$f" ] && ! [ "$stamp" -nt "$f" ]; then written=1; break; fi
+      done
+      dforge_dir_to state state "$root"
+      [ -n "$written" ] || [ -e "$state/sdd/workspace.json" ] || [ -e "$state/sdd/worktree.json" ] || exit 0
+      ;;
+  esac
+fi
 . "${SCRIPT_DIR}/lib/plan.sh"
 . "${SCRIPT_DIR}/lib/next-ending.sh"
 . "${SCRIPT_DIR}/lib/ask-marker.sh"
-. "${SCRIPT_DIR}/lib/last-message.sh"
-last=$(last_message "$stdin_json" "$transcript_path")
+PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 root_shown=$PLUGIN_ROOT
 if command -v cygpath >/dev/null 2>&1; then root_shown=$(cygpath -m "$PLUGIN_ROOT" 2>/dev/null || printf '%s' "$PLUGIN_ROOT"); fi
 

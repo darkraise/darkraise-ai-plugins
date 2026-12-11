@@ -272,20 +272,20 @@
     "pin": "3ec4fcce84a012e61ee51c83ff81f0f4f5c557816972017eea2464db3d02872f"
   },
   "plugins/dforge/scripts/turn-end.sh": {
-    "reason": "dforge adds a cross-repo run lookup via the session binding plus cd-prefix hint, darkmem roadmap closed counts and store sharing, service filtering, one jq read and an earlier ledger check for speed",
-    "pin": "18a88f144c736be848504c2e04fd31763fa548c58530e6ef74e213e9d5676160"
+    "reason": "dforge adds a cross-repo run lookup via the session binding plus cd-prefix hint, darkmem roadmap closed counts and store sharing, and service filtering; both read hook fields in one jq call and exit early on a quiet stop",
+    "pin": "afa627644d183e7626bbb732ad310381a455a33dbd9ad03bf5008891c13b24c9"
   },
   "plugins/dforge/scripts/turn-start.sh": {
     "reason": "dforge reads its hook fields in one jq call and records the darkmem roadmap closed count each turn; dagents has no darkmem store and reads fields with CR stripped per call",
     "pin": "ec1b73060c1bd06bb781d66b7295e960976e428c9763781cccd4d50f9adb3a94"
   },
   "plugins/dforge/scripts/ui-edit-hook.sh": {
-    "reason": "dforge reads its hook fields in one jq -j call; dagents reads them with one jq -r call each; the mark-after-print fix is on both; deferred: dagents strips no CR from its jq and git reads, so on Windows its file check fails and the hook exits silently",
-    "pin": "1ae7f404a8f470e040b6a4167e8fef163dfe67e4a365f4517344429d0faa4d94"
+    "reason": "only store resolution differs: dforge shares its stores and falls back to uiux_globs when sharing fails; dagents initialises its stores directly",
+    "pin": "ee3fcf4c6902e66e9339567e061dfce44f217aec5168d92b1deb1e34804979c3"
   },
   "plugins/dforge/scripts/ui-turn-end.sh": {
-    "reason": "dforge parses hook input in one jq call, passes early when no UI file differs from the base, and holds only for work or timer launches; dagents checks ask markers and ledgers earlier and holds on any launch",
-    "pin": "dce33eb9d46f9c2153be95d911c5ffb523c092fce4f2afc05462a8e756bb7dee"
+    "reason": "dforge holds only for work or timer launches and checks ask markers after loading the plan library; dagents holds on any launch, checks ask markers and ledgers earlier and strips CR from every field; both parse input in one jq call and pass early when no UI file differs",
+    "pin": "1b8414e20e68c675d201f312666611badfb1bbe2931ec8b2c1ce2185a5e41342"
   },
   "plugins/dforge/scripts/workflow-guard.mjs": {
     "reason": "The two files are the same; the only diff is the renaming of dforge in the sibling list and header",
