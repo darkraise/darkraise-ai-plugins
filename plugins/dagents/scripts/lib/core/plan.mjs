@@ -3,28 +3,21 @@
 // every root in the checkout: it has no darkmem store. Each function
 // keeps its shell twin's inputs and output: a printed line is a string, printed
 // lines an array of strings, a status a boolean, and nothing printed null.
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { facts } from './git.mjs';
 import { renameOver } from './lock.mjs';
-import { fsPath, msysDir, readLines, spawnFound, toNative } from './paths.mjs';
-import { registerReset } from './reset.mjs';
+import { fsPath, msysDir, readLines, spawnFound } from './paths.mjs';
+import {
+  cygpath, dagentsDir, dagentsDocsRoot, dagentsLedgerDir, dagentsLong, dagentsPath, dagentsRoots, dagentsStoresInit,
+  dagentsSubshell as scope, exists, ExitError, isFile,
+  LEAF, nativePath, pwd, sameFile, stat, topOf, warn,
+} from './stores.mjs';
+
+export {
+  dagentsDocsRoot, dagentsLedgerDir, dagentsLong, dagentsPath, dagentsRoots, dagentsStoresInit, dagentsSubshell, ExitError, pwd,
+} from './stores.mjs';
 
 const win32 = process.platform === 'win32';
-
-// What a shell function prints on stderr before it exits, or returns, with
-// STATUS. The caller decides, as the shell's caller did with the status.
-export class ExitError extends Error {
-  constructor(status, message = '') {
-    super(message);
-    this.status = status;
-  }
-}
-
-function warn(text) {
-  process.stderr.write(`${text}\n`);
-}
 
 // ---- shell primitives -------------------------------------------------------
 
@@ -40,34 +33,8 @@ function gitOut(args) {
   return result.status === 0 ? result.stdout.replace(/\n+$/, '') : null;
 }
 
-function stat(file) {
-  try {
-    return fs.statSync(fsPath(file));
-  } catch {
-    return null;
-  }
-}
-
-const isFile = (file) => Boolean(stat(file)?.isFile());
 const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
-const exists = (file) => stat(file) !== null;
 const nonEmpty = (file) => (stat(file)?.size ?? 0) > 0;
-
-// [ A -ef B ]
-function sameFile(a, b) {
-  const x = stat(a);
-  const y = stat(b);
-  return Boolean(x && y && x.dev === y.dev && x.ino === y.ino);
-}
-
-// The shell's $PWD: the logical directory the calling shell exported when it
-// names this directory, as bash itself takes PWD at start.
-export function pwd() {
-  const env = process.env.PWD;
-  if (win32) return env || process.cwd().replace(/\\/g, '/');
-  if (env && env.startsWith('/') && sameFile(env, '.')) return env;
-  return process.cwd();
-}
 
 export function dirnameOf(p) {
   let s = p.replace(/\/+$/, '');
@@ -101,23 +68,6 @@ function physicalDir(dir) {
   } catch {
     return '';
   }
-}
-
-const cygpaths = new Map();
-registerReset(() => cygpaths.clear());
-
-function cygpath(args, p) {
-  const key = `${args.join(' ')}\0${p}`;
-  if (!cygpaths.has(key)) {
-    const result = childProcess.spawnSync('cygpath', [...args, p], { encoding: 'utf8' });
-    cygpaths.set(key, result.status === 0 ? result.stdout.replace(/\n+$/, '') : p);
-  }
-  return cygpaths.get(key);
-}
-
-// dr_native_path
-function nativePath(p) {
-  return win32 ? toNative(p) : p;
 }
 
 // `tr -d '\r' < FILE`, split into lines; no lines when FILE cannot be read.
@@ -170,20 +120,7 @@ function worktreePaths(dir) {
     .filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
 }
 
-// `git -C DIR rev-parse --show-toplevel`, or null. facts() caches by the
-// directory's spelling, so a relative one is made absolute first.
-function topOf(dir) {
-  const absolute = dir.startsWith('/') || /^[A-Za-z]:/.test(dir) ? dir : `${process.cwd().replace(/\\/g, '/')}/${dir}`;
-  return facts(absolute)?.top ?? null;
-}
-
 // ---- lib/dagents-dir.sh -----------------------------------------------------
-
-const LEAF = { state: '.dagents', docs: 'docs/dagents' };
-
-function dagentsDir(kind, root) {
-  return `${root || '.'}/${LEAF[kind]}`;
-}
 
 // plan_primary_root DIR: the primary checkout's top level, or null.
 export function planPrimaryRoot(dir = '.') {
@@ -197,71 +134,6 @@ export function planPrimaryRoot(dir = '.') {
 }
 
 // ---- lib/roots.sh ----------------------------------------------------------
-
-const EMPTY = Object.freeze({ key: '', asked: '', top: '', docsRoot: '', ledgerRoot: '', handoffDir: '' });
-
-// The _DAGENTS_* variables of the calling shell. A function the shell calls
-// inside $(…) cannot change them, so every exported reader runs in scope().
-let current = EMPTY;
-registerReset(() => { current = EMPTY; });
-
-function scope(fn) {
-  const saved = current;
-  try {
-    return fn();
-  } finally {
-    current = saved;
-  }
-}
-
-// The roots the calling shell holds ($_DAGENTS_TOP, $_DAGENTS_DOCS_ROOT, …), and
-// FN run as in a subshell, which leaves them as they were.
-export const dagentsRoots = () => current;
-export const dagentsSubshell = scope;
-
-export function dagentsPath(p) {
-  return win32 ? dagentsLong(cygpath(['-m'], p)) : p;
-}
-
-export function dagentsLong(p) {
-  let head = p;
-  let tail = '';
-  while (head !== '' && !exists(head)) {
-    const i = head.lastIndexOf('/');
-    if (i < 0) head = '';
-    else {
-      tail = `${head.slice(i)}${tail}`;
-      head = head.slice(0, i);
-    }
-  }
-  return head === '' ? p : `${cygpath(['-m', '-l'], head)}${tail}`;
-}
-
-function localRoots(dir, top) {
-  const base = top || dir;
-  const state = dagentsDir('state', base);
-  return { docsRoot: dagentsDir('docs', base), ledgerRoot: `${state}/sdd`, handoffDir: `${state}/handoff` };
-}
-
-// dagents_stores_init [DIR]: the roots for DIR's checkout, also left in place
-// for the calls that follow, as the shell's variables are.
-export function dagentsStoresInit(dir) {
-  const d = dir || pwd();
-  const home = process.env.HOME || '';
-  const asked = `${home}|${pwd()}|${d}`;
-  if (current.key && current.asked === asked) return current;
-  const top = topOf(nativePath(d)) ?? '';
-  const key = `${home}|${top || `nogit:${d}`}`;
-  if (current.key === key) {
-    current = { ...current, asked };
-    return current;
-  }
-  current = { ...localRoots(d, top), top, key, asked };
-  return current;
-}
-
-export const dagentsDocsRoot = (dir) => scope(() => dagentsStoresInit(dir).docsRoot);
-export const dagentsLedgerDir = (slug, dir) => scope(() => `${dagentsStoresInit(dir).ledgerRoot}/${slug}`);
 
 export function dagentsWorkspace(slug, dir) {
   return scope(() => `${dagentsDir('state', dagentsStoresInit(dir).top || dir || pwd())}/sdd/${slug}`);
@@ -363,7 +235,7 @@ function nameOf(abs, roots) {
 
 // _dagents_name_of ABSOLUTE, against the roots the calling shell holds.
 export function dagentsNameOf(abs) {
-  return nameOf(abs, current);
+  return nameOf(abs, dagentsRoots());
 }
 
 export function dagentsName(given, dir) {
@@ -599,7 +471,7 @@ export function planLedgerNames(ledger, checkout, key) {
     let named = ledgerPlan(ledger);
     if (!named) return false;
     if (win32) named = cygpath(['-m'], named);
-    if (checkout !== current.top && named.startsWith(`${checkout}/`)) named = named.slice(checkout.length + 1);
+    if (checkout !== dagentsRoots().top && named.startsWith(`${checkout}/`)) named = named.slice(checkout.length + 1);
     return dagentsNameKey(dagentsName(named)) === key;
   });
 }
