@@ -140,8 +140,8 @@
     "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
-    "reason": "dforge resolves darkmem stores and dagents keeps every root local; the resolver moved to stores.mjs in both",
-    "pin": "565bb10867712d429bb5255bb890cd062b58e3a5f5dbb6f90630e7f477b0f804"
+    "reason": "dforge resolves darkmem stores and dagents keeps every root local; the resolver moved to stores.mjs in both, and resolve and name take a native mode in both",
+    "pin": "f98830b82d65f70a0ecd8a279eba54517b8c7166416f66f67eef2853db12b66b"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -232,8 +232,8 @@
     "pin": "667b5e5a68175d3022757fe2c559ecf73b845fecc5bba19abd6efcb150c997da"
   },
   "plugins/dforge/scripts/lib/ui-ux.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "633307c2deee2d56ab989f841e26504c09b33a2ca61dde69dce5768f3f65d737"
+    "reason": "uiux_ran_skill counts hits in a variable in dforge and tests grep -c's status in dagents; same verdict",
+    "pin": "04ade0141ce9092c99de2e23a5aaaecc1a91fcd604b4647080f491dfe0c0cd5d"
   },
   "plugins/dforge/scripts/plan-amend": {
     "reason": "unreviewed drift, seeded 2026-12-11",

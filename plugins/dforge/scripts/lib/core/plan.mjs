@@ -249,10 +249,10 @@ export function dforgeNameSpellings(name) {
   return [key];
 }
 
-export function dforgeResolve(given, dir) {
+export function dforgeResolve(given, dir, { native = false } = {}) {
   const name = given.startsWith('./') ? given.slice(2) : given;
   return scope(() => {
-    const roots = dforgeStoresInit(dir);
+    const roots = dforgeStoresInit(dir, { native });
     if (name.startsWith('/') || /^[A-Za-z]:[/\\]/.test(name)) return given;
     if (['docs/dforge', 'docs/forge', 'docs/superpowers'].includes(name)) return roots.docsRoot;
     for (const prefix of ['docs/dforge/', 'docs/forge/', 'docs/superpowers/']) {
@@ -276,10 +276,13 @@ export function dforgeNameOf(abs) {
   return nameOf(abs, dforgeRoots());
 }
 
-export function dforgeName(given, dir) {
+// Native: FILE is absolute and spelled as the roots are, so it is named
+// without cygpath; a relative one is returned as given.
+export function dforgeName(given, dir, { native = false } = {}) {
   return scope(() => {
     let file = given.replace(/\\/g, '/');
-    const roots = dforgeStoresInit(dir);
+    const roots = dforgeStoresInit(dir, { native });
+    if (native) return nameOf(file, roots) ?? (file.startsWith('./') ? file.slice(2) : file);
     if (!file.startsWith('/') && !/^[A-Za-z]:\//.test(file)) {
       if (!(roots.top && pwd() !== roots.top && exists(file))) return file.startsWith('./') ? file.slice(2) : file;
       file = `${logicalDir(dirnameOf(file))}/${basenameOf(file)}`;

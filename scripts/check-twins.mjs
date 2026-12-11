@@ -70,7 +70,7 @@ export const MAP = {
     [['lib/context.sh', 'lib/dforge-env.sh'], ['context']],
     [['lib/seams.sh'], ['env']],
     [['lib/native-path.sh'], ['paths', 'workspace']],
-    ...same(['register', 'roadmap', 'usage-marker', 'workspace']),
+    ...same(['register', 'roadmap', 'ui-ux', 'usage-marker', 'workspace']),
   ]),
   ...pluginMap('dagents', [
     [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
@@ -89,7 +89,7 @@ export const MAP = {
     [['lib/seams.sh'], ['env']],
     [['lib/native-path.sh'], ['paths', 'workspace']],
     [['lib/depth.sh', 'lib/executor-session.sh'], ['route']],
-    ...same(['register', 'roadmap', 'usage-marker', 'workspace']),
+    ...same(['register', 'roadmap', 'ui-ux', 'usage-marker', 'workspace']),
   ]),
 };
 
