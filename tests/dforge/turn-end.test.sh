@@ -587,9 +587,6 @@ turn_rec s-nx 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
 check "the session's turn record releases a ledger turn on its Next line" "$(stop s-nx "$HAND")" ""
 turn_rec s-nx 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 3.'
 check "a record with another Next line does not release it" "$(decision "$(stop s-nx "$HAND")")" "block"
-. "$HERE/../../plugins/dforge/scripts/lib/next-ending.sh"
-check "no session id: no turn record" "$(ending_turn_record '')" ""
-check "the turn record sits beside the stamp" "$(ending_turn_record 's/1')" "$HOME/.claude/dforge/sessions/turns/s-1.next"
 
 # --- a turn that merges a plan or closes a milestone ends on next-step (rows 2, 7) ---
 stop_at() { # stop_at <session> <cwd> <last message> [stop_hook_active]

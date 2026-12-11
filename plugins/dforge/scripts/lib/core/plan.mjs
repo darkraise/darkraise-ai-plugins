@@ -201,14 +201,16 @@ function listedIn(dir) {
   return globNames(dir).filter((name) => name.endsWith('.md')).map((name) => `${dir}/${name}`).filter(dforgeHandoffListed);
 }
 
-export function dforgeHandoffFiles(dir) {
+// { native: true }: DIR and the worktrees git lists are used as given, so no
+// cygpath starts.
+export function dforgeHandoffFiles(dir, { native = false } = {}) {
   return scope(() => {
-    const roots = dforgeStoresInit(dir);
+    const roots = dforgeStoresInit(dir, { native });
     const out = [];
     const mirror = roots.progressStore === 'darkmem' ? `${roots.ledgerRoot.replace(/\/[^/]*$/, '')}/handoff` : '';
     if (roots.top) {
-      for (const listed of worktreePaths(nativePath(roots.top))) {
-        const wt = dforgePath(listed);
+      for (const listed of worktreePaths(native ? roots.top : nativePath(roots.top))) {
+        const wt = native ? listed : dforgePath(listed);
         if (isDir(wt)) out.push(...listedIn(`${dforgeDir('state', wt)}/handoff`));
       }
     }

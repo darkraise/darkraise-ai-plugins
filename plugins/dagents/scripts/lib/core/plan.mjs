@@ -168,13 +168,15 @@ function listedIn(dir) {
   return globNames(dir).filter((name) => name.endsWith('.md')).map((name) => `${dir}/${name}`).filter(dagentsHandoffListed);
 }
 
-export function dagentsHandoffFiles(dir) {
+// { native: true }: DIR and the worktrees git lists are used as given, so no
+// cygpath starts.
+export function dagentsHandoffFiles(dir, { native = false } = {}) {
   return scope(() => {
-    const roots = dagentsStoresInit(dir);
+    const roots = dagentsStoresInit(dir, { native });
     const out = [];
     if (!roots.top) return out;
-    for (const listed of worktreePaths(nativePath(roots.top))) {
-      const wt = dagentsPath(listed);
+    for (const listed of worktreePaths(native ? roots.top : nativePath(roots.top))) {
+      const wt = native ? listed : dagentsPath(listed);
       if (isDir(wt)) out.push(...listedIn(`${dagentsDir('state', wt)}/handoff`));
     }
     return out;
