@@ -324,7 +324,7 @@ for (const file of [
 test('A7: the old plan\'s lock-domain cases (A3, A4, A25) pass', { skip: POSIX_ONLY, timeout: 660000 }, () => {
   const r = suite('tests/harness-review-fixes.acceptance.test.mjs', ['--test-name-pattern', '^A(3|4|25):']);
   assert.equal(r.status, 0, `exited ${r.status}\n${r.stdout.split('\n').filter(l => /not ok/.test(l)).join('\n')}\n${r.stderr.slice(-2000)}`);
-  assert.match(r.stdout, /# pass [1-9]/, 'at least one of the cases ran');
+  assert.match(r.stdout, /(ℹ|#) pass [1-9]/, 'at least one of the cases ran');
 });
 test('A7: the heavy-slot suites that call the lock\'s internals pass', { skip: POSIX_ONLY, timeout: 660000 }, () => {
   const files = ['dforge', 'dagents'].flatMap(p => readdirSync(join(ROOT, 'tests', p)).filter(f => /heavy-slot|suite-run|seams/.test(f) && f.endsWith('.test.sh')).map(f => `tests/${p}/${f}`));
