@@ -129,7 +129,7 @@
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget",
-    "pin": "f1a20bad835357d120e989b7c751620958f8c1b221086349e9753189745cd7b8"
+    "pin": "df4b10a690d63d6f75526dad8d8731944579d42b1a45c942a569f14c3d8913e2"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes are on both",
