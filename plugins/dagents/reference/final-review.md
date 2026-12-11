@@ -461,7 +461,10 @@ would end the call while it waits for the slot.
   `Heavy run: pushed <sha7>, run <id> (<workflow>)` to the ledger, `<sha7>`
   from its `ci: pushed <sha7> to origin/<branch>` line. When it prints
   `ci: none — <reason>` instead, append `Heavy run: none — <reason>`, the
-  reason copied as printed, and go to **With no CI run** below.
+  reason copied as printed, and go to **With no CI run** below. In an auto
+  run, `ci: none — auto run without Early CI consent` (the plan has no
+  consented `**Early CI:**` line) and `ci: none — auto-run state unreadable
+  (exit <n>)` are two such lines, and go there like any other.
 - (b) **Watch, and run what the runs do not cover.** Watch each run in the
   background (`gh run watch <id>`, the call's `timeout` set to
   (90 × 60 + 120) × 1000 ms, as [delegated-task.md](delegated-task.md)

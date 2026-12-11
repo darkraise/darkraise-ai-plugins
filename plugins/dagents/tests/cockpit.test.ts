@@ -9782,3 +9782,18 @@ describe('question wording', () => {
     expect(passed).toEqual([undefined, undefined, undefined])
   })
 })
+
+test('A10: the cockpit records the session window', async ($, on) => {
+  const w: World = { tokens: 10_000, window: 200_000, sessionId: 's-1', env: { HOME: '/home/me' }, written: {} }
+  world(on, w)
+  on('session.model', () => ({ value: 'claude-sonnet-5-5' }))
+  const file = '/home/me/.claude/dagents/sessions/state/s-1.json'
+  await $.session.start(START)
+  delete w.written![file]
+  await $.prompt.submit({ text: 'go on', wait: false } as never)
+  const state = JSON.parse(w.written![file] ?? 'null') as Record<string, unknown> | null
+  expect(state).not.toBeNull()
+  expect(Object.keys(state!).sort()).toEqual(['model', 'session', 'updated', 'window'])
+  expect(typeof state!.updated).toBe('number')
+  expect({ ...state!, updated: 0 }).toEqual({ session: 's-1', updated: 0, window: 200_000, model: 'claude-sonnet-5-5' })
+})

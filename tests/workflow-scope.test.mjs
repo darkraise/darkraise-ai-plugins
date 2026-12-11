@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { RUN_TITLES } from '../scripts/ci-scope.mjs';
 
 const yml = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
@@ -9,12 +11,33 @@ const needsOf = name => {
   const m = /^ {4}needs: (?:\[([^\]]*)\]|([\w-]+))$/m.exec(job(name));
   return m ? (m[1] ?? m[2]).split(',').map(need => need.trim()).filter(Boolean) : [];
 };
-const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos', 'release'];
+const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos', 'release'];
 
 test('every job exists and needs scope', () => {
   for (const name of JOBS) assert.ok(job(name), name);
   for (const name of JOBS.filter(name => name !== 'scope')) assert.ok(needsOf(name).includes('scope'), `${name} needs scope`);
   assert.deepEqual([...needsOf('release')].sort(), JOBS.filter(name => name !== 'release').sort(), 'release needs every other job');
+});
+
+test('A20: the twins step fails on a fail: decision, a missing range or an anchor outside the clone', () => {
+  const body = /\n {8}run: \|\n((?: {10}.*\n)+)/.exec(job('twins'))?.[1].replace(/^ {10}/gm, '');
+  assert.ok(body, 'the twins step has a run block');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const step = twins => spawnSync('bash', ['-c', body], { cwd: root, encoding: 'utf8', timeout: 90000, env: { ...process.env, TWINS: twins, TO: head } });
+  const cases = [
+    ['fail:last green full run lookup failed (HTTP 403)', '::error::twins: last green full run lookup failed (HTTP 403)'],
+    [`judge:${'0'.repeat(40)}`, `::error::twins: ${'0'.repeat(40)} is not in the clone; dispatch validate.yml with from=<a reachable commit> to re-anchor`],
+    ['judge:', "::error::twins: ci-scope.mjs plan gave no range ('judge:')"],
+    ['', "::error::twins: ci-scope.mjs plan gave no range ('')"],
+  ];
+  for (const [twins, line] of cases) {
+    const r = step(twins);
+    assert.equal(r.status, 1, `${twins}: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.split('\n').includes(line), `${twins}: ${r.stdout}`);
+  }
+  const ok = step(`judge:${head}`);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
 });
 
 test('the run title carries the scope literal ci-scope looks up', () => {

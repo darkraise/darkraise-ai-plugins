@@ -23,9 +23,12 @@ done
 # task-step reads the Executor line through lib/plan.sh's plan_executors, as at
 # the tag, whose awk spells it as the regex \*\*Executor:\*\*.
 check "Executor-line routing present" "$(grep -lE '\\?\*\\?\*Executor:\\?\*\\?\*' "$ROOT/scripts/plan-lint" "$ROOT/scripts/lib/plan.sh" 2>/dev/null | wc -l | tr -d ' ')" "2"
-for absent in scripts/run-review-panel scripts/task-close scripts/run-api-judge scripts/lib/session-state.sh; do
+for absent in scripts/run-review-panel scripts/task-close scripts/run-api-judge; do
   check "no version-5 $absent" "$( [ -e "$ROOT/$absent" ] && echo present || echo absent)" "absent"
 done
+# The 2026-12-11 spec gives dagents its own lib/session-state.sh, a reader of
+# the cockpit's state file; version 5's session-state functions stay out of it.
+check "session-state.sh defines only the cockpit reader" "$(sed -n 's/^\(ss_[a-z_]*\)() {.*/\1/p' "$ROOT/scripts/lib/session-state.sh" 2>/dev/null | tr -d '\r' | sort | tr '\n' ' ')" "ss_prune ss_window "
 
 # --- A7: a full cycle in a temporary project and home ---
 cycle() { # cycle LABEL — run the cycle; print a listing of dforge-named paths and the output

@@ -52,7 +52,11 @@ Then:
      `No early run (Recommended)`, `After the first wave or task` and
      `Midway through the plan`; record the answer in `## Decisions` as
      `Early CI: none` or `Early CI: <first|midway> — consented <YYYY-MM-DD>`;
-     the answer is the consent for the push and the workflow dispatch;
+     the answer is the consent for the push and the workflow dispatch, and
+     an early-run answer also lets the run's final review push the branch
+     for its heavy run, where `No early run` keeps every heavy command of
+     the run on this machine; with every platform covered there is no
+     question, and the run runs every heavy command on this machine;
    - when `scripts/dagents-config get finishAction` prints `ask` (the
      settings line never carries this script-enforced key): merge into `<current branch>`, open a pull
      request, or keep the branch, recorded as its own paragraph (no list

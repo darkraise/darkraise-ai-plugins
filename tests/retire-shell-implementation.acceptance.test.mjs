@@ -339,17 +339,19 @@ test('A5: on Linux and macOS dr_locked takes flock exactly when it did before', 
   for (const p of PLUGINS) {
     const flockPath = spawnSync(BASH, ['-c', 'command -v flock'], { encoding: 'utf8' }).stdout.trim();
     if (!flockPath) continue;
-    // flock is runnable: the lock file is taken, no lock directory is made.
+    // flock is runnable: the lock directory is taken, then flock on BASE.lock inside it.
     let l = lockWorld(t, p);
     let r = l.run();
     assert.equal(r.status, 7, `${p.name}: the command's status comes back`);
-    assert.deepEqual(l.listing().sort(), ['run.json.lock'], `${p.name}: BASE.lock only`);
+    assert.deepEqual(l.listing().sort(), ['run.json.lock', 'run.json.lockd'], `${p.name}: BASE.lockd with BASE.lock inside it`);
+    assert.equal(existsSync(`${l.base}.lockd`), false, 'released after the command');
     // A stand-in named by the override is the program run, and its lock is the file.
     l = lockWorld(t, p, { flockProgram: flockPath });
     r = l.run({ [`${p.P}_FLOCK`]: l.stub });
     assert.equal(r.status, 7);
     assert.equal(l.calls(), 'ran\n', `${p.name}: the named program ran once`);
-    assert.deepEqual(l.listing().sort(), ['run.json.lock']);
+    assert.deepEqual(l.listing().sort(), ['run.json.lock', 'run.json.lockd']);
+    assert.equal(existsSync(`${l.base}.lockd`), false, 'released after the command');
     // A name that is no program: the lock directory is taken, no BASE.lock.
     l = lockWorld(t, p);
     r = l.run({ [`${p.P}_FLOCK`]: join(l.dir, 'no-such-flock') });

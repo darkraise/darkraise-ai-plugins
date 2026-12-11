@@ -195,12 +195,23 @@ A `pyproject.toml` with none of those files names no tool: read its
 
 ## Step 3: Verify Clean Baseline
 
-Run tests to ensure workspace starts clean:
+Run the project's test command (`npm test`, `cargo test`, `pytest`,
+`go test ./...`) in the heavy-run slot, so it waits its turn with other
+checkouts' full suites and can reuse a clean pass the primary checkout
+recorded at the same tree:
 
 ```bash
-# Use project-appropriate command
-npm test / cargo test / pytest / go test ./...
+bash <plugin-root>/scripts/suite-run --tier heavy --from <primary checkout> -- bash -c '<command>'
 ```
+
+Start it in the background, in a Bash call whose `timeout` is
+(`heavyRunWait` + 3600 + 120) × 1000 ms (`scripts/dagents-config get heavyRunWait`).
+
+**If it exits 75, 124 or 130, or 2 with a `suite-run:` line on stderr,** the
+baseline did not run (75: no heavy-run slot came free within `heavyRunWait`;
+124: timed out; 130: interrupted; 2: no GNU `timeout` on PATH, or not a
+checkout). These are not red tests: report `baseline not run — <reason>` and
+continue. In an auto run, run `scripts/auto-run ruling add "Setup: baseline not run — <reason>"`.
 
 **If tests fail:** Report failures, ask whether to proceed or investigate. In an auto run, ask nothing: run `scripts/auto-run ruling add "Setup: baseline tests red — <failing summary>"` and continue; the final review and finishing's first step run the suite again.
 
@@ -210,9 +221,12 @@ npm test / cargo test / pytest / go test ./...
 
 ```
 Worktree ready at <full-path>
-Tests passing (<N> tests, 0 failures)
+Baseline: <suite-run's summary line, e.g. "suite: pass (exit 0)"> | baseline not run — <reason>
 Ready to implement <feature-name>
 ```
+
+To run more than one plan of a programme at once, see
+[workspaces.md](../../reference/workspaces.md) (feature workspaces and lanes).
 
 ### Work without a plan
 

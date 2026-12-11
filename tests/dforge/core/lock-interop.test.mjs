@@ -295,7 +295,7 @@ test('dead-holder', { timeout: 120000 }, async () => {
 test('live-holder', { timeout: 120000 }, async () => {
   const file = fixture()['run-state'].file;
   const base = shellCall('lock', 'dr_lock_base', [file]).stdout.trim();
-  const busy = `dforge: ${base} is locked by another process\n`;
+  const busy = record => `dforge: ${base} is locked by another process (pid ${record.pid.trim()} on ${record.host.trim()}; if it is gone, remove ${base}.lockd)\n`;
   const waiter = { ...NO_FLOCK, DR_LOCK_TENTHS: '5' };
   const aged = () => {
     const past = new Date(Date.now() - 60000);
@@ -311,7 +311,7 @@ test('live-holder', { timeout: 120000 }, async () => {
     // Five tenths are five waits of a tenth before it gives up.
     assert.ok(Date.now() - started >= 450, `${name}: gave up after ${Date.now() - started} ms`);
     assert.equal(result.status, 1, name);
-    assert.equal(result.stderr, busy, name);
+    assert.equal(result.stderr, busy(record), name);
     assert.deepEqual(readRecord(lockDir(file)), record, `${name}: the lock is untouched`);
     await released(held);
     assert.ok(!fs.existsSync(lockDir(file)), `${name}: released`);
@@ -394,10 +394,75 @@ test('Linux and macOS choice unchanged', { timeout: 120000 }, () => {
   for (const ostype of ['linux-gnu', 'darwin23']) {
     const { marker, env: stubbed } = stubFlock();
     const base = slash(path.join(fs.mkdtempSync(path.join(root, 'flock-')), 'base'));
-    const result = shellLocked(ostype, base, '[ -e "$1.lock" ] && [ ! -e "$1.lockd" ]', stubbed);
-    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lock: ${result.stderr}`);
+    const result = shellLocked(ostype, base, '[ -e "$1.lock" ] && [ -d "$1.lockd" ]', stubbed);
+    assert.equal(result.status, 0, `${ostype}: the command ran holding ${base}.lock and ${base}.lockd: ${result.stderr}`);
     assert.ok(fs.existsSync(marker), `${ostype}: flock ran`);
   }
+});
+
+test('A3: flock and no-flock processes exclude each other', { timeout: 120000 }, async () => {
+  const sides = { shell: shellSide, node: nodeSide };
+  for (const [holdName, waitName] of [['shell', 'shell'], ['node', 'node'], ['shell', 'node'], ['node', 'shell']]) {
+    const name = `${holdName} holder with flock, ${waitName} waiter without`;
+    const { env: stubbed } = stubFlock();
+    const file = fixture()['run-state'].file;
+    const base = shellCall('lock', 'dr_lock_base', [file]).stdout.trim();
+    const waiter = { ...NO_FLOCK, DR_LOCK_TENTHS: '5' };
+    const held = await holder(sides[holdName], file, stubbed);
+    const busy = await sides[waitName](['once', file], waiter).done;
+    assert.equal(busy.status, 1, `${name}: ${busy.stderr}`);
+    assert.ok(busy.stderr.startsWith(`dforge: ${base} is locked by another process (pid `), `${name}: ${busy.stderr}`);
+    await released(held);
+    const taken = await sides[waitName](['once', file], waiter).done;
+    assert.equal(taken.status, 0, `${name}, after the holder resumed: ${taken.stderr}`);
+  }
+});
+
+const realFlock = !win32 && spawnSync('bash', ['-c', 'command -v flock && flock -w 1 -E 75 9 9>>/dev/null'], { timeout: 30000 }).status === 0;
+
+// An older release's holder: flock on BASE.lock alone for three seconds.
+async function flockOnly(base) {
+  const ready = path.join(fs.mkdtempSync(path.join(root, 'flock-only-')), 'ready');
+  const child = track(spawn('flock', [`${base}.lock`, 'bash', '-c', ': > "$0"; sleep 3', ready], { env: env() }));
+  await waitFor(ready);
+  return child;
+}
+
+test('A4: an older flock-only holder excludes this version', { skip: !realFlock && 'needs a flock that takes -w and -E', timeout: 120000 }, async () => {
+  for (const [who, side] of [['shell', shellSide], ['node', nodeSide]]) {
+    const file = fixture()['run-state'].file;
+    const base = shellCall('lock', 'dr_lock_base', [file]).stdout.trim();
+
+    let raw = await flockOnly(base);
+    const started = Date.now();
+    const waited = await side(['once', file], { DR_LOCK_TENTHS: '600' }).done;
+    assert.equal(waited.status, 0, `${who}: ${waited.stderr}`);
+    assert.ok(Date.now() - started >= 2000, `${who}: had the lock after ${Date.now() - started} ms, while the flock-only holder held it`);
+    assert.ok(!fs.existsSync(`${base}.lockd`), `${who}: the lock directory released`);
+    await raw.done;
+
+    raw = await flockOnly(base);
+    const busy = await side(['once', file], { DR_LOCK_TENTHS: '10' }).done;
+    assert.equal(busy.status, 1, who);
+    assert.equal(busy.stderr, `dforge: ${base} is locked by another process (flock)\n`, who);
+    assert.ok(!fs.existsSync(`${base}.lockd`), `${who}: the lock directory released on a busy flock`);
+    assert.ok(!fs.existsSync(`${base}.flock-busy`), `${who}: no busy marker left`);
+    await raw.done;
+    const again = await side(['once', file], { DR_LOCK_TENTHS: '10' }).done;
+    assert.equal(again.status, 0, `${who}, after the holder ended: ${again.stderr}`);
+  }
+
+  const base = lockBase(fixture()['run-state'].file);
+  const raw = await flockOnly(base);
+  process.env.DR_LOCK_TENTHS = '10';
+  try {
+    assert.throws(() => locked(base, () => assert.fail('the command ran')),
+      error => error instanceof LockBusy && error.message === `dforge: ${base} is locked by another process (flock)`);
+  } finally {
+    delete process.env.DR_LOCK_TENTHS;
+  }
+  assert.ok(!fs.existsSync(`${base}.lockd`), 'node in process: the lock directory released on a busy flock');
+  await raw.done;
 });
 
 test('win32-refuse', { skip: !win32 && 'win32 only: elsewhere the owner is node itself' }, () => {

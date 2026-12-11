@@ -1299,10 +1299,20 @@ function compute(argv, opts) {
     // The no-plan finish record has done its job once finishing has an
     // outcome; left behind, the next unplanned finish would act on it without
     // asking. A blocked record is kept: finishing resumes it on its branch.
+    // A record belongs to the session finish-choice wrote it for, and goes
+    // when that is this session or one that is gone; a beat that cannot be
+    // read (a write caught midway) proves nothing either way. One naming no session
+    // (older, or written without a session id) goes only from this checkout:
+    // in the primary it may be the live finish of a session working there.
     if (complete === 1 || kept === 1 || adhoc === 1) {
-      for (const f of [`${root || '.'}/.dforge/sdd/finish.json`, `${primary || '.'}/.dforge/sdd/finish.json`]) {
-        if (isFile(f) && !finishBlocked(f)) removeFile(f);
-      }
+      const records = [`${root || '.'}/.dforge/sdd/finish.json`, `${primary || '.'}/.dforge/sdd/finish.json`];
+      records.forEach((f, i) => {
+        if (!isFile(f) || finishBlocked(f)) return;
+        const owner = finishSession(f);
+        const gone = owner === null || owner === sessionId ? null : sessionGone(owner);
+        const ours = owner === null ? i === 0 : owner === sessionId || (gone !== null && gone !== 'beat unreadable');
+        if (ours) removeFile(f);
+      });
     }
     if (terminal) {
       // A finished plan's handoffs go everywhere; a terminal --project leaves
@@ -1368,6 +1378,19 @@ function finishBlocked(file) {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
   const blocked = Object.hasOwn(v, 'blocked') ? v.blocked : null;
   return blocked !== null && blocked !== false;
+}
+
+// The session a no-plan finish record names, or null when it names none, is
+// not an object or does not parse.
+function finishSession(file) {
+  let v;
+  try {
+    v = JSON.parse(fs.readFileSync(fsPath(file), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null;
+  return typeof v.session === 'string' ? v.session : null;
 }
 
 // The finish record's shape and fields as next-step's jq reads them, or null
