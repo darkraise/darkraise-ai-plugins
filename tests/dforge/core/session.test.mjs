@@ -505,7 +505,7 @@ function stateCases() {
       ['ss_file', `ss_file ${sid}`, () => S.ssFile(sid), 'line', { lib: 'session-state' }],
       ['_ss_id', `_ss_id ${q(`${sid}/é`)}`, () => S.ssId(`${sid}/é`), 'raw', { lib: 'session-state' }],
       ['_ss_stamp', `_ss_stamp ${sid}`, () => S.ssStamp(sid), 'raw', { lib: 'session-state' }],
-      ['ss_window', `ss_window ${sid}`, () => S.ssWindow(sid), 'found', { lib: 'session-state' }],
+      ['ss_window', `ss_window ${sid}`, () => S.ssWindow(sid)?.window ?? null, 'found', { lib: 'session-state' }],
       ['ss_launches', `ss_launches ${sid} /t`, () => S.ssLaunches(sid, '/t'), 'lines', { lib: 'session-state' }],
       ...['window', 'model', 'launches'].map((reader) =>
         ['_ss_read', `_ss_read ${sid} ${reader}; _ss_read ${sid} ${reader}`, () => [S.ssRead(sid, reader), S.ssRead(sid, reader)],
@@ -953,5 +953,70 @@ test('A4: a non-terminal native run keeps its thread live', () => {
     assert.equal(codexLiveness(home)[0], 'no beat, rollout idle 10h', 'a run of another thread');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Row 17: a window recorded under another model is not trusted. Each row
+// writes session s1's state file in a fresh HOME and reads it from a fresh
+// checkout, through the shell reader and the Node one.
+function windowFixture() {
+  const root = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/window-`)));
+  fs.mkdirSync(`${root}/repo`);
+  git(`${root}/repo`, 'init', '-q');
+  return { root, home: `${root}/home`, repo: `${root}/repo`, log: `${root}/repo/.dforge/session-state.log` };
+}
+function windowState(fx, model, window = 1000000) {
+  const v = { session: 's1', updated: Date.now(), window, ...(model === undefined ? {} : { model }), partial: false };
+  write(`${fx.home}/.claude/dforge/sessions/state/s1.json`, `${JSON.stringify(v)}\n`);
+}
+function windowRead(fx, ...model) {
+  const env = caseEnv({ HOME: fx.home, TZ: 'UTC' });
+  const shell = shellCall('session-state', 'ss_window', ['s1', ...model], { cwd: fx.repo, env: { ...env, PWD: fx.repo } });
+  const node = inProcess(fx.repo, env, () => S.ssWindow('s1', ...model));
+  return { shell: `${shell.status}:${shell.stdout}`, node };
+}
+function windowLogged(fx, line) {
+  const logged = () => fs.existsSync(fx.log) && fs.readFileSync(fx.log, 'utf8').split('\n').some((l) => l.endsWith(line));
+  const env = caseEnv({ HOME: fx.home, TZ: 'UTC' });
+  fs.rmSync(fx.log, { force: true });
+  shellCall('session-state', 'ss_window', ['s1', 'claude-haiku-5-5'], { cwd: fx.repo, env: { ...env, PWD: fx.repo } });
+  const shell = logged();
+  fs.rmSync(fx.log, { force: true });
+  inProcess(fx.repo, env, () => S.ssWindow('s1', 'claude-haiku-5-5'));
+  return { shell, node: logged() };
+}
+
+test('A5: a disagreeing model drops the window', () => {
+  const fx = windowFixture();
+  try {
+    for (const m of ['claude-opus-5-5', 'opus']) {
+      windowState(fx, m);
+      assert.deepEqual(windowRead(fx, 'claude-haiku-5-5'), { shell: `2:${m}\n`, node: { dropped: m } }, `file model ${m}`);
+      assert.deepEqual(windowLogged(fx, `model mismatch ${m} claude-haiku-5-5`), { shell: true, node: true }, `file model ${m} is logged`);
+    }
+  } finally {
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('A6: agreeing models keep the window', () => {
+  const fx = windowFixture();
+  const kept = (window = '1000000') => ({ shell: `0:${window}\n`, node: { window } });
+  try {
+    for (const m of ['claude-opus-5-5', 'opus', 'claude-opus-5-5[1m]', 'default', 'claude-opus-5-5-20261101', undefined]) {
+      windowState(fx, m);
+      assert.deepEqual(windowRead(fx, 'claude-opus-5-5'), kept(), `file model ${m ?? 'none'}`);
+    }
+    windowState(fx, 'claude-haiku-5-5');
+    assert.deepEqual(windowRead(fx, ''), kept(), 'MODEL empty');
+    assert.deepEqual(windowRead(fx), kept(), 'no MODEL never drops');
+    windowState(fx, 'claude-opus-5-5');
+    assert.deepEqual(windowRead(fx, 'claude-opus-5-5-20261101'), kept(), 'MODEL with a date suffix');
+    windowState(fx, 'opusplan');
+    assert.deepEqual(windowRead(fx, 'claude-sonnet-5-5'), kept(), 'a file model naming no family');
+    windowState(fx, 'claude-next', 400000);
+    assert.deepEqual(windowRead(fx, 'claude-opus-5-5'), kept('400000'), 'claude-next');
+  } finally {
+    fs.rmSync(fx.root, { recursive: true, force: true });
   }
 });

@@ -41,21 +41,32 @@ _ss_log() {
   printf '%s\n' "$line" >> "$log" 2>/dev/null || true
 }
 
-# _ss_read SID READER — the reader's verdict on the file: "ok\t<value>" lines,
-# or the rejection reason. jq reads the file on stdin: jq.exe cannot open the
-# POSIX form of a Git Bash path.
+# _ss_read SID READER [MODEL] — the reader's verdict on the file: "ok\t<value>"
+# lines, or the rejection reason; for the window reader, "drop\t<file model>"
+# and status 2 when MODEL and the file's model disagree (see ss_window). jq
+# reads the file on stdin: jq.exe cannot open the POSIX form of a Git Bash
+# path.
 _ss_read() {
   local f out stamp=-1
   f=$(ss_file "$1")
   if [ ! -f "$f" ]; then _ss_log "$1" "$2" missing; return 1; fi
   [ "$2" != launches ] || stamp=$(_ss_stamp "$1") || stamp=-1
-  out=$(jq -r --arg sid "$1" --arg reader "$2" --argjson stamp "$stamp" '
+  out=$(jq -r --arg sid "$1" --arg reader "$2" --arg model "${3-}" --argjson stamp "$stamp" '
       def hm: try (. / 1000 | floor | localtime | strftime("%H:%M")) catch "-";
       def text: tostring | gsub("[\t\r\n\u001f]+"; " ") | .[0:80];
+      def bare: sub("\\[[^\\]]*\\]\\z"; "");
+      def within($whole): . as $part | ("-" + $whole + "-") | contains("-" + $part + "-");
+      def suffixed($base): startswith($base + "-") and (.[($base | length) + 1:] | explode | length > 0 and all(. >= 48 and . <= 57));
+      def agree($file): ($file | if type == "string" then bare else "" end) as $f | ($model | bare) as $m
+        | $f == "" or $m == "" or $f == $m
+          or (($f | startswith("claude-") | not) and ($f | within($m)))
+          or ($m | suffixed($f)) or ($f | suffixed($m))
+          or (["haiku", "sonnet", "opus", "fable"] | all(. as $x | $x | within($f) | not));
       if type != "object" then "unparseable"
       elif .session != $sid then "session mismatch"
       elif $reader == "window" then
-        (if (.window | type) == "number" and .window > 0 and .window == (.window | floor) then "ok\t\(.window)" else "missing" end)
+        (if (.window | type) == "number" and .window > 0 and .window == (.window | floor)
+         then (if agree(.model) then "ok\t\(.window)" else "drop\t\(.model)" end) else "missing" end)
       elif $reader == "model" then
         (if (.model | type) == "string" and .model != "" then "ok\t\(.model)" else "missing" end)
       elif .partial != false then "partial"
@@ -66,15 +77,26 @@ _ss_read() {
   [ -n "$out" ] || out=unparseable
   case $out in
     ok*) printf '%s\n' "$out" ;;
+    drop*) _ss_log "$1" "$2" "model mismatch ${out#drop	} ${3-}"; printf '%s\n' "$out"; return 2 ;;
     *) _ss_log "$1" "$2" "$out"; return 1 ;;
   esac
 }
 
-# ss_window SID — the context window in tokens.
+# ss_window SID [MODEL] — the context window in tokens. A window recorded under
+# another model than MODEL is not trusted: it prints the file's model and
+# returns 2. The models agree, after one trailing [...] is dropped from each,
+# when either is empty or missing; they are equal; the file's model has no
+# claude- prefix and is a --bounded component of MODEL (an alias such as
+# opus); one is the other followed by -<digits> (a date suffix); or the file's
+# model names none of haiku, sonnet, opus and fable as a --bounded component.
 ss_window() {
-  local out
-  out=$(_ss_read "$1" window) || return 1
-  printf '%s\n' "${out#ok	}"
+  local out st=0
+  out=$(_ss_read "$1" window "${2-}") || st=$?
+  case $st in
+    0) printf '%s\n' "${out#ok	}" ;;
+    2) printf '%s\n' "${out#drop	}"; return 2 ;;
+    *) return 1 ;;
+  esac
 }
 
 # ss_model SID — the session's model id.

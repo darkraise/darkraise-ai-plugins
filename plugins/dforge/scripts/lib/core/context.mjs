@@ -479,7 +479,7 @@ export function ctxWindowSid() {
 export function ctxWindowLookup(model, sid) {
   let w = '';
   process.env.CTX_WINDOW_SOURCE = '';
-  const read = sid ? subshell(() => ssWindow(sid)) : null;
+  const read = sid ? subshell(() => ssWindow(sid))?.window ?? null : null;
   if (read !== null) {
     w = sub(read);
     process.env.CTX_WINDOW_SOURCE = 'session file';

@@ -490,12 +490,28 @@ export function ssFile(sid) {
   return `${homeVar()}/${SESSIONS}/state/${sessionSafe(sid)}.json`;
 }
 
-// The window the cockpit recorded for SID, as a decimal string, or null.
-export function ssWindow(sid) {
+// The window reader's agreement of the file's model with MODEL (ss_window).
+function ssModelsAgree(file, model) {
+  const bare = (s) => s.replace(/\[[^\]]*\]$/, '');
+  const f = typeof file === 'string' ? bare(file) : '';
+  const m = bare(model);
+  const within = (part, whole) => `-${whole}-`.includes(`-${part}-`);
+  const suffixed = (s, base) => s.startsWith(`${base}-`) && /^[0-9]+$/.test(s.slice(base.length + 1));
+  return f === '' || m === '' || f === m
+    || (!f.startsWith('claude-') && within(f, m))
+    || suffixed(m, f) || suffixed(f, m)
+    || !['haiku', 'sonnet', 'opus', 'fable'].some((x) => within(x, f));
+}
+
+// The window the cockpit recorded for SID: { window: '<decimal>' } when
+// trusted, { dropped: '<file model>' } when MODEL and the file's model
+// disagree, else null.
+export function ssWindow(sid, model = '') {
   const v = readJson(ssFile(sid));
   if (!isObject(v) || v.session !== sid) return null;
   const w = v.window;
-  return typeof w === 'number' && w > 0 && Number.isInteger(w) ? String(w) : null;
+  if (!(typeof w === 'number' && w > 0 && Number.isInteger(w))) return null;
+  return ssModelsAgree(v.model, model) ? { window: String(w) } : { dropped: v.model };
 }
 
 // ---- lib/auto-run.sh: where runs live --------------------------------------
