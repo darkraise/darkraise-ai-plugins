@@ -20,7 +20,7 @@ import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } f
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { reviewRouteTask, routeRows, specPlanFiles } from './route.mjs';
 import { internalErrorLine } from './run.mjs';
-import { currentSessionId, fsPath, sameFile, sessionAgeText, sessionGone } from './session.mjs';
+import { currentSessionId, fsPath, sameFile, sessionAgeText, sessionClaimGone, sessionGone } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
@@ -1211,7 +1211,7 @@ function compute(argv, opts) {
     const file = `${claims}/${key}`;
     if (!key || !isFile(file)) return;
     const held = claimField(file, 'session');
-    if (!held || held === sessionId || sessionGone(held) !== null) return;
+    if (!held || held === sessionId || sessionClaimGone(held) !== null) return;
     const t = now();
     let at = claimField(file, 'at');
     at = /^[0-9]+$/.test(at) ? Number(at) : t;

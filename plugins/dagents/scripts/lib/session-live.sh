@@ -191,6 +191,20 @@ session_codex_idle() {
   SESSION_GONE_REASON="no beat, rollout idle $age"
 }
 
+# session_claim_gone SESSION — session_gone, or the session's cockpit marked
+# its beat `ended` (the session closed) or `left` (a /clear or /resume moved
+# the conversation to a new id while the old id's beat is still fresh),
+# SESSION_GONE_REASON that word. A claim takes no grace; session_dead reads
+# `ended` alone, with a grace, so a manual /clear does not hasten a run stop.
+session_claim_gone() {
+  local line
+  case $1 in codex-* | '') ;; *)
+    line=$(sed -n 2p "$(session_beat_file "$1")" 2>/dev/null | tr -d '\r')
+    if [[ $line =~ ^(ended|left)\ [0-9]+$ ]]; then SESSION_GONE_REASON=${line%% *}; return 0; fi ;;
+  esac
+  session_gone "$1"
+}
+
 _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
 
 # A Codex session has no cockpit beat, so its rollout's last write stands in
