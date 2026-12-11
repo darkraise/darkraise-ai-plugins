@@ -1,70 +1,70 @@
 {
   "plugins/dforge/hooks/cockpit/config.ts": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds inert-row locks and warns on unknown config keys; dagents imports dr-cockpit options on first run and shows a min unit; the digits-only number fix is on both",
     "pin": "9527e70957b05e73e5360b38afb657d674b4f9fb0c412dcabad7bae66c4981de"
   },
   "plugins/dforge/hooks/cockpit/lib.ts": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds ASCII glyphs, darkmem roots, run bindings, a hard limit, a shared services list with a sleep timer, and task-close; dagents adds group review rounds, a warnAt share, a raw budget env and isAtLeast",
     "pin": "199e9ba00f39c9cb5815940e65bc78f08b7ade98b0f008efe4a1b59e40775a68"
   },
   "plugins/dforge/hooks/cockpit/notify.ts": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents exports an isPing helper for its own callers; every redaction fix (Google keys, URL passwords, JWTs, PEM keys, escaped values, author and footer) is on both",
     "pin": "523f89a2495e673ce69ab6923de9bdfe8ed3563778145c8cf6c1ef8bdd5d72be"
   },
   "plugins/dforge/hooks/cockpit/register.tsx": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds keep-warm, hard limit, run binding, darkmem roots, API keys, consent, ASCII glyphs, launch lists; dagents adds warnAt, version-gated underline, runPlace, dr-cockpit import; dagents lacks 7 fixes; the missing fix is deferred to register row 33",
     "pin": "937e7ae89c90ed34ef6af4aaf6bacea7be120001eda0b09a91038eeaaca218ed"
   },
   "plugins/dforge/hooks/cockpit/settings-view.tsx": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds per-row trailing elements, a shown value on steppers and an API-key save note; the buttons-above-rows and webhook-store note fixes are on both",
     "pin": "97e0d8f787920f7d9b0abef6138b67725630f0aa412c798c41158a26f5e11018"
   },
   "plugins/dforge/hooks/hooks.json": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds a darkmem push on Stop and gates only its QA seat on SubagentStop; dagents has no darkmem and gates all 15 implementers; both carry the 30 s prompt-hook bound",
     "pin": "e3cff8b62e3bfafc937db0f454b5a9ae41888d29629f4a93fe39e7e90a92f247"
   },
   "plugins/dforge/scripts/agy-gate": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default",
     "pin": "7b81f55b156e895a8d97882e2e87f87eadfa99e7c2c8bd56ee50046c1201672f"
   },
   "plugins/dforge/scripts/ci-mirror": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "Only the usage comment differs: darkmem docs mirror on dforge, docs root on dagents; the busy, temp-dir and amendment fixes are on both",
     "pin": "90098314ed331d27c3a5eb8356f09ac333ff21a34e15c4fd24e5311d871e34e1"
   },
   "plugins/dforge/scripts/ci-run": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "Only the usage comment differs: dforge names plans held in the darkmem docs mirror, dagents names documents under its docs root",
     "pin": "7cc35bab9753ce8ec410a6bc1edb925531b57ec28d7450c8158d6fee8408c2d5"
   },
   "plugins/dforge/scripts/codex-gate": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents keeps the Codex executor lane (codexLane, smoke trust, lane= field) dforge dropped, so it writes the whole file rather than dforge's review-off helper; kill-after and write-failure fixes are on both",
     "pin": "2a019e44d7ba5cf7f8ab5e27ddbee43063fa843b5d96c1b42385d61ab514344e"
   },
   "plugins/dforge/scripts/context-size": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge has strict-mode hard limits and a --finish check; dagents keeps a --wave W check for parallel subagent tasks; the bash 3.2 empty-array fix is on both",
     "pin": "72ba6f6976d185e470b9b15267231f37351accf8adda1caf801ea01675a2a3de"
   },
   "plugins/dforge/scripts/depth-route": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge resolves the root with plan_root so a plan in the darkmem mirror maps to the working checkout; dagents has no mirror, and its git -C on the plan's directory gives the same root",
     "pin": "7c7720de0b4b1c5e61c021fd5c331b08126d2c89d86625d1321b647452b32069"
   },
   "plugins/dforge/scripts/dforge-config": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge's header lists its key-status and key-set API-key commands and workflow --host; dagents has neither command",
     "pin": "b669527442c7b3cf4b771d6ce28e5d720617ea90280886e32ae35f0e4b13905c"
   },
   "plugins/dforge/scripts/dforge-migrate": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents-migrate also moves dforge 4.x names (.dforge, docs/dforge, dforge: prefixes), keeps dforge ignore lines with a twin, refuses live dforge runs or darkmem stores, and drops dforge's darkmem-mirror handling",
     "pin": "0695e6256c22f1c7068e5ab371b367ea4b30cce029e868d2e0b944ba4f7bb247"
   },
   "plugins/dforge/scripts/dforge-path": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds the `store` and `project` subcommands for darkmem stores and project mapping; dagents keeps every path in the checkout and has no darkmem",
     "pin": "ec1c9d526e55d55cf5fce7271e000cb216c7def86aa8d183d40687089c5ca3c9"
   },
   "plugins/dforge/scripts/doctor": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge checks for node when darkmem stores are applied, reclaims locks under darkmem roots, keeps the Stop stale run hint and checks the primary's legacy layout again; dagents adds a dforge 4.x layout notice",
     "pin": "60d6522654193f45d529d3b022ecca7905f198b8ba97a6abc394a16d8d1ee852"
   },
   "plugins/dforge/scripts/executors": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents keeps the executor-lane roster (list command; locator, probe, wrapper, blocks.gate fields); dforge's roster has gate and runner fields instead",
     "pin": "c246a0966e34d06918fd25cf866ff6879c0804402741c36b337d870732151b46"
   },
   "plugins/dforge/scripts/finish-choice": {
@@ -72,19 +72,19 @@
     "pin": "b4156812cfe755294ddeb81a190003be0aa34d56cd72ebeb245297488f757807"
   },
   "plugins/dforge/scripts/finish-lock": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge writes run-log rows for wait, take, release and fail, and pins AR_RESOLVE=local for its cross-repository run binding; dagents has neither and sources context.sh instead",
     "pin": "051441dd597604a0ec6bde6774d2f47af68f79f3e5b1d84997e6bf3dbbeffef3"
   },
   "plugins/dforge/scripts/handoff": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; the missing fix is deferred to register row 34",
     "pin": "47df348876712f4a147d00e4c04a17368e14d674ea82042acd588d79f82a039e"
   },
   "plugins/dforge/scripts/impl-stop-gate": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge checks one QA seat's report for a Verdict or UI-proof head; dagents checks every implementer's DONE status and report sections; the symlink, unkept-counter and UI-proof fixes are on both",
     "pin": "4c1d9b99f4be892fcc6edd6ae94446ffbb66f34635abb9f62306f8ce811b906e"
   },
   "plugins/dforge/scripts/in-flight": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge lists launches from the session file or transcript, names the source and does not hold on services; dagents lists transcript launches and holds on any of them",
     "pin": "5d766ed2f46a400403cb759b69f56066352304629bdaad26b5614ba6915851ec"
   },
   "plugins/dforge/scripts/lens-route": {
@@ -92,11 +92,11 @@
     "pin": "3f119d71e22888403cd529d32c5a6245632bf8aa077ced4a4f84b4ba7db77dfd"
   },
   "plugins/dforge/scripts/lib/auto-run.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge alone has session bindings that resolve a run in another primary, the cockpit-seen line in status, the run log (ar_log) and ar_hard; dagents resolves runs only in the working repository",
     "pin": "8b415e10f7fa657e52a4c5b92e6fb63590432cc4215d763d55d7d55ca0e6e747"
   },
   "plugins/dforge/scripts/lib/codex-client.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents adds an auth op, thread resume/persist/name options and turnTerminal tracking that its Codex task and review runners read; dforge has no consumer of these and shares the broker-reap fixes",
     "pin": "8a16e2468de97a6d0730910ad5349f2554326fd701ef9116993f7d44fb6c147c"
   },
   "plugins/dforge/scripts/lib/context.sh": {
@@ -112,15 +112,15 @@
     "pin": "21dec9ddab354ecd491a805d21af8ff55839ec373b728ed93866ad2c21c0a253"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "Only the possessive in the header comment differs",
     "pin": "dd291503ddf320eec6a2ac09ff15e40690cf92571fe1bfce6bc27a10b69a9834"
   },
   "plugins/dforge/scripts/lib/core/finish-lock.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds flSettledJson, a write-free preview of settle for its own callers; the session-lock and spawnFound fixes are on both",
     "pin": "cb9b3c61cfbbe3ef7c536e45f9485643e276185a159b3c65af39d9cf17b8006c"
   },
   "plugins/dforge/scripts/lib/core/in-flight.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds service and timer roles from config/services.json and reads launches from its session state file; dagents keeps the plain transcript scan",
     "pin": "948f0d8d0075ab55d6b68cc7d91a72d20f939234cf090766a09d779fb549f42e"
   },
   "plugins/dforge/scripts/lib/core/lock.mjs": {
@@ -132,7 +132,7 @@
     "pin": "738cf8684179ecc68c03f25734cf831dd4a97074036f25c685cc796fef35d928"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes are on both",
     "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
@@ -140,11 +140,11 @@
     "pin": "576ce9470a0c2b70acec23f023e69646984dbb3bc8a09a211a3ea0eeef17d550"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "Same as roadmap.mjs: dforge guards resolution calls against its darkmem store setup exiting, which dagents' local store cannot do; the fsPath fix is on both",
     "pin": "3baa3a3bf6ea3f0af0b61b291b24f6d315d4eeb4042e0c2a48455adf750f5c66"
   },
   "plugins/dforge/scripts/lib/core/roadmap.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge wraps docs-root and name resolution in captured() because its darkmem store setup can exit; dagents' local-only store setup cannot, so it calls them directly",
     "pin": "d0c63ceaaa1b6c3338df79966a0f564c2ca9ec8591cf27804a9788fae4c6bfe0"
   },
   "plugins/dforge/scripts/lib/core/route.mjs": {
@@ -156,7 +156,7 @@
     "pin": "72624b45731ddd27fc0ffde1cbd8b0ca56f3bc6f2f1977191a19487f46acc788"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents adds umMarkRequest to read the USAGE_MARK request variables for its callers; the spawnFound fix is on both",
     "pin": "af6b3c6a3ed7552b8574c4126635504a06803d94a8447b05f8d8ecf2cb7da127"
   },
   "plugins/dforge/scripts/lib/depth.sh": {
@@ -164,35 +164,35 @@
     "pin": "6a7541728bd7ac5642f6bd990a5d980b3f8c4d07cb53060b85af2de0cee753c8"
   },
   "plugins/dforge/scripts/lib/dforge-config.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock",
     "pin": "30f6ca712d6bbc18c49563ec3df1afd40c8022b1750187347e9ee2e51c1f728e"
   },
   "plugins/dforge/scripts/lib/dforge-dir.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge flags an unmigrated ~/.dr-superpowers darkmem home; dagents skips darkmem's leftovers in ~/.dr-forge and detects dforge 4 and 5 layouts; the primary-root fix is on both",
     "pin": "e06eb4217cd09b4e638564bc62bdae375b002a4660829cd1c83abe7e8b0fb6aa"
   },
   "plugins/dforge/scripts/lib/dforge-env.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents sets DAGENTS_NO_IMPORT when reading a setting, so the read cannot trigger its first-run dr-cockpit import; dforge has no such import",
     "pin": "acfa014858fee588d0ea2deb07ac7bd2dbba3c534ffa21aaee830a3f892950fa"
   },
   "plugins/dforge/scripts/lib/dforge-home-migrate.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge renames mirrors, stores records and darkmem documents; dagents drops darkmem keys, leaves mirror/stores.json alone, refuses darkmem-held families and copies 4.x settings and variable names; the missing fix is deferred to register row 28",
     "pin": "6c5f4e88744bd1d4f5e9b53a44efbffc271ab36d9e640791087e1cecbcd8ef75"
   },
   "plugins/dforge/scripts/lib/executor-session.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds a review-off helper its gate uses; dagents sources seams.sh for its clock seam, since its lane-keeping gate rewrites the whole file instead",
     "pin": "6a10b11fd15ea051c0029001ed42a1c596a0c8381e6722a1788ee93ad9de6514"
   },
   "plugins/dforge/scripts/lib/finish-lock.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents still keeps fl_settled_json, which nothing calls any more; dforge removed it when its lock refusals began taking JSON from the Node port. The rest of the file is the same on both sides",
     "pin": "177bf803522274324be292de41a1f4983b8c9a28f8e1e16e057a0f03bb40a218"
   },
   "plugins/dforge/scripts/lib/heavy-slot.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "The two files are the same; the only diff is the renaming of DR_HEAVY_RUN_DIR, which both files really spell the same",
     "pin": "0ca40d944c3310967133594120824ade071a275455123deabd4ccbb42f271c03"
   },
   "plugins/dforge/scripts/lib/in-flight.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge classifies shell launches as work, service or timer from config/services.json and trusts the cockpit session file's launches; dagents scans the transcript only and counts every launch",
     "pin": "7a0f56dd721f4d62442a291c7e019f3df49321a33ec5d27cae81fc7fe67f132e"
   },
   "plugins/dforge/scripts/lib/lock.sh": {
@@ -204,7 +204,7 @@
     "pin": "06d6b3237a2d675ebaf9446b4510a6edc3af33bb2c0b3364a4f30905c4b2598f"
   },
   "plugins/dforge/scripts/lib/roots.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge resolves documents and progress through darkmem-config.mjs with mirror, shared-resolution and project helpers; dagents keeps both in the checkout and also maps docs/dforge names to docs/dagents",
     "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
@@ -216,27 +216,27 @@
     "pin": "e9e2c2dd7eaa200cf9e75cf92ad6061ed1fd40487449a677e333d3a52d46d75d"
   },
   "plugins/dforge/scripts/lib/snapshot.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents sources its env helper directly where dforge gets it through plan.sh; the section-1 trim, handoff-age and session-handoff fixes are on both",
     "pin": "4e958655af4575c676ef912e71b498aef9861dc6fb2bb0f8d88811c80e898f9e"
   },
   "plugins/dforge/scripts/lib/stand-down.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge maps the session id to its marker name with a bash substitution, avoiding a fork, where dagents pipes it through tr; both give the same name for the ASCII session ids the hooks write",
     "pin": "667b5e5a68175d3022757fe2c559ecf73b845fecc5bba19abd6efcb150c997da"
   },
   "plugins/dforge/scripts/lib/ui-ux.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "uiux_ran_skill counts matches into a variable on dforge and discards grep -c output on dagents; both keep the status past an early-exit reader, and the other fixes are on both",
     "pin": "633307c2deee2d56ab989f841e26504c09b33a2ca61dde69dce5768f3f65d737"
   },
   "plugins/dforge/scripts/plan-amend": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents passes --no-probe to plan-lint, whose executor-lane probe only dagents has; dforge's comment names the darkmem ledger directory; the report and lint-status fix is on both",
     "pin": "217780e22cb2336f86f8a3fd7ed84b3f0ecd2556e18b5cbd06e80f58395f44fc"
   },
   "plugins/dforge/scripts/plan-lint": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents keeps Implementer, Executor lanes with probe, subagent mode and parallel waves; dforge retired those, added the task-path check and resolves roots via plan_root for darkmem mirror plans",
     "pin": "408305f9d48e35cddbfbdfdcc229ebaa3f6d3839cdf230379a096165e5559ce5"
   },
   "plugins/dforge/scripts/repo-audit": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge lists and recomputes darkmem-mirror ledgers and handoffs; dagents drops the mirror and adds a dforge 4.x layout notice; every fix commit is present on both sides",
     "pin": "9198b3b815c7de3d2c50e4b1cdde829d8e67be2d8f83fc3798fe846ccabc43ba"
   },
   "plugins/dforge/scripts/review-route": {
@@ -244,11 +244,11 @@
     "pin": "f3e1ad19aea419ac4bb59a04954184b2bc5355702043c120b44b851bddc80203"
   },
   "plugins/dforge/scripts/run-codex-review.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dagents adds a light tier, auto-run quota skips, panelFailures counting and thread fields its client reads; dforge adds a reason= field to every status line and keeps the usage header",
     "pin": "0eac1fd3b45ceaa20a4fb15b11369b8d6f042722b2524eb76df77fb3b51e8528"
   },
   "plugins/dforge/scripts/sdd-workspace": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds a --path-only flag for its Codex workflow callers; the refusal of a workspace whose ledger names another plan is on both",
     "pin": "004b363f9a2a8613a7d6629c09387eb873cf9e7399a42761d4fe4c33d9112072"
   },
   "plugins/dforge/scripts/seat-floor": {
@@ -256,15 +256,15 @@
     "pin": "45cd6234293422c495116dcb738f77cffc81b290403422275834290c078cd313"
   },
   "plugins/dforge/scripts/session-start.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds darkmem sync, store sharing, a no-node store notice, parallel probes and a skip when no config file exists; dagents adds the dforge 4.x layout notice and its own watchdog runner; the missing fix is deferred to register row 32",
     "pin": "af02f05fae02674c4b820b9e579bedd3f554d65f8b499b865e69bfda0b0755cf"
   },
   "plugins/dforge/scripts/suite-run": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "The only diff is the renaming of DR_HEAVY_RUN_HELD, which both files really spell the same; every fix commit on either side is present on both",
     "pin": "3ea345882935f8267ce0dd1d6e18fe6340fad28fed210b9c9448b80806f24fcd"
   },
   "plugins/dforge/scripts/task-brief": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge has --open (ledger open line, task checks from gates), the plan-header.md pointer and the workspace refusal; dagents has delegated-task dispatch lines and risk-3 marks for Codex-native inline plans",
     "pin": "97d5466c8659bb336d9d453764701970093848d876b1d4637018036eba5e1a7b"
   },
   "plugins/dforge/scripts/task-step": {
@@ -272,27 +272,27 @@
     "pin": "3ec4fcce84a012e61ee51c83ff81f0f4f5c557816972017eea2464db3d02872f"
   },
   "plugins/dforge/scripts/turn-end.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge adds a cross-repo run lookup via the session binding plus cd-prefix hint, darkmem roadmap closed counts and store sharing, service filtering, one jq read and an earlier ledger check for speed",
     "pin": "18a88f144c736be848504c2e04fd31763fa548c58530e6ef74e213e9d5676160"
   },
   "plugins/dforge/scripts/turn-start.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge reads its hook fields in one jq call and records the darkmem roadmap closed count each turn; dagents has no darkmem store and reads fields with CR stripped per call",
     "pin": "ec1b73060c1bd06bb781d66b7295e960976e428c9763781cccd4d50f9adb3a94"
   },
   "plugins/dforge/scripts/ui-edit-hook.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge reads its hook fields in one jq -j call and strips CR from git's output; dagents reads them with one jq -r call each and strips no CR; the mark-after-print fix is on both; the missing fix is deferred to register row 31",
     "pin": "1ae7f404a8f470e040b6a4167e8fef163dfe67e4a365f4517344429d0faa4d94"
   },
   "plugins/dforge/scripts/ui-turn-end.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge parses hook input in one jq call, passes early when no UI file differs from the base, and holds only for work or timer launches; dagents checks ask markers and ledgers earlier and holds on any launch",
     "pin": "dce33eb9d46f9c2153be95d911c5ffb523c092fce4f2afc05462a8e756bb7dee"
   },
   "plugins/dforge/scripts/workflow-guard.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "The two files are the same; the only diff is the renaming of dforge in the sibling list and header",
     "pin": "d363e1cf818932fe1be6cbed129b5bf6e82b26e31d0c6a2d8b9df1fa7b3cfeef"
   },
   "plugins/dforge/scripts/workspace": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
+    "reason": "dforge alone refuses a workspace while documents live in darkmem; all other workspace fixes, including the plain-launch guard, are on both sides",
     "pin": "a24d670e9b1f3a88ca912f56f849e2c725354068e615ffd8c1611ae26cf05e40"
   }
 }

@@ -114,3 +114,9 @@ test('A14: validate-repository fails on an unlisted differing pair', t => {
 test('A16: the repository passes', () => {
   assert.deepEqual(pairFailures(ROOT), []);
 });
+
+test('A17: no pair is pinned as unreviewed', () => {
+  const pins = JSON.parse(readFileSync(join(ROOT, 'scripts/plugin-pairs.json'), 'utf8'));
+  assert.deepEqual(Object.keys(pins).filter(p => pins[p].reason.includes('unreviewed drift')), []);
+  assert.deepEqual(pairFailures(ROOT), []);
+});
