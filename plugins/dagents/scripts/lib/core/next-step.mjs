@@ -1384,7 +1384,15 @@ function compute(argv, opts) {
 
   // copies_of KEY — every handoff of KEY in every checkout and the mirror.
   const copiesOf = (k) => dagentsHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
-  const fileQuestions = (file) => openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
+  // A copy in another checkout can be removed by that checkout's sweep while
+  // this one reads it: a copy gone mid-read carries no questions.
+  const fileQuestions = (file) => {
+    try {
+      return openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
+    } catch {
+      return [];
+    }
+  };
 
   // release_claim KEY — remove this session's claim on KEY.
   const releaseClaim = (k) => {
