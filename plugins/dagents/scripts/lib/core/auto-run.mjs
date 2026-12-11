@@ -8,7 +8,7 @@ import {
 import { failAt, isoNow, now } from './env.mjs';
 import { flCaller, flFile, flIsCaller, flJson, flSettle, flSettleForRun, flState } from './finish-lock.mjs';
 import { lockBase, replace } from './lock.mjs';
-import { msysVar, spawnFound, strerror, toNative } from './paths.mjs';
+import { msysVar, nativePaths, spawnFound, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFiles, dagentsName, dagentsResolve, dagentsStoresInit, planLedger,
   planLedgerAny, planLocate,
@@ -194,13 +194,63 @@ function fromState(each) {
   return rc;
 }
 
-function pending(args) {
+function pendingCmd(args) {
   if (args.length !== 0) return usage();
   if (!bound()) return 3;
   return fromState((state, lines) => {
     lines.push(pendingOf(state) ?? 'none');
     return 0;
   });
+}
+
+// ---- the calls a hook makes in process ---------------------------------------
+
+// FN as the command runs it for a hook: ROOT in place of the working
+// directory, SESSION of --session, and NATIVE for a caller whose paths are
+// all native. dagents resolves runs only in the working directory's
+// repository and prints no budget line, so the resolveLocal and noBudgetLine
+// options change nothing here. An option left undefined keeps what the
+// process has. The version check runs as the command runs it, except for
+// stop. What FN prints is kept from the hook's own output: [FN's value, its
+// stdout, its stderr].
+function scoped({ root, session, native = false }, fn, { versionCheck = true } = {}) {
+  const vars = { AR_SESSION: session ?? process.env.AR_SESSION ?? process.env.CLAUDE_CODE_SESSION_ID ?? '' };
+  for (const name of ['AR_RUN_FILE', 'AR_RUN_FILE_SESSION']) vars[name] = process.env[name];
+  const kept = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
+  const cwd = process.cwd();
+  const said = { out: '', err: '' };
+  const { write: outWrite } = process.stdout;
+  const { write: errWrite } = process.stderr;
+  const set = (values) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  try {
+    set(vars);
+    process.stdout.write = (text) => { said.out += text; return true; };
+    process.stderr.write = (text) => { said.err += text; return true; };
+    if (root !== undefined) process.chdir(root);
+    const value = (native ? nativePaths : (f) => f())(() => {
+      arPathCache();
+      if (versionCheck) arVersionCheck();
+      return fn();
+    });
+    return [value, said.out, said.err];
+  } finally {
+    process.stdout.write = outWrite;
+    process.stderr.write = errWrite;
+    if (root !== undefined) process.chdir(cwd);
+    set(kept);
+  }
+}
+
+// The bound run's pending action, 'none' with none, or null when no run is
+// bound to SESSION (the command's exit 3).
+export function pending(options = {}) {
+  const [rc, printed] = scoped(options, () => pendingCmd([]));
+  return rc === 0 ? sub(printed) : null;
 }
 
 // (.KEY // [])[] printed by TEXT, each line; 5 where jq fails.
@@ -252,6 +302,13 @@ function decision(args) {
     });
   }
   return usage();
+}
+
+// ruling add TEXT as the command makes it: ok, or the refusal it prints on
+// stderr as error, its trailing newlines cut as $(…) cuts them.
+export function rulingAdd({ text, ...options }) {
+  const [rc, , said] = scoped(options, () => ruling(['add', text]));
+  return { ok: rc === 0, error: rc === 0 ? '' : sub(said) };
 }
 
 function ruling(args) {
@@ -422,7 +479,7 @@ function cdPrefixText(dir) {
   return top === null ? null : `cd ${quote(top)} && `;
 }
 
-function cdPrefix(args) {
+function cdPrefixCmd(args) {
   if (!(args.length === 0 || (args.length === 2 && args[0] === '--dir' && args[1]))) return usage();
   // A named directory needs no run: the pane's Resume button asks from a
   // session that owns none.
@@ -431,6 +488,12 @@ function cdPrefix(args) {
   if (text === null) return 4;
   out(text);
   return 0;
+}
+
+// The bound run's cd prefix, or '' where the command prints none or fails.
+export function cdPrefix(options = {}) {
+  const [rc, printed] = scoped(options, () => cdPrefixCmd([]));
+  return rc === 0 ? printed : '';
 }
 
 // reviewSkipped: 0 while FAMILY's recorded skip lasts, 1 when it does
@@ -1273,6 +1336,11 @@ function stop(args) {
   return arStop(reason);
 }
 
+// stop --reason REASON on the bound run: true when it stopped.
+export function stopRun({ reason, ...options }) {
+  return scoped(options, () => stop(['--reason', reason]), { versionCheck: false })[0] === 0;
+}
+
 // The cockpit rebinds from the session that replaced the cleared one, so no
 // session check applies: the waiting clear is what authorises the rebind.
 function rebind(args) {
@@ -1757,10 +1825,17 @@ const TOTALS = ['compactionSeconds', 'holds', 'stalls', 'apiErrors', 'reconcileP
 
 // arTotal: no binding check, so a hook of the owning session books even while
 // the binding moves; a stopped or finished run is left as it is.
-function arTotal(name) {
+// ACTIVEONLY leaves the file of a run already inactive unwritten; COUNTED,
+// when given, is set once the total moved.
+function arTotal(name, { activeOnly = false, counted = {} } = {}) {
   const path = arPath();
   if (path === null || !isFile(path)) return 1;
-  return lockedStatus(path, () => arPut(path, (s) => (s.active === true ? addTotal(s, name, 1) : s)));
+  if (activeOnly && readJson(path)?.active !== true) return 0;
+  return lockedStatus(path, () => arPut(path, (s) => {
+    if (s.active !== true) return s;
+    counted.yes = true;
+    return addTotal(s, name, 1);
+  }));
 }
 
 function total(args) {
@@ -1768,6 +1843,14 @@ function total(args) {
   if (arTotal(args[0]) === 0) return 0;
   warn('auto-run: no auto run in this checkout');
   return 3;
+}
+
+// total holds: true when the hold was counted, false for no run or one no
+// longer active, whose file is left as it is.
+export function totalHolds(options = {}) {
+  const counted = {};
+  scoped(options, () => arTotal('holds', { activeOnly: true, counted }));
+  return counted.yes === true;
 }
 
 // reviewSkip: skipped until UNTIL, or for 5 hours; a second quota failure
@@ -1831,7 +1914,7 @@ function switchCmd(args) {
 }
 
 const COMMANDS = {
-  status, pending, counters, list, 'cd-prefix': cdPrefix, decision, ruling, 'review-skipped': reviewSkipped,
+  status, pending: pendingCmd, counters, list, 'cd-prefix': cdPrefixCmd, decision, ruling, 'review-skipped': reviewSkipped,
   start, resume, attach, 'setup-branch': setupBranch, clear, rebind, stop, phase, 'task-complete': taskCompleteCmd,
   compacted, failure, stalled, 'api-error': apiError, total, 'review-skip': reviewSkip, resumed, carried,
   switch: switchCmd,

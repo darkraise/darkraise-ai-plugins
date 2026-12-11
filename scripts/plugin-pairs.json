@@ -104,8 +104,8 @@
     "pin": "f096d643695fd77e541ff748fc7bba9f880231269b0a11556ef293fb2df6ba10"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
-    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark",
-    "pin": "5069cdb6cdc2fec4bf736c0cd34cdb7aa49fed9a7874ab02cd1fb3599803539a"
+    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark; both export the hook calls (pending, totalHolds, stopRun, rulingAdd, cdPrefix) through scoped, whose dagents twin ignores resolveLocal and noBudgetLine and whose totalHolds logs no hold row there",
+    "pin": "d5b769f018d1731dd9c2a6bbbe270bd8cb129a83bacc2084520f888c0f2e7a52"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
     "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
@@ -136,8 +136,8 @@
     "pin": "df4b10a690d63d6f75526dad8d8731944579d42b1a45c942a569f14c3d8913e2"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
-    "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes are on both",
-    "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
+    "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes and the nativePaths scope are on both",
+    "pin": "302e3ecd87875dde1d5b512288fe243c946a3f9cdda472e4b2808d5b1ca45225"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
     "reason": "dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, and dagents keeps every root local and also reads docs/dforge names; the resolver moved to stores.mjs in both, and both share planIsCodex; dagents alone keeps the task-text and score readers and planAmendmentsReady, which moves amendments without replacing a published file",
