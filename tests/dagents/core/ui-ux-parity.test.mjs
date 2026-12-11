@@ -1,6 +1,8 @@
 // Each function lib/ui-ux.sh keeps against its node export, on the fixtures
 // ui-proof.test.sh uses: a profile with **UI paths:**, no profile, and file
-// names git would quote.
+// names git would quote. The node exports whose shell function went with the
+// bash Stop hooks (uiuxFilter, uiuxChanged, uiuxRanSkill) are checked against
+// the kept uiux_is_ui, git and fixed expectations.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +24,7 @@ for (const name of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID', 'AR_SESSION',
 
 const repo = `${root}/repo`;
 const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', repo, ...args], { stdio: 'ignore' });
+const gitZ = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).split('\0').filter(Boolean);
 execFileSync('git', ['init', '-q', repo]);
 mkdirSync(`${repo}/src`);
 writeFileSync(`${repo}/src/App.tsx`, 'export const App = () => null;\n');
@@ -92,15 +95,24 @@ test('kept functions', async (t) => {
       const bashUi = bash(isUi, [], `${SAMPLE.join('\n')}\n`, { GLOBS: globs.join('\n') }).lines.map((v) => v === '1');
       assert.deepEqual(SAMPLE.map((p) => ui.uiuxIsUi(p, globs)), bashUi);
       assert.ok(bashUi.includes(true) && bashUi.includes(false), 'uiux_is_ui matches some and not others');
-      assert.deepEqual(ui.uiuxFilter(SAMPLE, globs), bash('uiux_filter', [repo], `${SAMPLE.join('\n')}\n`).lines);
-      assert.deepEqual(ui.uiuxChanged(repo, 'HEAD', { native: true }), bash('uiux_changed', [repo, 'HEAD']).lines);
+      assert.deepEqual(ui.uiuxFilter(SAMPLE, globs), SAMPLE.filter((_, i) => bashUi[i]));
+      const changed = [...gitZ('diff', '-z', '--no-renames', '--name-only', 'HEAD', '--'), ...gitZ('ls-files', '-z', '-o', '--exclude-standard')];
+      const want = changed.filter((f) => bash('uiux_is_ui "$1" "$GLOBS"', [f], undefined, { GLOBS: globs.join('\n') }).ok);
+      assert.deepEqual([...ui.uiuxChanged(repo, 'HEAD', { native: true })].sort(), [...new Set(want)].sort());
     });
   }
   useProfile('none');
 });
 
-test('changed fails as the shell does on a base git cannot read', () => {
-  assert.equal(bash('uiux_changed', [repo, 'no-such-ref']).ok, false);
+test('filter: 50000 paths in under 10 s', () => {
+  useProfile('none');
+  const big = Array.from({ length: 50000 }, (_, i) => `src/m${i % 500}/f${i}.${i % 10 ? 'ts' : 'tsx'}`);
+  const start = Date.now();
+  assert.equal(ui.uiuxFilter(big, ui.uiuxGlobs(repo, { native: true })).length, 5000);
+  assert.ok(Date.now() - start < 10000);
+});
+
+test('changed throws on a base git cannot read', () => {
   assert.throws(() => ui.uiuxChanged(repo, 'no-such-ref', { native: true }));
 });
 
@@ -130,7 +142,5 @@ test('ran skill', () => {
       { type: 'user', message: { content: [{ type: 'text', text: 'ui-ux please' }] } }]),
     `${root}/missing.jsonl`,
   ];
-  const got = cases.map((file) => ui.uiuxRanSkill(file));
-  assert.deepEqual(got, cases.map((file) => bash('uiux_ran_skill', [file]).ok));
-  assert.deepEqual(got, [true, true, false, false]);
+  assert.deepEqual(cases.map((file) => ui.uiuxRanSkill(file)), [true, true, false, false]);
 });

@@ -217,7 +217,7 @@
   },
   "plugins/dforge/scripts/lib/in-flight.sh": {
     "reason": "dforge classifies shell launches as work, service or timer from config/services.json and trusts the cockpit session file's launches; dagents scans the transcript only and counts every launch",
-    "pin": "5d8bd0d3e3ab5631926c1e74977128ab6030cf7bbe5d08a996050495959c8208"
+    "pin": "68873765dfb1714d38cb3ff4c8d87843f3f8e2a9c40921e700e2c484e4acf4b0"
   },
   "plugins/dforge/scripts/lib/lock.sh": {
     "reason": "dagents' copy differs only in three comments: no darkmem mention, and the earlier-release note names dagents-migrate's locks",
@@ -225,11 +225,11 @@
   },
   "plugins/dforge/scripts/lib/plan.sh": {
     "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep",
-    "pin": "06d6b3237a2d675ebaf9446b4510a6edc3af33bb2c0b3364a4f30905c4b2598f"
+    "pin": "05854f0f36bc0034bfe3d1db5d5ed4f284793703bd10d12b5cd32325cdfa02ff"
   },
   "plugins/dforge/scripts/lib/roots.sh": {
     "reason": "dforge resolves documents and progress through darkmem-config.mjs with mirror, shared-resolution and project helpers; dagents keeps both in the checkout and also maps docs/dforge names to docs/dagents",
-    "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
+    "pin": "f6b5c16d68b48d69ad1a588c1b6af4afed489452658d60400eb41efae8384b51"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
     "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs",
@@ -246,10 +246,6 @@
   "plugins/dforge/scripts/lib/stand-down.sh": {
     "reason": "dforge maps the session id to its marker name with a bash substitution, avoiding a fork, where dagents pipes it through tr; both give the same name for the ASCII session ids the hooks write",
     "pin": "667b5e5a68175d3022757fe2c559ecf73b845fecc5bba19abd6efcb150c997da"
-  },
-  "plugins/dforge/scripts/lib/ui-ux.sh": {
-    "reason": "uiux_ran_skill counts hits in a variable in dforge and tests grep -c's status in dagents; same verdict",
-    "pin": "04ade0141ce9092c99de2e23a5aaaecc1a91fcd604b4647080f491dfe0c0cd5d"
   },
   "plugins/dforge/scripts/plan-amend": {
     "reason": "dagents passes --no-probe to plan-lint, whose executor-lane probe only dagents has; dforge's comment names the darkmem ledger directory; the report and lint-status fix is on both",

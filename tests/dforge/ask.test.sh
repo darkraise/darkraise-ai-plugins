@@ -24,12 +24,20 @@ cockpit_ack_start "$HOME"
 unset CLAUDE_CONFIG_DIR CLAUDE_CODE_SESSION_ID AR_SESSION DFORGE_BUDGET CLAUDE_PROJECT_DIR
 TURNS="$HOME/.claude/dforge/sessions/turns"; mkdir -p "$TURNS"
 
-# --- the marker rule (lib/ask-marker.sh) ---
+# --- the marker rule (lib/ask-marker.sh, lib/core/endings.mjs) ---
 . "$P/scripts/lib/ask-marker.sh"
 check "the marker sits beside the stamp" "$(ask_marker_path 'ab:c 1')" "$TURNS/ab-c-1.asked"
 LR="$TMP/sdd"; DOCS="$TMP/docs"; mkdir -p "$LR/p" "$DOCS/plans"
 STAMP="$TURNS/s-lib"; touch "$STAMP"
-rel() { ask_marker_released "$STAMP" "$LR" "$DOCS" && echo released || echo held; }
+# released [STAMP LEDGER_ROOT DOCS]: the Stop hooks' marker rule, endings.mjs's
+# askMarkerReleased, on native paths.
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+ENDINGS="$(nat "$P/scripts/lib/core/endings.mjs")"
+released() {
+  node --input-type=module -e 'const [url, ...a] = process.argv.slice(1); const { askMarkerReleased } = await import(url);
+process.stdout.write(askMarkerReleased(...a) ? "released" : "held");' "file:///${ENDINGS#/}" "$(nat "$1")" "$(nat "$2")" "$(nat "$3")"
+}
+rel() { released "$STAMP" "$LR" "$DOCS"; }
 check "no marker: held" "$(rel)" "held"
 sleep 1; printf 'q\n' > "$STAMP.asked"
 check "a marker newer than the stamp: released" "$(rel)" "released"
@@ -42,7 +50,7 @@ check "completed.md written after the marker: held" "$(rel)" "held"
 sleep 1; touch "$STAMP.asked"; sleep 1; touch "$DOCS/roadmap.md"
 check "roadmap.md written after the marker: held" "$(rel)" "held"
 sleep 1; touch "$STAMP.asked"
-check "empty roots are skipped" "$(ask_marker_released "$STAMP" "" "" && echo released || echo held)" "released"
+check "empty roots are skipped" "$(released "$STAMP" "" "")" "released"
 sleep 1; touch "$STAMP"
 check "a marker older than the stamp: held" "$(rel)" "held"
 

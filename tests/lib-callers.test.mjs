@@ -13,7 +13,8 @@ const UNCALLED = {
   dagents: ['ar_beat_file', 'depth_name', 'fl_settled_json'],
 };
 
-// Deleted with the shell bodies of auto-run and next-step.
+// Deleted with the shell bodies of auto-run and next-step, and with the bash
+// Stop and edit hooks.
 const DELETED = {
   dforge: [
     'spec_plans', '_spec_plan_files',
@@ -34,6 +35,10 @@ const DELETED = {
     'ar_prompt_names_plan', 'ar_switch', 'ar_clear', 'ar_rebind', 'ar_rebind_locked', 'ar_resumed',
     'ar_progress_mark', 'ar_capped', 'ar_api_error', 'ar_decision_add', 'ar_decision_list', 'ar_decision_clear',
     'ar_ruling_add', 'ar_ruling_list',
+    // Freed by the node Stop and edit hooks (node hooks phase 1).
+    'last_message', 'ending_released_any', 'ending_turn_record', '_ending_field', 'ask_marker_released',
+    'inflight_queued', 'plan_final_review_state', '_plan_touches_code', 'dforge_ledger_root', 'uiux_filter',
+    'uiux_changed', 'uiux_ran_skill',
   ],
   dagents: [
     'spec_plans', '_spec_plan_files',
@@ -51,6 +56,10 @@ const DELETED = {
     'ar_owner_handoff', 'ar_plan_checkout', 'ar_handoff', 'ar_prompt_names_plan', 'ar_switch', 'ar_clear',
     'ar_rebind', 'ar_rebind_locked', 'ar_resumed', 'ar_capped', 'ar_api_error', 'ar_decision_add',
     'ar_decision_list', 'ar_decision_clear', 'ar_ruling_add', 'ar_ruling_list',
+    // Freed by the node Stop and edit hooks (node hooks phase 1).
+    'last_message', 'ending_released_any', 'ending_turn_record', '_ending_field', 'ask_marker_released',
+    'inflight_queued', 'plan_final_review_state', '_plan_touches_code', 'dagents_ledger_root', 'uiux_filter',
+    'uiux_changed', 'uiux_ran_skill',
   ],
 };
 

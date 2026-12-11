@@ -52,68 +52,6 @@ uiux_is_ui() {
   return 1
 }
 
-# uiux_filter ROOT — the UI paths among the repository-relative paths on stdin,
-# matched as uiux_is_ui matches one. One awk pass: a bash loop over every
-# tracked file ran past the Stop hook's timeout in a large repository.
-uiux_filter() {
-  UIUX_INC=$(uiux_globs "$1") UIUX_EXC=$UIUX_EXCLUDE_GLOBS LC_ALL=C awk '
-    # A bash case pattern as an anchored regex: * and ? cross /, [!...] negates.
-    function re(g,   out, i, n, c, j, k) {
-      out = "^"; n = length(g)
-      for (i = 1; i <= n; i++) {
-        c = substr(g, i, 1)
-        if (c == "*") out = out ".*"
-        else if (c == "?") out = out "."
-        else if (c == "\\" && i < n) { i++; out = out lit(substr(g, i, 1)) }
-        else if (c == "[") {
-          j = i + 1
-          if (substr(g, j, 1) == "!" || substr(g, j, 1) == "^") j++
-          if (substr(g, j, 1) == "]") j++
-          # [:name:], [=c=] and [.c.] are one unit: their inner ] does not end the set.
-          while (j <= n && substr(g, j, 1) != "]") {
-            if (substr(g, j, 1) == "[" && index(":=.", substr(g, j + 1, 1)) && j + 1 <= n) {
-              k = index(substr(g, j + 2), substr(g, j + 1, 1) "]")
-              if (k) { j += k + 3; continue }
-            }
-            j++
-          }
-          if (j > n) { out = out lit(c); continue }
-          c = substr(g, i + 1, j - i - 1); sub(/^!/, "^", c)
-          out = out "[" c "]"; i = j
-        } else out = out lit(c)
-      }
-      return out "$"
-    }
-    function lit(c) { return c ~ /[A-Za-z0-9_\/ -]/ ? c : (c == "\\" ? "\\\\" : c == "^" ? "\\^" : "[" c "]") }
-    BEGIN {
-      inc = any(ENVIRON["UIUX_INC"], "\n"); exc = any(ENVIRON["UIUX_EXC"], " ")
-    }
-    # One alternation per list, not a loop over patterns: gawk caches only the
-    # last dynamic regex an expression saw, so cycling patterns recompiled one
-    # per test and 50000 paths took seconds instead of a tenth of one.
-    function any(list, sep,   g, n, k, out) {
-      n = split(list, g, sep)
-      for (k = 1; k <= n; k++) if (g[k] != "") out = out (out == "" ? "" : "|") "(" re(g[k]) ")"
-      return out
-    }
-    $0 == "" || inc == "" { next }
-    exc != "" && $0 ~ exc { next }
-    $0 ~ inc { print }
-  '
-}
-
-# uiux_changed ROOT BASE — the UI files that differ between BASE and the
-# working tree, committed or not, deleted ones included, plus untracked ones.
-# Status 1 and no output when git or the filter fails: an empty list would
-# read as no UI change.
-uiux_changed() (
-  set -o pipefail
-  d=$(git -C "$1" diff -z --no-renames --name-only "$2" -- 2>/dev/null | tr '\0' '\n') || exit 1
-  o=$(git -C "$1" ls-files -z -o --exclude-standard 2>/dev/null | tr '\0' '\n') || exit 1
-  out=$(printf '%s\n%s\n' "$d" "$o" | LC_ALL=C sort -u | uiux_filter "$1") || exit 1
-  [ -z "$out" ] || printf '%s\n' "$out"
-)
-
 # uiux_section FILE HEADING — FILE's "## HEADING" section up to the next "## "
 # heading, fenced lines included; a "## " line inside a fence does not end it.
 uiux_section() {
@@ -164,18 +102,4 @@ uiux_items() {
     ' <<<"$text"
     echo
   done
-}
-
-# uiux_ran_skill TRANSCRIPT — status 0 when the transcript shows a Skill tool
-# call for dagents:ui-ux (or ui-ux) or a typed /dagents:ui-ux command.
-uiux_ran_skill() {
-  [ -n "${1:-}" ] && [ -f "$1" ] || return 1
-  jq -rR 'fromjson? | objects
-    | if .type? == "assistant" then
-        .message.content? | arrays | .[] | select(.type? == "tool_use" and .name? == "Skill")
-        | .input.skill? | strings | select(. == "dagents:ui-ux" or . == "ui-ux")
-      elif .type? == "user" then
-        .message.content? | (if type == "string" then . elif type == "array" then (.[] | select(.type? == "text") | .text?) else empty end)
-        | strings | select(contains("<command-name>/dagents:ui-ux"))
-      else empty end' "$1" 2>/dev/null | grep -c . >/dev/null
 }
