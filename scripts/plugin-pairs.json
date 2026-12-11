@@ -112,8 +112,8 @@
     "pin": "8cef2ac9015dbce273911b4d16f59ff5ab9dd23f8b73b5fc45dd2024aa6219f7"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "dd291503ddf320eec6a2ac09ff15e40690cf92571fe1bfce6bc27a10b69a9834"
+    "reason": "plugin names only: DFORGE/DAGENTS seams, dforge/dagents naming",
+    "pin": "d56892a048f713c4a8fcb800791f1256d6bad47a263b85bfda3d1ca5632b8c3a"
   },
   "plugins/dforge/scripts/lib/core/finish-lock.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
