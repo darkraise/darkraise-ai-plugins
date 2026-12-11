@@ -568,3 +568,263 @@ test('A20: when the last green full run cannot be looked up, plan emits twins=fa
     assert.match(job.stdout + job.stderr, /::error::twins: .*HTTP 403/, label);
   }
 });
+
+// ---------------------------------------------------------------------------
+// A7, A8: next-step clears only the no-plan finish records its session owns
+// ---------------------------------------------------------------------------
+
+const STATE = { dforge: '.dforge', dagents: '.dagents' };
+const ME = 'e5000000-0000-4000-8000-000000000001';
+const OTHER_LIVE = 'a1000000-0000-4000-8000-000000000002';
+const OTHER_GONE = 'a2000000-0000-4000-8000-000000000003';
+const BEFORE_CLEAR = 'a3000000-0000-4000-8000-000000000004';
+const PLAN_REL = 'docs/plans/2026-01-01-demo.md';
+
+// A primary checkout holding a plan, and a linked worktree of it.
+function finishWorld(t, name) {
+  const dir = scratch(t, `finish-${name}`);
+  const home = join(dir, 'home');
+  mkdirSync(home, { recursive: true });
+  const env = cleanEnv({ HOME: home });
+  const repo = join(dir, 'repo');
+  const worktree = join(dir, 'wt');
+  assert.equal(run('git', ['init', '-q', '-b', 'main', repo], { env }).status, 0);
+  write(join(repo, PLAN_REL), '# Demo\n\n**Goal:** g\n\n**Execution:** inline\n\n### Task 1: One\n\nbody\n');
+  write(join(repo, 'docs/specs/2026-01-01-demo-design.md'), '# Spec\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'one');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feat', worktree);
+  const beat = (session, ageSeconds) => write(join(home, '.claude', name, 'sessions', 'cockpit', session), `${epoch() - ageSeconds}\n`);
+  const recordFile = checkout => join(checkout, STATE[name], 'sdd', 'finish.json');
+  // The record finish-choice writes for SESSION (none: a caller with no session id).
+  const record = (checkout, session) => {
+    rmSync(recordFile(checkout), { force: true });
+    const r = run('bash', [scriptOf(name, 'finish-choice'), 'set', 'pr'], { cwd: checkout, env: { ...env, CLAUDE_CODE_SESSION_ID: session } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(recordFile(checkout)), 'finish-choice wrote the no-plan record');
+  };
+  const modes = [
+    ['--complete', ['--complete', PLAN_REL]],
+    ['--kept', ['--kept', PLAN_REL]],
+    ['--adhoc', ['--adhoc', '--phase', 'build', '--next', 'Ship the fix']],
+  ];
+  const nextStep = (args, session) => {
+    const r = run('bash', [scriptOf(name, 'next-step'), ...args], { cwd: worktree, env: { ...env, CLAUDE_CODE_SESSION_ID: session } });
+    assert.equal(r.status, 0, `next-step ${args.join(' ')}: ${r.stderr}${r.stdout}`);
+    return r;
+  };
+  return { repo, worktree, beat, record, recordFile, modes, nextStep };
+}
+
+for (const name of PLUGINS) {
+  test(`A7: ${name}: next-step in a linked worktree keeps the primary's record of another live session or of none`, { skip: POSIX_ONLY, timeout: 180000 }, t => {
+    const w = finishWorld(t, name);
+    w.beat(ME, 0);
+    w.beat(OTHER_LIVE, 0);
+    for (const [mode, args] of w.modes) {
+      w.record(w.repo, OTHER_LIVE);
+      w.nextStep(args, ME);
+      assert.ok(existsSync(w.recordFile(w.repo)), `${mode}: the primary's record of another live session is kept`);
+      assert.equal(JSON.parse(readFileSync(w.recordFile(w.repo), 'utf8')).session, OTHER_LIVE, mode);
+
+      w.record(w.repo, '');
+      assert.equal(JSON.parse(readFileSync(w.recordFile(w.repo), 'utf8')).session, undefined, `${mode}: the fixture record names no session`);
+      w.nextStep(args, ME);
+      assert.ok(existsSync(w.recordFile(w.repo)), `${mode}: the primary's record with no session is kept`);
+    }
+  });
+
+  test(`A8: ${name}: next-step removes a no-plan record of its own or of a gone session, and one with no session in its own checkout`, { skip: POSIX_ONLY, timeout: 240000 }, t => {
+    const w = finishWorld(t, name);
+    w.beat(ME, 0);
+    w.beat(OTHER_LIVE, 0);
+    w.beat(BEFORE_CLEAR, 600);
+    // OTHER_GONE has no beat and no transcript.
+    for (const [mode, args] of w.modes) {
+      for (const [who, session] of [['its own session', ME], ['a session read as gone', OTHER_GONE], ['the session before a /clear', BEFORE_CLEAR]]) {
+        for (const [where, checkout] of [['the primary', w.repo], ['its own checkout', w.worktree]]) {
+          w.record(checkout, session);
+          w.nextStep(args, ME);
+          assert.ok(!existsSync(w.recordFile(checkout)), `${mode}: the record in ${where} of ${who} is removed`);
+        }
+      }
+      w.record(w.worktree, '');
+      w.nextStep(args, ME);
+      assert.ok(!existsSync(w.recordFile(w.worktree)), `${mode}: a record with no session in its own checkout is removed`);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A10: dagents measures against the session's recorded window
+// ---------------------------------------------------------------------------
+
+const projectKey = dir => dir.replace(/[^A-Za-z0-9]/g, '-');
+// A session whose transcript holds TOKENS of context on MODEL, the way a plugin
+// finds it: the session record of the working directory, and the cockpit's
+// state file naming WINDOW (none: no state file).
+function budgetWorld(t, name, { tokens, model, window }) {
+  const dir = scratch(t, `budget-${name}`);
+  const home = join(dir, 'home');
+  const repo = join(dir, 'repo');
+  mkdirSync(home, { recursive: true });
+  const env = cleanEnv({ HOME: home });
+  assert.equal(run('git', ['init', '-q', '-b', 'main', repo], { env }).status, 0);
+  const key = projectKey(repo);
+  const transcript = join(home, '.claude', 'projects', key, 's-1.jsonl');
+  write(transcript, `${JSON.stringify({ type: 'assistant', isSidechain: false, message: { model, usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: tokens } } })}\n`);
+  write(join(home, '.claude', name, 'sessions', `${key}.json`), JSON.stringify({ session_id: 's-1', transcript_path: transcript }));
+  if (window !== undefined) write(join(home, '.claude', name, 'sessions', 'state', 's-1.json'), JSON.stringify({ session: 's-1', updated: epoch(), window, model }));
+  const budget = (...args) => {
+    const r = run('bash', [scriptOf(name, 'context-size'), ...args], { cwd: repo, env });
+    return { status: r.status, line: r.stdout.trim().replace(/, window session file$/, '') };
+  };
+  return budget;
+}
+
+test('A10: a dagents budget line in a session whose recorded window is 200,000 measures against it, as dforge does', { skip: POSIX_ONLY, timeout: 120000 }, t => {
+  for (const [tokens, line, status] of [
+    [50000, 'budget: 50k of 46k (108%) — handoff — source: record', 5],
+    [30000, 'budget: 30k of 46k (65%) — ok — source: record', 0],
+  ]) {
+    const seen = {};
+    for (const name of PLUGINS) {
+      const budget = budgetWorld(t, name, { tokens, model: 'claude-opus-5-5', window: 200000 });
+      seen[name] = budget();
+      assert.deepEqual(seen[name], { status, line }, `${name} at ${tokens} tokens`);
+      seen[`${name}--final`] = budget('--final');
+    }
+    assert.deepEqual(seen['dagents--final'], seen['dforge--final'], 'the same final-phase line');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A11: dagents' spawnFound and the host-blocked hint
+// ---------------------------------------------------------------------------
+
+test('A11: dagents spawnFound with neither stdio nor input gives the child an ignored stdin', { skip: POSIX_ONLY }, async () => {
+  const { spawnFound } = await import(pathToFileURL(join(plugin('dagents'), 'scripts/lib/core/paths.mjs')).href);
+  const probe = ['-c', 'if [ -c /dev/stdin ]; then echo ignored; else echo pipe; fi'];
+  const plain = spawnSync('bash', probe, { encoding: 'utf8', env: cleanEnv() });
+  assert.equal(plain.stdout.trim(), 'pipe', 'a plain spawnSync gives the child a stdin pipe, so the probe tells the two apart');
+  const given = spawnFound('bash', probe, { encoding: 'utf8', env: cleanEnv() });
+  assert.equal(given.status, 0, given.stderr);
+  assert.equal(given.stdout.trim(), 'ignored', 'no stdio and no input: stdin is ignored');
+  const withInput = spawnFound('bash', ['-c', 'cat'], { encoding: 'utf8', input: 'fed', env: cleanEnv() });
+  assert.equal(withInput.stdout, 'fed', 'an input is still delivered');
+  const withStdio = spawnFound('bash', probe, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env: cleanEnv() });
+  assert.equal(withStdio.stdout.trim(), 'pipe', "a caller's stdio is kept");
+});
+
+test('A11: dagents prints the host-blocked hint when a spawn fails with EPERM or EACCES', { skip: POSIX_ONLY, timeout: 60000 }, t => {
+  const dir = scratch(t, 'blocked');
+  const notExecutable = join(dir, 'not-executable');
+  writeFileSync(notExecutable, '#!/bin/sh\nexit 0\n');
+  chmodSync(notExecutable, 0o644);
+  const runEntry = pathToFileURL(join(plugin('dagents'), 'scripts/lib/core/run.mjs')).href;
+  const paths = pathToFileURL(join(plugin('dagents'), 'scripts/lib/core/paths.mjs')).href;
+  const probe = body => run(process.execPath, ['--input-type=module', '-e', `
+    import { runEntry } from ${JSON.stringify(runEntry)};
+    import { spawnFound } from ${JSON.stringify(paths)};
+    process.exitCode = runEntry('probe', () => { ${body} }, []);`], { env: cleanEnv() });
+  const HINT = 'The host blocked a subprocess or file access.';
+  const eacces = probe(`const r = spawnFound(${JSON.stringify(notExecutable)}, []); if (r.error) throw r.error; return 0;`);
+  assert.equal(eacces.status, 1, eacces.stderr);
+  assert.match(eacces.stderr, /EACCES/, 'the spawn failed with EACCES');
+  assert.ok(eacces.stderr.includes(HINT), `EACCES prints the hint: ${eacces.stderr}`);
+  const eperm = probe("throw Object.assign(new Error('spawn blocked'), { code: 'EPERM' });");
+  assert.equal(eperm.status, 1);
+  assert.ok(eperm.stderr.includes(HINT), `EPERM prints the hint: ${eperm.stderr}`);
+  const other = probe("throw Object.assign(new Error('gone'), { code: 'ENOENT' });");
+  assert.equal(other.status, 1);
+  assert.ok(!other.stderr.includes(HINT), 'another error prints no hint');
+});
+
+// ---------------------------------------------------------------------------
+// A14, A15, A16: the cross-plugin pair check in validate-repository.mjs
+// ---------------------------------------------------------------------------
+
+const VALIDATE = join(ROOT, 'scripts/validate-repository.mjs');
+const PAIRS_FILE = 'scripts/plugin-pairs.json';
+
+async function renamer() {
+  return import(pathToFileURL(join(ROOT, 'scripts/dagents-rename.mjs')).href);
+}
+function tracked(dir, ...roots) {
+  return run('git', ['-C', dir, 'ls-files', '-z', '--', ...roots], { timeout: 60000 }).stdout.split('\0').filter(Boolean);
+}
+// The dforge script and hook files that have a dagents counterpart, each with
+// the dforge text after the rename and the counterpart's text.
+async function pairsOf(dir) {
+  const { renamePath, renameText } = await renamer();
+  return tracked(dir, 'plugins/dforge/scripts', 'plugins/dforge/hooks').flatMap(path => {
+    const other = renamePath(path);
+    if (other === path || !existsSync(join(dir, other))) return [];
+    const renamed = Buffer.from(renameText(readFileSync(join(dir, path), 'utf8')), 'utf8');
+    return [{ path, other, renamed, same: renamed.equals(readFileSync(join(dir, other))) }];
+  });
+}
+const listed = dir => JSON.parse(readFileSync(join(dir, PAIRS_FILE), 'utf8'));
+const validate = dir => run(process.execPath, [VALIDATE, dir], { timeout: 120000 });
+
+// The committed tree of this checkout, as its own repository.
+function cloneOfHead(t) {
+  const dir = join(scratch(t, 'pairs'), 'clone');
+  const r = run('git', ['clone', '-q', '--depth', '1', pathToFileURL(ROOT).href, dir], { timeout: 120000 });
+  assert.equal(r.status, 0, r.stderr);
+  return dir;
+}
+
+test('A14: validate-repository fails, naming the path, when a differing pair is not listed', async t => {
+  const dir = cloneOfHead(t);
+  const base = validate(dir);
+  assert.equal(base.status, 0, `the committed tree validates: ${base.stderr}`);
+  const pins = listed(dir);
+  const identical = (await pairsOf(dir)).filter(p => p.same && !pins[p.path]);
+  for (const prefix of ['plugins/dforge/scripts/', 'plugins/dforge/hooks/']) {
+    const pair = identical.find(p => p.path.startsWith(prefix));
+    assert.ok(pair, `an identical pair under ${prefix} exists to drift`);
+    const original = readFileSync(join(dir, pair.other));
+    writeFileSync(join(dir, pair.other), Buffer.concat([original, Buffer.from('\n// drift\n')]));
+    const r = validate(dir);
+    assert.notEqual(r.status, 0, `${pair.other} drifted: ${r.stdout}`);
+    assert.ok(r.stderr.includes(pair.path), `the failure names ${pair.path}: ${r.stderr}`);
+    writeFileSync(join(dir, pair.other), original);
+    assert.equal(validate(dir).status, 0, 'restored, the tree validates again');
+  }
+});
+
+test('A15: validate-repository fails when a listed pair changed since its pin, and when it became identical', async t => {
+  const dir = cloneOfHead(t);
+  const pins = listed(dir);
+  const pairs = (await pairsOf(dir)).filter(p => pins[p.path] && !p.same);
+  assert.ok(pairs.length > 0, 'the tree lists a differing pair');
+  const pair = pairs[0];
+  const original = readFileSync(join(dir, pair.other));
+
+  writeFileSync(join(dir, pair.other), Buffer.concat([original, Buffer.from('\n// changed after the pin\n')]));
+  const stale = validate(dir);
+  assert.notEqual(stale.status, 0, `a listed pair whose content changed fails: ${stale.stdout}`);
+  assert.ok(stale.stderr.includes(pair.path), `the failure names ${pair.path}: ${stale.stderr}`);
+
+  writeFileSync(join(dir, pair.other), pair.renamed);
+  const same = validate(dir);
+  assert.notEqual(same.status, 0, `a listed pair that became identical fails: ${same.stdout}`);
+  assert.ok(same.stderr.includes(pair.path), `the failure names ${pair.path}: ${same.stderr}`);
+
+  writeFileSync(join(dir, pair.other), original);
+  assert.equal(validate(dir).status, 0, 'restored, the tree validates again');
+});
+
+test('A16: validate-repository passes on this tree, and every differing pair is listed with a reason', async () => {
+  const r = validate(ROOT);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  const pins = listed(ROOT);
+  const differing = (await pairsOf(ROOT)).filter(p => !p.same);
+  assert.ok(differing.length > 0, 'the plugins differ somewhere');
+  for (const pair of differing) {
+    assert.equal(typeof pins[pair.path]?.reason, 'string', `${pair.path} is listed`);
+    assert.ok(pins[pair.path].reason.trim().length > 0, `${pair.path} has a reason`);
+  }
+  for (const path of Object.keys(pins)) assert.ok(differing.some(p => p.path === path), `${path} is listed and still differs`);
+});
