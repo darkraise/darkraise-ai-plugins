@@ -201,6 +201,11 @@ export default {
     label: 'Auto run', title: 'Unattended runs',
     description: 'on runs the plan, execution, review and finish unattended once you approve the written spec (Claude Code only; off on Codex). ask offers that once the design is approved. off never runs one.',
   },
+  autoRunAnswerAfter: {
+    type: 'number', default: 30, min: 0, max: 1440, step: 5, unit: 'min', zero: 'off', group: 'Workflow', target: 'dforge', inertWhen: { key: 'autoRun', value: 'off', words: 'no effect while autoRun is off' },
+    label: 'Answer after', title: 'Auto run: answer a question after (minutes)',
+    description: 'In an auto run, a question still unanswered after this long takes each question\'s recommended option, or its first where none is marked, and the run goes on. 0 waits for you.',
+  },
   processBias: {
     type: 'enum', values: ['standard', 'lighter', 'heavier'], default: 'standard', enforcedBy: 'skill', group: 'Process', target: 'dforge',
     label: 'Path bias', title: 'Path bias',
