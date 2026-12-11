@@ -363,7 +363,13 @@ host_patterns() { # every pattern of a grep -qE call on a Host: header in the pl
   done < <(/usr/bin/grep -rhF -e "grep -qE '^(\\*\\*)?Host:" "$S")
 }
 patterns=$(host_patterns)
-check "A8: dagents has nine Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "9"
+check "A8: dagents has two Host: header checks outside plan_is_codex" "$(/usr/bin/grep -c . <<<"$patterns")" "2"
+for text in "Host:${tab}codex" "Host: codex" "**Host:** codex" "Host:${tab}codex${tab}"; do
+  (. "$S/lib/plan.sh" && plan_is_codex "$text"); check "A8: plan_is_codex reads '$text' as codex" "$?" "0"
+done
+for text in "Host:tcodex" "Host:codext" "Host:t codex"; do
+  (. "$S/lib/plan.sh" && plan_is_codex "$text"); check "A8: plan_is_codex does not read '$text' as codex" "$?" "1"
+done
 while IFS= read -r pat; do
   [ -n "$pat" ] || continue
   for mode in linux macos; do
