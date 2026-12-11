@@ -318,7 +318,13 @@ exit 75
 EOF
   chmod +x "$TMP/flock75"
   eval "$(declare -f dr_lock_release | sed 1s/dr_lock_release/_orig_release/)"
-  dr_lock_release() { echo release >> "$FLOCK_LOG"; ls -d "$FLOCK_BASE".* >> "$FLOCK_LOG" 2>&1; _orig_release "$@"; }
+  dr_lock_release() {
+    local rc
+    echo release >> "$FLOCK_LOG"; ls -d "$FLOCK_BASE".* >> "$FLOCK_LOG" 2>&1
+    _orig_release "$@"; rc=$?
+    if [ -d "$FLOCK_BASE.lockd" ]; then echo present; else echo absent; fi >> "$FLOCK_LOG"
+    return "$rc"
+  }
   rm() { case " $* " in *flock-busy*) echo "rm $*" >> "$FLOCK_LOG" ;; esac; command rm "$@"; }
   : > "$FLOCK_LOG"
   DFORGE_FLOCK="$TMP/flock75" dr_locked "$TMP/f" true 2>> "$FLOCK_LOG"; status=$?
@@ -326,9 +332,9 @@ EOF
   eval "$(declare -f _orig_release | sed 1s/_orig_release/dr_lock_release/)"
   unset -f _orig_release
   check "A11: a busy flock returns 1" "$status" "1"
-  check "A11: the directory is released before the busy line" \
-    "$(grep -v "^$TMP/f\." "$FLOCK_LOG" | sed -n '1,2p' | tr '\n' '|')" \
-    "release|dforge: $TMP/f is locked by another process (flock)|"
+  check "A11: the directory is gone before the busy line" \
+    "$(grep -v "^$TMP/f\." "$FLOCK_LOG" | sed -n '1,3p' | tr '\n' '|')" \
+    "release|absent|dforge: $TMP/f is locked by another process (flock)|"
   check "A11: the busy line prints once" "$(grep -c '(flock)' "$FLOCK_LOG")" "1"
   check "A11: no busy marker is written" "$(grep -c 'flock-busy' "$FLOCK_LOG"):$(ls -d "$TMP"/f.flock-busy 2>/dev/null | grep -c .)" "0:0"
   mkdir "$TMP/h.lockd"; printf '%s\n' "$$" > "$TMP/h.lockd/pid"; printf 'other-host\n' > "$TMP/h.lockd/host"
