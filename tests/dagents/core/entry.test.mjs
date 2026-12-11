@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
@@ -17,7 +17,7 @@ const slash = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
 
 function run(args, env = {}) {
   const base = { ...process.env };
-  for (const key of ['DAGENTS_NODE_VERSION_FOR_TEST', 'DAGENTS_CORE_DIR_FOR_TEST', 'DAGENTS_DEBUG']) delete base[key];
+  for (const key of ['DAGENTS_NODE_VERSION_FOR_TEST', 'DAGENTS_CORE_DIR_FOR_TEST', 'DAGENTS_DEBUG', 'DAGENTS_SPAWN_LOG_FOR_TEST']) delete base[key];
   const result = spawnSync(process.execPath, [entry, ...args], { env: { ...base, ...env }, encoding: 'utf8', timeout: 15000 });
   assert.ifError(result.error);
   return result;
@@ -149,5 +149,73 @@ export function target(plan, dir) {
     assert.equal(debug.status, 1);
   } finally {
     rmSync(w.root, { recursive: true, force: true });
+  }
+});
+
+function runInput(args, input, env = {}) {
+  const base = { ...process.env };
+  for (const key of ['DAGENTS_NODE_VERSION_FOR_TEST', 'DAGENTS_CORE_DIR_FOR_TEST', 'DAGENTS_DEBUG', 'DAGENTS_SPAWN_LOG_FOR_TEST']) delete base[key];
+  const result = spawnSync(process.execPath, [entry, ...args], { input, env: { ...base, ...env }, encoding: 'utf8', timeout: 30000 });
+  assert.ifError(result.error);
+  return result;
+}
+
+test('hook dispatches to hooks/<name>.mjs', () => {
+  const result = runInput(['hook', 'echo'], '{"a":1}', { DAGENTS_CORE_DIR_FOR_TEST: modules });
+  assert.equal(result.stdout, '{"a":1}');
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 3);
+});
+
+test('hook below the floor is silent', () => {
+  const result = run(['hook', 'stop'], { DAGENTS_NODE_VERSION_FOR_TEST: '20.0.0' });
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+});
+
+test('hook internal error names the hook', () => {
+  const result = run(['hook', 'throws'], { DAGENTS_CORE_DIR_FOR_TEST: modules });
+  assert.equal(result.stderr, `dagents hook throws ${pluginVersion}: internal error: boom\n`);
+  assert.equal(result.stdout, '');
+  assert.equal(result.status, 1);
+});
+
+test('unknown hook', () => {
+  for (const name of ['nope', '../five', 'Echo']) {
+    const result = run(['hook', name], { DAGENTS_CORE_DIR_FOR_TEST: modules });
+    assert.equal(result.stderr, `dagents hook: unknown hook ${name}\n`);
+    assert.equal(result.stdout, '');
+    assert.equal(result.status, 1);
+  }
+});
+
+test('spawn log records every API', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'entry-spawn-log-'));
+  try {
+    const log = join(dir, 'spawns.jsonl');
+    const result = run(['hook', 'spawns'], { DAGENTS_CORE_DIR_FOR_TEST: modules, DAGENTS_SPAWN_LOG_FOR_TEST: log });
+    assert.equal(result.stderr, '');
+    assert.equal(result.status, 0);
+    const lines = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    const records = lines.map((line) => JSON.parse(line));
+    const program = (file) => basename(file).replace(/\.exe$/i, '');
+    const once = [
+      ['spawn', 'git'],
+      ['spawnSync', 'node'],
+      ['execFile', 'git'],
+      ['execFileSync', 'git'],
+      ['exec', 'git --version'],
+      ['execSync', 'git --version'],
+      ['fork', 'noop.mjs'],
+    ];
+    assert.deepEqual(records.map((r) => [r.api, r.command === undefined ? program(r.file) : r.command]), [...once, ...once]);
+    assert.deepEqual(records[0].args, ['--version']);
+    assert.deepEqual(records[1].args, ['-e', '0', 'a\nb']);
+    assert.equal(lines.length, 14);
+    assert.equal(run(['hook', 'spawns'], { DAGENTS_CORE_DIR_FOR_TEST: modules }).status, 0);
+    assert.deepEqual(readdirSync(dir), ['spawns.jsonl']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
