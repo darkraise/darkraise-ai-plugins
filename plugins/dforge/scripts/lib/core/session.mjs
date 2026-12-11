@@ -564,13 +564,28 @@ function cleanText(v) {
   return Array.from(jqText(v).replace(/[\t\r\n\x1f]+/g, ' ')).slice(0, 80).join('');
 }
 
+// The window reader's agreement of the file's model with MODEL (ss_window).
+function ssModelsAgree(file, model) {
+  const bare = (s) => s.replace(/\[[^\]]*\]$/, '');
+  const f = typeof file === 'string' ? bare(file) : '';
+  const m = bare(model);
+  const within = (part, whole) => `-${whole}-`.includes(`-${part}-`);
+  const suffixed = (s, base) => s.startsWith(`${base}-`) && /^[0-9]+$/.test(s.slice(base.length + 1));
+  return f === '' || m === '' || f === m
+    || (!f.startsWith('claude-') && within(f, m))
+    || suffixed(m, f) || suffixed(f, m)
+    || !['haiku', 'sonnet', 'opus', 'fable'].some((x) => within(x, f));
+}
+
 // What _ss_read's jq prints for READER, or a thrown error where jq fails.
-function ssVerdict(v, sid, reader, stamp) {
+function ssVerdict(v, sid, reader, stamp, model = '') {
   if (!isObject(v)) return 'unparseable\n';
   if (field(v, 'session') !== sid) return 'session mismatch\n';
   if (reader === 'window') {
     const w = field(v, 'window');
-    return typeof w === 'number' && w > 0 && Number.isInteger(w) ? `ok\t${jqText(w)}\n` : 'missing\n';
+    if (!(typeof w === 'number' && w > 0 && Number.isInteger(w))) return 'missing\n';
+    const fileModel = field(v, 'model');
+    return ssModelsAgree(fileModel, model) ? `ok\t${jqText(w)}\n` : `drop\t${jqText(fileModel)}\n`;
   }
   if (reader === 'model') {
     const m = field(v, 'model');
@@ -595,10 +610,11 @@ function ssVerdict(v, sid, reader, stamp) {
   return `${lines.join('\n')}\n`;
 }
 
-// The reader's verdict lines ("ok…"), or null after logging the rejection
-// (LOG false: as with _ss_log stubbed out).
+// The reader's verdict lines ("ok…", or the window reader's "drop…" after
+// logging the mismatch), or null after logging the rejection (LOG false: as
+// with _ss_log stubbed out).
 // Callers run with pipefail, so a failing jq reads as unparseable.
-export function ssRead(sid, reader, log = true) {
+export function ssRead(sid, reader, log = true, model = '') {
   const f = ssFile(sid);
   if (!isFile(f)) {
     if (log) ssLog(sid, reader, 'missing');
@@ -609,21 +625,27 @@ export function ssRead(sid, reader, log = true) {
   let out;
   try {
     const v = readJson(f);
-    out = v === undefined ? 'unparseable' : sub(ssVerdict(v, sid, reader, stamp).replace(/\r/g, ''));
+    out = v === undefined ? 'unparseable' : sub(ssVerdict(v, sid, reader, stamp, model).replace(/\r/g, ''));
   } catch {
     out = 'unparseable';
   }
   if (out === '') out = 'unparseable';
   if (out.startsWith('ok')) return out.split('\n');
+  if (out.startsWith('drop')) {
+    if (log) ssLog(sid, reader, `model mismatch ${out.slice(5)} ${model}`);
+    return out.split('\n');
+  }
   if (log) ssLog(sid, reader, out);
   return null;
 }
 
-export function ssWindow(sid) {
-  const out = ssRead(sid, 'window');
+// ss_window: { window } when trusted, { dropped: <file model> } when MODEL and
+// the file's model disagree, else null.
+export function ssWindow(sid, model = '') {
+  const out = ssRead(sid, 'window', true, model);
   if (out === null) return null;
   const text = out.join('\n');
-  return text.startsWith('ok\t') ? text.slice(3) : text;
+  return text.startsWith('drop\t') ? { dropped: text.slice(5) } : { window: text.startsWith('ok\t') ? text.slice(3) : text };
 }
 
 // The running launches as in-flight lines. IDLE(kind, id, file, transcript)

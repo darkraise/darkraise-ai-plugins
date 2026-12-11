@@ -108,8 +108,8 @@
     "pin": "d80cb034a2494a3d386256333049fff201fe612f9ca32cef54884f228cb132a9"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "8cef2ac9015dbce273911b4d16f59ff5ab9dd23f8b73b5fc45dd2024aa6219f7"
+    "reason": "both readers take .window from ssWindow; dforge keeps its session-file budget wording",
+    "pin": "f25279828b65d286d58742273fa79fe56edfed035734e0636a861794145ae399"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -152,8 +152,8 @@
     "pin": "d1ed8ca7598513c5879fb6ab20e3367c8158c7147d12d8cf821b702cd2030daa"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
-    "reason": "dforge alone keeps a Codex thread live while a native run record names it (dagents has no native runs); the other differences predate this pin and await the pair review",
-    "pin": "c795886a19c074ef48fb1ed70cc8ec73a90f422806d0c03cecbabd25f6483064"
+    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly",
+    "pin": "72624b45731ddd27fc0ffde1cbd8b0ca56f3bc6f2f1977191a19487f46acc788"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -212,8 +212,8 @@
     "pin": "6737664382d9ed810b1cdc9bd4d9a3ba8cf13aa3306dd194294c71e9c17e634d"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "b5886660eb1ade8da15765a55dada0e1f886c9aef2100cc2f651105221532b57"
+    "reason": "both carry the window model check; dforge's reader also serves model and launches and logs, dagents has only ss_window",
+    "pin": "e9e2c2dd7eaa200cf9e75cf92ad6061ed1fd40487449a677e333d3a52d46d75d"
   },
   "plugins/dforge/scripts/lib/snapshot.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
