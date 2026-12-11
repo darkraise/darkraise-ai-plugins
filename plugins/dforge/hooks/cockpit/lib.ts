@@ -2023,7 +2023,8 @@ export function autoRunFor(text: string, sessionId: string): CockpitAutoRun | nu
     pending: s.pending === 'clear' || s.pending === 'resume' || s.pending === 'switch' ? s.pending : null,
     plan: word(s.plan),
     compactions: count(s.compactions),
-    resumes: count(s.resumes),
+    // The run's total; s.resumes is the self-resume cap's count, reset at each task.
+    resumes: count(typeof s.totals === 'object' && s.totals !== null ? (s.totals as Record<string, unknown>).resumes : 0),
     stopped: word(s.stopped),
     resumePrompt: word(s.resumePrompt),
     stalledAt: typeof s.stalledAt === 'number' && Number.isFinite(s.stalledAt) ? s.stalledAt : null,

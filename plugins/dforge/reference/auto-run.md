@@ -73,7 +73,8 @@ end as Stopping says; do not rerun `task-close`.
 ## While a run is bound to this session
 
 `scripts/auto-run status` exits 0 and names the phase, the pending action,
-the compactions and resumes counted, the plan, the base and the register,
+the compactions and resumes counted over the run (the self-resume cap keeps
+its own count, below), the plan, the base and the register,
 then prints `api rungs: off`
 when the Decisions API is off and every API budget cap is 0.
 `scripts/auto-run bound` prints nothing and exits 0 when a run is bound, 3
