@@ -540,3 +540,469 @@ for (const p of PLUGINS) {
     });
   }
 }
+
+// ---------------------------------------------------------------- A7
+
+function runScript(w, script, args, { env = {}, cwd = w.repo, input = '' } = {}) {
+  const r = spawnSync(BASH, [`${w.p.root}/scripts/${script}`, ...args], { cwd, input, encoding: 'utf8', timeout: 120000, env: envFor(w, env) });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+const emptyPath = (w) => {
+  const dir = `${w.tmp}/emptybin`;
+  mkdirSync(dir, { recursive: true });
+  return { [pathKey(process.env)]: WIN ? dir.replace(/\//g, '\\') : dir };
+};
+
+for (const p of PLUGINS) {
+  test(`A7: ${p.name} ui-lint prints findings as file:line: rule, exit 1, and exit 0 for a clean file`, () => {
+    const w = makeWorld(p, { profile: true });
+    writeFileSync(`${w.repo}/src/Bad.tsx`, '<img src="a.png">\n');
+    const bad = runScript(w, 'ui-lint', ['src/Bad.tsx']);
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.match(bad.stdout, /^src\/Bad\.tsx:1: img-alt /);
+    const good = runScript(w, 'ui-lint', ['src/App.tsx']);
+    assert.equal(good.status, 0);
+    assert.equal(good.stdout, '');
+    assert.equal(runScript(w, 'ui-lint', []).status, 2);
+  });
+
+  test(`A7: ${p.name} ui-lint runs its node port: node below 22 prints the node line and exits 2, and so does no node`, () => {
+    const w = makeWorld(p, { profile: true });
+    writeFileSync(`${w.repo}/src/Bad.tsx`, '<img src="a.png">\n');
+    const old = runScript(w, 'ui-lint', ['src/Bad.tsx'], { env: { [`${p.upper}_NODE_VERSION_FOR_TEST`]: '20.1.0' } });
+    assert.equal(old.status, 2);
+    assert.equal(old.stdout, '');
+    assert.match(old.stderr, /node 22 or newer is required/);
+    const none = runScript(w, 'ui-lint', ['src/Bad.tsx'], { env: emptyPath(w) });
+    assert.equal(none.status, 2);
+    assert.equal(none.stdout, '');
+    assert.match(none.stderr, /node/);
+  });
+
+  test(`A7: ${p.name} ui-proof paths, fingerprint, changed and check run on node; check holds a UI change without a proof`, () => {
+    const w = makeWorld(p, { profile: true });
+    const base = git(w.repo, 'rev-parse', 'HEAD');
+    commitUiChange(w, 'ui change');
+    const paths = runScript(w, 'ui-proof', ['paths']);
+    assert.equal(paths.status, 0, paths.stderr);
+    assert.ok(paths.stdout.split('\n').includes('*.tsx'), paths.stdout);
+    const fp = runScript(w, 'ui-proof', ['fingerprint']);
+    assert.equal(fp.status, 0, fp.stderr);
+    assert.match(fp.stdout.trim(), /^[0-9a-f]{8,}$/);
+    const changed = runScript(w, 'ui-proof', ['changed', '--base', base]);
+    assert.equal(changed.status, 0, changed.stderr);
+    assert.ok(changed.stdout.split('\n').includes('src/App.tsx'), changed.stdout);
+    const check = runScript(w, 'ui-proof', ['check', '--base', base]);
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /^ui-proof: FAIL /m);
+    assert.equal(runScript(w, 'ui-proof', ['check', '--base', git(w.repo, 'rev-parse', 'HEAD')]).status, 0);
+    assert.equal(runScript(w, 'ui-proof', ['frobnicate']).status, 2);
+  });
+
+  test(`A7: ${p.name} ui-proof runs its node port: node below 22 prints the node line and exits 2, and so does no node`, () => {
+    const w = makeWorld(p, { profile: true });
+    for (const args of [['paths'], ['fingerprint'], ['check', '--base', 'HEAD']]) {
+      const old = runScript(w, 'ui-proof', args, { env: { [`${p.upper}_NODE_VERSION_FOR_TEST`]: '20.1.0' } });
+      assert.equal(old.status, 2, args.join(' '));
+      assert.equal(old.stdout, '');
+      assert.match(old.stderr, /node 22 or newer is required/);
+      const none = runScript(w, 'ui-proof', args, { env: emptyPath(w) });
+      assert.equal(none.status, 2, args.join(' '));
+      assert.equal(none.stdout, '');
+      assert.match(none.stderr, /node/);
+    }
+  });
+
+  for (const suite of ['ui-lint', 'ui-proof']) {
+    test(`A7: ${p.name} the existing ${suite} suite passes`, () => {
+      const r = spawnSync(BASH, [`${REPO}/plugins/dforge/scripts/with-timeout`, '600', BASH, `${REPO}/tests/${p.name}/${suite}.test.sh`], { encoding: 'utf8', timeout: 660000, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+      assert.equal(r.status, 0, `${r.stdout.split('\n').filter((l) => /^FAIL|passed|failed/.test(l)).join('\n')}\n${r.stderr}`);
+      assert.match(r.stdout, /\d+ passed, 0 failed/);
+    });
+  }
+}
+
+// ---------------------------------------------------------------- A9
+
+for (const p of PLUGINS) {
+  const shown = (text) => {
+    const found = [];
+    for (const m of text.matchAll(/bash "([^"]*)\/scripts\/[a-z-]+"/g)) found.push(m[1]);
+    return found;
+  };
+
+  test(`A9: ${p.name} every Stop and edit output is one JSON object or nothing`, () => {
+    const outs = [];
+    const w = makeWorld(p, { profile: true });
+    writeFileSync(`${w.repo}/src/Bad.tsx`, '<img src="a.png">\n');
+    outs.push(['edit finding', runHook(w, 'edit', editInput(w, `${w.repo}/src/Bad.tsx`, nextSession('e')))]);
+    outs.push(['edit non-UI', runHook(w, 'edit', editInput(w, `${w.repo}/README.md`, nextSession('e')))]);
+    outs.push(['edit bad stdin', runHook(w, 'edit', 'nope')]);
+    for (const [label, opts] of [['turn-end', { turnEnd: true }], ['ui', { ui: true }], ['both', { turnEnd: true, ui: true }]]) {
+      const s = stopWorld(p, opts);
+      outs.push([`stop ${label}`, runHook(s.w, 'stop', s.input)]);
+      outs.push([`stop ${label} retry`, runHook(s.w, 'stop', { ...s.input, stop_hook_active: true })]);
+      outs.push([`stop ${label} internal error`, runHook(s.w, 'stop', s.input, { env: { [`${p.upper}_FAIL_AT`]: 'ui-check' } })]);
+    }
+    outs.push(['stop quiet', (() => { const q = makeWorld(p); const sid = nextSession(); prompt(q, sid); return runHook(q, 'stop', stopInput(q, sid, 'Done.')); })()]);
+    outs.push(['stop bad stdin', runHook(w, 'stop', '{')]);
+    let objects = 0;
+    for (const [label, out] of outs) {
+      assertJsonOrNothing(out, label);
+      if (out.stdout) objects++;
+    }
+    assert.ok(objects >= 6, `the scenarios produced ${objects} objects`);
+  });
+
+  test(`A9: ${p.name} paths in hold messages are spelled with a drive letter and forward slashes, as cygpath -m prints them`, () => {
+    for (const spelling of WIN ? ['forward', 'backslash'] : ['forward']) {
+      const root = spelling === 'forward' ? p.root : p.root.replace(/\//g, '\\');
+      const s = stopWorld(p, { turnEnd: true, ui: true });
+      const out = runHook(s.w, 'stop', s.input, { root });
+      const value = parse(out.stdout);
+      const texts = [value.reason, value.systemMessage];
+      const roots = shown(value.reason);
+      assert.ok(roots.length >= 2, `${spelling}: the reason names the plugin's scripts: ${value.reason}`);
+      for (const r of roots) {
+        assert.equal(r, p.root, `${spelling}: ${r}`);
+        assert.doesNotMatch(r, /\\/);
+        assert.doesNotMatch(r, /^\/[a-z]\//);
+        if (WIN) assert.match(r, /^[A-Za-z]:\//);
+      }
+      for (const t of texts) {
+        assert.doesNotMatch(t, /[A-Za-z]:\\/, `${spelling}: a backslash path in ${t}`);
+        assert.doesNotMatch(t, /(^|[\s"`])\/[a-z]\/(Users|Repositories)/i, `${spelling}: an MSYS /x/ path in ${t}`);
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------- A10
+
+// The UI check's git calls refresh the index, which runs core.fsmonitor; a
+// command that sleeps past the check's 60 s bound stands in for a hung git.
+// The turn-end check reads no index, so only the UI check overruns.
+for (const p of PLUGINS) {
+  test(`A10: ${p.name} a UI check whose git child overruns costs only its own check: the turn-end hold is still printed`, async () => {
+    const { w, input } = stopWorld(p, { turnEnd: true, ui: true });
+    const alone = runHook(w, 'stop', input, { env: only(p, 'turn-end') });
+    assert.equal(parse(alone.stdout).decision, 'block');
+    git(w.repo, 'config', 'core.fsmonitor', 'sleep 75 #');
+    const started = Date.now();
+    const out = await runHookAsync(w, 'stop', input, { timeout: 118000 });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 55000, `the UI check's child did hang (${elapsed} ms)`);
+    assert.ok(elapsed < 118000, `the hook ended inside its 120 s registration timeout (${elapsed} ms)`);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout, alone.stdout);
+    assert.doesNotMatch(out.stderr, /internal error/);
+  });
+}
+
+// ---------------------------------------------------------------- A11
+
+const PHASE_1_GONE = ['scripts/turn-end.sh', 'scripts/ui-turn-end.sh', 'scripts/ui-edit-hook.sh', 'scripts/lib/last-message.sh', 'scripts/lib/next-ending.sh', 'scripts/lib/ui-lint.awk'];
+const SELF_FILES = ['tests/node-hooks.acceptance.test.mjs', 'tests/node-hooks-phase-1.acceptance.test.mjs', 'tests/lib-callers.test.mjs'];
+
+function filesOf(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      if (name === 'node_modules' || name === '.git') continue;
+      const full = `${d}/${name}`;
+      const s = statSync(full);
+      if (s.isDirectory()) walk(full);
+      else if (s.size < 5_000_000) out.push(full);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+const trees = {};
+function treeAt(rev) {
+  if (rev === 'HEAD') return REPO;
+  if (!trees[rev]) {
+    const dest = tmpDir('nhqa-tree-');
+    const archive = spawnSync('git', ['-C', REPO, 'archive', '--format=tar', rev, 'plugins', 'tests', 'scripts'], { maxBuffer: 1 << 30 });
+    assert.equal(archive.status, 0);
+    const tar = spawnSync('tar', ['-x', '-C', dest], { input: archive.stdout, maxBuffer: 1 << 30 });
+    assert.equal(tar.status, 0, tar.stderr?.toString());
+    trees[rev] = dest;
+  }
+  return trees[rev];
+}
+
+// Shell code only: .sh files and the extensionless scripts under plugins/*/scripts.
+const isShell = (rel) => /\.sh$/.test(rel) || /^plugins\/[a-z]+\/scripts\/[a-z0-9-]+$/.test(rel);
+const isComment = (line) => /^\s*(#|\/\/|\*|\/\*)/.test(line);
+const DEFINES = /^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*[{(]?/;
+function shellFiles(root) {
+  return filesOf(root).map((f) => [f, f.slice(root.length + 1)]).filter(([, rel]) => /^(plugins|tests|scripts)\//.test(rel) && isShell(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel));
+}
+
+test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', () => {
+  for (const p of PLUGINS) {
+    for (const rel of PHASE_1_GONE) {
+      const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`]);
+      assert.equal(was.status, 0, `${p.name}/${rel} existed at ${BASE}`);
+      assert.equal(existsSync(`${p.root}/${rel}`), false, `${p.name}/${rel} is gone`);
+    }
+  }
+  const names = ['turn-end.sh', 'ui-turn-end.sh', 'ui-edit-hook.sh', 'last-message.sh', 'next-ending.sh', 'ui-lint.awk'];
+  const hits = [];
+  for (const [file, rel] of filesOf(REPO).map((f) => [f, f.slice(REPO.length + 1)])) {
+    if (!/^(plugins|tests|scripts)\//.test(rel) || /\.(md|txt)$/.test(rel) || rel.startsWith('tests/fixtures/history/') || rel === 'scripts/plugin-pairs.json' || SELF_FILES.includes(rel)) continue;
+    readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+      if (isComment(line)) return;
+      for (const name of names) if (line.includes(name)) hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
+    });
+  }
+  assert.deepEqual(hits, [], `uncommented mentions of a deleted script:\n${hits.join('\n')}`);
+});
+
+test('A11: no shell script, library or test references a bash function that phase 1 deleted, and no kept function lost its last caller', () => {
+  const defs = (root) => {
+    const map = new Map();
+    for (const [file] of shellFiles(root)) {
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        const m = DEFINES.exec(line);
+        if (m && !isComment(line) && /^[A-Za-z_]/.test(line.trimStart())) map.set(m[1], (map.get(m[1]) ?? 0) + 1);
+      }
+    }
+    return map;
+  };
+  // Words on code lines of each file kind, a definition's own name left out.
+  const refs = (root, files) => {
+    const map = new Map();
+    for (const file of files(root)) {
+      for (const raw of readFileSync(file, 'utf8').split('\n')) {
+        if (isComment(raw)) continue;
+        const line = raw.replace(DEFINES, '');
+        for (const w of line.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) map.set(w, (map.get(w) ?? 0) + 1);
+      }
+    }
+    return map;
+  };
+  const shellOnly = (root) => shellFiles(root).map(([file]) => file);
+  // Every code file: a test in node that runs a function through bash -c calls it too.
+  const anyCode = (root) => filesOf(root).filter((file) => {
+    const rel = file.slice(root.length + 1);
+    return /^(plugins|tests|scripts)\//.test(rel) && !/\.(md|txt|json|png)$/.test(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel);
+  });
+  const baseDefs = defs(treeAt(BASE));
+  const headDefs = defs(REPO);
+  const baseAll = refs(treeAt(BASE), anyCode);
+  const headAll = refs(REPO, anyCode);
+  const headShell = refs(REPO, shellOnly);
+  const deleted = [...baseDefs.keys()].filter((n) => !headDefs.has(n) && n.includes('_'));
+  assert.ok(deleted.includes('last_message') && deleted.includes('ending_released_any'), 'the libraries phase 1 deleted defined these');
+  const stillReferenced = deleted.filter((n) => (headShell.get(n) ?? 0) > 0);
+  assert.deepEqual(stillReferenced, [], `deleted functions still referenced in shell code: ${stillReferenced.join(', ')}`);
+  const orphaned = [...headDefs.keys()].filter((n) => (baseAll.get(n) ?? 0) > 0 && (headAll.get(n) ?? 0) === 0);
+  assert.deepEqual(orphaned, [], `functions that lost their last caller and stay defined: ${orphaned.join(', ')}`);
+});
+
+test('A11: no shell script sources a file that does not exist, and none that phase 1 made missing', () => {
+  const SOURCE = /^\s*(?:\.|source)\s+["']?([^"'\s;]+\.sh)["']?/;
+  const missing = (root) => {
+    const out = new Set();
+    for (const [file, rel] of shellFiles(root)) {
+      const dir = file.slice(0, file.lastIndexOf('/'));
+      const plugin = /^plugins\/([a-z]+)\//.exec(rel)?.[1] ?? /^tests\/([a-z]+)\//.exec(rel)?.[1];
+      readFileSync(file, 'utf8').split('\n').forEach((line) => {
+        const m = SOURCE.exec(line);
+        if (!m) return;
+        const tail = m[1].replace(/^(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\([^)]*\))\//, '').replace(/^(\.\.\/)+/, '').replace(/^\.\//, '');
+        if (/\$/.test(tail)) return;
+        const bases = [dir, `${dir}/..`, `${dir}/../..`];
+        if (plugin) bases.push(`${root}/plugins/${plugin}`, `${root}/plugins/${plugin}/scripts`, `${root}/plugins/${plugin}/scripts/lib`, `${root}/tests/${plugin}`, `${root}/tests`);
+        if (!bases.some((b) => existsSync(`${b}/${tail}`))) out.add(`${rel}: ${line.trim()}`);
+      });
+    }
+    return out;
+  };
+  const before = missing(treeAt(BASE));
+  const now = [...missing(REPO)];
+  const introduced = now.filter((x) => !before.has(x));
+  assert.deepEqual(introduced, [], `sourced files that do not exist:\n${introduced.join('\n')}`);
+  assert.deepEqual(now.filter((x) => /turn-end|ui-edit-hook|last-message|next-ending|ui-lint\.awk/.test(x)), []);
+});
+
+// ---------------------------------------------------------------- A2 (suites)
+
+// Every suite that names a hook script or runs a hook registration.
+const HOOK_SUITE = /run_hook|runHook|hook_stop|hook edit|hook stop|turn-end\.sh|ui-edit-hook|ui-turn-end|STOP_ONLY_FOR_TEST|entry\.mjs" hook/;
+function hookSuites(prefix) {
+  const out = spawnSync('git', ['-C', REPO, 'grep', '-l', '-E', HOOK_SUITE.source, '--', 'tests'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+  return out.filter((f) => /\.test\.(sh|mjs)$/.test(f) && !f.includes('/fixtures/') && !f.startsWith('tests/dflow/') && !SELF.includes(f) && prefix(f)).sort();
+}
+const SELF = ['tests/node-hooks.acceptance.test.mjs'];
+
+function runSuite(file) {
+  const started = Date.now();
+  const command = file.endsWith('.sh')
+    ? [BASH, [`${REPO}/plugins/dforge/scripts/with-timeout`, '1100', BASH, `${REPO}/${file}`]]
+    : [process.execPath, ['--test', `${REPO}/${file}`]];
+  return new Promise((resolve) => {
+    const child = spawn(command[0], command[1], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (status) => resolve({ file, status, seconds: Math.round((Date.now() - started) / 1000), failures: out.split('\n').filter((l) => /^FAIL|^not ok|^✖/.test(l)).slice(0, 8) }));
+  });
+}
+
+async function runAll(files, jobs = 3) {
+  const results = [];
+  const queue = [...files];
+  await Promise.all(Array.from({ length: jobs }, async () => {
+    for (let file = queue.shift(); file; file = queue.shift()) results.push(await runSuite(file));
+  }));
+  return results;
+}
+
+test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 3600000 }, async () => {
+  const files = hookSuites((f) => !f.startsWith('tests/dagents/'));
+  assert.ok(files.length >= 20, `found ${files.length} suites`);
+  const results = await runAll(files);
+  const failed = results.filter((r) => r.status !== 0);
+  console.log(`A2 dforge: ${results.length} suites, ${failed.length} failed`);
+  assert.deepEqual(failed.map((r) => `${r.file} (exit ${r.status}): ${r.failures.join(' | ')}`), []);
+});
+
+test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 3600000 }, async () => {
+  const files = hookSuites((f) => f.startsWith('tests/dagents/'));
+  assert.ok(files.length >= 10, `found ${files.length} suites`);
+  const results = await runAll(files);
+  const failed = results.filter((r) => r.status !== 0);
+  console.log(`A2 dagents: ${results.length} suites, ${failed.length} failed`);
+  assert.deepEqual(failed.map((r) => `${r.file} (exit ${r.status}): ${r.failures.join(' | ')}`), []);
+});
+
+// ---------------------------------------------------------------- A2 (against the bash hooks)
+
+// The same turn run through the bash hooks at BASE and through the node
+// registrations: stdout, stderr, exit status and the session files written
+// agree, the plugin root spelled alike.
+function listFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).sort();
+}
+function runBash(w, script, input, env = {}) {
+  const r = spawnSync(BASH, [script], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', timeout: 120000, cwd: w.tmp, env: envFor(w, env) });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+const normalize = (text, roots) => roots.reduce((t, r) => t.split(r).join('<ROOT>'), text);
+
+for (const p of PLUGINS) {
+  const oldRoot = () => `${treeAt(BASE)}/plugins/${p.name}`;
+  const roots = () => [p.root, oldRoot()].flatMap((r) => [r, r.toLowerCase()]);
+
+  const stopScenarios = {
+    'a ledger written without the block': (w, s) => { writeLedger(w); return stopInput(w, s, TE_MESSAGE); },
+    'a UI change without proof': (w, s) => { commitUiChange(w); return stopInput(w, s, 'Done.'); },
+    'a quiet turn': (w, s) => stopInput(w, s, 'Done.'),
+    'the retry after a hold': (w, s) => { writeLedger(w); return stopInput(w, s, TE_MESSAGE, { stop_hook_active: true }); },
+    'a UI change with the pending line': (w, s) => { commitUiChange(w); return stopInput(w, s, 'Done.\n\nUI proof: pending — no browser on this host'); },
+    'a UI change with a pending line without a reason': (w, s) => { commitUiChange(w); return stopInput(w, s, 'Done.\n\nUI proof: pending'); },
+    'a ledger and the next-step block': (w, s) => { writeLedger(w); return stopInput(w, s, 'Stopping here.\n\n## Next session\n\n**Status:** x\n**Next:** x'); },
+    'a final review clean and a summary': (w, s) => { writeLedger(w, 'Task 1: complete (commits a..b, review clean)\nFinal review: clean (commits a1b2c3d..f0e1d2c)'); return stopInput(w, s, 'All tasks complete.'); },
+    'a final review clean and the finishing menu': (w, s) => { writeLedger(w, 'Task 1: complete (commits a..b, review clean)\nFinal review: clean (commits a1b2c3d..f0e1d2c)'); return stopInput(w, s, '1. Merge back to main locally\n2. Push and create a Pull Request\n3. Keep the branch as-is\n\nWhich option?'); },
+    'a waiting line ending the ledger': (w, s) => { writeLedger(w, 'Task 16: waiting — run the paid model generation?'); return stopInput(w, s, 'Should I run the model generation?'); },
+    'a handoff due': (w, s) => { put(`${w.turns}/${s}.handoff`, 'due\n'); return stopInput(w, s, 'Done.'); },
+    'a question and the next-step block': (w, s) => { writeLedger(w); return stopInput(w, s, 'Which one?\n\n## Next session\n\n**Status:** x\n**Next:** x'); },
+    'no turn stamp for the session': (w) => stopInput(w, 'never-stamped', 'Done.'),
+  };
+
+  for (const [name, build] of Object.entries(stopScenarios)) {
+    test(`A2: ${p.name} stop (${name}) gives the bash hooks' stdout, stderr, status and session files`, () => {
+      const ran = {};
+      for (const impl of ['old', 'new']) {
+        const w = makeWorld(p, { profile: true });
+        const session = 'ab-session-1';
+        if (name !== 'no turn stamp for the session') prompt(w, session);
+        const input = build(w, session);
+        if (impl === 'new') ran.new = runHook(w, 'stop', input);
+        else {
+          const a = runBash(w, `${oldRoot()}/scripts/turn-end.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+          const b = runBash(w, `${oldRoot()}/scripts/ui-turn-end.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+          assert.ok(!(a.stdout && b.stdout), 'this scenario holds with at most one of the bash hooks');
+          ran.old = { stdout: a.stdout || b.stdout, stderr: a.stderr + b.stderr, status: Math.max(a.status, b.status) };
+        }
+        ran[`${impl}Files`] = listFiles(w.turns).map((f) => f.replace(/\.(refs|closed|holds|bg-held)$/, '.$1'));
+        ran[`${impl}Holds`] = existsSync(`${w.turns}/${session}.holds`) ? readFileSync(`${w.turns}/${session}.holds`, 'utf8') : null;
+      }
+      assert.equal(normalize(ran.new.stdout, roots()), normalize(ran.old.stdout, roots()), 'stdout');
+      assert.equal(ran.new.stderr, ran.old.stderr, 'stderr');
+      assert.equal(ran.new.status, ran.old.status, 'status');
+      assert.deepEqual(ran.newFiles, ran.oldFiles, 'session files');
+      assert.equal(ran.newHolds, ran.oldHolds, 'hold count');
+    });
+  }
+
+  test(`A2: ${p.name} edit gives the bash hook's stdout, stderr, status and session files over a series of edits`, () => {
+    const outcome = {};
+    const fast = (w) => {
+      const f = `${w.tmp}/fast.jsonl`;
+      writeFileSync(f, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Process: fast — a one-line tweak' }] } })}\n`);
+      return f;
+    };
+    for (const impl of ['old', 'new']) {
+      const w = makeWorld(p, { profile: true });
+      writeFileSync(`${w.repo}/src/Bad.tsx`, '<img src="a.png">\n');
+      writeFileSync(`${w.repo}/src/Style.css`, 'a { color: #ff0000; }\n');
+      const runs = [
+        editInput(w, `${w.repo}/README.md`, 'e-1'),
+        editInput(w, `${w.repo}/src/App.tsx`, 'e-1'),
+        editInput(w, `${w.repo}/src/App.tsx`, 'e-1'),
+        editInput(w, `${w.repo}/src/Bad.tsx`, 'e-1'),
+        editInput(w, 'src/Bad.tsx', 'e-3'),
+        { cwd: w.repo, tool_input: { file_path: 'src/Bad.tsx' } },
+        editInput(w, `${w.repo}/src/Bad.tsx`, 'e-4', { transcript_path: fast(w) }),
+        editInput(w, `${w.repo}/src/Style.css`, 'e-5'),
+        editInput(w, `${w.repo}/does-not-exist.tsx`, 'e-6'),
+        { session_id: 'e-9', cwd: w.repo, tool_input: 'x' },
+        'nope',
+      ];
+      outcome[impl] = runs.map((input) => {
+        const r = impl === 'new' ? runHook(w, 'edit', input) : runBash(w, `${oldRoot()}/scripts/ui-edit-hook.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
+        return { stdout: normalize(r.stdout, roots()), stderr: r.stderr, status: r.status };
+      });
+      outcome[`${impl}Files`] = listFiles(w.turns);
+    }
+    assert.deepEqual(outcome.new, outcome.old);
+    assert.deepEqual(outcome.newFiles, outcome.oldFiles);
+    assert.ok(outcome.new.filter((r) => r.stdout).length >= 4, 'the series prints several outputs');
+  });
+}
+
+// ---------------------------------------------------------------- A8
+
+test('A8: dagents hooks speak dagents: the reminder, the internal error line, the state directory and the seams', () => {
+  const p = PLUGINS.find((x) => x.name === 'dagents');
+  const w = makeWorld(p, { profile: true });
+  const edit = runHook(w, 'edit', editInput(w, `${w.repo}/src/App.tsx`, 'a8-1'));
+  assert.match(parse(edit.stdout).hookSpecificOutput.additionalContext, /Load dagents:ui-ux/);
+  assert.doesNotMatch(edit.stdout, /dforge/);
+  const failing = runHook(w, 'edit', editInput(w, `${w.repo}/src/App.tsx`, 'a8-2'), { env: { DAGENTS_FAIL_AT: 'edit-before-output' } });
+  assert.match(failing.stderr, new RegExp(`^dagents hook edit ${p.version.replace(/\./g, '\\.')}: internal error: `, 'm'));
+  const { w: sw, session, input } = stopWorld(p, { turnEnd: true, ui: true });
+  assert.ok(existsSync(`${sw.home}/.claude/dagents/sessions/turns/${session}`), 'the stamp is under ~/.claude/dagents');
+  assert.ok(!existsSync(`${sw.home}/.claude/dforge`), 'nothing under ~/.claude/dforge');
+  const stop = runHook(sw, 'stop', input);
+  const value = parse(stop.stdout);
+  assert.match(value.systemMessage, /dagents/);
+  assert.doesNotMatch(`${stop.stdout}${stop.stderr}`, /dforge/);
+  assert.ok(existsSync(`${sw.home}/.claude/dagents`) && !existsSync(`${sw.home}/.claude/dforge`));
+  const log = spawnLog(sw, 'stop', input);
+  assert.ok(log.programs.length >= 1, 'DAGENTS_SPAWN_LOG_FOR_TEST is read');
+  const dforgeLog = (() => {
+    const file = `${sw.tmp}/dforge-spawn.log`;
+    writeFileSync(file, '');
+    runHook(sw, 'stop', input, { env: { DFORGE_SPAWN_LOG_FOR_TEST: file } });
+    return readFileSync(file, 'utf8');
+  })();
+  assert.equal(dforgeLog, '', 'DFORGE_ variables do nothing in dagents');
+});
