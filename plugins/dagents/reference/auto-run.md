@@ -70,7 +70,10 @@ exits 0 when done, 1 when it failed (no handoff file to read, or `jq` or
 when refused and 5 when the run stopped. Then:
 
 - **Ask nothing.** No clarifying question, approval or menu. What you would
-  have asked goes to the ladder under Rulings.
+  have asked goes to the ladder under Rulings. A dialog asked anyway that is
+  still unanswered after `autoRunAnswerAfter` minutes (30 by default) is
+  answered by the cockpit with each question's "(Recommended)" option, or its
+  first; record that pick as an assumption.
 - **Skipped questions:** the spec review stop,
   the worktree consent (asked at the spec review under `worktree=ask`),
   the finish-preference question, and the execution stops under Rulings.
