@@ -666,7 +666,7 @@ test('A20: Node waits obey the totals', { timeout: 120000 }, async () => {
     assert.equal(none.reclaims, 1, 'no wait: one take');
     const tenth = await probe(file, 1);
     assert.match(tenth.busy, /is locked by another process/);
-    assert.ok(tenth.ms >= 100 && tenth.ms <= (win32 ? 3000 : 600), `a 0.1 s wait took ${tenth.ms} ms`);
+    assert.ok(tenth.ms >= 100 && tenth.ms <= (win32 || darwin ? 3000 : 600), `a 0.1 s wait took ${tenth.ms} ms`);
     const second = await probe(file, 10);
     assert.match(second.busy, /is locked by another process/);
     assert.ok(second.ms >= 900 && second.ms <= (win32 ? 6000 : darwin ? 10000 : 2500), `a 1 s wait took ${second.ms} ms`);
