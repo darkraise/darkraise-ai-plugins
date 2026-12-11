@@ -614,3 +614,73 @@ test('A10: an unknown model has no window', () => {
   restore(watched, saved);
   assert.deepEqual(r, { line: "budget: 240k measured — unknown — the model's window is unknown", status: 3 });
 });
+
+// Plain rows in a scratch HOME and checkout, session s5: the shell runs SCRIPT
+// after sourcing lib/context.sh, the module runs FN in process.
+function scratchRows(transcriptModel, { fileModel, settings, vars = {} }, script, fn) {
+  const root = slash(fs.mkdtempSync(`${tmp}/scratch-`));
+  const home = `${root}/home`;
+  fs.mkdirSync(`${root}/repo`);
+  git(`${root}/repo`, 'init', '-q');
+  write(`${home}/.claude/projects/p/s5.jsonl`, transcriptText(transcriptModel, 240000), NOW - 30);
+  if (fileModel) write(`${home}/.claude/dagents/sessions/state/s5.json`, json({ session: 's5', window: 1000000, model: fileModel, updated: NOW * 1000 }));
+  if (settings) write(`${home}/.dagents/config.json`, json(settings));
+  const env = { ...BASE, HOME: home, CLAUDE_CODE_SESSION_ID: 's5', ...vars };
+  for (const [k, v] of Object.entries(vars)) if (v === undefined) delete env[k];
+  const shell = spawnSync('bash', ['-c', `. ${q(`${SCRIPTS}lib/context.sh`)}; ${script}`], { cwd: `${root}/repo`, env: { ...env, PWD: `${root}/repo` }, encoding: 'utf8', timeout: 60000 });
+  const node = inProcess(`${root}/repo`, env, fn);
+  return { shell: shell.stdout, node };
+}
+const both = (text) => ({ shell: text, node: text });
+
+// Row 17: a window the session file recorded under another model falls to the
+// table, and the budget line names the file's model: the lookup, the lookup
+// again through ctx_window_prime's cache, then the line.
+const WINDOW_VARS = ['CTX_WINDOW_FOUND', 'CTX_WINDOW_SOURCE', 'CTX_WINDOW_DROPPED'];
+function windowRows(transcriptModel, fileModel, vars = {}) {
+  const m = q(transcriptModel);
+  const show = `printf '%s\\n' "${WINDOW_VARS.map((k) => `\${${k}-}`).join('|')}"`;
+  const junk = WINDOW_VARS.map((k) => `${k}=x`).join(' ');
+  return scratchRows(transcriptModel, { fileModel, vars },
+    `_ctx_window_lookup ${m} s5; ${show}; ctx_window_prime ${m}; ${junk}; ctx_model_window ${m} s5 >/dev/null; ${show}; ctx_line; echo $?`, () => {
+      const show = () => `${WINDOW_VARS.map((k) => process.env[k] ?? '').join('|')}\n`;
+      C.ctxWindowLookup(transcriptModel, 's5');
+      let out = show();
+      C.ctxWindowPrime(transcriptModel);
+      for (const k of WINDOW_VARS) process.env[k] = 'x';
+      C.ctxModelWindow(transcriptModel, 's5');
+      out += show();
+      const r = C.ctxLine();
+      return `${out}${r.line}\n${r.status}\n`;
+    });
+}
+
+test('A5: a dropped window falls to the table', () => {
+  assert.deepEqual(windowRows('claude-haiku-5-5', 'opus', { DAGENTS_BUDGET: '300000' }), both('200000|table|opus\n200000|table|opus\n'
+    + 'budget: 240k of 300k (80%) — ok — source: record, window table (session file names opus)\n0\n'));
+  assert.deepEqual(windowRows('gpt-x', 'opus'), both('||opus\n||opus\n'
+    + 'budget: 240k measured — unknown — the model\'s window is unknown (session file names opus)\n3\n'));
+});
+
+test('A6: an agreeing file still wins', () => {
+  assert.deepEqual(windowRows('claude-opus-5-5', 'opus', { DAGENTS_BUDGET: '300000' }), both('1000000|session file|\n1000000|session file|\n'
+    + 'budget: 240k of 300k (80%) — ok — source: record\n0\n'));
+});
+
+// Row 24: a wave whose reserve leaves no budget says so, in place of "of 0k".
+test('A16: a reserve past the budget names it', () => {
+  const wave = (count, opts) => scratchRows(opts.model ?? 'claude-opus-5-5', opts, `ctx_line wave ${count}; echo $?`, () => {
+    const r = C.ctxLine('wave', String(count));
+    return `${r.line}\n${r.status}\n`;
+  });
+  const rows = [
+    wave(6, { vars: { DAGENTS_BUDGET: '600000' } }),
+    wave(6, { model: 'claude-haiku-4-5', settings: { handoffMode: 'relaxed' }, vars: { DAGENTS_NO_SETTINGS: undefined } }),
+    wave(2, { vars: { DAGENTS_BUDGET: '600000' } }),
+  ];
+  assert.deepEqual(rows[0], both('budget (wave of 6): 240k measured — handoff — the wave\'s reserve of 700k exceeds the 600k budget\n5\n'));
+  assert.match(rows[1].shell, /^budget \(relaxed, wave of 6\): 240k measured — handoff — the wave's reserve of 700k exceeds the [1-9][0-9]*k budget\n5\n$/);
+  assert.equal(rows[1].node, rows[1].shell);
+  assert.deepEqual(rows[2], both('budget (wave of 2): 240k of 460k (52%) — ok — source: record\n0\n'));
+  for (const row of rows) assert.doesNotMatch(row.shell + row.node, /of 0k/);
+});
