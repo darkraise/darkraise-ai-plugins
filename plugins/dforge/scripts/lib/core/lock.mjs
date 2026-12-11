@@ -133,6 +133,20 @@ export class LockBusy extends LockFailed {
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const sleep = ms => Atomics.wait(sleeper, 0, 0, ms);
+let lockSleep = sleep;
+let reclaims = 0;
+registerReset(() => { lockSleep = sleep; reclaims = 0; });
+
+// Test seams: fn receives each wait sleep in milliseconds in place of
+// sleeping (null restores the real sleep); the count of reclaim calls since
+// the module loaded or its last test reset.
+export function setLockSleepForTest(fn) {
+  lockSleep = fn || sleep;
+}
+
+export function reclaimCountForTest() {
+  return reclaims;
+}
 
 // A shell arithmetic value: a word that is no number counts as 0.
 function count(name, fallback) {
@@ -265,13 +279,16 @@ let hostName;
 registerReset(() => { hostName = undefined; });
 
 // dr_host_id: on macOS LocalHostName, which stays put when the network
-// renames the machine, else uname -n.
+// renames the machine; elsewhere the kernel's hostname from /proc, which is
+// what the shell reads, else uname -n's.
 export function hostId() {
   if (hostName === undefined) {
     let name = '';
     if (process.platform === 'darwin') {
       const result = childProcess.spawnSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8' });
       if (!result.error && result.status === 0) name = result.stdout.replace(/\n+$/, '');
+    } else {
+      name = readValue('/proc/sys/kernel/hostname').split(/\r?\n/)[0];
     }
     hostName = name || os.hostname();
   }
@@ -347,6 +364,7 @@ export function holderGone(pid, start) {
 // dr_lock_reclaim: remove LOCK when its owner provably exited, under the
 // LOCK.reclaim guard, so one reclaimer cannot remove a lock another just took.
 function reclaim(lock) {
+  reclaims++;
   const guard = `${lock}.reclaim`;
   if (!makeDir(guard)) {
     // Set aside before it is judged, so a guard taken since is given back.
@@ -383,12 +401,6 @@ function reclaim(lock) {
   return stale;
 }
 
-// dr_lock_take: only the process that creates DIR/claim holds DIR, since
-// mkdir is not exclusive everywhere.
-function take(dir) {
-  return (makeDir(dir) || (reclaim(dir) && makeDir(dir))) && createClaim(dir);
-}
-
 // dr_lock_claim: the owner record, pid last; a lock without one is unowned.
 function claim(dir, record) {
   tryRun(() => fs.writeFileSync(`${dir}/start`, record.start));
@@ -401,8 +413,51 @@ function claim(dir, record) {
   return false;
 }
 
+// The holder answers a signal probe (EPERM: alive, another user's). On win32
+// the pid is MSYS's, which node cannot probe, so it counts as answering.
+function answers(pid) {
+  if (win32) return true;
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// dr_lock_wait: take DIR within the wait, as lib/lock.sh does: mkdir only
+// while DIR is absent; the full reclaim on the first poll, a changed or
+// incomplete record, a holder that does not answer, or once per 1000 ms
+// slept; a complete record of another host never. Sleeps 10-19 ms for the
+// first second, then 100 ms (100 ms on win32); the last is clipped.
+function waitTake(dir) {
+  const limit = count(TENTHS, '100') * 100;
+  let slept = 0;
+  let checked = -1000;
+  let seen = '';
+  for (;;) {
+    if (!fs.existsSync(dir) && makeDir(dir) && createClaim(dir)) return true;
+    const pid = readValue(`${dir}/pid`);
+    const host = readValue(`${dir}/host`);
+    const complete = pid !== '' && host !== '';
+    if (complete && !hostIsSelf(host)) {
+      // Another machine's holder is never judged here.
+    } else if (complete && pid === seen && slept - checked < 1000 && answers(pid)) {
+      // A live holder, judged recently.
+    } else {
+      seen = pid;
+      checked = slept;
+      if (reclaim(dir) && makeDir(dir) && createClaim(dir)) return true;
+    }
+    if (slept >= limit) return false;
+    const step = Math.min(win32 || slept >= 1000 ? 100 : 10 + Math.floor(Math.random() * 10), limit - slept);
+    lockSleep(step);
+    slept += step;
+  }
+}
+
 function release(dir, record) {
-  if (readValue(`${dir}/pid`) !== record.pid) return;
+  if (readValue(`${dir}/pid`) !== record.pid || !hostIsSelf(readValue(`${dir}/host`))) return;
   removeFiles(dir, 'pid', 'start', 'host', 'claim');
   removeDir(dir);
 }
@@ -413,16 +468,7 @@ function directoryLocked(base, fn) {
   const dir = `${toNative(base.replace(/\/+$/, ''))}${base.endsWith('/') ? '/' : ''}.lockd`;
   // mkdir fails here for a reason no wait cures; read as busy, it would wait.
   if (!fs.existsSync(path.dirname(dir))) throw new LockFailed(`${base}.lockd: No such file or directory`);
-  const tenths = count(TENTHS, '100');
-  let claimed = false;
-  for (let i = 0; i <= tenths; i++) {
-    if (take(dir)) {
-      claimed = true;
-      break;
-    }
-    if (i !== tenths) sleep(100);
-  }
-  if (!claimed || !claim(dir, record)) {
+  if (!waitTake(dir) || !claim(dir, record)) {
     // dr_lock_busy: the holder's pid and host, when its owner record reads.
     const pid = readValue(`${dir}/pid`);
     const host = readValue(`${dir}/host`);

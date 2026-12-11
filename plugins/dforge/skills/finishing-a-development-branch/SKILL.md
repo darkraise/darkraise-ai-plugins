@@ -183,6 +183,10 @@ exit 3 after checking by hand.
   the final message with `Finished with <the option, as worded in the menu
   below>, as chosen before the run.`
 - `menu`, or a non-zero exit: show the menu below and wait.
+- `menu`, then `owner <id>`: another live session owns the no-plan record.
+  Show the menu and carry out the answer, but run neither `answer` nor
+  `clear`; an `answer --blocked` exiting 4 recorded nothing, so say what
+  blocked the finish and that it was not recorded.
 
 **In a feature workspace or lane** (`scripts/workspace status` exits 0): off
 the workspace branch, `next` prints `merge` and `base <workspace branch>`, and

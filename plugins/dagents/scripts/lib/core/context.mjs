@@ -439,15 +439,18 @@ export function ctxWindowSid() {
   return '';
 }
 
-// Sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE (session file | table).
+// Sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE (session file | table), and
+// CTX_WINDOW_DROPPED to the model of a session file naming another model.
 export function ctxWindowLookup(model, sid) {
   let w = '';
   process.env.CTX_WINDOW_SOURCE = '';
-  const read = sid ? subshell(() => ssWindow(sid)) : null;
-  if (read !== null) {
-    w = sub(read);
+  process.env.CTX_WINDOW_DROPPED = '';
+  const read = sid ? subshell(() => ssWindow(sid, model)) : null;
+  if (read?.window !== undefined) {
+    w = sub(read.window);
     process.env.CTX_WINDOW_SOURCE = 'session file';
   } else {
+    if (read?.dropped !== undefined) process.env.CTX_WINDOW_DROPPED = sub(read.dropped);
     if (/haiku/.test(model)) w = '200000';
     else if (/^claude-(fable|opus|sonnet)-5-/.test(model)) w = '1000000';
     if (w) process.env.CTX_WINDOW_SOURCE = 'table';
@@ -461,6 +464,7 @@ export function ctxWindowPrime(model) {
   process.env.CTX_WINDOW_CACHE_KEY = `${model}|${sid}`;
   process.env.CTX_WINDOW_CACHE_SOURCE = env('CTX_WINDOW_SOURCE');
   process.env.CTX_WINDOW_CACHE_VALUE = env('CTX_WINDOW_FOUND');
+  process.env.CTX_WINDOW_CACHE_DROPPED = env('CTX_WINDOW_DROPPED');
 }
 
 // The model's window, or null; SID: the window's session when not given.
@@ -469,6 +473,7 @@ export function ctxModelWindow(model, ...rest) {
   if ((process.env.CTX_WINDOW_CACHE_KEY ?? '') === `${model}|${sid}`) {
     process.env.CTX_WINDOW_SOURCE = env('CTX_WINDOW_CACHE_SOURCE');
     process.env.CTX_WINDOW_FOUND = env('CTX_WINDOW_CACHE_VALUE');
+    process.env.CTX_WINDOW_DROPPED = env('CTX_WINDOW_CACHE_DROPPED');
   } else {
     ctxWindowLookup(model, sid);
   }
@@ -670,6 +675,7 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
   let rollout = '';
   let label = 'budget';
   let extra = 0;
+  let over = null;
   let limit = 'task';
   let finishing = 0;
   process.env.CTX_TOKENS = '';
@@ -727,24 +733,30 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
   else if (limit === 'plan') budget = $(() => ctxPlanBudget(model, mode)) ?? '';
   else if (limit === 'relaxed') {
     const final = $(() => ctxFinalBudget(model));
+    if (final !== null && extra !== 0 && num(final) <= extra) over = num(final);
     budget = final === null ? '' : String(atLeastOne(num(final) - extra));
   } else {
     budget = $(() => ctxPinnedBudget());
     if (!budget) budget = $(() => ctxBudget(model)) ?? '';
+    if (budget && extra !== 0 && num(budget) <= extra) over = num(budget);
     if (budget) budget = String(atLeastOne(num(budget) - extra));
   }
-  const of = budget ? ` of ${kilo(budget)}k` : '';
+  const of = budget && over === null ? ` of ${kilo(budget)}k` : '';
   if (found === 0) return { line: `${label}: unknown${of} — unknown — no transcript found`, status: 3 };
   const tokens = $(() => ctxMeasure(env('CTX_TRANSCRIPT')));
   if (tokens === null) return { line: `${label}: unknown${of} — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
   process.env.CTX_TOKENS = tokens;
   ctxLogObservation(tokens);
   const tk = kilo(tokens);
-  if (!budget) return { line: `${label}: ${tk}k measured — unknown — the model's window is unknown`, status: 3 };
+  const dropped = env('CTX_WINDOW_DROPPED');
+  if (!budget) return { line: `${label}: ${tk}k measured — unknown — the model's window is unknown${dropped ? ` (session file names ${dropped})` : ''}`, status: 3 };
+  const past = num(tokens) >= num(budget) && finishing === 0;
+  // A wave's reserve that leaves no budget is named, not shown as 0k.
+  if (over !== null) return { line: `${label}: ${tk}k measured — ${past ? 'handoff' : 'ok'} — the wave's reserve of ${kilo(extra)}k exceeds the ${kilo(over)}k budget`, status: past ? 5 : 0 };
   const bk = kilo(budget);
   const pct = div(num(tokens) * 100, num(budget));
-  const past = num(tokens) >= num(budget) && finishing === 0;
-  return { line: `${label}: ${tk}k of ${bk}k (${pct}%) — ${past ? 'handoff' : 'ok'} — source: ${env('CTX_SOURCE')}`, status: past ? 5 : 0 };
+  const src = env('CTX_WINDOW_SOURCE') === 'table' && dropped ? `${env('CTX_SOURCE')}, window table (session file names ${dropped})` : env('CTX_SOURCE');
+  return { line: `${label}: ${tk}k of ${bk}k (${pct}%) — ${past ? 'handoff' : 'ok'} — source: ${src}`, status: past ? 5 : 0 };
 }
 
 // [ A -nt B ]

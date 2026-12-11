@@ -171,6 +171,63 @@ check "Host: codex: full" "$(plan_line codex)" "depth=full spec=light tasks=ligh
 mkplan codex-bold spec-full "**Host:** codex" 3
 check "a bold Host: codex line is read, and names only codex-host" "$(plan_line codex-bold)" "depth=full spec=full tasks=full reason=codex-host"
 
+# --- a fenced Host example is not the plan's host ---
+mkplan fenced spec-light $'```markdown\n**Host:** codex\n```' 0
+mkplan unfenced spec-light '**Host:** codex' 0
+CODEX_DIE='a Host: codex plan'
+model_transcript() { # model_transcript <model id> — session s-1 in $REPO
+  local key t
+  key=$(if command -v cygpath >/dev/null 2>&1; then cygpath -w "$REPO"; else printf '%s' "$REPO"; fi | tr -c 'A-Za-z0-9' '-')
+  t="$HOME/.claude/projects/$key/s-1.jsonl"
+  mkdir -p "$HOME/.claude/projects/$key" "$HOME/.claude/dagents/sessions/by-id"
+  printf '{"type":"assistant","isSidechain":false,"message":{"model":"%s","usage":{"input_tokens":1}}}\n' "$1" > "$t"
+  jq -n --arg tp "$t" '{session_id:"s-1",transcript_path:$tp}' > "$HOME/.claude/dagents/sessions/by-id/s-1.json"
+}
+model_transcript claude-opus-5-5
+node_route() { # node_route <expression over m> <plan name> — route.mjs in $REPO
+  (cd "$P/scripts/lib/core" && node --input-type=module -e "
+    const m = await import('./route.mjs');
+    process.chdir(process.argv[1]);
+    const plan = 'docs/dagents/plans/' + process.argv[2] + '.md';
+    try { console.log($1); } catch (error) { console.log(error.message); }" "$REPO" "$2" 2>&1)
+}
+handoff_marker() { # handoff_marker <plan name> — the marker next-step writes
+  (cd "$REPO" && env -u CLAUDE_CODE_SESSION_ID bash "$P/scripts/next-step" "docs/dagents/plans/$1.md" >/dev/null 2>&1)
+  grep '^<!-- next-step: ' "$REPO/.dagents/handoff/$1.md" | tail -n 1
+}
+for name in fenced unfenced; do
+  plan="docs/dagents/plans/$name.md"
+  depth=$(plan_line "$name")
+  rr=$(cd "$REPO" && bash "$P/scripts/review-route" "$plan" --task 1 2>&1)
+  lens=$(cd "$REPO" && bash "$P/scripts/lens-route" "$plan" --task 1 2>&1)
+  seat=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=s-1 bash "$P/scripts/seat-floor" --kind ruling --plan "$plan" dagents:judge-sonnet-high 2>&1)
+  ts=$(cd "$REPO" && bash "$P/scripts/task-step" start "$plan" 1 --inline 2>&1)
+  node_depth=$(node_route 'm.depthPlan(plan, ".")' "$name")
+  node_rr=$(node_route 'm.reviewRouteTask("review-route", plan, "1").status' "$name")
+  marker=$(handoff_marker "$name")
+  if [ "$name" = fenced ]; then
+    absent "fenced Host: depth-route is not codex-host" "$depth" "codex-host"
+    absent "fenced Host: review-route --task routes it" "$rr" "$CODEX_DIE"
+    absent "fenced Host: lens-route routes it" "$lens" "$CODEX_DIE"
+    check "fenced Host: seat-floor raises the ruling as for a Claude plan" "$seat" "seat=dagents:judge-opus raised-from=dagents:judge-sonnet-high model=opus"
+    absent "fenced Host: task-step does not refuse it" "$ts" "$CODEX_DIE"
+    absent "fenced Host: Node depthPlan is not codex-host" "$node_depth" "codex-host"
+    absent "fenced Host: Node reviewRouteTask routes it" "$node_rr" "$CODEX_DIE"
+    absent "fenced Host: next-step's marker names no Codex host" "$marker" "host=codex"
+  else
+    check "unfenced Host: depth-route is codex-host" "$(grep -o 'reason=[a-z-]*' <<<"$depth")" "reason=codex-host"
+    check "unfenced Host: review-route --task refuses it" "$rr" "review-route: a Host: codex plan routes reviews through reference/native-codex.md"
+    check "unfenced Host: lens-route refuses it" "$lens" "lens-route: a Host: codex plan routes reviews through reference/native-codex.md"
+    check "unfenced Host: seat-floor leaves the seat" "$seat" "seat=dagents:judge-sonnet-high"
+    check "unfenced Host: task-step refuses it" "$ts" "task-step: a Host: codex plan runs the Codex loop (reference/native-codex.md); task-step is for Claude Code"
+    check "unfenced Host: Node depthPlan is codex-host" "$(grep -o 'reason=[a-z-]*' <<<"$node_depth")" "reason=codex-host"
+    check "unfenced Host: Node reviewRouteTask refuses it" "$node_rr" $'review-route: a Host: codex plan routes reviews through reference/native-codex.md\n2'
+    case $marker in *" host=codex "*) got=codex ;; *) got="[$marker]" ;; esac
+    check "unfenced Host: next-step's marker names the Codex host" "$got" "codex"
+  fi
+done
+rm -rf "$HOME/.claude" "$REPO/.dagents"
+
 # --- A13: an owner line is the spec's depth ---
 mkplan owner-low spec-owner-light "" 1
 check "an owner light line is spec=light" "$(plan_line owner-low)" "depth=light spec=light tasks=light reason=spec,task-risk:1"

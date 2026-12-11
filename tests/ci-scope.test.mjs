@@ -108,7 +108,7 @@ test('a scheduled run proceeds on a real change, no earlier run, an unknown comm
   assert.match(failed.notice[0], /HTTP 403/);
 });
 
-test('ci-scope.test.mjs::A6: plan emits the twins range', t => {
+test('A6: plan emits the twins range', t => {
   const { commit, gh, plan } = scratch(t);
   const F = commit('a.txt', 'feat: a');
   const X = commit('b.txt', 'feat: b');
@@ -133,7 +133,7 @@ test('ci-scope.test.mjs::A6: plan emits the twins range', t => {
   }
 });
 
-test('ci-scope.test.mjs::A20: a lookup error fails twins', t => {
+test('A20: a lookup error fails twins', t => {
   const { commit, gh, plan } = scratch(t);
   const before = commit('a.txt', 'feat: a');
   const sha = commit('b.txt', 'feat: b');
@@ -144,7 +144,7 @@ test('ci-scope.test.mjs::A20: a lookup error fails twins', t => {
   }
 });
 
-test('ci-scope.test.mjs::A19: a later push re-judges an unpaired change', t => {
+test('A19: a later push re-judges an unpaired change', t => {
   const { repo, commit, gh, plan } = scratch(t);
   commit('plugins/dforge/scripts/lib/core/session.mjs', 'feat: session module');
   const F = commit('plugins/dforge/scripts/lib/session-live.sh', 'feat: session shell');
@@ -157,6 +157,19 @@ test('ci-scope.test.mjs::A19: a later push re-judges an unpaired change', t => {
   assert.equal(judged.status, 1, judged.stdout + judged.stderr);
   assert.match(judged.stdout, /plugins\/dforge\/scripts\/lib\/session-live\.sh changed without/);
   assert.equal(checkTwins(S, U).status, 0, 'the pushed range alone misses the earlier change');
+});
+
+test('A14: a push to main names the last green full run', t => {
+  const { commit, gh, plan } = scratch(t);
+  const before = commit('a.txt', 'feat: a');
+  const sha = commit('b.txt', 'feat: b');
+  const push = (lookup, env = {}) => plan({ EVENT: 'push', SHA: sha, BEFORE: before, CI_SCOPE_GH: lookup, ...env }).outputs;
+  const found = push(gh([slice(sha), full('abc123')]));
+  assert.equal(found.scope, 'slice');
+  assert.equal(found.last_full, 'abc123', 'a green full run');
+  assert.equal(push(gh([slice(sha)])).last_full, '', 'no green full run');
+  assert.equal(push(gh([], true)).last_full, '', 'a lookup error');
+  assert.equal(push(gh([full('abc123')]), { REF: 'refs/heads/feature' }).last_full, '', 'a push off main');
 });
 
 test('plan without EVENT or GITHUB_OUTPUT is a usage error', () => {
@@ -301,7 +314,7 @@ test('the workflow titles a record dispatch (record)', async () => {
   assert.match(releaseIf[1], /!inputs\.record\b/);
 });
 
-test('ci-scope.test.mjs::A5: a failed twins blocks a slice release', t => {
+test('A5: a failed twins blocks a slice release', t => {
   const failed = sliceRelease(t, [lastFull('success')], { NEEDS: sliceNeeds('true', { twins: 'failure' }) });
   assert.equal(failed.status, 1);
   assert.equal(failed.stdout.trim(), 'No release: twins is failure, not success.');

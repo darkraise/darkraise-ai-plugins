@@ -159,13 +159,19 @@ ctx_window_sid() {
 
 # _ctx_window_lookup MODEL SID — sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE
 # (session file | table), both empty when neither knows the window. A guessed
-# window would put the budget anywhere, so an unlisted model has none.
+# window would put the budget anywhere, so an unlisted model has none. A
+# session file that names another model than MODEL is not trusted: its model
+# goes to CTX_WINDOW_DROPPED, empty otherwise, and the table decides.
 _ctx_window_lookup() {
-  local w=""
-  CTX_WINDOW_SOURCE=""
-  if [ -n "$2" ] && ctx_have_jq && w=$(ss_window "$2"); then
+  local w="" st=1
+  CTX_WINDOW_SOURCE="" CTX_WINDOW_DROPPED=""
+  if [ -n "$2" ] && ctx_have_jq; then
+    if w=$(ss_window "$2" "$1"); then st=0; else st=$?; fi
+  fi
+  if [ "$st" -eq 0 ]; then
     CTX_WINDOW_SOURCE="session file"
   else
+    [ "$st" -ne 2 ] || CTX_WINDOW_DROPPED=$w
     case $1 in
       *haiku*) w=200000 ;;
       claude-fable-5-* | claude-opus-5-* | claude-sonnet-5-*) w=1000000 ;;
@@ -183,6 +189,7 @@ ctx_window_prime() {
   sid=$(ctx_window_sid)
   _ctx_window_lookup "$1" "$sid"
   CTX_WINDOW_CACHE_KEY="$1|$sid" CTX_WINDOW_CACHE_SOURCE=$CTX_WINDOW_SOURCE CTX_WINDOW_CACHE_VALUE=$CTX_WINDOW_FOUND
+  CTX_WINDOW_CACHE_DROPPED=$CTX_WINDOW_DROPPED
 }
 
 # ctx_model_window MODEL [SID] — the model's window in tokens; nothing and
@@ -192,6 +199,7 @@ ctx_model_window() {
   if [ $# -ge 2 ]; then sid=$2; else sid=$(ctx_window_sid); fi
   if [ "${CTX_WINDOW_CACHE_KEY-}" = "$1|$sid" ]; then
     CTX_WINDOW_SOURCE=$CTX_WINDOW_CACHE_SOURCE CTX_WINDOW_FOUND=$CTX_WINDOW_CACHE_VALUE
+    CTX_WINDOW_DROPPED=${CTX_WINDOW_CACHE_DROPPED-}
   else
     _ctx_window_lookup "$1" "$sid"
   fi
@@ -433,8 +441,8 @@ ctx_log_observation() {
 # final the run first moves to its final phase once the ledger has every task
 # complete (ar_enter_final).
 ctx_line() {
-  local budget="" model="" tokens bk tk pct found=0 claude="" rollout="" of
-  local label=budget extra=0
+  local budget="" model="" tokens bk tk pct found=0 claude="" rollout="" of src
+  local label=budget extra=0 over=""
   local limit=task mode finishing=0
   CTX_TOKENS=""
   mode=$(dagents_setting handoffMode strict)
@@ -500,6 +508,7 @@ ctx_line() {
     budget=$(ctx_plan_budget "$model" "$mode") || budget=""
   elif [ "$limit" = relaxed ]; then
     if budget=$(ctx_final_budget "$model"); then
+      [ "$extra" -eq 0 ] || [ "$budget" -gt "$extra" ] || over=$budget
       budget=$(( budget - extra ))
       [ "$budget" -gt 0 ] || budget=1
     else
@@ -509,12 +518,14 @@ ctx_line() {
     budget=$(ctx_pinned_budget)
     [ -n "$budget" ] || budget=$(ctx_budget "$model") || budget=""
     if [ -n "$budget" ]; then
+      [ "$extra" -eq 0 ] || [ "$budget" -gt "$extra" ] || over=$budget
       budget=$(( budget - extra ))
       [ "$budget" -gt 0 ] || budget=1
     fi
   fi
   of=""
-  [ -z "$budget" ] || of=" of $(( (budget + 500) / 1000 ))k"
+  # A reserve past the budget leaves a clamped budget of 1: no "of 0k".
+  [ -z "$budget" ] || [ -n "$over" ] || of=" of $(( (budget + 500) / 1000 ))k"
   if ! ctx_have_jq; then echo "$label: unknown$of — unknown — no jq"; return 3; fi
   if [ "$found" -eq 0 ]; then echo "$label: unknown$of — unknown — no transcript found"; return 3; fi
   if ! tokens=$(ctx_measure "$CTX_TRANSCRIPT"); then
@@ -524,18 +535,32 @@ ctx_line() {
   ctx_log_observation "$tokens"
   tk=$(( (tokens + 500) / 1000 ))
   if [ -z "$budget" ]; then
-    echo "$label: ${tk}k measured — unknown — the model's window is unknown"
+    echo "$label: ${tk}k measured — unknown — the model's window is unknown${CTX_WINDOW_DROPPED:+ (session file names $CTX_WINDOW_DROPPED)}"
     return 3
+  fi
+  # A wave's reserve that leaves no budget is named, not shown as a budget of
+  # 0k; the verdict stays the one the clamped budget of 1 gives.
+  if [ -n "$over" ]; then
+    if [ "$tokens" -ge "$budget" ] && [ "$finishing" -eq 0 ]; then
+      echo "$label: ${tk}k measured — handoff — the wave's reserve of $(( (extra + 500) / 1000 ))k exceeds the $(( (over + 500) / 1000 ))k budget"
+      return 5
+    fi
+    echo "$label: ${tk}k measured — ok — the wave's reserve of $(( (extra + 500) / 1000 ))k exceeds the $(( (over + 500) / 1000 ))k budget"
+    return 0
   fi
   bk=$(( (budget + 500) / 1000 ))
   pct=$(( tokens * 100 / budget ))
+  src=$CTX_SOURCE
+  if [ "${CTX_WINDOW_SOURCE:-}" = table ] && [ -n "${CTX_WINDOW_DROPPED:-}" ]; then
+    src="$src, window table (session file names $CTX_WINDOW_DROPPED)"
+  fi
   # The final phase never hands off (reference/session-budget.md §Stops), nor in
   # strict mode does a plan's tail: an over-limit line still says ok.
   if [ "$tokens" -ge "$budget" ] && [ "$finishing" -eq 0 ]; then
-    echo "$label: ${tk}k of ${bk}k (${pct}%) — handoff — source: $CTX_SOURCE"
+    echo "$label: ${tk}k of ${bk}k (${pct}%) — handoff — source: $src"
     return 5
   fi
-  echo "$label: ${tk}k of ${bk}k (${pct}%) — ok — source: $CTX_SOURCE"
+  echo "$label: ${tk}k of ${bk}k (${pct}%) — ok — source: $src"
 }
 
 # Pair consecutive task-brief rows within one session: task-brief runs once per

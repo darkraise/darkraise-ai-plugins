@@ -363,7 +363,13 @@ host_patterns() { # every pattern of a grep -qE call on a Host: header in the pl
   done < <(/usr/bin/grep -rhF -e "grep -qE '^(\\*\\*)?Host:" "$S")
 }
 patterns=$(host_patterns)
-check "A8: dagents has nine Host: header checks" "$(/usr/bin/grep -c . <<<"$patterns")" "9"
+check "A8: dagents has two Host: header checks outside plan_is_codex" "$(/usr/bin/grep -c . <<<"$patterns")" "2"
+for text in "Host:${tab}codex" "Host: codex" "**Host:** codex" "Host:${tab}codex${tab}"; do
+  (. "$S/lib/plan.sh" && plan_is_codex "$text"); check "A8: plan_is_codex reads '$text' as codex" "$?" "0"
+done
+for text in "Host:tcodex" "Host:codext" "Host:t codex"; do
+  (. "$S/lib/plan.sh" && plan_is_codex "$text"); check "A8: plan_is_codex does not read '$text' as codex" "$?" "1"
+done
 while IFS= read -r pat; do
   [ -n "$pat" ] || continue
   for mode in linux macos; do
@@ -404,6 +410,8 @@ MACR="$TMP/mac-shim"; mkdir -p "$MACR"
 printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -n) echo net-b.local ;; *) exec "%s" "$@" ;; esac\n' "$(command -v uname)" > "$MACR/uname"
 printf '#!/bin/sh\n[ "$1 $2" = "--get LocalHostName" ] && echo mac-a\n' > "$MACR/scutil"
 chmod +x "$MACR/uname" "$MACR/scutil"
+# dr_host_id answers once per shell: each simulated Mac starts with no cached id.
+unset _DR_HOST_ID _DR_UNAME_N
 mkdir "$LOCK"
 printf '%s\n' "$gone" > "$LOCK/pid"
 echo mac-a > "$LOCK/host"
@@ -429,9 +437,9 @@ rm -rf -- "$LOCK" "$LOCK.reclaim"
 # A Mac without a LocalHostName (scutil missing, failing or silent).
 NOLHN="$TMP/mac-no-lhn"; mkdir -p "$NOLHN"; cp "$MACR/uname" "$NOLHN/uname"
 printf '#!/bin/sh\nexit 1\n' > "$NOLHN/scutil"; chmod +x "$NOLHN/scutil"
-check "a Mac whose scutil fails names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+check "a Mac whose scutil fails names itself by uname -n" "$(unset _DR_HOST_ID _DR_UNAME_N; PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
 printf '#!/bin/sh\nexit 0\n' > "$NOLHN/scutil"
-check "a Mac whose scutil prints nothing names itself by uname -n" "$(PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
+check "a Mac whose scutil prints nothing names itself by uname -n" "$(unset _DR_HOST_ID _DR_UNAME_N; PATH="$NOLHN:$PATH" dr_host_id)" "net-b.local"
 
 # --- finish-lock (A31) on a Mac the network renamed ---
 FLOCK="$FR/.dagents/sdd/finish-lock.json"

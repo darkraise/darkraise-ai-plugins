@@ -9876,7 +9876,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 0k (24000000%) — handoff — source: record\n5\n240000|record|<HOME:usertemp>/.claude/projects/p/h240.jsonl|table|h240\n"
+    "stdout": "budget (wave of 3): 240k measured — handoff — the wave's reserve of 280k exceeds the 46k budget\n5\n240000|record|<HOME:usertemp>/.claude/projects/p/h240.jsonl|table|h240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='h240'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -11210,7 +11210,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 9): 150k of 0k (15000000%) — handoff — source: record\n5\n150000|record|<HOME:usertemp>/.claude/projects/p/o150.jsonl|table|o150\n"
+    "stdout": "budget (wave of 9): 150k measured — handoff — the wave's reserve of 1120k exceeds the 200k budget\n5\n150000|record|<HOME:usertemp>/.claude/projects/p/o150.jsonl|table|o150\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='o150'; export DAGENTS_BUDGET='200000'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {
@@ -16564,7 +16564,7 @@
     },
     "status": 0,
     "stderr": "",
-    "stdout": "budget (wave of 3): 240k of 0k (24000000%) — handoff — source: record\n5\n240000|record|<HOME:usertemp>/.claude/projects/p/w240.jsonl|session file|w240\n"
+    "stdout": "budget (wave of 3): 240k measured — handoff — the wave's reserve of 280k exceeds the 232k budget\n5\n240000|record|<HOME:usertemp>/.claude/projects/p/w240.jsonl|session file|w240\n"
   },
   "ctx_line: export CLAUDE_CODE_SESSION_ID='w240'; ctx_line ; echo $?; printf '%s\\n' \"${CTX_TOKENS-}|${CTX_SOURCE-}|${CTX_TRANSCRIPT-}|${CTX_WINDOW_SOURCE-}|${AR_SESSION-}\" in <TMP>/main with {}": {
     "files": {

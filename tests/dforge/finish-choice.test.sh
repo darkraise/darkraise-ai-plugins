@@ -374,5 +374,68 @@ check "A8: a no-plan write records the session" "$(jq -r '.session // "none"' .d
 fc answer keep >/dev/null
 check "A8: a no-plan write with no session drops the key" "$(jq -r 'has("session")' .dforge/sdd/finish.json)" "false"
 
+# --- A12/A13: a no-plan record another live session owns is left alone ---
+git init -q "$TMP/own"
+cd "$TMP/own" || exit 1
+mkdir -p .dforge/sdd
+OWNF="$(git rev-parse --show-toplevel | tr -d '\r')/.dforge/sdd/finish.json"
+OREC=.dforge/sdd/finish.json
+beat_a() { mkdir -p "$HOME/.claude/dforge/sessions/cockpit"; printf '%s\n' "$1" > "$HOME/.claude/dforge/sessions/cockpit/S-A"; }
+REC_A='{"action":"merge","base":null,"chosenAt":1,"session":"S-A"}'
+REC_AB='{"action":"merge","base":null,"chosenAt":1,"session":"S-A","answer":"keep","answeredAt":2,"blocked":{"case":"lock","reason":"held","branch":"main"}}'
+same_rec() { cmp -s "$OREC" "$TMP/own.json" && echo same || echo changed; }
+for row in "fresh S-B" "unreadable S-B" "fresh -"; do
+  read -r how me <<<"$row"
+  [ "$me" != - ] || me=""
+  if [ "$how" = fresh ]; then beat_a "$(date +%s)"; else beat_a x; fi
+  for rec in "$REC_A" "$REC_AB"; do
+    kind=open; [ "$rec" = "$REC_A" ] || kind=blocked
+    printf '%s\n' "$rec" > "$OREC"; cp "$OREC" "$TMP/own.json"
+    for args in "set pr" "get" "answer merge" "answer keep --blocked lock x" "clear"; do
+      # shellcheck disable=SC2086
+      err=$(CLAUDE_CODE_SESSION_ID=$me fc $args 2>&1 >/dev/null); rc=$?
+      check "A12: $args on a $kind record of S-A ($how beat, caller ${me:-unset}) exits 4 and names the owner" \
+        "$rc:$err" "4:finish-choice: the no-plan record $OWNF belongs to live session S-A"
+      check "A12: $args on a $kind record of S-A ($how beat, caller ${me:-unset}) leaves it" "$(same_rec)" "same"
+    done
+    out=$(CLAUDE_CODE_SESSION_ID=$me fc next); rc=$?
+    check "A12: next on a $kind record of S-A ($how beat, caller ${me:-unset}) prints menu and the owner" "$rc:$out" $'0:menu\nowner S-A'
+    check "A12: next on a $kind record of S-A ($how beat, caller ${me:-unset}) leaves it" "$(same_rec)" "same"
+  done
+done
+
+# In a lane off the workspace branch, next prints the workspace merge and
+# leaves another live session's open no-plan record as it was.
+beat_a "$(date +%s)"
+LREC="$(git -C "$FLANE" rev-parse --show-toplevel | tr -d '\r')/.dforge/sdd/finish.json"
+(cd "$FLANE" && CLAUDE_CODE_SESSION_ID=S-A bash "$SCRIPT" set pr >/dev/null)
+cp "$LREC" "$TMP/lane.json"
+out=$(cd "$FLANE" && CLAUDE_CODE_SESSION_ID=S-B bash "$SCRIPT" next); rc=$?
+check "A12: next in a lane on an open record of S-A prints the workspace merge" "$rc:$out" "0:$WANT"
+check "A12: next in a lane on an open record of S-A leaves it" "$(cmp -s "$LREC" "$TMP/lane.json" && echo same || echo changed):$(jq -r .session "$LREC")" "same:S-A"
+
+# Records with no session, the caller's own, and a gone session's read and
+# write as before.
+beat_a 1000
+for rec in '{"action":"merge","base":null,"chosenAt":1}' '{"action":"merge","base":null,"chosenAt":1,"session":"S-B"}' "$REC_A"; do
+  name=$(jq -r '.session // "no session"' <<<"$rec")
+  printf '%s\n' "$rec" > "$OREC"
+  out=$(CLAUDE_CODE_SESSION_ID=S-B fc get); rc=$?
+  check "A13: get on a record of $name prints it" "$rc:$(jq -r .action <<<"$out")" "0:merge"
+  check "A13: next on a record of $name prints its action" "$(CLAUDE_CODE_SESSION_ID=S-B fc next)" "merge"
+  CLAUDE_CODE_SESSION_ID=S-B fc set pr >/dev/null; rc=$?
+  check "A13: set on a record of $name records it for the caller" "$rc:$(jq -r '[.action, .session] | join(" ")' "$OREC")" "0:pr S-B"
+  CLAUDE_CODE_SESSION_ID=S-B fc answer pr >/dev/null; rc=$?
+  check "A13: answer on a record of $name records it" "$rc:$(jq -r .answer "$OREC")" "0:pr"
+  CLAUDE_CODE_SESSION_ID=S-B fc clear; rc=$?
+  check "A13: clear on a record of $name removes it" "$rc:$([ -e "$OREC" ] && echo kept || echo removed)" "0:removed"
+done
+beat_a "$(date +%s)"
+mkdir -p docs/plans .dforge/sdd/q && printf '# Plan\n' > docs/plans/q.md
+printf '%s\n' "$REC_A" > .dforge/sdd/q/finish.json
+CLAUDE_CODE_SESSION_ID=S-B fc set pr --plan docs/plans/q.md >/dev/null; rc=$?
+check "A13: a --plan record naming a live other session is written as before" "$rc:$(jq -r .action .dforge/sdd/q/finish.json)" "0:pr"
+check "A13: a --plan record naming a live other session is read as before" "$(CLAUDE_CODE_SESSION_ID=S-B fc next --plan docs/plans/q.md)" "pr"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

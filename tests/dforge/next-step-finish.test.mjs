@@ -521,6 +521,37 @@ check("consume: another session's claim stays", lsJoin(CLAIMS), 'other ');
 claim(K('resume'), S1, 60);
 await npNs('without --notes the claimed handoffs are kept, the claims released', NREPO2, [P('final')], CALL);
 
+// An unreadable claimed copy stops the write rather than being consumed with
+// its questions unread. Root reads a mode-000 file, so it proves nothing there.
+if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+  const unreadable = `${WT}/.dforge/handoff/${K('done')}.md`;
+  write(unreadable, '# Handoff\n\n## Open questions\n- Publish the report?\n');
+  claim(K('done'), S1, 60);
+  write(NOTES, 'carried\n');
+  fs.chmodSync(unreadable, 0o000);
+  await npNs('--notes over an unreadable claimed copy', NREPO2, ['--notes', NOTES, P('final')], CALL, 1);
+  fs.chmodSync(unreadable, 0o644);
+  check('an unreadable claimed copy: the error names it', errCount(new RegExp(`^next-step: cannot read .*/${K('done')}\\.md: `)), '1');
+  check('an unreadable claimed copy is not consumed', exists(unreadable) ? 'kept' : 'gone', 'kept');
+  rm(unreadable, `${CLAIMS}/${K('done')}`);
+}
+
+// --- a claimed handoff keeps its open questions ---
+write(`${WT}/.dforge/handoff/${K('resume')}.md`, '# Handoff\n\n## Open questions\n- Which workspace?\n  Include the build path.\n- Ship it?\n');
+claim(K('resume'), S1, 60);
+write(NOTES, '# Notes\n\nno questions here\n');
+await npNs('--notes over a claimed handoff with open questions', NREPO2, ['--notes', NOTES, P('resume')], CALL);
+has('a claimed handoff keeps its open questions: both carried into the rewrite', read(`${HO}/${K('resume')}.md`),
+  '## Open questions\n\n- Which workspace?\n  Include the build path.\n- Ship it?\n');
+write(`${WT}/.dforge/handoff/${K('done')}.md`, '# Handoff\n\n## Open questions\n- Publish the report?\n');
+claim(K('done'), S1, 60);
+write(NOTES, 'carried\n');
+await npNs('--notes over another claimed key whose question it does not carry', NREPO2, ['--notes', NOTES, P('final')], CALL);
+check('a claimed handoff keeps its open questions: the uncarried copy is kept',
+  errCount(new RegExp(`^next-step: kept .*/\\.wt/feature/\\.dforge/handoff/${K('done')}\\.md \\(released\\)$`)), '1');
+check('a claimed handoff keeps its open questions: the copy still asks', exists(`${WT}/.dforge/handoff/${K('done')}.md`) ? 'kept' : 'gone', 'kept');
+write(`${HO}/${K('resume')}.md`, marked('plan', K('resume'), P('resume')));
+
 // --- terminal: nothing open, so the block is printed, not written ---
 openToDone(`${D}/registers/m1.md`);
 openToDone(`${D}/roadmap.md`);

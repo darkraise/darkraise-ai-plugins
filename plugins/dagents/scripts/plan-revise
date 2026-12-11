@@ -27,14 +27,7 @@ usage() { die "usage: plan-revise PLAN_FILE | plan-revise --survey DIR"; }
 # A Codex-host plan carries the weighted native Evaluation form, which this
 # script reads as unscored and then answers with a Claude Execution line. Fenced
 # lines are skipped so a plan quoting a Codex header is not mistaken for one.
-# The header is captured before grep -q reads it: under pipefail, grep -q
-# exiting at the first match can SIGPIPE an awk still writing a long header
-# and fail the whole pipeline.
-is_codex_plan() {
-  local header
-  header=$(plan_header "$1" | awk "$_PLAN_AWK"'in_fence($0) { next } { print }')
-  grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header"
-}
+is_codex_plan() { plan_is_codex "$(plan_header "$1")"; }
 
 # block NAME — the body of the ```NAME fenced block in the ladder, blank lines
 # dropped. The ladder is the single source for thresholds and rungs; a constant

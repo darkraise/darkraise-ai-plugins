@@ -475,15 +475,18 @@ export function ctxWindowSid() {
   return '';
 }
 
-// Sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE (session file | table).
+// Sets CTX_WINDOW_FOUND and CTX_WINDOW_SOURCE (session file | table), and
+// CTX_WINDOW_DROPPED to the model of a session file naming another model.
 export function ctxWindowLookup(model, sid) {
   let w = '';
   process.env.CTX_WINDOW_SOURCE = '';
-  const read = sid ? subshell(() => ssWindow(sid)) : null;
-  if (read !== null) {
-    w = sub(read);
+  process.env.CTX_WINDOW_DROPPED = '';
+  const read = sid ? subshell(() => ssWindow(sid, model)) : null;
+  if (read?.window !== undefined) {
+    w = sub(read.window);
     process.env.CTX_WINDOW_SOURCE = 'session file';
   } else {
+    if (read?.dropped !== undefined) process.env.CTX_WINDOW_DROPPED = sub(read.dropped);
     if (/haiku/.test(model)) w = '200000';
     else if (/^claude-(fable|opus|sonnet)-5-/.test(model)) w = '1000000';
     if (w) process.env.CTX_WINDOW_SOURCE = 'table';
@@ -497,6 +500,7 @@ export function ctxWindowPrime(model) {
   process.env.CTX_WINDOW_CACHE_KEY = `${model}|${sid}`;
   process.env.CTX_WINDOW_CACHE_SOURCE = env('CTX_WINDOW_SOURCE');
   process.env.CTX_WINDOW_CACHE_VALUE = env('CTX_WINDOW_FOUND');
+  process.env.CTX_WINDOW_CACHE_DROPPED = env('CTX_WINDOW_DROPPED');
 }
 
 // The model's window, or null; SID: the window's session when not given.
@@ -505,6 +509,7 @@ export function ctxModelWindow(model, ...rest) {
   if ((process.env.CTX_WINDOW_CACHE_KEY ?? '') === `${model}|${sid}`) {
     process.env.CTX_WINDOW_SOURCE = env('CTX_WINDOW_CACHE_SOURCE');
     process.env.CTX_WINDOW_FOUND = env('CTX_WINDOW_CACHE_VALUE');
+    process.env.CTX_WINDOW_DROPPED = env('CTX_WINDOW_CACHE_DROPPED');
   } else {
     ctxWindowLookup(model, sid);
   }
@@ -704,6 +709,7 @@ export function ctxLogObservation(tokens) {
 
 export function ctxSourceText() {
   if (env('CTX_WINDOW_SOURCE') === 'session file') return `${env('CTX_SOURCE')}, window session file`;
+  if (env('CTX_WINDOW_SOURCE') === 'table' && env('CTX_WINDOW_DROPPED')) return `${env('CTX_SOURCE')}, window table (session file names ${env('CTX_WINDOW_DROPPED')})`;
   return env('CTX_SOURCE');
 }
 
@@ -791,7 +797,8 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
   process.env.CTX_TOKENS = tokens;
   ctxLogObservation(tokens);
   const tk = kilo(tokens);
-  if (!budget) return { line: `${label}: ${tk}k measured — unknown — the model's window is unknown`, status: 3 };
+  const dropped = env('CTX_WINDOW_DROPPED');
+  if (!budget) return { line: `${label}: ${tk}k measured — unknown — the model's window is unknown${dropped ? ` (session file names ${dropped})` : ''}`, status: 3 };
   const bk = kilo(budget);
   const pct = div(num(tokens) * 100, num(budget));
   let past = false;

@@ -505,7 +505,7 @@ function stateCases() {
       ['ss_file', `ss_file ${sid}`, () => S.ssFile(sid), 'line', { lib: 'session-state' }],
       ['_ss_id', `_ss_id ${q(`${sid}/é`)}`, () => S.ssId(`${sid}/é`), 'raw', { lib: 'session-state' }],
       ['_ss_stamp', `_ss_stamp ${sid}`, () => S.ssStamp(sid), 'raw', { lib: 'session-state' }],
-      ['ss_window', `ss_window ${sid}`, () => S.ssWindow(sid), 'found', { lib: 'session-state' }],
+      ['ss_window', `ss_window ${sid}`, () => S.ssWindow(sid)?.window ?? null, 'found', { lib: 'session-state' }],
       ['ss_launches', `ss_launches ${sid} /t`, () => S.ssLaunches(sid, '/t'), 'lines', { lib: 'session-state' }],
       ...['window', 'model', 'launches'].map((reader) =>
         ['_ss_read', `_ss_read ${sid} ${reader}; _ss_read ${sid} ${reader}`, () => [S.ssRead(sid, reader), S.ssRead(sid, reader)],
@@ -860,4 +860,163 @@ process.stdout.write(String(rc));`;
   assert.equal(`${out}|${JSON.parse(fs.readFileSync(`${run}/s-b9.json`, 'utf8')).nonce}`, '1|newer');
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(primary, { recursive: true, force: true });
+});
+
+// V5: a Codex session never beats, so its rollout's last write is its only
+// liveness signal, read against max(240, ceil((heavyRunWait + 3720) / 60))
+// minutes. Each row runs in a child node with its own HOME.
+const CODEX_ID = '01a26311-86ea-7981-be5e-5a68b06793e1';
+const CONFIG = slash(fileURLToPath(new URL('../../../plugins/dforge/scripts/dforge-config', import.meta.url)));
+function codexHome() {
+  return slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/codex-live-`)));
+}
+function rollout(root, day, minutesAgo, id = CODEX_ID) {
+  const file = `${root}/sessions/${day}/rollout-${day.replace(/\//g, '-')}T00-00-00-${id}.jsonl`;
+  const at = Date.now() / 1000 - minutesAgo * 60;
+  fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
+  fs.writeFileSync(file, '{}\n');
+  fs.utimesSync(file, at, at);
+}
+function codexLiveness(home, { runfile = '', codexHome = '' } = {}) {
+  const sid = `codex-${CODEX_ID}`;
+  return JSON.parse(sessionChild(`process.stdout.write(JSON.stringify([S.sessionGone(${JSON.stringify(sid)}), S.sessionDead(${JSON.stringify(sid)}, ${JSON.stringify(runfile)})]));`,
+    { HOME: home, CODEX_HOME: codexHome }));
+}
+function agedFile(file, hoursAgo) {
+  const at = Date.now() / 1000 - hoursAgo * 3600;
+  fs.writeFileSync(file, '{}\n');
+  fs.utimesSync(file, at, at);
+  return file;
+}
+
+test('A1: an idle Codex rollout reads gone', () => {
+  const home = codexHome();
+  try {
+    rollout(`${home}/.codex`, '2026/12/10', 241);
+    assert.deepEqual(codexLiveness(home), ['no beat, rollout idle 4h', { dead: true, reason: 'no beat, rollout idle 4h' }]);
+    rollout(`${home}/elsewhere`, '2026/12/10', 241);
+    fs.rmSync(`${home}/.codex`, { recursive: true, force: true });
+    assert.deepEqual(codexLiveness(home, { codexHome: `${home}/elsewhere` }), ['no beat, rollout idle 4h', { dead: true, reason: 'no beat, rollout idle 4h' }], 'CODEX_HOME names the sessions tree');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('A2: a 90-minute rollout and a missing one read live', () => {
+  const home = codexHome();
+  try {
+    rollout(`${home}/.codex`, '2026/12/10', 90);
+    assert.deepEqual(codexLiveness(home), [null, { dead: false, reason: '' }], 'a rollout written 90 minutes ago');
+    rollout(`${home}/.codex`, '2026/12/09', 600);
+    assert.deepEqual(codexLiveness(home), [null, { dead: false, reason: '' }], 'the newest day directory decides');
+    fs.rmSync(`${home}/.codex`, { recursive: true, force: true });
+    rollout(`${home}/.codex`, '2026/12/11', 600, '01a26311-0000-0000-0000-000000000000');
+    const runfile = agedFile(`${home}/run.json`, 25);
+    assert.deepEqual(codexLiveness(home, { runfile }), [null, { dead: true, reason: 'orphan run file' }], 'no rollout: live to sessionGone, the orphan rule for sessionDead');
+    assert.deepEqual(codexLiveness(home, { runfile: agedFile(runfile, 1) }), [null, { dead: false, reason: '' }], 'no rollout and a fresh run file');
+    for (let d = 1; d <= 31; d++) fs.mkdirSync(`${home}/.codex/sessions/2027/01/${String(d).padStart(2, '0')}`, { recursive: true });
+    rollout(`${home}/.codex`, '2026/12/10', 600);
+    assert.deepEqual(codexLiveness(home), [null, { dead: false, reason: '' }], 'a rollout past the newest 31 day directories is not found');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('A3: the bound follows heavyRunWait', () => {
+  const home = codexHome();
+  try {
+    const env = { ...process.env, HOME: home };
+    delete env.CLAUDE_CONFIG_DIR;
+    execFileSync('bash', [CONFIG, 'set', 'heavyRunWait', '14400'], { env, encoding: 'utf8', timeout: 60000 });
+    rollout(`${home}/.codex`, '2026/12/10', 300);
+    assert.deepEqual(codexLiveness(home), [null, { dead: false, reason: '' }], 'idle 300 minutes, bound 302');
+    rollout(`${home}/.codex`, '2026/12/10', 303);
+    assert.deepEqual(codexLiveness(home), ['no beat, rollout idle 5h', { dead: true, reason: 'no beat, rollout idle 5h' }], 'idle 303 minutes, bound 302');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('A4: a non-terminal native run keeps its thread live', () => {
+  const home = codexHome();
+  try {
+    rollout(`${home}/.codex`, '2026/12/10', 600);
+    const state = `${home}/.dforge/codex-runs/k/r1/state.json`;
+    fs.mkdirSync(state.slice(0, state.lastIndexOf('/')), { recursive: true });
+    fs.writeFileSync(state, `${JSON.stringify({ threadId: CODEX_ID, status: 'waiting' })}\n`);
+    assert.deepEqual(codexLiveness(home), [null, { dead: false, reason: '' }], 'status waiting');
+    fs.writeFileSync(state, `${JSON.stringify({ threadId: CODEX_ID, status: 'complete' })}\n`);
+    assert.deepEqual(codexLiveness(home), ['no beat, rollout idle 10h', { dead: true, reason: 'no beat, rollout idle 10h' }], 'status complete');
+    fs.writeFileSync(state, `${JSON.stringify({ threadId: CODEX_ID, status: 'stopped' })}\n`);
+    assert.equal(codexLiveness(home)[0], 'no beat, rollout idle 10h', 'status stopped');
+    fs.writeFileSync(state, `${JSON.stringify({ threadId: 'another-thread', status: 'waiting' })}\n`);
+    assert.equal(codexLiveness(home)[0], 'no beat, rollout idle 10h', 'a run of another thread');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Row 17: a window recorded under another model is not trusted. Each row
+// writes session s1's state file in a fresh HOME and reads it from a fresh
+// checkout, through the shell reader and the Node one.
+function windowFixture() {
+  const root = slash(fs.realpathSync(fs.mkdtempSync(`${os.tmpdir()}/window-`)));
+  fs.mkdirSync(`${root}/repo`);
+  git(`${root}/repo`, 'init', '-q');
+  return { root, home: `${root}/home`, repo: `${root}/repo`, log: `${root}/repo/.dforge/session-state.log` };
+}
+function windowState(fx, model, window = 1000000) {
+  const v = { session: 's1', updated: Date.now(), window, ...(model === undefined ? {} : { model }), partial: false };
+  write(`${fx.home}/.claude/dforge/sessions/state/s1.json`, `${JSON.stringify(v)}\n`);
+}
+function windowRead(fx, ...model) {
+  const env = caseEnv({ HOME: fx.home, TZ: 'UTC' });
+  const shell = shellCall('session-state', 'ss_window', ['s1', ...model], { cwd: fx.repo, env: { ...env, PWD: fx.repo } });
+  const node = inProcess(fx.repo, env, () => S.ssWindow('s1', ...model));
+  return { shell: `${shell.status}:${shell.stdout}`, node };
+}
+function windowLogged(fx, line) {
+  const logged = () => fs.existsSync(fx.log) && fs.readFileSync(fx.log, 'utf8').split('\n').some((l) => l.endsWith(line));
+  const env = caseEnv({ HOME: fx.home, TZ: 'UTC' });
+  fs.rmSync(fx.log, { force: true });
+  shellCall('session-state', 'ss_window', ['s1', 'claude-haiku-5-5'], { cwd: fx.repo, env: { ...env, PWD: fx.repo } });
+  const shell = logged();
+  fs.rmSync(fx.log, { force: true });
+  inProcess(fx.repo, env, () => S.ssWindow('s1', 'claude-haiku-5-5'));
+  return { shell, node: logged() };
+}
+
+test('A5: a disagreeing model drops the window', () => {
+  const fx = windowFixture();
+  try {
+    for (const m of ['claude-opus-5-5', 'opus']) {
+      windowState(fx, m);
+      assert.deepEqual(windowRead(fx, 'claude-haiku-5-5'), { shell: `2:${m}\n`, node: { dropped: m } }, `file model ${m}`);
+      assert.deepEqual(windowLogged(fx, `model mismatch ${m} claude-haiku-5-5`), { shell: true, node: true }, `file model ${m} is logged`);
+    }
+  } finally {
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('A6: agreeing models keep the window', () => {
+  const fx = windowFixture();
+  const kept = (window = '1000000') => ({ shell: `0:${window}\n`, node: { window } });
+  try {
+    for (const m of ['claude-opus-5-5', 'opus', 'claude-opus-5-5[1m]', 'default', 'claude-opus-5-5-20261101', undefined]) {
+      windowState(fx, m);
+      assert.deepEqual(windowRead(fx, 'claude-opus-5-5'), kept(), `file model ${m ?? 'none'}`);
+    }
+    windowState(fx, 'claude-haiku-5-5');
+    assert.deepEqual(windowRead(fx, ''), kept(), 'MODEL empty');
+    assert.deepEqual(windowRead(fx), kept(), 'no MODEL never drops');
+    windowState(fx, 'claude-opus-5-5');
+    assert.deepEqual(windowRead(fx, 'claude-opus-5-5-20261101'), kept(), 'MODEL with a date suffix');
+    windowState(fx, 'opusplan');
+    assert.deepEqual(windowRead(fx, 'claude-sonnet-5-5'), kept(), 'a file model naming no family');
+    windowState(fx, 'claude-next', 400000);
+    assert.deepEqual(windowRead(fx, 'claude-opus-5-5'), kept('400000'), 'claude-next');
+  } finally {
+    fs.rmSync(fx.root, { recursive: true, force: true });
+  }
 });
