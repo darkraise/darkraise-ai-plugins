@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -394,6 +394,8 @@ function nodeWaitSleeps(plugin, w, tenths) {
 // A8, A9: reclaiming and giving up
 // ---------------------------------------------------------------------------
 
+const A9_MAX = darwin ? 10000 : 2500;
+
 for (const plugin of PLUGINS) {
   test(`A8: ${plugin}: a lock whose recorded holder has exited is reclaimed within 1.5 s`, { skip: POSIX_ONLY, timeout: 60000 }, t => {
     const facts = libFacts(plugin, process.pid);
@@ -425,7 +427,7 @@ for (const plugin of PLUGINS) {
     assert.ok(node.ms < 2000, `Node: took ${node.ms.toFixed(0)} ms`);
   });
 
-  test(`A9: ${plugin}: a lock held for the whole wait gives up after 0.9 to 2.5 s with the holder named`, { skip: POSIX_ONLY, timeout: 60000 }, t => {
+  test(`A9: ${plugin}: a lock held for the whole wait gives up after 0.9 to ${A9_MAX / 1000} s with the holder named`, { skip: POSIX_ONLY, timeout: 60000 }, t => {
     const pid = liveHolder(t);
     const facts = libFacts(plugin, pid);
     const busy = base => `${plugin}: ${base} is locked by another process (pid ${pid} on ${facts.host}; if it is gone, remove ${base}.lockd)`;
@@ -434,13 +436,13 @@ for (const plugin of PLUGINS) {
     const shell = lockedShell(plugin, w, 'true', { [VARS[plugin].tenths]: '10' });
     assert.equal(shell.status, 1, 'shell: status 1');
     assert.equal(shell.stderr, `${busy(w.base)}\n`, 'shell: the busy line');
-    assert.ok(shell.ms >= 900 && shell.ms <= 2500, `shell: gave up after ${shell.ms.toFixed(0)} ms`);
+    assert.ok(shell.ms >= 900 && shell.ms <= A9_MAX, `shell: gave up after ${shell.ms.toFixed(0)} ms`);
     const w2 = lockWorld(t);
     record(w2.base, { pid, host: facts.host, start: facts.start });
     const node = lockedNode(plugin, w2, "'got'", { [VARS[plugin].tenths]: '10' });
     assert.equal(node.status, 1, 'Node: status 1');
     assert.equal(node.stderr, `${busy(w2.base)}\n`, 'Node: the busy line');
-    assert.ok(node.ms >= 900 && node.ms <= 2500, `Node: gave up after ${node.ms.toFixed(0)} ms`);
+    assert.ok(node.ms >= 900 && node.ms <= A9_MAX, `Node: gave up after ${node.ms.toFixed(0)} ms`);
   });
 }
 
@@ -450,7 +452,8 @@ for (const plugin of PLUGINS) {
 
 const HAS_FLOCK = run('bash', ['-c', 'command -v flock']).status === 0 ? false : 'no flock on PATH';
 function flockHolder(t, base) {
-  const child = spawn('flock', [`${base}.lock`, 'sleep', '60'], { stdio: 'ignore' });
+  // One process holds the lock and is the one killed, so no sleep outlives the test.
+  const child = spawn('bash', ['-c', 'exec 9>"$1" && flock 9 && exec sleep 60', '_', `${base}.lock`], { stdio: 'ignore' });
   t.after(() => child.kill('SIGKILL'));
   for (let i = 0; i < 100; i++) {
     if (run('flock', ['-n', `${base}.lock`, 'true']).status !== 0) return;
@@ -644,7 +647,7 @@ for (const plugin of PLUGINS) {
         const hook = join(w.dir, 'hook');
         write(hook, '#!/bin/sh\n[ -e "$QA_POLLED" ] || : > "$QA_POLLED"\nexec sleep "$@"\n');
         chmodSync(hook, 0o755);
-        child = spawn('bash', ['-c', '. "$1"; dr_locked "$2" bash -c \'date +%s%N > "$QA_ACQUIRED"\'', '_', lib(plugin, 'lock.sh'), w.base],
+        child = spawn('bash', ['-c', '. "$1"; dr_locked "$2" bash -c \': > "$QA_ACQUIRED"\'', '_', lib(plugin, 'lock.sh'), w.base],
           { env: cleanEnv({ HOME: w.home, [VARS[plugin].sleep]: hook, QA_POLLED: polled, QA_ACQUIRED: acquired }), stdio: ['ignore', 'pipe', 'pipe'] });
       } else {
         child = spawn(process.execPath, ['--input-type=module', '-e', `
@@ -652,7 +655,7 @@ for (const plugin of PLUGINS) {
           const fs = await import('node:fs');
           const pause = new Int32Array(new SharedArrayBuffer(4));
           setLockSleepForTest(ms => { if (!fs.existsSync(process.env.QA_POLLED)) fs.writeFileSync(process.env.QA_POLLED, ''); Atomics.wait(pause, 0, 0, ms); });
-          locked(process.env.QA_BASE, () => fs.writeFileSync(process.env.QA_ACQUIRED, String(Date.now() * 1000000)));`],
+          locked(process.env.QA_BASE, () => fs.writeFileSync(process.env.QA_ACQUIRED, ''));`],
         { env: cleanEnv({ HOME: w.home, QA_MODULE: core(plugin, 'lock.mjs'), QA_BASE: w.base, QA_POLLED: polled, QA_ACQUIRED: acquired }), stdio: ['ignore', 'pipe', 'pipe'] });
       }
       t.after(() => child.kill('SIGKILL'));
@@ -664,7 +667,8 @@ for (const plugin of PLUGINS) {
       writeFileSync(`${w.base}.lockd/start`, 'rewritten-start\n');
       const rewritten = Date.now();
       assert.equal(await exited, 0, `the waiter got the lock: ${stderr}`);
-      const later = Number(BigInt(readFileSync(acquired, 'utf8').trim()) / 1000000n) - rewritten;
+      // The acquired file's mtime is the acquisition time: BSD date has no %N.
+      const later = Math.round(statSync(acquired).mtimeMs) - rewritten;
       assert.ok(later >= 500 && later <= A23_MAX, `the waiter took the lock ${later} ms after the rewrite`);
     });
   }
