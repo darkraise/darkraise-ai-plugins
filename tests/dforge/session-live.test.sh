@@ -127,6 +127,7 @@ rollout 2026/12/10 300
 check "A3: idle 300 min under a 302 min bound is live" "$(codex)" "1| / 1|"
 rollout 2026/12/10 303
 check "A3: idle 303 min under a 302 min bound is gone" "$(codex)" "0|no beat, rollout idle 5h / 0|no beat, rollout idle 5h"
+check "A3: a shell reads the bound once" "$(session_codex_idle_bound; echo "$_SESSION_CODEX_IDLE_MINUTES"; bash "$HERE/../../plugins/dforge/scripts/dforge-config" set heavyRunWait 3600 >/dev/null; session_codex_idle_bound; echo "$_SESSION_CODEX_IDLE_MINUTES"; bash "$HERE/../../plugins/dforge/scripts/dforge-config" set heavyRunWait 14400 >/dev/null)" "$(printf '302\n302')"
 
 # A4: a non-terminal native run keeps its thread live
 rollout 2026/12/10 600

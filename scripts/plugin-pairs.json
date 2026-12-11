@@ -209,7 +209,7 @@
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
     "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs",
-    "pin": "6737664382d9ed810b1cdc9bd4d9a3ba8cf13aa3306dd194294c71e9c17e634d"
+    "pin": "8f880509fffc4b27cf731281fd513637cb3af641c1717260a4a73caa334ec9fa"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
     "reason": "both carry the window model check; dforge's reader also serves model and launches and logs, dagents has only ss_window",

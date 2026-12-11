@@ -161,18 +161,20 @@ session_codex_rollout() {
   return 1
 }
 
-# session_codex_idle_minutes — minutes a Codex rollout may sit unwritten before
-# its session reads gone. Codex has no cockpit beat, and the longest a session
-# legitimately waits is one heavy run: heavyRunWait for a slot, then up to an
-# hour and two minutes.
-session_codex_idle_minutes() {
+# session_codex_idle_bound — sets _SESSION_CODEX_IDLE_MINUTES to the minutes a
+# Codex rollout may sit unwritten before its session reads gone. Codex has no
+# cockpit beat, and the longest a session legitimately waits is one heavy run:
+# heavyRunWait for a slot, then up to an hour and two minutes. Read once per
+# shell: each settings read starts node, and callers loop over sessions.
+session_codex_idle_bound() {
+  [ -z "${_SESSION_CODEX_IDLE_MINUTES:-}" ] || return 0
   local wait
   declare -F dforge_setting >/dev/null || . "${BASH_SOURCE[0]%[/\\]*}/dforge-env.sh"
   wait=$(dforge_setting heavyRunWait 3600)
   case $wait in '' | *[!0-9]*) wait=3600 ;; esac
   wait=$(( (wait + 3720 + 59) / 60 ))
   [ "$wait" -ge 240 ] || wait=240
-  echo "$wait"
+  _SESSION_CODEX_IDLE_MINUTES=$wait
 }
 
 # session_codex_native ID — status 0 when a native run record
@@ -190,14 +192,14 @@ session_codex_native() {
 }
 
 # session_codex_idle ID — status 0 when the Codex thread ID's rollout was last
-# written over session_codex_idle_minutes ago, SESSION_GONE_REASON naming its
+# written over session_codex_idle_bound ago, SESSION_GONE_REASON naming its
 # age by the real clock; status 1 while it is live (a non-terminal native run
 # names it, or its rollout is recent); status 2 when no rollout is found.
 session_codex_idle() {
   local tp bound mtime age
   ! session_codex_native "$1" || return 1
   tp=$(session_codex_rollout "$1") || return 2
-  bound=$(session_codex_idle_minutes)
+  session_codex_idle_bound; bound=$_SESSION_CODEX_IDLE_MINUTES
   [ -n "$(find "$tp" -mmin +"$bound" 2>/dev/null)" ] || return 1
   if mtime=$(stat -c %Y "$tp" 2>/dev/null || stat -f %m "$tp" 2>/dev/null); then age=$(session_age_text $(( $(date +%s) - mtime )))
   else age="over ${bound}m"; fi
@@ -207,7 +209,7 @@ session_codex_idle() {
 _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
 
 # A Codex session has no cockpit beat, so its rollout's last write stands in
-# for one, with a longer bound than a transcript's (session_codex_idle_minutes)
+# for one, with a longer bound than a transcript's (session_codex_idle_bound)
 # and a non-terminal native run keeping its thread live. Accepted cost: an
 # interactive Codex session idle past the bound reads as gone, as a Claude
 # session with no cockpit does after AR_STALE_MINUTES.
