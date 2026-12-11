@@ -245,9 +245,18 @@ write(`${HOME}/.claude/dagents/sessions/cockpit/${LIVE}`, `${Math.floor(Date.now
 write(`${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${LIVE}"}\n`);
 await run(WT, ['--adhoc', '--phase', 'build', '--next', 'Ship the fix'], { CLAUDE_CODE_SESSION_ID: S0 });
 check("A7: a live other session's primary record is kept", kept(`${REPO}/.dagents/sdd/finish.json`), 'kept');
+// A beat caught mid-write reads as no time: no proof the owner is gone.
+write(`${HOME}/.claude/dagents/sessions/cockpit/${LIVE}`, '');
+await run(WT, ['--adhoc', '--phase', 'build', '--next', 'Ship the fix'], { CLAUDE_CODE_SESSION_ID: S0 });
+check("A7: a primary record whose owner's beat cannot be read is kept", kept(`${REPO}/.dagents/sdd/finish.json`), 'kept');
+// The id a session had before a /clear stops beating; once its beat is older
+// than the liveness bound, the record it wrote reads as a gone session's.
+const EARLIER = 'a3000000-0000-0000-0000-000000000000';
+write(`${HOME}/.claude/dagents/sessions/cockpit/${EARLIER}`, `${Math.floor(Date.now() / 1000) - 300}\n`);
 for (const [name, file, record] of [
   ["the caller's own primary record", `${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${S0}"}`],
   ["a gone session's primary record", `${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${GONE}"}`],
+  ["the primary record of the caller's id before a /clear, its beat stopped", `${REPO}/.dagents/sdd/finish.json`, `{"action":"pr","session":"${EARLIER}"}`],
   ['an unparsable record in the caller\'s checkout', `${WT}/.dagents/sdd/finish.json`, 'not json'],
 ]) {
   write(file, `${record}\n`);
@@ -256,6 +265,7 @@ for (const [name, file, record] of [
 }
 rm(`${REPO}/.dagents/sdd/finish.json`);
 rm(`${HOME}/.claude/dagents/sessions/cockpit/${LIVE}`);
+rm(`${HOME}/.claude/dagents/sessions/cockpit/${EARLIER}`);
 // The primary finds a worktree's ledger, so the cases below start from none.
 rm(`${WT}/.dagents/sdd/2026-01-01-demo`);
 

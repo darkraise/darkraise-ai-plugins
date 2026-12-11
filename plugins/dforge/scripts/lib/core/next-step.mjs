@@ -1300,7 +1300,8 @@ function compute(argv, opts) {
     // outcome; left behind, the next unplanned finish would act on it without
     // asking. A blocked record is kept: finishing resumes it on its branch.
     // A record belongs to the session finish-choice wrote it for, and goes
-    // when that is this session or one that is gone. One naming no session
+    // when that is this session or one that is gone; a beat that cannot be
+    // read (a write caught midway) proves nothing either way. One naming no session
     // (older, or written without a session id) goes only from this checkout:
     // in the primary it may be the live finish of a session working there.
     if (complete === 1 || kept === 1 || adhoc === 1) {
@@ -1308,7 +1309,8 @@ function compute(argv, opts) {
       records.forEach((f, i) => {
         if (!isFile(f) || finishBlocked(f)) return;
         const owner = finishSession(f);
-        const ours = owner === null ? i === 0 : owner === sessionId || sessionGone(owner) !== null;
+        const gone = owner === null || owner === sessionId ? null : sessionGone(owner);
+        const ours = owner === null ? i === 0 : owner === sessionId || (gone !== null && gone !== 'beat unreadable');
         if (ours) removeFile(f);
       });
     }

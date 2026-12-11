@@ -44,9 +44,11 @@
 #               writes its handoff to, when finishing computed it in the
 #               primary on the base for a worktree it kept; DIR must be a
 #               checkout of this repository. A usage error with another mode.
-#   --complete, --kept and --adhoc delete the no-plan finish record
+#   --complete, --kept and --adhoc delete the no-plan finish records
 #   (.dforge/sdd/finish.json) of the current checkout and of the primary
-#   checkout once the block is printed.
+#   checkout once the block is printed, each only when it is not blocked and
+#   names this session or a gone one; a record naming no session goes only
+#   from the current checkout.
 #   --draft     a design phase (brainstorming, a spec, a plan being written) is
 #               handing off; DRAFT_FILE is the authority and ACTION names the
 #               next step and its skill.
