@@ -220,8 +220,8 @@ check "hooks.json registers the UI Stop check once" \
   "$(jq -r '[.hooks.Stop[0].hooks[].command | select(contains("ui-turn-end.sh"))] | length' "$HOOKS")" "1"
 check "hooks.json: the Stop check is synchronous, bash, 60 s" \
   "$(jq -r '.hooks.Stop[0].hooks[] | select(.command | contains("ui-turn-end.sh")) | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,60"
-check "hooks.json: turn-end.sh stays the first Stop hook" \
-  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-end.sh"'
+check "hooks.json: hook stop stays the first Stop hook" \
+  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop'
 check "hooks.json: the description names the UI hooks" "$(jq -r .description "$HOOKS" | grep -c 'UI proof')" "1"
 
 # --- ui-turn-end.sh stands down for handoffs, questions and finite work (row 29) ---

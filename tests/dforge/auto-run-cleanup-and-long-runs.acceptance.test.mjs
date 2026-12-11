@@ -9,6 +9,7 @@
 // review gates) stay spawned.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -104,10 +105,12 @@ function mkplan(d, n) {
 }
 const nextStep = (d, args, extra = {}) => call(d, args, E(extra), 'next-step');
 const CKPT = 'done: x; verified: y; remaining: none; discovered: none; assumptions: none';
+// The Stop registration's command, run as Claude Code runs it.
+const STOP_HOOK = JSON.parse(readFileSync(`${PROOT}/hooks/hooks.json`, 'utf8')).hooks.Stop[0].hooks.map((h) => h.command).find((c) => c.endsWith(' hook stop'));
 // hook SESSION CWD MESSAGE: the Stop hook's output
 function hook(s, c, m) {
-  const r = spawnSync('bash', [`${PROOT}/scripts/turn-end.sh`], {
-    cwd: TMP, env: env(E()), encoding: 'utf8', timeout: 120000,
+  const r = spawnSync('bash', ['-c', STOP_HOOK], {
+    cwd: TMP, env: { ...env(E()), CLAUDE_PLUGIN_ROOT: PROOT }, encoding: 'utf8', timeout: 120000,
     input: `${JSON.stringify({ hook_event_name: 'Stop', session_id: s, cwd: c, last_assistant_message: m })}\n`,
   });
   if (r.error) throw r.error;

@@ -972,14 +972,15 @@ has "A28: a held-by claim prints held by" "$out" "held by S2"
 lacks "A28: ... and never the open-questions line" "$out" "open questions"
 
 # ------------------------------------------------------------- the Stop hook
-START="$P/scripts/turn-start.sh"; END="$P/scripts/turn-end.sh"; AR="$P/scripts/auto-run"
+START="$P/scripts/turn-start.sh"; AR="$P/scripts/auto-run"
+. "$HERE/fixtures/hook-run.sh"
 TR="$TMP/trepo"; git init -q -b main "$TR"; git -C "$TR" config user.name T; git -C "$TR" config user.email t@e.c; git -C "$TR" commit -q --allow-empty -m init
 WSL="$TR/.dforge/sdd/2026-12-09-example"; mkdir -p "$WSL"
 export CLAUDE_CODE_SESSION_ID_SAVE="$CLAUDE_CODE_SESSION_ID"; unset CLAUDE_CODE_SESSION_ID
 prompt() { jq -n --arg sid "$1" --arg cwd "${2:-$TR}" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | (cd "$TMP" && bash "$START"); }
 stop() { # stop <session> <message> [active]
   jq -n --arg sid "$1" --arg cwd "$TR" --arg msg "$2" --argjson active "${3:-false}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | (cd "$TMP" && bash "$END"); }
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | (cd "$TMP" && hook_stop); }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 LATEST="$TR/.dforge/handoff/stored.md"
 wrote_next() { sleep 1; mkdir -p "${LATEST%/*}"; printf '# Handoff\n\n## Next session\n\n**Status:** x\n**Next:** %s\n' "$1" > "$LATEST"; }

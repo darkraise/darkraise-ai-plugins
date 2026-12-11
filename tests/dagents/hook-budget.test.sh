@@ -76,7 +76,7 @@ prompt() { # prompt <session>
     | bash "$SCRIPTS/turn-start.sh" >/dev/null
 }
 stop() { # stop <session> <last message>
-  jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" \
+  jq -n --arg sid "$1" --arg cwd "$(nat "$REPO")" --arg msg "$2" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}'
 }
 
@@ -97,7 +97,8 @@ git -C "$REPO" checkout -q -- README.md
 
 # --- a stop with a stamp, no ledger, a message that asks nothing ---
 prompt b-3
-n=$(stop b-3 'Done.' | starts "$SCRIPTS/turn-end.sh")
+printf '. "%s"\nrun_hook stop\n' "$HERE/fixtures/hook-run.sh" > "$TMP/run-stop.sh"
+n=$(stop b-3 'Done.' | starts "$TMP/run-stop.sh")
 check "stop with no ledger: turn-end is silent" "$(cat "$TMP/out")" ""
 within "stop with a stamp, no ledger, no question: turn-end" "$n" 19
 

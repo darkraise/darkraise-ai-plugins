@@ -9,7 +9,8 @@ PL=dagents
 PFX="A9: "
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 P="$HERE/../../plugins/$PL"
-ASK="$P/scripts/ask"; START="$P/scripts/turn-start.sh"; END="$P/scripts/turn-end.sh"; UIEND="$P/scripts/ui-turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
+ASK="$P/scripts/ask"; START="$P/scripts/turn-start.sh"; END=hook_stop; UIEND="$P/scripts/ui-turn-end.sh"
 AR="$P/scripts/auto-run"; PLIB="$P/scripts/lib/plan.sh"
 # The plugin root as the hooks show it in a hold reason.
 SHOWN="$(cd "$P" && pwd)"
@@ -41,7 +42,8 @@ prompt() { jq -n --arg sid "$1" --arg cwd "$CWD" '{hook_event_name:"UserPromptSu
 turn() { prompt "$1"; back "$TURNS/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')" 6; }
 stop_with() { # stop_with <script> <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$2" --arg cwd "$CWD" --arg msg "$3" --argjson active "${4:-false}" --arg tp "${5:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | bash "$1"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' \
+    | if [ "$1" = hook_stop ]; then hook_stop; else bash "$1"; fi
 }
 stop() { stop_with "$END" "$@"; }
 ui_stop() { stop_with "$UIEND" "$@"; }

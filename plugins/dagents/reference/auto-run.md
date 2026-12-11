@@ -300,7 +300,7 @@ One more ending carries no sentinel line: a plain end of turn that waits for
 the notification of a background call this session started and must read,
 such as a `task-step verdict` or suite run of a task's review, the final
 review's Codex runner, `scripts/ci-mirror` or the integration check. It
-carries no next-step block either. `turn-end.sh` lets a plain stop through
+carries no next-step block either. The Stop hook lets a plain stop through
 while that work is listed (`scripts/in-flight`).
 
 `scripts/auto-run pending` prints `clear`, `resume`, `switch` or `none`: the

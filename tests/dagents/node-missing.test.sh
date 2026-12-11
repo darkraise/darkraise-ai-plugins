@@ -162,7 +162,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   hook() {
     (
       [ "$1" != nonode ] || PATH=$NONODE_PATH
-      bash "$2" < "$TE/payload" > "$TE/out" 2>/dev/null
+      if [ "$2" = hook-stop ]; then hook_input_native < "$TE/payload" | run_hook stop > "$TE/out" 2>/dev/null
+      else bash "$2" < "$TE/payload" > "$TE/out" 2>/dev/null; fi
       printf '%s' "$?" > "$TE/rc"
     )
   }
@@ -187,8 +188,9 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   }
   repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m init; }
 
-  # turn-end.sh: a turn that wrote a ledger
-  END="$S/turn-end.sh"
+  # hook stop: a turn that wrote a ledger
+  . "$HERE/fixtures/hook-run.sh"
+  END=hook-stop
   RL="$TE/ledger-repo"; repo "$RL"
   prompt "$RL" s-l
   write_ledger "$RL"
@@ -203,7 +205,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "Stop hooks pass silently without node with DAGENTS_IMPL=sh: auto-run status names node" "$rc:$err" \
     "2:auto-run: node is required but not on PATH"
 
-  # turn-end.sh: a session bound to an auto run
+  # hook stop: a session bound to an auto run
   RA="$TE/run-repo"; repo "$RA"
   beat s-a
   (cd "$RA" && bash "$AR" --session s-a start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
@@ -277,9 +279,13 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "session-start, node 20: exit 0, the requirement line with the version" \
     "$(cat "$TE/rc"):$(ctx | grep -cxF "$LINE (found 20.11.0)"):$(lines)" "0:1:0"
   check "session-start, node 20: the marker" "$([ -e "$OLD" ] && echo yes || echo no)" yes
+  # The marker's readers went with the bash hook: the entry's floor check
+  # stands in for it, and the marker alone no longer stands a stop down.
   stop_payload "$RL" s-l 'Task 1 is done.'
+  DAGENTS_NODE_VERSION_FOR_TEST=20.0.0 hook full "$END"
+  check "hook stop, a ledger turn, node 20: exit 0 and no output" "$(silent)" "0|0"
   hook full "$END"
-  check "turn-end, a ledger turn, node 20: exit 0 and no output" "$(silent)" "0|0"
+  check "hook stop, a ledger turn, the marker and a node at the floor: holds" "$(result)" "0|block"
   prompt "$RU" s-v
   printf '// another change\n' >> "$RU/src/App.tsx"
   stop_payload "$RU" s-v 'Done.'

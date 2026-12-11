@@ -25,7 +25,8 @@ SCRIPTS="$PLUGIN_ROOT/scripts"
 WS="$SCRIPTS/workspace" PW="$SCRIPTS/plan-worktree" NS="$SCRIPTS/next-step" FC="$SCRIPTS/finish-choice"
 FL="$SCRIPTS/finish-lock" HO="$SCRIPTS/handoff" AR="$SCRIPTS/auto-run" TS="$SCRIPTS/task-step"
 TB="$SCRIPTS/task-brief" REG="$SCRIPTS/register" RM="$SCRIPTS/roadmap" AUDIT="$SCRIPTS/repo-audit"
-SSTART="$SCRIPTS/session-start.sh" TSTART="$SCRIPTS/turn-start.sh" TEND="$SCRIPTS/turn-end.sh"
+SSTART="$SCRIPTS/session-start.sh" TSTART="$SCRIPTS/turn-start.sh"
+. "$HERE/fixtures/hook-run.sh"
 # The command that starts a task: dforge opens it with task-brief --open, dagents with task-step start.
 if [ "$PLUGIN" = dforge ]; then START_CMD=(bash "$TB" --open) START_NAME="task-brief --open"; else START_CMD=(bash "$TS" start) START_NAME="task-step start"; fi
 
@@ -961,7 +962,7 @@ if selected A23; then
   has "A23: the workspace roadmap's milestone is closed" "$(grep -F 'Media MVP' "$W/$RM1")" "| closed |"
   check "A23: the inherited roadmap is untouched" "$(digest "$R/$DOCS/roadmap.md")" "$inherited"
   check "A23: the inherited roadmap's register is untouched" "$(digest "$W/$DOCS/registers/data-gates.md")" "$gates_reg"
-  stopout=$(jq -n --arg cwd "$W" '{hook_event_name:"Stop",session_id:"s-a23t",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"M1 closed."}' | (cd "$W" && bash "$TEND" 2>/dev/null))
+  stopout=$(jq -n --arg cwd "$W" '{hook_event_name:"Stop",session_id:"s-a23t",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"M1 closed."}' | (cd "$W" && hook_stop 2>/dev/null))
   check "A23: turn-end holds a turn that closed the workspace roadmap's milestone" "$(jq -r '.decision // "none"' <<<"${stopout:-{\}}" 2>/dev/null)" block
   has "A23: the hold names next-step --project" "$(jq -r '.reason // ""' <<<"${stopout:-{\}}" 2>/dev/null)" "next-step\" --project"
 

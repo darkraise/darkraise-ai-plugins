@@ -5,7 +5,7 @@
 # records it), committed or not; a passing proof is `ui-proof check` exit 0.
 # It applies only where the gate is on: the project has a UI profile, or the
 # session ran dagents:ui-ux. It stands down while an auto run is bound to the
-# session (turn-end.sh owns those stops), on the retry (stop_hook_active), in
+# session (the turn-end check owns those stops), on the retry (stop_hook_active), in
 # fast mode (lib/fast-mode.sh), when the last message ends with
 # "UI proof: pending — <why>", when it carries the `## Next session` block
 # next-step wrote this turn (a handoff; lib/next-ending.sh; without a turn
@@ -109,7 +109,7 @@ fi
 if [ -f "$stamp" ] && [ -d "$sdd" ]; then
   ws="$(dagents_dir state "$root")/sdd"
   while IFS= read -r ledger; do
-    # As turn-end.sh reads it: a ledger without a workspace here is another
+    # As the turn-end check reads it: a ledger without a workspace here is another
     # checkout's.
     [ -d "$ws/$(basename "$(dirname "$ledger")")" ] || continue
     tr -d '\r' < "$ledger" | awk 'NF { l = $0 } END { print l }' | grep -qE '^Task [0-9]+: waiting[[:space:]]+(—|–|-)[[:space:]]' && exit 0

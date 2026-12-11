@@ -1,5 +1,5 @@
 # Background work this session started that is still listed as running.
-# Sourced by scripts/turn-end.sh, scripts/in-flight and scripts/next-step;
+# Sourced by scripts/in-flight and scripts/next-step;
 # defines functions only.
 #
 # The transcript schema is observed, not documented. A launch's tool result

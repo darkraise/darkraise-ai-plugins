@@ -1893,7 +1893,7 @@ describe('handoff reading', () => {
     expect(notes).toHaveLength(2)
   })
 
-  // scripts/turn-end.sh holds a stop while this mark says due.
+  // The Stop hook holds a stop while this mark says due.
   test('marks the handoff due beside the turn stamp while the note stands', async ($, on) => {
     const MARK = '/home/me/.claude/dagents/sessions/turns/sess-1.handoff'
     const written: Record<string, string> = {}

@@ -15,7 +15,7 @@ REG="$SCRIPTS/register"
 AR="$SCRIPTS/auto-run"
 AUDIT="$SCRIPTS/repo-audit"
 START="$SCRIPTS/turn-start.sh"
-END="$SCRIPTS/turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
 
 pass=0 fail=0
 check() { # check <name> <got> <want>
@@ -619,7 +619,7 @@ prompt() { # prompt <session> [cwd]
 }
 stop_at() { # stop_at <session> <cwd> <message> [stop_hook_active]
   jq -n --arg sid "$1" --arg cwd "$2" --arg msg "$3" --argjson active "${4:-false}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | hook_stop
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 reason() { jq -r '.reason // ""' <<<"${1:-{\}}" 2>/dev/null; }

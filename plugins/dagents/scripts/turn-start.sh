@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook: stamp the start of this session's turn, so the Stop
-# hook (scripts/turn-end.sh) can tell whether this turn wrote a plan's ledger,
+# hook (hook stop) can tell whether this turn wrote a plan's ledger,
 # and record the branch heads it starts from, which scripts/ui-turn-end.sh
 # compares UI changes against.
 # Prints nothing and always exits 0; without jq or a session id it does nothing,
-# and turn-end.sh then has no stamp and checks nothing.
+# and the Stop hook then has no stamp and checks nothing.
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -31,7 +31,7 @@ if [ -n "$cwd" ] && turn_refs "$cwd" > "$stamp.refs.tmp" 2>/dev/null; then
   mv "$stamp.refs.tmp" "$stamp.refs" 2>/dev/null || true
 elif [ -n "$cwd" ] && [ ! -d "$cwd" ] && primary=$(turn_primary "$(head -n 1 "$stamp.refs" 2>/dev/null | tr -d '\r')") \
      && turn_refs "$primary" > "$stamp.refs.tmp" 2>/dev/null; then
-  # The session's checkout was removed (a merged worktree): turn-end.sh falls
+  # The session's checkout was removed (a merged worktree): the Stop hook falls
   # back to the primary checkout, so its refs stand in, start-of-turn HEAD
   # included; without them a roadmap edit reads as a milestone close.
   mv "$stamp.refs.tmp" "$stamp.refs" 2>/dev/null || true

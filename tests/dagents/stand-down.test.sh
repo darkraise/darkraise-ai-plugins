@@ -36,6 +36,14 @@ edit_event() { printf '{"session_id":"s1","cwd":"%s","hook_event_name":"PostTool
 check "conflict: hook edit is silent" "$(edit_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook edit 2>&1; echo "exit $?")" "exit 0"
 check "no conflict: hook edit prints the finding" "$(edit_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/no-data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook edit | jq -r .hookSpecificOutput.additionalContext | grep -c 'img-alt')" "1"
 rm "$TMP/project/Bad.tsx"
+# hook stop by its behaviour: a due handoff (the cockpit's budget note) and the
+# message Done. hold the stop without the marker and print nothing with it.
+mkdir -p "$HOME/.claude/dagents/sessions/turns"; : > "$HOME/.claude/dagents/sessions/turns/s1"; printf 'due\n' > "$HOME/.claude/dagents/sessions/turns/s1.handoff"
+stop_event() { printf '{"session_id":"s1","cwd":"%s","hook_event_name":"Stop","transcript_path":"","stop_hook_active":false,"last_assistant_message":"Done."}' "$(nat "$TMP/project")"; }
+check "conflict: hook stop is silent" "$(stop_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook stop 2>&1; echo "exit $?")" "exit 0"
+check "no conflict: hook stop prints the handoff hold" "$(stop_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/no-data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook stop | jq -r .systemMessage)" \
+  "dagents held the stop: a budget note said handoff, and the message ends without the next step"
+rm -f "$HOME/.claude/dagents/sessions/turns/s1" "$HOME/.claude/dagents/sessions/turns/s1.handoff"
 check "conflict: no transcript record" "$(ls "$HOME/.claude/dagents/sessions/by-id" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 printf '{"enabledPlugins":{"dforge@darkraise":false}}' > "$TMP/claude/settings.json"
