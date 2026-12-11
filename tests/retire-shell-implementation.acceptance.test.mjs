@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname as pathDirname, join as pathJoin, relative as pathRelative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { runHook } from './dforge/fixtures/hook-run.mjs';
 
 // Git Bash reads a path with forward slashes: with backslashes a script cannot find its own directory.
 const slash = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
@@ -57,8 +58,8 @@ function scratch(t, prefix = 'rsi-') {
 }
 
 // A repository on main with one commit and a HOME of its own.
-// A Stop hook of W: `hook <name>` through its registration, else the script.
-const run = (w, hook, o) => (hook.startsWith('hook ') ? w.hook(hook.slice(5), o) : w.script(hook, [], o));
+// W's Stop hook, through its registration as Claude Code runs it.
+const hookStop = (w, o) => runHook('stop', { input: o.input, cwd: w.repo, env: { ...w.env, ...(o.env ?? {}), HOOK_RUN_ROOT: w.p.root } });
 
 function world(t, p, { env = {} } = {}) {
   const dir = scratch(t);
@@ -73,10 +74,6 @@ function world(t, p, { env = {} } = {}) {
   w.spec = `${p.docs}/specs/2026-12-06-widget-design.md`;
   w.script = (name, args = [], o = {}) => spawnSync(BASH, [join(p.root, 'scripts', name), ...args], {
     cwd: o.cwd ?? repo, env: { ...w.env, ...(o.env ?? {}) }, input: o.input ?? '', encoding: 'utf8', timeout: o.timeout ?? 120000, maxBuffer: 64 * 1024 * 1024,
-  });
-  // A hook registered as `hook <name>`, run as Claude Code runs its command.
-  w.hook = (name, o = {}) => spawnSync(BASH, ['-c', Object.values(JSON.parse(readFileSync(join(p.root, 'hooks', 'hooks.json'), 'utf8')).hooks).flat().flatMap(e => e.hooks).map(h => h.command).find(c => c.endsWith(` hook ${name}`))], {
-    cwd: o.cwd ?? repo, env: { ...w.env, ...(o.env ?? {}), CLAUDE_PLUGIN_ROOT: p.root }, input: o.input ?? '', encoding: 'utf8', timeout: o.timeout ?? 120000, maxBuffer: 64 * 1024 * 1024,
   });
   w.run = (id, session, extra = {}) => {
     mkdirSync(w.runs, { recursive: true });
@@ -244,10 +241,8 @@ test('A2: only session start names the variable, in one notice line', t => {
     assert.deepEqual(named, [`${p.name}: ${p.P}_IMPL is no longer read; auto-run and next-step run on node`]);
     assert.doesNotMatch(withIt.stderr, /_IMPL/);
     // The Stop hooks and the other entry points stay silent about it.
-    for (const hook of ['hook stop']) {
-      const r = run(w, hook, { input: stdinFor('s-notice', w.repo), env: { [`${p.P}_IMPL`]: 'sh' } });
-      assert.doesNotMatch(r.stdout + r.stderr, /_IMPL/, `${p.name} ${hook}`);
-    }
+    const r = hookStop(w, { input: stdinFor('s-notice', w.repo), env: { [`${p.P}_IMPL`]: 'sh' } });
+    assert.doesNotMatch(r.stdout + r.stderr, /_IMPL/, `${p.name} hook stop`);
   }
 });
 
@@ -269,11 +264,9 @@ test('A3: without node, or with node below 22, the entry points and hooks stop q
       assert.equal(ns.status, 2, `${p.name} next-step IMPL=${impl}`);
       assert.equal(ns.stderr, 'next-step: node is required but not on PATH\n');
       assert.equal(ns.stdout, 'next-step: node is required but not on PATH\n', 'next-step names it on both streams');
-      for (const hook of ['hook stop']) {
-        const r = run(w, hook, { input: stdinFor('s-nn', w.repo), env });
-        assert.equal(r.status, 0, `${p.name} ${hook} IMPL=${impl}`);
-        assert.equal(r.stdout + r.stderr, '', `${p.name} ${hook} prints nothing`);
-      }
+      const r = hookStop(w, { input: stdinFor('s-nn', w.repo), env });
+      assert.equal(r.status, 0, `${p.name} hook stop IMPL=${impl}`);
+      assert.equal(r.stdout + r.stderr, '', `${p.name} hook stop prints nothing`);
     }
     const ss = w.script('session-start.sh', [], { input: stdinFor('s-nn', w.repo), env: { PATH: nonode } });
     assert.equal(ss.status, 0);
@@ -295,11 +288,9 @@ test('A3: a node below 22 behaves the same with the version named', t => {
       assert.equal(ns.stdout, 'next-step: node 22 or newer is required (found 20.11.0)\n');
       const ss = w.script('session-start.sh', [], { input: stdinFor('s-old', w.repo), env: extra });
       assert.match(JSON.parse(ss.stdout).hookSpecificOutput.additionalContext, new RegExp(`${p.name}: auto-run and next-step need node 22 or newer on PATH \\(found 20\\.11\\.0\\)`));
-      for (const hook of ['hook stop']) {
-        const r = run(w, hook, { input: stdinFor('s-old', w.repo), env: extra });
-        assert.equal(r.status, 0, `${p.name} ${hook}`);
-        assert.equal(r.stdout + r.stderr, '', `${p.name} ${hook} prints nothing`);
-      }
+      const r = hookStop(w, { input: stdinFor('s-old', w.repo), env: extra });
+      assert.equal(r.status, 0, `${p.name} hook stop`);
+      assert.equal(r.stdout + r.stderr, '', `${p.name} hook stop prints nothing`);
     }
   }
 });

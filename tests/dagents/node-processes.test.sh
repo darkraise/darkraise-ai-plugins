@@ -271,6 +271,58 @@ next-step|repo|none|--key adhoc-467485b8 docs/plans/2026-01-01-demo.md
 TABLE
 printf '# forbidden: %d rows traced\n' "$row"
 
+# --- the edit and Stop hooks: node "$ENTRY" hook edit|stop run directly, not
+# through the registration (run_hook's jq lookup would join the trace). No
+# bash, jq, cygpath, awk, sed or tr anywhere in the hook's process tree, on a
+# non-UI edit, a UI edit with a lint finding, a quiet stop and a stop held for
+# a UI change without proof. ---
+ENTRY="$SCRIPTS/lib/core/entry.mjs"
+HOOK_FORBIDDEN='bash|jq|cygpath|awk|gawk|mawk|nawk|sed|gsed|tr'
+HR="$TMP/hook-repo"
+git init -q "$HR"
+mkdir -p "$HR/src"
+printf 'export const App = () => <main>Hi</main>;\n' > "$HR/src/App.tsx"
+printf '<img src="a.png">\n' > "$HR/src/Bad.tsx"
+printf '# readme\n' > "$HR/README.md"
+git -C "$HR" add . && git -C "$HR" commit -q -m base
+# A session that loaded the skill, so a UI change without proof holds.
+HTR="$TMP/hook-transcript.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:{skill:"dagents:ui-ux"}}]}}' > "$HTR"
+# traced_hook NAME HOOK INPUT WANT — one hook under strace -f from $HR: exit 0,
+# stdout matching the extended regex WANT (empty: no output), nothing forbidden.
+traced_hook() {
+  local name=$1 hook=$2 input=$3 want=$4 st found out
+  (cd "$HR" && env -u DAGENTS_NOW strace -f -qq -s 4096 -o "$TMP/trace" -e trace=execve,clone,clone3,fork,vfork \
+    node "$ENTRY" hook "$hook" <<<"$input" > "$TMP/out" 2> "$TMP/err")
+  st=$?
+  found=$(FORBIDDEN=$HOOK_FORBIDDEN forbidden "$TMP/trace")
+  found=${found%|*}
+  out=$(cat "$TMP/out")
+  local got=no
+  if [ -z "$want" ]; then [ -n "$out" ] || got=yes; elif grep -Eq "$want" <<<"$out"; then got=yes; fi
+  if [ "$st" = 0 ] && [ -z "$found" ] && [ "$got" = yes ]; then
+    ok "$name"
+  else
+    bad "$name" "exit: $st (want 0)" "forbidden programs started: ${found:-none}" "stdout: [$out] (want ${want:-nothing})"
+  fi
+}
+hook_edit() { # hook_edit FILE
+  jq -nc --arg cwd "$HR" --arg f "$HR/$1" \
+    '{hook_event_name:"PostToolUse",session_id:"h-e",cwd:$cwd,transcript_path:"",tool_name:"Edit",tool_input:{file_path:$f}}'
+}
+hook_stop() { # hook_stop SESSION — after a prompt that stamps the turn
+  jq -n --arg sid "$1" --arg cwd "$HR" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' \
+    | (cd "$HR" && env -u DAGENTS_NOW bash "$SCRIPTS/turn-start.sh" > /dev/null 2>&1)
+  sleep 1
+  [ "$1" = h-ui ] && printf '// a change\n' >> "$HR/src/App.tsx"
+  jq -nc --arg sid "$1" --arg cwd "$HR" --arg tp "$HTR" \
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:"Done."}'
+}
+traced_hook "hook edit, a non-UI file: nothing forbidden" edit "$(hook_edit README.md)" ""
+traced_hook "hook edit, a UI file with a finding: nothing forbidden" edit "$(hook_edit src/Bad.tsx)" 'img-alt'
+traced_hook "hook stop, a quiet stop: nothing forbidden" stop "$(hook_stop h-quiet)" ""
+traced_hook "hook stop, a UI change without proof: nothing forbidden" stop "$(hook_stop h-ui)" '"decision": *"block"'
+
 # --- counts: the spec's fixture, in its own repository ---
 SREPO="$TMP/spec/repo"
 SPLAN=docs/dagents/plans/2026-11-27-gadget.md

@@ -163,6 +163,7 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
     (
       [ "$1" != nonode ] || PATH=$NONODE_PATH
       if [ "$2" = hook-stop ]; then hook_input_native < "$TE/payload" | run_hook stop > "$TE/out" 2>/dev/null
+      elif [ "$2" = hook-edit ]; then run_hook edit < "$TE/payload" > "$TE/out" 2>/dev/null
       else bash "$2" < "$TE/payload" > "$TE/out" 2>/dev/null; fi
       printf '%s' "$?" > "$TE/rc"
     )
@@ -296,6 +297,18 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   check "hook stop, a UI change without proof, node 22 or newer: holds" "$(result)" "0|block"
   DAGENTS_NODE_VERSION_FOR_TEST=20.0.0 hook full "$UIEND"
   check "hook stop, a UI change without proof, node 20: exit 0 and no output" "$(silent)" "0|0"
+  # An edit of a UI file with a lint finding: the entry's floor check stands
+  # the edit hook down too.
+  printf '<img src="a.png">\n' > "$RU/src/Bad.tsx"
+  nat() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+  jq -n --arg cwd "$(nat "$RU")" --arg f "$(nat "$RU/src/Bad.tsx")" \
+    '{hook_event_name:"PostToolUse",session_id:"s-e",cwd:$cwd,transcript_path:"",tool_name:"Edit",tool_input:{file_path:$f}}' > "$TE/payload"
+  hook full hook-edit
+  check "hook edit, a UI file with a finding, node 22 or newer: the finding" \
+    "$(cat "$TE/rc"):$(jq -r '.hookSpecificOutput.additionalContext // empty' < "$TE/out" 2>/dev/null | grep -c 'src/Bad.tsx:1: img-alt')" "0:1"
+  DAGENTS_NODE_VERSION_FOR_TEST=20.0.0 hook full hook-edit
+  check "hook edit, a UI file with a finding, node 20: exit 0 and no output" "$(silent)" "0|0"
+  rm -f "$RU/src/Bad.tsx"
   start_payload "$RL" s-l resume
   hook full "$SS"
   check "session-start, node 22 or newer again: no requirement line, the marker removed" \

@@ -125,7 +125,7 @@
   },
   "plugins/dforge/scripts/lib/core/hooks/edit.mjs": {
     "reason": "dforge resolves the stores under a catch, so a malformed darkmem config leaves only the profile's globs unread, as ui-edit-hook.sh's subshell did; dagents' stores are local and cannot fail",
-    "pin": "c7900774c792002d3573c4071fe238ce571868345131c73f2e49bac820d72213"
+    "pin": "960d67cd9db51fc89aa0dc001ebba2049dd8c79de026bf5ec961da32a7842f73"
   },
   "plugins/dforge/scripts/lib/core/hooks/stop.mjs": {
     "reason": "dforge resolves the turn-end run with AR_RESOLVE=local, then follows a session binding into another repository, and looks the UI check's run up apart; dagents binds runs to their own repository, so one lookup serves both checks",
