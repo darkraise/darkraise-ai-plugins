@@ -76,12 +76,21 @@ try {
 `;
 // Asks for FILE's lock once and prints what the wait did: the busy message,
 // the milliseconds spent, the sleeps (recorded in place of sleeping when ARG
-// is `record`), the reclaim calls and, when it had the lock, the time it did.
-const PROBE = `import { LockBusy, lockBase, locked, reclaimCountForTest, setLockSleepForTest } from ${JSON.stringify(MODULE)};
-const [file, mode] = process.argv.slice(2);
+// is `record`; when it is `signal`, slept after MARKER is written before the
+// first), the reclaim calls and, when it had the lock, the time it did.
+const PROBE = `import fs from 'node:fs';
+import { LockBusy, lockBase, locked, reclaimCountForTest, setLockSleepForTest } from ${JSON.stringify(MODULE)};
+const [file, mode, marker] = process.argv.slice(2);
 const base = lockBase(file);
 const sleeps = [];
+const tick = new Int32Array(new SharedArrayBuffer(4));
 if (mode === 'record') setLockSleepForTest(ms => { sleeps.push(ms); });
+if (mode === 'signal') {
+  setLockSleepForTest(ms => {
+    if (!fs.existsSync(marker)) fs.writeFileSync(marker, '');
+    Atomics.wait(tick, 0, 0, ms);
+  });
+}
 const before = reclaimCountForTest();
 const started = Date.now();
 let busy = '';
@@ -194,8 +203,8 @@ async function sleeper() {
   return { child, pid };
 }
 
-async function probe(file, tenths, mode = 'real') {
-  const child = track(spawn('bash', [LAUNCH, slash(prober), file, mode], { env: env({ ...NO_FLOCK, DR_LOCK_TENTHS: String(tenths) }), timeout: 240000 }));
+async function probe(file, tenths, mode = 'real', marker = '') {
+  const child = track(spawn('bash', [LAUNCH, slash(prober), file, mode, marker], { env: env({ ...NO_FLOCK, DR_LOCK_TENTHS: String(tenths) }), timeout: 240000 }));
   const result = await child.done;
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
@@ -695,12 +704,16 @@ test('A23: Node catches a rewritten start', { timeout: 120000 }, async () => {
   const file = fixture()['run-state'].file;
   const held = await holder(shellSide, file, NO_FLOCK);
   try {
-    const waiting = probe(file, 60);
+    const polled = path.join(root, `a23-${Date.now()}`);
+    const waiting = probe(file, 60, 'signal', slash(polled));
+    // The rewrite follows the waiter's first poll, which judged the record live.
+    await waitFor(polled);
     await delay(300);
     fs.writeFileSync(path.join(lockDir(file), 'start'), '0\n');
     const rewritten = Date.now();
     const result = await waiting;
     assert.equal(result.busy, '');
+    assert.ok(result.reclaims >= 2, `the rewrite was judged by a later check (${result.reclaims} reclaims)`);
     const gap = result.got - rewritten;
     assert.ok(gap >= 500 && gap <= (win32 ? 6000 : 3000), `had the lock ${gap} ms after the rewrite`);
   } finally {
