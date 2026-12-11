@@ -2,28 +2,21 @@
 // and lib/dforge-dir.sh helpers it stands on, read in process. Each function
 // keeps its shell twin's inputs and output: a printed line is a string, printed
 // lines an array of strings, a status a boolean, and nothing printed null.
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ConfigError, modeLines, resolveStores } from '../darkmem-config.mjs';
-import { facts } from './git.mjs';
-import { fsPath, msysDir, msysVar, readLines, spawnFound, toNative } from './paths.mjs';
-import { registerReset } from './reset.mjs';
+import { fsPath, msysDir, msysVar, readLines, spawnFound } from './paths.mjs';
+import {
+  cygpath, dforgeDir, dforgeDocsRoot, dforgeDocsStore, dforgeLedgerDir, dforgeLong, dforgePath, dforgeRoots, dforgeStoresInit,
+  dforgeSubshell as scope, exists, ExitError, isFile,
+  LEAF, nativePath, pwd, sameFile, stat, topOf, warn,
+} from './stores.mjs';
+
+export {
+  dforgeDarkmemPossible, dforgeDocsRoot, dforgeDocsStore, dforgeLedgerDir, dforgeLocal, dforgeLong, dforgePath,
+  dforgeProgressStore, dforgeRoots, dforgeStoresInit, dforgeSubshell, ExitError, pwd,
+} from './stores.mjs';
 
 const win32 = process.platform === 'win32';
-
-// What a shell function prints on stderr before it exits, or returns, with
-// STATUS. The caller decides, as the shell's caller did with the status.
-export class ExitError extends Error {
-  constructor(status, message = '') {
-    super(message);
-    this.status = status;
-  }
-}
-
-function warn(text) {
-  process.stderr.write(`${text}\n`);
-}
 
 // $(FN) in the shell: an exit inside it ends only the command substitution.
 // Its message still reaches stderr, and the caller goes on with what it
@@ -52,34 +45,8 @@ function gitOut(args) {
   return result.status === 0 ? result.stdout.replace(/\n+$/, '') : null;
 }
 
-function stat(file) {
-  try {
-    return fs.statSync(fsPath(file));
-  } catch {
-    return null;
-  }
-}
-
-const isFile = (file) => Boolean(stat(file)?.isFile());
 const isDir = (dir) => Boolean(stat(dir)?.isDirectory());
-const exists = (file) => stat(file) !== null;
 const nonEmpty = (file) => (stat(file)?.size ?? 0) > 0;
-
-// [ A -ef B ]
-function sameFile(a, b) {
-  const x = stat(a);
-  const y = stat(b);
-  return Boolean(x && y && x.dev === y.dev && x.ino === y.ino);
-}
-
-// The shell's $PWD: the logical directory the calling shell exported when it
-// names this directory, as bash itself takes PWD at start.
-export function pwd() {
-  const env = process.env.PWD;
-  if (win32) return env || process.cwd().replace(/\\/g, '/');
-  if (env && env.startsWith('/') && sameFile(env, '.')) return env;
-  return process.cwd();
-}
 
 export function dirnameOf(p) {
   let s = p.replace(/\/+$/, '');
@@ -113,23 +80,6 @@ function physicalDir(dir) {
   } catch {
     return '';
   }
-}
-
-const cygpaths = new Map();
-registerReset(() => cygpaths.clear());
-
-function cygpath(args, p) {
-  const key = `${args.join(' ')}\0${p}`;
-  if (!cygpaths.has(key)) {
-    const result = childProcess.spawnSync('cygpath', [...args, p], { encoding: 'utf8' });
-    cygpaths.set(key, result.status === 0 ? result.stdout.replace(/\n+$/, '') : p);
-  }
-  return cygpaths.get(key);
-}
-
-// dr_native_path
-function nativePath(p) {
-  return win32 ? toNative(p) : p;
 }
 
 // `tr -d '\r' < FILE`, split into lines; no lines when FILE cannot be read.
@@ -182,20 +132,7 @@ function worktreePaths(dir) {
     .filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
 }
 
-// `git -C DIR rev-parse --show-toplevel`, or null. facts() caches by the
-// directory's spelling, so a relative one is made absolute first.
-function topOf(dir) {
-  const absolute = dir.startsWith('/') || /^[A-Za-z]:/.test(dir) ? dir : `${process.cwd().replace(/\\/g, '/')}/${dir}`;
-  return facts(absolute)?.top ?? null;
-}
-
 // ---- lib/dforge-dir.sh -----------------------------------------------------
-
-const LEAF = { state: '.dforge', docs: 'docs/dforge' };
-
-function dforgeDir(kind, root) {
-  return `${root || '.'}/${LEAF[kind]}`;
-}
 
 // plan_primary_root DIR: the primary checkout's top level, or null.
 export function planPrimaryRoot(dir = '.') {
@@ -209,68 +146,6 @@ export function planPrimaryRoot(dir = '.') {
 }
 
 // ---- lib/roots.sh ----------------------------------------------------------
-
-const EMPTY = Object.freeze({ key: '', asked: '', top: '', docsStore: '', docsRoot: '', progressStore: '', ledgerRoot: '', handoffDir: '', project: '' });
-
-// The _DFORGE_* variables of the calling shell. A function the shell calls
-// inside $(…) cannot change them, so every exported reader runs in scope().
-let current = EMPTY;
-const resolved = new Map();
-registerReset(() => { current = EMPTY; resolved.clear(); });
-
-function scope(fn) {
-  const saved = current;
-  try {
-    return fn();
-  } finally {
-    current = saved;
-  }
-}
-
-// The roots the calling shell holds ($_DFORGE_TOP, $_DFORGE_DOCS_ROOT, …), and
-// FN run as in a subshell, which leaves them as they were.
-export const dforgeRoots = () => current;
-export const dforgeSubshell = scope;
-
-export function dforgePath(p) {
-  return win32 ? dforgeLong(cygpath(['-m'], p)) : p;
-}
-
-export function dforgeLong(p) {
-  let head = p;
-  let tail = '';
-  while (head !== '' && !exists(head)) {
-    const i = head.lastIndexOf('/');
-    if (i < 0) head = '';
-    else {
-      tail = `${head.slice(i)}${tail}`;
-      head = head.slice(0, i);
-    }
-  }
-  return head === '' ? p : `${cygpath(['-m', '-l'], head)}${tail}`;
-}
-
-export function dforgeDarkmemPossible() {
-  const home = process.env.HOME || '';
-  if (!home) return true;
-  let text = '';
-  try {
-    text = fs.readFileSync(fsPath(`${home}/.dforge/config.json`), 'utf8');
-  } catch {}
-  return text.split('\n').some((line) => /"darkmem"[ \t\r\v\f]*:/.test(line)) || isFile(`${home}/.dforge/stores.json`);
-}
-
-function localRoots(dir, top) {
-  const base = top || dir;
-  const state = dforgeDir('state', base);
-  return { docsStore: 'local', docsRoot: dforgeDir('docs', base), progressStore: 'local', ledgerRoot: `${state}/sdd`, handoffDir: `${state}/handoff`, project: '' };
-}
-
-// _dforge_local DIR TOP: sets the roots, as the shell sets its variables.
-export function dforgeLocal(dir, top) {
-  current = { ...current, ...localRoots(dir, top) };
-  return current;
-}
 
 // jq's `(.[$k] | objects | .documents == "darkmem" or .progress == "darkmem") // false`
 export function dforgeAppliedDarkmem(top) {
@@ -296,58 +171,6 @@ export function dforgeAppliedDarkmem(top) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
   return entry.documents === 'darkmem' || entry.progress === 'darkmem';
 }
-
-// darkmem-config.mjs --mode, in process: what roots.sh reads from its output.
-function darkmemRoots(dir) {
-  let lines;
-  try {
-    const stores = resolveStores({ cwd: fs.realpathSync(nativePath(dir)) });
-    if (!stores.worktreeRoot) throw new ExitError(2, 'darkmem-config: not inside a git repository');
-    lines = modeLines(stores);
-  } catch (error) {
-    if (error instanceof ConfigError) throw new ExitError(2, `darkmem-config: ${error.message}`);
-    throw error;
-  }
-  const roots = { docsStore: '', docsRoot: '', progressStore: '', ledgerRoot: '', handoffDir: '', project: '' };
-  for (const line of lines) {
-    const [kind, store = '', root = '', ...extra] = line.split('\t');
-    if (kind === 'documents') Object.assign(roots, { docsStore: store, docsRoot: dforgePath(root) });
-    else if (kind === 'progress') Object.assign(roots, { progressStore: store, ledgerRoot: dforgePath(root), handoffDir: dforgePath(extra.join('\t')) });
-    else if (kind === 'project') roots.project = store;
-  }
-  if (!roots.docsStore || !roots.docsRoot || !roots.progressStore || !roots.ledgerRoot || !roots.handoffDir) {
-    throw new ExitError(2, `roots.sh: darkmem-config.mjs --mode printed no roots for ${dir}`);
-  }
-  return roots;
-}
-
-// dforge_stores_init [DIR]: the roots for DIR's checkout, also left in place
-// for the calls that follow, as the shell's variables are. Throws ExitError 2
-// where the shell exits 2.
-export function dforgeStoresInit(dir) {
-  const d = dir || pwd();
-  const home = process.env.HOME || '';
-  const asked = `${home}|${pwd()}|${d}`;
-  if (current.key && current.asked === asked) return current;
-  const top = topOf(nativePath(d)) ?? '';
-  const key = `${home}|${top || `nogit:${d}`}`;
-  if (current.key === key) {
-    current = { ...current, asked };
-    return current;
-  }
-  let roots = resolved.get(key);
-  if (!roots) {
-    roots = !top || !dforgeDarkmemPossible() ? localRoots(d, top) : darkmemRoots(d);
-    resolved.set(key, roots);
-  }
-  current = { ...roots, top, key, asked };
-  return current;
-}
-
-export const dforgeDocsRoot = (dir) => scope(() => dforgeStoresInit(dir).docsRoot);
-export const dforgeDocsStore = (dir) => scope(() => dforgeStoresInit(dir).docsStore);
-export const dforgeProgressStore = (dir) => scope(() => dforgeStoresInit(dir).progressStore);
-export const dforgeLedgerDir = (slug, dir) => scope(() => `${dforgeStoresInit(dir).ledgerRoot}/${slug}`);
 
 export function dforgeHandoffKey(key) {
   return /^[A-Za-z0-9._-]+$/.test(key) && key !== 'latest';
@@ -448,7 +271,7 @@ function nameOf(abs, roots) {
 
 // _dforge_name_of ABSOLUTE, against the roots the calling shell holds.
 export function dforgeNameOf(abs) {
-  return nameOf(abs, current);
+  return nameOf(abs, dforgeRoots());
 }
 
 export function dforgeName(given, dir) {
@@ -703,7 +526,7 @@ export function planLedgerNames(ledger, checkout, key) {
     let named = ledgerPlan(ledger);
     if (!named) return false;
     if (win32) named = cygpath(['-m'], named);
-    if (checkout !== current.top && named.startsWith(`${checkout}/`)) named = named.slice(checkout.length + 1);
+    if (checkout !== dforgeRoots().top && named.startsWith(`${checkout}/`)) named = named.slice(checkout.length + 1);
     return dforgeNameKey(captured(() => dforgeName(named))) === key;
   });
 }

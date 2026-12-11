@@ -16,10 +16,12 @@ function head(gitDir) {
 }
 
 // facts(dir) -> { top, commonDir, gitDir, objectFormat, branch, detachedHead },
-// or null outside any work tree (git exits 128). Cached per directory.
-export function facts(dir) {
-  if (cache.has(dir)) return cache.get(dir);
-  const result = spawnFound('git', ['-C', toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format'], { encoding: 'utf8' });
+// or null outside any work tree (git exits 128). Cached per directory and mode.
+// { native: true } passes DIR to git as given, so no cygpath starts.
+export function facts(dir, { native = false } = {}) {
+  const key = `${native ? 'native' : 'shell'}\0${dir}`;
+  if (cache.has(key)) return cache.get(key);
+  const result = spawnFound('git', ['-C', native ? dir : toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format'], { encoding: 'utf8' });
   if (result.error) throw result.error;
   let value = null;
   if (result.status !== 128) {
@@ -33,6 +35,6 @@ export function facts(dir) {
     const [top, commonDir, gitDir, objectFormat] = result.stdout.split(/\r?\n/);
     value = { top, commonDir, gitDir, objectFormat, ...head(gitDir) };
   }
-  cache.set(dir, value);
+  cache.set(key, value);
   return value;
 }
