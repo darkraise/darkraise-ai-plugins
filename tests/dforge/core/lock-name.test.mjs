@@ -157,7 +157,7 @@ test('replace', t => {
 });
 
 const noFlock = process.platform === 'win32' || spawnSync('flock', ['--version'], { stdio: 'ignore' }).status !== 0;
-test('flock: a lock file that cannot be opened fails the lock with its reason', { skip: noFlock && 'no flock on PATH' }, () => {
+test('a lock whose parent directory is missing fails with its reason', { skip: noFlock && 'no flock on PATH' }, () => {
   const kept = process.env.DFORGE_FLOCK;
   delete process.env.DFORGE_FLOCK;
   try {
@@ -167,6 +167,23 @@ test('flock: a lock file that cannot be opened fails the lock with its reason', 
       ran = true;
     }), (error) => error instanceof LockFailed && error.message === `${base}.lockd: No such file or directory`);
     assert.equal(ran, false);
+  } finally {
+    if (kept !== undefined) process.env.DFORGE_FLOCK = kept;
+  }
+});
+
+test('flock: a lock file that cannot be opened fails the lock with its reason', { skip: noFlock && 'no flock on PATH' }, () => {
+  const kept = process.env.DFORGE_FLOCK;
+  delete process.env.DFORGE_FLOCK;
+  try {
+    const base = path.join(root, 'eisdir', 'x');
+    fs.mkdirSync(`${base}.lock`, { recursive: true });
+    let ran = false;
+    assert.throws(() => locked(base, () => {
+      ran = true;
+    }), (error) => error instanceof LockFailed && error.message === `${base}.lock: Is a directory`);
+    assert.equal(ran, false);
+    assert.equal(fs.existsSync(`${base}.lockd`), false, 'the lock directory is released');
   } finally {
     if (kept !== undefined) process.env.DFORGE_FLOCK = kept;
   }
