@@ -41,6 +41,25 @@ const isDir = (d) => Boolean(d) && fs.statSync(fsPath(d), { throwIfNoEntry: fals
 const lines = (text) => (text === '' ? [] : text.split('\n'));
 const absolute = (p) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
 
+// Handoff questions are top-level bullets. Keep any option or context lines
+// below each bullet when replacing notes, including across checkouts.
+const questionSection = /^## Open questions[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
+function openQuestions(text) {
+  const section = questionSection.exec(text);
+  if (!section) return [];
+  return section[1].replace(/\r\n/g, '\n').split(/(?=^- )/m).filter((q) => q.startsWith('- ')).map((q) => q.trimEnd());
+}
+
+function carryQuestions(text, questions) {
+  const present = new Set(openQuestions(text));
+  const missing = [...new Set(questions)].filter((q) => !present.has(q));
+  if (!missing.length) return text;
+  const section = questionSection.exec(text);
+  const at = section ? section.index + section[0].length : text.search(/^## Next session\s*$/m);
+  const before = section ? text.slice(0, at).trimEnd() + '\n' : text.slice(0, at) + '## Open questions\n\n';
+  return before + missing.join('\n') + '\n\n' + text.slice(at);
+}
+
 function git(args, cwd) {
   return spawnFound('git', args, { encoding: 'utf8', cwd });
 }
@@ -1205,6 +1224,8 @@ function compute(argv, opts) {
         }
         if (!found) text += `\n${merged}\n`;
       }
+      const prior = key.startsWith('adhoc-') ? [handoff].filter(isFile) : copiesOf(key);
+      text = carryQuestions(text, prior.flatMap(fileQuestions));
       pause('ns-handoff-locked');
       replace(handoff, text);
     } catch {
@@ -1231,6 +1252,7 @@ function compute(argv, opts) {
 
   // copies_of KEY — every handoff of KEY in every checkout and the mirror.
   const copiesOf = (k) => dforgeHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
+  const fileQuestions = (file) => openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
 
   // release_claim KEY — remove this session's claim on KEY.
   const releaseClaim = (k) => {
@@ -1265,6 +1287,7 @@ function compute(argv, opts) {
   // goes.
   const consumeClaims = (force = '') => {
     if (!sessionId) return;
+    const carried = new Set(notesFile && force !== 'keep' ? fileQuestions(handoff) : []);
     let names = [];
     try {
       names = fs.readdirSync(fsPath(claims)).filter((name) => !name.startsWith('.')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -1276,7 +1299,7 @@ function compute(argv, opts) {
       const paths = [];
       for (const f of copiesOf(k)) {
         paths.push(f);
-        if (keep === 0 && handoffUnfinished(f)) keep = 1;
+        if (keep === 0 && (handoffUnfinished(f) || fileQuestions(f).some((q) => !carried.has(q)))) keep = 1;
       }
       for (const f of paths) {
         if (keep === 1) warn(`next-step: kept ${f} (released)`);
