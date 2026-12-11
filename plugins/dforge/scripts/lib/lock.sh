@@ -56,15 +56,16 @@ dr_proc_start() {
 # dr_host_id — this machine's name in a lock's owner record, read once per
 # shell. On macOS uname -n follows the network (DHCP, a VPN), so a lock taken
 # before a change would read as another machine's; LocalHostName stays put.
-# Elsewhere the kernel's hostname, which is uname -n's, read without a fork.
+# Elsewhere uname -n's value: the kernel's hostname, read without a fork where
+# /proc has it. Never HOSTNAME, which a parent may export as anything.
 dr_host_id() {
   if [ -z "${_DR_HOST_ID-}" ]; then
     case ${OSTYPE-} in
       darwin*) _DR_HOST_ID=$(scutil --get LocalHostName 2>/dev/null) ;;
-      *) dr_read_line _DR_HOST_ID /proc/sys/kernel/hostname
-         [ -n "$_DR_HOST_ID" ] || _DR_HOST_ID=${HOSTNAME-} ;;
+      *) dr_read_line _DR_HOST_ID /proc/sys/kernel/hostname ;;
     esac
     [ -n "$_DR_HOST_ID" ] || _DR_HOST_ID=$(uname -n)
+    case ${OSTYPE-} in darwin*) ;; *) _DR_UNAME_N=$_DR_HOST_ID ;; esac
   fi
   printf '%s\n' "$_DR_HOST_ID"
 }
@@ -76,13 +77,7 @@ dr_host_is_self() {
   [ -n "$1" ] || return 1
   [ -n "${_DR_HOST_ID-}" ] || dr_host_id > /dev/null
   [ "$1" = "$_DR_HOST_ID" ] && return 0
-  if [ -z "${_DR_UNAME_N-}" ]; then
-    case ${OSTYPE-} in
-      darwin*) ;;
-      *) dr_read_line _DR_UNAME_N /proc/sys/kernel/hostname ;;
-    esac
-    [ -n "$_DR_UNAME_N" ] || _DR_UNAME_N=$(uname -n)
-  fi
+  [ -n "${_DR_UNAME_N-}" ] || _DR_UNAME_N=$(uname -n)
   [ "$1" = "$_DR_UNAME_N" ]
 }
 

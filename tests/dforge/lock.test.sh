@@ -224,7 +224,9 @@ rm -rf -- "$TMP/w.lockd"
 # command name holds.
 if [ -r /proc/self/stat ]; then
   cp "$(command -v sleep)" "$TMP/x) y z"
-  "$TMP/x) y z" 30 & odd=$!
+  # argv[0] stays `sleep`, which a multi-call coreutils (uutils) dispatches
+  # on; the process name comes from the file run.
+  ( exec -a sleep "$TMP/x) y z" 30 ) & odd=$!
   line=
   for _ in $(seq 1 50); do
     IFS= read -r line < "/proc/$odd/stat" 2>/dev/null
