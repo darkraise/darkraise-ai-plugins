@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/turn-end.sh\"",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node \"${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs\" hook stop",
             "shell": "bash",
             "async": false,
             "timeout": 120

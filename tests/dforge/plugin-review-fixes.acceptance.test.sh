@@ -355,7 +355,7 @@ check "A13: session start injects the warning once" "$(grep -c 'node is required
 out=$(hookin | PATH="$NB" bash "$S/session-start.sh" 2>/dev/null)
 ctx=$(jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$out")
 check "A13: a second start of the same session injects none" "$(grep -c 'node is required while darkmem stores are applied' <<<"$ctx")" "0"
-out=$(jq -cn --arg cwd "$R13" '{hook_event_name:"Stop",session_id:"s-nonode",transcript_path:"",cwd:$cwd,stop_hook_active:false,last_assistant_message:"Done."}' | PATH="$NB" bash "$S/turn-end.sh" 2>/dev/null); rc=$?
+out=$(jq -cn --arg cwd "$R13" '{hook_event_name:"Stop",session_id:"s-nonode",transcript_path:"",cwd:$cwd,stop_hook_active:false,last_assistant_message:"Done."}' | PATH="$NB" bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh" 2>/dev/null); rc=$?
 check "A13: the Stop hook passes" "$rc:$(jq -r '.decision // "pass"' <<<"${out:-{\}}" 2>/dev/null)" "0:pass"
 rm -f "$HOME/.dforge/config.json" "$HOME/.dforge/stores.json"
 
@@ -440,7 +440,8 @@ t_prompt() { # t_prompt <session>
 t_stop() { # t_stop <script> <session> <message> [transcript]
   jq -n --arg sid "$2" --arg cwd "$R15" --arg msg "$3" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$S/$1"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' \
+    | if [ "$1" = hook-stop ]; then bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh"; else bash "$S/$1"; fi
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 bg_transcript() { # bg_transcript <file> <description> <command>
@@ -451,10 +452,10 @@ SVC15="$TMP/svc15.jsonl"; bg_transcript "$SVC15" "Dev server" "npm run dev"
 NOTHING15="$TMP/nothing15.jsonl"; : > "$NOTHING15"
 sleep 1; t_prompt s-15
 printf '# SDD ledger — plan: docs/plan.md\nTask 1: complete (commits a..b, review clean)\n' > "$LEDGER15"
-check "A15: with nothing running a mid-plan summary stop is held" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$NOTHING15")")" "block"
-check "A15: with only a dev server running it is held as well" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$SVC15")")" "block"
+check "A15: with nothing running a mid-plan summary stop is held" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$NOTHING15")")" "block"
+check "A15: with only a dev server running it is held as well" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$SVC15")")" "block"
 FIN15="$TMP/fin15.jsonl"; bg_transcript "$FIN15" "Suite" "npm test"
-check "A15: finite background work still passes the plain stop" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$FIN15")")" "none"
+check "A15: finite background work still passes the plain stop" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$FIN15")")" "none"
 
 # --- A17, A18, A22, A23: the UI hooks and fast mode ---
 R17="$TMP/ui"

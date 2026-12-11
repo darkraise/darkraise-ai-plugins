@@ -7,9 +7,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
 START="$HERE/../../plugins/dforge/scripts/turn-start.sh"
-END="$HERE/../../plugins/dforge/scripts/turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
 HOOKS="$HERE/../../plugins/dforge/hooks/hooks.json"
-# The plugin root as turn-end.sh shows it in a hold reason.
+# The Stop hook's turn-end check alone, as Claude Code runs the registration.
+turn_end() { hook_input_native | DFORGE_STOP_ONLY_FOR_TEST=turn-end run_hook stop; }
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+# The plugin root as the turn-end check shows it in a hold reason.
 SHOWN="$(cd "$HERE/../../plugins/dforge" && pwd)"
 if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m -l "$SHOWN"); fi
 
@@ -42,7 +45,7 @@ prompt() { # prompt <session> [cwd]
 stop() { # stop <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$END"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | turn_end
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 write_ledger() {
@@ -83,14 +86,15 @@ check "turn-start tolerates malformed stdin" "$(printf 'nope' | bash "$START"; e
 write_ledger 'Task 1: complete (commits a..b, review clean)'
 sleep 1; prompt s-1
 check "no ledger write this turn: passes" "$(stop s-1 'Here is the answer.')" ""
-# The scan reads the whole transcript, so a stop nothing could hold skips it.
-SHIM="$TMP/shim"; mkdir -p "$SHIM"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$TMP/jq.log" "$(command -v jq)" > "$SHIM/jq"
-chmod +x "$SHIM/jq"
+# The scan reads the whole transcript, so a stop nothing could hold skips it,
+# and reads neither the transcript nor the message (the trace seam replaces a
+# jq call log, a bash detail).
 TR0="$TMP/plain.jsonl"
 jq -nc '{type:"assistant",message:{content:[{type:"text",text:"Here is the answer."}]}}' > "$TR0"
-scans() { : > "$TMP/jq.log"; PATH="$SHIM:$PATH" stop "$@" >/dev/null; grep -c -- '--arg since' "$TMP/jq.log"; }
-check "no ledger write this turn: the transcript is not scanned" "$(scans s-1 'Here is the answer.' false "$TR0")" "0"
+TRACE="$TMP/stop.trace"
+traced() { : > "$TRACE"; DFORGE_TRACE_FOR_TEST=$(nat "$TRACE") stop "$@" >/dev/null; tr -d '\r' < "$TRACE" | paste -sd, -; }
+check "no ledger write this turn: a quiet stop reads nothing" "$(traced s-1 'Here is the answer.' false "$TR0")" "stop:quiet"
+scans() { traced "$@" | tr ',' '\n' | grep -c '^inflight-scan$'; }
 
 # --- mid-plan, summary without the block ---
 write_ledger 'Task 1: complete (commits a..b, review clean)'
@@ -328,16 +332,17 @@ check "session-start with an empty HOME still injects the entry point" \
 
 # --- another session, or no stamp ---
 check "unstamped session: passes" "$(stop s-other 'Done.')" ""
-check "malformed stdin: passes" "$(printf 'nope' | bash "$END"; echo "exit $?")" "exit 0"
+check "malformed stdin: passes" "$(printf 'nope' | turn_end; echo "exit $?")" "exit 0"
 outside="$TMP/outside"; mkdir -p "$outside"
 check "outside a repository: passes" \
-  "$(jq -n --arg cwd "$outside" '{session_id:"s-1",cwd:$cwd,last_assistant_message:"Done."}' | bash "$END")" ""
+  "$(jq -n --arg cwd "$outside" '{session_id:"s-1",cwd:$cwd,last_assistant_message:"Done."}' | turn_end)" ""
 
 # --- wiring ---
 check "hooks.json registers UserPromptSubmit" \
   "$(jq -r '.hooks.UserPromptSubmit[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-start.sh"'
 check "hooks.json registers Stop" \
-  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-end.sh"'
+  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop'
+check "hooks.json: the Stop hook is bounded at 120 s" "$(jq -r '.hooks.Stop[0].hooks[0].timeout' "$HOOKS")" "120"
 check "both hooks force bash" \
   "$(jq -r '[.hooks.UserPromptSubmit[0].hooks[0].shell, .hooks.Stop[0].hooks[0].shell] | join(",")' "$HOOKS")" "bash,bash"
 check "hooks.json: the turn-start hook is bounded at 30 s" \
@@ -353,7 +358,7 @@ STATE_REPO="$REPO"
 pend() { jq --arg p "$1" '.pending = $p' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
 stop_in() { # stop_in <cwd> <session> <last message> [transcript]
   jq -n --arg cwd "$1" --arg sid "$2" --arg msg "$3" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | turn_end
 }
 sleep 1; prompt s-1
 out=$(stop s-1 'Task 2 is done. Everything looks good.')
@@ -591,7 +596,7 @@ check "a record with another Next line does not release it" "$(decision "$(stop 
 # --- a turn that merges a plan or closes a milestone ends on next-step (rows 2, 7) ---
 stop_at() { # stop_at <session> <cwd> <last message> [stop_hook_active]
   jq -n --arg sid "$1" --arg cwd "$2" --arg msg "$3" --argjson active "${4:-false}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | turn_end
 }
 commit_all() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -qm "$2"; }
 TRP="$TMP/transitions"
@@ -835,7 +840,7 @@ handoff_due() { # handoff_due <session> <content>
 }
 stop_ho() { # stop_ho <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$HO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | turn_end
 }
 POINTER='Done. Start a fresh session to continue the fixes.'
 sleep 1; prompt s-ho "$HO"
@@ -954,6 +959,27 @@ check "hooks: turn-start reads the workspace roadmap — a roadmap workspace" \
 check "hooks: turn-start reads the workspace roadmap — an epic-register workspace" \
   "$([ -e "$HOME/.claude/dforge/sessions/turns/s-wsf.closed" ] && echo recorded || echo none)" "none"
 rm -f "$HOME/.dforge/config.json" "$HOME/.dforge/stores.json"
+
+# --- a malformed store config costs only the checks that need the stores ---
+MC="$TMP/malformed"; git init -q "$MC"
+mkdir -p "$HOME/.dforge"
+printf '{"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"superpowers","documentStore":"cloud"}}}}\n' \
+  "$(git -C "$MC" rev-parse --show-toplevel)" > "$HOME/.dforge/config.json"
+sleep 1; prompt s-mc "$MC" 2>/dev/null
+printf 'due\n' > "$HOME/.claude/dforge/sessions/turns/s-mc.handoff"
+# What bash turn-end.sh printed on stdout for this fixture, captured before its
+# deletion (it also printed darkmem-config's refusal twice on stderr).
+want=$(cat <<EOF_WANT
+{
+  "decision": "block",
+  "reason": "A budget note said handoff. Finish the task in flight, run dforge:handoff, and end with the block \`bash \"$SHOWN/scripts/next-step\"\` prints, verbatim. To ask your human partner first, run \`bash \"$SHOWN/scripts/ask\" \"<question>\"\` and end on the question.",
+  "systemMessage": "dforge held the stop: a budget note said handoff, and the message ends without the next step"
+}
+EOF_WANT
+)
+check "a malformed store config: the due handoff is held as bash held it" \
+  "$(jq -n --arg cwd "$MC" '{hook_event_name:"Stop",session_id:"s-mc",cwd:$cwd,stop_hook_active:false,last_assistant_message:"Done."}' | turn_end 2>/dev/null)" "$want"
+rm -f "$HOME/.dforge/config.json"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

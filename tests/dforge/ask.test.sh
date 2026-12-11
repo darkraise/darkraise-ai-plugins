@@ -138,12 +138,16 @@ check "A4: the finish-preference option is Decide then, and Ask me then is gone"
 rm -f "$TURNS/s-ask.asked"
 
 # --- the Stop hooks ---
-END="$P/scripts/turn-end.sh"; UIEND="$P/scripts/ui-turn-end.sh"; AR="$P/scripts/auto-run"
+. "$HERE/fixtures/hook-run.sh"
+# The Stop hook, as Claude Code runs its registration; the UI check is still
+# its own script.
+END=hook-stop; UIEND="$P/scripts/ui-turn-end.sh"; AR="$P/scripts/auto-run"
 SHOWN="$(cd "$P" && pwd)"; if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m "$SHOWN"); fi
 prompt() { jq -n --arg sid "$1" --arg cwd "${2:-$REPO}" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"; }
 stop_with() { # stop_with <hook> <session> <message> [transcript]
   jq -n --arg sid "$2" --arg cwd "$REPO" --arg msg "$3" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | bash "$1"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' \
+    | if [ "$1" = hook-stop ]; then hook_input_native | run_hook stop; else bash "$1"; fi
 }
 stop() { stop_with "$END" "$@"; }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }

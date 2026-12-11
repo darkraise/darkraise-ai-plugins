@@ -4685,7 +4685,7 @@ async function readRun($: EngineInterface, options?: { isOfferFull?: boolean }) 
 // The ledger of the plan this session named, in the workspace sdd-workspace
 // names for the plan file. While progress is darkmem every worktree shares the
 // mirror's ledgers and a plan's workspace is always local, so a ledger with no
-// workspace here is another session's (turn-end.sh's local-workspace test).
+// workspace here is another session's (the Stop hook's local-workspace test).
 async function boundLedger($: EngineInterface, base: string, local: string, plan: string): Promise<{ slug: string; path: string; at: number } | null> {
   const slug = (plan.split(/[\\/]/).pop() ?? '').replace(/\.md$/, '')
   if (slug === '') return null
@@ -5000,7 +5000,7 @@ async function refresh(
   return reading
 }
 
-// scripts/turn-end.sh holds every turn that ends without the next-step block
+// The Stop hook holds every turn that ends without the next-step block
 // while this file beside the turn stamp says `due`.
 async function markHandoff($: EngineInterface, isDue: boolean) {
   try {

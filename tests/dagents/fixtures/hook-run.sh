@@ -14,3 +14,28 @@ run_hook() {
   fi
   CLAUDE_PLUGIN_ROOT=$root bash -c "$cmd"
 }
+
+# hook_input_native: the hook input on stdin with its cwd and transcript_path
+# spelled as Claude Code gives them on Windows (cygpath -m), since a node hook
+# cannot open mktemp's /tmp spelling. Elsewhere, and for stdin that is no JSON
+# object, it passes stdin through. A hook that exits unread (no node) costs no
+# SIGPIPE, as it costs Claude Code nothing.
+hook_input_native() {
+  local input cwd tp
+  trap '' PIPE
+  input=$(cat)
+  if command -v cygpath >/dev/null 2>&1 \
+     && cwd=$(jq -r 'if type == "object" then (.cwd // "" | strings) else error end' <<<"$input" 2>/dev/null | tr -d '\r'); then
+    tp=$(jq -r '.transcript_path // "" | strings' <<<"$input" | tr -d '\r')
+    [ -z "$cwd" ] || cwd=$(cygpath -m "$cwd")
+    [ -z "$tp" ] || tp=$(cygpath -m "$tp")
+    input=$(jq -c --arg cwd "$cwd" --arg tp "$tp" \
+      'if (.cwd | type) == "string" then .cwd = $cwd else . end
+       | if (.transcript_path | type) == "string" then .transcript_path = $tp else . end' <<<"$input" | tr -d '\r')
+  fi
+  printf '%s\n' "$input" 2>/dev/null || :
+}
+
+# hook_stop: the Stop hook as Claude Code runs its registration, the hook
+# input's paths spelled natively.
+hook_stop() { hook_input_native | run_hook stop; }
