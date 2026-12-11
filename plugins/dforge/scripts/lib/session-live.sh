@@ -1,6 +1,6 @@
-# Sourced. Whether a Claude Code session is still live: its cockpit's
-# heartbeat, or, for a session with no cockpit, its transcript's last write.
-# Defines functions and the thresholds only.
+# Sourced. Whether a session is still live: a Claude Code session's cockpit
+# heartbeat, or with no cockpit its transcript's last write; a Codex session's
+# rollout's last write. Defines functions and the thresholds only.
 
 # Scripts and libraries source one another, so one shell names this file
 # several times; it loads once for each path it is named by.
@@ -66,13 +66,13 @@ session_beat_age() {
   echo "$age"
 }
 
-# session_gone SESSION — status 0 when the session is gone: its cockpit beat
-# is older than AR_BEAT_SECONDS, or, with no beat file, its transcript was not
-# written within AR_STALE_MINUTES or it has none; status 1 when it is live.
-# SESSION_GONE_REASON says why it is gone.
+# session_gone SESSION — status 0 when the session is gone, SESSION_GONE_REASON
+# saying why: its cockpit beat is older than AR_BEAT_SECONDS, or, with no beat
+# file, its transcript was not written within AR_STALE_MINUTES or it has none;
+# a Codex session, as session_codex_idle says. Status 1 when it is live.
 session_gone() {
   local sid=$1 tp age mtime
-  SESSION_GONE_REASON=""; case "$sid" in codex-*) return 1 ;; esac
+  SESSION_GONE_REASON=""; case $sid in codex-*) session_codex_idle "${sid#codex-}" || return 1; return 0 ;; esac
   if [ -z "$sid" ]; then SESSION_GONE_REASON="no session"; return 0; fi
   if [ -f "$(session_beat_file "$sid")" ]; then
     if ! age=$(session_beat_age "$sid"); then SESSION_GONE_REASON="beat unreadable"; return 0; fi
@@ -92,9 +92,9 @@ session_gone() {
 # session_dead SESSION [RUNFILE] — status 0 when the session is surely dead,
 # evidence an automatic stop may act on: its cockpit marked it ended at least
 # AR_ENDED_GRACE_MINUTES ago, or beat AR_DEAD_MINUTES ago or more; with no beat
-# file, its transcript idle past AR_STALE_MINUTES; with neither, RUNFILE last
-# written over AR_ORPHAN_HOURS ago. Status 1 otherwise, an unreadable beat
-# included. SESSION_GONE_REASON says why.
+# file, its transcript idle past AR_STALE_MINUTES or a Codex rollout as
+# session_codex_idle says; with neither, RUNFILE written over AR_ORPHAN_HOURS
+# ago. Status 1 otherwise, an unreadable beat too. SESSION_GONE_REASON says why.
 session_dead() {
   local sid=$1 runfile=${2:-} file line ended age tp mtime
   SESSION_GONE_REASON=""
@@ -121,6 +121,13 @@ session_dead() {
     SESSION_GONE_REASON="beat $(session_age_text "$age") old"
     return 0
   fi
+  case $sid in
+    codex-*)
+      # No rollout found (status 2) falls through to the RUNFILE rule.
+      session_codex_idle "${sid#codex-}"
+      case $? in 0) return 0 ;; 1) return 1 ;; esac
+      ;;
+  esac
   if tp=$(session_transcript "$sid"); then
     [ -n "$(find "$tp" -mmin +"$AR_STALE_MINUTES" 2>/dev/null)" ] || return 1
     mtime=$(stat -c %Y "$tp" 2>/dev/null || stat -f %m "$tp" 2>/dev/null) || mtime=""
@@ -136,10 +143,74 @@ session_dead() {
   return 0
 }
 
+# session_codex_rollout ID — the Codex thread ID's rollout, rollout-*-ID.jsonl,
+# in the newest 31 day directories of ${CODEX_HOME:-$HOME/.codex}/sessions/
+# <Y>/<M>/<D>, newest first, matched by file name only; the first match wins.
+# Fails when none is found.
+session_codex_rollout() {
+  local root=${CODEX_HOME:-$HOME/.codex} days i n=0 f
+  case $root in *\\* | ?:*) if command -v cygpath >/dev/null 2>&1; then root=$(cygpath -u "$root"); fi ;; esac
+  days=("$root"/sessions/*/*/*/)
+  for (( i = ${#days[@]} - 1; i >= 0 && n < 31; i-- )); do
+    [ -d "${days[i]}" ] || continue
+    n=$((n + 1))
+    for f in "${days[i]}"rollout-*-"$1".jsonl; do
+      if [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
+    done
+  done
+  return 1
+}
+
+# session_codex_idle_minutes — minutes a Codex rollout may sit unwritten before
+# its session reads gone. Codex has no cockpit beat, and the longest a session
+# legitimately waits is one heavy run: heavyRunWait for a slot, then up to an
+# hour and two minutes.
+session_codex_idle_minutes() {
+  local wait
+  declare -F dforge_setting >/dev/null || . "${BASH_SOURCE[0]%[/\\]*}/dforge-env.sh"
+  wait=$(dforge_setting heavyRunWait 3600)
+  case $wait in '' | *[!0-9]*) wait=3600 ;; esac
+  wait=$(( (wait + 3720 + 59) / 60 ))
+  [ "$wait" -ge 240 ] || wait=240
+  echo "$wait"
+}
+
+# session_codex_native ID — status 0 when a native run record
+# (~/.dforge/codex-runs/<key>/<run>/state.json) names thread ID with a status
+# neither complete nor stopped: a native run can wait hours on an answer, so
+# its thread stays live until the run ends.
+session_codex_native() {
+  local runs f
+  runs=("$HOME"/.dforge/codex-runs/*/*/state.json)
+  [ -f "${runs[0]}" ] || return 1
+  while IFS= read -r f; do
+    [ "$(_session_jq -r --arg id "$1" 'select(.threadId == $id and .status != "complete" and .status != "stopped") | "live"' < "$f" 2>/dev/null)" != live ] || return 0
+  done < <(grep -l -F -e "$1" "${runs[@]}" 2>/dev/null)
+  return 1
+}
+
+# session_codex_idle ID — status 0 when the Codex thread ID's rollout was last
+# written over session_codex_idle_minutes ago, SESSION_GONE_REASON naming its
+# age by the real clock; status 1 while it is live (a non-terminal native run
+# names it, or its rollout is recent); status 2 when no rollout is found.
+session_codex_idle() {
+  local tp bound mtime age
+  ! session_codex_native "$1" || return 1
+  tp=$(session_codex_rollout "$1") || return 2
+  bound=$(session_codex_idle_minutes)
+  [ -n "$(find "$tp" -mmin +"$bound" 2>/dev/null)" ] || return 1
+  if mtime=$(stat -c %Y "$tp" 2>/dev/null || stat -f %m "$tp" 2>/dev/null); then age=$(session_age_text $(( $(date +%s) - mtime )))
+  else age="over ${bound}m"; fi
+  SESSION_GONE_REASON="no beat, rollout idle $age"
+}
+
 _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
 
-# Native claims remain live until released; a quiet transcript is no proof
-# that an unattended native thread has ended.
+# A Codex session has no cockpit beat, so its rollout's last write stands in
+# for one, with a longer bound than a transcript's (session_codex_idle_minutes)
+# and a non-terminal native run keeping its thread live. Accepted cost: an
+# interactive Codex session idle past the bound reads as gone, as a Claude
+# session with no cockpit does after AR_STALE_MINUTES.
 session_current() {
   if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
   elif [[ ${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}} =~ ^[A-Za-z0-9_-]+$ ]]; then
