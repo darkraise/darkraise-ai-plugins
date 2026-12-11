@@ -104,6 +104,7 @@ export const windowsSeconds = {
   'tests/dforge/fleet.test.sh': 10,
   'tests/dforge/gates-lib.test.sh': 10,
   'tests/dforge/gates-manifest.test.sh': 10,
+  'tests/dforge/hook-budget.test.sh': 40,
   'tests/dforge/hook.test.sh': 190,
   'tests/dforge/impl-stop-gate.test.sh': 30,
   'tests/dforge/in-flight.test.sh': 50,
