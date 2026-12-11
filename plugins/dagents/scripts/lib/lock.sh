@@ -9,28 +9,64 @@
 . "${BASH_SOURCE[0]%[/\\]*}/seams.sh"
 
 DAGENTS_LOCK_TENTHS=${DAGENTS_LOCK_TENTHS:-100}
+# Per-shell caches of dr_host_id and uname -n; never inherited.
+_DR_HOST_ID= _DR_UNAME_N=
+
+# dr_read_line VAR FILE — FILE's first line, a trailing CR dropped, into VAR;
+# empty when FILE cannot be read. A builtin read, so no fork.
+dr_read_line() {
+  local _line=
+  { IFS= read -r _line || [ -n "$_line" ]; } 2>/dev/null < "$2"
+  printf -v "$1" '%s' "${_line%$'\r'}"
+}
+
+# dr_create_new FILE — create FILE only if it does not exist (noclobber, which
+# is exclusive where mkdir is not), leaving the caller's noclobber as it was.
+dr_create_new() {
+  local had_c=0 status
+  case $- in *C*) had_c=1 ;; esac
+  set -C
+  { : > "$1"; } 2>/dev/null
+  status=$?
+  [ "$had_c" -eq 1 ] || set +C
+  return "$status"
+}
 
 # dr_proc_start PID — when PID's process started, so a reused PID reads as a
 # different process; empty where neither /proc nor `ps -o lstart` exists.
 dr_proc_start() {
+  local line had_f=0 IFS=$' \t\n'
   if [ -r "/proc/$1/stat" ]; then
-    # The command name in field 2 may hold spaces, so count from its ")".
-    sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $20}'
+    dr_read_line line "/proc/$1/stat"
+    [ -n "$line" ] || return 0
+    # The command name in field 2 may hold spaces and ") ", so count from the
+    # last ") ".
+    line=${line##*) }
+    case $- in *f*) had_f=1 ;; esac
+    set -f
+    # shellcheck disable=SC2086
+    set -- $line
+    [ "$had_f" -eq 1 ] || set +f
+    [ $# -lt 20 ] || printf '%s\n' "${20}"
   else
     ps -o lstart= -p "$1" 2>/dev/null
   fi
 }
 
-# dr_host_id — this machine's name in a lock's owner record. On macOS uname -n
-# follows the network (DHCP, a VPN), so a lock taken before a change would read
-# as another machine's; LocalHostName stays put.
+# dr_host_id — this machine's name in a lock's owner record, read once per
+# shell. On macOS uname -n follows the network (DHCP, a VPN), so a lock taken
+# before a change would read as another machine's; LocalHostName stays put.
+# Elsewhere the kernel's hostname, which is uname -n's, read without a fork.
 dr_host_id() {
-  local name
-  if [ "$(uname -s)" = Darwin ] && name=$(scutil --get LocalHostName 2>/dev/null) && [ -n "$name" ]; then
-    printf '%s\n' "$name"
-  else
-    uname -n
+  if [ -z "${_DR_HOST_ID-}" ]; then
+    case ${OSTYPE-} in
+      darwin*) _DR_HOST_ID=$(scutil --get LocalHostName 2>/dev/null) ;;
+      *) dr_read_line _DR_HOST_ID /proc/sys/kernel/hostname
+         [ -n "$_DR_HOST_ID" ] || _DR_HOST_ID=${HOSTNAME-} ;;
+    esac
+    [ -n "$_DR_HOST_ID" ] || _DR_HOST_ID=$(uname -n)
   fi
+  printf '%s\n' "$_DR_HOST_ID"
 }
 
 # dr_host_is_self HOST — HOST names this machine: its dr_host_id, or its
@@ -38,7 +74,17 @@ dr_host_id() {
 # dagents-migrate reads among them), so a Mac keeps judging those records as
 # its own.
 dr_host_is_self() {
-  [ -n "$1" ] && { [ "$1" = "$(dr_host_id)" ] || [ "$1" = "$(uname -n)" ]; }
+  [ -n "$1" ] || return 1
+  [ -n "${_DR_HOST_ID-}" ] || dr_host_id > /dev/null
+  [ "$1" = "$_DR_HOST_ID" ] && return 0
+  if [ -z "${_DR_UNAME_N-}" ]; then
+    case ${OSTYPE-} in
+      darwin*) ;;
+      *) dr_read_line _DR_UNAME_N /proc/sys/kernel/hostname ;;
+    esac
+    [ -n "$_DR_UNAME_N" ] || _DR_UNAME_N=$(uname -n)
+  fi
+  [ "$1" = "$_DR_UNAME_N" ]
 }
 
 # dr_lock_claim DIR — record this shell as the owner of the lock directory DIR
@@ -51,9 +97,12 @@ dr_lock_claim() {
   fi
 }
 
-# dr_lock_release DIR — remove DIR when this shell owns it.
+# dr_lock_release DIR — remove DIR when this shell on this host owns it.
 dr_lock_release() {
-  [ "$(cat "$1/pid" 2>/dev/null)" = "$$" ] || return 1
+  local pid host
+  dr_read_line pid "$1/pid"
+  dr_read_line host "$1/host"
+  [ "$pid" = "$$" ] && dr_host_is_self "$host" || return 1
   rm -f -- "$1/pid" "$1/start" "$1/host" "$1/claim"
   # Where mkdir is not exclusive, a waiting shell can claim DIR between the rm
   # and the rmdir; DIR is then its lock, and the rmdir must fail quietly.
@@ -76,7 +125,7 @@ dr_lock_old() {
 # dr_dir_take DIR — create DIR and hold it: only the shell that creates
 # DIR/claim does, since mkdir is not exclusive everywhere (see dr_lock_take).
 dr_dir_take() {
-  mkdir -- "$1" 2>/dev/null && ( set -o noclobber; : > "$1/claim" ) 2>/dev/null
+  mkdir -- "$1" 2>/dev/null && dr_create_new "$1/claim"
 }
 
 # dr_proc_absent PID — no process PID exists. kill -0 also fails on a live
@@ -95,9 +144,9 @@ dr_proc_absent() {
 # once it is old. Creates and writes nothing.
 dr_lock_reclaimable() {
   local pid host start now
-  pid="$(cat "$1/pid" 2>/dev/null)"
-  host="$(cat "$1/host" 2>/dev/null)"
-  start="$(cat "$1/start" 2>/dev/null)"
+  dr_read_line pid "$1/pid"
+  dr_read_line host "$1/host"
+  dr_read_line start "$1/start"
   if [ -d "$1" ] && [ -z "$pid" ]; then
     dr_lock_old "$1"
   elif [[ "$pid" =~ ^[0-9]+$ ]] && dr_host_is_self "$host"; then
@@ -115,7 +164,7 @@ dr_lock_reclaimable() {
 # exited. Reclaims are serialized so one cannot remove a lock another
 # reclaimer just took.
 dr_lock_reclaim() {
-  local lock="$1" guard="$1.reclaim" aside pid stale=1
+  local lock="$1" guard="$1.reclaim" aside pid now_pid stale=1
   if ! mkdir -- "$guard" 2>/dev/null; then
     # Set aside before it is judged, so a guard taken since is given back.
     aside="$guard.stale-$$"
@@ -126,17 +175,20 @@ dr_lock_reclaim() {
     fi
     rm -f -- "$aside/claim"; rmdir -- "$aside" 2>/dev/null
     dr_dir_take "$guard" || return 1
-  elif ! ( set -o noclobber; : > "$guard/claim" ) 2>/dev/null; then
+  elif ! dr_create_new "$guard/claim"; then
     return 1
   fi
   # Read before the judge, which reads it again: a lock taken while it judges
   # then shows a different pid below and is left alone.
-  pid="$(cat "$lock/pid" 2>/dev/null)"
+  dr_read_line pid "$lock/pid"
   dr_lock_reclaimable "$lock" && stale=0
   # The owner judged may have released before it exited and another shell
   # taken DIR since; only the instance judged is removed. Its owner is gone,
   # and no shell takes DIR while it exists, so it cannot change after this.
-  [ "$stale" -eq 0 ] && [ "$(cat "$lock/pid" 2>/dev/null)" != "$pid" ] && stale=1
+  if [ "$stale" -eq 0 ]; then
+    dr_read_line now_pid "$lock/pid"
+    [ "$now_pid" = "$pid" ] || stale=1
+  fi
   if [ "$stale" -eq 0 ]; then
     rm -f -- "$lock/pid" "$lock/start" "$lock/host" "$lock/claim"
     rmdir -- "$lock" 2>/dev/null || stale=1
@@ -154,7 +206,7 @@ dr_lock_reclaim() {
 # create is. A shell that loses the claim leaves DIR to its holder.
 dr_lock_take() {
   { mkdir -- "$1" 2>/dev/null || { dr_lock_reclaim "$1" && mkdir -- "$1" 2>/dev/null; }; } &&
-    ( set -o noclobber; : > "$1/claim" ) 2>/dev/null
+    dr_create_new "$1/claim"
 }
 
 # dr_link_target FILE — FILE with its symbolic links followed to the file they
@@ -204,13 +256,54 @@ dr_lock_base() {
 # on another machine, which is never reclaimed, can be found and removed.
 dr_lock_busy() {
   local pid host
-  pid="$(cat "$1.lockd/pid" 2>/dev/null)"
-  host="$(cat "$1.lockd/host" 2>/dev/null)"
+  dr_read_line pid "$1.lockd/pid"
+  dr_read_line host "$1.lockd/host"
   if [ -n "$pid" ] && [ -n "$host" ]; then
     echo "dagents: $1 is locked by another process (pid $pid on $host; if it is gone, remove $1.lockd)" >&2
   else
     echo "dagents: $1 is locked by another process" >&2
   fi
+}
+
+# dr_lock_wait BASE — take BASE.lockd, waiting up to DAGENTS_LOCK_TENTHS tenths of
+# slept time. The first try reclaims as dr_lock_take does; later polls read
+# the owner record and run the full reclaim check only when it can succeed or
+# has not run for a while: the holder fails kill -0, the record is incomplete
+# or names another pid, or 1000 ms have been slept since the last check. A
+# complete record of another host is never reclaimed. No mkdir while
+# BASE.lockd exists. Sleeps 10-19 ms for the first second, then 100 ms (100 ms
+# on MSYS and Cygwin), through DAGENTS_LOCK_SLEEP when set; the last is clipped.
+dr_lock_wait() {
+  local lockd="$1.lockd" limit=$((DAGENTS_LOCK_TENTHS * 100)) slept=0 checked=0 step
+  local pid host seen= slow=0
+  dr_lock_take "$lockd" && return 0
+  [[ ${OSTYPE-} != msys* && ${OSTYPE-} != cygwin* ]] || slow=1
+  dr_read_line seen "$lockd/pid"
+  while [ "$slept" -lt "$limit" ]; do
+    if [ "$slow" -eq 1 ] || [ "$slept" -ge 1000 ]; then step=100; else step=$((10 + RANDOM % 10)); fi
+    [ "$step" -le $((limit - slept)) ] || step=$((limit - slept))
+    if [ "$step" -eq 100 ]; then
+      "${DAGENTS_LOCK_SLEEP:-sleep}" 0.1
+    else
+      "${DAGENTS_LOCK_SLEEP:-sleep}" "$(printf '0.%03d' "$step")"
+    fi
+    slept=$((slept + step))
+    if [ -d "$lockd" ]; then
+      dr_read_line pid "$lockd/pid"
+      dr_read_line host "$lockd/host"
+      if [ -n "$pid" ] && [ -n "$host" ] && ! dr_host_is_self "$host"; then
+        continue
+      fi
+      if [ -n "$pid" ] && [ -n "$host" ] && [ "$pid" = "$seen" ] &&
+        [ $((slept - checked)) -lt 1000 ] && kill -0 "$pid" 2>/dev/null; then
+        continue
+      fi
+      seen=$pid checked=$slept
+      dr_lock_reclaim "$lockd" || continue
+    fi
+    dr_dir_take "$lockd" && return 0
+  done
+  return 1
 }
 
 # dr_locked BASE COMMAND [ARGS…] — run COMMAND in a subshell holding BASE's
@@ -222,7 +315,7 @@ dr_lock_busy() {
 # DAGENTS_LOCK_TENTHS tenths or flock fails for another reason; the message says
 # which. DAGENTS_FAIL_AT=lock fails it before either lock is tried.
 dr_locked() {
-  local base="$1" status i claimed=0 parent
+  local base="$1" status parent
   shift
   if dr_fail_at lock; then
     echo "dagents: cannot lock $base (DAGENTS_FAIL_AT)" >&2
@@ -232,14 +325,10 @@ dr_locked() {
   parent="${base%/*}"
   [ "$parent" != "$base" ] || parent=.
   [ -d "${parent:-/}" ] || { echo "$base.lockd: No such file or directory" >&2; return 1; }
-  for ((i = 0; i <= DAGENTS_LOCK_TENTHS; i++)); do
-    if dr_lock_take "$base.lockd"; then claimed=1; break; fi
-    [ "$i" -eq "$DAGENTS_LOCK_TENTHS" ] || sleep 0.1
-  done
-  [ "$claimed" -eq 1 ] && dr_lock_claim "$base.lockd" || { dr_lock_busy "$base"; return 1; }
+  dr_lock_wait "$base" && dr_lock_claim "$base.lockd" || { dr_lock_busy "$base"; return 1; }
   if [[ ${OSTYPE-} != msys* && ${OSTYPE-} != cygwin* ]] && command -v "${DAGENTS_FLOCK:-flock}" >/dev/null 2>&1; then
-    # Only the directory's holder writes or reads the marker, so one a killed
-    # holder left is cleared here; inside the directory it would stop a reclaim.
+    # Earlier releases marked a busy flock in this file; one their killed
+    # holder left is cleared by the directory's holder.
     [ ! -e "$base.flock-busy" ] || rm -f -- "$base.flock-busy"
     (
       # 75 is no code flock itself uses, so only a timeout reads as a busy lock.
@@ -247,10 +336,10 @@ dr_locked() {
       status=$?
       case $status in
         0) ;;
-        # Marked, since COMMAND may exit 75 itself; the busy line follows the
-        # directory's release.
-        75) : > "$base.flock-busy" 2>/dev/null ||
-              echo "dagents: $base is locked by another process (flock)" >&2
+        # Released here, since COMMAND may exit 75 itself; the busy line
+        # follows the directory's release.
+        75) dr_lock_release "$base.lockd"
+            echo "dagents: $base is locked by another process (flock)" >&2
             exit 1 ;;
         *) echo "dagents: cannot lock $base (flock exited $status)" >&2; exit 1 ;;
       esac
@@ -260,12 +349,6 @@ dr_locked() {
       "$@" 9>&-
     ) 9>>"$base.lock"
     status=$?
-    if [ -e "$base.flock-busy" ]; then
-      rm -f -- "$base.flock-busy"
-      dr_lock_release "$base.lockd"
-      echo "dagents: $base is locked by another process (flock)" >&2
-      return 1
-    fi
     dr_lock_release "$base.lockd"
     return "$status"
   fi
