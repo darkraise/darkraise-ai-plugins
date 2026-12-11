@@ -77,7 +77,9 @@ try {
 // Asks for FILE's lock once and prints what the wait did: the busy message,
 // the milliseconds spent, the sleeps (recorded in place of sleeping when ARG
 // is `record`; when it is `signal`, slept after MARKER is written before the
-// first), the reclaim calls and, when it had the lock, the time it did.
+// first; when it is `rehost`, the lock's host is rewritten to another
+// machine's while held), the reclaim calls and, when it had the lock, the
+// time it did.
 const PROBE = `import fs from 'node:fs';
 import { LockBusy, lockBase, locked, reclaimCountForTest, setLockSleepForTest } from ${JSON.stringify(MODULE)};
 const [file, mode, marker] = process.argv.slice(2);
@@ -96,7 +98,10 @@ const started = Date.now();
 let busy = '';
 let got = 0;
 try {
-  locked(base, () => { got = Date.now(); });
+  locked(base, () => {
+    got = Date.now();
+    if (mode === 'rehost') fs.writeFileSync(base + '.lockd/host', 'other-host\\n');
+  });
 } catch (error) {
   if (!(error instanceof LockBusy)) throw error;
   busy = error.message;
@@ -739,4 +744,12 @@ test('A7: a foreign-host record is busy without a reclaim guard', { timeout: 120
     await child.done;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('A11: a release leaves another host\'s record alone', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const result = await probe(file, 0, 'rehost');
+  assert.equal(result.busy, '');
+  assert.ok(fs.existsSync(lockDir(file)), 'the record naming another host stays');
+  fs.rmSync(lockDir(file), { recursive: true, force: true });
 });
