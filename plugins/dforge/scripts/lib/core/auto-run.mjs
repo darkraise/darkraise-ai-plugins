@@ -1644,12 +1644,16 @@ function lineKind() {
 // never becomes the command's status, and printing it never moves the phase.
 function budgetLine() {
   if (process.env.AR_NO_BUDGET_LINE === '1') return;
-  subshell(() => {
-    process.env.CLAUDE_CODE_SESSION_ID = sessionId();
-    process.env.DFORGE_BUDGET_CALLER = `auto-run:${command}`;
-    const [kind = '', count = ''] = lineKind();
-    out(`${ctxLine(kind, count, { moveToFinal: false }).line}\n`);
-  });
+  quiet(() => subshell(() => {
+    try {
+      process.env.CLAUDE_CODE_SESSION_ID = sessionId();
+      process.env.DFORGE_BUDGET_CALLER = `auto-run:${command}`;
+      const [kind = '', count = ''] = lineKind();
+      out(`${ctxLine(kind, count, { moveToFinal: false }).line}\n`);
+    } catch {
+      // The change is already saved: a line that cannot be measured is left out.
+    }
+  }));
 }
 
 // (.KEY // 0) + 1

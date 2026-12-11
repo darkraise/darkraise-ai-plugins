@@ -104,8 +104,8 @@
     "pin": "5c9703dc83a079be24a4c6be6ac063430f482aa5a828e6ab7661b7b81e30a00b"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "d80cb034a2494a3d386256333049fff201fe612f9ca32cef54884f228cb132a9"
+    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark",
+    "pin": "5069cdb6cdc2fec4bf736c0cd34cdb7aa49fed9a7874ab02cd1fb3599803539a"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
     "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line",
