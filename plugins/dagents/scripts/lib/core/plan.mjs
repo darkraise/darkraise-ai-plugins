@@ -826,20 +826,36 @@ export function planAmendmentsReady(plan, me) {
     const moved = 'Ruling: amendments moved beside the ledger — none';
     if (!nonEmpty(file) && nonEmpty(old) && ledgerDir !== workspace && !sameFile(ledgerDir, workspace)) {
       const tmp = `${file}.tmp.${process.pid}`;
+      let published = 0;
       try {
         fs.mkdirSync(fsPath(ledgerDir), { recursive: true });
         fs.copyFileSync(fsPath(old), fsPath(tmp));
-        renameOver(fsPath(tmp), fsPath(file));
+        // A link fails when the file exists, so a copy another reader moved, or
+        // plan-amend wrote, meanwhile is never replaced. Rename only where the
+        // filesystem has no hard links.
+        try {
+          fs.linkSync(fsPath(tmp), fsPath(file));
+          published = 1;
+        } catch {
+          if (nonEmpty(file)) published = 2;
+          else {
+            renameOver(fsPath(tmp), fsPath(file));
+            published = 1;
+          }
+        }
       } catch {
-        fs.rmSync(fsPath(tmp), { force: true });
-        throw new ExitError(2, `${me}: could not move ${old} beside the ledger, to ${file}`);
+        // mkdir or copy failed: reported below
       }
-      try {
-        fs.rmSync(fsPath(old), { force: true });
-      } catch {
-        warn(`${me}: moved ${old} beside the ledger but could not remove it`);
+      fs.rmSync(fsPath(tmp), { force: true });
+      if (published === 0) throw new ExitError(2, `${me}: could not move ${old} beside the ledger, to ${file}`);
+      if (published === 1) {
+        try {
+          fs.rmSync(fsPath(old), { force: true });
+        } catch {
+          warn(`${me}: moved ${old} beside the ledger but could not remove it`);
+        }
+        if (isFile(ledger) && !textLines(fs.readFileSync(fsPath(ledger), 'utf8')).includes(moved)) fs.appendFileSync(fsPath(ledger), `${moved}\n`);
       }
-      if (isFile(ledger) && !textLines(fs.readFileSync(fsPath(ledger), 'utf8')).includes(moved)) fs.appendFileSync(fsPath(ledger), `${moved}\n`);
     }
     if (!isFile(ledger)) return;
     const headings = isFile(file) ? fileLines(file) : null;
