@@ -770,7 +770,8 @@ const validate = dir => run(process.execPath, [VALIDATE, dir], { timeout: 120000
 // The committed tree of this checkout, as its own repository.
 function cloneOfHead(t) {
   const dir = join(scratch(t, 'pairs'), 'clone');
-  const r = run('git', ['clone', '-q', '--depth', '1', pathToFileURL(ROOT).href, dir], { timeout: 120000 });
+  // A path with --no-local, not a file:// URL: Git for Windows reads file:///D:/x as /D:/x.
+  const r = run('git', ['clone', '-q', '--no-local', '--depth', '1', ROOT, dir], { timeout: 120000 });
   assert.equal(r.status, 0, r.stderr);
   return dir;
 }
