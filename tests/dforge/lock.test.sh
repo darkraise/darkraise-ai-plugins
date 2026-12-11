@@ -223,10 +223,12 @@ rm -rf -- "$TMP/w.lockd"
 # A21: a start read from /proc is the bytes sed and awk print, whatever the
 # command name holds.
 if [ -r /proc/self/stat ]; then
-  cp "$(command -v sleep)" "$TMP/x) y z"
-  # argv[0] stays `sleep`, which a multi-call coreutils (uutils) dispatches
-  # on; the process name comes from the file run.
-  ( exec -a sleep "$TMP/x) y z" 30 ) & odd=$!
+  # A copy of bash waiting in a builtin read: a multi-call coreutils (uutils)
+  # dispatches on the file run, so a renamed sleep would not start. The
+  # process name comes from the file run.
+  cp "$BASH" "$TMP/x) y z"
+  mkfifo "$TMP/odd.fifo"
+  "$TMP/x) y z" -c 'read -r -t 30 _ <> "$1"' odd "$TMP/odd.fifo" & odd=$!
   line=
   for _ in $(seq 1 50); do
     IFS= read -r line < "/proc/$odd/stat" 2>/dev/null
