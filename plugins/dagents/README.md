@@ -552,7 +552,8 @@ catches a summarize-and-stop there. On Codex you must run `next-step` yourself
 on every early stop.
 
 A `PostToolUse` hook on `Edit` and `Write` runs
-`scripts/ui-edit-hook.sh`: for a UI file (`scripts/ui-proof paths`) it
+`hook edit` (`scripts/lib/core/hooks/edit.mjs`, in node): for a UI file
+(`scripts/ui-proof paths`) it
 returns `scripts/ui-lint` findings as additional context and, once per
 session, names `dagents:ui-ux`; it never blocks. A third `Stop` hook,
 `scripts/ui-turn-end.sh`, holds a turn once when it leaves UI changes without

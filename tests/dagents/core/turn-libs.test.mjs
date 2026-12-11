@@ -16,11 +16,10 @@ process.env.HOME = HOME;
 process.env.DAGENTS_TRACE_FOR_TEST = TRACE;
 delete process.env.CLAUDE_PLUGIN_DATA;
 
-const core = '../../../plugins/dagents/scripts/lib/core';
-const { readHookInput, standDownActive, stampPath } = await import(`${core}/hook-input.mjs`);
-const { askMarkerPath, askMarkerReleased, endingField, endingReleasedAny, endingTurnRecord, lastMessage, questionLines } = await import(`${core}/endings.mjs`);
-const { turnBase, turnPrimary } = await import(`${core}/turn-refs.mjs`);
-const { fastModeOn } = await import(`${core}/fast-mode.mjs`);
+const { readHookInput, standDownActive, stampPath } = await import(`../../../plugins/dagents/scripts/lib/core/hook-input.mjs`);
+const { askMarkerPath, askMarkerReleased, endingField, endingReleasedAny, endingTurnRecord, lastMessage, questionLines } = await import(`../../../plugins/dagents/scripts/lib/core/endings.mjs`);
+const { turnBase, turnPrimary } = await import(`../../../plugins/dagents/scripts/lib/core/turn-refs.mjs`);
+const { fastModeOn } = await import(`../../../plugins/dagents/scripts/lib/core/fast-mode.mjs`);
 const cases = JSON.parse(readFileSync(fileURLToPath(new URL('../../../plugins/dagents/tests/fixtures/fast-mode/cases.json', import.meta.url)), 'utf8'));
 
 beforeEach(() => writeFileSync(TRACE, ''));

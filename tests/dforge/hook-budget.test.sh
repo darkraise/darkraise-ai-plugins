@@ -67,8 +67,10 @@ starts() {
   printf '%s\n' $((pids + ext))
 }
 
+# The edit hook is node, which opens native paths: on Windows, cygpath -m's.
+nat() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 edit() { # edit <session> <file>
-  jq -n --arg sid "$1" --arg cwd "$REPO" --arg f "$2" \
+  jq -n --arg sid "$1" --arg cwd "$(nat "$REPO")" --arg f "$(nat "$2")" \
     '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:"",tool_name:"Edit",tool_input:{file_path:$f}}'
 }
 prompt() { # prompt <session>
@@ -81,7 +83,8 @@ stop() { # stop <session> <last message>
 }
 
 # --- an edit of a non-UI file ---
-n=$(edit b-1 "$REPO/README.md" | starts "$SCRIPTS/ui-edit-hook.sh")
+printf '. "%s"\nrun_hook edit\n' "$HERE/fixtures/hook-run.sh" > "$TMP/run-edit.sh"
+n=$(edit b-1 "$REPO/README.md" | starts "$TMP/run-edit.sh")
 check "edit of a non-UI file: silent" "$(cat "$TMP/out")" ""
 within "edit of a non-UI file" "$n" 13
 

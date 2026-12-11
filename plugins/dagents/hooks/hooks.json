@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ui-edit-hook.sh\"",
+            "command": "command -v node >/dev/null 2>&1 || exit 0; DAGENTS_WRAPPER_PID=$$ exec node \"${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs\" hook edit",
             "shell": "bash",
             "async": false,
             "timeout": 30
