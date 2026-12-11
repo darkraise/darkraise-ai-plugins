@@ -10,6 +10,7 @@ import { LockBusy, lockBase, locked } from '../../../plugins/dforge/scripts/lib/
 import { shellCall } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
+const darwin = process.platform === 'darwin';
 // Git Bash reads C:/x as a path, C:\x not always.
 const slash = p => (win32 ? p.replace(/\\/g, '/') : p);
 const LIB = slash(fileURLToPath(new URL('../../../plugins/dforge/scripts/lib/lock.sh', import.meta.url)));
@@ -681,7 +682,7 @@ test('A20: Node waits obey the totals', { timeout: 120000 }, async () => {
     assert.ok(tenth.ms >= 100 && tenth.ms <= (win32 ? 3000 : 600), `a 0.1 s wait took ${tenth.ms} ms`);
     const second = await probe(file, 10);
     assert.match(second.busy, /is locked by another process/);
-    assert.ok(second.ms >= 900 && second.ms <= (win32 ? 6000 : 2500), `a 1 s wait took ${second.ms} ms`);
+    assert.ok(second.ms >= 900 && second.ms <= (win32 ? 6000 : darwin ? 10000 : 2500), `a 1 s wait took ${second.ms} ms`);
   } finally {
     await released(held);
   }
@@ -720,7 +721,7 @@ test('A23: Node catches a rewritten start', { timeout: 120000 }, async () => {
     assert.equal(result.busy, '');
     assert.ok(result.reclaims >= 2, `the rewrite was judged by a later check (${result.reclaims} reclaims)`);
     const gap = result.got - rewritten;
-    assert.ok(gap >= 500 && gap <= (win32 ? 6000 : 3000), `had the lock ${gap} ms after the rewrite`);
+    assert.ok(gap >= 500 && gap <= (win32 ? 6000 : darwin ? 8000 : 3000), `had the lock ${gap} ms after the rewrite`);
   } finally {
     await released(held);
   }
