@@ -3593,12 +3593,13 @@ async function writeSessionStateNow($: EngineInterface) {
     }
     await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dagents/sessions/state/${session.replace(/[^A-Za-z0-9]/g, '-')}.json`, `${JSON.stringify(state)}\n`)
   } catch {
-    // The scripts fall back to the transcript scan.
+    // No file: the scripts take the window from the transcript's model. A
+    // failed rewrite leaves the last file, whose window they still read.
   }
 }
 
-// After the prompt's hooks ran, so the turn stamp the state file is judged
-// against already exists.
+// Rewritten on each prompt, so a session that started without the file (a
+// /clear runs no session start) has one from its first turn.
 async function submitted<T>($: EngineInterface, result: T): Promise<T> {
   await writeSessionState($)
   return result
