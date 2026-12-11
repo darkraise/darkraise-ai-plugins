@@ -68,8 +68,8 @@
     "pin": "c246a0966e34d06918fd25cf866ff6879c0804402741c36b337d870732151b46"
   },
   "plugins/dforge/scripts/finish-choice": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "a6ba4009a4a64071a3f9ce2d1d7f0f7f369e9e9bd2e90d04127155870e943154"
+    "reason": "both keep another live session's no-plan record; dforge alone has peek, the ledger skip and the checkout spec lookup",
+    "pin": "b4156812cfe755294ddeb81a190003be0aa34d56cd72ebeb245297488f757807"
   },
   "plugins/dforge/scripts/finish-lock": {
     "reason": "unreviewed drift, seeded 2026-12-11",

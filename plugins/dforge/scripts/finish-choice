@@ -19,8 +19,10 @@
 #   next                        what finishing does now, after get's fallbacks:
 #                               merge | pr | keep | menu, then `base <branch>`
 #                               when one is recorded, then `blocked <case>
-#                               <reason>` when it resumes a blocked choice.
-#                               Always exit 0 but for usage errors.
+#                               <reason>` when it resumes a blocked choice;
+#                               `menu` then `owner <id>` for a record another
+#                               live session owns. Always exit 0 but for
+#                               usage errors.
 #   answer ACTION [--blocked CASE REASON]
 #                               record that finishing acted on the choice, or
 #                               that the menu was answered (merge | pr | keep |
@@ -34,6 +36,10 @@
 #                               choice.
 #   clear                       forget the choice; without --plan a blocked
 #                               record is kept
+#
+# Without --plan, a record naming another session that is still live (its
+# beat fresh or unreadable) is left alone: set, get, answer and clear change
+# nothing and exit 4, saying whose it is.
 #
 # With --plan the record lives in the plan's checkout (plan_checkout), which
 # may be another worktree than this one.
@@ -114,6 +120,30 @@ write() {
   return 1
 }
 need_file() { [ -s "$file" ] || { echo "no finish action chosen" >&2; exit 3; }; }
+# foreign_owner — print the session a no-plan record names when it is another
+# live session than this one; status 1 otherwise. A caller with no session id
+# owns no record that names one. An unreadable beat counts as live: the owner
+# may be mid-write, and a record taken from a live session is lost to it.
+foreign_owner() {
+  local sid me
+  [ -z "$plan" ] && [ -s "$file" ] || return 1
+  sid=$(jq -r 'if (.session | type) == "string" then .session else "" end' < "$file" 2>/dev/null | tr -d '\r') || return 1
+  [ -n "$sid" ] || return 1
+  me=$(session_current)
+  [ "$sid" != "$me" ] || return 1
+  if session_gone "$sid"; then
+    [ "$SESSION_GONE_REASON" = "beat unreadable" ] || return 1
+  fi
+  printf '%s\n' "$sid"
+}
+# keep_foreign — run first in a body under the lock: another live session's
+# no-plan record ends the command with status 4 and nothing changed.
+keep_foreign() {
+  local owner
+  owner=$(foreign_owner) || return 0
+  echo "finish-choice: the no-plan record $file belongs to live session $owner" >&2
+  exit 4
+}
 # With nothing chosen, the finishAction setting stands in for the answer
 # (anything but ask). It is recorded like an answer, so the run keeps one
 # choice even if the setting changes while it runs; the base branch is left
@@ -172,17 +202,20 @@ from_spec() {
 }
 
 choose() { # choose ACTION BASE
+  keep_foreign
   write '{action: $action, base: (if $base == "" then null else $base end), chosenAt: $now}' \
     -n --arg action "$1" --arg base "$2" --argjson now "$now" || return 1
   cat "$file"
 }
 show() {
+  keep_foreign
   from_spec || return
   from_setting || return
   need_file
   cat "$file"
 }
 record_answer() { # record_answer ACTION
+  keep_foreign
   if [ -s "$file" ]; then
     write '.answer = $answer | .answeredAt = $now | del(.blocked)' --arg answer "$1" --argjson now "$now"
   else
@@ -196,6 +229,7 @@ record_answer() { # record_answer ACTION
 # resumes on another.
 record_blocked() { # record_blocked ACTION CASE REASON
   local action branch
+  keep_foreign
   action=$([ -s "$file" ] && jq -r '.action // empty' < "$file" 2>/dev/null | tr -d '\r') || action=""
   case $action in merge|pr) ;; *) echo "--blocked needs a recorded merge or pr" >&2; return 2 ;; esac
   branch=$(git -C "$checkout" branch --show-current 2>/dev/null | tr -d '\r') || branch=""
@@ -234,8 +268,9 @@ from_workspace() {
 # next — line 1 one of merge, pr, keep, menu; a resumed blocked choice repeats
 # its action. An answered choice (or one an older version fired) is menu.
 next_action() {
-  local here_branch=""
+  local here_branch="" owner
   ! from_workspace || return 0
+  if owner=$(foreign_owner); then printf 'menu\nowner %s\n' "$owner"; return 0; fi
   from_spec || return
   from_setting || return
   [ -s "$file" ] || { echo menu; return 0; }
@@ -251,6 +286,7 @@ next_action() {
 }
 forget() {
   local kept
+  keep_foreign
   if [ -z "$plan" ] && [ -s "$file" ]; then
     kept=$(jq -r 'if (.blocked | type) == "object" then .blocked.case else empty end' < "$file" 2>/dev/null | tr -d '\r') || kept=""
     if [ -n "$kept" ]; then
