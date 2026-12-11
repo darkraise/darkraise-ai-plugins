@@ -601,3 +601,49 @@ test('budget-line: ctxLine equals the line context-size prints', () => {
   assert.equal(`${node.line}\n`, shell.stdout);
   assert.equal(node.status, shell.status);
 });
+
+// Row 17: a window the session file recorded under another model falls to the
+// table, and the budget line names the file's model. Each row runs session s5
+// in a scratch HOME and checkout, through lib/context.sh and context.mjs: the
+// lookup, the lookup again through ctx_window_prime's cache, then the line.
+const WINDOW_VARS = ['CTX_WINDOW_FOUND', 'CTX_WINDOW_SOURCE', 'CTX_WINDOW_DROPPED'];
+function windowRows(transcriptModel, fileModel, vars = {}) {
+  const root = slash(fs.mkdtempSync(`${tmp}/drop-`));
+  const home = `${root}/home`;
+  fs.mkdirSync(`${root}/repo`);
+  git(`${root}/repo`, 'init', '-q');
+  write(`${home}/.claude/projects/p/s5.jsonl`, transcriptText(transcriptModel, 240000), NOW - 30);
+  write(`${home}/.claude/dforge/sessions/state/s5.json`, json({ session: 's5', window: 1000000, model: fileModel, partial: false, updated: NOW * 1000 }));
+  const env = { ...BASE, HOME: home, CLAUDE_CODE_SESSION_ID: 's5', ...vars };
+  const m = q(transcriptModel);
+  const show = `printf '%s\\n' "${WINDOW_VARS.map((k) => `\${${k}-}`).join('|')}"`;
+  const junk = WINDOW_VARS.map((k) => `${k}=x`).join(' ');
+  const script = `. ${q(`${SCRIPTS}lib/context.sh`)}; _ctx_window_lookup ${m} s5; ${show}; ctx_window_prime ${m}; ${junk}; ctx_model_window ${m} s5 >/dev/null; ${show}; ctx_line; echo $?`;
+  const shell = spawnSync('bash', ['-c', script], { cwd: `${root}/repo`, env: { ...env, PWD: `${root}/repo` }, encoding: 'utf8', timeout: 60000 });
+  const node = inProcess(`${root}/repo`, env, () => {
+    const show = () => `${WINDOW_VARS.map((k) => process.env[k] ?? '').join('|')}\n`;
+    C.ctxWindowLookup(transcriptModel, 's5');
+    let out = show();
+    C.ctxWindowPrime(transcriptModel);
+    for (const k of WINDOW_VARS) process.env[k] = 'x';
+    C.ctxModelWindow(transcriptModel, 's5');
+    out += show();
+    const r = C.ctxLine();
+    return `${out}${r.line}\n${r.status}\n`;
+  });
+  return { shell: shell.stdout, node };
+}
+
+test('A5: a dropped window falls to the table', () => {
+  const both = (text) => ({ shell: text, node: text });
+  assert.deepEqual(windowRows('claude-haiku-5-5', 'opus', { DFORGE_BUDGET: '300000' }), both('200000|table|opus\n200000|table|opus\n'
+    + 'budget: 240k of 300k (80%) — ok — source: record, window table (session file names opus)\n0\n'));
+  assert.deepEqual(windowRows('gpt-x', 'opus'), both('||opus\n||opus\n'
+    + 'budget: 240k measured — unknown — the model\'s window is unknown (session file names opus)\n3\n'));
+});
+
+test('A6: an agreeing file still wins', () => {
+  assert.deepEqual(windowRows('claude-opus-5-5', 'opus', { DFORGE_BUDGET: '300000' }), { shell: '1000000|session file|\n1000000|session file|\n'
+    + 'budget: 240k of 300k (80%) — ok — source: record, window session file\n0\n', node: '1000000|session file|\n1000000|session file|\n'
+    + 'budget: 240k of 300k (80%) — ok — source: record, window session file\n0\n' });
+});

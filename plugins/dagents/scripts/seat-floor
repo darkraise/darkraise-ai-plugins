@@ -101,12 +101,7 @@ family=$(family_of "$(session_model)")
 session_rank=$(rank_of "$family")
 [ -n "$session_rank" ] || unchanged
 [ "$seat_rank" -lt "$session_rank" ] || unchanged
-# Captured, not piped: grep -q exits at its first match, and under pipefail the
-# writer's SIGPIPE would decide the if, not the match.
-if [ -n "$plan" ]; then
-  header=$(plan_header "$plan")
-  if grep -qE '^(\*\*)?Host:(\*\*)?[[:blank:]]+codex[[:blank:]]*$' <<<"$header"; then unchanged; fi
-fi
+if [ -n "$plan" ] && plan_is_codex "$(plan_header "$plan")"; then unchanged; fi
 
 if [ "$treatment" = skip ]; then
   printf 'skip reason=below-session model=%s\n' "$family"

@@ -25,7 +25,7 @@ uname -n > "$LOCK/host"
 kill() {
   if [ "$1" = -0 ] && [ "${2:-}" = "$gone" ]; then
     rm -f -- "$LOCK/pid" "$LOCK/host" && rmdir -- "$LOCK"
-    mkdir "$LOCK" && : > "$LOCK/claim" && printf '%s\n' "$$" > "$LOCK/pid"
+    mkdir "$LOCK" && : > "$LOCK/claim" && uname -n > "$LOCK/host" && printf '%s\n' "$$" > "$LOCK/pid"
   fi
   command kill "$@"
 }
@@ -175,6 +175,221 @@ err=$(dr_locked "$TMP/no-such-dir/x" touch "$TMP/ran" 2>&1 >/dev/null); status=$
 check "a missing parent directory: fails with its reason" "$status:$err" "1:$TMP/no-such-dir/x.lockd: No such file or directory"
 check "a missing parent directory: fails at once" "$((SECONDS - t0 < 2))" "1"
 check "a missing parent directory: the command does not run" "$([ -e "$TMP/ran" ] && echo ran || echo no)" "no"
+
+now_ms() { node -e 'process.stdout.write(String(Date.now()))'; }
+msys=0
+[[ ${OSTYPE-} != msys* && ${OSTYPE-} != cygwin* ]] || msys=1
+# hold <lockd> <pid> [start] — a lock directory owned by <pid> on this host.
+hold() {
+  rm -rf -- "$1"; mkdir "$1"
+  if [ $# -ge 3 ]; then printf '%s\n' "$3" > "$1/start"; else dr_proc_start "$2" > "$1/start"; fi
+  dr_host_id > "$1/host"
+  printf '%s\n' "$2" > "$1/pid"
+}
+
+# A20: the wait is slept time, on the schedule, its last sleep clipped.
+cat > "$TMP/sleeplog" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$SLEEP_LOG"
+EOF
+chmod +x "$TMP/sleeplog"
+export SLEEP_LOG="$TMP/sleeps"
+sleep 30 & live=$!
+hold "$TMP/w.lockd" "$live"
+schedule() { # schedule <tenths> — the wait's status
+  : > "$SLEEP_LOG"
+  DAGENTS_LOCK_SLEEP="$TMP/sleeplog" DAGENTS_LOCK_TENTHS=$1 dr_locked "$TMP/w" true 2>/dev/null
+}
+slept_ms() { awk '{ t += $1 * 1000 } END { printf "%d\n", t + 0.5 }' "$SLEEP_LOG"; }
+# Entries before the last outside the schedule: 0.010-0.019 s, or 0.1 s on MSYS.
+off_schedule() {
+  MSYS=$msys awk 'NR > 1 { if (ENVIRON["MSYS"] == 1 ? p != 0.1 : (p < 0.010 || p > 0.019)) bad++ }
+    { p = $1 } END { print bad + 0 }' "$SLEEP_LOG"
+}
+schedule 0; status=$?
+check "A20: no wait: busy at once, no sleep" "$status:$(wc -l < "$SLEEP_LOG" | tr -d ' ')" "1:0"
+schedule 1; status=$?
+check "A20: a 0.1 s wait sleeps exactly 0.1 s on the schedule" "$status:$(slept_ms):$(off_schedule)" "1:100:0"
+check "A20: a 0.1 s wait: the last sleep is clipped" \
+  "$(MSYS=$msys awk '{ p = $1 } END { print (ENVIRON["MSYS"] == 1 ? p <= 0.1 : p <= 0.019) ? "yes" : "no" }' "$SLEEP_LOG")" "yes"
+schedule 10; status=$?
+check "A20: a 1 s wait sleeps exactly 1 s" "$status:$(slept_ms)" "1:1000"
+schedule 20; status=$?
+check "A20: a 2 s wait sleeps exactly 2 s" "$status:$(slept_ms)" "1:2000"
+# Before the last entry: on the schedule until 1000 ms are slept, then 0.1 s.
+check "A20: a 2 s wait sleeps 0.1 s once 1 s is slept" \
+  "$(MSYS=$msys awk '{ s[NR] = $1 } END {
+    for (i = 1; i < NR; i++) {
+      if (t >= 1000) { if (s[i] != 0.1) bad++ }
+      else if (ENVIRON["MSYS"] == 1 ? s[i] != 0.1 : (s[i] < 0.010 || s[i] > 0.019)) bad++
+      t += int(s[i] * 1000 + 0.5)
+      if (s[i] == 0.1) late++
+    }
+    print bad + 0, (late > 0) }' "$SLEEP_LOG")" "0 1"
+if [ "$msys" -eq 1 ]; then
+  check "A20: on MSYS every sleep is 0.1 s" "$(awk '$1 != 0.1' "$SLEEP_LOG" | grep -c .)" "0"
+fi
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+rm -rf -- "$TMP/w.lockd"
+
+# A21: a start read from /proc is the bytes sed and awk print, whatever the
+# command name holds.
+if [ -r /proc/self/stat ]; then
+  # A copy of bash waiting in a builtin read: a multi-call coreutils (uutils)
+  # dispatches on the file run, so a renamed sleep would not start. The
+  # process name comes from the file run.
+  cp "$BASH" "$TMP/x) y z"
+  mkfifo "$TMP/odd.fifo"
+  "$TMP/x) y z" -c 'read -r -t 30 _ <> "$1"' odd "$TMP/odd.fifo" & odd=$!
+  line=
+  for _ in $(seq 1 50); do
+    IFS= read -r line < "/proc/$odd/stat" 2>/dev/null
+    case $line in *"(x) y z)"*) break ;; esac
+    sleep 0.05
+  done
+  check "A21: the command name holds ') ' and a space" "$(case $line in *"(x) y z)"*) echo yes ;; *) echo no ;; esac)" "yes"
+  want=$(sed 's/^.*) //' "/proc/$odd/stat" | awk '{print $20}')
+  check "A21: dr_proc_start prints what sed and awk print" "$(dr_proc_start "$odd")" "$want"
+  hold "$TMP/o.lockd" "$odd" "$want"
+  err=$(DAGENTS_LOCK_TENTHS=5 dr_locked "$TMP/o" true 2>&1); status=$?
+  check "A21: an old start record reads live" \
+    "$status:$(grep -c "pid $odd on" <<<"$err"):$([ -d "$TMP/o.lockd" ] && echo left || echo gone)" "1:1:left"
+  kill "$odd" 2>/dev/null; wait "$odd" 2>/dev/null
+  rm -rf -- "$TMP/o.lockd"
+else
+  printf 'skip - A21: an old start record reads live: no /proc\n'
+fi
+
+# A22: the host id is uname -n's value, whatever HOSTNAME says.
+if [[ ${OSTYPE-} != darwin* ]]; then
+  want=$(uname -n)
+  check "A22: host id equals uname -n" "$(dr_host_id)" "$want"
+  check "A22: host id under HOSTNAME=other-host" "$(export HOSTNAME=other-host; unset _DR_HOST_ID; dr_host_id)" "$want"
+  check "A22: host id under an empty HOSTNAME" "$(export HOSTNAME=; unset _DR_HOST_ID; dr_host_id)" "$want"
+  x=$(unset _DR_HOST_ID; dr_host_id)
+  check "A22: host id in a command substitution" "$x" "$want"
+else
+  printf 'skip - A22: host id equals uname -n: macOS\n'
+fi
+
+# A23: a start rewritten while the holder lives is caught by the periodic
+# check, not by the next poll.
+sleep 30 & live=$!
+hold "$TMP/r.lockd" "$live"
+( sleep 0.3; printf '0\n' > "$TMP/r.lockd/start"; now_ms > "$TMP/r.at" ) &
+rewriter=$!
+DAGENTS_LOCK_TENTHS=60 dr_locked "$TMP/r" bash -c 'node -e "process.stdout.write(String(Date.now()))" > "$0"' "$TMP/r.got"; status=$?
+wait "$rewriter"
+gap=$(( $(cat "$TMP/r.got" 2>/dev/null || echo 0) - $(cat "$TMP/r.at" 2>/dev/null || echo 0) ))
+upper=3000; [ "$msys" -eq 0 ] || upper=6000
+check "A23: a rewritten start is caught by the periodic check" \
+  "$status:$([ "$gap" -ge 500 ] && [ "$gap" -le "$upper" ] && echo in-window || echo "gap $gap ms")" "0:in-window"
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+
+# A24: no lock function changes the caller's noclobber.
+noclobber() { [[ $- == *C* ]] && echo on || echo off; }
+sleep 0 & gone=$!; wait "$gone"
+sleep 30 & live=$!
+for mode in +C -C; do
+  set $mode; prior=$(noclobber)
+  dr_locked "$TMP/n" true
+  check "A24 ($mode): a taken lock" "$(noclobber)" "$prior"
+  hold "$TMP/n.lockd" "$live"
+  DAGENTS_LOCK_TENTHS=0 dr_locked "$TMP/n" true 2>/dev/null
+  check "A24 ($mode): a busy lock" "$(noclobber)" "$prior"
+  hold "$TMP/n.lockd" "$gone"
+  dr_locked "$TMP/n" true
+  check "A24 ($mode): a reclaimed lock" "$(noclobber):$([ -e "$TMP/n.lockd" ] && echo left || echo gone)" "$prior:gone"
+  dr_lock_take "$TMP/n2.lockd"
+  check "A24 ($mode): dr_lock_take alone" "$(noclobber)" "$prior"
+  rm -rf -- "$TMP/n2.lockd"
+  set +C
+done
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+
+# A11: a busy flock releases the directory before its busy line, writes no
+# marker, and a release leaves another host's record alone.
+if command -v flock >/dev/null 2>&1; then
+  export FLOCK_LOG="$TMP/flock.log" FLOCK_BASE="$TMP/f"
+  cat > "$TMP/flock75" <<'EOF'
+#!/usr/bin/env bash
+ls -d "$FLOCK_BASE".* >> "$FLOCK_LOG" 2>&1
+exit 75
+EOF
+  chmod +x "$TMP/flock75"
+  eval "$(declare -f dr_lock_release | sed 1s/dr_lock_release/_orig_release/)"
+  dr_lock_release() {
+    local rc
+    echo release >> "$FLOCK_LOG"; ls -d "$FLOCK_BASE".* >> "$FLOCK_LOG" 2>&1
+    _orig_release "$@"; rc=$?
+    if [ -d "$FLOCK_BASE.lockd" ]; then echo present; else echo absent; fi >> "$FLOCK_LOG"
+    return "$rc"
+  }
+  rm() { case " $* " in *flock-busy*) echo "rm $*" >> "$FLOCK_LOG" ;; esac; command rm "$@"; }
+  : > "$FLOCK_LOG"
+  DAGENTS_FLOCK="$TMP/flock75" dr_locked "$TMP/f" true 2>> "$FLOCK_LOG"; status=$?
+  unset -f rm
+  eval "$(declare -f _orig_release | sed 1s/_orig_release/dr_lock_release/)"
+  unset -f _orig_release
+  check "A11: a busy flock returns 1" "$status" "1"
+  check "A11: the directory is gone before the busy line" \
+    "$(grep -v "^$TMP/f\." "$FLOCK_LOG" | sed -n '1,3p' | tr '\n' '|')" \
+    "release|absent|dagents: $TMP/f is locked by another process (flock)|"
+  check "A11: the busy line prints once" "$(grep -c '(flock)' "$FLOCK_LOG")" "1"
+  check "A11: no busy marker is written" "$(grep -c 'flock-busy' "$FLOCK_LOG"):$(ls -d "$TMP"/f.flock-busy 2>/dev/null | grep -c .)" "0:0"
+  mkdir "$TMP/h.lockd"; printf '%s\n' "$$" > "$TMP/h.lockd/pid"; printf 'other-host\n' > "$TMP/h.lockd/host"
+  dr_lock_release "$TMP/h.lockd"
+  check "A11: another host's record survives a release" "$([ -d "$TMP/h.lockd" ] && echo left || echo gone)" "left"
+  rm -rf -- "$TMP/h.lockd"
+else
+  printf 'skip - A11: flock busy releases first: no flock\n'
+fi
+
+# A8: a holder that exited, or a live pid started at another time, is
+# reclaimed in time.
+sleep 0 & gone=$!; wait "$gone"
+hold "$TMP/e.lockd" "$gone"
+t0=$(now_ms)
+DAGENTS_LOCK_TENTHS=60 dr_locked "$TMP/e" true; status=$?
+took=$(( $(now_ms) - t0 ))
+limit=1500; [ "$msys" -eq 0 ] || limit=3000
+check "A8: an exited holder is reclaimed in time" "$status:$([ "$took" -le "$limit" ] && echo in-time || echo "$took ms")" "0:in-time"
+sleep 30 & live=$!
+hold "$TMP/e.lockd" "$live" "not-the-start"
+t0=$(now_ms)
+DAGENTS_LOCK_TENTHS=60 dr_locked "$TMP/e" true; status=$?
+took=$(( $(now_ms) - t0 ))
+limit=2000; [ "$msys" -eq 0 ] || limit=4000
+check "A8: a live pid started at another time is reclaimed in time" "$status:$([ "$took" -le "$limit" ] && echo in-time || echo "$took ms")" "0:in-time"
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+
+# A9: a held lock's wait ends on time, naming its holder.
+sleep 30 & live=$!
+hold "$TMP/t.lockd" "$live"
+t0=$(now_ms)
+err=$(DAGENTS_LOCK_TENTHS=10 dr_locked "$TMP/t" true 2>&1); status=$?
+took=$(( $(now_ms) - t0 ))
+limit=2500; [ "$msys" -eq 0 ] || limit=6000
+check "A9: the wait ends on time" "$status:$([ "$took" -ge 900 ] && [ "$took" -le "$limit" ] && echo on-time || echo "$took ms")" "1:on-time"
+check "A9: the busy line names the holder" "$(grep -c "pid $live on $(dr_host_id);" <<<"$err")" "1"
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+rm -rf -- "$TMP/t.lockd"
+
+# A7: a complete record of another host is busy, and no poll, the first
+# included, runs the reclaim check.
+sleep 30 & live=$!
+hold "$TMP/g.lockd" "$live"
+printf 'other-host\n' > "$TMP/g.lockd/host"
+eval "$(declare -f dr_lock_reclaim | sed 1s/dr_lock_reclaim/_orig_reclaim/)"
+reclaims=0
+dr_lock_reclaim() { reclaims=$((reclaims + 1)); _orig_reclaim "$@"; }
+err=$(DAGENTS_LOCK_TENTHS=2 dr_locked "$TMP/g" true 2>&1; echo "status $? reclaims $reclaims")
+eval "$(declare -f _orig_reclaim | sed 1s/_orig_reclaim/dr_lock_reclaim/)"
+unset -f _orig_reclaim
+check "A7: another host's record is busy without a reclaim" \
+  "$(grep -c "on other-host;" <<<"$err"):$(tail -1 <<<"$err"):$([ -d "$TMP/g.lockd" ] && echo left || echo gone)" "1:status 1 reclaims 0:left"
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+rm -rf -- "$TMP/g.lockd"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

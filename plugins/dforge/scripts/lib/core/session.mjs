@@ -15,6 +15,7 @@ import { LockFailed, locked, renameOver } from './lock.mjs';
 import { msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import { ExitError, captured, ledgerDone, planLedger, planLedgerAny, planLocate, planPrimaryRoot, planTasks } from './plan.mjs';
 import { registerReset } from './reset.mjs';
+import { resolve as settings } from '../dforge-config.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dforge';
@@ -361,6 +362,85 @@ export function sessionBeatAge(sid) {
   return age < 0 ? 0 : age;
 }
 
+// A directory's subdirectories, newest name first, as the shell's reversed
+// glob lists them.
+function codexDirs(dir) {
+  try {
+    return fs.readdirSync(fsPath(dir), { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.') && e.isDirectory())
+      .map((e) => e.name)
+      .sort((a, b) => Buffer.compare(Buffer.from(b), Buffer.from(a)));
+  } catch {
+    return [];
+  }
+}
+
+// The Codex thread ID's rollout, rollout-*-ID.jsonl, in the newest 31 day
+// directories of ${CODEX_HOME:-$HOME/.codex}/sessions/<Y>/<M>/<D>, newest
+// first, matched by file name only; the first match wins. Null when none.
+export function codexRollout(id) {
+  const root = `${process.env.CODEX_HOME || `${homeVar()}/.codex`}/sessions`;
+  const tail = `-${id}.jsonl`;
+  let left = 31;
+  for (const y of codexDirs(root)) {
+    for (const m of codexDirs(`${root}/${y}`)) {
+      for (const d of codexDirs(`${root}/${y}/${m}`)) {
+        if (left-- === 0) return null;
+        const dir = `${root}/${y}/${m}/${d}`;
+        let names;
+        try {
+          names = fs.readdirSync(fsPath(dir)).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+        } catch {
+          continue;
+        }
+        for (const name of names) {
+          if (name.length >= 8 + tail.length && name.startsWith('rollout-') && name.endsWith(tail) && isFile(`${dir}/${name}`)) return `${dir}/${name}`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// Minutes a Codex rollout may sit unwritten before its session reads gone.
+// Codex has no cockpit beat, and the longest a session legitimately waits is
+// one heavy run: heavyRunWait for a slot, then up to an hour and two minutes.
+export function codexIdleMinutes() {
+  let wait = 3600;
+  try {
+    const value = Number(settings(process.env, () => {}).heavyRunWait);
+    if (Number.isFinite(value)) wait = value;
+  } catch {}
+  return Math.max(240, Math.ceil((wait + 3720) / 60));
+}
+
+// A native run record (~/.dforge/codex-runs/<key>/<run>/state.json) naming
+// thread ID with a status neither complete nor stopped: a native run can wait
+// hours on an answer, so its thread stays live until the run ends.
+function codexNativeLive(id) {
+  const runs = `${homeVar()}/.dforge/codex-runs`;
+  for (const key of codexDirs(runs)) {
+    for (const run of codexDirs(`${runs}/${key}`)) {
+      const v = readJson(`${runs}/${key}/${run}/state.json`);
+      if (v && typeof v === 'object' && v.threadId === id && v.status !== 'complete' && v.status !== 'stopped') return true;
+    }
+  }
+  return false;
+}
+
+// The Codex thread ID's rollout age, as sessionAgeText prints it, when the
+// rollout was last written over codexIdleMinutes() ago; false while it is
+// live (a non-terminal native run names it, or its rollout is recent); null
+// when no rollout is found. Both ages read the real clock.
+function codexIdle(id) {
+  if (codexNativeLive(id)) return false;
+  const file = codexRollout(id);
+  if (file === null) return null;
+  const st = lstat(file);
+  if (st === null || Math.floor((Date.now() - st.mtimeMs) / 60000) <= codexIdleMinutes()) return false;
+  return sessionAgeText(Math.floor(Date.now() / 1000) - Math.floor(st.mtimeMs / 1000));
+}
+
 // The reason SESSION is gone (the shell's SESSION_GONE_REASON), or null while
 // it is live. find -mmin reads the real clock; the age it reports, now().
 export function currentSessionId() {
@@ -371,7 +451,10 @@ export function currentSessionId() {
 
 export function sessionGone(sid) {
   if (!sid) return 'no session';
-  if (sid.startsWith('codex-')) return null;
+  if (sid.startsWith('codex-')) {
+    const idle = codexIdle(sid.slice(6));
+    return typeof idle === 'string' ? `no beat, rollout idle ${idle}` : null;
+  }
   if (isFile(sessionBeatFile(sid))) {
     const age = sessionBeatAge(sid);
     if (age === null) return 'beat unreadable';
@@ -410,6 +493,12 @@ export function sessionDead(sid, runfile = '') {
     }
     if (age < AR_DEAD_MINUTES * 60) return { dead: false, reason: '' };
     return { dead: true, reason: `beat ${sessionAgeText(age)} old` };
+  }
+  if (sid.startsWith('codex-')) {
+    // No rollout found falls through to the orphan-run-file rule.
+    const idle = codexIdle(sid.slice(6));
+    if (typeof idle === 'string') return { dead: true, reason: `no beat, rollout idle ${idle}` };
+    if (idle === false) return { dead: false, reason: '' };
   }
   const tp = sessionTranscript(sid);
   if (tp !== null) {
@@ -475,13 +564,28 @@ function cleanText(v) {
   return Array.from(jqText(v).replace(/[\t\r\n\x1f]+/g, ' ')).slice(0, 80).join('');
 }
 
+// The window reader's agreement of the file's model with MODEL (ss_window).
+function ssModelsAgree(file, model) {
+  const bare = (s) => s.replace(/\[[^\]]*\]$/, '');
+  const f = typeof file === 'string' ? bare(file) : '';
+  const m = bare(model);
+  const within = (part, whole) => `-${whole}-`.includes(`-${part}-`);
+  const suffixed = (s, base) => s.startsWith(`${base}-`) && /^[0-9]+$/.test(s.slice(base.length + 1));
+  return f === '' || m === '' || f === m
+    || (!f.startsWith('claude-') && within(f, m))
+    || suffixed(m, f) || suffixed(f, m)
+    || !['haiku', 'sonnet', 'opus', 'fable'].some((x) => within(x, f));
+}
+
 // What _ss_read's jq prints for READER, or a thrown error where jq fails.
-function ssVerdict(v, sid, reader, stamp) {
+function ssVerdict(v, sid, reader, stamp, model = '') {
   if (!isObject(v)) return 'unparseable\n';
   if (field(v, 'session') !== sid) return 'session mismatch\n';
   if (reader === 'window') {
     const w = field(v, 'window');
-    return typeof w === 'number' && w > 0 && Number.isInteger(w) ? `ok\t${jqText(w)}\n` : 'missing\n';
+    if (!(typeof w === 'number' && w > 0 && Number.isInteger(w))) return 'missing\n';
+    const fileModel = field(v, 'model');
+    return ssModelsAgree(fileModel, model) ? `ok\t${jqText(w)}\n` : `drop\t${jqText(fileModel)}\n`;
   }
   if (reader === 'model') {
     const m = field(v, 'model');
@@ -506,10 +610,11 @@ function ssVerdict(v, sid, reader, stamp) {
   return `${lines.join('\n')}\n`;
 }
 
-// The reader's verdict lines ("ok…"), or null after logging the rejection
-// (LOG false: as with _ss_log stubbed out).
+// The reader's verdict lines ("ok…", or the window reader's "drop…" after
+// logging the mismatch), or null after logging the rejection (LOG false: as
+// with _ss_log stubbed out).
 // Callers run with pipefail, so a failing jq reads as unparseable.
-export function ssRead(sid, reader, log = true) {
+export function ssRead(sid, reader, log = true, model = '') {
   const f = ssFile(sid);
   if (!isFile(f)) {
     if (log) ssLog(sid, reader, 'missing');
@@ -520,21 +625,27 @@ export function ssRead(sid, reader, log = true) {
   let out;
   try {
     const v = readJson(f);
-    out = v === undefined ? 'unparseable' : sub(ssVerdict(v, sid, reader, stamp).replace(/\r/g, ''));
+    out = v === undefined ? 'unparseable' : sub(ssVerdict(v, sid, reader, stamp, model).replace(/\r/g, ''));
   } catch {
     out = 'unparseable';
   }
   if (out === '') out = 'unparseable';
   if (out.startsWith('ok')) return out.split('\n');
+  if (out.startsWith('drop')) {
+    if (log) ssLog(sid, reader, `model mismatch ${out.slice(5)} ${model}`);
+    return out.split('\n');
+  }
   if (log) ssLog(sid, reader, out);
   return null;
 }
 
-export function ssWindow(sid) {
-  const out = ssRead(sid, 'window');
+// ss_window: { window } when trusted, { dropped: <file model> } when MODEL and
+// the file's model disagree, else null.
+export function ssWindow(sid, model = '') {
+  const out = ssRead(sid, 'window', true, model);
   if (out === null) return null;
   const text = out.join('\n');
-  return text.startsWith('ok\t') ? text.slice(3) : text;
+  return text.startsWith('drop\t') ? { dropped: text.slice(5) } : { window: text.startsWith('ok\t') ? text.slice(3) : text };
 }
 
 // The running launches as in-flight lines. IDLE(kind, id, file, transcript)

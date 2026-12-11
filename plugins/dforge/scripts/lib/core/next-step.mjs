@@ -7,7 +7,7 @@ import { main as autoRun } from './auto-run.mjs';
 import { isoNow, now, pause, trAlnum } from './env.mjs';
 import { inFlight } from './in-flight.mjs';
 import { LockFailed, lockBase, locked, renameOver, replace } from './lock.mjs';
-import { msysDir, msysPwd, msysVar, spawnFound, toNative } from './paths.mjs';
+import { msysDir, msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
   dforgeNameSpellings, dforgePath, dforgeProgressStore, dforgeResolve, dforgeStoresInit, dforgeSubshell, dirnameOf,
@@ -40,6 +40,25 @@ const isFile = (f) => Boolean(f) && fs.statSync(fsPath(f), { throwIfNoEntry: fal
 const isDir = (d) => Boolean(d) && fs.statSync(fsPath(d), { throwIfNoEntry: false })?.isDirectory() === true;
 const lines = (text) => (text === '' ? [] : text.split('\n'));
 const absolute = (p) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
+
+// Handoff questions are top-level bullets. Keep any option or context lines
+// below each bullet when replacing notes, including across checkouts.
+const questionSection = /^## Open questions[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m;
+function openQuestions(text) {
+  const section = questionSection.exec(text);
+  if (!section) return [];
+  return section[1].replace(/\r\n/g, '\n').split(/(?=^- )/m).filter((q) => q.startsWith('- ')).map((q) => q.trimEnd());
+}
+
+function carryQuestions(text, questions) {
+  const present = new Set(openQuestions(text));
+  const missing = [...new Set(questions)].filter((q) => !present.has(q));
+  if (!missing.length) return text;
+  const section = questionSection.exec(text);
+  const at = section ? section.index + section[0].length : text.search(/^## Next session\s*$/m);
+  const before = section ? text.slice(0, at).trimEnd() + '\n' : text.slice(0, at) + '## Open questions\n\n';
+  return before + missing.join('\n') + '\n\n' + text.slice(at);
+}
 
 function git(args, cwd) {
   return spawnFound('git', args, { encoding: 'utf8', cwd });
@@ -1150,6 +1169,10 @@ function compute(argv, opts) {
   if (map) markerClosed = roadmapRows(map).filter((row) => row.split('\t')[4] === 'closed').length;
   const marker = `<!-- next-step: kind=${markerKind} key=${key} session=${sessionId || '-'}${host === 'codex' ? ' host=codex' : ''} done=${markerDone} closed=${markerClosed} subject=${markerSubject} at=${now()} -->`;
 
+  // The key's copies as the write saw them, under the handoff's lock: the
+  // superseded sweep reuses them rather than listing every checkout again.
+  let copiesAtWrite = null;
+
   // Read, merged and replaced under the handoff's lock, so a concurrent
   // writer's notes are never overwritten with the copy read before them.
   // Returns 0, or 1 when the handoff could not be written.
@@ -1205,6 +1228,9 @@ function compute(argv, opts) {
         }
         if (!found) text += `\n${merged}\n`;
       }
+      if (!key.startsWith('adhoc-')) copiesAtWrite = copiesOf(key);
+      const prior = copiesAtWrite ?? [handoff].filter(isFile);
+      text = carryQuestions(text, prior.flatMap(fileQuestions));
       pause('ns-handoff-locked');
       replace(handoff, text);
     } catch {
@@ -1231,6 +1257,18 @@ function compute(argv, opts) {
 
   // copies_of KEY — every handoff of KEY in every checkout and the mirror.
   const copiesOf = (k) => dforgeHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
+  // A copy in another checkout can be removed by that checkout's sweep while
+  // this one reads it: a copy gone mid-read carries no questions. Any other
+  // read error stops the write: a copy read as empty could be consumed with
+  // its questions never carried.
+  const fileQuestions = (file) => {
+    try {
+      return openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
+    } catch (error) {
+      if (error?.code === 'ENOENT') return [];
+      throw new ExitError(1, `next-step: cannot read ${file}: ${strerror(error)}`);
+    }
+  };
 
   // release_claim KEY — remove this session's claim on KEY.
   const releaseClaim = (k) => {
@@ -1265,6 +1303,7 @@ function compute(argv, opts) {
   // goes.
   const consumeClaims = (force = '') => {
     if (!sessionId) return;
+    const carried = new Set(notesFile && force !== 'keep' ? fileQuestions(handoff) : []);
     let names = [];
     try {
       names = fs.readdirSync(fsPath(claims)).filter((name) => !name.startsWith('.')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -1276,7 +1315,7 @@ function compute(argv, opts) {
       const paths = [];
       for (const f of copiesOf(k)) {
         paths.push(f);
-        if (keep === 0 && handoffUnfinished(f)) keep = 1;
+        if (keep === 0 && (handoffUnfinished(f) || fileQuestions(f).some((q) => !carried.has(q)))) keep = 1;
       }
       for (const f of paths) {
         if (keep === 1) warn(`next-step: kept ${f} (released)`);
@@ -1336,7 +1375,7 @@ function compute(argv, opts) {
     // resumes it. An adhoc- handoff is the exception: only a consume deletes
     // one, since its notes are the only record of unplanned work.
     if (!key.startsWith('adhoc-')) {
-      for (const f of copiesOf(key)) {
+      for (const f of copiesAtWrite ?? copiesOf(key)) {
         if (!sameFile(f, handoff) && removeFile(f)) warn(`next-step: superseded ${f}`);
       }
     }
