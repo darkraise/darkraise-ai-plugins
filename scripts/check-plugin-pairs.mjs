@@ -8,11 +8,12 @@ import { renamePath, renameText } from './dagents-rename.mjs';
 
 const PINS = 'scripts/plugin-pairs.json';
 const PIN_HINT = path => `node scripts/check-plugin-pairs.mjs --pin ${path} --reason "<why>"`;
+const DIRS = ['plugins/dforge/scripts', 'plugins/dforge/hooks'];
 
-// A tree outside git (an archive copy, a test fixture) tracks nothing.
+// null for a tree outside git (an archive copy, a test fixture): it tracks nothing.
 function tracked(root) {
-  if (spawnSync('git', ['-C', root, 'rev-parse', '--git-dir'], { stdio: 'ignore' }).status !== 0) return [];
-  const r =spawnSync('git', ['-C', root, 'ls-files', '-z', '--', 'plugins/dforge/scripts', 'plugins/dforge/hooks'], { encoding: 'utf8' });
+  if (spawnSync('git', ['-C', root, 'rev-parse', '--git-dir'], { stdio: 'ignore' }).status !== 0) return null;
+  const r =spawnSync('git', ['-C', root, 'ls-files', '-z', '--', ...DIRS], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`plugin-pairs: git ls-files failed in ${root}: ${r.stderr.trim()}`);
   return r.stdout.split('\0').filter(Boolean);
 }
@@ -36,11 +37,15 @@ function readPins(root) {
 }
 
 export function pairFailures(root) {
+  const paths = tracked(root);
+  if (paths === null) return [];
   const pins = readPins(root);
   const failures = [];
-  for (const path of tracked(root)) {
+  const live = new Set();
+  for (const path of paths) {
     const p = pair(root, path);
     if (!p) continue;
+    live.add(path);
     const entry = pins[path];
     if (p.same) {
       if (entry) failures.push(`plugin-pairs: ${path} is now identical to ${p.other}; remove its entry from ${PINS}`);
@@ -50,10 +55,14 @@ export function pairFailures(root) {
       failures.push(`plugin-pairs: ${path} changed since its pin; sync the pair, or review it and run: ${PIN_HINT(path)}`);
     }
   }
+  for (const path of Object.keys(pins)) {
+    if (!live.has(path)) failures.push(`plugin-pairs: ${path} is listed but is no longer a tracked pair; remove its entry from ${PINS}`);
+  }
   return failures;
 }
 
 export function pinPair(root, path, reason) {
+  if (!DIRS.some(dir => path.startsWith(`${dir}/`))) throw new Error(`plugin-pairs: ${path} is not under ${DIRS.join(' or ')}`);
   const p = pair(root, path);
   if (!p) throw new Error(`plugin-pairs: ${path} has no dagents counterpart`);
   const pins = { ...readPins(root), [path]: { reason, pin: pinOf(p) } };
