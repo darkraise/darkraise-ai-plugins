@@ -100,16 +100,16 @@
     "pin": "8a16e2468de97a6d0730910ad5349f2554326fd701ef9116993f7d44fb6c147c"
   },
   "plugins/dforge/scripts/lib/context.sh": {
-    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line",
-    "pin": "5c9703dc83a079be24a4c6be6ac063430f482aa5a828e6ab7661b7b81e30a00b"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
+    "pin": "f096d643695fd77e541ff748fc7bba9f880231269b0a11556ef293fb2df6ba10"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
     "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark",
     "pin": "5069cdb6cdc2fec4bf736c0cd34cdb7aa49fed9a7874ab02cd1fb3599803539a"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
-    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line",
-    "pin": "21dec9ddab354ecd491a805d21af8ff55839ec373b728ed93866ad2c21c0a253"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
+    "pin": "52e73c4df58b0b0c8d99743e74eea26209264ea33b72992c82f0e8a1cb473edf"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
     "reason": "Only the possessive in the header comment differs",

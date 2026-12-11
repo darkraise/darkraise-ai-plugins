@@ -524,7 +524,8 @@ ctx_line() {
     fi
   fi
   of=""
-  [ -z "$budget" ] || of=" of $(( (budget + 500) / 1000 ))k"
+  # A reserve past the budget leaves a clamped budget of 1: no "of 0k".
+  [ -z "$budget" ] || [ -n "$over" ] || of=" of $(( (budget + 500) / 1000 ))k"
   if ! ctx_have_jq; then echo "$label: unknown$of — unknown — no jq"; return 3; fi
   if [ "$found" -eq 0 ]; then echo "$label: unknown$of — unknown — no transcript found"; return 3; fi
   if ! tokens=$(ctx_measure "$CTX_TRANSCRIPT"); then

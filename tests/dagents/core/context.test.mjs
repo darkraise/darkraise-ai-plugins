@@ -677,10 +677,12 @@ test('A16: a reserve past the budget names it', () => {
     wave(6, { vars: { DAGENTS_BUDGET: '600000' } }),
     wave(6, { model: 'claude-haiku-4-5', settings: { handoffMode: 'relaxed' }, vars: { DAGENTS_NO_SETTINGS: undefined } }),
     wave(2, { vars: { DAGENTS_BUDGET: '600000' } }),
+    wave(6, { vars: { DAGENTS_BUDGET: '600000', CLAUDE_CODE_SESSION_ID: 'nosuch' } }),
   ];
   assert.deepEqual(rows[0], both('budget (wave of 6): 240k measured — handoff — the wave\'s reserve of 700k exceeds the 600k budget\n5\n'));
   assert.match(rows[1].shell, /^budget \(relaxed, wave of 6\): 240k measured — handoff — the wave's reserve of 700k exceeds the [1-9][0-9]*k budget\n5\n$/);
   assert.equal(rows[1].node, rows[1].shell);
+  assert.deepEqual(rows[3], both('budget (wave of 6): unknown — unknown — no transcript found\n3\n'));
   assert.deepEqual(rows[2], both('budget (wave of 2): 240k of 460k (52%) — ok — source: record\n0\n'));
   for (const row of rows) assert.doesNotMatch(row.shell + row.node, /of 0k/);
 });
