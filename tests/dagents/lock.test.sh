@@ -214,6 +214,18 @@ check "A20: a 0.1 s wait: the last sleep is clipped" \
   "$(MSYS=$msys awk '{ p = $1 } END { print (ENVIRON["MSYS"] == 1 ? p <= 0.1 : p <= 0.019) ? "yes" : "no" }' "$SLEEP_LOG")" "yes"
 schedule 10; status=$?
 check "A20: a 1 s wait sleeps exactly 1 s" "$status:$(slept_ms)" "1:1000"
+schedule 20; status=$?
+check "A20: a 2 s wait sleeps exactly 2 s" "$status:$(slept_ms)" "1:2000"
+# Before the last entry: on the schedule until 1000 ms are slept, then 0.1 s.
+check "A20: a 2 s wait sleeps 0.1 s once 1 s is slept" \
+  "$(MSYS=$msys awk '{ s[NR] = $1 } END {
+    for (i = 1; i < NR; i++) {
+      if (t >= 1000) { if (s[i] != 0.1) bad++ }
+      else if (ENVIRON["MSYS"] == 1 ? s[i] != 0.1 : (s[i] < 0.010 || s[i] > 0.019)) bad++
+      t += int(s[i] * 1000 + 0.5)
+      if (s[i] == 0.1) late++
+    }
+    print bad + 0, (late > 0) }' "$SLEEP_LOG")" "0 1"
 if [ "$msys" -eq 1 ]; then
   check "A20: on MSYS every sleep is 0.1 s" "$(awk '$1 != 0.1' "$SLEEP_LOG" | grep -c .)" "0"
 fi

@@ -701,6 +701,15 @@ test('A20: the Node poll schedule', { timeout: 120000 }, async () => {
     assert.ok(tenth.at(-1) <= (win32 ? 100 : 19), `a 0.1 s wait's last sleep ${tenth.at(-1)}`);
     const second = (await probe(file, 10, 'record')).sleeps;
     assert.equal(sum(second), 1000, `a 1 s wait slept ${second}`);
+    const two = (await probe(file, 20, 'record')).sleeps;
+    assert.equal(sum(two), 2000, `a 2 s wait slept ${two}`);
+    // Before the last sleep: on the schedule until 1000 ms are slept, then 100 ms.
+    let slept = 0;
+    for (const ms of two.slice(0, -1)) {
+      assert.ok(slept >= 1000 ? ms === 100 : onSchedule(ms), `a 2 s wait slept ${ms} ms after ${slept} ms: ${two}`);
+      slept += ms;
+    }
+    assert.ok(two.slice(0, -1).includes(100), `a 2 s wait never slept 100 ms: ${two}`);
   } finally {
     await released(held);
   }
