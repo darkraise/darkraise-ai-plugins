@@ -741,7 +741,7 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
     if (budget && extra !== 0 && num(budget) <= extra) over = num(budget);
     if (budget) budget = String(atLeastOne(num(budget) - extra));
   }
-  const of = budget ? ` of ${kilo(budget)}k` : '';
+  const of = budget && over === null ? ` of ${kilo(budget)}k` : '';
   if (found === 0) return { line: `${label}: unknown${of} — unknown — no transcript found`, status: 3 };
   const tokens = $(() => ctxMeasure(env('CTX_TRANSCRIPT')));
   if (tokens === null) return { line: `${label}: unknown${of} — unknown — no usage entry in ${env('CTX_TRANSCRIPT')}`, status: 3 };
