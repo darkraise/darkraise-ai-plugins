@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pairFailures, pinPair } from '../scripts/check-plugin-pairs.mjs';
+import { renamePath } from '../scripts/dagents-rename.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const CLI = fileURLToPath(new URL('../scripts/check-plugin-pairs.mjs', import.meta.url));
@@ -44,6 +45,20 @@ test('A15: a stale pin and a now-identical entry fail', t => {
   assert.deepEqual(pairFailures(root), [`plugin-pairs: ${D} is now identical to ${A}; remove its entry from scripts/plugin-pairs.json`]);
 });
 
+test('a listed path that is no longer a tracked pair fails', t => {
+  const { root } = repo(t, { [D]: 'dforge', [A]: 'dagents-other' });
+  pinPair(root, D, 'why');
+  rmSync(join(root, A));
+  assert.deepEqual(pairFailures(root), [`plugin-pairs: ${D} is listed but is no longer a tracked pair; remove its entry from scripts/plugin-pairs.json`]);
+});
+
+test('a path outside the paired directories is not pinned', t => {
+  const S = 'plugins/dforge/skills/x/SKILL.md';
+  const { root, pins } = repo(t, { [S]: 'dforge', [renamePath(S)]: 'dagents-other' });
+  assert.throws(() => pinPair(root, S, 'why'), /is not under plugins\/dforge\/scripts or plugins\/dforge\/hooks/);
+  assert.deepEqual(pins(), {});
+});
+
 test('A15: the pin is length-prefixed', t => {
   const one = repo(t, { [D]: 'ab', [A]: 'c' });
   const two = repo(t, { [D]: 'a', [A]: 'bc' });
@@ -76,6 +91,24 @@ test('a tree outside git has no tracked pairs', t => {
   writeFileSync(join(root, D), 'dforge');
   writeFileSync(join(root, A), 'dagents-other');
   assert.deepEqual(pairFailures(root), []);
+});
+
+test('A14: validate-repository fails on an unlisted differing pair', t => {
+  const copy = mkdtempSync(join(tmpdir(), 'plugin-pairs-repo-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  const files = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', timeout: 60000 }).stdout.split('\0').filter(Boolean);
+  for (const path of files) {
+    mkdirSync(dirname(join(copy, path)), { recursive: true });
+    copyFileSync(join(ROOT, path), join(copy, path));
+  }
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: copy }).status, 0);
+  assert.equal(spawnSync('git', ['add', '-A'], { cwd: copy, timeout: 60000 }).status, 0);
+  const pins = JSON.parse(readFileSync(join(ROOT, 'scripts/plugin-pairs.json'), 'utf8'));
+  const path = files.find(f => f.startsWith('plugins/dforge/scripts/') && !(f in pins) && files.includes(renamePath(f)));
+  writeFileSync(join(copy, renamePath(path)), `${readFileSync(join(copy, renamePath(path)), 'utf8')}\n# drift\n`);
+  const r = spawnSync(process.execPath, [join(copy, 'scripts/validate-repository.mjs'), copy], { cwd: copy, encoding: 'utf8', timeout: 90000 });
+  assert.equal(r.status, 1, r.stdout);
+  assert.ok(r.stderr.includes(`plugin-pairs: ${path} differs from ${renamePath(path)} and is not listed`), r.stderr);
 });
 
 test('A16: the repository passes', () => {

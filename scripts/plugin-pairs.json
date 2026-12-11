@@ -13,7 +13,7 @@
   },
   "plugins/dforge/hooks/cockpit/register.tsx": {
     "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "65ef1243cfab57dcb17a3d40eb06573ec03ef616970d5d38a5da6df3d0453008"
+    "pin": "937e7ae89c90ed34ef6af4aaf6bacea7be120001eda0b09a91038eeaaca218ed"
   },
   "plugins/dforge/hooks/cockpit/settings-view.tsx": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -129,11 +129,11 @@
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "39bc74cd5f6a19c43e7e1a581b638eb879b2eda3a4ab3441ae7eceb5e0c35d9c"
+    "pin": "d3c0840479c9ec62a908872069216667c041b17a16cc1151521e9590a3179ef3"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "51e6eb56a539f94536d8afa06ad8f44e50057d4b1e0e00d8d9013cf49d7ce492"
+    "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
