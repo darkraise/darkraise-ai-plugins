@@ -88,8 +88,8 @@
     "pin": "5d766ed2f46a400403cb759b69f56066352304629bdaad26b5614ba6915851ec"
   },
   "plugins/dforge/scripts/lens-route": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "844171afa8cd6fc973e7ec80e72c30142a3123c531bea3b530bd9e454a189484"
+    "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have",
+    "pin": "3f119d71e22888403cd529d32c5a6245632bf8aa077ced4a4f84b4ba7db77dfd"
   },
   "plugins/dforge/scripts/lib/auto-run.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -128,16 +128,16 @@
     "pin": "f8e885d376de5eb2ba93cf33a09979c5ef62a933f2922261518a72116b35ee4b"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
-    "reason": "both carry a claimed handoff's open questions; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix",
-    "pin": "ea81d1d489cfdc95e2f504576de30ad3a9ae1ca4b13d2c00389ef69e0261c86f"
+    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix",
+    "pin": "738cf8684179ecc68c03f25734cf831dd4a97074036f25c685cc796fef35d928"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
     "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "21358f2bc88cc4a66db7427a6038121cb3781eb5b0701a397181bbaf2b57d03b"
+    "reason": "both share planIsCodex; dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, which dagents does not keep",
+    "pin": "576ce9470a0c2b70acec23f023e69646984dbb3bc8a09a211a3ea0eeef17d550"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -148,8 +148,8 @@
     "pin": "d0c63ceaaa1b6c3338df79966a0f564c2ca9ec8591cf27804a9788fae4c6bfe0"
   },
   "plugins/dforge/scripts/lib/core/route.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "d1ed8ca7598513c5879fb6ab20e3367c8158c7147d12d8cf821b702cd2030daa"
+    "reason": "both read a plan's host through planIsCodex; dagents keeps the 4.x held-task and group-review routing (routeClass, routeHeld, routeRows) and the codex-host depth rule dforge 5 dropped",
+    "pin": "952a58f7a186e13413aaef6fff77062dd6dceb587a6d79e41f945e0cc7211bc9"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
     "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly",
@@ -160,8 +160,8 @@
     "pin": "af6b3c6a3ed7552b8574c4126635504a06803d94a8447b05f8d8ecf2cb7da127"
   },
   "plugins/dforge/scripts/lib/depth.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "57ed55097e0da7cdab0d03a7e0279bf3adeb5ecfec2c469deb63756a0c164287"
+    "reason": "both read the host through plan_is_codex; dagents keeps depth_name for its own callers",
+    "pin": "6a7541728bd7ac5642f6bd990a5d980b3f8c4d07cb53060b85af2de0cee753c8"
   },
   "plugins/dforge/scripts/lib/dforge-config.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -200,8 +200,8 @@
     "pin": "e8574dbd6ae9853d89e593916920a7dc5a4d256280b7b26aa5c3d0662e604155"
   },
   "plugins/dforge/scripts/lib/plan.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "4eaf5c31d2f3253865e03f1665208da3ccbf9334e2ad4f4ad44761e2eb706539"
+    "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep",
+    "pin": "06d6b3237a2d675ebaf9446b4510a6edc3af33bb2c0b3364a4f30905c4b2598f"
   },
   "plugins/dforge/scripts/lib/roots.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -240,8 +240,8 @@
     "pin": "9198b3b815c7de3d2c50e4b1cdde829d8e67be2d8f83fc3798fe846ccabc43ba"
   },
   "plugins/dforge/scripts/review-route": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "28d4985e9e4bc71f7254b5baf8099631d6c396559fbc76c24bd36107dd7da258"
+    "reason": "both read the host through plan_is_codex; dagents keeps the 4.x native Codex seat pairs, floor and plan shape",
+    "pin": "f3e1ad19aea419ac4bb59a04954184b2bc5355702043c120b44b851bddc80203"
   },
   "plugins/dforge/scripts/run-codex-review.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -252,8 +252,8 @@
     "pin": "004b363f9a2a8613a7d6629c09387eb873cf9e7399a42761d4fe4c33d9112072"
   },
   "plugins/dforge/scripts/seat-floor": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "3af21b14c47c2f4e65f6188a862e9570210fa2113ef9982b785ce8c9b2f941b7"
+    "reason": "both read the host through plan_is_codex; dagents reads the session model from the transcript only, as it keeps no session state file",
+    "pin": "45cd6234293422c495116dcb738f77cffc81b290403422275834290c078cd313"
   },
   "plugins/dforge/scripts/session-start.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -268,8 +268,8 @@
     "pin": "97d5466c8659bb336d9d453764701970093848d876b1d4637018036eba5e1a7b"
   },
   "plugins/dforge/scripts/task-step": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "05c432794b25547e76b54e5dc6f3066ac686b573447fc5b8b30ae2e4523e3c75"
+    "reason": "both refuse a Codex plan through plan_is_codex; dagents keeps its 4.x review, verdict, rereview and suite-check loop",
+    "pin": "3ec4fcce84a012e61ee51c83ff81f0f4f5c557816972017eea2464db3d02872f"
   },
   "plugins/dforge/scripts/turn-end.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",

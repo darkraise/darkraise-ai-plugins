@@ -493,6 +493,11 @@ export function planHeader(file) {
   return out;
 }
 
+export function planIsCodex(header) {
+  const inFence = fenceReader();
+  return textLines(`${header}\n`).some((line) => !inFence(line) && /^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$/.test(line));
+}
+
 export function planCtx(plan) {
   // $(dirname "$1") is empty where dirname refuses an option-like argument.
   const dir = nativePath(/^-./.test(plan) ? '' : dirnameOf(plan));
