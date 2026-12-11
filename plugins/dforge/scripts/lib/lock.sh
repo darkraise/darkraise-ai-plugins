@@ -261,44 +261,41 @@ dr_lock_busy() {
 }
 
 # dr_lock_wait BASE — take BASE.lockd, waiting up to DR_LOCK_TENTHS tenths of
-# slept time. The first try reclaims as dr_lock_take does; later polls read
-# the owner record and run the full reclaim check only when it can succeed or
-# has not run for a while: the holder fails kill -0, the record is incomplete
-# or names another pid, or 1000 ms have been slept since the last check. A
-# complete record of another host is never reclaimed. No mkdir while
-# BASE.lockd exists. Sleeps 10-19 ms for the first second, then 100 ms (100 ms
-# on MSYS and Cygwin), through DR_LOCK_SLEEP when set; the last is clipped.
+# slept time. A poll tries mkdir only while BASE.lockd is absent; otherwise it
+# reads the owner record and runs the full reclaim check on the first poll,
+# when the holder fails kill -0, the record is incomplete or names another
+# pid, or 1000 ms have been slept since the last check. A complete record of
+# another host is never reclaimed, not even on the first poll. Sleeps 10-19 ms
+# for the first second, then 100 ms (100 ms on MSYS and Cygwin), through
+# DR_LOCK_SLEEP when set; the last is clipped.
 dr_lock_wait() {
-  local lockd="$1.lockd" limit=$((DR_LOCK_TENTHS * 100)) slept=0 checked=0 step
-  local pid host seen= slow=0
-  dr_lock_take "$lockd" && return 0
+  local lockd="$1.lockd" limit=$((DR_LOCK_TENTHS * 100)) slept=0 checked=-1000 step
+  local pid host seen= slow=0 secs
   [[ ${OSTYPE-} != msys* && ${OSTYPE-} != cygwin* ]] || slow=1
-  dr_read_line seen "$lockd/pid"
-  while [ "$slept" -lt "$limit" ]; do
+  while :; do
+    if [ ! -d "$lockd" ] && dr_dir_take "$lockd"; then return 0; fi
+    dr_read_line pid "$lockd/pid"
+    dr_read_line host "$lockd/host"
+    if [ -n "$pid" ] && [ -n "$host" ] && ! dr_host_is_self "$host"; then
+      :
+    elif [ -n "$pid" ] && [ -n "$host" ] && [ "$pid" = "$seen" ] &&
+      [ $((slept - checked)) -lt 1000 ] && kill -0 "$pid" 2>/dev/null; then
+      :
+    else
+      seen=$pid checked=$slept
+      if dr_lock_reclaim "$lockd" && dr_dir_take "$lockd"; then return 0; fi
+    fi
+    [ "$slept" -lt "$limit" ] || return 1
     if [ "$slow" -eq 1 ] || [ "$slept" -ge 1000 ]; then step=100; else step=$((10 + RANDOM % 10)); fi
     [ "$step" -le $((limit - slept)) ] || step=$((limit - slept))
     if [ "$step" -eq 100 ]; then
       "${DR_LOCK_SLEEP:-sleep}" 0.1
     else
-      "${DR_LOCK_SLEEP:-sleep}" "$(printf '0.%03d' "$step")"
+      printf -v secs '0.%03d' "$step"
+      "${DR_LOCK_SLEEP:-sleep}" "$secs"
     fi
     slept=$((slept + step))
-    if [ -d "$lockd" ]; then
-      dr_read_line pid "$lockd/pid"
-      dr_read_line host "$lockd/host"
-      if [ -n "$pid" ] && [ -n "$host" ] && ! dr_host_is_self "$host"; then
-        continue
-      fi
-      if [ -n "$pid" ] && [ -n "$host" ] && [ "$pid" = "$seen" ] &&
-        [ $((slept - checked)) -lt 1000 ] && kill -0 "$pid" 2>/dev/null; then
-        continue
-      fi
-      seen=$pid checked=$slept
-      dr_lock_reclaim "$lockd" || continue
-    fi
-    dr_dir_take "$lockd" && return 0
   done
-  return 1
 }
 
 # dr_locked BASE COMMAND [ARGS…] — run COMMAND in a subshell holding BASE's

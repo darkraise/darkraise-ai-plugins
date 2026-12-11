@@ -74,9 +74,30 @@ try {
   process.exitCode = 1;
 }
 `;
+// Asks for FILE's lock once and prints what the wait did: the busy message,
+// the milliseconds spent, the sleeps (recorded in place of sleeping when ARG
+// is `record`), the reclaim calls and, when it had the lock, the time it did.
+const PROBE = `import { LockBusy, lockBase, locked, reclaimCountForTest, setLockSleepForTest } from ${JSON.stringify(MODULE)};
+const [file, mode] = process.argv.slice(2);
+const base = lockBase(file);
+const sleeps = [];
+if (mode === 'record') setLockSleepForTest(ms => { sleeps.push(ms); });
+const before = reclaimCountForTest();
+const started = Date.now();
+let busy = '';
+let got = 0;
+try {
+  locked(base, () => { got = Date.now(); });
+} catch (error) {
+  if (!(error instanceof LockBusy)) throw error;
+  busy = error.message;
+}
+process.stdout.write(JSON.stringify({ busy, ms: Date.now() - started, sleeps, reclaims: reclaimCountForTest() - before, got }));
+`;
 
 let root;
 let writer;
+let prober;
 let repoCount = 0;
 const saved = {};
 const children = new Set();
@@ -173,6 +194,13 @@ async function sleeper() {
   return { child, pid };
 }
 
+async function probe(file, tenths, mode = 'real') {
+  const child = track(spawn('bash', [LAUNCH, slash(prober), file, mode], { env: env({ ...NO_FLOCK, DR_LOCK_TENTHS: String(tenths) }), timeout: 240000 }));
+  const result = await child.done;
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
 function readRecord(dir) {
   return Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, fs.readFileSync(path.join(dir, name), 'utf8')]));
 }
@@ -186,6 +214,8 @@ before(() => {
   process.env.GIT_CEILING_DIRECTORIES = root;
   writer = path.join(root, 'writer.mjs');
   fs.writeFileSync(writer, NODE_WRITER);
+  prober = path.join(root, 'probe.mjs');
+  fs.writeFileSync(prober, PROBE);
 });
 
 after(() => {
@@ -622,4 +652,78 @@ test('the late note is written after the merge', { timeout: 240000 }, async t =>
   await t.test('the late note is kept once', () => assert.equal(lines.filter(l => l === 'late note').length, 1));
   await t.test('the late note is written after the merge', () => assert.equal(lines[lines.length - 1], 'late note'));
   await t.test('one Next session block', () => assert.equal(lines.filter(l => l.startsWith('## Next session')).length, 1));
+});
+
+test('A20: Node waits obey the totals', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, NO_FLOCK);
+  try {
+    const none = await probe(file, 0);
+    assert.match(none.busy, /is locked by another process/);
+    assert.ok(none.ms < 500, `no wait took ${none.ms} ms`);
+    assert.equal(none.reclaims, 1, 'no wait: one take');
+    const tenth = await probe(file, 1);
+    assert.match(tenth.busy, /is locked by another process/);
+    assert.ok(tenth.ms >= 100 && tenth.ms <= (win32 ? 3000 : 600), `a 0.1 s wait took ${tenth.ms} ms`);
+    const second = await probe(file, 10);
+    assert.match(second.busy, /is locked by another process/);
+    assert.ok(second.ms >= 900 && second.ms <= (win32 ? 6000 : 2500), `a 1 s wait took ${second.ms} ms`);
+  } finally {
+    await released(held);
+  }
+});
+
+test('A20: the Node poll schedule', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, NO_FLOCK);
+  const sum = list => list.reduce((a, b) => a + b, 0);
+  const onSchedule = ms => (win32 ? ms === 100 : ms >= 10 && ms <= 19);
+  try {
+    assert.deepEqual((await probe(file, 0, 'record')).sleeps, [], 'no wait: no sleep');
+    const tenth = (await probe(file, 1, 'record')).sleeps;
+    assert.equal(sum(tenth), 100, `a 0.1 s wait slept ${tenth}`);
+    assert.ok(tenth.slice(0, -1).every(onSchedule), `a 0.1 s wait slept ${tenth}`);
+    assert.ok(tenth.at(-1) <= (win32 ? 100 : 19), `a 0.1 s wait's last sleep ${tenth.at(-1)}`);
+    const second = (await probe(file, 10, 'record')).sleeps;
+    assert.equal(sum(second), 1000, `a 1 s wait slept ${second}`);
+  } finally {
+    await released(held);
+  }
+});
+
+test('A23: Node catches a rewritten start', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const held = await holder(shellSide, file, NO_FLOCK);
+  try {
+    const waiting = probe(file, 60);
+    await delay(300);
+    fs.writeFileSync(path.join(lockDir(file), 'start'), '0\n');
+    const rewritten = Date.now();
+    const result = await waiting;
+    assert.equal(result.busy, '');
+    const gap = result.got - rewritten;
+    assert.ok(gap >= 500 && gap <= (win32 ? 6000 : 3000), `had the lock ${gap} ms after the rewrite`);
+  } finally {
+    await released(held);
+  }
+});
+
+test('A7: a foreign-host record is busy without a reclaim guard', { timeout: 120000 }, async () => {
+  const file = fixture()['run-state'].file;
+  const { child, pid } = await sleeper();
+  const dir = lockDir(file);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'start'), '1\n');
+  fs.writeFileSync(path.join(dir, 'host'), 'other-host\n');
+  fs.writeFileSync(path.join(dir, 'pid'), `${pid}\n`);
+  try {
+    const result = await probe(file, 2);
+    assert.match(result.busy, /on other-host;/);
+    assert.equal(result.reclaims, 0, 'no reclaim of another host\'s record');
+    assert.ok(fs.existsSync(dir), 'the record stays');
+  } finally {
+    child.kill('SIGKILL');
+    await child.done;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -355,5 +355,21 @@ check "A9: the busy line names the holder" "$(grep -c "pid $live on $(dr_host_id
 kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
 rm -rf -- "$TMP/t.lockd"
 
+# A7: a complete record of another host is busy, and no poll, the first
+# included, runs the reclaim check.
+sleep 30 & live=$!
+hold "$TMP/g.lockd" "$live"
+printf 'other-host\n' > "$TMP/g.lockd/host"
+eval "$(declare -f dr_lock_reclaim | sed 1s/dr_lock_reclaim/_orig_reclaim/)"
+reclaims=0
+dr_lock_reclaim() { reclaims=$((reclaims + 1)); _orig_reclaim "$@"; }
+err=$(DR_LOCK_TENTHS=2 dr_locked "$TMP/g" true 2>&1; echo "status $? reclaims $reclaims")
+eval "$(declare -f _orig_reclaim | sed 1s/_orig_reclaim/dr_lock_reclaim/)"
+unset -f _orig_reclaim
+check "A7: another host's record is busy without a reclaim" \
+  "$(grep -c "on other-host;" <<<"$err"):$(tail -1 <<<"$err"):$([ -d "$TMP/g.lockd" ] && echo left || echo gone)" "1:status 1 reclaims 0:left"
+kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+rm -rf -- "$TMP/g.lockd"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
