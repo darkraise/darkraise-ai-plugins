@@ -20,8 +20,8 @@
     "pin": "97e0d8f787920f7d9b0abef6138b67725630f0aa412c798c41158a26f5e11018"
   },
   "plugins/dforge/hooks/hooks.json": {
-    "reason": "dforge adds a darkmem push on Stop and gates only its QA seat on SubagentStop; dagents has no darkmem and gates all 15 implementers; both carry the 30 s prompt-hook bound",
-    "pin": "e3cff8b62e3bfafc937db0f454b5a9ae41888d29629f4a93fe39e7e90a92f247"
+    "reason": "dforge adds a darkmem push on Stop and gates only its QA seat on SubagentStop; dagents has no darkmem and gates all 15 implementers; both carry the 30 s prompt-hook bound and register hook edit",
+    "pin": "34ed9b1d6aa43b60d8806b4a5716cc0d397562d07458ce03b958fb50408d499c"
   },
   "plugins/dforge/scripts/agy-gate": {
     "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default",
@@ -122,6 +122,10 @@
   "plugins/dforge/scripts/lib/core/hook-input.mjs": {
     "reason": "stampPath spells the session id as each plugin's turn-end hook does: dforge with ${id//[^A-Za-z0-9]/-}, one dash per character; dagents with tr -c, one per byte",
     "pin": "52924dfba28f15940fe37aca29ba44ff81e2def26596ad78f02f936ea96a8218"
+  },
+  "plugins/dforge/scripts/lib/core/hooks/edit.mjs": {
+    "reason": "dforge resolves the stores under a catch, so a malformed darkmem config leaves only the profile's globs unread, as ui-edit-hook.sh's subshell did; dagents' stores are local and cannot fail",
+    "pin": "c7900774c792002d3573c4071fe238ce571868345131c73f2e49bac820d72213"
   },
   "plugins/dforge/scripts/lib/core/in-flight.mjs": {
     "reason": "dforge adds service and timer roles from config/services.json and reads launches from its session state file; dagents keeps the plain transcript scan",
@@ -286,10 +290,6 @@
   "plugins/dforge/scripts/turn-start.sh": {
     "reason": "dforge reads its hook fields in one jq call and records the darkmem roadmap closed count each turn; dagents has no darkmem store and reads fields with CR stripped per call",
     "pin": "ec1b73060c1bd06bb781d66b7295e960976e428c9763781cccd4d50f9adb3a94"
-  },
-  "plugins/dforge/scripts/ui-edit-hook.sh": {
-    "reason": "only store resolution differs: dforge shares its stores and falls back to uiux_globs when sharing fails; dagents initialises its stores directly",
-    "pin": "ee3fcf4c6902e66e9339567e061dfce44f217aec5168d92b1deb1e34804979c3"
   },
   "plugins/dforge/scripts/ui-turn-end.sh": {
     "reason": "dforge holds only for work or timer launches and checks ask markers after loading the plan library; dagents holds on any launch, checks ask markers and ledgers earlier and strips CR from every field; both parse input in one jq call and pass early when no UI file differs",

@@ -24,10 +24,9 @@ process.env.DFORGE_NO_SETTINGS = '1';
 process.env.DFORGE_NOW = String(NOW);
 for (const name of ['AR_SESSION', 'AR_RESOLVE', 'AR_NO_BUDGET_LINE', 'AR_RUN_FILE', 'AR_RUN_FILE_SESSION', 'CLAUDE_CODE_SESSION_ID']) delete process.env[name];
 
-const core = '../../../plugins/dforge/scripts/lib/core';
-const { cdPrefix, pending, rulingAdd, stopRun, totalHolds } = await import(`${core}/auto-run.mjs`);
-const { maybePending } = await import(`${core}/auto-run-quick.mjs`);
-const { resetForTest } = await import(`${core}/reset.mjs`);
+const { cdPrefix, pending, rulingAdd, stopRun, totalHolds } = await import(`../../../plugins/dforge/scripts/lib/core/auto-run.mjs`);
+const { maybePending } = await import(`../../../plugins/dforge/scripts/lib/core/auto-run-quick.mjs`);
+const { resetForTest } = await import(`../../../plugins/dforge/scripts/lib/core/reset.mjs`);
 beforeEach(() => resetForTest());
 
 const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'ignore' });

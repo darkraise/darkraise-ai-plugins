@@ -467,8 +467,10 @@ printf '# UI profile\n\n**Platform:** web\n' > "$R17/docs/dforge/ui-ux/profile.m
 git -C "$R17" add -A && git -C "$R17" commit -qm ui
 u_prompt() { jq -n --arg sid "$1" --arg cwd "$R17" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$S/turn-start.sh"; }
 u_edit() { # u_edit <session> <transcript>
-  jq -n --arg sid "$1" --arg cwd "$R17" --arg f "$R17/src/Bad.tsx" --arg tp "$2" \
-    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash "$S/ui-edit-hook.sh"
+  # The edit hook is node, which opens native paths: on Windows, cygpath -m's.
+  local n=cat; command -v cygpath >/dev/null 2>&1 && n='cygpath -m -f -'
+  jq -n --arg sid "$1" --arg cwd "$(printf '%s\n' "$R17" | $n)" --arg f "$(printf '%s\n' "$R17/src/Bad.tsx" | $n)" --arg tp "$([ -z "$2" ] || printf '%s\n' "$2" | $n)" \
+    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash -c '. "$1"; run_hook edit' _ "$HERE/fixtures/hook-run.sh"
 }
 u_stop() { # u_stop <session> <message> [transcript]
   jq -n --arg sid "$1" --arg cwd "$R17" --arg msg "$2" --arg tp "${3:-}" \

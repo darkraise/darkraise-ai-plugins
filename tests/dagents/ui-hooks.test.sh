@@ -5,7 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EDIT="$HERE/../../plugins/dagents/scripts/ui-edit-hook.sh"
+. "$HERE/fixtures/hook-run.sh"
 HOOKS="$HERE/../../plugins/dagents/hooks/hooks.json"
 
 pass=0 fail=0
@@ -29,9 +29,12 @@ printf 'export const App = () => <main>Hi</main>;\n' > src/App.tsx
 printf '# readme\n' > README.md
 git add . && git commit -q -m base
 
+# A hook gets native paths from Claude Code: on Windows, cygpath -m's spelling.
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+REPO_N=$(nat "$REPO")
 edit() { # edit <session> <file> [transcript]
-  jq -n --arg sid "$1" --arg cwd "$REPO" --arg f "$2" --arg tp "${3:-}" \
-    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash "$EDIT"
+  jq -n --arg sid "$1" --arg cwd "$REPO_N" --arg f "$(nat "$2")" --arg tp "$(nat "${3:-}")" \
+    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | run_hook edit
 }
 ctx() { jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null; }
 
@@ -54,23 +57,28 @@ awk 'BEGIN { for (i = 0; i < 3000; i++) print "an expanded command line that mak
   | jq -Rsc '{type:"user",message:{content:("<command-name>/dagents:ui-ux</command-name>\n" + .)}}' > "$LONG"
 check "edit: a typed command past 64 KiB counts as the skill run" "$(edit e-6 "$REPO/src/App.tsx" "$LONG")" ""
 check "edit: a relative path resolves against cwd" "$(ctx "$(edit e-3 src/Bad.tsx)" | grep -c 'img-alt')" "1"
-check "edit: malformed stdin exits 0 silently" "$(printf 'nope' | bash "$EDIT"; echo "exit $?")" "exit 0"
+check "edit: malformed stdin exits 0 silently" "$(printf 'nope' | run_hook edit; echo "exit $?")" "exit 0"
 FAST="$TMP/fast.jsonl"
 jq -nc '{type:"assistant",message:{content:[{type:"text",text:"Process: fast — a one-line tweak"}]}}' > "$FAST"
 check "edit: fast mode prints neither findings nor the reminder" "$(edit e-4 "$REPO/src/Bad.tsx" "$FAST")" ""
 check "edit: fast mode leaves the session's reminder for later" "$(ctx "$(edit e-4 "$REPO/src/Bad.tsx")" | grep -c 'Load dagents:ui-ux')" "1"
-JQN="$TMP/jq-no-output"; mkdir -p "$JQN"
-printf '#!/usr/bin/env bash\n[ "${1:-}" = -n ] && exit 1\nexec "%s" "$@"\n' "$(command -v jq)" > "$JQN/jq"
-chmod +x "$JQN/jq"
-first=$(jq -n --arg cwd "$REPO" --arg f "$REPO/src/App.tsx" \
-  '{hook_event_name:"PostToolUse",session_id:"e-7",cwd:$cwd,transcript_path:"",tool_name:"Edit",tool_input:{file_path:$f}}' | PATH="$JQN:$PATH" bash "$EDIT")
+# Replaces a jq shim that failed jq -n, a bash detail: the node hook prints
+# its JSON itself, so its failure point is the seam before the output.
+first=$(DAGENTS_FAIL_AT=edit-before-output edit e-7 "$REPO/src/App.tsx" 2>"$TMP/e7.err"; echo "exit $?")
+check "edit: a hook that dies before its output exits 1 with nothing on stdout" "$first" "exit 1"
+check "edit: its internal error line" "$(grep -c "^dagents hook edit .*: internal error:" "$TMP/e7.err")" "1"
 check "edit: a hook that dies before its output keeps the reminder for the next edit" \
-  "$first|$(ctx "$(edit e-7 "$REPO/src/App.tsx")" | grep -c 'Load dagents:ui-ux')" "|1"
+  "$(ctx "$(edit e-7 "$REPO/src/App.tsx")" | grep -c 'Load dagents:ui-ux')" "1"
+TRACE="$TMP/edit.trace"; : > "$TRACE"
+DAGENTS_TRACE_FOR_TEST=$(nat "$TRACE") edit e-8 "$REPO/README.md" >/dev/null
+check "edit: a non-UI edit decides without reading the transcript" "$(tr -d '\r' < "$TRACE" | paste -sd, -)" "edit:not-ui"
+check "edit: a lint engine failure says the findings are unknown" \
+  "$(ctx "$(DAGENTS_FAIL_AT=ui-lint-engine edit e-1 "$REPO/src/Bad.tsx")")" "dagents ui-lint could not run on src/Bad.tsx; its findings are unknown, so lint it by hand."
 rm src/Bad.tsx
 
 # --- hooks.json wiring ---
 check "hooks.json registers the edit hook's matcher" "$(jq -r '.hooks.PostToolUse[0].matcher' "$HOOKS")" "Edit|Write"
-check "hooks.json runs ui-edit-hook.sh" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-edit-hook.sh"'
+check "hooks.json runs hook edit" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DAGENTS_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook edit'
 check "hooks.json: the edit hook is synchronous, bash, 30 s" \
   "$(jq -r '.hooks.PostToolUse[0].hooks[0] | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,30"
 
