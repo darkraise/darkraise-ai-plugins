@@ -3,9 +3,9 @@
 // and on the first UI edit of a session that has not loaded dagents:ui-ux,
 // name the skill once; in fast mode it does neither. It never blocks: it
 // prints nothing or one hookSpecificOutput object, and exits 0.
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { failAt, home, trace, trAlnum } from '../env.mjs';
+import { facts } from '../git.mjs';
 import { readHookInput, standDownActive } from '../hook-input.mjs';
 import { dagentsStoresInit } from '../stores.mjs';
 import { UIUX_DEFAULT_GLOBS, uiuxGlobs, uiuxIsUi, uiuxRanSkill } from '../ui-ux.mjs';
@@ -41,11 +41,17 @@ export async function main() {
   let dir = file.slice(0, file.lastIndexOf('/'));
   if (dir === '' || /^[A-Za-z]:$/.test(dir)) dir = `${dir}/`;
   // git prints its top level resolved (C:/ on Windows, symlinks followed), so
-  // the relative path comes from --show-prefix, not from cutting FILE.
-  const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel', '--show-prefix'], { encoding: 'utf8', timeout: 10000 });
-  const [root = '', prefix = ''] = (top.status === 0 ? top.stdout : '').split('\n').map((line) => line.replace(/\r$/, ''));
-  if (!root) return 0;
-  const rel = `${prefix}${file.slice(file.lastIndexOf('/') + 1)}`;
+  // the relative path comes from --show-prefix, not from cutting FILE. facts()
+  // also answers the stores resolver's lookup of the top, with no second git.
+  let checkout = null;
+  try {
+    checkout = facts(dir, { native: true, timeout: 10000 });
+  } catch {
+    return 0;
+  }
+  if (!checkout?.top) return 0;
+  const root = checkout.top;
+  const rel = `${checkout.prefix}${file.slice(file.lastIndexOf('/') + 1)}`;
   if (!uiuxIsUi(rel, globsFor(root))) {
     trace('edit:not-ui');
     return 0;
