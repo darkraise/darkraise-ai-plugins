@@ -193,6 +193,8 @@ jobs:
   # reach it: dagents itself, its suites, the workflow, or a root script a
   # dagents job runs (its suites run test-all and validate-repository, which
   # import test-shards, lint-portability and dagents-rename).
+  # A push to main compares from the last green full run, so a dagents change
+  # an earlier push left out is still judged; with none, from its before commit.
   # A new branch's push has no readable before commit, and a dispatch without
   # `from` has none either, so both run them.
   dagents-changes:
@@ -222,7 +224,7 @@ jobs:
             from=$LAST_FULL
           else
             case "$EVENT" in
-              push) from=$BEFORE ;;
+              push) from=${LAST_FULL:-$BEFORE} ;;
               pull_request) from=$BASE ;;
               workflow_dispatch) from=$FROM ;;
               *) echo "dagents=true" >> "$GITHUB_OUTPUT"; exit 0 ;;

@@ -77,7 +77,10 @@ function decide(env) {
   const lookup = () => (found ??= lastFullRun(repository));
   const twins = twinsDecision(env, lookup);
   const full = event === 'schedule' || (event === 'workflow_dispatch' && scopeInput !== 'slice');
-  if (!full) return { scope: 'slice', run: true, lastFull: '', twins, why: `${event} runs the Windows portability slice` };
+  // A slice of main names the last green full run too: a push compares from
+  // it, so a dagents change an earlier push skipped is judged until a full run
+  // has validated it.
+  if (!full) return { scope: 'slice', run: true, lastFull: env.REF === 'refs/heads/main' ? lookup().run?.headSha ?? '' : '', twins, why: `${event} runs the Windows portability slice` };
   // lastFull is the commit dagents-changes compares against in a full run; an
   // empty one makes it run dagents' Windows shards.
   const { run, error } = lookup();

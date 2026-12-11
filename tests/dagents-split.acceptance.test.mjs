@@ -299,12 +299,55 @@ test('A22: a dagents suite sharing a dforge suite\'s basename has its own limit,
   for (const [path, entry] of agents) assert.equal(shards.checkShellWeights([[ 'bash', [path, ...entry.parts[0]], entry.seconds ]]).filter(problem => problem.includes('no weight')).length, 0, path);
 });
 
-// A29
-test('A29: only dagents, its suites, the root scripts its jobs run and the workflow start a dagents job', t => {
+// The run script of validate.yml's dagents-changes filter step.
+function dagentsFilterScript() {
   const workflow = readFileSync(join(ROOT, '.github/workflows/validate.yml'), 'utf8');
   const step = /- id: filter\n(?:.*\n)*?\s+run: \|\n((?:\s{10}.*\n|\n)+)/.exec(workflow);
   assert.ok(step, 'the dagents change filter step is missing');
-  const script = step[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
+  return step[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
+}
+
+// Commits P (no dagents path), F (a dagents path), B and H (neither), and the
+// filter's verdict for ENV with HEAD at H.
+function rangeWorld(t) {
+  const script = dagentsFilterScript();
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  mkdirSync(repo);
+  const g = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: repo, encoding: 'utf8', timeout: 30000 });
+  g('init', '-q');
+  const commit = (file, message) => { mkdirSync(join(repo, file, '..'), { recursive: true }); writeFileSync(join(repo, file), `${message}\n`); g('add', '--', file); g('commit', '-q', '-m', message); return g('rev-parse', 'HEAD').trim(); };
+  const P = commit('README.md', 'P');
+  const F = commit('plugins/dagents/x', 'F');
+  const B = commit('docs/b.md', 'B');
+  const H = commit('docs/h.md', 'H');
+  let n = 0;
+  const decide = env => {
+    const out = join(dir, `out-${++n}`);
+    writeFileSync(out, '');
+    const result = run('bash', ['-c', script], { cwd: repo, env: cleanEnv({ SCOPE: 'slice', BEFORE: '', BASE: '', FROM: '', LAST_FULL: '', HEAD: H, GITHUB_OUTPUT: out, ...env }) });
+    assert.equal(result.status, 0, result.stderr);
+    return /dagents=(\w+)/.exec(readFileSync(out, 'utf8'))?.[1];
+  };
+  return { P, F, B, H, decide };
+}
+
+test('A14: dagents-changes judges a push from LAST_FULL', t => {
+  const { P, B, decide } = rangeWorld(t);
+  assert.equal(decide({ EVENT: 'push', BEFORE: B, LAST_FULL: P }), 'true', 'the dagents change since the last green full run counts');
+});
+
+test('A15: other events keep their range', t => {
+  const { B, decide } = rangeWorld(t);
+  assert.equal(decide({ EVENT: 'push', BEFORE: B }), 'false', 'a push with no last full run compares from before');
+  assert.equal(decide({ EVENT: 'pull_request', BASE: B }), 'false', 'a pull request compares from its base');
+  assert.equal(decide({ EVENT: 'workflow_dispatch', FROM: B }), 'false', 'a dispatch compares from from');
+});
+
+// A29
+test('A29: only dagents, its suites, the root scripts its jobs run and the workflow start a dagents job', t => {
+  const workflow = readFileSync(join(ROOT, '.github/workflows/validate.yml'), 'utf8');
+  const script = dagentsFilterScript();
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   mkdirSync(repo);
