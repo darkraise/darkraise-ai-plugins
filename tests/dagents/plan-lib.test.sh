@@ -389,6 +389,23 @@ check "ready: the message names it" "$(grep -c 'cites amendment A2, which .*amen
   awk 'BEGIN { for (i = 0; i < 3000; i++) print "an old amendment body line that fills the file" }'; } > "$LD/amendments.md"
 (cd "$SR" && HOME=$SH plan_amendments_ready docs/am.md 2>/dev/null); rc=$?
 check "ready: a file past 64 KiB still finds an early amendment" "$rc" "0"
+# dagents keeps its ledger in the workspace, so the move runs only where the
+# ledger directory lies elsewhere: a stand-in dagents_ledger_dir puts it there.
+# Another reader moves the file and plan-amend publishes A2 while this one
+# copies: the cp stand-in writes that state the moment its copy is made.
+printf '# P\n\n### Task 1: One\n' > "$SR/docs/am2.md"
+ALT="$TMP/alt-ledger"
+mkdir -p "$STOP/.dagents/sdd/am2" "$ALT/am2" "$TMP/cpshim"
+printf '## A1 — Task 1\n' > "$STOP/.dagents/sdd/am2/amendments.md"
+printf '# SDD ledger — plan: docs/am2.md\n' > "$ALT/am2/progress.md"
+export REAL_CP RACE_FILE="$ALT/am2/amendments.md"
+REAL_CP=$(command -v cp)
+printf '#!/usr/bin/env bash\n"$REAL_CP" "$@" || exit\nprintf '"'"'## A1 — Task 1\\n\\n## A2 — Task 1\\n'"'"' > "$RACE_FILE"\n' > "$TMP/cpshim/cp"
+chmod +x "$TMP/cpshim/cp"
+(dagents_ledger_dir() { printf '%s/%s\n' "$ALT" "$1"; }
+ cd "$SR" && HOME=$SH PATH="$TMP/cpshim:$PATH" plan_amendments_ready docs/am2.md); rc=$?
+check "ready: amendments move keeps a concurrently published file" \
+  "$rc:$(grep -c '^## A2 ' "$RACE_FILE" 2>/dev/null):$(grep -c 'amendments moved' "$ALT/am2/progress.md")" "0:1:0"
 check "plan_locate: an existing file stays" "$(cd "$REPO" && plan_locate docs/demo.md)" "docs/demo.md"
 check "plan_locate: a missing name stays" "$(cd "$SR" && HOME=$SH plan_locate docs/dagents/plans/none.md)" "docs/dagents/plans/none.md"
 (cd "$SR" && HOME=$SH plan_require_same_project "$REPO/docs/demo.md" 2>/dev/null)

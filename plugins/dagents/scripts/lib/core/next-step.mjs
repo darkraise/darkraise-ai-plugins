@@ -13,7 +13,7 @@ import {
   ExitError, basenameOf, dagentsDocsRoot, dagentsHandoffFile, dagentsHandoffFiles, dagentsHandoffKeyCheck, dagentsLedgerDir, dagentsName, dagentsNameKey,
   dagentsNameSpellings, dagentsPath, dagentsResolve, dagentsRoots, dagentsStoresInit, dagentsSubshell, dirnameOf,
   ledgerBlocked, ledgerDone, ledgerLeftInline, planAmendmentsFile, planApplyAmendments, planCheckout, planFinalReviewState, planHeader,
-  planHeaderLine, planLedgerAny, planLocate, planPrimaryRoot, planRequireSameProject,
+  planHeaderLine, planIsCodex, planLedgerAny, planLocate, planPrimaryRoot, planRequireSameProject,
   planTasks, planWorktreeKind, pwd,
 } from './plan.mjs';
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
@@ -913,7 +913,7 @@ function compute(argv, opts) {
     }
     if (tasks.length === 0) fail(3, `no tasks in ${plan} (no heading matching 'Task N')`);
     const total = tasks.length;
-    if (header.split('\n').some((l) => /^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$/.test(l))) host = 'codex';
+    if (planIsCodex(header)) host = 'codex';
     launchCmd = executionLaunch(execution);
     const skill = executionSkill(execution);
     if (complete === 0 && kept === 0 && planFinished(root, rel)) complete = 1;

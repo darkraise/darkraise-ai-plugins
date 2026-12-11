@@ -10,7 +10,7 @@ import { fsPath, msysVar, spawnFound, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dagentsHandoffFiles, dagentsName, dagentsNameKey, dagentsResolve, dagentsStoresInit, dirnameOf, fenceReader,
   isTask, planAmendmentsFile, planAmendmentsReady, planApplyAmendments, planCtx, planEvalLines, planHeader, planHeaderLine, planLedgerAny,
-  planLettered, planLines, planLocate, planPartText, planPrimaryRoot, planScores, planTaskText, planTasks,
+  planIsCodex, planLettered, planLines, planLocate, planPartText, planPrimaryRoot, planScores, planTaskText, planTasks,
 } from './plan.mjs';
 import { readFields, readTabs, registerCovers } from './register.mjs';
 import { specPath } from './roadmap.mjs';
@@ -487,13 +487,11 @@ export function depthSpecFile(file = '') {
   return DEPTHS.includes(word) ? word : 'none';
 }
 
-const CODEX_HOST = /^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$/;
-
 // "depth=<d> spec=<d|none> tasks=<d> reason=<items>" for SRC, a plan with
 // its amendments applied, its Spec resolved against ROOT.
 export function depthPlan(src, root) {
   const header = planHeader(src);
-  const codex = header.some((line) => CODEX_HOST.test(line));
+  const codex = planIsCodex(header.join('\n'));
   const inFence = fenceReader();
   const specLine = header.find((line) => !inFence(line) && line.startsWith('**Spec:**')) ?? '';
   let spec = 'none';
@@ -652,7 +650,7 @@ export function reviewRouteTask(me, plan, ...ids) {
     tmp = fs.mkdtempSync(`${os.tmpdir()}/review-route-`);
     const src = `${tmp}/plan.md`;
     fs.writeFileSync(src, text);
-    if (planHeader(src).some((line) => CODEX_HOST.test(line))) die('a Host: codex plan routes reviews through reference/native-codex.md');
+    if (planIsCodex(planHeader(src).join('\n'))) die('a Host: codex plan routes reviews through reference/native-codex.md');
     if (ids.length === 0) usage();
     let maxTotal = -1;
     let maxRisk = -1;
