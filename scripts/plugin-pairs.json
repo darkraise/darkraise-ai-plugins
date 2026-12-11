@@ -119,6 +119,10 @@
     "reason": "unreviewed drift, seeded 2026-12-11",
     "pin": "cb9b3c61cfbbe3ef7c536e45f9485643e276185a159b3c65af39d9cf17b8006c"
   },
+  "plugins/dforge/scripts/lib/core/hook-input.mjs": {
+    "reason": "stampPath spells the session id as each plugin's turn-end hook does: dforge with ${id//[^A-Za-z0-9]/-}, one dash per character; dagents with tr -c, one per byte",
+    "pin": "52924dfba28f15940fe37aca29ba44ff81e2def26596ad78f02f936ea96a8218"
+  },
   "plugins/dforge/scripts/lib/core/in-flight.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
     "pin": "948f0d8d0075ab55d6b68cc7d91a72d20f939234cf090766a09d779fb549f42e"
