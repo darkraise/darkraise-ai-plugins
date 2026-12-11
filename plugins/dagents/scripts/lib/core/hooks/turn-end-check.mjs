@@ -36,7 +36,7 @@ const AUTO_HOLD_CAP = 3;
 const ENDS_FINISHING = ['Which option?', "Type 'discard' to confirm", 'Must fix before completing', 'Worktree removal refused'];
 const UNKNOWN = '(unknown: the transcript could not be scanned; check your background shells and agents by hand)';
 // The plugin root as a hold reason shows it: cygpath -m's spelling.
-const SHOWN = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
+export const SHOWN = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 
 const st = (p) => (p ? statSync(p, { throwIfNoEntry: false }) : undefined);
 const isFile = (p) => Boolean(st(p)?.isFile());
@@ -111,7 +111,7 @@ async function closedIn(text) {
 
 // The roadmap ROOT reads, when it exists: a roadmap workspace's programme,
 // none in an epic-register workspace, else DOCS/roadmap.md.
-async function roadmapOf(root, docs) {
+export async function roadmapOf(root, docs) {
   let file = `${docs}/roadmap.md`;
   if (exists(`${root}/.dagents/sdd/workspace.json`) || exists(`${root}/.dagents/sdd/worktree.json`)) {
     const { wsGet, wsTop } = await import('../workspace.mjs');

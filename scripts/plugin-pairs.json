@@ -20,8 +20,8 @@
     "pin": "97e0d8f787920f7d9b0abef6138b67725630f0aa412c798c41158a26f5e11018"
   },
   "plugins/dforge/hooks/hooks.json": {
-    "reason": "dforge adds a darkmem push on Stop and gates only its QA seat on SubagentStop; dagents has no darkmem and gates all 15 implementers; both carry the 30 s prompt-hook bound and register hook edit and hook stop",
-    "pin": "de791619be65c424e064be5915791a6bb202e3bceb32b656345105887992e639"
+    "reason": "dforge adds a darkmem push on Stop and gates only its QA seat on SubagentStop; dagents has no darkmem and gates all 15 implementers; both carry the 30 s prompt-hook bound and register hook edit and one sync hook stop",
+    "pin": "5c7a9215f552439b6c0dd25fe95de1224ee850b836ad662a3cd9eaf16f7c455c"
   },
   "plugins/dforge/scripts/agy-gate": {
     "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default",
@@ -126,6 +126,18 @@
   "plugins/dforge/scripts/lib/core/hooks/edit.mjs": {
     "reason": "dforge resolves the stores under a catch, so a malformed darkmem config leaves only the profile's globs unread, as ui-edit-hook.sh's subshell did; dagents' stores are local and cannot fail",
     "pin": "c7900774c792002d3573c4071fe238ce571868345131c73f2e49bac820d72213"
+  },
+  "plugins/dforge/scripts/lib/core/hooks/stop.mjs": {
+    "reason": "dforge resolves the turn-end run with AR_RESOLVE=local, then follows a session binding into another repository, and looks the UI check's run up apart; dagents binds runs to their own repository, so one lookup serves both checks",
+    "pin": "d7399e3037beb073abdbc1716079280caafc678eb702ed368a2915b3b1d2d306"
+  },
+  "plugins/dforge/scripts/lib/core/hooks/turn-end-check.mjs": {
+    "reason": "each ports its own turn-end.sh: dforge reads darkmem stores, roadmap closed counts and service rows; dagents follows its own script's order and policies",
+    "pin": "f3ccb87ad25d7fc472d88427b47427485f0e63e1c9d525a5dab9e62a31bb566b"
+  },
+  "plugins/dforge/scripts/lib/core/hooks/ui-check.mjs": {
+    "reason": "each ports its own ui-turn-end.sh: dforge stands down only for work or timer launches and checks ask markers and ledgers (any depth) after the ending; dagents stands down on any launch and checks ask markers and ledgers (depth 2) before fast mode",
+    "pin": "af282ac4d19b4de441d231f9ab06688720dac1347a8fbde0d4868d35f05203f1"
   },
   "plugins/dforge/scripts/lib/core/in-flight.mjs": {
     "reason": "dforge adds service and timer roles from config/services.json and reads launches from its session state file; dagents keeps the plain transcript scan",
@@ -285,11 +297,7 @@
   },
   "plugins/dforge/scripts/turn-start.sh": {
     "reason": "dforge reads its hook fields in one jq call and records the darkmem roadmap closed count each turn; dagents has no darkmem store and reads fields with CR stripped per call",
-    "pin": "f8748baf6f7ce73dff09236874c2fb6d5316fe22a6060314c20fe102ed1d0906"
-  },
-  "plugins/dforge/scripts/ui-turn-end.sh": {
-    "reason": "dforge holds only for work or timer launches and checks ask markers after loading the plan library; dagents holds on any launch, checks ask markers and ledgers earlier and strips CR from every field; both parse input in one jq call and pass early when no UI file differs",
-    "pin": "31b072fe61269e5ef3e0c2a85ed453cea8e3e5100ed1b95b867da4501a412877"
+    "pin": "c0640d6ae2a3dc9d085b5d427d9cf99ada1398c093b0ef45cb0babed1576cbb5"
   },
   "plugins/dforge/scripts/workflow-guard.mjs": {
     "reason": "The two files are the same; the only diff is the renaming of dforge in the sibling list and header",

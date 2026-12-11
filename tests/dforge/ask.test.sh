@@ -141,13 +141,15 @@ rm -f "$TURNS/s-ask.asked"
 . "$HERE/fixtures/hook-run.sh"
 # The Stop hook, as Claude Code runs its registration; the UI check is still
 # its own script.
-END=hook-stop; UIEND="$P/scripts/ui-turn-end.sh"; AR="$P/scripts/auto-run"
+END=hook-stop; UIEND=hook-stop-ui; AR="$P/scripts/auto-run"
 SHOWN="$(cd "$P" && pwd)"; if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m "$SHOWN"); fi
 prompt() { jq -n --arg sid "$1" --arg cwd "${2:-$REPO}" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"; }
 stop_with() { # stop_with <hook> <session> <message> [transcript]
   jq -n --arg sid "$2" --arg cwd "$REPO" --arg msg "$3" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' \
-    | if [ "$1" = hook-stop ]; then hook_input_native | run_hook stop; else bash "$1"; fi
+    | if [ "$1" = hook-stop ]; then hook_input_native | run_hook stop
+      elif [ "$1" = hook-stop-ui ]; then hook_input_native | DFORGE_STOP_ONLY_FOR_TEST=ui run_hook stop
+      else bash "$1"; fi
 }
 stop() { stop_with "$END" "$@"; }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
@@ -203,7 +205,7 @@ sleep 1; prompt s-ar; asked s-ar 'Which width?'
 check "a question does not release the auto-run hold" "$(decision "$(stop s-ar 'Which width?')")" "block"
 (cd "$REPO" && bash "$AR" --session s-ar stop --reason test >/dev/null 2>&1)
 
-# ui-turn-end: a UI change without proof is held unless a question was asked.
+# The UI check: a UI change without proof is held unless a question was asked.
 mkdir -p "$REPO/src" "$REPO/docs/dforge/ui-ux"
 printf '# UI profile\n\n**Platform:** web\n' > "$REPO/docs/dforge/ui-ux/profile.md"
 printf 'export const A = () => <main/>;\n' > "$REPO/src/App.tsx"
@@ -228,7 +230,7 @@ UW="$TMP/ui-ws"; git -C "$REPO" worktree add -q -b feat/ui "$UW"
 ws_hand "$UW" docs/dforge/registers/epics.md
 sleep 1; prompt s-u3 "$UW"
 printf '// ws\n' >> "$UW/src/App.tsx"; git -C "$UW" -c user.name=t -c user.email=t@example.invalid commit -qam 'ui ws'
-uistop() { jq -n --arg cwd "$UW" --arg msg "$1" '{hook_event_name:"Stop",session_id:"s-u3",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | bash "$UIEND"; }
+uistop() { jq -n --arg cwd "$UW" --arg msg "$1" '{hook_event_name:"Stop",session_id:"s-u3",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | hook_input_native | DFORGE_STOP_ONLY_FOR_TEST=ui run_hook stop; }
 check "ui: in a workspace, a UI change without proof is held" "$(decision "$(uistop 'Done.')")" "block"
 sleep 1; (cd "$UW" && CLAUDE_CODE_SESSION_ID=s-u3 bash "$ASK" 'Which colour?' >/dev/null)
 sleep 1; mkdir -p "$UW/docs/dforge"; printf '# Roadmap\n' > "$UW/docs/dforge/roadmap.md"

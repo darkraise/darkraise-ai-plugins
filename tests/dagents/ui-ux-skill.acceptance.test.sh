@@ -15,7 +15,6 @@ LINT="$S/ui-lint"
 PLINT="$S/plan-lint"
 TBRIEF="$S/task-brief"
 LROUTE="$S/lens-route"
-STOPHOOK="$S/ui-turn-end.sh"
 TURNSTART="$S/turn-start.sh"
 AUTORUN="$S/auto-run"
 
@@ -281,7 +280,7 @@ turn_start() { # turn_start <home> <session> <cwd>
 stop_hook() { # stop_hook <home> <session> <cwd> <message> <active> [transcript]
   jq -n --arg sid "$2" --arg cwd "$3" --arg msg "$4" --argjson active "$5" --arg tp "${6:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' \
-    | (cd "$3" && HOME="$1" timeout 60 bash "$STOPHOOK" 2>/dev/null)
+    | (cd "$3" && HOME="$1" DAGENTS_STOP_ONLY_FOR_TEST=ui timeout 120 bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh" 2>/dev/null)
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 NOUI_TRANSCRIPT="$TMP/transcript-plain.jsonl"

@@ -84,15 +84,16 @@ check "hooks.json: the edit hook is synchronous, bash, 30 s" \
   "$(jq -r '.hooks.PostToolUse[0].hooks[0] | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,30"
 
 # --- Stop ---
-END="$HERE/../../plugins/dforge/scripts/ui-turn-end.sh"
 START="$HERE/../../plugins/dforge/scripts/turn-start.sh"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
 prompt() { # prompt <session>
   jq -n --arg sid "$1" --arg cwd "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"
 }
+# The UI check alone: the stop's turn-end check is turn-end.test.sh's.
+ui_stop() { DFORGE_STOP_ONLY_FOR_TEST=ui hook_stop; }
 stop() { # stop <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | ui_stop
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 
@@ -191,7 +192,7 @@ TT=$(git -C "$TR" rev-parse "$TA^{tree}")
 rm -f "$TR/.git/objects/${TT:0:2}/${TT:2}"
 TTOP=$(git -C "$TR" rev-parse --show-toplevel)
 printf '%s\n%s\n%s\t%s\n' "$(cd "$TR" && cd "$(git rev-parse --git-common-dir)" && pwd)" "$TTOP" "$TA" "$TTOP" > "$HOME/.claude/dforge/sessions/turns/s-tree.refs"
-out=$(jq -n --arg cwd "$TR" '{hook_event_name:"Stop",session_id:"s-tree",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"Done."}' | bash "$END")
+out=$(jq -n --arg cwd "$TR" '{hook_event_name:"Stop",session_id:"s-tree",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"Done."}' | ui_stop)
 check "stop: a base whose tree cannot be read is held" \
   "$(decision "$out")|$(jq -r .reason <<<"$out" 2>/dev/null | grep -c 'cannot list the UI files changed')" "block|1"
 
@@ -216,15 +217,15 @@ printf 'The proof holds.\n\nVerdict: ship %s\n' "$fp" > "$PR/t.judge.md"
 printf '\n**Judge:** ship %s — %s/t.judge.md\n' "$fp" "$PR" >> "$PR/t.md"
 check "stop: a passing proof releases the hold" "$(stop s-6 'Done.')" ""
 
-check "hooks.json registers the UI Stop check once" \
-  "$(jq -r '[.hooks.Stop[0].hooks[].command | select(contains("ui-turn-end.sh"))] | length' "$HOOKS")" "1"
-check "hooks.json: the Stop check is synchronous, bash, 60 s" \
-  "$(jq -r '.hooks.Stop[0].hooks[] | select(.command | contains("ui-turn-end.sh")) | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,60"
-check "hooks.json: hook stop stays the first Stop hook" \
+check "hooks.json: one sync Stop hook, then the async darkmem push" \
+  "$(jq -r '[.hooks.Stop[0].hooks[] | .async] | map(tostring) | join(",")' "$HOOKS")" "false,true"
+check "hooks.json: the sync Stop hook is bash, 120 s" \
+  "$(jq -r '.hooks.Stop[0].hooks[] | select(.async == false) | [.shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "bash,120"
+check "hooks.json: hook stop is the first Stop hook" \
   "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop'
 check "hooks.json: the description names the UI hooks" "$(jq -r .description "$HOOKS" | grep -c 'UI proof')" "1"
 
-# --- ui-turn-end.sh stands down for handoffs, questions and finite work (row 29) ---
+# --- the UI check stands down for handoffs, questions and finite work (row 29) ---
 sleep 1; prompt u-9
 printf '// changed\n' >> src/App.tsx
 check "a UI change with no proof: held" "$(decision "$(stop u-9 'Task 2 is done.')")" "block"
@@ -258,7 +259,7 @@ jq -nc '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_
 check "finite background work stands down" "$(decision "$(stop u-9 'Waiting for the suite.' false "$BGT")")" "none"
 LT="$TMP/ui-last.jsonl"
 jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"Stopping here.\n\nUI proof: pending — needs the device"}]}}' > "$LT"
-out=$(jq -nc --arg tp "$LT" --arg cwd "$REPO" '{session_id:"u-9",cwd:$cwd,transcript_path:$tp,stop_hook_active:false}' | bash "$END")
+out=$(jq -nc --arg tp "$LT" --arg cwd "$REPO" '{session_id:"u-9",cwd:$cwd,transcript_path:$tp,stop_hook_active:false}' | ui_stop)
 check "no last_assistant_message: the transcript's pending line releases" "$(decision "$out")" "none"
 git checkout -q -- src/App.tsx
 

@@ -15,7 +15,7 @@ NS="$SCRIPTS/next-step"
 START="$SCRIPTS/turn-start.sh"
 . "$HERE/fixtures/hook-run.sh"
 END=hook_stop
-UIEND="$SCRIPTS/ui-turn-end.sh"
+UIEND=hook_stop_ui
 . "$HERE/fixtures/darkmem-stores.sh"
 PATHP="$SCRIPTS/$PATHCMD"
 
@@ -351,7 +351,7 @@ prompt() { jq -n --arg sid "$1" --arg cwd "$2" '{hook_event_name:"UserPromptSubm
 stop() { # stop <hook script> <session> <cwd> <last message>
   jq -n --arg sid "$2" --arg cwd "$3" --arg msg "$4" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' \
-    | if [ "$1" = hook_stop ]; then hook_stop; else bash "$1"; fi
+    | if [ "$1" = hook_stop ]; then hook_stop; elif [ "$1" = hook_stop_ui ]; then DFORGE_STOP_ONLY_FOR_TEST=ui hook_stop; else bash "$1"; fi
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 begin_turn() { sleep 1; prompt "$1" "$TOP"; sleep 1; }
@@ -373,7 +373,7 @@ make_hold() { # make_hold <hook script> [done] — what the hook holds the turn 
 }
 HANDTYPED=$'Stopping here.\n\n## Next session\n\n**Status:** typed by hand.\n**Next:** typed by hand.'
 hooks="$END $UIEND"
-names=("hook stop" "ui-turn-end.sh")
+names=("hook stop" "the UI check")
 
 a7() { # a7 <label> <hook> <plan to run next-step for>
   local label=$1 hook=$2 plan=$3 sid

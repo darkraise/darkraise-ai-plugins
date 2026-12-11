@@ -10,7 +10,7 @@ PFX="A9: "
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 P="$HERE/../../plugins/$PL"
 . "$HERE/fixtures/hook-run.sh"
-ASK="$P/scripts/ask"; START="$P/scripts/turn-start.sh"; END=hook_stop; UIEND="$P/scripts/ui-turn-end.sh"
+ASK="$P/scripts/ask"; START="$P/scripts/turn-start.sh"; END=hook_stop; UIEND=hook_stop_ui
 AR="$P/scripts/auto-run"; PLIB="$P/scripts/lib/plan.sh"
 # The plugin root as the hooks show it in a hold reason.
 SHOWN="$(cd "$P" && pwd)"
@@ -43,7 +43,7 @@ turn() { prompt "$1"; back "$TURNS/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')" 
 stop_with() { # stop_with <script> <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$2" --arg cwd "$CWD" --arg msg "$3" --argjson active "${4:-false}" --arg tp "${5:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' \
-    | if [ "$1" = hook_stop ]; then hook_stop; else bash "$1"; fi
+    | if [ "$1" = hook_stop ]; then hook_stop; elif [ "$1" = hook_stop_ui ]; then DAGENTS_STOP_ONLY_FOR_TEST=ui hook_stop; else bash "$1"; fi
 }
 stop() { stop_with "$END" "$@"; }
 ui_stop() { stop_with "$UIEND" "$@"; }
@@ -253,11 +253,11 @@ for dash in '—' '–' '-'; do
   n=$((n + 1)); SID="sixui-$n"
   turn "$SID"; ui_change "$n"
   set_ledger $'Task 4: implementer inline (assigned; base abc1234)\nTask 4: waiting '"$dash"$' which colour?'
-  check "${PFX}A6: ui-turn-end: a waiting line with '$dash' releases the hold" "$(ui_stop "$SID" 'Which colour should the button be?')" ""
+  check "${PFX}A6: the UI check: a waiting line with '$dash' releases the hold" "$(ui_stop "$SID" 'Which colour should the button be?')" ""
 done
 SID=sixui-ctl; turn "$SID"; ui_change 9
 set_ledger $'Task 4: implementer inline (assigned; base abc1234)\nTask 4: waiting which colour?'
-check "${PFX}A6: ui-turn-end: a waiting line with no dash releases nothing" "$(decision "$(ui_stop "$SID" 'Which colour should the button be?')")" "block"
+check "${PFX}A6: the UI check: a waiting line with no dash releases nothing" "$(decision "$(ui_stop "$SID" 'Which colour should the button be?')")" "block"
 
 # --- A8: what a hold names ---
 mid_reason=$(reason "$mid_hold")

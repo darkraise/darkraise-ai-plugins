@@ -237,8 +237,8 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   hook nonode "$END"
   check "turn-end, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
 
-  # ui-turn-end.sh: a UI change without proof, and a bound run
-  UIEND="$S/ui-turn-end.sh"
+  # hook stop's UI check: a UI change without proof, and a bound run
+  UIEND=hook-stop
   RU="$TE/ui-repo"; repo "$RU"
   mkdir -p "$RU/src" "$RU/docs/dforge/ui-ux"
   printf 'export const App = () => <main>Hi</main>;\n' > "$RU/src/App.tsx"
@@ -249,17 +249,20 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   git -C "$RU" commit -q -am 'ui change'
   stop_payload "$RU" s-u 'Done.'
   hook full "$UIEND"
-  check "ui-turn-end, a UI change without proof, node on PATH: holds" "$(result)" "0|block"
+  check "hook stop, a UI change without proof, node on PATH: holds" "$(result)" "0|block"
   hook nonode "$UIEND"
-  check "ui-turn-end, a UI change without proof, no node: exit 0 and no output" "$(silent)" "0|0"
+  check "hook stop, a UI change without proof, no node: exit 0 and no output" "$(silent)" "0|0"
   DFORGE_IMPL=sh hook nonode "$UIEND"
-  check "Stop hooks pass silently without node with DFORGE_IMPL=sh: ui-turn-end, a UI change without proof" "$(silent)" "0|0"
+  check "Stop hooks pass silently without node with DFORGE_IMPL=sh: hook stop, a UI change without proof" "$(silent)" "0|0"
   beat s-u
   (cd "$RU" && bash "$AR" --session s-u start --spec docs/s.md --register docs/r.md >/dev/null 2>&1)
+  DFORGE_STOP_ONLY_FOR_TEST=ui hook full "$UIEND"
+  check "hook stop's UI check, a bound run, node on PATH: stands down" "$(silent)" "0|0"
   hook full "$UIEND"
-  check "ui-turn-end, a bound run, node on PATH: stands down" "$(silent)" "0|0"
+  check "hook stop, a bound run and a UI change: turn-end's sentinel hold alone" \
+    "$(result):$(jq -r .reason < "$TE/out" | grep -c 'Auto run: clearing'):$(jq -r .reason < "$TE/out" | grep -c 'Prove phase')" "0|block:1:0"
   hook nonode "$UIEND"
-  check "ui-turn-end, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
+  check "hook stop, a bound run, no node: exit 0 and no output" "$(silent)" "0|0"
 
   # session-start.sh: the requirement line
   SS="$S/session-start.sh"
@@ -308,12 +311,9 @@ printf '%s %s\n' "$pass" "$((fail + 1))" > "$TMP/te.counts"
   printf '// another change\n' >> "$RU/src/App.tsx"
   stop_payload "$RU" s-v 'Done.'
   hook full "$UIEND"
-  check "ui-turn-end, a UI change without proof, node 22 or newer: holds" "$(result)" "0|block"
-  start_payload "$RU" s-v startup
-  DFORGE_NODE_VERSION_FOR_TEST=20.11.0 hook full "$SS"
-  stop_payload "$RU" s-v 'Done.'
-  hook full "$UIEND"
-  check "ui-turn-end, a UI change without proof, node 20: exit 0 and no output" "$(silent)" "0|0"
+  check "hook stop, a UI change without proof, node 22 or newer: holds" "$(result)" "0|block"
+  DFORGE_NODE_VERSION_FOR_TEST=20.0.0 hook full "$UIEND"
+  check "hook stop, a UI change without proof, node 20: exit 0 and no output" "$(silent)" "0|0"
   start_payload "$RL" s-l resume
   hook full "$SS"
   check "session-start, node 22 or newer again: no requirement line, the marker removed" \

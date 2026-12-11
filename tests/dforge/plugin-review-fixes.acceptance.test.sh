@@ -476,7 +476,7 @@ u_edit() { # u_edit <session> <transcript>
 u_stop() { # u_stop <session> <message> [transcript]
   jq -n --arg sid "$1" --arg cwd "$R17" --arg msg "$2" --arg tp "${3:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$S/ui-turn-end.sh"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | DFORGE_STOP_ONLY_FOR_TEST=ui bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh"
 }
 said() { jq -nc --arg t "$1" --arg ts "$2" '{type:"assistant",timestamp:$ts,message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 findings() { jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null | grep -c 'img-alt'; }
@@ -532,11 +532,11 @@ check "A23: a pending line with no reason is still held" "$(decision "$(u_stop u
 UWT="$TMP/u-wt"; git -C "$R17" worktree add -q -b u-wt "$UWT"; mkdir -p "$UWT/.dforge/handoff"
 sleep 1; u_prompt u-wt1
 printf '// change wt1\n' >> "$R17/src/App.tsx"; git -C "$R17" commit -qam 'ui change wt1'
-check "ui-turn-end A7: held on a UI change" "$(decision "$(u_stop u-wt1 'Done.')")" "block"
+check "UI check A7: held on a UI change" "$(decision "$(u_stop u-wt1 'Done.')")" "block"
 sleep 1; u_prompt u-wt2
 printf '// change wt2\n' >> "$R17/src/App.tsx"; git -C "$R17" commit -qam 'ui change wt2'
 sleep 1; printf '# Handoff\n\n## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.\n' > "$UWT/.dforge/handoff/stored.md"
-check "ui-turn-end A7: the worktree's block releases" "$(decision "$(u_stop u-wt2 $'## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.')")" "none"
+check "UI check A7: the worktree's block releases" "$(decision "$(u_stop u-wt2 $'## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.')")" "none"
 git -C "$R17" worktree remove --force "$UWT"
 
 # --- A21: session start is bounded when darkmem never answers ---
