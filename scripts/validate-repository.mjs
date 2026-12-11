@@ -3,6 +3,7 @@ import { resolve, relative, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { renamePath } from './dagents-rename.mjs';
 import { lintTree } from './lint-portability.mjs';
+import { pairFailures } from './check-plugin-pairs.mjs';
 
 const maintained = ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge'];
 const NAMESPACED = ['dforge', 'dagents'];
@@ -315,6 +316,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const errors = [...validateRepository(root)];
   for (const name of maintained) if (existsSync(resolve(root, 'plugins', name, 'config/schema.mjs'))) errors.push(...await validateSchema(root, name));
   errors.push(...lintTree(root));
+  errors.push(...pairFailures(root));
   if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
   else console.log('Repository catalogs, manifests, versions, bundled links and the settings schema are valid.');
 }

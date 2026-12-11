@@ -6,7 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { failAt, home, isoNow, naming, now, pause } from '../../../plugins/dagents/scripts/lib/core/env.mjs';
-import { msysDir, msysPwd, msysVar, readLines, toNative, writeText } from '../../../plugins/dagents/scripts/lib/core/paths.mjs';
+import { msysDir, msysPwd, msysVar, readLines, spawnFound, toNative, writeText } from '../../../plugins/dagents/scripts/lib/core/paths.mjs';
+import { reportInternalError } from '../../../plugins/dagents/scripts/lib/core/run.mjs';
+import { collectStderr } from './core-harness.mjs';
 
 const envModule = fileURLToPath(new URL('../../../plugins/dagents/scripts/lib/core/env.mjs', import.meta.url));
 
@@ -145,4 +147,18 @@ test('msys-pwd', t => {
   assert.equal(msysPwd(target), spelled);
   assert.equal(spy.mock.callCount(), 0, 'cached');
   assert.throws(() => msysPwd(`${dir}/missing`), /cannot resolve the directory/);
+});
+
+// libuv hands a child its stdin pipe as a socketpair on Unix, so a FIFO test alone passes either way.
+test('A11: spawnFound gives no stdin pipe', { skip: process.platform === 'win32' && 'isFIFO is false on win32 either way' }, () => {
+  const r = spawnFound('node', ['-e', 'const s = require("fs").fstatSync(0); process.stdout.write(String(s.isFIFO() || s.isSocket()))'], { encoding: 'utf8' });
+  assert.equal(r.stdout, 'false');
+});
+
+test('A11: the EPERM and EACCES hint', () => {
+  const hint = 'The host blocked a subprocess or file access. Use the host permission flow; if it stays blocked, preserve progress and state the next action in chat.\n';
+  for (const code of ['EPERM', 'EACCES']) {
+    const { stderr } = collectStderr(() => reportInternalError('x', Object.assign(new Error('e'), { code })));
+    assert.ok(stderr.endsWith(hint), `${code}: ${stderr}`);
+  }
 });

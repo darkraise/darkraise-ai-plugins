@@ -9,7 +9,8 @@ explicit consent.
 workspace is the isolation: skip the worktree step (dagents:using-git-worktrees
 Step 0 cuts the plan's branch in the workspace, or keeps the lane's) and skip
 the finish question below, because `scripts/finish-choice next` decides the
-finish there: a plan merges into the workspace branch.
+finish there: a plan merges into the workspace branch. Workspaces and lanes:
+[workspaces.md](../../../reference/workspaces.md).
 
 **An in-place auto run** (`scripts/auto-run status` prints `isolation in-place`)
 works beside the user's uncommitted changes, the carried paths

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dagents/scripts/lib/core/usage-marker.mjs';
+import * as D from '../../../plugins/dforge/scripts/lib/core/context.mjs';
 import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
@@ -418,11 +419,11 @@ test('diff: windows, budgets and settings', () => {
     for (const vars of [OPUS, 'claude-haiku-4-5', 'gpt-x', 'claude-next'].includes(m) ? [{}, { CLAUDE_CODE_SESSION_ID: 'w240' }, { CTX_TRANSCRIPT: F.t('w240') },
       { CLAUDE_PROJECT_DIR: `${tmp}/proj` }, { CLAUDE_CONFIG_DIR: `${tmp}/cfg`, CLAUDE_PROJECT_DIR: `${tmp}/proj4` }, { DAGENTS_BUDGET: '1' }] : [{}]) {
       cases.push(
-        c('ctx_model_window', vars, `ctx_model_window ${q(m)}`, () => C.ctxModelWindow(m), 'line'),
-        c('ctx_window', vars, `ctx_window ${q(m)}`, () => C.ctxWindow(m), 'line'),
-        c('ctx_budget', vars, `ctx_budget ${q(m)}`, () => C.ctxBudget(m), 'line'),
-        c('ctx_final_budget', vars, `ctx_final_budget ${q(m)}`, () => C.ctxFinalBudget(m), 'line'),
-        ...['', 'strict', 'relaxed'].map((mode) => c('ctx_plan_budget', vars, `ctx_plan_budget ${q(m)} ${q(mode)}`, () => C.ctxPlanBudget(m, mode), 'line')),
+        c('ctx_model_window', vars, `ctx_model_window ${q(m)}`, () => C.ctxModelWindow(m), 'found'),
+        c('ctx_window', vars, `ctx_window ${q(m)}`, () => C.ctxWindow(m), 'found'),
+        c('ctx_budget', vars, `ctx_budget ${q(m)}`, () => C.ctxBudget(m), 'found'),
+        c('ctx_final_budget', vars, `ctx_final_budget ${q(m)}`, () => C.ctxFinalBudget(m), 'found'),
+        ...['', 'strict', 'relaxed'].map((mode) => c('ctx_plan_budget', vars, `ctx_plan_budget ${q(m)} ${q(mode)}`, () => C.ctxPlanBudget(m, mode), 'found')),
       );
     }
   }
@@ -587,4 +588,29 @@ test('budget-line: ctxLine equals the line context-size prints', () => {
   assert.equal(shell.stdout, 'budget: 240k of 300k (79%) — ok — source: record\n');
   assert.equal(`${node.line}\n`, shell.stdout);
   assert.equal(node.status, shell.status);
+});
+
+test('A10: the recorded window sets the budget', () => {
+  const model = 'claude-sonnet-5-5';
+  const record = json({ session: 's-1', updated: NOW * 1000, window: 200000, model, partial: false, launches: [] });
+  const files = ['dagents', 'dforge'].map((p) => `${F.home}/.claude/${p}/sessions/state/s-1.json`);
+  for (const f of files) write(f, record);
+  const env = { ...BASE, CLAUDE_CODE_SESSION_ID: 's-1', DFORGE_NO_SETTINGS: '1' };
+  try {
+    assert.equal(inProcess(F.main, env, () => C.ctxWindow(model)), '200000');
+    const budget = inProcess(F.main, env, () => C.ctxBudget(model));
+    assert.equal(budget, inProcess(F.main, env, () => D.ctxBudget(model)));
+    assert.equal(budget, '46000');
+  } finally {
+    for (const f of files) fs.rmSync(f, { force: true });
+  }
+});
+
+test('A10: an unknown model has no window', () => {
+  assert.equal(inProcess(F.main, { ...BASE }, () => C.ctxModelWindow('gpt-x')), null);
+  const watched = WATCHED();
+  const saved = tree(watched);
+  const r = inProcess(F.main, { ...BASE, CLAUDE_CODE_SESSION_ID: 'u240' }, () => C.ctxLine());
+  restore(watched, saved);
+  assert.deepEqual(r, { line: "budget: 240k measured — unknown — the model's window is unknown", status: 3 });
 });

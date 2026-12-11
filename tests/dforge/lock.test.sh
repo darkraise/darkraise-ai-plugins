@@ -139,5 +139,42 @@ else
   printf 'skip - a background child of the locked command does not keep the lock: no flock\n'
 fi
 
+if command -v flock >/dev/null 2>&1; then
+  # The command's own 75 is its status, not a busy flock.
+  err=$(dr_locked "$TMP/s" bash -c 'exit 75' 2>&1); status=$?
+  check "under flock: a command exiting 75 returns 75, quietly" "$status:$err" "75:"
+  # A busy marker a killed holder left is cleared by the next holder.
+  : > "$TMP/m.flock-busy"
+  err=$(dr_locked "$TMP/m" touch "$TMP/m-ran" 2>&1); status=$?
+  check "under flock: a stale busy marker does not stop the lock" \
+    "$status:$err:$([ -e "$TMP/m-ran" ] && echo ran):$([ -e "$TMP/m.flock-busy" ] && echo marker || echo none)" "0::ran:none"
+  # A lock file that cannot be opened fails, runs nothing and frees the directory.
+  mkdir "$TMP/d.lock"
+  err=$(dr_locked "$TMP/d" touch "$TMP/d-ran" 2>&1); status=$?
+  check "under flock: a lock file that cannot be opened fails with its reason" \
+    "$status:$(grep -c 'd.lock: Is a directory' <<<"$err")" "1:1"
+  check "under flock: a lock file that cannot be opened runs nothing and frees the directory" \
+    "$([ -e "$TMP/d-ran" ] && echo ran || echo no):$([ -e "$TMP/d.lockd" ] && echo held || echo free)" "no:free"
+else
+  printf 'skip - under flock: a command exiting 75, a stale busy marker, an unopenable lock file: no flock\n'
+fi
+
+# A25: nine writers racing at the default wait all get the lock in turn.
+printf '0\n' > "$TMP/c"
+pids=()
+for _ in 1 2 3 4 5 6 7 8 9; do
+  dr_locked "$TMP/nine" bash -c 'n=$(cat "$0"); echo $((n + 1)) > "$0"' "$TMP/c" & pids+=($!)
+done
+statuses=""
+for p in "${pids[@]}"; do wait "$p"; statuses="$statuses$?"; done
+check "A25: nine concurrent writers all get the lock" "$(cat "$TMP/c"):$statuses" "9:000000000"
+
+# A missing parent directory fails at once with its reason, running nothing.
+t0=$SECONDS
+err=$(dr_locked "$TMP/no-such-dir/x" touch "$TMP/ran" 2>&1 >/dev/null); status=$?
+check "a missing parent directory: fails with its reason" "$status:$err" "1:$TMP/no-such-dir/x.lockd: No such file or directory"
+check "a missing parent directory: fails at once" "$((SECONDS - t0 < 2))" "1"
+check "a missing parent directory: the command does not run" "$([ -e "$TMP/ran" ] && echo ran || echo no)" "no"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

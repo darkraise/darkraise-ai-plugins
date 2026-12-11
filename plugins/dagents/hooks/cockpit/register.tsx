@@ -481,6 +481,7 @@ export const register: Register = on => {
     S.poll = $.clock.every(POLL_MS, () => void pollTick($).catch(() => undefined))
     await readSession($, true)
     await sweepSnapshots($).catch((error: unknown) => $.ui.toast(`dagents: the check for model switch snapshots other sessions left failed: ${error instanceof Error ? error.message : String(error)}.`))
+    await writeSessionState($)
 
     return next(e)
   })
@@ -728,7 +729,7 @@ export const register: Register = on => {
     // A plain `Process: fast` covers its own request only; a new one from the
     // person ends it, unless a `Process: fast (session)` line is in force.
     if ((e.origin === undefined || NEW_CHAIN_ORIGINS.has(e.origin.kind)) && !(await read($, isFastSession))) await update($, isFastMode, () => false)
-    return next(e)
+    return submitted($, await next(e))
   }).catch(($, e, next) => next(e))
 
   // A main turn begins: the Now row starts its clock.
@@ -809,6 +810,7 @@ export const register: Register = on => {
       const effort = typeof e.effort === 'string' ? e.effort : null
       const before = await read($, engine)
       if (before.model !== e.model || before.effort !== effort) await update($, engine, now => ({ ...now, model: e.model, effort }))
+      if (before.model !== e.model) await writeSessionState($)
       const step = e.index + 1
       await update($, activity, now => (now.kind === 'idle' || now.kind === 'failed' || now.step === step ? now : { ...now, step }))
     }
@@ -3559,6 +3561,48 @@ async function beat($: EngineInterface, isEnded = false) {
   })()
   if (!isEnded) S.beating = write
   await write
+}
+
+// The session facts the scripts read in place of a transcript scan
+// (scripts/lib/session-state.sh): written whole to its final path, since a
+// mod cannot rename, so a reader meeting a half-written file falls back.
+let sessionStateWrites: Promise<void> = Promise.resolve()
+
+// One write at a time: two hooks writing at once could leave the older facts last.
+function writeSessionState($: EngineInterface): Promise<void> {
+  const written = sessionStateWrites.then(() => writeSessionStateNow($))
+  sessionStateWrites = written.catch(() => undefined)
+  return written
+}
+
+async function writeSessionStateNow($: EngineInterface) {
+  try {
+    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+    if (!home) return
+    const session = await $.session.id()
+    const window = await $.session.usage().then(
+      figures => figures.context.window,
+      () => null,
+    )
+    const model = (await read($, engine)).model ?? (await $.session.model().catch(() => null))
+    const state = {
+      session,
+      updated: await $.clock.now(),
+      window: typeof window === 'number' && window > 0 ? window : null,
+      model: model ?? null,
+    }
+    await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dagents/sessions/state/${session.replace(/[^A-Za-z0-9]/g, '-')}.json`, `${JSON.stringify(state)}\n`)
+  } catch {
+    // No file: the scripts take the window from the transcript's model. A
+    // failed rewrite leaves the last file, whose window they still read.
+  }
+}
+
+// Rewritten on each prompt, so a session that started without the file (a
+// /clear runs no session start) has one from its first turn.
+async function submitted<T>($: EngineInterface, result: T): Promise<T> {
+  await writeSessionState($)
+  return result
 }
 
 // A main turn of the bound run that ended on an API error (the transcript's last

@@ -71,6 +71,7 @@ export const MAP = {
     [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
     [['lib/auto-run.sh'], ['auto-run', 'session', 'context']],
     [['lib/session-live.sh'], ['session']],
+    [['lib/session-state.sh'], ['session']],
     [['lib/finish-lock.sh'], ['finish-lock']],
     [['lib/lock.sh'], ['lock']],
     [['lib/roots.sh', 'lib/plan.sh', 'lib/dagents-dir.sh'], ['plan']],

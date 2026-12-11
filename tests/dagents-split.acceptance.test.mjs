@@ -322,12 +322,12 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
     g('reset', '-q', '--hard', base);
     return value;
   };
-  const ROOT_SCRIPTS = ['test-all', 'test-shards', 'validate-repository', 'lint-portability', 'dagents-rename'].map(name => `scripts/${name}.mjs`);
+  const ROOT_SCRIPTS = ['test-all', 'test-shards', 'validate-repository', 'lint-portability', 'dagents-rename', 'check-plugin-pairs'].map(name => `scripts/${name}.mjs`);
   for (const file of ['plugins/dflow/x.md', 'plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md', 'README.md2', 'tests/dforge/x.test.sh', 'tests/dflow/x.test.mjs', 'tests/x.test.mjs', 'scripts/release.mjs']) {
     assert.equal(decide(file), 'false', `${file} starts a dagents job`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request) starts a dagents job`);
   }
-  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', 'tests/fixtures/x.md', ...ROOT_SCRIPTS, '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
+  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', 'tests/fixtures/x.md', ...ROOT_SCRIPTS, 'scripts/plugin-pairs.json', '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
   assert.equal(decide('tests/dforge/x.test.sh', 'workflow_dispatch'), 'false', 'a slice dispatch compares against from');
   // A full run compares against the last green full run, whatever its event.
   for (const event of ['workflow_dispatch', 'schedule']) {

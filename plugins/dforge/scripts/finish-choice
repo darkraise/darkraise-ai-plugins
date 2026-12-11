@@ -46,6 +46,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/plan.sh"
 . "$HERE/lib/lock.sh"
 . "$HERE/lib/workspace.sh"
+. "$HERE/lib/session-live.sh"
 
 usage() { sed -n '/^# Usage:/,/^# FINISH_CHOICE_NOW/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "finish-choice needs jq" >&2; exit 2; }
@@ -100,6 +101,12 @@ valid_action() {
 write() {
   local filter=$1 current='{}' tmp
   shift
+  # A no-plan record names the session it was written for: next-step clears
+  # it for that session, or once that session is gone.
+  if [ -z "$plan" ]; then
+    filter="($filter) | if \$sid == \"\" then del(.session) else .session = \$sid end"
+    set -- "$@" --arg sid "$(session_current)"
+  fi
   [ -s "$file" ] && current=$(cat "$file")
   tmp=$(mktemp "$file.XXXXXX") || return 1
   if jq "$@" "$filter" <<<"$current" > "$tmp" && mv -f "$tmp" "$file"; then return 0; fi

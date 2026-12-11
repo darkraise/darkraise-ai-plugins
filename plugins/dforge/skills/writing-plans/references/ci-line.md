@@ -19,13 +19,16 @@ one line per row, so every task reaches them through its brief or the
 ## The Early CI line
 
 Offer the early CI run only when the CI line names an uncovered platform.
-Write no `**Early CI:**` line when every platform is covered.
+Write no `**Early CI:**` line when every platform is covered; an auto run
+of such a plan then runs every heavy command on this machine.
 
 Attended, ask with the multiple-choice prompt once the plan's task count is
 known. The options are `No early run (Recommended)`, the first point and the
 midway point. Name each point concretely as `after task <n>`. Say that an early run
 pushes the branch and starts the workflow but never opens a pull request;
-your human partner's answer is the consent.
+your human partner's answer is the consent. In an auto run an early-run
+answer also lets the final review push the branch for its heavy run, and
+`No early run` keeps every heavy command of the run on this machine.
 
 A point other than "No early run" is written with today's date, as
 `**Early CI:** after task <n> — consented <YYYY-MM-DD>`.

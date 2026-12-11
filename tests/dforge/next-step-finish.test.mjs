@@ -471,10 +471,14 @@ await npNs('--notes naming the handoff itself', NREPO2, ['--notes', `${HO}/${K('
 // --- --complete, --kept and --launch-in; the finish records ---
 write(`${NREPO2}/.dforge/sdd/finish.json`, '{"answer":"merge"}\n');
 write(`${WT}/.dforge/sdd/finish.json`, '{"blocked":{"case":"x"},"action":"pr"}\n');
-await npNs('--complete, the record removed and a blocked one kept', WT, ['--complete', P('start')], CALL);
+await npNs("--complete keeps the primary's record with no session and a blocked one", WT, ['--complete', P('start')], CALL);
+check("--complete keeps the primary's record with no session", exists(`${NREPO2}/.dforge/sdd/finish.json`) ? 'kept' : 'gone', 'kept');
+check('--complete keeps a blocked record', exists(`${WT}/.dforge/sdd/finish.json`) ? 'kept' : 'gone', 'kept');
 write(`${NREPO2}/.dforge/sdd/finish.json`, '[1]\n');
 write(`${WT}/.dforge/sdd/finish.json`, '{"blocked":false}\n');
-await npNs('--kept, a non-object and an unblocked record removed', WT, ['--kept', P('kept')], CALL);
+await npNs("--kept keeps the primary's record with no session and removes an unblocked one", WT, ['--kept', P('kept')], CALL);
+check("--kept keeps the primary's non-object record", exists(`${NREPO2}/.dforge/sdd/finish.json`) ? 'kept' : 'gone', 'kept');
+check("--kept removes the caller's unblocked record", exists(`${WT}/.dforge/sdd/finish.json`) ? 'kept' : 'gone', 'gone');
 write(`${NREPO2}/.dforge/sdd/finish.json`, 'not json\n');
 await npNs('--kept, unparsable record removed', NREPO2, ['--kept', P('kept')], CALL);
 await npNs('--complete --launch-in', NREPO2, ['--complete', '--launch-in', WT, P('start')], CALL);
