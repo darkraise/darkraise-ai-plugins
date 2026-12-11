@@ -197,7 +197,7 @@
   },
   "plugins/dforge/scripts/lib/lock.sh": {
     "reason": "dagents' copy differs only in three comments: no darkmem mention, and the earlier-release note names dagents-migrate's locks",
-    "pin": "ceaeeb142653fb4da66ab75cb460db6a45c1841d0491f3319e662a5ec153334e"
+    "pin": "629b91986d409e90aa9ae3716be6f9460a4990df6f3d517c4d7fcf3bff176108"
   },
   "plugins/dforge/scripts/lib/plan.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
