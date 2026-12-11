@@ -41,5 +41,13 @@ ss_prune
 check "ss_prune deletes a file untouched for 31 days" "$([ -e "$SD/old.json" ] && echo kept || echo deleted)" "deleted"
 check "ss_prune keeps one from today" "$([ -e "$SD/new.json" ] && echo kept || echo deleted)" "kept"
 
+# The prune runs from every session start.
+state old old 200000
+touch -t "$(date -u -r $(( $(date +%s) - 31 * 86400 )) +%Y%m%d%H%M 2>/dev/null || date -u -d '-31 days' +%Y%m%d%H%M)" "$SD/old.json"
+printf '{"session_id":"s-9","transcript_path":"%s/t.jsonl","cwd":"%s","source":"startup"}\n' "$TMP" "$TMP" |
+  timeout 60 bash "$HERE/../../plugins/dagents/scripts/session-start.sh" >/dev/null 2>&1
+check "session start prunes a state file untouched for 31 days" "$([ -e "$SD/old.json" ] && echo kept || echo deleted)" "deleted"
+check "session start keeps one from today" "$([ -e "$SD/new.json" ] && echo kept || echo deleted)" "kept"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
