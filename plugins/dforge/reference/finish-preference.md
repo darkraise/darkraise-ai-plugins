@@ -113,6 +113,21 @@ feature's own finish, `next` reads the record as anywhere else.
 and answered with a plain `answer keep`. A later finishing run gets `menu`,
 since no integration choice exists.
 
+## Another session's record
+
+Without `--plan` the record names the session that wrote it. While that is
+another session than this one and still live (its beat fresh or unreadable),
+`set`, `get`, `answer` and `clear` change nothing and exit 4, and `next`
+prints `menu`, then `owner <id>`:
+
+- Before the first change of unplanned work, exit 4 from `get` or `set`: ask
+  nothing; say that this checkout's no-plan record belongs to live session
+  `<id>` and that the finish menu will be shown when the work is done.
+- At finishing, `owner <id>` from `next`: show the menu, carry out the
+  answer, and skip `answer` and `clear`.
+- A blocked finish whose `answer --blocked` exits 4: say what blocked it and
+  that it was not recorded.
+
 ## Blocked cases
 
 When a case applies, record it with
