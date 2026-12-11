@@ -124,8 +124,8 @@
     "pin": "948f0d8d0075ab55d6b68cc7d91a72d20f939234cf090766a09d779fb549f42e"
   },
   "plugins/dforge/scripts/lib/core/lock.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "522de28794588be4bb22c3a0192411334c6535dee8c8ff9b1633b2aae2950fcf"
+    "reason": "dagents' copy differs only in its header comment on the variables lib/lock.sh reads",
+    "pin": "4e86681fcbdb624143944f712994bafa7872df46a11fb1886e8bb7d3f6ab1591"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -197,7 +197,7 @@
   },
   "plugins/dforge/scripts/lib/lock.sh": {
     "reason": "dagents' copy differs only in three comments: no darkmem mention, and the earlier-release note names dagents-migrate's locks",
-    "pin": "629b91986d409e90aa9ae3716be6f9460a4990df6f3d517c4d7fcf3bff176108"
+    "pin": "e8574dbd6ae9853d89e593916920a7dc5a4d256280b7b26aa5c3d0662e604155"
   },
   "plugins/dforge/scripts/lib/plan.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",
