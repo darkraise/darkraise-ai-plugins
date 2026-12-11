@@ -625,6 +625,13 @@ branch auto/a1 main
 auto_push a1 0
 check "A1: an auto run without consent pushes nothing" \
   "$rc|$out|$(on_origin auto/a1)|$(grep -c . "$GH_LOG")" "0|ci: none — auto run without Early CI consent|0|0"
+for line in '**Early CI:** after task 1' '**Early CI:** after task 1 — consented 2026-12'; do
+  LINE=$line awk '/^### Task 1: One$/ { print ENVIRON["LINE"]; print "" } { print }' \
+    "$REPO/docs/dforge/plans/p.md" > "$REPO/docs/dforge/plans/a1u.md"
+  auto_push a1u 0
+  check "A1: an auto run whose Early CI line lacks a dated consent pushes nothing ($line)" \
+    "$rc|$out|$(on_origin auto/a1)|$(grep -c . "$GH_LOG")" "0|ci: none — auto run without Early CI consent|0|0"
+done
 
 branch auto/a18 main
 for status in 1 2 5; do

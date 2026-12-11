@@ -102,6 +102,11 @@ run
 check "no usage: exit 3" "$status" "3"
 posix() { if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
 check "no usage: line" "$out" "budget: unknown of 465k — unknown — no usage entry in $(posix "$T")"
+# With no assistant entry, no model names the window either.
+userline > "$T"
+run
+check "no assistant entry: exit 3" "$status" "3"
+check "no assistant entry: line" "$out" "budget: unknown — unknown — no usage entry in $(posix "$T")"
 
 # --- a postTokens that is no positive integer reads as unknown ---
 # The assistant entry names the model, so the window is known; the boundary
