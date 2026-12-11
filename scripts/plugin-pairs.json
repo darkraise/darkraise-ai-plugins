@@ -137,7 +137,7 @@
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
     "reason": "dforge resolves darkmem stores and dagents keeps every root local; the resolver moved to stores.mjs in both",
-    "pin": "84d9be1c90893389d04768ad9b43a8b6edd56b6c53bc4d720bbc60c77701eecb"
+    "pin": "565bb10867712d429bb5255bb890cd062b58e3a5f5dbb6f90630e7f477b0f804"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -154,6 +154,10 @@
   "plugins/dforge/scripts/lib/core/session.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
     "pin": "626e004b30b0970df364fae54ae235e78d4d877142e37be7e71a9942ae0dce9e"
+  },
+  "plugins/dforge/scripts/lib/core/stores.mjs": {
+    "reason": "dforge resolves darkmem stores; dagents keeps every root in the checkout",
+    "pin": "e0abeb5495054c9ac38738fada65ed07a2ea0f61cddab2d5aa45c4b81a804a30"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
