@@ -245,7 +245,9 @@ from_workspace() {
     blocked) return 1 ;;
     answered) echo menu; return 0 ;;
   esac
-  write '{action: "merge", base: $base, chosenAt: $now, source: "workspace"}' -n --arg base "$wb" --argjson now "$now" ||
+  # Another live session's no-plan record is printed over, never rewritten.
+  foreign_owner >/dev/null ||
+    write '{action: "merge", base: $base, chosenAt: $now, source: "workspace"}' -n --arg base "$wb" --argjson now "$now" ||
     echo "finish-choice: cannot record the workspace merge in $file" >&2
   printf 'merge\nbase %s\n' "$wb"
 }
