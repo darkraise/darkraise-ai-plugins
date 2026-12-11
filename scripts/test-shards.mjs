@@ -253,6 +253,7 @@ export const windowsSeconds = {
   'tests/dagents/fleet.test.sh': 10,
   'tests/dagents/gates-lib.test.sh': 10,
   'tests/dagents/gates-manifest.test.sh': 10,
+  'tests/dagents/hook-budget.test.sh': 40,
   'tests/dagents/hook.test.sh': 370,
   'tests/dagents/impl-stop-gate.test.sh': 70,
   'tests/dagents/in-flight.test.sh': 35,
