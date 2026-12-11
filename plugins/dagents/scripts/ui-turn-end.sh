@@ -18,15 +18,21 @@
 # missing (jq, the turn stamp, a branch head for this checkout) passes.
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# Builtins where they can stand in for a process: most stops leave no UI
+# change, and each process costs tens of milliseconds under Git Bash.
+SCRIPT_DIR=.
+case ${BASH_SOURCE[0]} in */* | *\\*) SCRIPT_DIR=${BASH_SOURCE[0]%[/\\]*} ;; esac
+case $SCRIPT_DIR in /* | [A-Za-z]:[/\\]*) ;; *) SCRIPT_DIR=$PWD/$SCRIPT_DIR ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
-stdin_json="$(cat 2>/dev/null || true)"
-jq -e . >/dev/null 2>&1 <<<"$stdin_json" || exit 0
-session_id=$(jq -r '.session_id // empty' <<<"$stdin_json" | tr -d '\r')
-cwd=$(jq -r '.cwd // empty' <<<"$stdin_json" | tr -d '\r')
-transcript_path=$(jq -r '.transcript_path // empty' <<<"$stdin_json" | tr -d '\r')
-is_retry=$(jq -r '.stop_hook_active // false' <<<"$stdin_json" | tr -d '\r')
+IFS= read -r -d '' stdin_json 2>/dev/null || :
+# One jq call; \037 separates the fields, so an empty one keeps its place.
+fields=$(jq -j '[(.session_id? // ""), (.cwd? // ""), (.transcript_path? // ""), (.stop_hook_active? // false)]
+  | map(tostring) | join("\u001f")' <<<"$stdin_json" 2>/dev/null) || exit 0
+session_id="" cwd="" transcript_path="" is_retry=""
+IFS=$'\037' read -r -d '' session_id cwd transcript_path is_retry <<<"$fields"
+# No field keeps a CR; the here-string adds \n to the last.
+session_id=${session_id//$'\r'/} cwd=${cwd//$'\r'/} transcript_path=${transcript_path//$'\r'/}
+is_retry=${is_retry%$'\n'} is_retry=${is_retry//$'\r'/}
 [ -n "$session_id" ] || exit 0
 . "$SCRIPT_DIR/lib/stand-down.sh"
 ! stand_down_active "$session_id" || exit 0
@@ -39,13 +45,44 @@ stamp="${HOME:-}/.claude/dagents/sessions/turns/$(printf '%s' "$session_id" | tr
 [ ! -e "$stamp.oldnode" ] || exit 0
 [ "$is_retry" = true ] && exit 0
 root=$(git -C "${cwd:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || exit 0
-if (cd "$root" && bash "$SCRIPT_DIR/auto-run" --session "$session_id" pending >/dev/null 2>&1); then exit 0; fi
 
 [ -f "$stamp.refs" ] || exit 0
-base=$(tail -n +3 "$stamp.refs" | tr -d '\r' | TOP=$root awk -F'\t' 'stop { next } $2 == ENVIRON["TOP"] { print $1; stop = 1 }')
+# Lines 3 on: "<commit>\t<checkout>"; this checkout's first one is the base.
+base="" n=0
+while IFS= read -r line || [ -n "$line" ]; do
+  n=$((n + 1))
+  [ "$n" -ge 3 ] || continue
+  line=${line//$'\r'/} top=${line#*$'\t'}
+  [ "$top" != "$line" ] && [ "${top%%$'\t'*}" = "$root" ] || continue
+  base=${line%%$'\t'*}
+  break
+done < "$stamp.refs"
 [ -n "$base" ] || exit 0
 
 . "$SCRIPT_DIR/lib/ui-ux.sh"
+# No UI file differs from the base: ui-proof check would pass, so the stop
+# passes before the transcript scans below, and before auto-run, whose
+# pending run would pass it as well. A base git cannot resolve, or a change
+# list git cannot produce, is left to the check, which holds with its error.
+# Without a profile the globs are the defaults, made of * and plain
+# characters, which match a path in bash as uiux_filter matches it; a path
+# git quotes, and a profile, are left to uiux_changed.
+if git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+  ui_change=""
+  dagents_stores_init "$root"
+  if [ ! -f "$_DAGENTS_DOCS_ROOT/ui-ux/profile.md" ] \
+     && d=$(git -c core.quotepath=off -C "$root" diff --no-renames --name-only "$base" -- 2>/dev/null) \
+     && o=$(git -c core.quotepath=off -C "$root" ls-files -o --exclude-standard 2>/dev/null); then
+    ui_change=none globs=${UIUX_DEFAULT_GLOBS// /$'\n'}
+    while IFS= read -r path; do
+      case $path in '') continue ;; '"'*) ui_change=""; break ;; esac
+      if uiux_is_ui "$path" "$globs"; then ui_change=yes; break; fi
+    done <<<"$d"$'\n'"$o"
+  fi
+  [ "$ui_change" != none ] || exit 0
+  if [ -z "$ui_change" ] && changed=$(uiux_changed "$root" "$base") && [ -z "$changed" ]; then exit 0; fi
+fi
+if (cd "$root" && bash "$SCRIPT_DIR/auto-run" --session "$session_id" pending >/dev/null 2>&1); then exit 0; fi
 active=() act=""
 if [ ! -f "$(uiux_profile "$root")" ]; then
   uiux_ran_skill "$transcript_path" || exit 0
@@ -97,6 +134,7 @@ status=$?
 # Exit 2 means the check could not run (a bad base, no fingerprint); that is
 # not a pass, so it holds like exit 1 and the reason carries the error.
 
+PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 root_shown=$PLUGIN_ROOT
 if command -v cygpath >/dev/null 2>&1; then root_shown=$(cygpath -m "$PLUGIN_ROOT" 2>/dev/null || printf '%s' "$PLUGIN_ROOT"); fi
 named=$(grep -E '^ui-proof: FAIL (scope|coverage)' <<<"$out" | sed 's/^ui-proof: FAIL //' | tr '\n' ';' | cut -c1-300)
