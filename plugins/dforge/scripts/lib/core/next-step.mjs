@@ -760,7 +760,7 @@ function compute(argv, opts) {
     const { kind, action, waiting, stale } = route;
     launchCmd = route.launchCmd;
     launchPlan = route.launchPlan;
-    const staleNote = stale ? `Still assigned to a finished plan: ${stale} — resolve or reassign them with \`scripts/register set\`.` : '';
+    const staleNote = stale ? `Still assigned to a finished plan: ${stale} — resolve or reassign them with \`bash <plugin-root>/scripts/register set\`.` : '';
     nextLine = `Register rows still open (${openN}) in ${regList}: ${rowList}.${staleNote ? ` ${staleNote}` : ''}${action ? ` ${action}` : ''}${routeHeld ? ` In progress elsewhere: ${routeHeld}.` : ''}`;
     if (kind === 'milestone') {
       const [msId, msName] = currentMs.split('\t');
@@ -785,8 +785,8 @@ function compute(argv, opts) {
     const prog = wsGet('programme', ws) ?? '';
     const wsBranch = wsGet('branch', ws) ?? '';
     const base = wsGet('featureBase', ws) ?? '';
-    nextLine = `Nothing is open in the programme \`${prog}\`: run \`scripts/workspace check-finish\` in ${ws}, then finish ${wsBranch} into ${base} with dforge:finishing-a-development-branch.`;
-    prompt = `Finish the feature workspace ${ws} (${wsBranch} into ${base}): run \`scripts/workspace check-finish\` there, then dforge:finishing-a-development-branch.`;
+    nextLine = `Nothing is open in the programme \`${prog}\`: run \`bash <plugin-root>/scripts/workspace check-finish\` in ${ws}, then finish ${wsBranch} into ${base} with dforge:finishing-a-development-branch.`;
+    prompt = `Finish the feature workspace ${ws} (${wsBranch} into ${base}): run \`bash <plugin-root>/scripts/workspace check-finish\` there, then dforge:finishing-a-development-branch.`;
     launchCmd = launchFor('design');
     launch = 1;
   };
@@ -1083,7 +1083,7 @@ function compute(argv, opts) {
     const tBranch = gitStrict(['-C', dir, 'branch', '--show-current']);
     const tWhere = tBranch ? `branch ${tBranch}` : `detached at \`${gitStrict(['-C', dir, 'rev-parse', '--short', 'HEAD'])}\``;
     let claimClause = '';
-    if (sessionId || host === 'claude') claimClause = "Before anything else, claim it with dforge's `scripts/handoff claim` on that file. ";
+    if (sessionId || host === 'claude') claimClause = "Before anything else, claim it with dforge's `bash <plugin-root>/scripts/handoff claim` on that file. ";
     else if (key.startsWith('adhoc-')) claimClause = `When you hand off, pass \`--key ${key}\` to next-step. `;
     let enter = `If your working directory is not \`${dir}\`, enter it first.`;
     // --print writes nothing, so it records no version mismatch either.
