@@ -404,6 +404,16 @@ for row in "fresh S-B" "unreadable S-B" "fresh -"; do
   done
 done
 
+# In a lane off the workspace branch, next prints the workspace merge and
+# leaves another live session's open no-plan record as it was.
+beat_a "$(date +%s)"
+LREC="$(git -C "$FLANE" rev-parse --show-toplevel | tr -d '\r')/.dforge/sdd/finish.json"
+(cd "$FLANE" && CLAUDE_CODE_SESSION_ID=S-A bash "$SCRIPT" set pr >/dev/null)
+cp "$LREC" "$TMP/lane.json"
+out=$(cd "$FLANE" && CLAUDE_CODE_SESSION_ID=S-B bash "$SCRIPT" next); rc=$?
+check "A12: next in a lane on an open record of S-A prints the workspace merge" "$rc:$out" "0:$WANT"
+check "A12: next in a lane on an open record of S-A leaves it" "$(cmp -s "$LREC" "$TMP/lane.json" && echo same || echo changed):$(jq -r .session "$LREC")" "same:S-A"
+
 # Records with no session, the caller's own, and a gone session's read and
 # write as before.
 beat_a 1000
