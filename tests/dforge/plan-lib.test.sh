@@ -10,8 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 frs_nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 FRS_PLAN=$(frs_nat "$HERE/../../plugins/dforge/scripts/lib/core/plan.mjs")
 final_review_state() {
-  node --input-type=module -e 'const [url, ...a] = process.argv.slice(1); const { planFinalReviewState } = await import(url);
-process.stdout.write(planFinalReviewState(...a.filter(Boolean)));' "file:///${FRS_PLAN#/}" "$(frs_nat "$1")" "$(frs_nat "${2:-}")"
+  node --input-type=module -e 'const [file, ...a] = process.argv.slice(1); const { pathToFileURL } = await import("node:url"); const { planFinalReviewState } = await import(pathToFileURL(file).href);
+process.stdout.write(planFinalReviewState(...a.filter(Boolean)));' "$FRS_PLAN" "$(frs_nat "$1")" "$(frs_nat "${2:-}")"
 }
 . "$HERE/../../plugins/dforge/scripts/lib/plan.sh"
 
