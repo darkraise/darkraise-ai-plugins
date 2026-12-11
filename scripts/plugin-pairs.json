@@ -152,8 +152,8 @@
     "pin": "d1ed8ca7598513c5879fb6ab20e3367c8158c7147d12d8cf821b702cd2030daa"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "626e004b30b0970df364fae54ae235e78d4d877142e37be7e71a9942ae0dce9e"
+    "reason": "dforge alone keeps a Codex thread live while a native run record names it (dagents has no native runs); the other differences predate this pin and await the pair review",
+    "pin": "c795886a19c074ef48fb1ed70cc8ec73a90f422806d0c03cecbabd25f6483064"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
@@ -208,8 +208,8 @@
     "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "28b1085b4f92312b6bccd0cb5a186bf2fe1a8026af90934b52b3bb822cd29925"
+    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs",
+    "pin": "6737664382d9ed810b1cdc9bd4d9a3ba8cf13aa3306dd194294c71e9c17e634d"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
     "reason": "unreviewed drift, seeded 2026-12-11",

@@ -84,5 +84,62 @@ check "session_dead: no beat, no transcript, a run file 25 h old is dead" "$(dea
 check "session_dead: the orphan rule needs the run file" "$(dead d-none | cut -d'|' -f1)" "1"
 check "session_dead: no session is dead" "$(dead '')" "0|no session"
 
+# V5: a Codex session never beats; its rollout's last write is its liveness
+# signal, read against max(240, ceil((heavyRunWait + 3720) / 60)) minutes.
+unset CODEX_HOME DFORGE_NO_SETTINGS
+CID=01a26311-86ea-7981-be5e-5a68b06793e1
+rollout() { # rollout <Y/M/D> <minutes ago> [id] [codex home]
+  local f="${4:-$HOME/.codex}/sessions/$1/rollout-2026-12-10T00-00-00-${3:-$CID}.jsonl"
+  mkdir -p "${f%/*}"
+  printf '{}\n' > "$f"
+  touch -t "$(ago $(( $2 * 60 )))" "$f"
+}
+codex() { printf '%s / %s' "$(gone "codex-$CID")" "$(dead "codex-$CID" "$@")"; } # codex [run file]
+
+# A1: an idle Codex rollout reads gone
+rollout 2026/12/10 241
+check "A1: a rollout idle 241 min is gone and dead" "$(codex)" "0|no beat, rollout idle 4h / 0|no beat, rollout idle 4h"
+rm -rf "$HOME/.codex"
+rollout 2026/12/10 241 "$CID" "$TMP/elsewhere"
+check "A1: CODEX_HOME names the sessions tree" "$(CODEX_HOME="$TMP/elsewhere" codex)" "0|no beat, rollout idle 4h / 0|no beat, rollout idle 4h"
+
+# A2: a 90-minute rollout and a missing one read live
+rollout 2026/12/10 90
+check "A2: a rollout written 90 min ago is live" "$(codex)" "1| / 1|"
+rollout 2026/12/09 600
+check "A2: the newest day directory decides" "$(codex)" "1| / 1|"
+rm -rf "$HOME/.codex"
+rollout 2026/12/11 600 01a26311-0000-0000-0000-000000000000
+touch -t "$(ago $(( 25 * 3600 )))" "$run"
+check "A2: no rollout is live; dead only by the orphan rule" "$(codex "$run")" "1| / 0|orphan run file"
+touch -t "$(ago 3600)" "$run"
+check "A2: no rollout and a fresh run file" "$(codex "$run")" "1| / 1|"
+for d in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do
+  mkdir -p "$HOME/.codex/sessions/2027/01/$d"
+done
+rollout 2026/12/10 600
+check "A2: a rollout past the newest 31 day directories is not found" "$(codex)" "1| / 1|"
+rm -rf "$HOME/.codex"
+
+# A3: the bound follows heavyRunWait
+bash "$HERE/../../plugins/dforge/scripts/dforge-config" set heavyRunWait 14400 >/dev/null
+rollout 2026/12/10 300
+check "A3: idle 300 min under a 302 min bound is live" "$(codex)" "1| / 1|"
+rollout 2026/12/10 303
+check "A3: idle 303 min under a 302 min bound is gone" "$(codex)" "0|no beat, rollout idle 5h / 0|no beat, rollout idle 5h"
+
+# A4: a non-terminal native run keeps its thread live
+rollout 2026/12/10 600
+state="$HOME/.dforge/codex-runs/k/r1/state.json"
+mkdir -p "${state%/*}"
+printf '{"threadId":"%s","status":"waiting"}\n' "$CID" > "$state"
+check "A4: a waiting native run keeps its thread live" "$(codex)" "1| / 1|"
+printf '{"threadId":"%s","status":"complete"}\n' "$CID" > "$state"
+check "A4: a complete native run does not" "$(codex)" "0|no beat, rollout idle 10h / 0|no beat, rollout idle 10h"
+printf '{"threadId":"%s","status":"stopped"}\n' "$CID" > "$state"
+check "A4: a stopped native run does not" "$(gone "codex-$CID")" "0|no beat, rollout idle 10h"
+printf '{"threadId":"another-thread","status":"waiting"}\n' > "$state"
+check "A4: a native run of another thread does not" "$(gone "codex-$CID")" "0|no beat, rollout idle 10h"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
