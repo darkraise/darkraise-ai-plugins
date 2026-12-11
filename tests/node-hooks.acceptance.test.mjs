@@ -894,7 +894,8 @@ function runBash(w, script, input, env = {}) {
   const r = spawnSync(BASH, [script], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', timeout: 120000, cwd: w.tmp, env: envFor(w, env) });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
-const normalize = (text, roots) => roots.reduce((t, r) => t.split(r).join('<ROOT>'), text);
+// jq.exe ends its lines with CR; the node hooks print LF. That is the platform's jq, not the hook.
+const normalize = (text, roots) => roots.reduce((t, r) => t.split(r).join('<ROOT>'), text.replace(/\r\n/g, '\n'));
 
 for (const p of PLUGINS) {
   const oldRoot = () => `${treeAt(BASE)}/plugins/${p.name}`;
@@ -935,7 +936,7 @@ for (const p of PLUGINS) {
         ran[`${impl}Holds`] = existsSync(`${w.turns}/${session}.holds`) ? readFileSync(`${w.turns}/${session}.holds`, 'utf8') : null;
       }
       assert.equal(normalize(ran.new.stdout, roots()), normalize(ran.old.stdout, roots()), 'stdout');
-      assert.equal(ran.new.stderr, ran.old.stderr, 'stderr');
+      assert.equal(ran.new.stderr, ran.old.stderr.replace(/\r\n/g, '\n'), 'stderr');
       assert.equal(ran.new.status, ran.old.status, 'status');
       assert.deepEqual(ran.newFiles, ran.oldFiles, 'session files');
       assert.equal(ran.newHolds, ran.oldHolds, 'hold count');
@@ -968,7 +969,7 @@ for (const p of PLUGINS) {
       ];
       outcome[impl] = runs.map((input) => {
         const r = impl === 'new' ? runHook(w, 'edit', input) : runBash(w, `${oldRoot()}/scripts/ui-edit-hook.sh`, input, { CLAUDE_PLUGIN_ROOT: oldRoot() });
-        return { stdout: normalize(r.stdout, roots()), stderr: r.stderr, status: r.status };
+        return { stdout: normalize(r.stdout, roots()), stderr: r.stderr.replace(/\r\n/g, '\n'), status: r.status };
       });
       outcome[`${impl}Files`] = listFiles(w.turns);
     }
