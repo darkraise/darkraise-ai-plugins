@@ -479,6 +479,21 @@ check("consume: another session's claim stays", lsJoin(CLAIMS), 'other ');
 claim(K('resume'), S1, 60);
 await npNs('without --notes the claimed handoffs are kept, the claims released', NREPO2, [P('final')], CALL);
 
+// An unreadable claimed copy stops the write rather than being consumed with
+// its questions unread. Root reads a mode-000 file, so it proves nothing there.
+if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+  const unreadable = `${WT}/.dagents/handoff/${K('done')}.md`;
+  write(unreadable, '# Handoff\n\n## Open questions\n- Publish the report?\n');
+  claim(K('done'), S1, 60);
+  write(NOTES, 'carried\n');
+  fs.chmodSync(unreadable, 0o000);
+  await npNs('--notes over an unreadable claimed copy', NREPO2, ['--notes', NOTES, P('final')], CALL, 1);
+  fs.chmodSync(unreadable, 0o644);
+  check('an unreadable claimed copy: the error names it', errCount(new RegExp(`^next-step: cannot read .*/${K('done')}\\.md: `)), '1');
+  check('an unreadable claimed copy is not consumed', exists(unreadable) ? 'kept' : 'gone', 'kept');
+  rm(unreadable, `${CLAIMS}/${K('done')}`);
+}
+
 // --- terminal: nothing open, so the block is printed, not written ---
 openToDone(`${D}/registers/m1.md`);
 openToDone(`${D}/roadmap.md`);

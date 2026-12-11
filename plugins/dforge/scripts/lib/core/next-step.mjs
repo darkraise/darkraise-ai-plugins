@@ -7,7 +7,7 @@ import { main as autoRun } from './auto-run.mjs';
 import { isoNow, now, pause, trAlnum } from './env.mjs';
 import { inFlight } from './in-flight.mjs';
 import { LockFailed, lockBase, locked, renameOver, replace } from './lock.mjs';
-import { msysDir, msysPwd, msysVar, spawnFound, toNative } from './paths.mjs';
+import { msysDir, msysPwd, msysVar, spawnFound, strerror, toNative } from './paths.mjs';
 import {
   ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
   dforgeNameSpellings, dforgePath, dforgeProgressStore, dforgeResolve, dforgeStoresInit, dforgeSubshell, dirnameOf,
@@ -1258,12 +1258,15 @@ function compute(argv, opts) {
   // copies_of KEY — every handoff of KEY in every checkout and the mirror.
   const copiesOf = (k) => dforgeHandoffFiles(root).filter((f) => f.slice(f.lastIndexOf('/') + 1) === `${k}.md`);
   // A copy in another checkout can be removed by that checkout's sweep while
-  // this one reads it: a copy gone mid-read carries no questions.
+  // this one reads it: a copy gone mid-read carries no questions. Any other
+  // read error stops the write: a copy read as empty could be consumed with
+  // its questions never carried.
   const fileQuestions = (file) => {
     try {
       return openQuestions(fs.readFileSync(fsPath(file), 'utf8'));
-    } catch {
-      return [];
+    } catch (error) {
+      if (error?.code === 'ENOENT') return [];
+      throw new ExitError(1, `next-step: cannot read ${file}: ${strerror(error)}`);
     }
   };
 
