@@ -554,12 +554,18 @@ export const register: Register = on => {
     // The process goes on after /clear and /resume and no session.start re-arms
     // the timers: keep them, so the poll reads the next session, and start its
     // stall grace now.
-    if (e.reason === 'clear' || e.reason === 'resume') S.watchedSince = await $.clock.now()
-    else {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      S.watchedSince = await $.clock.now()
+      // The conversation moves to a new id: mark the old one left, so a
+      // handoff it claimed is free at once (session_claim_gone).
+      S.leftSession = e.sessionId
+      await S.beating
+      await beat($, 'left', e.sessionId)
+    } else {
       S.watchdog?.cancel()
       S.watchdog = null
       await S.beating
-      await beat($, true)
+      await beat($, 'ended')
       S.poll?.cancel()
       S.poll = null
       S.autoTimer?.cancel()
@@ -2800,6 +2806,9 @@ const S = {
   watchdog: null as Timer | null,
   // The beat write in flight, which the ended marker must land after.
   beating: null as Promise<void> | null,
+  // The id a /clear or /resume left: a beat that still reads it before the
+  // engine answers the new id would erase its left line.
+  leftSession: null as string | null,
   // Each handoff read for the offer, by path: the modification time it was
   // read at, its text and its age (its marker's at, else the file's time).
   // The handoff directories' mtimes at the last scan; null forces the next one.
@@ -3546,20 +3555,26 @@ async function restoreUserDefaults($: EngineInterface, saved: SavedDefaults): Pr
 // The heartbeat scripts/auto-run reads (reference/auto-run.md §Starting): the
 // epoch seconds of the last beat, in a file named for this session's id with
 // each character outside A-Za-z0-9 a dash. A session that ends for good adds
-// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead).
-async function beat($: EngineInterface, isEnded = false) {
+// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead);
+// an id a /clear or /resume left, `left <epoch>` (session_claim_gone).
+async function beat($: EngineInterface, mark: 'ended' | 'left' | null = null, sessionId?: string) {
   const write = (async () => {
     try {
       const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
       if (!home) return
-      const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
+      const sid = sessionId ?? (await $.session.id())
+      if (mark === null) {
+        if (sid === S.leftSession) return
+        S.leftSession = null
+      }
+      const id = sid.replace(/[^A-Za-z0-9]/g, '-')
       const seconds = Math.floor((await $.clock.now()) / 1000)
-      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dagents/sessions/cockpit/${id}`, isEnded ? `${seconds}\nended ${seconds}\n` : `${seconds}\n`)
+      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dagents/sessions/cockpit/${id}`, mark === null ? `${seconds}\n` : `${seconds}\n${mark} ${seconds}\n`)
     } catch {
       // A beat that cannot be written is skipped; the watchdog's tick goes on.
     }
   })()
-  if (!isEnded) S.beating = write
+  if (mark === null) S.beating = write
   await write
 }
 

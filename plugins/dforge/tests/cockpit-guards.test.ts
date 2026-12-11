@@ -2396,15 +2396,40 @@ describe('ended marker', () => {
   })
 
   for (const reason of ['clear', 'resume'] as const)
-    test(`a /${reason} leaves the beat without an ended line`, async ($, on) => {
+    test(`a /${reason} marks the beat left, not ended`, async ($, on) => {
       const written: Record<string, string> = {}
       world(on, { ...SIGNED_IN, written })
       on('session.end', (_$, e) => e as never)
       signedIn(on, {})
       await $.session.start(START)
       await $.session.end({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
-      expect(written[BEAT]).toBe('1000\n')
+      expect(written[BEAT]).toBe('1000\nleft 1000\n')
     })
+
+  test('a beat before the new id answers keeps the left line', async ($, on) => {
+    const written: Record<string, string> = {}
+    const clock = world(on, { ...SIGNED_IN, written })
+    on('session.end', (_$, e) => e as never)
+    signedIn(on, {})
+    await $.session.start(START)
+    await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+    await clock.advance(60_000)
+    expect(written[BEAT]).toBe('1000\nleft 1000\n')
+  })
+
+  test('after a /clear the beat goes to the new id', async ($, on) => {
+    const written: Record<string, string> = {}
+    const w: World = { ...SIGNED_IN, written }
+    const clock = world(on, w)
+    on('session.end', (_$, e) => e as never)
+    signedIn(on, {})
+    await $.session.start(START)
+    await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+    w.sessionId = 'sess-2'
+    await clock.advance(60_000)
+    expect(written[BEAT]).toBe('1000\nleft 1000\n')
+    expect(written['/home/me/.claude/dforge/sessions/cockpit/sess-2']).toBe('1060\n')
+  })
 
   test('the next beat drops an ended line', async ($, on) => {
     const written: Record<string, string> = {}
