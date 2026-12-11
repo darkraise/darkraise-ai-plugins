@@ -100,16 +100,16 @@
     "pin": "8a16e2468de97a6d0730910ad5349f2554326fd701ef9116993f7d44fb6c147c"
   },
   "plugins/dforge/scripts/lib/context.sh": {
-    "reason": "unreviewed drift, seeded 2026-12-11",
-    "pin": "7ef125631bdb08ab02d9c0c38ea49e06df76bf5d87c9c2f844edd763e6b6dca3"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line",
+    "pin": "5c9703dc83a079be24a4c6be6ac063430f482aa5a828e6ab7661b7b81e30a00b"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
     "pin": "d80cb034a2494a3d386256333049fff201fe612f9ca32cef54884f228cb132a9"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
-    "reason": "both readers take .window from ssWindow; dforge keeps its session-file budget wording",
-    "pin": "f25279828b65d286d58742273fa79fe56edfed035734e0636a861794145ae399"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line",
+    "pin": "21dec9ddab354ecd491a805d21af8ff55839ec373b728ed93866ad2c21c0a253"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
     "reason": "unreviewed drift, seeded 2026-12-11",
