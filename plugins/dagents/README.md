@@ -1039,6 +1039,7 @@ The same settings can be set with
 | Workflow | `executionMode` | `auto` | `auto` means subagent, the default; `inline` and `subagent` fix the plan's Execution line. Only a subagent plan runs waves. |
 | Workflow | `worktree` | `ask` | `always` isolates work in a git worktree without asking, `never` works in place, `ask` keeps the consent question. |
 | Workflow | `autoRun` | `on` | `on` runs the plan, execution, review and finish unattended once you approve the written spec (Claude Code only; `off` on Codex); `ask` offers that once the design is approved; `off` never runs one. See [Auto run](#auto-run). |
+| Workflow | `autoRunAnswerAfter` | `30` | Minutes a question may stay unanswered in an auto run before the cockpit takes each question's option marked "(Recommended)", or its first where none is, and the run goes on (Claude Code only). `0` waits for you. |
 | Process | `processBias` | `standard` | How readily a request gets a written spec and plan: `lighter` resolves doubt to a short in-chat design, `heavier` to a spec. |
 | Process | `fastMode` | `ask` | `ask` offers fast mode before brainstorming or debugging a request; `always` takes it without asking; `off` never offers it. See [Fast mode](#fast-mode). |
 | Process | `designApproval` | `sections` | `sections` approves each design section in turn; `whole` presents the design once with one approval. No effect under `autoRun=on` on Claude Code, which presents no design. |

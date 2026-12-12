@@ -214,15 +214,15 @@ describe('A5: the cockpit marks a cleanly closed session in its beat file', () =
     })
 
   for (const reason of ['clear', 'resume'] as const)
-    test(`A5: session.end with ${reason} writes no marker`, async ($, on) => {
+    test(`A5: session.end with ${reason} writes no ended marker, only left`, async ($, on) => {
       const w = fresh({}, 'sess-1')
       const clock = world(on, w)
       await $.session.start(START)
       await settle(clock)
       await $.session.end({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
       await settle(clock)
-      expect(w.writes.filter(write => write.path === BEAT).every(write => /^\d+\n$/.test(write.text))).toBe(true)
-      expect(w.files[BEAT]?.text ?? '').not.toContain('ended')
+      expect(w.writes.filter(write => write.path === BEAT).every(write => /^\d+\n(left \d+\n)?$/.test(write.text))).toBe(true)
+      expect(w.files[BEAT]?.text ?? '').toMatch(/^\d+\nleft \d+\n$/)
     })
 
   test('A5: the next beat of the same session id removes the marker', async ($, on) => {
