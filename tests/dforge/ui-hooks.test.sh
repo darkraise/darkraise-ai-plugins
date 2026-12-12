@@ -332,5 +332,38 @@ sleep 1; printf '# Handoff\n\n## Next session\n\n**Status:** ui stale\n**Next:**
 check "A16: the same block rewritten this turn releases" "$(decision "$(stop u-wt3 "$USTALE")")" "none"
 git -C "$REPO" worktree remove --force "$UWT"
 
+# --- a running service is no finite work: the UI check still holds (the
+# turn-end check's rule, turn-end.test.sh row 12) ---
+SVC="$TMP/ui-service.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:{skill:"dforge:ui-ux"}}]}}' > "$SVC"
+jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"toolu_dev",name:"Bash",input:{description:"Dev server",command:"npm run dev",run_in_background:true}}]}}' >> "$SVC"
+jq -nc '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_dev",content:"Command running in background with ID: d1. Output is being written to: /tmp/d1.output."}]}}' >> "$SVC"
+sleep 1; prompt s-svc
+printf '// change svc\n' >> "$REPO/src/App.tsx"; git -C "$REPO" commit -qam 'ui change svc'
+check "stop: a running dev server does not stand the UI check down" "$(decision "$(stop s-svc 'Done.' false "$SVC")")" "block"
+
+# --- a malformed store config: the edit stands down silently, and the UI check
+# holds with ui-proof's refusal as its failure (the config turns malformed
+# after the prompt, which records the turn's base) ---
+mkdir -p "$HOME/.dforge"
+malformed() {
+  printf '{"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"superpowers","documentStore":"cloud"}}}}\n' \
+    "$(git -C "$REPO" rev-parse --show-toplevel)" > "$HOME/.dforge/config.json"
+}
+malformed
+check "a malformed store config: an edit of a UI file prints nothing and exits 0" \
+  "$(edit e-mc "$REPO/src/Bad.tsx" 2>/dev/null; echo "exit $?")" "exit 0"
+rm -f "$HOME/.dforge/config.json"
+sleep 1; prompt s-mc
+printf '// change mc\n' >> "$REPO/src/App.tsx"; git -C "$REPO" commit -qam 'ui change mc'
+MC_TR="$TMP/mc-skill.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:{skill:"dforge:ui-ux"}}]}}' > "$MC_TR"
+malformed
+MC_OUT=$(stop s-mc 'Done.' false "$MC_TR" 2>/dev/null)
+check "a malformed store config: a UI change is held" "$(decision "$MC_OUT")" "block"
+check "a malformed store config: the hold names ui-proof's failure" \
+  "$(jq -r .reason <<<"$MC_OUT" | grep -c 'Failure: UI files changed without a passing UI proof (scope: cannot list')" "1"
+rm -f "$HOME/.dforge/config.json"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
