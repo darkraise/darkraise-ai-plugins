@@ -116,7 +116,7 @@ export function checkPackage(pkg) {
     for (const command of hookCommands(hooks)) {
       for (const token of command.split(/\s+/).filter(t => /^\.\.?\//.test(t))) {
         const rel = path.normalize(token);
-        if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(path.join(pkg, rel))) fail('hook-path', rel);
+        if (rel.startsWith('..') || !fs.existsSync(path.join(pkg, rel))) fail('hook-path', rel);
       }
     }
   }
