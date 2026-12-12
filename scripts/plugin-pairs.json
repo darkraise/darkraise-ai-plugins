@@ -95,6 +95,10 @@
     "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have; Antigravity host is dforge-only",
     "pin": "19c6cf3cc2c21c7fdb1b1f0599bf322b02cd2e56de96df4e6ca351db4acd7381"
   },
+  "plugins/dforge/scripts/lib/agy-probe.mjs": {
+    "reason": "Antigravity host is dforge-only",
+    "pin": "4d0e380ce2f08343b11c067ab213beefa5d74e8b7d4429c35e42f715bbb80aae"
+  },
   "plugins/dforge/scripts/lib/auto-run.sh": {
     "reason": "dforge alone has session bindings that resolve a run in another primary, the cockpit-seen line in status, the run log (ar_log) and ar_hard; dagents resolves runs only in the working repository; Antigravity host is dforge-only",
     "pin": "8342cf71685fdcdf4511d743cdbed567141ab240d4bcb8e8854cca1b646eb85b"

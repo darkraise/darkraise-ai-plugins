@@ -1,0 +1,1 @@
+{"dforge": {"SessionStart": [{"type": "command", "command": "bash ./scripts/antigravity-session-start", "timeout": 10}]}}
