@@ -352,7 +352,7 @@ malformed() {
 }
 malformed
 check "a malformed store config: an edit of a UI file prints nothing and exits 0" \
-  "$(edit e-mc "$REPO/src/Bad.tsx" 2>/dev/null; echo "exit $?")" "exit 0"
+  "$(edit e-mc "$REPO/src/App.tsx" 2>/dev/null; echo "exit $?")" "exit 0"
 rm -f "$HOME/.dforge/config.json"
 sleep 1; prompt s-mc
 printf '// change mc\n' >> "$REPO/src/App.tsx"; git -C "$REPO" commit -qam 'ui change mc'
