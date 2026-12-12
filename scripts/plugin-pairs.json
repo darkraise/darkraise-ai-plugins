@@ -168,8 +168,8 @@
     "pin": "6a7541728bd7ac5642f6bd990a5d980b3f8c4d07cb53060b85af2de0cee753c8"
   },
   "plugins/dforge/scripts/lib/dforge-config.mjs": {
-    "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock",
-    "pin": "30f6ca712d6bbc18c49563ec3df1afd40c8022b1750187347e9ee2e51c1f728e"
+    "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock; Antigravity host is dforge-only",
+    "pin": "aa8efe449c47e81f53d1b1c216d029a732421170bb7a540e4e9cccb5962ca9e4"
   },
   "plugins/dforge/scripts/lib/dforge-dir.sh": {
     "reason": "dforge flags an unmigrated ~/.dr-superpowers darkmem home; dagents skips darkmem's leftovers in ~/.dr-forge and detects dforge 4 and 5 layouts; the primary-root fix is on both",
