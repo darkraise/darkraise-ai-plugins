@@ -221,6 +221,9 @@ test('publish-antigravity older gaps warn once', t => {
   assert.notEqual(r('tag', '--list', 'dforge-agy-v1.2.0'), '');
   assert.equal(r('tag', '--list', 'dforge-agy-v1.1.0'), '');
   assert.equal(r('rev-parse', 'refs/heads/antigravity'), r('rev-parse', 'dforge-agy-v1.2.0^{commit}'));
+  const again = publish();
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.doesNotMatch(again.stdout, /::warning::/, 'a gap below the newest package is not reported again');
 });
 
 test('publish-antigravity --dry-run pushes nothing', t => {
