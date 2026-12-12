@@ -129,7 +129,7 @@
   },
   "plugins/dforge/scripts/lib/core/hooks/stop.mjs": {
     "reason": "dforge resolves the turn-end run with AR_RESOLVE=local, then follows a session binding into another repository, and looks the UI check's run up apart; dagents binds runs to their own repository, so one lookup serves both checks",
-    "pin": "d7399e3037beb073abdbc1716079280caafc678eb702ed368a2915b3b1d2d306"
+    "pin": "a325f9efee621a035365488610c056c4bc2c92192212a552fc6b8a5fb4222a2f"
   },
   "plugins/dforge/scripts/lib/core/hooks/turn-end-check.mjs": {
     "reason": "each ports its own turn-end.sh: dforge reads darkmem stores, roadmap closed counts and service rows; dagents follows its own script's order and policies",
@@ -157,7 +157,7 @@
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
     "reason": "dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, and dagents keeps every root local and also reads docs/dforge names; the resolver moved to stores.mjs in both, and both share planIsCodex; dagents alone keeps the task-text and score readers and planAmendmentsReady, which moves amendments without replacing a published file",
-    "pin": "a7be10edd1bb28d001226e63ff42aa74180cacf1b319879897f5497a086a747e"
+    "pin": "9ed3c596f457c4a2015f0fe3e1c4659f37e48a3cc92f54e9527ed4a011452190"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "Same as roadmap.mjs: dforge guards resolution calls against its darkmem store setup exiting, which dagents' local store cannot do; the fsPath fix is on both",
@@ -173,7 +173,7 @@
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
     "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly",
-    "pin": "72624b45731ddd27fc0ffde1cbd8b0ca56f3bc6f2f1977191a19487f46acc788"
+    "pin": "74b4f5f5fd82f3add51186370f0a3b04f0d2b1f9296a772eb9566d2ce1f41037"
   },
   "plugins/dforge/scripts/lib/core/stores.mjs": {
     "reason": "dforge resolves darkmem stores; dagents keeps every root in the checkout",
