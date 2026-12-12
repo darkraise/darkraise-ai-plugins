@@ -16,18 +16,18 @@ const HOSTS = {
   antigravity: { label: 'Antigravity', span: 'conversation' },
 };
 
-// The first failing check names the reason; the check for
-// scripts/antigravity-auto reports it not shipped until that script exists.
+// The first failing check names the reason. Until scripts/antigravity-auto
+// exists it reports it not shipped, before the run storage is touched.
 function antigravityAvailability(env = process.env) {
   const version = spawnFound('agy', ['--version'], { encoding: 'utf8', timeout: 5000 });
   if (version.error || version.status !== 0) return { available: false, reason: 'agy is not executable here' };
+  if (!fs.existsSync(fileURLToPath(new URL('../antigravity-auto', import.meta.url)))) return { available: false, reason: 'antigravity-auto is not shipped' };
   const runs = path.join(env.HOME || os.homedir(), '.dforge', 'antigravity-runs');
   try {
     fs.mkdirSync(runs, { recursive: true, mode: 0o700 });
     const probe = path.join(runs, `.probe-${process.pid}`);
     try { fs.writeFileSync(probe, '', { mode: 0o600 }); } finally { fs.rmSync(probe, { force: true }); }
   } catch { return { available: false, reason: `run storage is not writable: ${runs}` }; }
-  if (!fs.existsSync(fileURLToPath(new URL('../antigravity-auto', import.meta.url)))) return { available: false, reason: 'antigravity-auto is not shipped' };
   return { available: true, reason: 'Local Antigravity runner; agy permissions are checked on start. The host must remain running.' };
 }
 
