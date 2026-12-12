@@ -205,6 +205,22 @@ check "an unknown flag is a usage error" "$rc" "2"
 gate --refresh extra
 check "an extra argument is a usage error" "$rc" "2"
 
+# --- native host: an Antigravity session or plan has no agy review lane ---
+AGY_NATIVE="agy-gate usable=false reason=native-host review=false resets_at=- claude=off claude_resets_at=- source=setting"
+printf '# Plan\n\n**Host:** antigravity\n\n### Task 1: t\n' > "$TMP/work/agy-plan.md"
+setting '{"agyReview":true}'; fresh; ANTIGRAVITY_CONVERSATION_ID=x gate
+check "native host: an Antigravity session answers native-host" "$rc|$out" "0|$AGY_NATIVE"
+check "native host: no probe runs and no session file is written" \
+  "$([ -f "$ARGS" ] && echo ran || echo none) $([ -e "$SESS/s1.json" ] && echo written || echo none)" "none none"
+fresh; gate --plan agy-plan.md
+check "native host: --plan naming an Antigravity plan answers native-host" "$rc|$out" "0|$AGY_NATIVE"
+fresh; gate --refresh --plan agy-plan.md
+check "native host: --refresh --plan answers native-host without a probe" "$rc|$out|$([ -f "$ARGS" ] && echo ran || echo none)" "0|$AGY_NATIVE|none"
+gate --plan
+check "native host: --plan without a file is a usage error" "$rc|$(cat "$TMP/err")" "2|agy-gate: usage: agy-gate [--refresh] [--plan FILE]"
+gate --bogus
+check "native host: an unknown argument names the usage" "$(cat "$TMP/err")" "agy-gate: usage: agy-gate [--refresh] [--plan FILE]"
+
 setting '{}'; fresh; gate
 check "agyReview unset answers setting without probing" "$out" "agy-gate usable=false reason=setting review=false resets_at=- claude=on claude_resets_at=- source=setting"
 check "agyReview unset never runs agy" "$([ -f "$ARGS" ] && echo ran || echo none)" "none"

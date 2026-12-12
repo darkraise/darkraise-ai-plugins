@@ -24,8 +24,8 @@
     "pin": "e3cff8b62e3bfafc937db0f454b5a9ae41888d29629f4a93fe39e7e90a92f247"
   },
   "plugins/dforge/scripts/agy-gate": {
-    "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default",
-    "pin": "7b81f55b156e895a8d97882e2e87f87eadfa99e7c2c8bd56ee50046c1201672f"
+    "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default; Antigravity host is dforge-only",
+    "pin": "bbc190542d618caea076519b7b0485b38a920743512997edda03733c1f066e9c"
   },
   "plugins/dforge/scripts/ask": {
     "reason": "Antigravity host is dforge-only",
@@ -40,8 +40,8 @@
     "pin": "7cc35bab9753ce8ec410a6bc1edb925531b57ec28d7450c8158d6fee8408c2d5"
   },
   "plugins/dforge/scripts/codex-gate": {
-    "reason": "dagents keeps the Codex executor lane (codexLane, smoke trust, lane= field) dforge dropped, so it writes the whole file rather than dforge's review-off helper; kill-after and write-failure fixes are on both",
-    "pin": "2a019e44d7ba5cf7f8ab5e27ddbee43063fa843b5d96c1b42385d61ab514344e"
+    "reason": "dagents keeps the Codex executor lane (codexLane, smoke trust, lane= field) dforge dropped, so it writes the whole file rather than dforge's review-off helper; kill-after and write-failure fixes are on both; Antigravity host is dforge-only",
+    "pin": "05793ff190d781387b62ff6725e3fdc0a64f30272a5bc8d96b1856b5349d1676"
   },
   "plugins/dforge/scripts/context-size": {
     "reason": "dforge has strict-mode hard limits and a --finish check; dagents keeps a --wave W check for parallel subagent tasks; the bash 3.2 empty-array fix is on both",
