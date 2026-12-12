@@ -7,9 +7,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
 START="$HERE/../../plugins/dagents/scripts/turn-start.sh"
-END="$HERE/../../plugins/dagents/scripts/turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
 HOOKS="$HERE/../../plugins/dagents/hooks/hooks.json"
-# The plugin root as turn-end.sh shows it in a hold reason.
+# The Stop hook's turn-end check alone, as Claude Code runs the registration.
+turn_end() { hook_input_native | DAGENTS_STOP_ONLY_FOR_TEST=turn-end run_hook stop; }
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+# The plugin root as the turn-end check shows it in a hold reason.
 SHOWN="$(cd "$HERE/../../plugins/dagents" && pwd)"
 if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m -l "$SHOWN"); fi
 
@@ -37,7 +40,7 @@ prompt() { # prompt <session> [cwd]
 stop() { # stop <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$END"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | turn_end
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 write_ledger() {
@@ -78,11 +81,18 @@ check "turn-start tolerates malformed stdin" "$(printf 'nope' | bash "$START"; e
 write_ledger 'Task 1: complete (commits a..b, review clean)'
 sleep 1; prompt s-1
 check "no ledger write this turn: passes" "$(stop s-1 'Here is the answer.')" ""
+TR0="$TMP/plain.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"text",text:"Here is the answer."}]}}' > "$TR0"
+TRACE="$TMP/stop.trace"
+traced() { : > "$TRACE"; DAGENTS_TRACE_FOR_TEST=$(nat "$TRACE") stop "$@" >/dev/null; tr -d '\r' < "$TRACE" | paste -sd, -; }
+check "no ledger write this turn: a quiet stop reads nothing" "$(traced s-1 'Here is the answer.' false "$TR0")" "stop:quiet"
 
 # --- mid-plan, summary without the block ---
 write_ledger 'Task 1: complete (commits a..b, review clean)'
 out=$(stop s-1 'Task 1 is done. Everything looks good.')
 check "mid-plan summary: blocks" "$(decision "$out")" "block"
+check "mid-plan summary: the transcript is scanned" \
+  "$([ "$(traced s-1 'Task 1 is done.' false "$TR0" | tr ',' '\n' | grep -c '^inflight-scan$')" -gt 0 ] && echo yes || echo no)" "yes"
 check "mid-plan summary: names next-step and the plan" \
   "$(jq -r .reason <<<"$out" | grep -c 'scripts/next-step" docs/superpowers/plans/2026-10-08-example.md')" "1"
 check "mid-plan summary: the plugin root is quoted" \
@@ -321,16 +331,17 @@ check "session-start with an empty HOME still injects the entry point" \
 
 # --- another session, or no stamp ---
 check "unstamped session: passes" "$(stop s-other 'Done.')" ""
-check "malformed stdin: passes" "$(printf 'nope' | bash "$END"; echo "exit $?")" "exit 0"
+check "malformed stdin: passes" "$(printf 'nope' | turn_end; echo "exit $?")" "exit 0"
 outside="$TMP/outside"; mkdir -p "$outside"
 check "outside a repository: passes" \
-  "$(jq -n --arg cwd "$outside" '{session_id:"s-1",cwd:$cwd,last_assistant_message:"Done."}' | bash "$END")" ""
+  "$(jq -n --arg cwd "$outside" '{session_id:"s-1",cwd:$cwd,last_assistant_message:"Done."}' | turn_end)" ""
 
 # --- wiring ---
 check "hooks.json registers UserPromptSubmit" \
   "$(jq -r '.hooks.UserPromptSubmit[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-start.sh"'
 check "hooks.json registers Stop" \
-  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-end.sh"'
+  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DAGENTS_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop'
+check "hooks.json: the Stop hook is bounded at 120 s" "$(jq -r '.hooks.Stop[0].hooks[0].timeout' "$HOOKS")" "120"
 check "both hooks force bash" \
   "$(jq -r '[.hooks.UserPromptSubmit[0].hooks[0].shell, .hooks.Stop[0].hooks[0].shell] | join(",")' "$HOOKS")" "bash,bash"
 check "hooks.json: the turn-start hook is bounded at 30 s" \
@@ -346,7 +357,7 @@ STATE_REPO="$REPO"
 pend() { jq --arg p "$1" '.pending = $p' "$(run_state_file "$STATE_REPO")" > "$(run_state_file "$STATE_REPO").tmp" && mv "$(run_state_file "$STATE_REPO").tmp" "$(run_state_file "$STATE_REPO")"; }
 stop_in() { # stop_in <cwd> <session> <last message> [transcript]
   jq -n --arg cwd "$1" --arg sid "$2" --arg msg "$3" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | turn_end
 }
 sleep 1; prompt s-1
 out=$(stop s-1 'Task 2 is done. Everything looks good.')
@@ -549,14 +560,11 @@ turn_rec s-nx 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 2.'
 check "the session's turn record releases a ledger turn on its Next line" "$(stop s-nx "$HAND")" ""
 turn_rec s-nx 'Plan p: 1 of 3 tasks complete.' 'Resume at Task 3.'
 check "a record with another Next line does not release it" "$(decision "$(stop s-nx "$HAND")")" "block"
-. "$HERE/../../plugins/dagents/scripts/lib/next-ending.sh"
-check "no session id: no turn record" "$(ending_turn_record '')" ""
-check "the turn record sits beside the stamp" "$(ending_turn_record 's/1')" "$HOME/.claude/dagents/sessions/turns/s-1.next"
 
 # --- a turn that merges a plan or closes a milestone ends on next-step (rows 2, 7) ---
 stop_at() { # stop_at <session> <cwd> <last message> [stop_hook_active]
   jq -n --arg sid "$1" --arg cwd "$2" --arg msg "$3" --argjson active "${4:-false}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' | turn_end
 }
 commit_all() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -qm "$2"; }
 TRP="$TMP/transitions"
@@ -700,7 +708,7 @@ handoff_due() { # handoff_due <session> <content>
 }
 stop_ho() { # stop_ho <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$HO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | turn_end
 }
 POINTER='Done. Start a fresh session to continue the fixes.'
 sleep 1; prompt s-ho "$HO"

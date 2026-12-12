@@ -5,7 +5,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EDIT="$HERE/../../plugins/dforge/scripts/ui-edit-hook.sh"
+. "$HERE/fixtures/hook-run.sh"
 HOOKS="$HERE/../../plugins/dforge/hooks/hooks.json"
 
 pass=0 fail=0
@@ -31,9 +31,12 @@ printf 'export const App = () => <main>Hi</main>;\n' > src/App.tsx
 printf '# readme\n' > README.md
 git add . && git commit -q -m base
 
+# A hook gets native paths from Claude Code: on Windows, cygpath -m's spelling.
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+REPO_N=$(nat "$REPO")
 edit() { # edit <session> <file> [transcript]
-  jq -n --arg sid "$1" --arg cwd "$REPO" --arg f "$2" --arg tp "${3:-}" \
-    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash "$EDIT"
+  jq -n --arg sid "$1" --arg cwd "$REPO_N" --arg f "$(nat "$2")" --arg tp "$(nat "${3:-}")" \
+    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | run_hook edit
 }
 ctx() { jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null; }
 
@@ -53,38 +56,44 @@ jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:
 check "edit: a session that loaded the skill gets no reminder" "$(edit e-2 "$REPO/src/App.tsx" "$TR")" ""
 check "edit: a relative path resolves against cwd" "$(ctx "$(edit e-3 src/Bad.tsx)" | grep -c 'img-alt')" "1"
 check "edit: no session id still lints, and names no skill" \
-  "$(jq -n --arg cwd "$REPO" '{cwd:$cwd,tool_input:{file_path:"src/Bad.tsx"}}' | bash "$EDIT" | jq -r .hookSpecificOutput.additionalContext | grep -c 'img-alt\|Load dforge')" "1"
-check "edit: a non-object tool_input exits 0 silently" "$(jq -n --arg cwd "$REPO" '{session_id:"e-9",cwd:$cwd,tool_input:"x"}' | bash "$EDIT"; echo "exit $?")" "exit 0"
-check "edit: malformed stdin exits 0 silently" "$(printf 'nope' | bash "$EDIT"; echo "exit $?")" "exit 0"
+  "$(jq -n --arg cwd "$REPO_N" '{cwd:$cwd,tool_input:{file_path:"src/Bad.tsx"}}' | run_hook edit | jq -r .hookSpecificOutput.additionalContext | grep -c 'img-alt\|Load dforge')" "1"
+check "edit: a non-object tool_input exits 0 silently" "$(jq -n --arg cwd "$REPO_N" '{session_id:"e-9",cwd:$cwd,tool_input:"x"}' | run_hook edit; echo "exit $?")" "exit 0"
+check "edit: malformed stdin exits 0 silently" "$(printf 'nope' | run_hook edit; echo "exit $?")" "exit 0"
 FAST="$TMP/fast.jsonl"
 jq -nc '{type:"assistant",message:{content:[{type:"text",text:"Process: fast — a one-line tweak"}]}}' > "$FAST"
 check "edit: fast mode prints neither findings nor the reminder" "$(edit e-4 "$REPO/src/Bad.tsx" "$FAST")" ""
 check "edit: fast mode leaves the session's reminder for later" "$(ctx "$(edit e-4 "$REPO/src/Bad.tsx")" | grep -c 'Load dforge:ui-ux')" "1"
-JQN="$TMP/jq-no-output"; mkdir -p "$JQN"
-printf '#!/usr/bin/env bash\n[ "${1:-}" = -n ] && exit 1\nexec "%s" "$@"\n' "$(command -v jq)" > "$JQN/jq"
-chmod +x "$JQN/jq"
-first=$(jq -n --arg cwd "$REPO" --arg f "$REPO/src/App.tsx" \
-  '{hook_event_name:"PostToolUse",session_id:"e-7",cwd:$cwd,transcript_path:"",tool_name:"Edit",tool_input:{file_path:$f}}' | PATH="$JQN:$PATH" bash "$EDIT")
+# Replaces a jq shim that failed jq -n, a bash detail: the node hook prints
+# its JSON itself, so its failure point is the seam before the output.
+first=$(DFORGE_FAIL_AT=edit-before-output edit e-7 "$REPO/src/App.tsx" 2>"$TMP/e7.err"; echo "exit $?")
+check "edit: a hook that dies before its output exits 1 with nothing on stdout" "$first" "exit 1"
+check "edit: its internal error line" "$(grep -c "^dforge hook edit .*: internal error:" "$TMP/e7.err")" "1"
 check "edit: a hook that dies before its output keeps the reminder for the next edit" \
-  "$first|$(ctx "$(edit e-7 "$REPO/src/App.tsx")" | grep -c 'Load dforge:ui-ux')" "|1"
+  "$(ctx "$(edit e-7 "$REPO/src/App.tsx")" | grep -c 'Load dforge:ui-ux')" "1"
+TRACE="$TMP/edit.trace"; : > "$TRACE"
+DFORGE_TRACE_FOR_TEST=$(nat "$TRACE") edit e-8 "$REPO/README.md" >/dev/null
+check "edit: a non-UI edit decides without reading the transcript" "$(tr -d '\r' < "$TRACE" | paste -sd, -)" "edit:not-ui"
+check "edit: a lint engine failure says the findings are unknown" \
+  "$(ctx "$(DFORGE_FAIL_AT=ui-lint-engine edit e-1 "$REPO/src/Bad.tsx")")" "dforge ui-lint could not run on src/Bad.tsx; its findings are unknown, so lint it by hand."
 rm src/Bad.tsx
 
 # --- hooks.json wiring ---
 check "hooks.json registers the edit hook's matcher" "$(jq -r '.hooks.PostToolUse[0].matcher' "$HOOKS")" "Edit|Write"
-check "hooks.json runs ui-edit-hook.sh" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/ui-edit-hook.sh"'
+check "hooks.json runs hook edit" "$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook edit'
 check "hooks.json: the edit hook is synchronous, bash, 30 s" \
   "$(jq -r '.hooks.PostToolUse[0].hooks[0] | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,30"
 
 # --- Stop ---
-END="$HERE/../../plugins/dforge/scripts/ui-turn-end.sh"
 START="$HERE/../../plugins/dforge/scripts/turn-start.sh"
 AR="$HERE/../../plugins/dforge/scripts/auto-run"
 prompt() { # prompt <session>
   jq -n --arg sid "$1" --arg cwd "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"
 }
+# The UI check alone: the stop's turn-end check is turn-end.test.sh's.
+ui_stop() { DFORGE_STOP_ONLY_FOR_TEST=ui hook_stop; }
 stop() { # stop <session> <last message> [stop_hook_active] [transcript]
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "${3:-false}" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' | ui_stop
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 
@@ -183,7 +192,7 @@ TT=$(git -C "$TR" rev-parse "$TA^{tree}")
 rm -f "$TR/.git/objects/${TT:0:2}/${TT:2}"
 TTOP=$(git -C "$TR" rev-parse --show-toplevel)
 printf '%s\n%s\n%s\t%s\n' "$(cd "$TR" && cd "$(git rev-parse --git-common-dir)" && pwd)" "$TTOP" "$TA" "$TTOP" > "$HOME/.claude/dforge/sessions/turns/s-tree.refs"
-out=$(jq -n --arg cwd "$TR" '{hook_event_name:"Stop",session_id:"s-tree",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"Done."}' | bash "$END")
+out=$(jq -n --arg cwd "$TR" '{hook_event_name:"Stop",session_id:"s-tree",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:"Done."}' | ui_stop)
 check "stop: a base whose tree cannot be read is held" \
   "$(decision "$out")|$(jq -r .reason <<<"$out" 2>/dev/null | grep -c 'cannot list the UI files changed')" "block|1"
 
@@ -208,15 +217,15 @@ printf 'The proof holds.\n\nVerdict: ship %s\n' "$fp" > "$PR/t.judge.md"
 printf '\n**Judge:** ship %s — %s/t.judge.md\n' "$fp" "$PR" >> "$PR/t.md"
 check "stop: a passing proof releases the hold" "$(stop s-6 'Done.')" ""
 
-check "hooks.json registers the UI Stop check once" \
-  "$(jq -r '[.hooks.Stop[0].hooks[].command | select(contains("ui-turn-end.sh"))] | length' "$HOOKS")" "1"
-check "hooks.json: the Stop check is synchronous, bash, 60 s" \
-  "$(jq -r '.hooks.Stop[0].hooks[] | select(.command | contains("ui-turn-end.sh")) | [.async, .shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "false,bash,60"
-check "hooks.json: turn-end.sh stays the first Stop hook" \
-  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/turn-end.sh"'
+check "hooks.json: one sync Stop hook, then the async darkmem push" \
+  "$(jq -r '[.hooks.Stop[0].hooks[] | .async] | map(tostring) | join(",")' "$HOOKS")" "false,true"
+check "hooks.json: the sync Stop hook is bash, 120 s" \
+  "$(jq -r '.hooks.Stop[0].hooks[] | select(.async == false) | [.shell, .timeout] | map(tostring) | join(",")' "$HOOKS")" "bash,120"
+check "hooks.json: hook stop is the first Stop hook" \
+  "$(jq -r '.hooks.Stop[0].hooks[0].command' "$HOOKS")" 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop'
 check "hooks.json: the description names the UI hooks" "$(jq -r .description "$HOOKS" | grep -c 'UI proof')" "1"
 
-# --- ui-turn-end.sh stands down for handoffs, questions and finite work (row 29) ---
+# --- the UI check stands down for handoffs, questions and finite work (row 29) ---
 sleep 1; prompt u-9
 printf '// changed\n' >> src/App.tsx
 check "a UI change with no proof: held" "$(decision "$(stop u-9 'Task 2 is done.')")" "block"
@@ -250,7 +259,7 @@ jq -nc '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_
 check "finite background work stands down" "$(decision "$(stop u-9 'Waiting for the suite.' false "$BGT")")" "none"
 LT="$TMP/ui-last.jsonl"
 jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"Stopping here.\n\nUI proof: pending — needs the device"}]}}' > "$LT"
-out=$(jq -nc --arg tp "$LT" --arg cwd "$REPO" '{session_id:"u-9",cwd:$cwd,transcript_path:$tp,stop_hook_active:false}' | bash "$END")
+out=$(jq -nc --arg tp "$LT" --arg cwd "$REPO" '{session_id:"u-9",cwd:$cwd,transcript_path:$tp,stop_hook_active:false}' | ui_stop)
 check "no last_assistant_message: the transcript's pending line releases" "$(decision "$out")" "none"
 git checkout -q -- src/App.tsx
 
@@ -322,6 +331,39 @@ check "A16: a worktree block written before the turn does not release" "$(decisi
 sleep 1; printf '# Handoff\n\n## Next session\n\n**Status:** ui stale\n**Next:** Prove the UI before this turn.\n' > "$UWT/.dforge/handoff/stored.md"
 check "A16: the same block rewritten this turn releases" "$(decision "$(stop u-wt3 "$USTALE")")" "none"
 git -C "$REPO" worktree remove --force "$UWT"
+
+# --- a running service is no finite work: the UI check still holds (the
+# turn-end check's rule, turn-end.test.sh row 12) ---
+SVC="$TMP/ui-service.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:{skill:"dforge:ui-ux"}}]}}' > "$SVC"
+jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"toolu_dev",name:"Bash",input:{description:"Dev server",command:"npm run dev",run_in_background:true}}]}}' >> "$SVC"
+jq -nc '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_dev",content:"Command running in background with ID: d1. Output is being written to: /tmp/d1.output."}]}}' >> "$SVC"
+sleep 1; prompt s-svc
+printf '// change svc\n' >> "$REPO/src/App.tsx"; git -C "$REPO" commit -qam 'ui change svc'
+check "stop: a running dev server does not stand the UI check down" "$(decision "$(stop s-svc 'Done.' false "$SVC")")" "block"
+
+# --- a malformed store config: the edit stands down silently, and the UI check
+# holds with ui-proof's refusal as its failure (the config turns malformed
+# after the prompt, which records the turn's base) ---
+mkdir -p "$HOME/.dforge"
+malformed() {
+  printf '{"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"superpowers","documentStore":"cloud"}}}}\n' \
+    "$(git -C "$REPO" rev-parse --show-toplevel)" > "$HOME/.dforge/config.json"
+}
+malformed
+check "a malformed store config: an edit of a UI file prints nothing and exits 0" \
+  "$(edit e-mc "$REPO/src/App.tsx" 2>/dev/null; echo "exit $?")" "exit 0"
+rm -f "$HOME/.dforge/config.json"
+sleep 1; prompt s-mc
+printf '// change mc\n' >> "$REPO/src/App.tsx"; git -C "$REPO" commit -qam 'ui change mc'
+MC_TR="$TMP/mc-skill.jsonl"
+jq -nc '{type:"assistant",message:{content:[{type:"tool_use",name:"Skill",input:{skill:"dforge:ui-ux"}}]}}' > "$MC_TR"
+malformed
+MC_OUT=$(stop s-mc 'Done.' false "$MC_TR" 2>/dev/null)
+check "a malformed store config: a UI change is held" "$(decision "$MC_OUT")" "block"
+check "a malformed store config: the hold names ui-proof's failure" \
+  "$(jq -r .reason <<<"$MC_OUT" | grep -c 'Failure: UI files changed without a passing UI proof (scope: cannot list')" "1"
+rm -f "$HOME/.dforge/config.json"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

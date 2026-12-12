@@ -3,28 +3,29 @@
 #   <file>:<line>: <rule> <message>
 # Each rule has a failing and a passing fixture in the repository's tests/dagents/fixtures/ui-lint/.
 # Patterns read one line at a time (an Android image element across lines);
-# a pattern that would need a parser does not belong here. The awk program is
-# lib/ui-lint.awk: bash 3.2 cannot parse its quotes inside a $( ) heredoc.
-# Usage: ui-lint FILE...   Exit: 0 no finding, 1 findings, 2 usage or awk failure.
+# a pattern that would need a parser does not belong here. The rules live in
+# lib/core/ui-lint.mjs.
+# Usage: ui-lint FILE...   Exit: 0 no finding, 1 findings, 2 usage or a lint that failed.
 set -uo pipefail
 
-[ $# -ge 1 ] || { echo "usage: ui-lint FILE..." >&2; exit 2; }
-
-HERE="$(cd "$(dirname "$0")" && pwd)"
-
-found=0
-for file in "$@"; do
-  [ -f "$file" ] || continue
-  case $file in
-    *.tsx|*.jsx|*.vue|*.svelte|*.astro|*.html|*.css|*.scss|*.sass|*.less) kind=web ;;
-    *.xaml|*.axaml) kind=xaml ;;
-    *res/layout/*.xml) kind=android ;;
-    *) continue ;;
-  esac
-  token=0
-  case ${file##*/} in *token*|*theme*|*palette*|*variables*|*.config.*) token=1 ;; esac
-  out=$(tr -d '\r' < "$file" | awk -v f="$file" -v kind="$kind" -v token="$token" -f "$HERE/lib/ui-lint.awk") ||
-    { echo "ui-lint: awk failed on $file" >&2; exit 2; }
-  if [ -n "$out" ]; then printf '%s\n' "$out"; found=1; fi
-done
-exit "$found"
+command -v node >/dev/null 2>&1 || { echo "ui-lint: node is required but not on PATH" >&2; exit 2; }
+_w_dir=.
+case ${BASH_SOURCE[0]} in */* | *\\*) _w_dir=${BASH_SOURCE[0]%[/\\]*} ;; esac
+_w_entry=
+case ${OSTYPE:-} in msys* | cygwin*)
+  # As in next-step: node gets its path arguments as the caller spelled
+  # them, and entry.mjs restores the caller's MSYS_NO_PATHCONV.
+  # Node also gets the root as pwd spells it: the spelling the shell prints.
+  if _w_root=$(CDPATH= cd -- "$_w_dir/.." 2>/dev/null && pwd && pwd -W 2>/dev/null); then
+    _w_entry=${_w_root#*$'\n'}/scripts/lib/core/entry.mjs
+    export DAGENTS_ROOT_SPELLED=$_w_root
+  fi
+  export DAGENTS_PATHCONV_WAS="${MSYS_NO_PATHCONV+set:}${MSYS_NO_PATHCONV-unset}" MSYS_NO_PATHCONV=1
+  ;;
+esac
+if [ -z "$_w_entry" ]; then
+  . "$_w_dir/lib/native-path.sh"
+  dr_native_path_to _w_entry "$_w_dir/lib/core/entry.mjs"
+fi
+export DAGENTS_WRAPPER_PID=$$
+exec node "$_w_entry" ui-lint "$@"

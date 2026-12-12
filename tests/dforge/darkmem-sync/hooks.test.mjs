@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createClient } from "../../../plugins/dforge/scripts/lib/darkmem-client.mjs";
+import { runHook as runRegistered } from "../fixtures/hook-run.mjs";
 import { STUB_KEY, startStub } from "./stub-server.mjs";
 import { makeHome, makeRepo, scratch, write } from "./helpers.mjs";
 
@@ -183,20 +184,16 @@ const hasJq = spawnSync("jq", ["--version"]).status === 0;
 const hasGnuTimeout = /GNU coreutils/.test(spawnSync("timeout", ["--version"], { encoding: "utf8" }).stdout ?? "");
 const runHook = (name, payload, options) => bash([path.join(SCRIPTS, name)], { ...options, input: JSON.stringify(payload) });
 
-test("the hooks are bounded: SessionStart 300 seconds, Stop 120 then the UI proof hold at 60, and the darkmem push runs in the background", () => {
+test("the hooks are bounded: SessionStart 300 seconds, Stop 120 with the UI proof hold in it, and the darkmem push runs in the background", () => {
   const hooks = JSON.parse(fs.readFileSync(HOOKS_JSON, "utf8")).hooks;
   assert.equal(hooks.SessionStart[0].hooks[0].timeout, 300);
-  const [turnEnd, stopPush, ...more] = hooks.Stop[0].hooks;
-  assert.match(turnEnd.command, /scripts\/turn-end\.sh/);
+  const [turnEnd, stopPush, ...rest] = hooks.Stop[0].hooks;
+  assert.equal(turnEnd.command, 'command -v node >/dev/null 2>&1 || exit 0; DFORGE_WRAPPER_PID=$$ exec node "${CLAUDE_PLUGIN_ROOT}/scripts/lib/core/entry.mjs" hook stop');
   assert.equal(turnEnd.async, false);
   assert.equal(turnEnd.timeout, 120);
   assert.match(stopPush.command, /scripts\/darkmem-stop-push\.sh/);
   assert.equal(stopPush.async, true);
   assert.equal(stopPush.timeout, undefined, "Claude Code does not enforce an async hook's timeout; the push bounds itself");
-  const [uiTurnEnd, ...rest] = more;
-  assert.match(uiTurnEnd.command, /scripts\/ui-turn-end\.sh/);
-  assert.equal(uiTurnEnd.async, false);
-  assert.equal(uiTurnEnd.timeout, 60);
   assert.deepEqual(rest, []);
 });
 
@@ -229,15 +226,15 @@ test("session start with under 100 characters of room still syncs, and adds no d
   assert.equal(fs.readFileSync(path.join(s.home.docsRoot, "specs", "a.md"), "utf8"), "# A\n", "the pull still ran");
 });
 
-test("the Stop push sends under its session id, a retried stop too, and prints nothing; turn-end.sh sends nothing", { skip: !hasJq && "jq is not on PATH" }, async t => {
+test("the Stop push sends under its session id, a retried stop too, and prints nothing; hook stop sends nothing", { skip: !hasJq && "jq is not on PATH" }, async t => {
   const s = await setup(t);
   const ledger = path.join(s.home.workRoot, "sdd", "p1", "progress.md");
   write(ledger, "# SDD ledger — plan: docs/dforge/plans/p1.md\nTask 1: a\n");
   const payload = active => ({ hook_event_name: "Stop", session_id: "sid-stop", cwd: s.repo, transcript_path: "", stop_hook_active: active });
   const appends = () => s.stub.db.requests.filter(r => r.method === "POST" && r.path === "/api/v1/worklog/entries");
   const requests = s.stub.db.requests.length;
-  assert.deepEqual(await runHook("turn-end.sh", payload(false), { cwd: s.repo, env: s.env }), { code: 0, stdout: "", stderr: "" });
-  assert.equal(s.stub.db.requests.length, requests, "turn-end.sh makes no darkmem request");
+  assert.deepEqual(runRegistered("stop", { input: JSON.stringify(payload(false)), cwd: s.repo, env: s.env }), { status: 0, stdout: "", stderr: "" });
+  assert.equal(s.stub.db.requests.length, requests, "hook stop makes no darkmem request");
   assert.deepEqual(await runHook("darkmem-stop-push.sh", payload(false), { cwd: s.repo, env: s.env }), { code: 0, stdout: "", stderr: "" });
   assert.equal(appends().length, 1, "the Stop push sent the ledger");
   fs.appendFileSync(ledger, "Task 1: complete (commits abc1234..def5678, review clean)\n");

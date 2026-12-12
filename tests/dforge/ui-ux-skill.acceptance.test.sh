@@ -15,8 +15,6 @@ LINT="$S/ui-lint"
 PLINT="$S/plan-lint"
 TBRIEF="$S/task-brief"
 LROUTE="$S/lens-route"
-EDITHOOK="$S/ui-edit-hook.sh"
-STOPHOOK="$S/ui-turn-end.sh"
 TURNSTART="$S/turn-start.sh"
 AUTORUN="$S/auto-run"
 
@@ -268,10 +266,12 @@ lint() { # lint <repo> <plan>; sets out and status
 
 # --- hook helpers -----------------------------------------------------------
 
+# The edit hook is node, which opens native paths: on Windows, cygpath -m's.
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 hook_edit() { # hook_edit <home> <session> <cwd> <file> [transcript]
-  jq -n --arg sid "$2" --arg cwd "$3" --arg f "$4" --arg tp "${5:-}" \
+  jq -n --arg sid "$2" --arg cwd "$(nat "$3")" --arg f "$(nat "$4")" --arg tp "$(nat "${5:-}")" \
     '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' \
-    | (cd "$3" && HOME="$1" timeout 30 bash "$EDITHOOK" 2>/dev/null)
+    | (cd "$3" && HOME="$1" timeout 30 bash -c '. "$1"; run_hook edit' _ "$HERE/fixtures/hook-run.sh" 2>/dev/null)
 }
 ctx() { jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$1" 2>/dev/null; }
 turn_start() { # turn_start <home> <session> <cwd>
@@ -281,7 +281,7 @@ turn_start() { # turn_start <home> <session> <cwd>
 stop_hook() { # stop_hook <home> <session> <cwd> <message> <active> [transcript]
   jq -n --arg sid "$2" --arg cwd "$3" --arg msg "$4" --argjson active "$5" --arg tp "${6:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:$active,last_assistant_message:$msg}' \
-    | (cd "$3" && HOME="$1" timeout 60 bash "$STOPHOOK" 2>/dev/null)
+    | (cd "$3" && HOME="$1" DFORGE_STOP_ONLY_FOR_TEST=ui timeout 120 bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh" 2>/dev/null)
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 NOUI_TRANSCRIPT="$TMP/transcript-plain.jsonl"

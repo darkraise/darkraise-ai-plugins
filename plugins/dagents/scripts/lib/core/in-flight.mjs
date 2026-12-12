@@ -5,7 +5,7 @@
 // as it does there.
 import fs from 'node:fs';
 import { ctxFindTranscript } from './context.mjs';
-import { failAt, localHm, now } from './env.mjs';
+import { failAt, localHm, now, trace } from './env.mjs';
 import { msysVar, toNative } from './paths.mjs';
 import { basenameOf } from './plan.mjs';
 import { readTabs } from './register.mjs';
@@ -309,6 +309,7 @@ export function inflightIdle(kind, id, out, tp) {
 export function inflightScan(tp, since = '') {
   if (!tp) return [];
   if (!stat(tp)?.isFile()) return null;
+  trace('inflight-scan');
   if (failAt('inflight-scan')) return null;
   let lines;
   try {
@@ -316,6 +317,7 @@ export function inflightScan(tp, since = '') {
   } catch {
     return null;
   }
+  trace('transcript-read');
   const scanned = jqLines(lines, (v, out) => scanEvent(v, since, out));
   if (scanned === null) return null;
   const events = records(scanned.map((e) => `${e}\n`).join('').replace(/\r/g, '')).map((line, i) => `${line}\t${i + 1}`);
@@ -370,6 +372,47 @@ export function inflightScan(tp, since = '') {
   if (running === '') return [];
   return running.split('\n').map((line) => readTabs(line, 5))
     .map(([kind, id, start, file, w]) => `${kind}\t${id}\t${start}\t${inflightIdle(kind, id, file, tp)}\t${w}`);
+}
+
+// True when a task notification is still queued, so its delivery will start
+// another turn. A dequeue names no entry and takes the oldest; a remove names
+// its entry by content. Other queued entries stay in the queue so a dequeue
+// still takes the right one.
+export function inflightQueued(tp, since = '') {
+  if (!tp || !stat(tp)?.isFile()) return false;
+  let lines;
+  try {
+    lines = records(fs.readFileSync(fsPath(tp), 'utf8'));
+  } catch {
+    return false;
+  }
+  trace('transcript-read');
+  const ops = jqLines(lines, (v, out) => {
+    if (get(v, 'type') !== 'queue-operation') return;
+    if (since !== '' && !notBefore(alt(get(v, 'timestamp'), since), since)) return;
+    out.push([text(alt(get(v, 'operation'), '')), text(alt(get(v, 'content'), ''))]);
+  });
+  if (ops === null) return false;
+  const queue = new Map();
+  let first = 0;
+  let last = 0;
+  for (const [op, content] of ops) {
+    if (op === 'enqueue') queue.set(++last, content);
+    else if (op === 'dequeue') {
+      while (first < last) {
+        first++;
+        if (queue.delete(first)) break;
+      }
+    } else if (op === 'remove') {
+      for (let i = first + 1; i <= last; i++) {
+        if (queue.get(i) === content) {
+          queue.delete(i);
+          break;
+        }
+      }
+    }
+  }
+  return [...queue.values()].some((content) => content.includes('<task-notification>'));
 }
 
 // inflightScan's lines with single spaces between the fields, for a person

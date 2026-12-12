@@ -64,7 +64,7 @@ printf '{"darkmemEnabled":true,"darkmem":{"url":"http://127.0.0.1:9","repos":{"%
 shared=$(cd "$WT" && PATH="$TMP/countnode:$PATH" bash -c '
   . "$1/roots.sh"
   dforge_stores_share "$2"
-  printf "%s|%s|%s|" "$(dforge_docs_store "$2")" "$(dforge_project "$2")" "$(bash -c ". \"\$1/roots.sh\"; dforge_ledger_root \"\$2\"" _ "$1" "$2")"
+  printf "%s|%s|%s|" "$(dforge_docs_store "$2")" "$(dforge_project "$2")" "$(bash -c ". \"\$1/roots.sh\"; dforge_stores_init \"\$2\"; printf \"%s\\n\" \"\$_DFORGE_LEDGER_ROOT\"" _ "$1" "$2")"
   dforge_stores_forget
   dforge_docs_store "$2" >/dev/null
 ' _ "$LIB" "$REPO")

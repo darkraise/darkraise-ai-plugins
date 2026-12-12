@@ -38,34 +38,6 @@ printf '# UI profile\n\n**Platform:** web\n**UI paths:** `src/ui/*` `*.tsx`\n' >
 check "paths: the profile's globs replace the defaults" "$(up paths | tr '\n' ' ')" "src/ui/* *.tsx "
 rm docs/dagents/ui-ux/profile.md
 
-# --- filter: one awk pass that must agree with uiux_is_ui ---
-SAMPLE="$TMP/sample"
-printf '%s\n' a.tsx src/x.test.tsx src/x.spec.vue b.stories.tsx c.acceptance.html res/layout/main.xml \
-  app/src/main/res/values/s.xml layout/a.xml F.Designer.cs F.cs 'a+b.css' 'p(1).html' 'w [x].scss' x.tsx.bak \
-  'name with space.vue' 'caf.é.css' 'dot.in.dir/x.qml' src/ui/k ab.c bx/q.c zy.go yy.go app/a.ts app/ab.ts \
-  'odd$.less' 'q^.sass' 'h|i.html' > "$SAMPLE"
-agree() { # agree <label>: uiux_filter and uiux_is_ui pick the same lines of $SAMPLE
-  ( . "$HERE/../../plugins/dagents/scripts/lib/ui-ux.sh"
-    globs=$(uiux_globs "$REPO")
-    want=$(while IFS= read -r p; do if uiux_is_ui "$p" "$globs"; then printf '%s\n' "$p"; fi; done < "$SAMPLE")
-    got=$(uiux_filter "$REPO" < "$SAMPLE")
-    check "filter: $1" "$got" "$want"
-    check "filter: $1 selects some" "$([ -n "$got" ] && echo yes || echo no)" "yes"
-    printf '%s %s\n' "$pass" "$fail" > "$TMP/counts" )
-  read -r pass fail < "$TMP/counts"
-}
-agree "the default globs match as uiux_is_ui does"
-printf '# UI profile\n\n**UI paths:** `src/ui/*` `app/?.ts` `[ab]x/*.c` `[!z]y.go` `*\\(1\\).html` `w [[]x].scss`\n' > docs/dagents/ui-ux/profile.md
-agree "?, [..], [!..] and escapes match as uiux_is_ui does"
-rm docs/dagents/ui-ux/profile.md
-printf '# UI profile\n\n**UI paths:** `*[[:alpha:]].tsx` `[[:lower:]]*.vue` `src/[![:digit:]]*`\n' > docs/dagents/ui-ux/profile.md
-agree "POSIX classes match as uiux_is_ui does"
-rm docs/dagents/ui-ux/profile.md
-big=$(awk 'BEGIN { for (i = 0; i < 50000; i++) printf "src/m%d/f%d.%s\n", i % 500, i, (i % 10 ? "ts" : "tsx") }')
-start=$SECONDS
-n=$( (. "$HERE/../../plugins/dagents/scripts/lib/ui-ux.sh"; uiux_filter "$REPO" <<<"$big") | grep -c .)
-check "filter: 50000 paths in under 10 s" "$n $(( SECONDS - start < 10 ))" "5000 1"
-
 # --- fingerprint ---
 fp1=$(up fingerprint)
 check "fingerprint: 16 hex digits" "$(grep -cE '^[0-9a-f]{16}$' <<<"$fp1")" "1"
@@ -172,9 +144,8 @@ report 2026-10-24-t touch "$PASSROW"
 out=$(up stamp "$PROOFS/2026-10-24-t.md")
 check "stamp: reports the fingerprint" "$(grep -c "^ui-proof: stamped $(up fingerprint)" <<<"$out")" "1"
 check "stamp: writes one fingerprint line under Contract" "$(grep -A1 '^\*\*Contract:\*\*' "$PROOFS/2026-10-24-t.md" | grep -c '^\*\*Fingerprint:\*\*')" "1"
-NOMV="$TMP/no-mv"; mkdir -p "$NOMV"; printf '#!/bin/sh\nexit 1\n' > "$NOMV/mv"; chmod +x "$NOMV/mv"
 before=$(cat "$PROOFS/2026-10-24-t.md")
-out=$(PATH="$NOMV:$PATH" up stamp "$PROOFS/2026-10-24-t.md" 2>&1); st=$?
+out=$(DAGENTS_FAIL_AT=ui-proof-write up stamp "$PROOFS/2026-10-24-t.md" 2>&1); st=$?
 check "stamp: a report it cannot write exits 2 and stamps nothing" \
   "$st|$(grep -c 'stamped' <<<"$out")|$(grep -c 'cannot write' <<<"$out")|$([ "$(cat "$PROOFS/2026-10-24-t.md")" = "$before" ] && echo same)" "2|0|1|same"
 printf '# UI proof: f\n\n```\n**Contract:** touch\n```\n' > "$PROOFS/fenced.md"
@@ -324,5 +295,16 @@ rm -f "$TR/.git/objects/${TT:0:2}/${TT:2}"
 out=$(cd "$TR" && up check --base "$TA" --active 2>&1); st=$?
 check "check: a base whose tree cannot be read fails the scope step" \
   "$st|$(grep -cx "ui-proof: FAIL scope: cannot list the UI files changed since $TA" <<<"$out")" "1|1"
+# --- the baseline the bash ui-proof pinned at 1b799959 ---
+BL="$HERE/../dforge/core/fixtures/ui-proof-baseline"
+BLBASE=$(bash "$BL/checkout.sh" "$TMP/baseline" dagents 2>/dev/null)
+check "baseline: the fingerprint is the pinned digest" "$(cd "$TMP/baseline" && up fingerprint)" "$(cat "$BL/digest")"
+out=$(cd "$TMP/baseline" && up check --base "$BLBASE"); st=$?
+check "baseline: the pinned report passes" "$st|$(grep -c '^ui-proof: ok — .*2026-12-11-baseline.md' <<<"$out")" "0|1"
+
+mkdir -p "$TMP/nonode"
+out=$(PATH="$TMP/nonode" "$BASH" "$UP" paths 2>"$TMP/err"); st=$?
+check "no node: exit 2 with the node line" "$st|$(cat "$TMP/err")" "2|ui-proof: node is required but not on PATH"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

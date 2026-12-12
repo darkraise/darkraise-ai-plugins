@@ -48,7 +48,7 @@ alive() { # alive PID — running, and not a zombie waiting to be reaped
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) IS_WINDOWS=1 ;; *) IS_WINDOWS=0 ;; esac
 
 # =====================================================================
-# A7: turn-end.sh, an auto run whose stop fails past the hold cap
+# A7: the Stop hook, an auto run whose stop fails past the hold cap
 # =====================================================================
 REPO="$TMP/repo"
 git init -q -b main "$REPO"
@@ -62,8 +62,9 @@ jq '.pending = "compact"' "$(run_state_file "$AUTO_REPO")" > "$(run_state_file "
 stop() { # stop <session> <last message> <stop_hook_active true|false>
   jq -n --arg sid "$1" --arg cwd "$REPO" --arg msg "$2" --argjson active "$3" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:$active,last_assistant_message:$msg}' |
-    bash "$S/turn-end.sh"
+    hook_stop
 }
+. "$HERE/fixtures/hook-run.sh"
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 
 # A flock that fails; under MSYS no flock is taken, so the failure seam stands

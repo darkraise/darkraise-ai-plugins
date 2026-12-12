@@ -1,5 +1,5 @@
 # Background work this session started that is still listed as running.
-# Sourced by scripts/turn-end.sh, scripts/in-flight and scripts/next-step;
+# Sourced by scripts/in-flight and scripts/next-step;
 # defines functions only.
 #
 # The transcript schema is observed, not documented. A launch's tool result
@@ -142,22 +142,6 @@ inflight_scan() {
   while IFS=$'\t' read -r kind id start out what; do
     printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$id" "$start" "$(inflight_idle "$kind" "$id" "$out" "$tp")" "$what"
   done <<<"$running"
-}
-
-# inflight_queued TRANSCRIPT [SINCE]: status 0 when a task notification is
-# still queued, so its delivery will start another turn. A dequeue names no
-# entry and takes the oldest; a remove names its entry by content. Other
-# queued entries stay in the queue so a dequeue still takes the right one.
-inflight_queued() {
-  local tp=$1 since=${2:-}
-  [ -n "$tp" ] && [ -f "$tp" ] || return 1
-  jq -rR --arg since "$since" 'fromjson? | select(.type? == "queue-operation" and .isSidechain? != true)
-      | select($since == "" or ((.timestamp? // $since) >= $since))
-      | [.operation // "", ((.content? // "") | tostring)] | @tsv' 2>/dev/null <"$tp" | tr -d '\r' | awk -F '\t' '
-      $1 == "enqueue" { q[++last] = $2; next }
-      $1 == "dequeue" { while (first < last) { first++; if (first in q) { delete q[first]; break } } next }
-      $1 == "remove" { for (i = first + 1; i <= last; i++) if ((i in q) && q[i] == $2) { delete q[i]; break } }
-      END { for (i in q) if (index(q[i], "<task-notification>")) exit 0; exit 1 }'
 }
 
 # inflight_text: inflight_scan's lines on stdin with single spaces between the

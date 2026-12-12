@@ -16,7 +16,7 @@ STEP="$S/task-step"
 INFLIGHT="$S/in-flight"
 ROUTE="$S/review-route"
 LROUTE="$S/lens-route"
-TURNEND="$S/turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
 TURNSTART="$S/turn-start.sh"
 
 pass=0 fail=0
@@ -345,7 +345,7 @@ a11() {
   matches "A11: an agent with no output_file: idle minutes from its subagent transcript" "$out" '^- agent a12 10:15 idle (8|9|10)m Review task 4$'
   matches "A11: an agent with neither: idle -" "$out" '^- agent a13 11:40 idle - Review task 5$'
 
-  # turn-end.sh still counts and names the launches.
+  # The Stop hook still counts and names the launches.
   local REPO="$TMP/a11-repo" WS2
   git init -q "$REPO"
   WS2="$REPO/.dforge/sdd/2026-10-08-example"
@@ -355,14 +355,14 @@ a11() {
   printf '# SDD ledger — plan: docs/superpowers/plans/2026-10-08-example.md\nTask 1: dispatched\n' > "$WS2/progress.md"
   local msg=$'Stopping here.\n\n## Next session\n\n**Status:** x' hold reason
   hold=$(jq -n --arg sid s-turn --arg cwd "$REPO" --arg msg "$msg" --arg tp "$TP" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | (cd "$REPO" && bash "$TURNEND"))
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | (cd "$REPO" && hook_stop))
   reason=$(jq -r '.reason // ""' <<<"$hold")
-  check "A11: turn-end.sh holds a next-step block over running launches" "$(jq -r '.decision // "none"' <<<"$hold")" "block"
-  has "A11: turn-end.sh counts the launches" "$reason" "4 background launch"
-  has "A11: turn-end.sh names the shell by id" "$reason" "b11"
-  has "A11: turn-end.sh names the shell by description" "$reason" "Run the suite"
-  has "A11: turn-end.sh names an agent by id" "$reason" "a11"
-  has "A11: turn-end.sh names an agent by description" "$reason" "Implement task 4"
+  check "A11: the Stop hook holds a next-step block over running launches" "$(jq -r '.decision // "none"' <<<"$hold")" "block"
+  has "A11: the Stop hook counts the launches" "$reason" "4 background launch"
+  has "A11: the Stop hook names the shell by id" "$reason" "b11"
+  has "A11: the Stop hook names the shell by description" "$reason" "Run the suite"
+  has "A11: the Stop hook names an agent by id" "$reason" "a11"
+  has "A11: the Stop hook names an agent by description" "$reason" "Implement task 4"
 
   # next-step still counts and names the launches, and prints no block over them.
   local ns

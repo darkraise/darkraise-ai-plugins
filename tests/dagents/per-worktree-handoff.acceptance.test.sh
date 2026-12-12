@@ -14,8 +14,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS="$HERE/../../plugins/$PLUGIN/scripts"
 NS="$SCRIPTS/next-step"
 START="$SCRIPTS/turn-start.sh"
-END="$SCRIPTS/turn-end.sh"
-UIEND="$SCRIPTS/ui-turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
+END=hook_stop
+UIEND=hook_stop_ui
 PATHP="$SCRIPTS/$PATHCMD"
 
 pass=0 fail=0
@@ -344,7 +345,8 @@ sidn=0
 prompt() { jq -n --arg sid "$1" --arg cwd "$2" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"; }
 stop() { # stop <hook script> <session> <cwd> <last message>
   jq -n --arg sid "$2" --arg cwd "$3" --arg msg "$4" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | bash "$1"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' \
+    | if [ "$1" = hook_stop ]; then hook_stop; elif [ "$1" = hook_stop_ui ]; then DAGENTS_STOP_ONLY_FOR_TEST=ui hook_stop; else bash "$1"; fi
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 begin_turn() { sleep 1; prompt "$1" "$TOP"; sleep 1; }
@@ -362,7 +364,7 @@ make_hold() { # make_hold <hook script> [done] — what the hook holds the turn 
 }
 HANDTYPED=$'Stopping here.\n\n## Next session\n\n**Status:** typed by hand.\n**Next:** typed by hand.'
 hooks="$END $UIEND"
-names=("turn-end.sh" "ui-turn-end.sh")
+names=("hook stop" "the UI check")
 
 a7() { # a7 <label> <hook> <plan to run next-step for>
   local label=$1 hook=$2 plan=$3 sid

@@ -405,7 +405,7 @@ the notification of a background call this session started and must read,
 such as a `task-step verdict` or suite run of a task's review, the §Rulings
 `scripts/run-api-judge` call, the final review's panel, `scripts/ci-mirror` or
 the integration check. It carries no next-step block
-either. `turn-end.sh` lets a plain stop through while that work is listed
+either. The Stop hook lets a plain stop through while that work is listed
 (`scripts/in-flight`).
 
 A message that ends on a sentinel line carries no next-step block: no launch

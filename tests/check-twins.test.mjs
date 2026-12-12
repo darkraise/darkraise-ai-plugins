@@ -170,7 +170,7 @@ test('map matches headers', () => {
     for (const file of readdirSync(join(root, core)).filter(name => name.endsWith('.mjs'))) {
       for (const name of headerNames(readFileSync(join(root, core, file), 'utf8'))) {
         // The entry scripts only start node: they mirror nothing.
-        if (['scripts/executors', 'scripts/auto-run', 'scripts/next-step'].includes(name)) continue;
+        if (['scripts/executors', 'scripts/auto-run', 'scripts/next-step', 'scripts/ui-lint', 'scripts/ui-proof'].includes(name)) continue;
         const path = `plugins/${plugin}/scripts/${name.replace(/^scripts\//, '')}`;
         named.add(path);
         assert.ok(MAP[path], `${core}/${file} names ${path}, which the map lacks`);

@@ -70,7 +70,7 @@ if command -v jq >/dev/null 2>&1 && [ -n "$stdin_json" ] \
     find "$HOME/.claude/dagents/sessions/doctor" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
   fi
   # Background work dies with the process, so a launch made before a startup or
-  # resume never sends its notification. scripts/turn-end.sh counts only the
+  # resume never sends its notification. the Stop hook counts only the
   # launches after this time as running.
   case "$source_event" in
     startup | resume)

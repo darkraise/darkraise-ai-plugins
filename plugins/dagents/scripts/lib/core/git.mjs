@@ -15,11 +15,15 @@ function head(gitDir) {
   return { branch: ref[1].startsWith('refs/heads/') ? ref[1].slice('refs/heads/'.length) : null, detachedHead: null };
 }
 
-// facts(dir) -> { top, commonDir, gitDir, objectFormat, branch, detachedHead },
-// or null outside any work tree (git exits 128). Cached per directory.
-export function facts(dir) {
-  if (cache.has(dir)) return cache.get(dir);
-  const result = spawnFound('git', ['-C', toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format'], { encoding: 'utf8' });
+// facts(dir) -> { top, commonDir, gitDir, objectFormat, prefix, branch,
+// detachedHead }, or null outside any work tree (git exits 128); prefix is
+// DIR's path below top. Cached per directory and mode.
+// { native: true } passes DIR to git as given, so no cygpath starts.
+export function facts(dir, { native = false, timeout } = {}) {
+  const mode = native ? 'native' : 'shell';
+  const key = `${mode}\0${dir}`;
+  if (cache.has(key)) return cache.get(key);
+  const result = spawnFound('git', ['-C', native ? dir : toNative(dir), 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-object-format', '--show-prefix'], { encoding: 'utf8', timeout });
   if (result.error) throw result.error;
   let value = null;
   if (result.status !== 128) {
@@ -30,9 +34,13 @@ export function facts(dir) {
       throw error;
     }
     // Git for Windows can end its lines with \r.
-    const [top, commonDir, gitDir, objectFormat] = result.stdout.split(/\r?\n/);
-    value = { top, commonDir, gitDir, objectFormat, ...head(gitDir) };
+    const [top, commonDir, gitDir, objectFormat, prefix] = result.stdout.split(/\r?\n/);
+    value = { top, commonDir, gitDir, objectFormat, prefix, ...head(gitDir) };
+    // Every directory of a work tree shares its top level's facts, so a hook
+    // that asks for DIR and then for its top starts one git, not two.
+    const topKey = `${mode}\0${top}`;
+    if (!cache.has(topKey)) cache.set(topKey, { ...value, prefix: '' });
   }
-  cache.set(dir, value);
+  cache.set(key, value);
   return value;
 }

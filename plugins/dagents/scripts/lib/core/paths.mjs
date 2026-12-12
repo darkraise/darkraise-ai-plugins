@@ -15,11 +15,34 @@ function cygpath(paths) {
   paths.forEach((p, i) => native.set(p, lines[i]));
 }
 
+// Inside nativePaths(FN) the caller guarantees native paths (a hook's input,
+// git's output, HOME as Windows hands it to node), so toNative and msysVar
+// spell them as cygpath -m would without starting a process. msysDir and
+// msysPwd keep their bash: lock names hash that spelling.
+let nativeOnly = false;
+registerReset(() => { nativeOnly = false; });
+export function nativePaths(fn) {
+  const was = nativeOnly;
+  nativeOnly = true;
+  try {
+    return fn();
+  } finally {
+    nativeOnly = was;
+  }
+}
+
+function nativeSpelling(p) {
+  const s = p.replace(/\\/g, '/');
+  const drive = /^\/([A-Za-z])(\/|$)/.exec(s);
+  return drive ? `${drive[1].toUpperCase()}:/${s.slice(3)}` : s;
+}
+
 // The form a native program opens, as dr_native_path gives it. On win32 the
 // first call converts every POSIX path in argv, HOME, TMPDIR and
 // CLAUDE_PROJECT_DIR with it in one cygpath, so later calls start no process.
 export function toNative(posixPath) {
   if (process.platform !== 'win32') return posixPath;
+  if (nativeOnly) return nativeSpelling(posixPath);
   if (posixPath === '') {
     // dr_native_path "": cygpath refuses it, so the shell's $(…) is empty.
     process.stderr.write("cygpath: can't convert empty path\n");
@@ -79,6 +102,7 @@ registerReset(() => msysValues.clear());
 // bash per set of values, so a test that changes HOME gets its new spelling.
 export function msysVar(name) {
   const raw = process.env[name];
+  if (nativeOnly && process.platform === 'win32' && raw !== undefined && MSYS_VARS.includes(name)) return nativeSpelling(raw);
   if (process.platform !== 'win32' || raw === undefined || raw.startsWith('/') || !MSYS_VARS.includes(name)) return raw;
   const key = MSYS_VARS.map((n) => process.env[n] ?? '').join('\0');
   if (!msysValues.has(key)) {

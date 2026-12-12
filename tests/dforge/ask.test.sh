@@ -24,12 +24,20 @@ cockpit_ack_start "$HOME"
 unset CLAUDE_CONFIG_DIR CLAUDE_CODE_SESSION_ID AR_SESSION DFORGE_BUDGET CLAUDE_PROJECT_DIR
 TURNS="$HOME/.claude/dforge/sessions/turns"; mkdir -p "$TURNS"
 
-# --- the marker rule (lib/ask-marker.sh) ---
+# --- the marker rule (lib/ask-marker.sh, lib/core/endings.mjs) ---
 . "$P/scripts/lib/ask-marker.sh"
 check "the marker sits beside the stamp" "$(ask_marker_path 'ab:c 1')" "$TURNS/ab-c-1.asked"
 LR="$TMP/sdd"; DOCS="$TMP/docs"; mkdir -p "$LR/p" "$DOCS/plans"
 STAMP="$TURNS/s-lib"; touch "$STAMP"
-rel() { ask_marker_released "$STAMP" "$LR" "$DOCS" && echo released || echo held; }
+# released [STAMP LEDGER_ROOT DOCS]: the Stop hooks' marker rule, endings.mjs's
+# askMarkerReleased, on native paths.
+nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+ENDINGS="$(nat "$P/scripts/lib/core/endings.mjs")"
+released() {
+  node --input-type=module -e 'const [file, ...a] = process.argv.slice(1); const { pathToFileURL } = await import("node:url"); const { askMarkerReleased } = await import(pathToFileURL(file).href);
+process.stdout.write(askMarkerReleased(...a) ? "released" : "held");' "$ENDINGS" "$(nat "$1")" "$(nat "$2")" "$(nat "$3")"
+}
+rel() { released "$STAMP" "$LR" "$DOCS"; }
 check "no marker: held" "$(rel)" "held"
 sleep 1; printf 'q\n' > "$STAMP.asked"
 check "a marker newer than the stamp: released" "$(rel)" "released"
@@ -42,7 +50,7 @@ check "completed.md written after the marker: held" "$(rel)" "held"
 sleep 1; touch "$STAMP.asked"; sleep 1; touch "$DOCS/roadmap.md"
 check "roadmap.md written after the marker: held" "$(rel)" "held"
 sleep 1; touch "$STAMP.asked"
-check "empty roots are skipped" "$(ask_marker_released "$STAMP" "" "" && echo released || echo held)" "released"
+check "empty roots are skipped" "$(released "$STAMP" "" "")" "released"
 sleep 1; touch "$STAMP"
 check "a marker older than the stamp: held" "$(rel)" "held"
 
@@ -138,12 +146,18 @@ check "A4: the finish-preference option is Decide then, and Ask me then is gone"
 rm -f "$TURNS/s-ask.asked"
 
 # --- the Stop hooks ---
-END="$P/scripts/turn-end.sh"; UIEND="$P/scripts/ui-turn-end.sh"; AR="$P/scripts/auto-run"
+. "$HERE/fixtures/hook-run.sh"
+# The Stop hook, as Claude Code runs its registration; the UI check is still
+# its own script.
+END=hook-stop; UIEND=hook-stop-ui; AR="$P/scripts/auto-run"
 SHOWN="$(cd "$P" && pwd)"; if command -v cygpath >/dev/null 2>&1; then SHOWN=$(cygpath -m "$SHOWN"); fi
 prompt() { jq -n --arg sid "$1" --arg cwd "${2:-$REPO}" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$START"; }
 stop_with() { # stop_with <hook> <session> <message> [transcript]
   jq -n --arg sid "$2" --arg cwd "$REPO" --arg msg "$3" --arg tp "${4:-}" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' | bash "$1"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false,last_assistant_message:$msg}' \
+    | if [ "$1" = hook-stop ]; then hook_input_native | run_hook stop
+      elif [ "$1" = hook-stop-ui ]; then hook_input_native | DFORGE_STOP_ONLY_FOR_TEST=ui run_hook stop
+      else bash "$1"; fi
 }
 stop() { stop_with "$END" "$@"; }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
@@ -199,7 +213,7 @@ sleep 1; prompt s-ar; asked s-ar 'Which width?'
 check "a question does not release the auto-run hold" "$(decision "$(stop s-ar 'Which width?')")" "block"
 (cd "$REPO" && bash "$AR" --session s-ar stop --reason test >/dev/null 2>&1)
 
-# ui-turn-end: a UI change without proof is held unless a question was asked.
+# The UI check: a UI change without proof is held unless a question was asked.
 mkdir -p "$REPO/src" "$REPO/docs/dforge/ui-ux"
 printf '# UI profile\n\n**Platform:** web\n' > "$REPO/docs/dforge/ui-ux/profile.md"
 printf 'export const A = () => <main/>;\n' > "$REPO/src/App.tsx"
@@ -224,7 +238,7 @@ UW="$TMP/ui-ws"; git -C "$REPO" worktree add -q -b feat/ui "$UW"
 ws_hand "$UW" docs/dforge/registers/epics.md
 sleep 1; prompt s-u3 "$UW"
 printf '// ws\n' >> "$UW/src/App.tsx"; git -C "$UW" -c user.name=t -c user.email=t@example.invalid commit -qam 'ui ws'
-uistop() { jq -n --arg cwd "$UW" --arg msg "$1" '{hook_event_name:"Stop",session_id:"s-u3",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | bash "$UIEND"; }
+uistop() { jq -n --arg cwd "$UW" --arg msg "$1" '{hook_event_name:"Stop",session_id:"s-u3",cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | hook_input_native | DFORGE_STOP_ONLY_FOR_TEST=ui run_hook stop; }
 check "ui: in a workspace, a UI change without proof is held" "$(decision "$(uistop 'Done.')")" "block"
 sleep 1; (cd "$UW" && CLAUDE_CODE_SESSION_ID=s-u3 bash "$ASK" 'Which colour?' >/dev/null)
 sleep 1; mkdir -p "$UW/docs/dforge"; printf '# Roadmap\n' > "$UW/docs/dforge/roadmap.md"

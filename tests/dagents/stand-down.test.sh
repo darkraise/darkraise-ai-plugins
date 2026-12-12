@@ -21,13 +21,29 @@ check "conflict: JSON with a systemMessage" "$(printf '%s' "$out" | jq -r '.syst
 check "conflict: the model is told too" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext | contains("claude plugin disable dforge@darkraise --scope local")')" "true"
 check "conflict: no dagents injection" "$(printf '%s' "$out" | grep -c 'using-dagents')" "0"
 check "conflict: marker written" "$( [ -e "$TMP/data/workflow-guard/s1" ] && echo yes)" "yes"
-for hook in $(jq -r '.hooks | to_entries[] | select(.key != "SessionStart") | .value[].hooks[].command' "$ROOT/hooks/hooks.json" | sed -E 's#^bash "\$\{CLAUDE_PLUGIN_ROOT\}/##; s#"$##'); do
+# A bash script registration is traced; a node `hook <name>` one is tested by its behaviour below.
+for hook in $(jq -r '.hooks | to_entries[] | select(.key != "SessionStart") | .value[].hooks[].command | select(startswith("bash \"${CLAUDE_PLUGIN_ROOT}/"))' "$ROOT/hooks/hooks.json" | sed -E 's#^bash "\$\{CLAUDE_PLUGIN_ROOT\}/##; s#"$##'); do
   silent=$(event startup Stop | (cd "$TMP/project" && bash "$ROOT/$hook" 2>&1)); code=$?
   check "conflict: $hook is silent" "$code:$silent" "0:"
   # It stops at its stand-down check: the marker test is its last command.
   trace=$(event startup Stop | (cd "$TMP/project" && bash -x "$ROOT/$hook" 2>&1 >/dev/null) | grep '^+' | tail -n 2 | tr '\n' '|')
   check "conflict: $hook exits at its stand-down check" "$trace" "+ '[' -e $TMP/data/workflow-guard/s1 ']'|+ exit 0|"
 done
+. "$HERE/fixtures/hook-run.sh"
+nat() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+printf '<img src="a.png">\n' > "$TMP/project/Bad.tsx"
+edit_event() { printf '{"session_id":"s1","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"%s/Bad.tsx"}}' "$(nat "$TMP/project")" "$(nat "$TMP/project")"; }
+check "conflict: hook edit is silent" "$(edit_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook edit 2>&1; echo "exit $?")" "exit 0"
+check "no conflict: hook edit prints the finding" "$(edit_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/no-data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook edit | jq -r .hookSpecificOutput.additionalContext | grep -c 'img-alt')" "1"
+rm "$TMP/project/Bad.tsx"
+# hook stop by its behaviour: a due handoff (the cockpit's budget note) and the
+# message Done. hold the stop without the marker and print nothing with it.
+mkdir -p "$HOME/.claude/dagents/sessions/turns"; : > "$HOME/.claude/dagents/sessions/turns/s1"; printf 'due\n' > "$HOME/.claude/dagents/sessions/turns/s1.handoff"
+stop_event() { printf '{"session_id":"s1","cwd":"%s","hook_event_name":"Stop","transcript_path":"","stop_hook_active":false,"last_assistant_message":"Done."}' "$(nat "$TMP/project")"; }
+check "conflict: hook stop is silent" "$(stop_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook stop 2>&1; echo "exit $?")" "exit 0"
+check "no conflict: hook stop prints the handoff hold" "$(stop_event | CLAUDE_PLUGIN_DATA=$(nat "$TMP/no-data") HOOK_RUN_ROOT=$(nat "$ROOT") run_hook stop | jq -r .systemMessage)" \
+  "dagents held the stop: a budget note said handoff, and the message ends without the next step"
+rm -f "$HOME/.claude/dagents/sessions/turns/s1" "$HOME/.claude/dagents/sessions/turns/s1.handoff"
 check "conflict: no transcript record" "$(ls "$HOME/.claude/dagents/sessions/by-id" 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 printf '{"enabledPlugins":{"dforge@darkraise":false}}' > "$TMP/claude/settings.json"
