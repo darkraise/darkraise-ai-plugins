@@ -12,6 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 const BASE = 'e26a3152';
+// CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
+const NO_BASE = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}^{commit}`]).status === 0 ? false : `${BASE} is not in this clone (a shallow checkout)`;
 const WIN = process.platform === 'win32';
 const fwd = (p) => p.replace(/\\/g, '/');
 
@@ -203,10 +205,10 @@ function assertJsonOrNothing(out, label) {
 
 for (const p of PLUGINS) {
   const current = JSON.parse(readFileSync(`${p.root}/hooks/hooks.json`, 'utf8')).hooks;
-  const base = JSON.parse(spawnSync('git', ['-C', REPO, 'show', `${BASE}:plugins/${p.name}/hooks/hooks.json`], { encoding: 'utf8' }).stdout).hooks;
+  const base = NO_BASE ? null : JSON.parse(spawnSync('git', ['-C', REPO, 'show', `${BASE}:plugins/${p.name}/hooks/hooks.json`], { encoding: 'utf8' }).stdout).hooks;
   const NODE_COMMAND = (name) => new RegExp(`^command -v node >/dev/null 2>&1 \\|\\| exit 0; (?:[A-Z_]+=\\S+ )?exec node "\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/lib/core/entry\\.mjs" hook ${name}$`);
 
-  test(`A1: ${p.name} PostToolUse registration runs hook edit behind the node guard with matcher, timeout and async unchanged`, () => {
+  test(`A1: ${p.name} PostToolUse registration runs hook edit behind the node guard with matcher, timeout and async unchanged`, { skip: NO_BASE }, () => {
     assert.equal(current.PostToolUse.length, 1);
     const entry = current.PostToolUse[0];
     assert.equal(entry.matcher, 'Edit|Write');
@@ -232,7 +234,7 @@ for (const p of PLUGINS) {
     }
   });
 
-  test(`A1: ${p.name} has one sync Stop registration running hook stop with the larger of the two old timeouts (120 s)`, () => {
+  test(`A1: ${p.name} has one sync Stop registration running hook stop with the larger of the two old timeouts (120 s)`, { skip: NO_BASE }, () => {
     const hooks = current.Stop.flatMap((e) => e.hooks);
     const syncOnes = hooks.filter((h) => h.async !== true);
     assert.equal(syncOnes.length, 1, 'one sync Stop registration');
@@ -246,7 +248,7 @@ for (const p of PLUGINS) {
     for (const h of hooks) assert.doesNotMatch(h.command, /turn-end\.sh|ui-turn-end\.sh|ui-edit-hook\.sh/);
   });
 
-  test(`A1: ${p.name} registrations of phase 2 and 3 hooks and the async Stop push are unchanged`, () => {
+  test(`A1: ${p.name} registrations of phase 2 and 3 hooks and the async Stop push are unchanged`, { skip: NO_BASE }, () => {
     for (const event of ['SessionStart', 'UserPromptSubmit', 'SubagentStop']) assert.deepEqual(current[event], base[event], `${p.name} ${event}`);
     const asyncBase = base.Stop.flatMap((e) => e.hooks).filter((h) => h.async === true);
     const asyncNow = current.Stop.flatMap((e) => e.hooks).filter((h) => h.async === true);
@@ -744,7 +746,7 @@ function shellFiles(root) {
   return filesOf(root).map((f) => [f, f.slice(root.length + 1)]).filter(([, rel]) => /^(plugins|tests|scripts)\//.test(rel) && isShell(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel));
 }
 
-test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', () => {
+test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', { skip: NO_BASE }, () => {
   for (const p of PLUGINS) {
     for (const rel of PHASE_1_GONE) {
       const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`]);
@@ -764,7 +766,7 @@ test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and n
   assert.deepEqual(hits, [], `uncommented mentions of a deleted script:\n${hits.join('\n')}`);
 });
 
-test('A11: no shell script, library or test references a bash function that phase 1 deleted, and no kept function lost its last caller', () => {
+test('A11: no shell script, library or test references a bash function that phase 1 deleted, and no kept function lost its last caller', { skip: NO_BASE }, () => {
   const defs = (root) => {
     const map = new Map();
     for (const [file] of shellFiles(root)) {
@@ -806,7 +808,7 @@ test('A11: no shell script, library or test references a bash function that phas
   assert.deepEqual(orphaned, [], `functions that lost their last caller and stay defined: ${orphaned.join(', ')}`);
 });
 
-test('A11: no shell script sources a file that does not exist, and none that phase 1 made missing', () => {
+test('A11: no shell script sources a file that does not exist, and none that phase 1 made missing', { skip: NO_BASE }, () => {
   const SOURCE = /^\s*(?:\.|source)\s+["']?([^"'\s;]+\.sh)["']?/;
   const missing = (root) => {
     const out = new Set();
@@ -927,7 +929,7 @@ for (const p of PLUGINS) {
   };
 
   for (const [name, build] of Object.entries(stopScenarios)) {
-    test(`A2: ${p.name} stop (${name}) gives the bash hooks' stdout, stderr, status and session files`, () => {
+    test(`A2: ${p.name} stop (${name}) gives the bash hooks' stdout, stderr, status and session files`, { skip: NO_BASE }, () => {
       const ran = {};
       for (const impl of ['old', 'new']) {
         const w = makeWorld(p, { profile: true });
@@ -952,7 +954,7 @@ for (const p of PLUGINS) {
     });
   }
 
-  test(`A2: ${p.name} edit gives the bash hook's stdout, stderr, status and session files over a series of edits`, () => {
+  test(`A2: ${p.name} edit gives the bash hook's stdout, stderr, status and session files over a series of edits`, { skip: NO_BASE }, () => {
     const outcome = {};
     const fast = (w) => {
       const f = `${w.tmp}/fast.jsonl`;
