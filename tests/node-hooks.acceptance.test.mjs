@@ -118,7 +118,10 @@ function runHook(w, name, input, { env = {}, root, timeout = 120000 } = {}) {
     cwd: w.tmp,
     env: envFor(w, { CLAUDE_PLUGIN_ROOT: root ?? w.p.root, ...env }),
   });
-  if (r.error) throw r.error;
+  // A hook that exits before reading its input (A5's failing node) closes the
+  // pipe under the write: EPIPE on Linux, EOF on Windows. The child's status
+  // and output are still collected, so only other errors are the test's.
+  if (r.error && r.error.code !== 'EPIPE' && r.error.code !== 'EOF') throw r.error;
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
