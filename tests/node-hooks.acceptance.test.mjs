@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const REPO = fileURLToPath(new URL('../', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '');
 const BASE = 'e26a3152';
 // CI's suite shards check out one commit, and a squash merge drops BASE from main's history.
-const NO_BASE = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}^{commit}`]).status === 0 ? false : `${BASE} is not in this clone (a shallow checkout)`;
+const NO_BASE = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}^{commit}`], { timeout: 60000 }).status === 0 ? false : `${BASE} is not in this clone (a shallow checkout)`;
 const WIN = process.platform === 'win32';
 const fwd = (p) => p.replace(/\\/g, '/');
 
@@ -208,7 +208,7 @@ for (const p of PLUGINS) {
   const base = NO_BASE ? null : JSON.parse(spawnSync('git', ['-C', REPO, 'show', `${BASE}:plugins/${p.name}/hooks/hooks.json`], { encoding: 'utf8' }).stdout).hooks;
   const NODE_COMMAND = (name) => new RegExp(`^command -v node >/dev/null 2>&1 \\|\\| exit 0; (?:[A-Z_]+=\\S+ )?exec node "\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/lib/core/entry\\.mjs" hook ${name}$`);
 
-  test(`A1: ${p.name} PostToolUse registration runs hook edit behind the node guard with matcher, timeout and async unchanged`, { skip: NO_BASE }, () => {
+  test(`A1: ${p.name} PostToolUse registration runs hook edit behind the node guard with matcher, timeout and async unchanged`, () => {
     assert.equal(current.PostToolUse.length, 1);
     const entry = current.PostToolUse[0];
     assert.equal(entry.matcher, 'Edit|Write');
@@ -218,6 +218,7 @@ for (const p of PLUGINS) {
     assert.equal(hook.shell, 'bash');
     assert.equal(hook.async, false);
     assert.equal(hook.timeout, 30);
+    if (!base) return;
     const [was] = base.PostToolUse[0].hooks;
     assert.equal(base.PostToolUse[0].matcher, entry.matcher);
     assert.equal(was.timeout, hook.timeout);
@@ -234,17 +235,19 @@ for (const p of PLUGINS) {
     }
   });
 
-  test(`A1: ${p.name} has one sync Stop registration running hook stop with the larger of the two old timeouts (120 s)`, { skip: NO_BASE }, () => {
+  test(`A1: ${p.name} has one sync Stop registration running hook stop with the larger of the two old timeouts (120 s)`, () => {
     const hooks = current.Stop.flatMap((e) => e.hooks);
     const syncOnes = hooks.filter((h) => h.async !== true);
     assert.equal(syncOnes.length, 1, 'one sync Stop registration');
     assert.match(syncOnes[0].command, NODE_COMMAND('stop'));
     assert.equal(syncOnes[0].shell, 'bash');
     assert.equal(syncOnes[0].timeout, 120);
-    const wasTimeouts = base.Stop.flatMap((e) => e.hooks).filter((h) => h.async !== true).map((h) => h.timeout);
-    assert.equal(Math.max(...wasTimeouts), 120);
-    assert.equal(base.Stop.length, current.Stop.length);
-    assert.equal(base.Stop[0].matcher, current.Stop[0].matcher);
+    if (base) {
+      const wasTimeouts = base.Stop.flatMap((e) => e.hooks).filter((h) => h.async !== true).map((h) => h.timeout);
+      assert.equal(Math.max(...wasTimeouts), 120);
+      assert.equal(base.Stop.length, current.Stop.length);
+      assert.equal(base.Stop[0].matcher, current.Stop[0].matcher);
+    }
     for (const h of hooks) assert.doesNotMatch(h.command, /turn-end\.sh|ui-turn-end\.sh|ui-edit-hook\.sh/);
   });
 
@@ -746,11 +749,13 @@ function shellFiles(root) {
   return filesOf(root).map((f) => [f, f.slice(root.length + 1)]).filter(([, rel]) => /^(plugins|tests|scripts)\//.test(rel) && isShell(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel));
 }
 
-test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', { skip: NO_BASE }, () => {
+test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', () => {
   for (const p of PLUGINS) {
     for (const rel of PHASE_1_GONE) {
-      const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`]);
-      assert.equal(was.status, 0, `${p.name}/${rel} existed at ${BASE}`);
+      if (!NO_BASE) {
+        const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`]);
+        assert.equal(was.status, 0, `${p.name}/${rel} existed at ${BASE}`);
+      }
       assert.equal(existsSync(`${p.root}/${rel}`), false, `${p.name}/${rel} is gone`);
     }
   }
@@ -808,7 +813,7 @@ test('A11: no shell script, library or test references a bash function that phas
   assert.deepEqual(orphaned, [], `functions that lost their last caller and stay defined: ${orphaned.join(', ')}`);
 });
 
-test('A11: no shell script sources a file that does not exist, and none that phase 1 made missing', { skip: NO_BASE }, () => {
+test('A11: no shell script sources a file that does not exist, and none that phase 1 made missing', () => {
   const SOURCE = /^\s*(?:\.|source)\s+["']?([^"'\s;]+\.sh)["']?/;
   const missing = (root) => {
     const out = new Set();
@@ -827,10 +832,14 @@ test('A11: no shell script sources a file that does not exist, and none that pha
     }
     return out;
   };
-  const before = missing(treeAt(BASE));
   const now = [...missing(REPO)];
-  const introduced = now.filter((x) => !before.has(x));
-  assert.deepEqual(introduced, [], `sourced files that do not exist:\n${introduced.join('\n')}`);
+  // The heuristic misreads some sources that resolve at run time, so only a
+  // comparison with the base commit can tell the ones phase 1 introduced.
+  if (!NO_BASE) {
+    const before = missing(treeAt(BASE));
+    const introduced = now.filter((x) => !before.has(x));
+    assert.deepEqual(introduced, [], `sourced files that do not exist:\n${introduced.join('\n')}`);
+  }
   assert.deepEqual(now.filter((x) => /turn-end|ui-edit-hook|last-message|next-ending|ui-lint\.awk/.test(x)), []);
 });
 
