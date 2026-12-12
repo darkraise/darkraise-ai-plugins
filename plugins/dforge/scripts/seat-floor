@@ -18,7 +18,7 @@
 # Output: seat=<SEAT>
 #           the seat is at or above the session, either model is unknown, or
 #           the host is Codex (SEAT_FLOOR_HOST=codex, or PLAN_FILE's header
-#           holds Host: codex)
+#           holds Host: codex or Host: antigravity)
 #         seat=dforge:judge-<sonnet-high|opus|fable> raised-from=<SEAT> model=<family>
 #         skip reason=below-session model=<family>
 #         Review skipped: <KIND> — <SEAT> is below the session's model (<family>)
@@ -102,7 +102,7 @@ family=$(family_of "$(session_model)")
 session_rank=$(rank_of "$family")
 [ -n "$session_rank" ] || unchanged
 [ "$seat_rank" -lt "$session_rank" ] || unchanged
-if [ -n "$plan" ] && plan_is_codex "$(plan_header "$plan")"; then unchanged; fi
+if [ -n "$plan" ] && plan_is_native "$(plan_header "$plan")"; then unchanged; fi
 
 if [ "$treatment" = skip ]; then
   printf 'skip reason=below-session model=%s\n' "$family"

@@ -12,7 +12,7 @@
 # Usage: task-step review PLAN_FILE N [--suite COMMAND] [--suite-base SHA]
 #        task-step rereview PLAN_FILE N
 #        task-step verdict PLAN_FILE N [--rereview R]
-# Exit: 0 ok; 2 usage, or any subcommand on a Host: codex plan; 3 no such task;
+# Exit: 0 ok; 2 usage, or any subcommand on a Host: codex or antigravity plan; 3 no such task;
 # 4 an amendment does not apply; 5 (verdict) the seat
 # wrote no report, or one outside the grammar; 6 a required earlier step has
 # not run, or (verdict) a tracked file changed during the review; 7 the fix
@@ -500,6 +500,9 @@ cmd_rereview() (
   if plan_is_codex "$header"; then
     echo "task-step: a Host: codex plan runs the Codex loop; task-step does not apply" >&2
     exit 2
+  elif plan_is_native "$header"; then
+    echo "task-step: a Host: antigravity plan runs the native loop (reference/native-antigravity.md); task-step is for Claude Code" >&2
+    exit 2
   fi
   plan_task_text "$src" "$first" >/dev/null || { echo "task $first not found in $plan" >&2; exit 3; }
 
@@ -563,6 +566,8 @@ plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/
   || die "an amendment does not apply; run plan-lint" 4
 if plan_is_codex "$(plan_header "$src")"; then
   die "a Host: codex plan runs the Codex loop (reference/native-codex.md); task-step is for Claude Code"
+elif plan_is_native "$(plan_header "$src")"; then
+  die "a Host: antigravity plan runs the native loop (reference/native-antigravity.md); task-step is for Claude Code"
 fi
 plan_task_text "$src" "$first" >/dev/null || die "no Task $first in $plan" 3
 
