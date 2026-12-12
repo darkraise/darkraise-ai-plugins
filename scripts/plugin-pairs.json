@@ -136,8 +136,8 @@
     "pin": "8030090729636a35b47b0687e9103d20f78d0c18d4eb94c7f2292ce56f353890"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
-    "reason": "both share planIsCodex and move amendments without replacing a published file; dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, which dagents does not keep",
-    "pin": "dabc24e6af1e354ee06da33e6920d33a02b4c26c9bdcfc4e3a197988acbeda74"
+    "reason": "both share planIsCodex and move amendments without replacing a published file; dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, which dagents does not keep; Antigravity host is dforge-only",
+    "pin": "1176c3ed94ea3e39d18da7375eac8d346661bfec988e919c6e9df3b7efd37f2d"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "Same as roadmap.mjs: dforge guards resolution calls against its darkmem store setup exiting, which dagents' local store cannot do; the fsPath fix is on both",
@@ -200,8 +200,8 @@
     "pin": "e8574dbd6ae9853d89e593916920a7dc5a4d256280b7b26aa5c3d0662e604155"
   },
   "plugins/dforge/scripts/lib/plan.sh": {
-    "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep",
-    "pin": "06d6b3237a2d675ebaf9446b4510a6edc3af33bb2c0b3364a4f30905c4b2598f"
+    "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep; Antigravity host is dforge-only",
+    "pin": "1442622fac5e87151741f2979d40373302270aac24aa885ea1833f719ddd8e88"
   },
   "plugins/dforge/scripts/lib/roots.sh": {
     "reason": "dforge resolves documents and progress through darkmem-config.mjs with mirror, shared-resolution and project helpers; dagents keeps both in the checkout and also maps docs/dforge names to docs/dagents",

@@ -118,6 +118,25 @@ plan_is_codex() {
     END { exit !found }' <<<"$1"
 }
 
+# plan_host HEADER — the host the first `Host:` line outside a fence names:
+# codex, antigravity, unknown for any other value, claude with no such line.
+plan_host() {
+  awk "$_PLAN_AWK"'
+    in_fence($0) { next }
+    /^(\*\*)?Host:(\*\*)?[ \t]+[^ \t]+[ \t]*$/ {
+      v = $0; sub(/^(\*\*)?Host:(\*\*)?[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      host = (v == "codex" || v == "antigravity") ? v : "unknown"
+      exit
+    }
+    END { print (host == "" ? "claude" : host) }' <<<"$1"
+}
+
+# plan_is_native HEADER — true for a codex or an antigravity plan.
+plan_is_native() {
+  case $(plan_host "$1") in codex|antigravity) return 0 ;; esac
+  return 1
+}
+
 # plan_task_text FILE N — task N from its heading to the line before the next
 # task heading. Exit 3 when there is no such task.
 plan_task_text() {
