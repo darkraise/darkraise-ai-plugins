@@ -228,12 +228,14 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
   ...tscJobs('dagents'),
 ] : [
   [process.execPath, ['scripts/validate-repository.mjs'], 60],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs' && name !== 'harness-review-leftovers.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs' && name !== 'harness-review-leftovers.acceptance.test.mjs' && name !== 'node-hooks.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
   // The node-port acceptance file reads Linux process counts; under Git Bash
   // it outran this job's bound without a result.
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs', ...(process.platform === 'win32' ? [] : ['tests/node-port-main-gap.acceptance.test.mjs'])], 1200],
   // Its lock waits are real time: about 400 s alone, past the root group's bound.
   [process.execPath, ['--test', 'tests/harness-review-leftovers.acceptance.test.mjs'], 900],
+  // Its A7 suite reruns and A10's 60 s overruns outlast the root group's bound.
+  [process.execPath, ['--test', 'tests/node-hooks.acceptance.test.mjs'], 1800],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
   ...coreJobs('dforge', {
       'tests/dforge/core/context.test.mjs': 1120,

@@ -40,6 +40,7 @@ export const windowsSeconds = {
   'tests/check-plugin-pairs.test.mjs': 20,
   'tests/guard-isolation.test.mjs': 620,
   'tests/harness-review-leftovers.acceptance.test.mjs': 400,
+  'tests/node-hooks.acceptance.test.mjs': 720,
   'tests/dflow/board.test.mjs': 240,
   'tests/dforge/agy-gate.test.sh': 70,
   'tests/dforge/agy-review.test.sh': 150,

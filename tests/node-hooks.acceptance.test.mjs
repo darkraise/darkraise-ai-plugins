@@ -852,6 +852,7 @@ function hookSuites(prefix) {
   return out.filter((f) => /\.test\.(sh|mjs)$/.test(f) && !f.includes('/fixtures/') && !f.startsWith('tests/dflow/') && !SELF.includes(f) && prefix(f)).sort();
 }
 const SELF = ['tests/node-hooks.acceptance.test.mjs'];
+const SUITES_ALONE = process.env.DR_TEST_ALL ? 'every suite runs as its own job under test-all (DR_TEST_ALL)' : false;
 
 function runSuite(file) {
   const started = Date.now();
@@ -883,7 +884,7 @@ async function runAll(files, jobs = Number(process.env.A2_JOBS) || 3) {
   return results;
 }
 
-test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 14400000 }, async () => {
+test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 14400000, skip: SUITES_ALONE }, async () => {
   const files = hookSuites((f) => !f.startsWith('tests/dagents/'));
   assert.ok(files.length >= 20, `found ${files.length} suites`);
   const results = await runAll(files);
@@ -892,7 +893,7 @@ test('A2: every suite that names a dforge hook script or runs a hook registratio
   assert.deepEqual(failed.map((r) => `${r.file} (exit ${r.status}): ${r.failures.join(' | ')}`), []);
 });
 
-test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 14400000 }, async () => {
+test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 14400000, skip: SUITES_ALONE }, async () => {
   const files = hookSuites((f) => f.startsWith('tests/dagents/'));
   assert.ok(files.length >= 10, `found ${files.length} suites`);
   const results = await runAll(files);
