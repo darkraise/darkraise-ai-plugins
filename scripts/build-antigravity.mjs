@@ -110,7 +110,7 @@ export function checkPackage(pkg) {
     for (const command of hookCommands(hooks)) {
       for (const token of command.split(/\s+/).filter(t => /^\.\.?\//.test(t))) {
         const rel = path.normalize(token);
-        if (!fs.existsSync(path.join(pkg, rel))) fail('hook-path', rel);
+        if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(path.join(pkg, rel))) fail('hook-path', rel);
       }
     }
   }
@@ -152,6 +152,7 @@ function agyAtLeast(min) {
 
 export function runCheck(pkg, { agy = true } = {}) {
   const failures = checkPackage(pkg);
+  if (agy && !agyAtLeast(MIN_AGY)) console.error(`build-antigravity: agy validation skipped: agy ${MIN_AGY.join('.')} or later is not on PATH`);
   if (agy && agyAtLeast(MIN_AGY)) {
     const r = spawnSync('agy', ['plugin', 'validate', '--strict', pkg], { encoding: 'utf8', timeout: 120000 });
     if (r.status !== 0) {
