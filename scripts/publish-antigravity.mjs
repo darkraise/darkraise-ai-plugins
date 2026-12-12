@@ -173,5 +173,6 @@ try {
   process.exitCode = options.probe ? probe() : main();
 } catch (error) {
   console.error(`publish-antigravity: ${error.message}`);
+  warn(`publish-antigravity stopped: ${error.message.split('\n')[0]}`);
   process.exitCode = 1;
 }
