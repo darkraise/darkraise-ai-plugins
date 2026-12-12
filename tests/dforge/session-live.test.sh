@@ -142,5 +142,55 @@ check "A4: a stopped native run does not" "$(gone "codex-$CID")" "0|no beat, rol
 printf '{"threadId":"another-thread","status":"waiting"}\n' > "$state"
 check "A4: a native run of another thread does not" "$(gone "codex-$CID")" "0|no beat, rollout idle 10h"
 
+# Claude-only id: an Antigravity conversation never reads as a Claude session
+unset ANTIGRAVITY_CONVERSATION_ID CODEX_THREAD_ID CODEX_SESSION_ID
+check "claude-only id: Antigravity hides the Claude id" "$(ANTIGRAVITY_CONVERSATION_ID=a CLAUDE_CODE_SESSION_ID=c1 session_claude)" ""
+check "claude-only id: Codex keeps the Claude id" "$(CODEX_THREAD_ID=t1 CLAUDE_CODE_SESSION_ID=c1 session_claude)" "c1"
+check "claude-only id: Codex alone is no Claude id" "$(CODEX_THREAD_ID=t1 session_claude)" ""
+
+# native id rule: Antigravity, then Claude, then Codex
+check "native id rule: Antigravity first" "$(ANTIGRAVITY_CONVERSATION_ID=abc-1 CLAUDE_CODE_SESSION_ID=c1 CODEX_THREAD_ID=t1 session_current)" "agy-abc-1"
+check "native id rule: a malformed Antigravity id is no id" "$(ANTIGRAVITY_CONVERSATION_ID='a b' CLAUDE_CODE_SESSION_ID=c1 session_current)" ""
+check "native id rule: Claude" "$(CLAUDE_CODE_SESSION_ID=c1 session_current)" "c1"
+check "native id rule: Codex" "$(CODEX_THREAD_ID=t1 session_current)" "codex-t1"
+
+# agy liveness: a run record that is not stopped, or a recent conversation log
+agy_log() { # agy_log <product> <id> [seconds ago]
+  local f="$HOME/.gemini/$1/brain/$2/.system_generated/logs/transcript_full.jsonl"
+  mkdir -p "${f%/*}"
+  printf '{}\n' > "$f"
+  [ -z "${3:-}" ] || touch -t "$(ago "$3")" "$f"
+}
+agy_log antigravity-cli abc
+check "agy liveness: a fresh CLI log is live" "$(gone agy-abc)" "1|"
+rm -rf "$HOME/.gemini"
+agy_log antigravity-ide abc
+check "agy liveness: a fresh IDE log is live" "$(gone agy-abc)" "1|"
+rm -rf "$HOME/.gemini"
+agy_log antigravity abc $(( 10 * 3600 ))
+check "agy liveness: a log idle past the bound is gone" "$(gone agy-abc)" "0|no beat, transcript idle 10h"
+rm -rf "$HOME/.gemini"
+check "agy liveness: no log is gone" "$(gone agy-abc)" "0|no beat, no transcript"
+state="$HOME/.dforge/antigravity-runs/k/r/state.json"
+mkdir -p "${state%/*}"
+printf '{"status":"paused","sessionId":"abc"}\n' > "$state"
+check "agy liveness: a paused run record keeps it live" "$(gone agy-abc)" "1|"
+printf '{"status":"stopped","sessionId":"abc"}\n' > "$state"
+check "agy liveness: a stopped run record does not" "$(gone agy-abc)" "0|no beat, no transcript"
+rm -rf "$HOME/.dforge/antigravity-runs"
+
+# claim: a live agy- claim is refused to another session
+repo="$TMP/claim-repo"
+mkdir -p "$repo/.dforge/handoff"
+git -C "$repo" init -q
+printf '# Handoff\n' > "$repo/.dforge/handoff/agy.md"
+agy_log antigravity-cli abc
+SCRIPTS="$HERE/../../plugins/dforge/scripts"
+out=$(cd "$repo" && ANTIGRAVITY_CONVERSATION_ID=abc timeout 60 bash "$SCRIPTS/handoff" claim .dforge/handoff/agy.md 2>&1)
+check "claim: an Antigravity session claims as agy-<id>" "$out" "claimed agy"
+(cd "$repo" && CLAUDE_CODE_SESSION_ID=other timeout 60 bash "$SCRIPTS/handoff" claim .dforge/handoff/agy.md >/dev/null 2>&1)
+check "claim: a live agy- claim is refused to another session" "$?" "3"
+rm -rf "$HOME/.gemini"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
