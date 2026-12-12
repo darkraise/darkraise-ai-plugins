@@ -232,8 +232,8 @@
     "pin": "217780e22cb2336f86f8a3fd7ed84b3f0ecd2556e18b5cbd06e80f58395f44fc"
   },
   "plugins/dforge/scripts/plan-lint": {
-    "reason": "dagents keeps Implementer, Executor lanes with probe, subagent mode and parallel waves; dforge retired those, added the task-path check and resolves roots via plan_root for darkmem mirror plans",
-    "pin": "408305f9d48e35cddbfbdfdcc229ebaa3f6d3839cdf230379a096165e5559ce5"
+    "reason": "dagents keeps Implementer, Executor lanes with probe, subagent mode and parallel waves; dforge retired those, added the task-path check and resolves roots via plan_root for darkmem mirror plans; Antigravity host is dforge-only",
+    "pin": "06dfc6072182aabfc1b76e65bfbae09e3e959e6f7eed241a7d24ae08f25155e4"
   },
   "plugins/dforge/scripts/repo-audit": {
     "reason": "dforge lists and recomputes darkmem-mirror ledgers and handoffs; dagents drops the mirror and adds a dforge 4.x layout notice; every fix commit is present on both sides",
