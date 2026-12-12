@@ -87,13 +87,14 @@ and before a plan exists, review seats run below the floor on either tier:
 `pro` is not a fixed model, and it resolved to `gemini-4-hydrogen-tiered-xhigh`
 under both a `gemini-4-hydrogen-low` and a `gemini-4-carbon-high` parent (agy
 1.5.29-1.5.30, 2026-12-12). `inherit` would sit below the floor too, because a
-low-ranked plan's session runs on that plan's pair. This is a known gap that
-the owner has not yet ruled on. Record it in the per-plan ledger line as
+low-ranked plan's session runs on that plan's pair. The owner accepted this gap on
+2026-12-13. Record it in the per-plan ledger line as
 `judge-tier=pro (<model observed>, below floor)`.
 
 Write one ledger line per plan recording the seat, either
 `restriction=enforced, judge-tier=inherit (<session model>)` or
-`restriction=enforced, judge-tier=pro (<model observed>)`. Because agy enforces
+`restriction=enforced, judge-tier=pro (<model observed>)`, naming each model by
+its id, such as `gemini-4-carbon-high`, never its display name. Because agy enforces
 the agent allowlist, judges run in native-host.md's enforced read-only mode and
 no snapshot comparison runs. The judge returns its report as text, and the
 session writes it.
