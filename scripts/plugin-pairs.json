@@ -152,8 +152,8 @@
     "pin": "df4b10a690d63d6f75526dad8d8731944579d42b1a45c942a569f14c3d8913e2"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
-    "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes and the nativePaths scope are on both",
-    "pin": "302e3ecd87875dde1d5b512288fe243c946a3f9cdda472e4b2808d5b1ca45225"
+    "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes and the nativePaths scope with its reset are on both",
+    "pin": "f6bd4b715076da20d504336f92208b5050b38f23d462c9a6720ae3a052500287"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
     "reason": "dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, and dagents keeps every root local and also reads docs/dforge names; the resolver moved to stores.mjs in both, and both share planIsCodex; dagents alone keeps the task-text and score readers and planAmendmentsReady, which moves amendments without replacing a published file",
