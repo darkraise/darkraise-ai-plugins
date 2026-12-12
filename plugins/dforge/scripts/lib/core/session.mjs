@@ -97,8 +97,10 @@ function cutLast(s) {
   return i < 0 ? s : s.slice(0, i);
 }
 
+// Every git a hook starts is bounded (spec §Errors and bounds); a timeout
+// throws, which the hook's check isolates.
 function git(args) {
-  const result = spawnFound('git', args, { encoding: 'utf8' });
+  const result = spawnFound('git', args, { encoding: 'utf8', timeout: 30000 });
   if (result.error) throw result.error;
   return result;
 }

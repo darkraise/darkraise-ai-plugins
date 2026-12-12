@@ -17,6 +17,8 @@ import { turnPrimary } from '../turn-refs.mjs';
 import { jqOut, stampRoot, turnEndCheck } from './turn-end-check.mjs';
 import { uiCheck } from './ui-check.mjs';
 
+const GIT_TIMEOUT_MS = 10000;
+
 const st = (p) => (p ? statSync(p, { throwIfNoEntry: false }) : undefined);
 const isFile = (p) => Boolean(st(p)?.isFile());
 const isDir = (p) => Boolean(st(p)?.isDirectory());
@@ -46,7 +48,7 @@ export async function snapshot(input) {
   let root = '';
   let primary = '';
   try {
-    const found = facts(input.cwd || process.cwd().replace(/\\/g, '/'), { native: true });
+    const found = facts(input.cwd || process.cwd().replace(/\\/g, '/'), { native: true, timeout: GIT_TIMEOUT_MS });
     if (found) {
       root = found.top;
       primary = turnPrimary(found.commonDir);
