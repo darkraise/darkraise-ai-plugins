@@ -17,7 +17,7 @@ PATHP="$SCRIPTS/$PATHCMD"
 HANDOFF="$SCRIPTS/handoff"
 AUDIT="$SCRIPTS/repo-audit"
 START="$SCRIPTS/turn-start.sh"
-END="$SCRIPTS/turn-end.sh"
+. "$HERE/fixtures/hook-run.sh"
 SESSION_START="$SCRIPTS/session-start.sh"
 AR="$SCRIPTS/auto-run"
 [ "$PLUGIN" != dforge ] || . "$HERE/fixtures/darkmem-stores.sh"
@@ -467,7 +467,7 @@ prompt() { # prompt <session> <cwd> — the UserPromptSubmit hook's turn stamp
 }
 stop() { # stop <session> <cwd> <last message> — the Stop hook's answer
   jq -n --arg sid "$1" --arg cwd "$2" --arg msg "$3" \
-    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | bash "$END"
+    '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:"",stop_hook_active:false,last_assistant_message:$msg}' | hook_stop
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 nap() { sleep 1; } # modification times compare in whole seconds on some filesystems

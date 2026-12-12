@@ -73,6 +73,17 @@ test('facts', () => {
   assert.equal(facts(detached).detachedHead, id);
 
   assert.equal(facts(outside), null);
+
+  const nested = repo('nested', '-b', 'main');
+  const inner = path.join(nested, 'a', 'b');
+  mkdirSync(inner, { recursive: true });
+  const below = facts(inner);
+  assert.equal(below.prefix, 'a/b/');
+  assert.equal(same(below.top), same(nested));
+  const { prefix, ...shared } = facts(below.top);
+  assert.equal(prefix, '');
+  const { prefix: _, ...belowShared } = below;
+  assert.deepEqual(shared, belowShared);
 });
 
 // Node on win32 runs no extensionless script from PATH, so the stub is POSIX only.
@@ -84,15 +95,19 @@ test('one-call', { skip: process.platform === 'win32' }, () => {
   writeFileSync(path.join(stub, 'git'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`);
   chmodSync(path.join(stub, 'git'), 0o755);
   const dir = repo('counted');
+  const seeded = repo('seeded');
+  mkdirSync(path.join(seeded, 'sub'));
   process.env.PATH = `${stub}${path.delimiter}${saved.PATH}`;
   try {
     facts(dir);
     facts(dir);
+    // A directory's call also answers for its work tree's top.
+    facts(facts(path.join(seeded, 'sub')).top);
   } finally {
     process.env.PATH = saved.PATH;
   }
   const calls = readFileSync(log, 'utf8').trim().split('\n');
-  assert.equal(calls.length, 1, calls.join('\n'));
+  assert.equal(calls.length, 2, calls.join('\n'));
   assert.match(calls[0], / rev-parse /);
 });
 

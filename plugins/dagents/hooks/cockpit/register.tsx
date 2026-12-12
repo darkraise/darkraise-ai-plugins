@@ -4582,7 +4582,7 @@ async function refresh(
   return reading
 }
 
-// scripts/turn-end.sh holds every turn that ends without the next-step block
+// The Stop hook holds every turn that ends without the next-step block
 // while this file beside the turn stamp says `due`.
 async function markHandoff($: EngineInterface, isDue: boolean) {
   try {

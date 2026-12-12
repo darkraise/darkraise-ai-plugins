@@ -355,7 +355,7 @@ check "A13: session start injects the warning once" "$(grep -c 'node is required
 out=$(hookin | PATH="$NB" bash "$S/session-start.sh" 2>/dev/null)
 ctx=$(jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$out")
 check "A13: a second start of the same session injects none" "$(grep -c 'node is required while darkmem stores are applied' <<<"$ctx")" "0"
-out=$(jq -cn --arg cwd "$R13" '{hook_event_name:"Stop",session_id:"s-nonode",transcript_path:"",cwd:$cwd,stop_hook_active:false,last_assistant_message:"Done."}' | PATH="$NB" bash "$S/turn-end.sh" 2>/dev/null); rc=$?
+out=$(jq -cn --arg cwd "$R13" '{hook_event_name:"Stop",session_id:"s-nonode",transcript_path:"",cwd:$cwd,stop_hook_active:false,last_assistant_message:"Done."}' | PATH="$NB" bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh" 2>/dev/null); rc=$?
 check "A13: the Stop hook passes" "$rc:$(jq -r '.decision // "pass"' <<<"${out:-{\}}" 2>/dev/null)" "0:pass"
 rm -f "$HOME/.dforge/config.json" "$HOME/.dforge/stores.json"
 
@@ -440,7 +440,8 @@ t_prompt() { # t_prompt <session>
 t_stop() { # t_stop <script> <session> <message> [transcript]
   jq -n --arg sid "$2" --arg cwd "$R15" --arg msg "$3" --arg tp "${4:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$S/$1"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' \
+    | if [ "$1" = hook-stop ]; then bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh"; else bash "$S/$1"; fi
 }
 decision() { jq -r '.decision // "none"' <<<"${1:-{\}}" 2>/dev/null || echo none; }
 bg_transcript() { # bg_transcript <file> <description> <command>
@@ -451,10 +452,10 @@ SVC15="$TMP/svc15.jsonl"; bg_transcript "$SVC15" "Dev server" "npm run dev"
 NOTHING15="$TMP/nothing15.jsonl"; : > "$NOTHING15"
 sleep 1; t_prompt s-15
 printf '# SDD ledger — plan: docs/plan.md\nTask 1: complete (commits a..b, review clean)\n' > "$LEDGER15"
-check "A15: with nothing running a mid-plan summary stop is held" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$NOTHING15")")" "block"
-check "A15: with only a dev server running it is held as well" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$SVC15")")" "block"
+check "A15: with nothing running a mid-plan summary stop is held" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$NOTHING15")")" "block"
+check "A15: with only a dev server running it is held as well" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$SVC15")")" "block"
 FIN15="$TMP/fin15.jsonl"; bg_transcript "$FIN15" "Suite" "npm test"
-check "A15: finite background work still passes the plain stop" "$(decision "$(t_stop turn-end.sh s-15 'Task 1 is done.' "$FIN15")")" "none"
+check "A15: finite background work still passes the plain stop" "$(decision "$(t_stop hook-stop s-15 'Task 1 is done.' "$FIN15")")" "none"
 
 # --- A17, A18, A22, A23: the UI hooks and fast mode ---
 R17="$TMP/ui"
@@ -467,13 +468,15 @@ printf '# UI profile\n\n**Platform:** web\n' > "$R17/docs/dforge/ui-ux/profile.m
 git -C "$R17" add -A && git -C "$R17" commit -qm ui
 u_prompt() { jq -n --arg sid "$1" --arg cwd "$R17" '{hook_event_name:"UserPromptSubmit",session_id:$sid,cwd:$cwd,prompt:"go"}' | bash "$S/turn-start.sh"; }
 u_edit() { # u_edit <session> <transcript>
-  jq -n --arg sid "$1" --arg cwd "$R17" --arg f "$R17/src/Bad.tsx" --arg tp "$2" \
-    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash "$S/ui-edit-hook.sh"
+  # The edit hook is node, which opens native paths: on Windows, cygpath -m's.
+  local n=cat; command -v cygpath >/dev/null 2>&1 && n='cygpath -m -f -'
+  jq -n --arg sid "$1" --arg cwd "$(printf '%s\n' "$R17" | $n)" --arg f "$(printf '%s\n' "$R17/src/Bad.tsx" | $n)" --arg tp "$([ -z "$2" ] || printf '%s\n' "$2" | $n)" \
+    '{hook_event_name:"PostToolUse",session_id:$sid,cwd:$cwd,transcript_path:$tp,tool_name:"Edit",tool_input:{file_path:$f}}' | bash -c '. "$1"; run_hook edit' _ "$HERE/fixtures/hook-run.sh"
 }
 u_stop() { # u_stop <session> <message> [transcript]
   jq -n --arg sid "$1" --arg cwd "$R17" --arg msg "$2" --arg tp "${3:-}" \
     '{hook_event_name:"Stop",session_id:$sid,cwd:$cwd,transcript_path:$tp,stop_hook_active:false}
-     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | bash "$S/ui-turn-end.sh"
+     + (if $msg == "" then {} else {last_assistant_message:$msg} end)' | DFORGE_STOP_ONLY_FOR_TEST=ui bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh"
 }
 said() { jq -nc --arg t "$1" --arg ts "$2" '{type:"assistant",timestamp:$ts,message:{role:"assistant",content:[{type:"text",text:$t}]}}'; }
 findings() { jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$1" 2>/dev/null | grep -c 'img-alt'; }
@@ -529,11 +532,11 @@ check "A23: a pending line with no reason is still held" "$(decision "$(u_stop u
 UWT="$TMP/u-wt"; git -C "$R17" worktree add -q -b u-wt "$UWT"; mkdir -p "$UWT/.dforge/handoff"
 sleep 1; u_prompt u-wt1
 printf '// change wt1\n' >> "$R17/src/App.tsx"; git -C "$R17" commit -qam 'ui change wt1'
-check "ui-turn-end A7: held on a UI change" "$(decision "$(u_stop u-wt1 'Done.')")" "block"
+check "UI check A7: held on a UI change" "$(decision "$(u_stop u-wt1 'Done.')")" "block"
 sleep 1; u_prompt u-wt2
 printf '// change wt2\n' >> "$R17/src/App.tsx"; git -C "$R17" commit -qam 'ui change wt2'
 sleep 1; printf '# Handoff\n\n## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.\n' > "$UWT/.dforge/handoff/stored.md"
-check "ui-turn-end A7: the worktree's block releases" "$(decision "$(u_stop u-wt2 $'## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.')")" "none"
+check "UI check A7: the worktree's block releases" "$(decision "$(u_stop u-wt2 $'## Next session\n\n**Status:** ui wt\n**Next:** Prove the UI in the worktree.')")" "none"
 git -C "$R17" worktree remove --force "$UWT"
 
 # --- A21: session start is bounded when darkmem never answers ---

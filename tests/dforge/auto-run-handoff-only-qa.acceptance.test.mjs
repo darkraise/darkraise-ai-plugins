@@ -6,6 +6,7 @@
 // The context-size and task-line statements are in auto-run-handoff-only-qa-budget.acceptance.test.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -347,11 +348,13 @@ for (const plugin of ['dforge', 'dagents']) {
   });
 }
 
+// The Stop registration's command, run as Claude Code runs it.
+const STOP_HOOK = JSON.parse(readFileSync(`${PROOT}/hooks/hooks.json`, 'utf8')).hooks.Stop[0].hooks.map((h) => h.command).find((c) => c.endsWith(' hook stop'));
 // --- the Stop hook (A8, A12) ---
 function hook(run, message) {
   beat(run.s);
-  const r = spawnSync('bash', [`${PROOT}/scripts/turn-end.sh`], {
-    cwd: TMP, env: env(E()), encoding: 'utf8', timeout: 120000,
+  const r = spawnSync('bash', ['-c', STOP_HOOK], {
+    cwd: TMP, env: { ...env(E()), CLAUDE_PLUGIN_ROOT: PROOT }, encoding: 'utf8', timeout: 120000,
     input: `${JSON.stringify({ hook_event_name: 'Stop', session_id: run.s, cwd: run.d, last_assistant_message: message })}\n`,
   });
   if (r.error) throw r.error;

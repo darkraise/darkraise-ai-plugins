@@ -103,7 +103,7 @@ cycle() {
   in_world "$w" bash "$PLUGIN/scripts/task-brief" "$PLAN_REL" 1 > "$o/tb.out" 2>&1
   in_world "$w" bash "$PLUGIN/scripts/next-step" "$PLAN_REL" > "$o/ns.out" 2>&1
   event "$w" UserPromptSubmit | in_world "$w" bash "$PLUGIN/scripts/turn-start.sh" > "$o/ts.out" 2>&1
-  event "$w" Stop | in_world "$w" bash "$PLUGIN/scripts/turn-end.sh" > "$o/te.out" 2>&1
+  event "$w" Stop | in_world "$w" bash -c '. "$1"; hook_stop' _ "$HERE/fixtures/hook-run.sh" > "$o/te.out" 2>&1
 }
 # Outputs with the world's path made neutral, and the session context as text.
 normalized() { # normalized W FILE
@@ -355,8 +355,10 @@ check "A10: a fresh clone of a version-5 project is refused too" "$rc:$(printf '
 mk4x m8
 W="$TMP/m8"; P="$W/proj"
 dforge_event() { printf '{"session_id":"five-s1","cwd":"%s","source":"startup","hook_event_name":"%s","transcript_path":"%s/t.jsonl","stop_hook_active":false,"prompt":"go"}' "$P" "$1" "$W"; }
-for hook in "session-start.sh:SessionStart" "turn-start.sh:UserPromptSubmit" "turn-end.sh:Stop"; do
-  dforge_event "${hook#*:}" | ( cd "$P" && HOME="$W/home" CLAUDE_PLUGIN_ROOT="$PLUGIN/../dforge" CLAUDE_PLUGIN_DATA="$W/data5" WORKFLOW_GUARD_CLAUDE_DIR="$W/guard" WORKFLOW_GUARD_MANAGED_DIR="$W/guard" WORKFLOW_GUARD_PROJECT_DIR="$W/guard" bash "$PLUGIN/../dforge/scripts/${hook%%:*}" >/dev/null 2>&1 )
+for hook in "session-start.sh:SessionStart" "turn-start.sh:UserPromptSubmit" "hook-stop:Stop"; do
+  dforge_event "${hook#*:}" | ( cd "$P" && export HOME="$W/home" CLAUDE_PLUGIN_ROOT="$PLUGIN/../dforge" CLAUDE_PLUGIN_DATA="$W/data5" WORKFLOW_GUARD_CLAUDE_DIR="$W/guard" WORKFLOW_GUARD_MANAGED_DIR="$W/guard" WORKFLOW_GUARD_PROJECT_DIR="$W/guard"
+    if [ "${hook%%:*}" = hook-stop ]; then . "$HERE/fixtures/hook-run.sh"; HOOK_RUN_ROOT="$PLUGIN/../dforge" hook_stop
+    else bash "$PLUGIN/../dforge/scripts/${hook%%:*}"; fi >/dev/null 2>&1 )
 done
 migrate "$W"
 check "A10: a 4.x project opened once under dforge 5 still migrates" "$rc:$(exists "$P/docs/dagents/plans/2026-01-01-active.md"):$(exists "$P/docs/dforge")" "0:yes:no"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Auto run sentinel lines turn-end.sh reads, as the execution skills and auto-run.md tell a session to write them.
+# The Auto run sentinel lines the Stop hook reads, as the execution skills and auto-run.md tell a session to write them.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

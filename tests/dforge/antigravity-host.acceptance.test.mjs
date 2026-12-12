@@ -655,6 +655,12 @@ function gitHere(args) {
 }
 const baseKnown = () => gitHere(['cat-file', '-e', `${BASE}^{commit}`]).status === 0;
 
+// The Antigravity branch's last commit (second parent of PR #78's merge). A19
+// and A20 diff the branch's own range, so later work on the Codex tests or the
+// Claude plugin's hooks (node-hooks rewrote hooks.json) does not count against it.
+const AGY_TIP = '9e36223dfa7446d69ac3554373a4bd536dd2ac81';
+const tipKnown = () => gitHere(['cat-file', '-e', `${AGY_TIP}^{commit}`]).status === 0;
+
 const CODEX_SUITES = [
   ['controller', 'tests/dforge/codex-auto.acceptance.test.mjs'],
   ['session and config', 'tests/dforge/codex-native.acceptance.test.mjs'],
@@ -667,9 +673,10 @@ const CODEX_SUITES = [
 
 test('A19: no assertion in an existing Codex test changed', (t) => {
   if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);
+  if (!tipKnown()) return t.skip(`${AGY_TIP} is not in this clone`);
   for (const [, file] of CODEX_SUITES) {
     assert.equal(gitHere(['cat-file', '-e', `${BASE}:${file}`]).status, 0, `${file} existed at the base`);
-    const diff = gitHere(['diff', '-U0', BASE, 'HEAD', '--', file]);
+    const diff = gitHere(['diff', '-U0', BASE, AGY_TIP, '--', file]);
     assert.equal(diff.status, 0, diff.stderr);
     const removed = diff.stdout.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---'));
     assert.deepEqual(removed, [], `${file}: lines removed or changed since the base`);
@@ -689,10 +696,11 @@ for (const [name, file] of CODEX_SUITES) {
 
 test('A20: the Claude plugin agents, hooks and commands are byte-identical to the base', (t) => {
   if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);
+  if (!tipKnown()) return t.skip(`${AGY_TIP} is not in this clone`);
   for (const dir of ['agents', 'hooks', 'commands']) {
     const base = gitHere(['ls-tree', '-r', BASE, `plugins/dforge/${dir}`]);
     assert.ok(base.stdout.trim().length > 0, `plugins/dforge/${dir} existed at the base`);
-    const diff = gitHere(['diff', '--name-status', BASE, 'HEAD', '--', `plugins/dforge/${dir}`]);
+    const diff = gitHere(['diff', '--name-status', BASE, AGY_TIP, '--', `plugins/dforge/${dir}`]);
     assert.equal(diff.status, 0, diff.stderr);
     assert.equal(diff.stdout.trim(), '', `plugins/dforge/${dir} changed since the base`);
   }
