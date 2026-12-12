@@ -646,3 +646,230 @@ test('A10: a transcript under any of the three product directories changed withi
   assert.equal(none.status, 0, none.stdout + none.stderr);
   assert.match(none.stdout, /took over the claim of .*\(gone:/);
 });
+
+// The branch's merge base: the statements about unchanged Codex and Claude
+// behaviour compare the tree against it.
+const BASE = process.env.DFORGE_ACCEPTANCE_BASE || '333a002c60c4d9119f6f5d0589db075b176312e6';
+function gitHere(args) {
+  return spawnSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+const baseKnown = () => gitHere(['cat-file', '-e', `${BASE}^{commit}`]).status === 0;
+
+const CODEX_SUITES = [
+  ['controller', 'tests/dforge/codex-auto.acceptance.test.mjs'],
+  ['session and config', 'tests/dforge/codex-native.acceptance.test.mjs'],
+  ['statusline', 'tests/dforge/codex-statusline.test.mjs'],
+  ['gate', 'tests/dforge/codex-gate.test.sh'],
+  ['settings', 'tests/dforge/dforge-config.test.sh'],
+  ['live sessions', 'tests/dforge/session-live.test.sh'],
+  ['core session', 'tests/dforge/core/session.test.mjs'],
+];
+
+test('A19: no assertion in an existing Codex test changed', (t) => {
+  if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);
+  for (const [, file] of CODEX_SUITES) {
+    assert.equal(gitHere(['cat-file', '-e', `${BASE}:${file}`]).status, 0, `${file} existed at the base`);
+    const diff = gitHere(['diff', '-U0', BASE, 'HEAD', '--', file]);
+    assert.equal(diff.status, 0, diff.stderr);
+    const removed = diff.stdout.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---'));
+    assert.deepEqual(removed, [], `${file}: lines removed or changed since the base`);
+  }
+});
+
+for (const [name, file] of CODEX_SUITES) {
+  test(`A19: the Codex ${name} suite passes (${file})`, (t) => {
+    const home = scratch(t, 'agy-acc-codex-');
+    const command = file.endsWith('.sh') ? 'bash' : process.execPath;
+    const args = file.endsWith('.sh') ? [file] : ['--test', file];
+    const r = spawnSync(command, args, { cwd: repo, env: cleanEnv({ HOME: home }), encoding: 'utf8', timeout: 220000, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(r.status, 0, `${file}\n${String(r.stdout).slice(-3000)}\n${String(r.stderr).slice(-1500)}`);
+    if (file.endsWith('.sh')) assert.match(r.stdout, /\b0 failed\b/);
+  });
+}
+
+test('A20: the Claude plugin agents, hooks and commands are byte-identical to the base', (t) => {
+  if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);
+  for (const dir of ['agents', 'hooks', 'commands']) {
+    const base = gitHere(['ls-tree', '-r', BASE, `plugins/dforge/${dir}`]);
+    assert.ok(base.stdout.trim().length > 0, `plugins/dforge/${dir} existed at the base`);
+    const diff = gitHere(['diff', '--name-status', BASE, 'HEAD', '--', `plugins/dforge/${dir}`]);
+    assert.equal(diff.status, 0, diff.stderr);
+    assert.equal(diff.stdout.trim(), '', `plugins/dforge/${dir} changed since the base`);
+  }
+  const status = gitHere(['status', '--porcelain', '--', 'plugins/dforge/agents', 'plugins/dforge/hooks', 'plugins/dforge/commands']);
+  assert.equal(status.stdout.trim(), '', 'uncommitted changes in the Claude plugin');
+});
+
+test('A20: claude plugin validate plugins/dforge passes', (t) => {
+  const home = scratch(t, 'agy-acc-claude-');
+  const env = cleanEnv({ HOME: home });
+  const candidates = ['claude', path.join(os.homedir(), '.local', 'bin', 'claude')];
+  const bin = candidates.find(candidate => {
+    const probe = spawnSync(candidate, ['--version'], { env, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
+    return !probe.error && probe.status === 0;
+  });
+  if (!bin) return t.skip('no claude CLI on this machine');
+  const r = spawnSync(bin, ['plugin', 'validate', 'plugins/dforge'], { cwd: repo, env, encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Validation passed/);
+});
+
+test('A21: no session-facing file outside the Codex ones tells a session to call spawn_agent, codex-auto, codex-session or codex-config', () => {
+  const allowed = [
+    'reference/native-codex.md', 'reference/codex-startup.md', 'reference/codex-auto-run.md', 'reference/codex-cockpit.md',
+    'skills/using-dforge/references/codex-tools.md',
+  ];
+  const allowedDirs = ['skills/codex-auto-run/', 'skills/codex-cockpit/'];
+  const skipTop = new Set(['scripts', 'tests', 'types', 'hooks', 'LICENSES', 'node_modules', '.claude-plugin', '.codex-plugin']);
+  const pattern = /(?<![\w-])(spawn_agent|codex-auto|codex-session|codex-config)(?![\w-])/;
+  const offenders = [];
+  const examined = [];
+  walk(plugin, (rel, entry) => {
+    if (entry.isDirectory() || skipTop.has(rel.split('/')[0]) || rel === 'README.md') return;
+    if (allowed.includes(rel) || allowedDirs.some(dir => rel.startsWith(dir))) return;
+    if (!/\.(md|json|txt|yml|yaml|sh)$/.test(rel) && !/^(agents|commands|antigravity)\//.test(rel)) return;
+    examined.push(rel);
+    const lines = fs.readFileSync(path.join(plugin, rel), 'utf8').split('\n');
+    lines.forEach((line, i) => { if (pattern.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`); });
+  });
+  assert.ok(examined.length > 50, `only ${examined.length} files examined`);
+  assert.ok(examined.includes('skills/using-dforge/SKILL.md'));
+  assert.deepEqual(offenders, []);
+});
+
+function publishWorld(t, { tags }) {
+  const dir = scratch(t, 'agy-acc-publish-');
+  const at = (cwd) => (...args) => {
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const src = path.join(dir, 'src');
+  fs.mkdirSync(src);
+  const g = at(src);
+  g('init', '-q', '-b', 'main');
+  g('config', 'user.email', 'a@example.invalid');
+  g('config', 'user.name', 'a');
+  fs.writeFileSync(path.join(src, 'README.md'), 'main\n');
+  fs.mkdirSync(path.join(src, 'docs'));
+  fs.writeFileSync(path.join(src, 'docs', 'keep.md'), 'keep\n');
+  g('add', '-A');
+  g('commit', '-q', '-m', 'main');
+
+  for (const { version, buildable = true, agentModel = 'pro' } of tags) {
+    g('checkout', '-q', '--orphan', `t-${version}`);
+    g('rm', '-rfq', '--cached', '.');
+    for (const entry of fs.readdirSync(src)) if (entry !== '.git') fs.rmSync(path.join(src, entry), { recursive: true, force: true });
+    const put = (rel, text) => {
+      const file = path.join(src, 'plugins/dforge', rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    };
+    put('.claude-plugin/plugin.json', JSON.stringify({ name: 'dforge', version, description: 'd', author: { name: 'Darkraise' } }));
+    put('skills/x/SKILL.md', '---\nname: x\ndescription: Use when x\n---\nbody\n');
+    put('README.md', 'readme\n');
+    put('scripts/antigravity-session-start', '#!/usr/bin/env bash\necho {}\n');
+    for (const d of ['reference', 'criteria', 'config', 'LICENSES']) put(`${d}/placeholder.md`, 'x\n');
+    if (buildable) {
+      put('antigravity/hooks.json', JSON.stringify({ dforge: { SessionStart: [{ type: 'command', command: 'bash ./scripts/antigravity-session-start', timeout: 10 }] } }));
+      put('antigravity/agents/dforge-judge.md', `---\nname: dforge-judge\ndescription: judge\nmodel: ${agentModel}\ntools:\n  - view_file\n---\nbody\n`);
+    }
+    g('add', '-A');
+    g('commit', '-q', '-m', `dforge ${version}`);
+    g('tag', '-a', `dforge-v${version}`, '-m', `notes for ${version}`);
+    g('checkout', '-q', '-f', 'main');
+    g('clean', '-fdq');
+  }
+
+  const remote = path.join(dir, 'remote.git');
+  assert.equal(spawnSync('git', ['clone', '-q', '--bare', src, remote], { encoding: 'utf8', timeout: 60000 }).status, 0);
+  const log = path.join(dir, 'pushes.log');
+  const hook = path.join(remote, 'hooks', 'pre-receive');
+  const refuseFile = path.join(dir, 'refuse');
+  fs.writeFileSync(hook, `#!/bin/sh
+refs=""
+while read old new ref; do
+  refs="$refs $ref"
+  if [ -f "${refuseFile}" ] && echo "$ref" | grep -q -E "$(cat "${refuseFile}")"; then echo "refused $ref" >&2; refuse=1; fi
+done
+echo "$refs" | sed 's/^ //' >> "${log}"
+[ -z "$refuse" ] || exit 1
+exit 0
+`, { mode: 0o755 });
+  const work = path.join(dir, 'work');
+  assert.equal(spawnSync('git', ['clone', '-q', remote, work], { encoding: 'utf8', timeout: 60000 }).status, 0);
+  const w = at(work);
+  w('config', 'user.email', 'bot@example.invalid');
+  w('config', 'user.name', 'bot');
+  fs.mkdirSync(path.join(work, 'scripts'));
+  fs.copyFileSync(path.join(repo, 'scripts', 'publish-antigravity.mjs'), path.join(work, 'scripts', 'publish-antigravity.mjs'));
+  fs.copyFileSync(builder, path.join(work, 'scripts', 'build-antigravity.mjs'));
+  const ghLog = path.join(dir, 'gh.log');
+  const ghStub = path.join(dir, 'gh-stub.mjs');
+  fs.writeFileSync(ghStub, `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(ghLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nif (process.argv[2] === 'release' && process.argv[3] === 'view') process.stdout.write('existing notes');\n`);
+  const r = at(remote);
+  const publish = () => spawnSync(process.execPath, ['scripts/publish-antigravity.mjs'], {
+    cwd: work, encoding: 'utf8', timeout: 200000, stdio: ['ignore', 'pipe', 'pipe'],
+    env: cleanEnv({ HOME: path.join(dir, 'home'), PUBLISH_ANTIGRAVITY_GH: JSON.stringify([process.execPath, ghStub]), GITHUB_REPOSITORY: 'owner/repo' }),
+  });
+  const refs = () => r('for-each-ref', '--format=%(refname) %(objectname)').split('\n').filter(Boolean).sort().join('\n');
+  const pushes = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []);
+  const refuse = (pattern) => fs.writeFileSync(refuseFile, pattern);
+  const allow = () => fs.rmSync(refuseFile, { force: true });
+  return { dir, r, refs, pushes, publish, refuse, allow };
+}
+
+test('A22: the publisher builds the newest buildable tag lacking its package tag, in two pushes, and then does nothing', (t) => {
+  const w = publishWorld(t, { tags: [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', buildable: false }] });
+  const first = w.publish();
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+
+  const remoteTags = w.r('tag', '--list').split('\n').sort();
+  assert.deepEqual(remoteTags, ['dforge-agy-v1.1.0', 'dforge-v1.0.0', 'dforge-v1.1.0', 'dforge-v1.2.0']);
+  assert.deepEqual(w.pushes(), ['refs/tags/dforge-agy-v1.1.0', 'refs/heads/antigravity'], 'the tag alone, then the branch');
+
+  const tagCommit = w.r('rev-parse', 'dforge-agy-v1.1.0^{commit}');
+  assert.equal(w.r('rev-parse', 'antigravity'), tagCommit);
+  assert.equal(w.r('rev-parse', `${tagCommit}^`), w.r('rev-parse', 'main'), 'the parent is main');
+  const changed = w.r('diff', '--name-only', `${tagCommit}^`, tagCommit).split('\n').filter(Boolean);
+  assert.ok(changed.length > 0);
+  assert.ok(changed.every(file => file.startsWith('antigravity/dforge/')), changed.join('\n'));
+  const manifest = JSON.parse(w.r('show', `${tagCommit}:antigravity/dforge/plugin.json`));
+  assert.equal(manifest.version, '1.1.0');
+  assert.equal(w.r('show', `${tagCommit}:docs/keep.md`), 'keep');
+
+  const before = w.refs();
+  const pushesBefore = w.pushes().length;
+  const again = w.publish();
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.equal(w.refs(), before);
+  assert.equal(w.pushes().length, pushesBefore, 'a rerun pushes nothing');
+});
+
+test('A22: a failed branch move keeps the tag, and a refused tag push warns with exit 0', (t) => {
+  const stuck = publishWorld(t, { tags: [{ version: '1.0.0' }] });
+  stuck.refuse('^refs/heads/antigravity$');
+  const kept = stuck.publish();
+  assert.equal(kept.status, 0, kept.stdout + kept.stderr);
+  assert.ok(stuck.r('tag', '--list', 'dforge-agy-v1.0.0'), 'the tag is kept');
+  assert.equal(stuck.r('branch', '--list', 'antigravity'), '');
+  assert.match(kept.stdout + kept.stderr, /warning/i);
+
+  const refused = publishWorld(t, { tags: [{ version: '1.0.0' }] });
+  refused.refuse('^refs/tags/dforge-agy-');
+  const warned = refused.publish();
+  assert.equal(warned.status, 0, warned.stdout + warned.stderr);
+  assert.match(warned.stdout + warned.stderr, /::warning::/);
+  assert.equal(refused.r('tag', '--list', 'dforge-agy-*'), '');
+  assert.equal(refused.r('branch', '--list', 'antigravity'), '');
+});
+
+test('A22: a build failure exits non-zero and publishes nothing', (t) => {
+  const w = publishWorld(t, { tags: [{ version: '1.0.0', agentModel: 'not-a-tier' }] });
+  const before = w.refs();
+  const r = w.publish();
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /build|model|tier/i);
+  assert.equal(w.refs(), before);
+  assert.deepEqual(w.pushes(), []);
+});
