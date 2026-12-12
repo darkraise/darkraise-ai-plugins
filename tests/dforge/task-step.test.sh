@@ -229,12 +229,13 @@ step review docs/plan.md 6
 check "review: a task never opened exits 6" "$rc" "6"
 check "review: a task never opened writes nothing" "$(ws_count)" "$before"
 step review docs/codex-plan.md 1
+codex_rc=$rc
 AGY_STEP_MSG="a Host: antigravity plan runs the native loop (reference/native-antigravity.md); task-step is for Claude Code"
 for sub in review verdict rereview; do
   step "$sub" docs/agy-plan.md 1
   check "antigravity: $sub exits 2 naming the native loop" "$rc|$(grep -cF "$AGY_STEP_MSG" "$TMP/err")" "2|1"
 done
-check "review: a Host: codex plan exits 2" "$rc" "2"
+check "review: a Host: codex plan exits 2" "$codex_rc" "2"
 check "review: a Host: codex plan writes nothing" "$([ -e "$CWS" ] && echo yes || echo no)" "no"
 step review docs/plan.md 99
 check "review: no such task exits 3" "$rc" "3"
