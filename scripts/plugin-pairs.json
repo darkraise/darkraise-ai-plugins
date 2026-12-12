@@ -81,7 +81,7 @@
   },
   "plugins/dforge/scripts/handoff": {
     "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; dforge shortens an agy- claim like a codex- one, as the Antigravity host is dforge-only",
-    "pin": "2c06e5c6826eb6a30c1ecb2968b04f8485c17f09a604be0e1f498e23742af8eb"
+    "pin": "d7ad8fe61d6e51038b8eaa477664d926cbb634217c7d99d25c5090d7ed8a8b7d"
   },
   "plugins/dforge/scripts/impl-stop-gate": {
     "reason": "dforge checks one QA seat's report for a Verdict or UI-proof head; dagents checks every implementer's DONE status and report sections; the symlink, unkept-counter and UI-proof fixes are on both",
@@ -157,7 +157,7 @@
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
     "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
-    "pin": "70e83dfbee23128c0a5ce57d2c12a939d19508ba5732c4b1089eba2f7e41cfef"
+    "pin": "cad06c25df90302a5cd3213c010f2625b78069635f875b88c52986b4eaf7b66e"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes and the nativePaths scope with its reset are on both",
