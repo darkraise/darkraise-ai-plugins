@@ -42,3 +42,10 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           timeout 300s node scripts/release.mjs ${VALIDATED:+--validated "$VALIDATED"}
+
+      # After the releases, so the release notes it extends exist. Its own
+      # refusals warn; only a failed build of the package fails the job.
+      - name: Publish the Antigravity package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 180s node scripts/publish-antigravity.mjs

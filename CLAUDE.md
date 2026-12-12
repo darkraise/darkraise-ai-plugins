@@ -36,4 +36,7 @@ report a failed one, or none in the last 48 hours, as a finding against the
 commits since the last green full run. Read the latest `release.yml` run too
 (`gh run list --workflow release.yml --limit 1`): a nightly skips a commit a
 full run already validated, so a failed release is not retried; report it,
-and rerun it with `gh workflow run release.yml -f validated=<sha>`.
+and rerun it with `gh workflow run release.yml -f validated=<sha>`. Then
+list the tags (`git ls-remote --tags origin 'dforge-v*' 'dforge-agy-v*'`):
+the newest `dforge-v<X>` without its `dforge-agy-v<X>` is a finding, since
+the release job's Antigravity publisher warns rather than fails.
