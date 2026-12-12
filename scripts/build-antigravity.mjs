@@ -43,7 +43,13 @@ export function buildPackage(pluginDir, outDir) {
     if (!fs.existsSync(from)) continue;
     fs.cpSync(from, path.join(pkg, entry), {
       recursive: true,
-      filter: src => path.dirname(src) !== skillsDir || !SKIPPED_SKILLS.has(path.basename(src)),
+      // An excluded name is dropped at any depth: scripts/lib/core/hooks holds
+      // the Claude Code hook bodies, which Antigravity never runs.
+      filter: src => {
+        const base = path.basename(src);
+        if (EXCLUDED.includes(base) && fs.statSync(src).isDirectory()) return false;
+        return path.dirname(src) !== skillsDir || !SKIPPED_SKILLS.has(base);
+      },
     });
   }
   fs.cpSync(path.join(overlay, 'agents'), path.join(pkg, 'agents'), { recursive: true });
