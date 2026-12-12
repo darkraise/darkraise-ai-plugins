@@ -109,7 +109,7 @@
   },
   "plugins/dforge/scripts/lib/context.sh": {
     "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve; Antigravity host is dforge-only",
-    "pin": "0038da7654430960e3f87923aa5c05cdcb31a0386a14cfd6f4e7ec6217cc5421"
+    "pin": "c7fc9eda3f87c49f0254e4661e06312f8da569f9f1901c06e988892b021e169e"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
     "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
@@ -117,7 +117,7 @@
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
     "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve; Antigravity host is dforge-only",
-    "pin": "f58c6d26f0be6eca08bbdcd9f20bdb9e7a47f1a003b4ce7847e76ac5cf20ef03"
+    "pin": "618639b3173e89b262047baf1f3af0f4bc809c9b4ca430d735c8403e2dce0e45"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
     "reason": "Only the possessive in the header comment differs",

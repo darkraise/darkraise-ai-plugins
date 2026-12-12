@@ -342,6 +342,9 @@ function recordField(file, key) {
 export function ctxFindTranscript() {
   process.env.CTX_TRANSCRIPT = '';
   process.env.CTX_SOURCE = '';
+  // No agy transcript reader exists yet, so any transcript or rollout found
+  // from an Antigravity conversation belongs to another session.
+  if (process.env.ANTIGRAVITY_CONVERSATION_ID) return false;
   const own = claudeSessionId();
   if (own) {
     const found = subshell(() => arTranscript(own));
@@ -564,6 +567,7 @@ export function ctxRolloutFiles(dir) {
 // Sets CTX_ROLLOUT to this session's rollout; false when none matches.
 export function ctxFindRollout() {
   process.env.CTX_ROLLOUT = '';
+  if (process.env.ANTIGRAVITY_CONVERSATION_ID) return false;
   const sessions = `${process.env.CODEX_HOME || `${homeVar()}/.codex`}/sessions`;
   if (!isDir(sessions)) return false;
   const cands = sub(subshell(() => ctxCandidates()).filter(Boolean).map((c) => `${ctxNative(c)}\n`).join('')).split('\n');

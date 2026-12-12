@@ -67,6 +67,9 @@ ctx_candidates() {
 ctx_find_transcript() {
   CTX_TRANSCRIPT="" CTX_SOURCE=""
   local cands c key rec tp sid newest own
+  # No agy transcript reader exists yet, so any transcript or rollout found
+  # from an Antigravity conversation belongs to another session.
+  [ -z "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || return 1
   own=$(session_claude)
   if [ -n "$own" ]; then
     CTX_TRANSCRIPT=$(ar_transcript "$own") || { CTX_TRANSCRIPT=""; return 1; }
@@ -261,6 +264,7 @@ ctx_rollout_files() {
 # codex_exec/exec, and the codex plugin's app-server tags them "Claude Code".
 ctx_find_rollout() {
   CTX_ROLLOUT=""
+  [ -z "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || return 1
   local sessions cands f cwd n=0
   ctx_have_jq || return 1
   sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
