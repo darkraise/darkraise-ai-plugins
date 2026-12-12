@@ -25,15 +25,16 @@
    [plan-review.md](../../../criteria/plan-review.md) and lists findings. On
    exit 2, review with the seat
    `scripts/seat-floor --kind plan-round dforge:judge-opus` names (on a
-   Codex-host plan, a native judge at Astra high or above) and say why,
+   native plan, a native judge at the host's judge floor or above) and say why,
    quoting its message; on its `skip` line no Claude round runs, as for
    `primary=skip` below.
-   - **`primary=native:<model>/<effort>`** (every round of a Codex-host plan).
-     Dispatch a native judge at that pair or above
-     ([native-codex.md](../../../reference/native-codex.md)): the full-plan
+   - **`primary=native:<seat>`** (every round of a native plan: a
+     `<model>/<effort>` pair on Codex, an `<agent>/<tier>` on Antigravity).
+     Dispatch a native judge at that seat or above
+     ([native-host.md](../../../reference/native-host.md)): the full-plan
      template in round 1, the Later rounds template after it, each with
      `[REPORT_FILE]` set to `<workspace>/plan-review-round-<r>-report.md`. No
-     Codex CLI round runs.
+     external CLI round runs.
    - **`primary=panel:plan`** (round 1). Write the prompt its Round 1 on
      external reviewers section describes to `<workspace>/plan-review-prompt.md`,
      then run, as a background Bash call with `timeout` 5590000 ms (the panel's
@@ -88,9 +89,9 @@
    On a Claude plan the cap is 2 whatever the task totals: round 2 is the
    delta round, and there is no third. Only the plan's depth lowers it: 1 at
    light and standard, so round 1 is the only round. On a
-   Codex-host plan the cap follows the highest raw task total, not the weighted
+   native plan the cap follows the highest raw task total, not the weighted
    routing score, at every depth: 1 when it is 3 or less, 2 for 4 or 5, 3 for
-   6. At the cap a Codex-host plan's Critical finding
+   6. At the cap a native plan's Critical finding
    earns exactly one more delta round (`reason=cap-critical`), scoped to its
    fix, which earns no other; a Claude plan has no such round. A delta round
    replaces a fresh full review. Any Critical finding still open after the

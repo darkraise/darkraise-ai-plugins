@@ -11,7 +11,7 @@ dforge repository; this file is the contract the skills cite. Every
 `scripts/…` command runs as `bash <plugin-root>/scripts/<name>`.
 
 Claude Code only: the cockpit mod switches and clears the session.
-Codex uses a separate [native controller and configuration interface](codex-auto-run.md). The cockpit procedures in this document apply to Claude Code.
+Codex uses a separate native controller and configuration interface ([native-codex.md](native-codex.md)). Antigravity has no unattended auto run yet: its sessions stay attended ([native-antigravity.md](native-antigravity.md)). The cockpit procedures in this document apply to Claude Code.
 
 ## Starting
 

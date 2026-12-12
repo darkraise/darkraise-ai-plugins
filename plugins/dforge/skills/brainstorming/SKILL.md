@@ -3,7 +3,7 @@ name: brainstorming
 description: "You MUST use this before any creative work - creating features, building components, adding functionality, or modifying behavior. Explores user intent, requirements and design before implementation."
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Brainstorming Ideas Into Designs
@@ -25,7 +25,7 @@ partner choosing it is the approval.
 
 ## Fast Mode
 
-On Codex, consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
+On a native host (Codex or Antigravity), consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
 
 Unless `fastMode=off`, offer fast mode in the message that states your
 Process line, before your first clarifying question, as one question (the
@@ -95,8 +95,8 @@ downgrades mid-task.
 
 The workflow settings in force arrive as one line at session start, `dforge
 settings in force (…): key=value; …`. With no such line in context, run
-`scripts/dforge-config workflow` once before your first question (a Codex
-session runs `scripts/dforge-config workflow --host codex`); it prints the
+`scripts/dforge-config workflow` once before your first question (a native
+session runs it with `--host codex` or `--host antigravity`); it prints the
 same line, or nothing when every setting is at its default. A key the line does
 not name is at its default. Your human partner's own instructions outrank a
 setting, and no setting removes the approval gate. `fastMode=always` records
@@ -119,7 +119,7 @@ your human partner's standing choice of fast mode, which is itself the approval.
 - `autoRun=on`, the default: the architectural path runs as Auto by default
   says, and its one stop is the spec review. `autoRun=ask` offers an auto run
   once on the architectural path (see After the Design).
-  `autoRun=off`: never offer an auto run. On Codex, [native startup](../../reference/codex-startup.md) resolves the setting and launches the native controller after authorization.
+  `autoRun=off`: never offer an auto run. On a native host, its startup resolves the setting: on Codex, [native startup](../../reference/codex-startup.md) launches the native controller after authorization; on Antigravity, the session stays attended ([Antigravity startup](../../reference/antigravity-startup.md)).
 
 ## Red Flags
 
@@ -165,7 +165,7 @@ and 11-12 run as Auto by default says)
 4. **Propose 2-3 approaches** — with trade-offs and your recommendation
 5. **Present design** — in sections scaled to their complexity, get user approval after each section
 6. **Draft acceptance** — numbered, tagged, rated statements; ask your human partner about every one rated below `high` (see Drafting acceptance)
-7. **Offer an auto run** — unless `autoRun=off` (Codex follows native startup): one question once the acceptance statements are settled (see After the Design)
+7. **Offer an auto run** — unless `autoRun=off` (a native host follows its startup): one question once the acceptance statements are settled (see After the Design)
 8. **Write design doc** — save to `<docs>/specs/YYYY-MM-DD-<topic>-design.md` with its `**Depth:**` line, and commit
 9. **Spec self-review** — one round for placeholders, contradictions, ambiguity, scope, acceptance and the riskiest assumption; post its block before the user review (see below)
 10. **Architecture critic** — one `dforge:judge-opus` round on the written spec; fix or answer every Blocker and High finding (see Architecture critic: depth light skips it, depth standard folds it into Fable's first round when Fable reviews, and `scripts/seat-floor` skips it below the session's model)
@@ -209,7 +209,7 @@ and its self-review is the whole process.
   months ago is a decision this design inherits; a findings file nobody reopens
   is how it was lost before.
 - Before asking detailed questions, assess scope: if the request describes multiple independent subsystems (e.g., "build a platform with chat, file storage, billing, and analytics"), flag this immediately. Don't spend questions refining details of a project that needs to be decomposed first.
-- Under `autoRun=ask` or `autoRun=off` only (under `on`, one spec covers the whole request) on Claude Code, and under any setting on a Codex host: if the project is too large for a single spec and the next bullet does not send it to dforge:planning-a-product, help the user decompose into sub-projects: what are the independent pieces, how do they relate, what order should they be built? Then brainstorm the first sub-project through the normal design flow. Each sub-project gets its own spec → plan → implementation cycle.
+- Under `autoRun=ask` or `autoRun=off` only (under `on`, one spec covers the whole request) on Claude Code, and under any setting on a native host: if the project is too large for a single spec and the next bullet does not send it to dforge:planning-a-product, help the user decompose into sub-projects: what are the independent pieces, how do they relate, what order should they be built? Then brainstorm the first sub-project through the normal design flow. Each sub-project gets its own spec → plan → implementation cycle.
 - A new product built from scratch, or a request naming several subsystems outside a feature workspace that has a programme, goes to dforge:planning-a-product instead: its epics and milestones become register rows before any feature is designed, rather than prose in a program spec.
 - When `scripts/roadmap status` exits 0 (it reads this checkout's roadmap), this spec is an epic. Find its row with `scripts/roadmap status`, set the row's Assigned cell to this spec's path once the spec is written (`scripts/register set <milestone register> <id> doing --assigned <spec path>`), and open the spec's requirement register below even when the request was one sentence: the roadmap is the list the requirements came from.
 - For appropriately-scoped projects, ask questions one at a time to refine the idea

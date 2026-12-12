@@ -1,7 +1,7 @@
 ## Auto by default (`autoRun=on`)
 
 The default on Claude Code. Only the architectural path changes: a spike or a
-bounded task runs as above, and on a Codex host `on` behaves as `off`. Steps 1-4
+bounded task runs as above, and on a native host (Codex or Antigravity) `on` behaves as `off`. Steps 1-4
 of the checklist run as written, and no execution-strategy question is asked.
 Then:
 

@@ -1,6 +1,6 @@
 **Offering an auto run:**
 
-On Codex use [native startup](../../../reference/codex-startup.md) and dforge:codex-auto-run instead of this Claude cockpit procedure.
+On a native host use its startup instead of this Claude cockpit procedure: on Codex, [native startup](../../../reference/codex-startup.md) and Codex's auto-run skill; on Antigravity, [Antigravity startup](../../../reference/antigravity-startup.md), where the unattended auto run is not available yet and the session stays attended.
 
 On Claude Code, unless `autoRun=off` (see Settings), ask this once, as
 its own message, right after the Draft acceptance step and before you

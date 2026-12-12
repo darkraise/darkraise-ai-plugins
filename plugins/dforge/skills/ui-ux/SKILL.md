@@ -126,13 +126,13 @@ When the proof cannot happen in this turn, end the message with the line
 `UI proof: pending — <why>`. It releases the Stop hook's hold and tells the
 user the UI is unproven; it never satisfies the gate.
 
-## Hooks and Codex
+## Hooks and native hosts
 
 On Claude Code, after each edit to a UI file a hook returns `scripts/ui-lint`
 findings and, once per session, names this skill; at each stop a hook holds a
-turn whose UI changes have no passing proof, once (its retry passes). Codex
-runs no hooks: run `bash <plugin-root>/scripts/ui-lint <files>` after UI
-edits and `ui-proof check` before claiming done. Whether a Codex native
+turn whose UI changes have no passing proof, once (its retry passes). A native
+host (Codex or Antigravity) runs no such hooks: run `bash <plugin-root>/scripts/ui-lint <files>` after UI
+edits and `ui-proof check` before claiming done. Whether a native
 implementer can drive a browser is unverified.
 
 ## Red Flags

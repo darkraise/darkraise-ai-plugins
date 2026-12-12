@@ -14,7 +14,7 @@ existing test. The step carries one test contract for the added row, case or
 assertion, and it must fail before the implementation, as a new test would.
 Steps 2 and 4 run that test.
 
-On a `Host: codex` plan both forms carry the complete test code instead.
+On a native (`Host: codex` or `Host: antigravity`) plan both forms carry the complete test code instead.
 
 The third, ``- [ ] **Step 1: Covered by Task <N>'s test `<name>`**``, applies
 only for a task that adds no new observable behaviour: wiring, extraction or
