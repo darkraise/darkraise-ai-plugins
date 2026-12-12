@@ -226,6 +226,13 @@ test('publish-antigravity older gaps warn once', t => {
   assert.doesNotMatch(again.stdout, /::warning::/, 'a gap below the newest package is not reported again');
 });
 
+test('publish-antigravity unexpected failure warns', t => {
+  const { publish } = publishWorld(t);
+  const out = publish('--remote', 'missing');
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stdout, /^::warning::publish-antigravity stopped: git fetch/m);
+});
+
 test('publish-antigravity --dry-run pushes nothing', t => {
   const { refs, publish } = publishWorld(t);
   const before = refs();
