@@ -687,12 +687,18 @@ for (const [name, file] of CODEX_SUITES) {
   });
 }
 
+// The Antigravity branch's last commit (second parent of PR #78's merge). A20
+// diffs the branch's own range, so later work on the Claude plugin's hooks
+// (node-hooks rewrote hooks.json) does not count against it.
+const AGY_TIP = '9e36223dfa7446d69ac3554373a4bd536dd2ac81';
+
 test('A20: the Claude plugin agents, hooks and commands are byte-identical to the base', (t) => {
   if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);
+  if (gitHere(['cat-file', '-e', `${AGY_TIP}^{commit}`]).status !== 0) return t.skip(`${AGY_TIP} is not in this clone`);
   for (const dir of ['agents', 'hooks', 'commands']) {
     const base = gitHere(['ls-tree', '-r', BASE, `plugins/dforge/${dir}`]);
     assert.ok(base.stdout.trim().length > 0, `plugins/dforge/${dir} existed at the base`);
-    const diff = gitHere(['diff', '--name-status', BASE, 'HEAD', '--', `plugins/dforge/${dir}`]);
+    const diff = gitHere(['diff', '--name-status', BASE, AGY_TIP, '--', `plugins/dforge/${dir}`]);
     assert.equal(diff.status, 0, diff.stderr);
     assert.equal(diff.stdout.trim(), '', `plugins/dforge/${dir} changed since the base`);
   }
