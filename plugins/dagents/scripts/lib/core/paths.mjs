@@ -20,6 +20,7 @@ function cygpath(paths) {
 // spell them as cygpath -m would without starting a process. msysDir and
 // msysPwd keep their bash: lock names hash that spelling.
 let nativeOnly = false;
+registerReset(() => { nativeOnly = false; });
 export function nativePaths(fn) {
   const was = nativeOnly;
   nativeOnly = true;
