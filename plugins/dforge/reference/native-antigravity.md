@@ -120,9 +120,15 @@ agy runs commands in a sandbox, with these limits:
 - Sandboxed git commits fail because `.git` is read-only, in a linked worktree
   and in a plain checkout alike.
 - The sandbox has no network.
-- The default mode asks before every command.
+- The default mode asks before most commands, but on agy 1.5.30 some
+  (`node --test`) ran without a prompt. A command the human allows runs
+  outside the sandbox with the access it asked for, which is how a commit
+  succeeds in default mode.
 
 dforge never sets BypassSandbox. Treat an `auto`-mode session as unsandboxed.
+`dforge-acceptance-qa` can run commands and write files, and its rule never to
+set BypassSandbox is an instruction, not an enforced limit: dispatch it only
+from a default-mode session.
 
 ## External review lanes
 

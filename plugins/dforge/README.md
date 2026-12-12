@@ -417,11 +417,12 @@ installation, and your enable or disable choice survives it. Start with
 - **The sandbox.** In agy's `auto` mode the sandbox is not a boundary: the
   agent can set BypassSandbox on a command and agy runs it without asking.
   Sandboxed git commits fail, because `.git` is read-only inside the sandbox,
-  and the sandbox has no network. agy's default mode asks before every
-  command.
+  and the sandbox has no network. agy's default mode asks before most
+  commands, but on agy 1.5.30 some (`node --test`) ran without a prompt, and
+  a command you allow runs outside the sandbox with the access it asked for.
 - **Windows** needs `bash` on `PATH` (Git for Windows): the SessionStart hook
   runs `bash ./scripts/antigravity-session-start`.
-- **Validated on agy 1.5.29** (the CLI). The Antigravity IDE and the 2.0 app
+- **Validated on agy 1.5.29 and 1.5.30** (the CLI). The Antigravity IDE and the 2.0 app
   are untested.
 
 ## One workflow plugin at a time
@@ -1556,8 +1557,9 @@ The ui-ux suites — `ui-proof.test.sh`, `ui-lint.test.sh` (one failing and one 
 
 `reference/ladder.md` holds the raw rubric, Rule S, the Claude execution floor
 table, and the external judge tables. Native Codex reads
-`reference/codex-routing.json`; `reference/native-codex.md` explains its weighted
-score, request format, and plan conversion.
+`reference/codex-routing.json`; `reference/native-host.md` explains the weighted
+score and the Evaluation request format, and `reference/native-codex.md` the
+Codex models.
 
 `reference/executors/` holds one JSON entry per external reviewer family and
 `scripts/executors` is the only reader of it: `executors ranked` prints every
