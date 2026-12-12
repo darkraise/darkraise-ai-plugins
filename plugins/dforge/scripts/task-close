@@ -121,7 +121,7 @@ budget() {
 }
 
 rc=0 auto=0 budget_out=""
-AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} ar_version_check
+AR_SESSION=${AR_SESSION:-$(session_claude)} ar_version_check
 if [ "$ar_status" -eq 0 ]; then
   auto=1
   # Measured before the completion is recorded, so the close row comes first;

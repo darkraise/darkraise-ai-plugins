@@ -899,7 +899,7 @@ export function arPick(sid, runs) {
   return pick === null ? null : [pick.active ? 'active' : 'ended', jqText(pick.file)];
 }
 
-const sessionId = () => process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
+const sessionId = () => process.env.AR_SESSION || claudeSessionId();
 
 // The caller's run file, or null when the session owns no run. AR_RUN_FILE
 // answers for AR_RUN_FILE_SESSION once a caller has set the pair.

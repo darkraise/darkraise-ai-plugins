@@ -192,5 +192,19 @@ check "claim: an Antigravity session claims as agy-<id>" "$out" "claimed agy"
 check "claim: a live agy- claim is refused to another session" "$?" "3"
 rm -rf "$HOME/.gemini"
 
+# readers: a Claude-only reader sees no Claude id under Antigravity, and the
+# same one under Codex as with the Claude id alone
+held() { (cd "$repo" && timeout 60 bash "$SCRIPTS/finish-lock" with -- bash "$SCRIPTS/finish-lock" status 2>&1) | sed 's/ — since .*//'; }
+seat() { (cd "$repo" && timeout 60 bash "$SCRIPTS/seat-floor" --kind read-only dforge:judge-opus 2>&1); }
+mkdir -p "$HOME/.claude/dforge/sessions/state"
+printf '{"session":"c1","updated":%s,"window":200000,"model":"claude-fable-5-2","partial":false,"launches":[]}\n' "$(($(date +%s) * 1000))" \
+  > "$HOME/.claude/dforge/sessions/state/c1.json"
+check "readers under Antigravity: finish-lock records no session" "$(ANTIGRAVITY_CONVERSATION_ID=abc CLAUDE_CODE_SESSION_ID=c1 held)" "$(held)"
+check "readers under Antigravity: seat-floor reads no Claude model" "$(ANTIGRAVITY_CONVERSATION_ID=abc CLAUDE_CODE_SESSION_ID=c1 seat)" "$(seat)"
+check "readers under Codex unchanged: finish-lock" "$(CODEX_THREAD_ID=t1 CLAUDE_CODE_SESSION_ID=c1 held)" "$(CLAUDE_CODE_SESSION_ID=c1 held)"
+check "readers under Codex unchanged: seat-floor" "$(CODEX_THREAD_ID=t1 CLAUDE_CODE_SESSION_ID=c1 seat)" "$(CLAUDE_CODE_SESSION_ID=c1 seat)"
+check "readers: the Claude id raises the seat (the fixture is live)" "$(CLAUDE_CODE_SESSION_ID=c1 seat)" "seat=dforge:judge-fable raised-from=dforge:judge-opus model=fable"
+rm -rf "$HOME/.claude/dforge/sessions/state"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

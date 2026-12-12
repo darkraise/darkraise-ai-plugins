@@ -19,7 +19,7 @@ import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } f
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
 import { internalErrorLine } from './run.mjs';
-import { fsPath, sameFile, sessionAgeText, sessionClaimGone, sessionGone, currentSessionId } from './session.mjs';
+import { fsPath, sameFile, sessionAgeText, sessionClaimGone, sessionGone, currentSessionId, claudeSessionId } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
@@ -408,7 +408,7 @@ function compute(argv, opts) {
   if (latestMode !== 0 && !(notesFile === '' && keyArg === '')) usage();
   if (launchIn && complete !== 1 && kept !== 1) usage();
   if (keyArg) {
-    if (!((adhoc === 1 || project === 1) && !process.env.CLAUDE_CODE_SESSION_ID)) usage();
+    if (!((adhoc === 1 || project === 1) && !claudeSessionId())) usage();
     if (!dforgeHandoffKeyCheck('adhoc', keyArg)) usage();
   }
   if (notesFile && printOnly === 0 && targetOnly === 0 && !isFile(notesFile)) fail(2, `no notes file at ${notesFile}`);
@@ -476,7 +476,7 @@ function compute(argv, opts) {
     if (keyArg) key = keyArg;
     else if (sessionId) key = `adhoc-${sessionId.startsWith('codex-') ? crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 8) : [...sessionId].slice(0, 8).join('')}`;
     else if (printOnly === 1 || targetOnly === 1) key = `adhoc-${crypto.randomBytes(4).toString('hex')}`;
-    else fail(2, 'an --adhoc or --project handoff needs CLAUDE_CODE_SESSION_ID or --key KEY (next-step --target prints one)');
+    else fail(2, 'an --adhoc or --project handoff needs a session id or --key KEY (next-step --target prints one)');
   } else {
     key = slug;
     if (!dforgeHandoffKeyCheck(draft === 1 ? 'draft' : 'plan', key)) fail(2, `handoff: invalid key ${key}`);
@@ -1242,7 +1242,7 @@ function compute(argv, opts) {
   // The turn record: the Stop hooks release a turn that ends on this block,
   // written or not. Without a session id there is no turn to name.
   const writeTurnRecord = () => {
-    if (!process.env.CLAUDE_CODE_SESSION_ID) return;
+    if (!claudeSessionId()) return;
     const f = `${msysVar('HOME') || ''}/.claude/dforge/sessions/turns/${trAlnum(sessionId)}.next`;
     const tmp = `${f}.${process.pid}`;
     try {

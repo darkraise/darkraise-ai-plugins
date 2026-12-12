@@ -54,7 +54,8 @@ rank_of() {
 
 # session_model — the running session's model id, or nothing.
 session_model() {
-  local model="" sid="${CLAUDE_CODE_SESSION_ID:-}"
+  local model="" sid
+  sid=$(session_claude)
   if [ -n "$sid" ]; then model=$(ss_model "$sid" 2>/dev/null) || model=""; fi
   if [ -z "$model" ] && ctx_find_transcript 2>/dev/null && [ -n "$CTX_TRANSCRIPT" ]; then
     model=$(ctx_model "$CTX_TRANSCRIPT" 2>/dev/null) || model=""

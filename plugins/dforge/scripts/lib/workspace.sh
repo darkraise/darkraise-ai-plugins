@@ -217,10 +217,11 @@ ws_all() {
 
 # ws_log TOP OPERATION RESULT — one tab-separated line in TOP's workspace log.
 ws_log() {
-  local dir
+  local dir who
   dir=$(dforge_dir state "$1")
   [ -d "$dir" ] || return 0
-  printf '%s\t%s\t%s\t%s\n' "$(dr_iso_now)" "$2" "${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}" "$3" \
+  who=${WS_SESSION:-$(session_claude)}
+  printf '%s\t%s\t%s\t%s\n' "$(dr_iso_now)" "$2" "${who:--}" "$3" \
     >> "$dir/workspace.log" 2>/dev/null || true
 }
 
