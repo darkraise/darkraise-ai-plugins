@@ -11,6 +11,13 @@ on:
         description: the commit a full validate run passed
         required: false
         type: string
+      # Pushes and deletes tag agy-probe-v0 and moves and deletes branch
+      # agy-probe-old, to learn what this job's token may push; no release.
+      probe:
+        description: run only the Antigravity publisher's release-token probe
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,26 +33,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          # The probe runs the dispatched branch's publisher.
+          ref: ${{ inputs.probe && github.ref || 'main' }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
-      # The push uses GITHUB_TOKEN, so the release commit starts no workflow.
-      - name: Release changed plugins
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VALIDATED: ${{ inputs.validated }}
+      - name: Configure git
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          timeout 300s node scripts/release.mjs ${VALIDATED:+--validated "$VALIDATED"}
+
+      # The push uses GITHUB_TOKEN, so the release commit starts no workflow.
+      - name: Release changed plugins
+        if: ${{ !inputs.probe }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VALIDATED: ${{ inputs.validated }}
+        run: timeout 300s node scripts/release.mjs ${VALIDATED:+--validated "$VALIDATED"}
 
       # After the releases, so the release notes it extends exist. Its own
       # refusals warn; only a failed build of the package fails the job.
       - name: Publish the Antigravity package
+        if: ${{ !inputs.probe }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: timeout 180s node scripts/publish-antigravity.mjs
+
+      - name: Probe the release token
+        if: ${{ inputs.probe }}
+        run: timeout 180s node scripts/publish-antigravity.mjs --probe
