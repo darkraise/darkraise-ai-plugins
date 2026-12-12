@@ -29,6 +29,7 @@ REPO="$TMP/repo"
 git init -q "$REPO"
 mkdir -p "$REPO/docs"
 printf '# Plan\n\n**Host:** codex\n\n### Task 1: First\n\nBody.\n' > "$REPO/docs/codex.md"
+printf '# Plan\n\n**Host:** antigravity\n\n### Task 1: First\n\nBody.\n' > "$REPO/docs/antigravity.md"
 printf '# Plan\n\n**Goal:** g\n\n### Task 1: First\n\nBody.\n' > "$REPO/docs/claude.md"
 cd "$REPO"
 native() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
@@ -114,6 +115,8 @@ out=$(CLAUDE_CODE_SESSION_ID=s-1 SEAT_FLOOR_HOST=codex bash "$P/scripts/seat-flo
 check "unchanged: SEAT_FLOOR_HOST=codex" "$out" "seat=$OPUS"
 floor --kind critic --plan docs/codex.md "$OPUS"
 check "unchanged: a Host: codex plan" "$out" "seat=$OPUS"
+floor --kind critic --plan docs/antigravity.md "$OPUS"
+check "unchanged: a Host: antigravity plan" "$out" "seat=$OPUS"
 floor --kind ruling --plan docs/claude.md "$OPUS"
 check "a Claude plan keeps the floor" "$out" "seat=$FABLE raised-from=$OPUS model=fable"
 

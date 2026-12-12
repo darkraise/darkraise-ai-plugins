@@ -92,8 +92,8 @@
     "pin": "17478bb9a1732aee882e144fd23044e84b0f004bf5b8895eba813d50cfd3870d"
   },
   "plugins/dforge/scripts/lens-route": {
-    "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have",
-    "pin": "3f119d71e22888403cd529d32c5a6245632bf8aa077ced4a4f84b4ba7db77dfd"
+    "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have; Antigravity host is dforge-only",
+    "pin": "19c6cf3cc2c21c7fdb1b1f0599bf322b02cd2e56de96df4e6ca351db4acd7381"
   },
   "plugins/dforge/scripts/lib/auto-run.sh": {
     "reason": "dforge alone has session bindings that resolve a run in another primary, the cockpit-seen line in status, the run log (ar_log) and ar_hard; dagents resolves runs only in the working repository; Antigravity host is dforge-only",
@@ -164,8 +164,8 @@
     "pin": "af6b3c6a3ed7552b8574c4126635504a06803d94a8447b05f8d8ecf2cb7da127"
   },
   "plugins/dforge/scripts/lib/depth.sh": {
-    "reason": "both read the host through plan_is_codex; dagents keeps depth_name for its own callers",
-    "pin": "6a7541728bd7ac5642f6bd990a5d980b3f8c4d07cb53060b85af2de0cee753c8"
+    "reason": "both read the host through plan_is_codex; dagents keeps depth_name for its own callers; Antigravity host is dforge-only",
+    "pin": "1a443f3acce27f809f8a03661373d6ebf543a46da3badcc4946cb6b058965d00"
   },
   "plugins/dforge/scripts/lib/dforge-config.mjs": {
     "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock; Antigravity host is dforge-only",
@@ -248,8 +248,8 @@
     "pin": "9198b3b815c7de3d2c50e4b1cdde829d8e67be2d8f83fc3798fe846ccabc43ba"
   },
   "plugins/dforge/scripts/review-route": {
-    "reason": "both read the host through plan_is_codex; dagents keeps the 4.x native Codex seat pairs, floor and plan shape",
-    "pin": "f3e1ad19aea419ac4bb59a04954184b2bc5355702043c120b44b851bddc80203"
+    "reason": "both read the host through plan_is_codex; dagents keeps the 4.x native Codex seat pairs, floor and plan shape; Antigravity host is dforge-only",
+    "pin": "e8f00cfc15b04d0bf2d5d301fe3c41bf7112cc0af4f238fba3632885f3c21b6b"
   },
   "plugins/dforge/scripts/run-codex-review.sh": {
     "reason": "dagents adds a light tier, auto-run quota skips, panelFailures counting and thread fields its client reads; dforge adds a reason= field to every status line and keeps the usage header",
@@ -261,7 +261,7 @@
   },
   "plugins/dforge/scripts/seat-floor": {
     "reason": "both read the host through plan_is_codex; dagents reads the session model from the transcript only, as it keeps no session state file; Antigravity host is dforge-only",
-    "pin": "5435506990bc32341a7b9da4e10221630a66e8f4c624c93cfdf67dcb5741e771"
+    "pin": "d2bb7bfb33daf15db7657c4c8ac17e5e639e80e1cd7d2fa9a39b4743d80bfed7"
   },
   "plugins/dforge/scripts/session-start.sh": {
     "reason": "dforge adds darkmem sync, store sharing, a no-node store notice, parallel probes and a skip when no config file exists; dagents adds the dforge 4.x layout notice and its own watchdog runner; deferred: without GNU timeout, dagents' open-handoff count and legacy-handoff scan come back empty and its workflow guard runs with no time limit",
@@ -273,11 +273,11 @@
   },
   "plugins/dforge/scripts/task-brief": {
     "reason": "dforge has --open (ledger open line, task checks from gates), the plan-header.md pointer and the workspace refusal; dagents has delegated-task dispatch lines and risk-3 marks for Codex-native inline plans; Antigravity host is dforge-only",
-    "pin": "7d9324dead0d4330f4074e622042a55a9a2f98f08f1a0098c39cebb640cb94ee"
+    "pin": "2ad2fcd2bb0f3368dfaf68fd7b5d992e728b2193638d8ca40208c271506a577b"
   },
   "plugins/dforge/scripts/task-step": {
-    "reason": "both refuse a Codex plan through plan_is_codex; dagents keeps its 4.x review, verdict, rereview and suite-check loop",
-    "pin": "3ec4fcce84a012e61ee51c83ff81f0f4f5c557816972017eea2464db3d02872f"
+    "reason": "both refuse a Codex plan through plan_is_codex; dagents keeps its 4.x review, verdict, rereview and suite-check loop; Antigravity host is dforge-only",
+    "pin": "7342729ffd1b09ad78c952d4be56196f8b773cf9a7aeff4b0911ab319977bd70"
   },
   "plugins/dforge/scripts/turn-end.sh": {
     "reason": "dforge adds a cross-repo run lookup via the session binding plus cd-prefix hint, darkmem roadmap closed counts and store sharing, and service filtering; both read hook fields in one jq call and exit early on a quiet stop",

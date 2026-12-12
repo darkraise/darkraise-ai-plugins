@@ -66,9 +66,12 @@ plan_amendments_ready "$plan"
 plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null || die "an amendment does not apply; run plan-lint" 4
 plan_task_text "$src" "$n" >/dev/null || die "no Task $n in $plan" 3
 
-if plan_is_codex "$(plan_header "$src")" && [ "$review" = unreviewed ] &&
+if plan_is_native "$(plan_header "$src")" && [ "$review" = unreviewed ] &&
    plan_task_text "$src" "$n" | plan_eval_lines | grep -Eq 'risk[[:space:]]*=[[:space:]]*3([,;[:space:]]|$)'; then
-  die "Codex risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+  if plan_is_codex "$(plan_header "$src")"; then
+    die "Codex risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+  fi
+  die "native risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
 fi
 
 [ -f "$ledger" ] || die "no ledger for $plan; run task-brief --open first" 3
