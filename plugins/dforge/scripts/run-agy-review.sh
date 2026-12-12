@@ -267,6 +267,8 @@ run_row() { # run_row <model> <effort> <seconds> <log-prefix>; sets agy_rc
   # also the process group id of agy and everything it starts.
   (
     cd "$cwd" || exit 1
+    # The Antigravity SessionStart hook stands down for a review seat.
+    export DFORGE_REVIEW_SEAT=1
     if command -v setsid >/dev/null 2>&1; then
       exec setsid "$DFORGE_TIMEOUT" -k 10 $(($3 + GRACE)) agy "${args[@]}" < /dev/null > "$4.stdout" 2> "$4.stderr"
     else

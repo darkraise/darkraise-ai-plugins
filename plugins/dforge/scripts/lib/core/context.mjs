@@ -12,7 +12,7 @@ import { resolve as resolveSettings } from '../dforge-config.mjs';
 import { isoNow, trAlnum } from './env.mjs';
 import { msysVar, spawnFound, toNative } from './paths.mjs';
 import { ledgerDone, planPrimaryRoot, planTasks, pwd } from './plan.mjs';
-import { arBound, arEnterFinal, arGet, arTranscript, ssWindow } from './session.mjs';
+import { arBound, arEnterFinal, arGet, arTranscript, claudeSessionId, ssWindow } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const STATE = '.dforge';
@@ -342,7 +342,10 @@ function recordField(file, key) {
 export function ctxFindTranscript() {
   process.env.CTX_TRANSCRIPT = '';
   process.env.CTX_SOURCE = '';
-  const own = env('CLAUDE_CODE_SESSION_ID');
+  // No agy transcript reader exists yet, so any transcript or rollout found
+  // from an Antigravity conversation belongs to another session.
+  if (process.env.ANTIGRAVITY_CONVERSATION_ID) return false;
+  const own = claudeSessionId();
   if (own) {
     const found = subshell(() => arTranscript(own));
     process.env.CTX_TRANSCRIPT = found ?? '';
@@ -470,7 +473,7 @@ export function ctxModel(file) {
 
 // What ctx_window_sid prints.
 export function ctxWindowSid() {
-  if (env('CLAUDE_CODE_SESSION_ID')) return env('CLAUDE_CODE_SESSION_ID');
+  if (claudeSessionId()) return claudeSessionId();
   if (env('CTX_TRANSCRIPT')) return `${basename(env('CTX_TRANSCRIPT'), '.jsonl')}\n`;
   return '';
 }
@@ -564,6 +567,7 @@ export function ctxRolloutFiles(dir) {
 // Sets CTX_ROLLOUT to this session's rollout; false when none matches.
 export function ctxFindRollout() {
   process.env.CTX_ROLLOUT = '';
+  if (process.env.ANTIGRAVITY_CONVERSATION_ID) return false;
   const sessions = `${process.env.CODEX_HOME || `${homeVar()}/.codex`}/sessions`;
   if (!isDir(sessions)) return false;
   const cands = sub(subshell(() => ctxCandidates()).filter(Boolean).map((c) => `${ctxNative(c)}\n`).join('')).split('\n');
@@ -752,7 +756,7 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
     }
   }
   if (kind !== 'plan') {
-    process.env.AR_SESSION = env('AR_SESSION') || env('CLAUDE_CODE_SESSION_ID');
+    process.env.AR_SESSION = env('AR_SESSION') || claudeSessionId();
     if (arBound()) {
       if (kind === 'final' && moveToFinal) arEnterFinal();
       phase = sub(subshell(() => arGet('phase')) ?? '');
@@ -763,7 +767,7 @@ export function ctxLine(kind = '', count = '', { moveToFinal = true } = {}) {
     label = 'budget (relaxed)';
   }
   if (ctxFindTranscript()) claude = env('CTX_TRANSCRIPT');
-  if (!env('CLAUDE_CODE_SESSION_ID') || env('CTX_SOURCE') !== 'record') {
+  if (!claudeSessionId() || env('CTX_SOURCE') !== 'record') {
     if (ctxFindRollout()) rollout = env('CTX_ROLLOUT');
   }
   if (rollout && (!claude || newer(rollout, claude))) {

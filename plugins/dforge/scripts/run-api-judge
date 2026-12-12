@@ -74,7 +74,7 @@ say() {
   [ -z "$jlog" ] || printf '%s\n' "$1" >> "$jlog" 2>/dev/null || true
 }
 
-AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+AR_SESSION=${AR_SESSION:-$(session_claude)}
 if ! (cd "$cwd" && ar_bound); then
   say "api-judge none status=SKIPPED exit=3 out=- spent=0.0000 reason=no-run"
   exit 3

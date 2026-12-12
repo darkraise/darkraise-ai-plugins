@@ -519,7 +519,8 @@ test('diff: the session transcript and rollout are found as the shell finds them
     c('ctx_primary_root', vars, 'ctx_primary_root', () => C.ctxPrimaryRoot(), 'found'),
   ];
   const all = (cwd) => [...find({}), ...find({ CLAUDE_CODE_SESSION_ID: 'o150' }), ...find({ CLAUDE_CODE_SESSION_ID: 'none' }),
-    ...find({ CODEX_HOME: `${tmp}/codex` }), ...find({ CODEX_HOME: `${tmp}/codex2` }), ...find({ CLAUDE_CONFIG_DIR: `${tmp}/cfg` }),
+    ...find({ CODEX_HOME: `${tmp}/codex` }),
+    ...find({ ANTIGRAVITY_CONVERSATION_ID: 'c1', CLAUDE_CODE_SESSION_ID: 'o150', CODEX_HOME: `${tmp}/codex` }), ...find({ CODEX_HOME: `${tmp}/codex2` }), ...find({ CLAUDE_CONFIG_DIR: `${tmp}/cfg` }),
     c('ctx_key', {}, `ctx_key ${q(cwd)}`, () => C.ctxKey(cwd), 'text'),
     c('ctx_native', {}, `ctx_native ${q(cwd)}`, () => C.ctxNative(cwd), 'text'),
     c('ctx_posix', {}, `ctx_posix ${q(cwd)}`, () => C.ctxPosix(cwd), 'text')];

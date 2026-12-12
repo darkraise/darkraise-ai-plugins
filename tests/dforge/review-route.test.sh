@@ -279,6 +279,47 @@ check "a malformed ruling id exits 2" "$rc" "2"
 rule "$TMP/cdx-light.md" --ruling breaker 1
 check "a Codex-host plan exits 2 for a ruling" "$rc" "2"
 
+# --- antigravity: only plan rounds route, to the judge the Execution rank picks ---
+AGY_MSG="review-route: a Host: antigravity plan routes reviews through reference/native-antigravity.md"
+agy_plan() { # agy_plan <file> <execution pair text>; highest raw total 4
+  { printf '# Agy
+
+**Host:** antigravity
+**Execution:** inline — %s — heaviest task scores 4
+
+' "$2"
+    printf '### Task 1: t
+
+**Evaluation:** files=1, spec=1, coupling=1, risk=1; weighted routing score=4
+
+'
+    printf '### Task 2: u
+
+**Evaluation:** files=0, spec=1, coupling=0, risk=0; weighted routing score=1
+'
+  } > "$1"
+}
+agy_plan "$TMP/agy-5.md" 'antigravity gemini-4-carbon / medium'
+for args in "--task 1" "--ruling breaker 1" "--final"; do
+  # shellcheck disable=SC2086 # each row is several words
+  out=$(bash "$ROUTE" "$TMP/agy-5.md" $args 2>"$TMP/err"); rc=$?
+  check "antigravity: $args exits 2 naming the native reference" "$rc|$(cat "$TMP/err")" "2|$AGY_MSG"
+done
+rround "$TMP/agy-5.md" 1
+check "antigravity: a rank-5 pair takes the pro judge" "$rc:$out" "0:review-seat plan-round=1 primary=native:dforge-judge/pro fallback=- reason=round cap=2"
+agy_plan "$TMP/agy-6.md" 'antigravity gemini-4-carbon / high'
+rround "$TMP/agy-6.md" 1
+check "antigravity: a rank-6 pair takes the inherit judge" "$rc:$out" "0:review-seat plan-round=1 primary=native:dforge-judge-inherit/inherit fallback=- reason=round cap=2"
+agy_plan "$TMP/agy-9.md" 'antigravity gemini-4-neon / xhigh'
+rround "$TMP/agy-9.md" 3
+check "antigravity: a rank-9 pair takes the inherit judge, and round 3 is cap-critical" "$rc:$out" "0:review-seat plan-round=3 primary=native:dforge-judge-inherit/inherit fallback=- reason=cap-critical cap=2"
+agy_plan "$TMP/agy-bad.md" 'antigravity gemini-4-carbon high'
+rround "$TMP/agy-bad.md" 1
+check "antigravity: a malformed Execution line takes the pro judge" "$rc:$out" "0:review-seat plan-round=1 primary=native:dforge-judge/pro fallback=- reason=round cap=2"
+agy_plan "$TMP/agy-unlisted.md" 'antigravity gemini-9-ultra / high'
+rround "$TMP/agy-unlisted.md" 1
+check "antigravity: a pair the table lacks takes the pro judge" "$rc:$out" "0:review-seat plan-round=1 primary=native:dforge-judge/pro fallback=- reason=round cap=2"
+
 # --- the review surface off ------------------------------------------------------
 # While the session's gate has not opened the review surface, no route names a
 # Codex seat, and the Claude seat it names has nothing to fall back to.

@@ -1,6 +1,6 @@
 # Code Reviewer Prompt Template
 
-**Native output contract:** The dispatch must specify the restriction mode. With enforced read-only access or instruction-only restrictions, write no files and return the full report as text; the controller saves it after verification. Only when the host enforces permission to write the designated report file do the file-output and short-reply instructions below apply. Read-only inspection commands are permitted on Codex; tests and other mutations are not.
+**Native output contract:** The dispatch must specify the restriction mode. With enforced read-only access or instruction-only restrictions, write no files and return the full report as text; the controller saves it after verification. Only when the host enforces permission to write the designated report file do the file-output and short-reply instructions below apply. Read-only inspection commands are permitted on a native host (Codex or Antigravity); tests and other mutations are not.
 
 
 Use this template when dispatching a code reviewer subagent.

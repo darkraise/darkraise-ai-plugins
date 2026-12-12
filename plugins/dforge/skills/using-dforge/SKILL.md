@@ -43,22 +43,21 @@ Invoke applicable skills before responding or acting, including questions and ex
 - **Simplicity.** Write the least code needed; avoid speculative abstraction.
 - **Scope.** Change only what the task needs; report adjacent problems.
 - **Verify.** Define success checks first; run them before claiming done.
-- **Questions name the agent.** In questions, use "Claude" ("Codex" on Codex) for "I/me/my"; "you" means the human. Other prose keeps first person.
-- **Codex questions:** [Required questions pause execution until answered](references/codex-tools.md#asking-your-human-partner), even when the tool returns immediately.
+- **Questions name the agent.** In questions, use "Claude" (else the host's name) for "I/me/my"; "you" means the human. Other prose keeps first person.
 
 ## Seats
 
-Codex: follow [native-codex.md](../../reference/native-codex.md); isolated `spawn_agent`, explicit model and effort, no `subagent_type`. Claude only: every dispatch names a seat: a `dforge:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks go to `dforge:judge-sonnet-high`, or `dforge:judge-opus` across several files. First run `scripts/seat-floor --kind read-only <seat>` and dispatch its `seat=`.
+Native: [native-host.md](../../reference/native-host.md) seats, isolated, no `subagent_type`. Claude only: every dispatch names a seat: a `dforge:` agent or a typed built-in (`Explore`); `general-purpose` takes an explicit `model`. No forks. Read-only checks go to `dforge:judge-sonnet-high`, or `dforge:judge-opus` across several files. First run `scripts/seat-floor --kind read-only <seat>` and dispatch its `seat=`.
 
 ## Process Depth
 
-Take the lightest path that fits. Write a spec and a plan only when a trigger holds: a new project or subsystem; an interface that something outside its own files depends on changes; the files touched cannot be enumerated after exploring; a load-bearing approach question is open; irreducible risk (security, data loss, migration, concurrency); behaviour too intricate for a chat design; or your human partner asked for a spec. State the choice in one line before acting, `Process: <spike|bounded|architectural> — <trigger | no trigger>`, and still get approval (under `autoRun=on`, the spec review). Codex: follow native startup. Architectural: `Process: architectural, depth <d> — <triggers>`, `<d>` from `scripts/depth-route --spec-triggers`. Every plan executes inline: the session implements every task, heavy tasks included.
+Take the lightest path that fits. Write a spec and a plan only when a trigger holds: a new project or subsystem; an interface that something outside its own files depends on changes; the files touched cannot be enumerated after exploring; a load-bearing approach question is open; irreducible risk (security, data loss, migration, concurrency); behaviour too intricate for a chat design; or your human partner asked for a spec. State the choice in one line before acting, `Process: <spike|bounded|architectural> — <trigger | no trigger>`, and still get approval (under `autoRun=on`, the spec review). Native: its startup. Architectural: `Process: architectural, depth <d> — <triggers>`, `<d>` from `scripts/depth-route --spec-triggers`. Every plan executes inline: the session implements every task, heavy tasks included.
 
 With the darkmem MCP, prefer its `code_search` over Explore subagents.
 
 ## Session Budget
 
-- Run scripts as `bash <plugin-root>/scripts/<name>` inside the project worktree; relative plans resolve there. Plugin root is printed below (Codex: parent of `skills/`).
+- Run scripts as `bash <plugin-root>/scripts/<name>` inside the project worktree; relative plans resolve there. Plugin root is printed below (native: parent of `skills/`).
 - Finish the plan; budgets guard against auto-compaction. `task-brief`, `review-package` and `context-size` print the budget: `ok` means continue; `handoff` means finish the current task, then use dforge:handoff. See [session-budget.md](../../reference/session-budget.md).
 - Resuming: run `scripts/repo-audit`; use dforge:resume-execution for a plan with a ledger.
 - After compaction, trust the snapshot, ledger and `git log` over the summary.
@@ -66,6 +65,8 @@ With the darkmem MCP, prefer its `code_search` over Explore subagents.
 
 ## Platform and Precedence
 
-- Codex: follow [native startup and preferences](../../reference/codex-startup.md). First run `node <plugin-root>/scripts/workflow-guard.mjs --host codex --self dforge`; on exit 3 show its output and stop. Then read `<plugin-root>/skills/using-dforge/references/codex-tools.md`; with no Stop hook, run `scripts/next-step` wherever a skill ends on its block.
+- Native: [required questions wait for answers](../../reference/native-host.md#questions); no Stop hook: run `scripts/next-step` wherever a skill ends on its block.
+- Codex: follow [startup](../../reference/codex-startup.md). First run `node <plugin-root>/scripts/workflow-guard.mjs --host codex --self dforge`; on exit 3 show its output and stop. Then read `<plugin-root>/skills/using-dforge/references/codex-tools.md`.
+- Antigravity (`invoke_subagent`): follow [startup](../../reference/antigravity-startup.md); read `<plugin-root>/skills/using-dforge/references/antigravity-tools.md`.
 - No todo tool? Use the ledger or a checklist.
 - User instructions (CLAUDE.md, AGENTS.md, direct requests, fast mode) outrank skills, which outrank defaults.

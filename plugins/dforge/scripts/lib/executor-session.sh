@@ -16,6 +16,7 @@
 
 _EXECUTOR_SESSION_LIB_DIR="$(cd "${BASH_SOURCE[0]%[/\\]*}" && pwd)"
 . "$_EXECUTOR_SESSION_LIB_DIR/lock.sh"
+. "$_EXECUTOR_SESSION_LIB_DIR/session-live.sh"
 
 # The helper's stderr is not swallowed: a malformed registry entry is an
 # installation fault, and silencing it turns the lane off with no diagnostic.
@@ -23,7 +24,7 @@ _executor_session_field() { # _executor_session_field <id> <key>
   bash "$_EXECUTOR_SESSION_LIB_DIR/../executors" get "$1" "$2"
 }
 
-executor_session_id() { printf '%s' "${CLAUDE_CODE_SESSION_ID:-}"; }
+executor_session_id() { session_claude; }
 
 # The override variable is named by the registry, so an executor keeps whatever
 # name its callers already export - DR_CODEX_SESSION_DIR, for Codex.

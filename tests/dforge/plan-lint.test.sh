@@ -289,6 +289,101 @@ codex_plan | sed -E 's#^\*\*Execution:\*\* inline — codex gpt-6.2-sol / low#**
 lint codex-inline-reserve.md
 has "Codex inline on a reserve pair warns" "$out" "WARN header: inline Execution pair codex gpt-6.2-astra / max is a reserve tier; the highest task score is 3"
 
+# --- Antigravity plans: antigravity-routing.json ranks the Execution pair ---
+agy_plan() { # agy_plan <execution pair> <evaluation>... — one task per evaluation
+  local pair=$1 n=0 ev; shift
+  cat <<EOF
+# Antigravity Demo Plan
+
+Host: antigravity
+Routing policy: antigravity-v1
+
+**Goal:** Demo.
+
+**Spec:** docs/spec.md
+
+**Execution:** inline — antigravity $pair — top score
+
+**Task check:** \`bash quick.sh\` — gate 1 has Tier: task
+
+**Integration check:** \`bash test.sh\`
+
+**CI:** none
+
+**Plan review:** 2026-12-12 — dforge-judge / pro — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
+
+## Global Constraints
+
+- None.
+
+## Contracts
+
+None
+
+## Assumptions (evidence)
+
+- None.
+
+## Task index
+
+EOF
+  for ev in "$@"; do n=$((n + 1)); echo "$n. Part $n"; done
+  n=0
+  for ev in "$@"; do
+    n=$((n + 1))
+    printf '\n### Task %d: Part %d\n\n**Files:**\n- Modify: `f%d.txt`\n\n**Evaluation:** %s\n' "$n" "$n" "$n" "$ev"
+  done
+}
+agy_ev() { # agy_ev <score> — a Rule-S-clean Evaluation line at that weighted score
+  local d=$(($1 / 2)) r a b
+  [ "$d" -le 3 ] || d=3
+  r=$(($1 - 2 * d)); a=$((r > 0 ? 1 : 0)); b=$((r > 1 ? 1 : 0))
+  echo "files=$a, spec=$b, coupling=$((r - a - b)), risk=$d; weighted routing score=$1"
+}
+agy_pair() { # agy_pair <rank> — the antigravity-v1 Execution pair at that rank
+  case $1 in
+    0) echo 'gemini-4-hydrogen / low' ;; 1) echo 'gemini-4-hydrogen / medium' ;;
+    2) echo 'gemini-4-hydrogen / high' ;; 3) echo 'gemini-4-hydrogen / xhigh' ;;
+    4) echo 'gemini-4-carbon / low' ;; 5) echo 'gemini-4-carbon / medium' ;;
+    6) echo 'gemini-4-carbon / high' ;; 7) echo 'gemini-4-neon / medium' ;;
+    8) echo 'gemini-4-neon / high' ;; 9) echo 'gemini-4-neon / xhigh' ;;
+  esac
+}
+agy_plan 'gemini-4-carbon / high' "$(agy_ev 4)" "$(agy_ev 6)" > agy-ok.md
+lint agy-ok.md
+check "antigravity ok: exit 0" "$status" "0"
+has "antigravity ok: 0 errors" "$out" "plan-lint: 0 errors"
+agy_plan 'gemini-4-hydrogen / high' "$(agy_ev 4)" "$(agy_ev 6)" > agy-below.md
+lint agy-below.md
+check "antigravity below: exit 1" "$status" "1"
+has "antigravity below: rank below the top score" "$out" "ERROR header: inline Execution rank 2 is below the highest task score 6"
+agy_plan 'gemini-4-carbon / high' "$(agy_ev 4)" "$(agy_ev 6)" | sed 's#antigravity gemini-4-carbon / high#antigravity gemini-4-carbon high#' > agy-malformed.md
+lint agy-malformed.md
+has "antigravity malformed Execution line" "$out" "ERROR header: Execution line does not match '**Execution:** inline — antigravity <model> / <effort> — <reason>'"
+agy_plan 'gemini-4-carbon / high' "$(agy_ev 4)" "$(agy_ev 6)" | sed 's#^Routing policy: antigravity-v1#Routing policy: codex-v5#' > agy-policy.md
+lint agy-policy.md
+has "antigravity policy mismatch" "$out" "ERROR header: Routing policy is codex-v5, not antigravity-v1"
+lacks "antigravity policy mismatch names no Codex migration" "$out" "Migrating Codex plans"
+agy_plan 'gemini-4-carbon / high' "$(agy_ev 4)" "$(agy_ev 6)" | sed 's#^Host: antigravity#Host: gemini#' > agy-host.md
+lint agy-host.md
+check "unknown host: exit 1" "$status" "1"
+has "unknown host is an error" "$out" "ERROR header: Host is gemini, not codex or antigravity"
+agy_plan 'gpt-6.2-sol / low' "$(agy_ev 3)" > agy-foreign.md
+lint agy-foreign.md
+has "antigravity pair outside the table" "$out" "ERROR header: Execution pair antigravity gpt-6.2-sol / low is not in antigravity-routing.json"
+table_ok="" table_below=""
+for s in 0 1 2 3 4 5 6 7 8 9; do
+  agy_plan "$(agy_pair "$s")" "$(agy_ev "$s")" > agy-a7.md
+  lint agy-a7.md
+  grep -q ERROR <<<"$out" && table_ok="$table_ok $s"
+  [ "$s" -eq 0 ] && continue
+  agy_plan "$(agy_pair $((s - 1)))" "$(agy_ev "$s")" > agy-a7.md
+  lint agy-a7.md
+  grep -qF "ERROR header: inline Execution rank $((s - 1)) is below the highest task score $s" <<<"$out" || table_below="$table_below $s"
+done
+check "A7 table: each score at its row lints without error" "$table_ok" ""
+check "A7 table: each score one row below errors" "$table_below" ""
+
 # --- R5: no task is delegated for its score, heavy or total 4 -------------
 ev() { # ev <total> — "<agent> <evaluation>" for a lint-clean task at that total
   case $1 in

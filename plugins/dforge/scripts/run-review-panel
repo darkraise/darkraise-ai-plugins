@@ -37,6 +37,7 @@ LADDER="${PANEL_LADDER:-$HERE/../reference/ladder.md}"
 
 die() { printf 'run-review-panel: %s\n' "$1" >&2; exit 2; }
 . "$HERE/lib/timeout.sh"
+. "$HERE/lib/session-live.sh"
 dforge_timeout
 
 kind="" tier="" cwd="" out_dir="" prompt="" base=""
@@ -183,7 +184,7 @@ for id in $ids; do
     continue
   fi
   if [ "$(field usable "$line")" = true ]; then
-    if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then reason=no-session-id; else reason=untrusted; fi
+    if [ -z "$(session_claude)" ]; then reason=no-session-id; else reason=untrusted; fi
   else
     reason=$(field reason "$line")
     [ -n "$reason" ] || reason=gate

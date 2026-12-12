@@ -19,8 +19,9 @@ A plugin marketplace for Claude Code and Codex. The marketplace ID is `darkraise
 Run `node scripts/validate-repository.mjs`, the maintained test suites
 (`node scripts/test-all.mjs` and `node scripts/test-all.mjs --plugin
 dagents`), and `claude plugin validate` on the marketplace and every Claude
-plugin, and `claude plugin test` on `plugins/dforge`, `plugins/dagents` and
-`plugins/dflow`. Bound test and CLI execution and clean up all processes
+plugin, `claude plugin test` on `plugins/dforge`, `plugins/dagents` and
+`plugins/dflow`, and `node scripts/build-antigravity.mjs --check` (remove
+`dist/` afterwards). Bound test and CLI execution and clean up all processes
 started by the validation run.
 
 A push runs the slice: the Linux suites and the Windows portability slice.
@@ -35,4 +36,7 @@ report a failed one, or none in the last 48 hours, as a finding against the
 commits since the last green full run. Read the latest `release.yml` run too
 (`gh run list --workflow release.yml --limit 1`): a nightly skips a commit a
 full run already validated, so a failed release is not retried; report it,
-and rerun it with `gh workflow run release.yml -f validated=<sha>`.
+and rerun it with `gh workflow run release.yml -f validated=<sha>`. Then
+list the tags (`git ls-remote --tags origin 'dforge-v*' 'dforge-agy-v*'`):
+the newest `dforge-v<X>` without its `dforge-agy-v<X>` is a finding, since
+the release job's Antigravity publisher warns rather than fails.
