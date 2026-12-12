@@ -16,6 +16,9 @@ try {
 const remote = options.remote ?? 'origin';
 const isDryRun = options['dry-run'] ?? false;
 const root = fileURLToPath(new URL('../', import.meta.url));
+// The workflow step kills this script at 180 s; every call ends before that,
+// so a slow push still reaches its warning and the release-notes edit.
+const deadline = Date.now() + 160_000;
 // Never the builder in the tagged tree: an older tag's copy may predate a rule.
 const builder = fileURLToPath(new URL('./build-antigravity.mjs', import.meta.url));
 const HOOKS = 'plugins/dforge/antigravity/hooks.json';
@@ -23,6 +26,7 @@ const HOOKS = 'plugins/dforge/antigravity/hooks.json';
 const warn = message => console.log(`::warning::${message}`);
 
 function run(command, args, { cwd = root, check = true, timeout = 120_000 } = {}) {
+  timeout = Math.max(1_000, Math.min(timeout, deadline - Date.now()));
   const r = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
   if (check && r.status !== 0) {
     const why = r.error ? r.error.message : (r.stderr || r.stdout || '').trim();
