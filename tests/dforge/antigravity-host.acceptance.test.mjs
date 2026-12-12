@@ -175,3 +175,187 @@ test('A3: antigravity-build.test.mjs validates strictly with agy 1.5.29+ and ski
     }
   }
 });
+
+const scripts = path.join(plugin, 'scripts');
+const CONVERSATION = 'abcdef12-3456-7890-abcd-ef1234567890';
+const SIBLING = 'abcdef12-ffff-0000-ffff-000000000000';
+
+function sh(cwd, env, command, args = [], timeout = 60000) {
+  return spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function gitWorld(t, prefix = 'agy-acc-world-') {
+  const root = scratch(t, prefix);
+  const home = path.join(root, 'home');
+  const repoDir = path.join(root, 'repo');
+  fs.mkdirSync(home);
+  fs.mkdirSync(path.join(repoDir, 'docs', 'dforge', 'plans'), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, 'docs', 'dforge', 'specs'), { recursive: true });
+  const env = cleanEnv({
+    HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid',
+    GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', DFORGE_NO_SETTINGS: '',
+  });
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'AR_SESSION', 'DFORGE_STORES_SHARED', 'DFORGE_REVIEW_SEAT']) delete env[key];
+  for (const key of Object.keys(env)) if (key.startsWith('DFORGE_ANTIGRAVITY_')) delete env[key];
+  assert.equal(sh(repoDir, env, 'git', ['init', '-q', '-b', 'main']).status, 0);
+  return { root, home, repo: repoDir, env };
+}
+
+function commitAll(w) {
+  assert.equal(sh(w.repo, w.env, 'git', ['add', '-A']).status, 0);
+  const r = sh(w.repo, w.env, 'git', ['commit', '-qm', 'fixture']);
+  assert.equal(r.status, 0, r.stderr);
+}
+
+// A plan in the Contracts form: Host antigravity, antigravity-v1, the Execution pair as given.
+function agyPlan({ pair = 'gemini-4-carbon / high', task = 'risk=0; weighted routing score=3', header = null } = {}) {
+  return `# Antigravity Demo Plan
+
+Host: antigravity
+Routing policy: antigravity-v1
+
+**Goal:** Demo.
+
+**Spec:** docs/dforge/specs/demo.md
+
+${header ?? `**Execution:** inline — antigravity ${pair} — heaviest task scores`}
+
+**Task check:** \`bash quick.sh\` — gate 1 has Tier: task
+
+**Integration check:** \`bash test.sh\`
+
+**CI:** none
+
+**Plan review:** 2026-09-12 — antigravity gemini-4-neon / high — executability 18 / coherence 18 / coverage 18 / assumptions 18 (round 1)
+
+## Global Constraints
+
+- None.
+
+## Contracts
+
+None
+
+## Assumptions (evidence)
+
+- None.
+
+## Task index
+
+1. One
+
+### Task 1: One
+
+**Files:**
+- Create: \`b.txt\`
+
+**Implementer:** antigravity gemini-4-hydrogen / low
+**Evaluation:** files=1, spec=1, coupling=1, ${task}
+**Assignment source:** rubric
+`;
+}
+
+test('A4: with ANTIGRAVITY_CONVERSATION_ID set every session script names agy-<id>', (t) => {
+  const w = gitWorld(t);
+  fs.writeFileSync(path.join(w.repo, 'docs/dforge/specs/demo.md'), '');
+  fs.writeFileSync(path.join(w.repo, 'docs/dforge/plans/2026-12-01-demo.md'), agyPlan({ pair: 'gemini-4-carbon / high' }));
+  fs.writeFileSync(path.join(w.repo, 'docs/dforge/specs/draft.md'), '# Draft\n');
+  commitAll(w);
+  const env = { ...w.env, ANTIGRAVITY_CONVERSATION_ID: CONVERSATION, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' };
+  const run = (script, args, extra = {}) => sh(w.repo, { ...env, ...extra }, 'bash', [path.join(scripts, script), ...args]);
+
+  const plan = run('next-step', ['--host', 'antigravity', '--print', 'docs/dforge/plans/2026-12-01-demo.md']);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.match(plan.stdout, /agy --model gemini-4-carbon-high -i '/);
+  assert.doesNotMatch(plan.stdout, /claude --model|codex -m/);
+
+  const lighter = agyPlan({ pair: 'gemini-4-neon / xhigh' });
+  fs.writeFileSync(path.join(w.repo, 'docs/dforge/plans/2026-12-02-other.md'), lighter);
+  const other = run('next-step', ['--host', 'antigravity', '--print', 'docs/dforge/plans/2026-12-02-other.md']);
+  assert.equal(other.status, 0, other.stderr);
+  assert.match(other.stdout, /agy --model gemini-4-neon-xhigh -i '/);
+
+  const design = run('next-step', ['--host', 'antigravity', '--print', '--draft', 'docs/dforge/specs/draft.md', '--next', 'review the draft']);
+  assert.equal(design.status, 0, design.stderr);
+  assert.match(design.stdout, /agy --model gemini-4-carbon-high -i '/);
+
+  const adhoc = (id, extra = {}) => run('next-step', ['--host', 'antigravity', '--print', '--adhoc', '--phase', 'design', '--next', 'write the spec'], { ANTIGRAVITY_CONVERSATION_ID: id, ...extra });
+  const first = adhoc(CONVERSATION);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /agy --model gemini-4-carbon-high -i '/);
+  const keyOf = (r) => (r.stdout.match(/handoff\/(adhoc-[0-9a-f]{8})\.md/) || [])[1];
+  const key = keyOf(first);
+  assert.ok(key, first.stdout);
+  assert.equal(keyOf(adhoc(CONVERSATION, { CLAUDE_CODE_SESSION_ID: 'different-claude-id' })), key, 'the Claude id must not enter the key');
+  assert.notEqual(keyOf(adhoc(SIBLING)), key, 'two conversations sharing a prefix must not share an ad hoc key');
+  assert.notEqual(key, `adhoc-${'claudeid'}`);
+
+  const written = run('next-step', ['--host', 'antigravity', '--adhoc', '--phase', 'design', '--next', 'write the spec']);
+  assert.equal(written.status, 0, written.stderr);
+  const handoff = path.join(w.repo, '.dforge', 'handoff', `${key}.md`);
+  assert.ok(fs.existsSync(handoff));
+  const claim = run('handoff', ['claim', handoff]);
+  assert.equal(claim.status, 0, claim.stdout + claim.stderr);
+  const claimFile = fs.readFileSync(path.join(w.repo, '.dforge', 'handoff', 'claims', key), 'utf8');
+  assert.match(claimFile, new RegExp(`^session=agy-${CONVERSATION}$`, 'm'));
+  assert.doesNotMatch(claimFile, /claudeid/);
+
+  const shown = run('antigravity-session', ['show']);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.equal(JSON.parse(shown.stdout).session, `agy-${CONVERSATION}`);
+});
+
+test('A4: scripts/ask exits 2 on Antigravity, and dforge-config workflow reads the Antigravity settings', (t) => {
+  const w = gitWorld(t);
+  fs.writeFileSync(path.join(w.repo, 'README.md'), 'x\n');
+  commitAll(w);
+  const env = { ...w.env, ANTIGRAVITY_CONVERSATION_ID: CONVERSATION, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' };
+  const run = (script, args, extra = {}) => sh(w.repo, { ...env, ...extra }, 'bash', [path.join(scripts, script), ...args]);
+
+  const ask = run('ask', ['which one?']);
+  assert.equal(ask.status, 2, ask.stdout + ask.stderr);
+  const claudeAsk = run('ask', ['which one?'], { ANTIGRAVITY_CONVERSATION_ID: '' });
+  assert.notEqual(claudeAsk.status, 2, 'Claude Code still gets its question channel');
+
+  assert.equal(run('antigravity-config', ['set', '--scope', 'user', 'worktree', 'always']).status, 0);
+  const agy = run('dforge-config', ['workflow', '--host', 'antigravity']);
+  assert.equal(agy.status, 0, agy.stderr);
+  assert.match(agy.stdout, /worktree=always/);
+  for (const host of ['claude', 'codex']) {
+    const other = run('dforge-config', ['workflow', '--host', host]);
+    assert.doesNotMatch(other.stdout, /worktree=always/, `${host} must not read the Antigravity settings`);
+  }
+});
+
+test('A5: antigravity-session-start injects the entry skill, and prints {} for a review seat or on failure', (t) => {
+  const { pkg, result } = builtPackage();
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const home = scratch(t, 'agy-acc-start-');
+  const base = cleanEnv({ HOME: home });
+  for (const key of ['DFORGE_REVIEW_SEAT', 'ANTIGRAVITY_ROOT_CONVERSATION_ID', 'PLUGIN_ROOT']) delete base[key];
+  const start = (cwd, extra) => sh(cwd, { ...base, ...extra }, 'bash', ['./scripts/antigravity-session-start']);
+
+  for (const root of [pkg, plugin]) {
+    const r = spawnSync('bash', [path.join(root, 'scripts', 'antigravity-session-start')], { cwd: root, env: { ...base, PLUGIN_ROOT: root, ANTIGRAVITY_CONVERSATION_ID: CONVERSATION }, encoding: 'utf8', timeout: 30000, input: JSON.stringify({ conversationId: CONVERSATION, cwd: home }) });
+    assert.equal(r.status, 0, r.stderr);
+    const message = JSON.parse(r.stdout);
+    assert.ok(Array.isArray(message.injectSteps) && message.injectSteps.length === 1);
+    const text = message.injectSteps[0].systemMessage.systemMessage;
+    assert.equal(typeof text, 'string');
+    assert.ok(text.includes(path.join(root, 'skills', 'using-dforge', 'SKILL.md')), text);
+    assert.ok(text.includes(root), text);
+    assert.ok(fs.existsSync(path.join(root, 'skills', 'using-dforge', 'SKILL.md')));
+  }
+
+  const seat = start(pkg, { PLUGIN_ROOT: pkg, DFORGE_REVIEW_SEAT: '1' });
+  assert.equal(seat.status, 0, seat.stderr);
+  assert.deepEqual(JSON.parse(seat.stdout), {});
+
+  const missing = start(pkg, { PLUGIN_ROOT: path.join(home, 'no-such-root') });
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.deepEqual(JSON.parse(missing.stdout), {});
+
+  const unset = start(pkg, {});
+  assert.equal(unset.status, 0, unset.stderr);
+  assert.deepEqual(JSON.parse(unset.stdout), {});
+});
