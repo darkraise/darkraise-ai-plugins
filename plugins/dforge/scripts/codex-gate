@@ -9,7 +9,7 @@
 # degrades the process instead of failing a task. The probe's answer is cached
 # per session; a quota answer is probed again once its reset time has passed.
 #
-# Usage: codex-gate [--refresh]
+# Usage: codex-gate [--refresh] [--plan FILE]
 # Output: codex-gate usable=<bool> reason=<r> review=<bool> resets_at=<iso|-> source=<probe|cache|setting>
 #
 # The codexReview setting (scripts/dforge-config) is off unless set: Codex
@@ -26,15 +26,30 @@ POLICY="${DR_CODEX_POLICY:-$HERE/../reference/codex-plugin.json}"
 
 die() { printf 'codex-gate: %s\n' "$1" >&2; exit 2; }
 
-refresh=0
-case "$#:${1:-}" in
-  0:) ;;
-  1:--refresh) refresh=1 ;;
-  *) die "usage: codex-gate [--refresh]" ;;
-esac
+refresh=0 plan=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --refresh) refresh=1; shift ;;
+    --plan) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: codex-gate [--refresh] [--plan FILE]"; plan=$2; shift 2 ;;
+    *) die "usage: codex-gate [--refresh] [--plan FILE]" ;;
+  esac
+done
 command -v jq >/dev/null 2>&1 || die "jq is required but not on PATH"
 command -v node >/dev/null 2>&1 || die "node is required but not on PATH"
 [ -r "$POLICY" ] || die "policy file not found: $POLICY"
+
+# An Antigravity session, or a plan that runs on one, has no external review
+# lane. Nothing is written, so a later Claude session reads its own answer.
+native_host=0
+[ -z "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || native_host=1
+if [ "$native_host" -eq 0 ] && [ -n "$plan" ] && [ -f "$plan" ]; then
+  . "$HERE/lib/plan.sh"
+  [ "$(plan_host "$(plan_header "$plan")")" != antigravity ] || native_host=1
+fi
+if [ "$native_host" -eq 1 ]; then
+  printf 'codex-gate usable=false reason=native-host review=false resets_at=- source=setting\n'
+  exit 0
+fi
 
 want_review=$(dforge_setting codexReview false)
 if [ "$want_review" = false ]; then

@@ -1,0 +1,17 @@
+{
+  "version": "antigravity-v1",
+  "execution": [
+    {"rank": 0, "model": "gemini-4-hydrogen", "effort": "low"},
+    {"rank": 1, "model": "gemini-4-hydrogen", "effort": "medium"},
+    {"rank": 2, "model": "gemini-4-hydrogen", "effort": "high"},
+    {"rank": 3, "model": "gemini-4-hydrogen", "effort": "xhigh"},
+    {"rank": 4, "model": "gemini-4-carbon", "effort": "low"},
+    {"rank": 5, "model": "gemini-4-carbon", "effort": "medium"},
+    {"rank": 6, "model": "gemini-4-carbon", "effort": "high"},
+    {"rank": 7, "model": "gemini-4-neon", "effort": "medium"},
+    {"rank": 8, "model": "gemini-4-neon", "effort": "high"},
+    {"rank": 9, "model": "gemini-4-neon", "effort": "xhigh"}
+  ],
+  "judge": {"agent": "dforge-judge", "tier": "pro", "inherit": {"agent": "dforge-judge-inherit", "min_rank": 6}},
+  "review_cap": 5
+}

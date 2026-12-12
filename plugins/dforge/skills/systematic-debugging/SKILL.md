@@ -3,7 +3,7 @@ name: systematic-debugging
 description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Systematic Debugging
@@ -15,7 +15,7 @@ a symptom leaves the cause in place, so the failure comes back somewhere else.
 
 ## Fast Mode
 
-On Codex, consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
+On a native host (Codex or Antigravity), consume the choice already settled by native startup: do not ask again. A request-only fast choice expires with that request; only explicit `fast-session` is persisted for later requests.
 
 Before Phase 1, unless `fastMode=off`, ask once:
 "Fast mode, fast mode for this session, or the full dforge flow?" (the

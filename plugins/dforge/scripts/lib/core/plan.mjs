@@ -413,6 +413,33 @@ export function planIsCodex(header) {
   return textLines(`${header}\n`).some((line) => !inFence(line) && /^(\*\*)?Host:(\*\*)?[ \t]+codex[ \t]*$/.test(line));
 }
 
+export function planHost(header) {
+  const inFence = fenceReader();
+  for (const line of textLines(`${header}\n`)) {
+    if (inFence(line)) continue;
+    const match = /^(?:\*\*)?Host:(?:\*\*)?[ \t]+(\S+)[ \t]*$/.exec(line);
+    if (match) return ['codex', 'antigravity'].includes(match[1]) ? match[1] : 'unknown';
+  }
+  return 'claude';
+}
+
+export function planIsNative(header) {
+  return ['codex', 'antigravity'].includes(planHost(header));
+}
+
+// The separator class plan-lint's SEP accepts.
+const EXECUTION_PAIR = /^\*\*Execution:\*\* (?:inline|subagent)(?: — | – | - | -- )`?(codex|antigravity) ([a-z0-9.-]+) \/ ([a-z]+)`?(?: — | – | - | -- ).+/;
+
+export function planExecutionPair(header) {
+  const inFence = fenceReader();
+  for (const line of textLines(`${header}\n`)) {
+    if (inFence(line) || !line.startsWith('**Execution:**')) continue;
+    const match = EXECUTION_PAIR.exec(line);
+    return match ? { host: match[1], model: match[2], effort: match[3] } : null;
+  }
+  return null;
+}
+
 
 export function planCtx(plan) {
   // $(dirname "$1") is empty where dirname refuses an option-like argument.

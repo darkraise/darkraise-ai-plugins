@@ -8,10 +8,10 @@ description: Use when an approach decision is open - during brainstorming, or wh
 ## Select the host first
 
 Identify the active host from callable native tools, not installed
-executables. On Codex, keep the gate below but dispatch the advisor judge as
-[native-codex.md](../../reference/native-codex.md) describes: judges at Astra
-high, read-only restrictions enforced where the host allows and disclosed where
-it does not. On Claude, use the registered fleet.
+executables. On a native host (Codex or Antigravity), keep the gate below but dispatch the
+advisor judge as [native-host.md](../../reference/native-host.md) describes:
+judges at the host's judge floor, read-only restrictions enforced where the host
+allows and disclosed where it does not. On Claude, use the registered fleet.
 
 Settle an open approach decision at a cost that matches what the decision is
 worth. Two modes: `inline` and `advisor`. Most decisions are settled inline;

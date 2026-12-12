@@ -28,7 +28,8 @@ EOF
 
 command -v "${DFORGE_JQ:-jq}" >/dev/null 2>&1 || { echo "workspace: jq is required" >&2; exit 2; }
 
-WS_SESSION=${CLAUDE_CODE_SESSION_ID:-}
+. "$HERE/lib/session-live.sh"
+WS_SESSION=$(session_claude)
 if [ "${1:-}" = --session ]; then
   [ $# -ge 2 ] && [ -n "$2" ] || usage
   WS_SESSION=$2
@@ -465,7 +466,7 @@ ws_lane_open() {
       { _ws_fail 4 "plan-worktree mark failed in $lane"; return; }
     _ws_lane_set "$lane" --arg ws "$ws" '.workspace = $ws | .tmux = null' || { _ws_fail 4 "cannot write the lane record in $lane"; return; }
   fi
-  err=$(cd "$lane" && CLAUDE_CODE_SESSION_ID=${WS_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} bash "$HERE/next-step" "$plan" 2>&1 >/dev/null)
+  err=$(cd "$lane" && CLAUDE_CODE_SESSION_ID=$WS_SESSION bash "$HERE/next-step" "$plan" 2>&1 >/dev/null)
   rc=$?
   if [ "$rc" -eq 2 ] && missing=$(grep -m 1 -E 'node (is required but not on PATH|[0-9]+ or newer is required)' <<<"$err"); then
     printf '%s\n' "$missing" >&2

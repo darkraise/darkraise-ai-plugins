@@ -3,7 +3,7 @@ name: executing-plans
 description: Use when a plan's Execution line names inline mode - the session implements every task, with the whole-branch final review as its gate
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Executing Plans
@@ -84,8 +84,8 @@ What changes here:
 
 ## Select the host first
 
-On Codex, the ruling seat is a native judge at Astra high or above
-([native-codex.md](../../reference/native-codex.md)), and the budget line
+On a native host, the ruling seat is a judge at its judge floor or
+above ([native-host.md](../../reference/native-host.md)), and the budget line
 carries a measured number but no verdict: hand off after every 3 completed
 tasks, or after any task that needed 3 or more fix rounds. Everything else
 here is host-neutral - inline mode
@@ -118,7 +118,7 @@ your human partner overrides it.
 **Risk-3 tasks.** A brief whose second line is `**Review:** per-task — risk 3`
 is yours to implement, and a judge reviews it before its complete line: run
 [delegated-task.md](../../reference/delegated-task.md) §The session review
-loop for it. On a Codex host, which writes no such line, the trigger is an
+loop for it. On a native host, with no such line, the trigger is an
 `**Evaluation:**` line reading `risk=3`.
 
 **Why no per-task review of your own tasks.** Risk 3 is the exception. The rest
@@ -200,7 +200,7 @@ Final review: clean (commits <merge-base7>..<head7>[, K parked])
   `Final review:` line.
 - There is no scores clause. A scores clause appears only when a judge scored
   the task.
-- The fix cap is 3 for a task you implement; a risk-3 task's reviewed loop keeps 2 (5 on a `Host: codex` plan). You are fixing your own work, so a
+- The fix cap is 3 for a task you implement; a risk-3 task's reviewed loop keeps 2 (5 on a native plan). You are fixing your own work, so a
   fourth round is not a better round. A fix-round line is written after the
   round, with its outcome: `passing`
   when the task's verifications now pass, `still failing` otherwise.

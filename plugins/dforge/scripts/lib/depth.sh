@@ -82,12 +82,13 @@ depth_spec_file() {
 # amendments applied, whose **Spec:** path resolves against the checkout ROOT:
 #   depth=<d> spec=<d|none> tasks=<d> reason=<items>
 # The plan never lowers the spec's depth; a missing spec depth, a plan with no
-# tasks or a Host: codex header raises it to full.
+# tasks or a Host: codex or antigravity header raises it to full.
 depth_plan() {
   local src=$1 root=$2 header spec_line spec_path spec_file spec tasks depth
-  local codex=0 n t r hi=-1 hi_task="" unscored="" count=0 reasons=()
+  local codex=0 host n t r hi=-1 hi_task="" unscored="" count=0 reasons=()
   header=$(plan_header "$src")
-  plan_is_codex "$header" && codex=1
+  host=$(plan_host "$header")
+  plan_is_native "$header" && codex=1
 
   spec_line=$(awk "$_PLAN_AWK"'
     in_fence($0) { next }
@@ -122,7 +123,7 @@ depth_plan() {
   fi
 
   if [ "$codex" -eq 1 ]; then
-    reasons=(codex-host)
+    reasons=("$host-host")
   else
     [ "$spec" != none ] || reasons+=(no-spec-depth)
     [ "$spec" != "$depth" ] || reasons+=(spec)

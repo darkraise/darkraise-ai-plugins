@@ -166,6 +166,8 @@ mkplan codex spec-light "Host: codex" 0
 check "Host: codex: full" "$(plan_line codex)" "depth=full spec=light tasks=light reason=codex-host"
 mkplan codex-bold spec-full "**Host:** codex" 3
 check "a bold Host: codex line is read, and names only codex-host" "$(plan_line codex-bold)" "depth=full spec=full tasks=full reason=codex-host"
+mkplan agy spec-light "Host: antigravity" 0
+check "Host: antigravity: full, as Codex" "$(plan_line agy)" "depth=full spec=light tasks=light reason=antigravity-host"
 
 # --- A13: an owner line is the spec's depth ---
 mkplan owner-low spec-owner-light "" 1

@@ -76,6 +76,16 @@ sed 's/^|//' > docs/codex.md <<'PLAN'
 |
 |**Evaluation:** files=0, spec=0, coupling=0, risk=0; weighted routing score=0
 PLAN
+sed 's/^|//' > docs/agy.md <<'PLAN'
+|# Antigravity Fixture
+|
+|**Host:** antigravity
+|**Execution:** inline — antigravity gemini-4-carbon / high — heaviest task scores 6
+|
+|### Task 1: only
+|
+|**Evaluation:** files=1, spec=1, coupling=1, risk=3; weighted routing score=6
+PLAN
 git add -A && git commit -qm "docs: fixtures"
 BASE7=$(git rev-parse --short HEAD)
 
@@ -119,6 +129,12 @@ run bash "$BRIEF" --open docs/plan.md
 check "open: no task exits 2" "$rc" "2"
 run bash "$BRIEF" --open docs/codex.md 1
 check "open: a Host: codex plan opens" "$rc:$(grep -c '^Task 1: implementer inline (assigned; base ' "$(bash "$P/scripts/sdd-workspace" docs/codex.md)/progress.md")" "0:1"
+run bash "$BRIEF" --open docs/agy.md 1
+check "open: a Host: antigravity plan opens" "$rc" "0"
+check "open: an Antigravity brief carries none of the dispatch lines" "$(grep -c '^\*\*Review:\*\*\|Plan header excerpt\|^## Plan header$' "$(bash "$P/scripts/sdd-workspace" docs/agy.md)/task-1-brief.md")" "0"
+run bash "$CLOSE" docs/agy.md 1 'done: x; verified: y; remaining: none; discovered: none; assumptions: none'
+check "close: an Antigravity risk-3 task needs --review" "$rc|$err" \
+  "2|task-close: native risk-3 task requires a judge review before closing; pass the reviewed result with --review"
 check "open: a Codex brief carries no Claude-only lines" "$(grep -c '^\*\*Review:\*\*\|Plan header excerpt\|^## Plan header$' "$(bash "$P/scripts/sdd-workspace" docs/codex.md)/task-1-brief.md")" "0"
 
 # A brief without --open writes no ledger line and still prints the check.

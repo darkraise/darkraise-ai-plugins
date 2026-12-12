@@ -32,7 +32,7 @@ with runs COMMAND at once in a linked worktree, when the caller holds the
       it takes the lock as take does, runs COMMAND and releases it, on
       EXIT, INT and TERM too. Its exit is COMMAND's, or 4 when the lock
       stayed held.
-With no session id (no --session, CLAUDE_CODE_SESSION_ID unset) another
+With no session id (no --session, no Claude session id) another
       holder's lock is honoured and none is recorded.
 Exit: 0 done; 1 failed (jq, git or the run directory's lock); 2 usage;
       4 refused; 5 the lock is failed.
@@ -42,7 +42,8 @@ EOF
 
 command -v "${DFORGE_JQ:-jq}" >/dev/null 2>&1 || { echo "finish-lock: jq is required" >&2; exit 2; }
 
-AR_SESSION=${CLAUDE_CODE_SESSION_ID:-}
+. "$HERE/lib/session-live.sh"
+AR_SESSION=$(session_claude)
 if [ "${1:-}" = --session ]; then
   [ $# -ge 2 ] && [ -n "$2" ] || usage
   AR_SESSION=$2

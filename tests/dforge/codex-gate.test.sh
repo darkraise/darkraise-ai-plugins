@@ -346,6 +346,19 @@ enable true
 
 gate usable --bogus
 check "an unknown flag is a usage error" "$rc" "2"
+check "an unknown flag names the usage" "$(cat "$TMP/err")" "codex-gate: usage: codex-gate [--refresh] [--plan FILE]"
+
+# --- native host: an Antigravity session or plan has no Codex review lane ---
+CODEX_NATIVE="codex-gate usable=false reason=native-host review=false resets_at=- source=setting"
+printf '# Plan\n\n**Host:** antigravity\n\n### Task 1: t\n' > "$TMP/work/agy-plan.md"
+fresh; ANTIGRAVITY_CONVERSATION_ID=x gate usable
+check "native host: an Antigravity session answers native-host" "$rc|$out" "0|$CODEX_NATIVE"
+check "native host: no client starts and no session file is written" \
+  "$(grep -c connect "$TMP/log" 2>/dev/null || echo 0) $([ -e "$SESS/s1.json" ] && echo written || echo none)" "0 none"
+fresh; gate usable --plan agy-plan.md
+check "native host: --plan naming an Antigravity plan answers native-host" "$rc|$out" "0|$CODEX_NATIVE"
+fresh; gate usable --refresh --plan agy-plan.md
+check "native host: --refresh --plan answers native-host without a client" "$rc|$out|$(grep -c connect "$TMP/log" 2>/dev/null || echo 0)" "0|$CODEX_NATIVE|0"
 
 # --- the session readers -----------------------------------------------------
 export DR_EXECUTORS_DIR="$HERE/fixtures/executors"

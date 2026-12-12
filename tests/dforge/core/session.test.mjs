@@ -956,6 +956,53 @@ test('A4: a non-terminal native run keeps its thread live', () => {
   }
 });
 
+test('claude-only id: an Antigravity conversation never reads as a Claude session', () => {
+  assert.equal(S.claudeSessionId({ ANTIGRAVITY_CONVERSATION_ID: 'a', CLAUDE_CODE_SESSION_ID: 'c1' }), '');
+  assert.equal(S.claudeSessionId({ CODEX_THREAD_ID: 't1', CLAUDE_CODE_SESSION_ID: 'c1' }), 'c1');
+  assert.equal(S.claudeSessionId({ CODEX_THREAD_ID: 't1' }), '');
+});
+
+test('native id rule: Antigravity, then Claude, then Codex', () => {
+  assert.equal(S.nativeSessionId({ ANTIGRAVITY_CONVERSATION_ID: 'abc-1', CLAUDE_CODE_SESSION_ID: 'c1', CODEX_THREAD_ID: 't1' }), 'agy-abc-1');
+  assert.equal(S.nativeSessionId({ ANTIGRAVITY_CONVERSATION_ID: 'a b', CLAUDE_CODE_SESSION_ID: 'c1' }), '', 'a malformed id never falls back');
+  assert.equal(S.nativeSessionId({ CLAUDE_CODE_SESSION_ID: 'c1' }), 'c1');
+  assert.equal(S.nativeSessionId({ CODEX_THREAD_ID: 't1' }), 'codex-t1');
+  assert.equal(sessionChild('process.stdout.write(S.currentSessionId());', { ANTIGRAVITY_CONVERSATION_ID: 'abc-1', CLAUDE_CODE_SESSION_ID: 'c1' }), 'agy-abc-1');
+  assert.equal(S.sessionHost('agy-abc'), 'antigravity');
+  assert.equal(S.sessionHost('codex-t1'), 'codex');
+  assert.equal(S.sessionHost('c1'), 'claude');
+});
+
+test('agy liveness: a run record that is not stopped, or a recent conversation log', () => {
+  const home = codexHome();
+  const gone = () => JSON.parse(sessionChild('process.stdout.write(JSON.stringify(S.sessionGone("agy-abc")));', { HOME: home }));
+  const log = (product, hoursAgo = 0) => {
+    const file = `${home}/.gemini/${product}/brain/abc/.system_generated/logs/transcript_full.jsonl`;
+    fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true });
+    agedFile(file, hoursAgo);
+  };
+  try {
+    log('antigravity-cli');
+    assert.equal(gone(), null, 'a fresh CLI log');
+    fs.rmSync(`${home}/.gemini`, { recursive: true, force: true });
+    log('antigravity-ide');
+    assert.equal(gone(), null, 'a fresh IDE log');
+    fs.rmSync(`${home}/.gemini`, { recursive: true, force: true });
+    log('antigravity', 10);
+    assert.equal(gone(), 'no beat, transcript idle 10h', 'a log idle past the bound');
+    fs.rmSync(`${home}/.gemini`, { recursive: true, force: true });
+    assert.equal(gone(), 'no beat, no transcript', 'no log');
+    const state = `${home}/.dforge/antigravity-runs/k/r/state.json`;
+    fs.mkdirSync(state.slice(0, state.lastIndexOf('/')), { recursive: true });
+    fs.writeFileSync(state, `${JSON.stringify({ status: 'paused', sessionId: 'abc' })}\n`);
+    assert.equal(gone(), null, 'a paused run record');
+    fs.writeFileSync(state, `${JSON.stringify({ status: 'stopped', sessionId: 'abc' })}\n`);
+    assert.equal(gone(), 'no beat, no transcript', 'a stopped run record');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // Row 17: a window recorded under another model is not trusted. Each row
 // writes session s1's state file in a fresh HOME and reads it from a fresh
 // checkout, through the shell reader and the Node one.

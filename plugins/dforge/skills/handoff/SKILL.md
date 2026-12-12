@@ -1,11 +1,11 @@
 ---
 name: handoff
-description: Use when a budget line says handoff, at a hard phase stop (plan saved outside an auto run, except a light plan of 1-3 tasks with room to continue), on Codex after 3 tasks or a task that needed 3+ fix rounds, or when your human partner steps away or asks to stop - ends the session with durable handoff files and a resume guide
+description: Use when a budget line says handoff, at a hard phase stop (plan saved outside an auto run, except a light plan of 1-3 tasks with room to continue), on a native host (Codex or Antigravity) after 3 tasks or a task that needed 3+ fix rounds, or when your human partner steps away or asks to stop - ends the session with durable handoff files and a resume guide
 ---
 
 # Handoff
 
-**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner), including where this skill names `scripts/ask`. Required questions wait for an answer.
+**Native questions:** Before asking on a native host, follow its question policy ([Codex](../using-dforge/references/codex-tools.md#asking-your-human-partner), [Antigravity](../using-dforge/references/antigravity-tools.md#asking-your-human-partner)), including where this skill names `scripts/ask`. Required questions wait for an answer.
 
 End this session so a fresh one continues without loss. Past its budget a
 session re-reads its whole context on every request, and near the auto-compact
@@ -35,8 +35,9 @@ cleanly."
   off, and finishing never hands off. A plain task budget line printed during the final
   phase does not stop it. Finishing checks `scripts/context-size --finish`
   once at its entry.
-- On Codex: after every 3 completed tasks, or after any task that needed 3 or
-  more fix rounds. The budget line there reports a measured number with an
+- On a native host (Codex or Antigravity): after every 3 completed tasks, or
+  after any task that needed 3 or more fix rounds
+  ([native-host.md](../../reference/native-host.md)). The budget line there reports a measured number with an
   `unknown` verdict, and the measured number does not override it.
 - An auto run ([auto-run.md](../../reference/auto-run.md)) hands off when a
   budget line says `handoff`, in every phase, as an attended session does. A
@@ -130,7 +131,7 @@ cleanly."
 
    ```markdown
    ## State
-   - Stopped for: <budget | phase stop | Codex count | owner request>
+   - Stopped for: <budget | phase stop | native count | owner request>
    - Worktree: `<absolute path of the checkout the work is in>` (branch `<branch>`, HEAD `<sha7>`) — never a worktree still to be created
    - Plan: `<plan name>`; ledger: `<ledger dir>/progress.md`; handoff: `<ledger dir>/handoff.md`
    - <one line on where the work stands>
@@ -206,8 +207,8 @@ cleanly."
    linked worktree's handoff stays in the worktree, and the push says so
    (`worktree handoff stays local: <path>`).
 
-   On Codex, add `--host codex` to the design-phase, unplanned-work and between-plans calls,
-   so the block names the Codex client rather than Claude. A plan states its
+   On a native host, add `--host codex` or `--host antigravity` to the design-phase, unplanned-work and between-plans calls,
+   so the block names that client rather than Claude. A plan states its
    own host in its header, so the execution call needs no flag.
 5. **End the session.** Your final message is one line on why you stopped,
    then the block, verbatim, as the last thing. The block is the resume guide:

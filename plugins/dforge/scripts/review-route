@@ -28,10 +28,13 @@
 # standard 1, full 2; any round past the cap exits 2.
 # A Host: codex plan routes only --plan-round, to a native seat printed as
 # primary=native:<model>/<effort>; its other seats come from
-# reference/native-codex.md.
+# reference/native-codex.md. A Host: antigravity plan likewise, to
+# primary=native:<agent>/<tier> from reference/antigravity-routing.json: the
+# inherit judge when the plan's Execution pair ranks at judge.inherit.min_rank
+# or higher, else the pro judge.
 # Exit: 0 routed; 2 usage error, missing task, a task with no or an
 # unparseable Evaluation line, a task below risk 3, or any route but
-# --plan-round on a Codex-host plan.
+# --plan-round on a native-host plan.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -44,6 +47,7 @@ OPUS=dforge:judge-opus
 # jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
 # form pwd gives on Git Bash.
 ROUTING="$HERE/../reference/codex-routing.json"
+AGY_ROUTING="$HERE/../reference/antigravity-routing.json"
 SEP='( — | – | - | -- )'
 
 die() { printf 'review-route: %s\n' "$1" >&2; exit 2; }
@@ -65,10 +69,10 @@ plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/
 # Captured, not piped: grep -q exits at its first match, and under pipefail the
 # writer's SIGPIPE would decide the if, not the match.
 header=$(plan_header "$src")
-native=0
-plan_is_codex "$header" && native=1
+native=0 host=$(plan_host "$header")
+plan_is_native "$header" && native=1
 if [ "$native" -eq 1 ] && [ "$1" != --plan-round ]; then
-  die "a Host: codex plan routes reviews through reference/native-codex.md"
+  die "a Host: $host plan routes reviews through reference/native-$host.md"
 fi
 
 # plan_shape — sets intricate (1 when a task is at risk 3 or totals 6) for
@@ -135,6 +139,23 @@ floor() {
   return 0
 }
 
+# agy_judge — the Antigravity plan-round seat as <agent>/<tier>: the inherit
+# judge when the Execution pair (planExecutionPair's grammar) ranks at
+# judge.inherit.min_rank or higher; the pro judge for a lower rank, a pair that
+# does not parse, or one the table lacks.
+agy_judge() {
+  local LC_ALL=C line rank re='^\*\*Execution:\*\* (inline|subagent)( — | – | - | -- )`?antigravity ([a-z0-9.-]+) / ([a-z]+)`?( — | – | - | -- ).+'
+  line=$(plan_header_line "$src" Execution)
+  rank=""
+  if [[ $line =~ $re ]]; then
+    rank=$(jq -r --arg m "${BASH_REMATCH[3]}" --arg e "${BASH_REMATCH[4]}" \
+      'first(.execution[] | select(.model == $m and .effort == $e) | .rank) // empty' < "$AGY_ROUTING" | tr -d '\r')
+  fi
+  jq -r --arg rank "$rank" '.judge as $j
+    | if ($rank != "" and ($rank | tonumber) >= $j.inherit.min_rank) then "\($j.inherit.agent)/inherit"
+      else "\($j.agent)/\($j.tier)" end' < "$AGY_ROUTING" | tr -d '\r'
+}
+
 native_pair() { # native_pair RANK — model/effort of an execution rank
   jq -r --argjson r "$1" '.execution[] | select(.rank == $r) | "\(.model)/\(.effort)"' < "$ROUTING" | tr -d '\r'
 }
@@ -150,6 +171,12 @@ case "$1" in
       die "plan round $r is past the cap ($cap)"
     elif [ "$r" -gt $((cap + 1)) ]; then
       die "plan round $r is past the cap ($cap) and its one cap-critical round"
+    elif [ "$host" = antigravity ]; then
+      pair=$(agy_judge) && [[ "$pair" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] \
+        || die "cannot read the judge from reference/antigravity-routing.json"
+      reason=round
+      [ "$r" -le "$cap" ] || reason=cap-critical
+      printf 'review-seat plan-round=%s primary=native:%s fallback=- reason=%s cap=%s\n' "$r" "$pair" "$reason" "$cap"
     elif [ "$native" -eq 1 ]; then
       # Every round takes the judge floor's pair; there is no external Codex round.
       floor=$(jq -r '.role_floors.judge' < "$ROUTING" | tr -d '\r') && [[ "$floor" =~ ^[0-9]+$ ]] \

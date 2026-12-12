@@ -2,7 +2,8 @@
 # Check an implementation plan's shape mechanically, so a planner of any size
 # gets the same verdict: the header block, task headings and index, the
 # Execution line, placeholders, and every task's assignment lines against
-# reference/ladder.md (Claude) or reference/codex-routing.json (Codex).
+# reference/ladder.md (Claude), reference/codex-routing.json (Codex) or
+# reference/antigravity-routing.json (Antigravity).
 #
 # Usage: plan-lint PLAN_FILE [--amendments FILE]
 # Default amendments: <ledger dir>/amendments.md inside a git repository.
@@ -16,7 +17,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/register.sh"
 # jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
 # form pwd gives on Git Bash.
-ROUTING="$HERE/../reference/codex-routing.json"
+REFERENCE="$HERE/../reference"
 
 usage() { echo "usage: plan-lint PLAN_FILE [--amendments FILE]" >&2; exit 2; }
 [ $# -ge 1 ] || usage
@@ -68,17 +69,24 @@ header_line() { first_label "$1" "$header_labels"; }
 
 # A fenced Host or Routing policy line is an example, not the plan's own.
 unfenced_header=$(awk "$_PLAN_AWK"'in_fence($0) { next } { print }' <<<"$header")
-codex=0
-plan_is_codex "$header" && codex=1
-# A Codex plan keeps the old split: its weighted 0-9 routing score assumes
+host=$(plan_host "$header")
+native=0
+case $host in
+  codex) native=1 ROUTING="$REFERENCE/codex-routing.json" ;;
+  antigravity) native=1 ROUTING="$REFERENCE/antigravity-routing.json" ;;
+  unknown)
+    got_host=$(sed -nE 's/^(\*\*)?Host:(\*\*)?[[:blank:]]+([^[:blank:]]+)[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
+    say ERROR header "Host is $got_host, not codex or antigravity" ;;
+esac
+# A native plan keeps the old split: its weighted 0-9 routing score assumes
 # reducible <= 3.
 rule_s_limit=6
-[ "$codex" -eq 0 ] || rule_s_limit=4
+[ "$native" -eq 0 ] || rule_s_limit=4
 
 # A plan written under another routing policy names pairs this policy does not
 # rank, so one conversion finding replaces a pair or rank finding per task.
 policy_ok=1
-if [ "$codex" -eq 1 ]; then
+if [ "$native" -eq 1 ]; then
   if ! command -v jq > /dev/null 2>&1; then
     echo "plan-lint: cannot read the routing policy version from $ROUTING: jq is not installed" >&2
     exit 2
@@ -92,7 +100,9 @@ if [ "$codex" -eq 1 ]; then
   got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[[:blank:]]+`?([^[:blank:]`]+)`?[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
   if [ "$got_policy" != "$want_policy" ]; then
     policy_ok=0
-    say ERROR header "Routing policy is ${got_policy:-missing}, not $want_policy; convert the plan per README.md §Migrating Codex plans to codex-v5"
+    convert=""
+    [ "$host" != codex ] || convert="; convert the plan per README.md §Migrating Codex plans to codex-v5"
+    say ERROR header "Routing policy is ${got_policy:-missing}, not $want_policy$convert"
   fi
 fi
 
@@ -222,16 +232,16 @@ fi
 execution=$(header_line Execution)
 mode="" exec_model="" exec_effort=""
 if [ -n "$execution" ]; then
-  if [ "$codex" -eq 1 ]; then
-    if [[ "$execution" =~ ^\*\*Execution:\*\*\ (inline|subagent)$SEP\`?codex\ ([a-z0-9.-]+)\ /\ ([a-z]+)\`?$SEP.+ ]]; then
+  if [ "$native" -eq 1 ]; then
+    if [[ "$execution" =~ ^\*\*Execution:\*\*\ (inline|subagent)$SEP\`?$host\ ([a-z0-9.-]+)\ /\ ([a-z]+)\`?$SEP.+ ]]; then
       mode=${BASH_REMATCH[1]}
       m=${BASH_REMATCH[3]} e=${BASH_REMATCH[4]}
       exec_model=$m exec_effort=$e
       [ "$policy_ok" -eq 0 ] \
-        || jq -e --arg m "$m" --arg e "$e" '[.execution[], .reserve[]] | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
-        || say ERROR header "Execution pair codex $m / $e is not in codex-routing.json"
+        || jq -e --arg m "$m" --arg e "$e" '[.execution[], (.reserve // [])[]] | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
+        || say ERROR header "Execution pair $host $m / $e is not in ${ROUTING##*/}"
     else
-      say ERROR header "Execution line does not match '**Execution:** inline — codex <model> / <effort> — <reason>'"
+      say ERROR header "Execution line does not match '**Execution:** inline — $host <model> / <effort> — <reason>'"
     fi
   elif [[ "$execution" =~ ^\*\*Execution:\*\*\ (inline|subagent)$SEP\`?claude\ --model\ (haiku|sonnet|opus|fable|claude-[a-z0-9.-]+)\ --effort\ (low|medium|high|xhigh|max)\`?$SEP.+ ]]; then
     mode=${BASH_REMATCH[1]} exec_model=${BASH_REMATCH[3]} exec_effort=${BASH_REMATCH[4]}
@@ -381,7 +391,7 @@ for n in $nums; do
   ev=$(line Evaluation)
   [ -n "$ev" ] || { say ERROR "$where" "missing **Evaluation:** line"; continue; }
 
-  if [ "$codex" -eq 1 ]; then
+  if [ "$native" -eq 1 ]; then
     if [[ "$ev" =~ files=([0-9]+),\ spec=([0-9]+),\ coupling=([0-9]+),\ risk=([0-9]+)\;\ weighted\ routing\ score=([0-9]+) ]]; then
       a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]} d=${BASH_REMATCH[4]} s=${BASH_REMATCH[5]}
       a=$((10#$a)) b=$((10#$b)) c=$((10#$c)) d=$((10#$d)) s=$((10#$s))
@@ -434,15 +444,15 @@ effort_rank() { case $1 in low) echo 0 ;; medium) echo 1 ;; high) echo 2 ;; xhig
 # The Execution pair is the main session's for its whole run, so an
 # over-provisioned pair costs more than any single task: it needs no more than
 # the hardest task.
-if [ "$codex" -eq 1 ]; then
+if [ "$native" -eq 1 ]; then
   if [ "$policy_ok" -eq 0 ]; then
     :
   elif [ "$mode" = inline ]; then
     exec_rank=$(jq -r --arg m "$exec_model" --arg e "$exec_effort" \
       '.execution[] | select(.model == $m and .effort == $e) | .rank' < "$ROUTING" 2>/dev/null | tr -d '\r')
     if [ -z "$exec_rank" ]; then
-      jq -e --arg m "$exec_model" --arg e "$exec_effort" '.reserve | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
-        && say WARN header "inline Execution pair codex $exec_model / $exec_effort is a reserve tier; the highest task score is $max_score"
+      jq -e --arg m "$exec_model" --arg e "$exec_effort" '(.reserve // []) | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
+        && say WARN header "inline Execution pair $host $exec_model / $exec_effort is a reserve tier; the highest task score is $max_score"
     elif [ "$exec_rank" -lt "$max_score" ]; then
       say ERROR header "inline Execution rank $exec_rank is below the highest task score $max_score"
     elif [ "$exec_rank" -gt "$max_score" ]; then
