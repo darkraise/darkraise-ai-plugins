@@ -12,18 +12,18 @@ import {
   ExitError, basenameOf, dforgeDocsRoot, dforgeHandoffFile, dforgeHandoffFiles, dforgeHandoffKeyCheck, dforgeLedgerDir, dforgeName, dforgeNameKey,
   dforgeNameSpellings, dforgePath, dforgeProgressStore, dforgeResolve, dforgeStoresInit, dforgeSubshell, dirnameOf,
   ledgerBlocked, ledgerDone, planAmendmentsFile, planApplyAmendments, planCheckout, planFinalReviewState, planHeader,
-  planHeaderLine, planIsCodex, planLedgerAny, planLedgerTree, planLocate, planPrimaryRoot, planRequireSameProject,
+  planExecutionPair, planHeaderLine, planHost, planIsCodex, planLedgerAny, planLedgerTree, planLocate, planPrimaryRoot, planRequireSameProject,
   planTasks, planWorktreeKind, pwd,
 } from './plan.mjs';
 import { readFields, readTabs, registerCells, registerOpen, registerPlanRows } from './register.mjs';
 import { programmeScope, roadmapCurrent, roadmapFile, roadmapRegisters, roadmapRows } from './roadmap.mjs';
 import { planRoots, routeRows, specPlanFiles } from './route.mjs';
 import { internalErrorLine } from './run.mjs';
-import { fsPath, sameFile, sessionAgeText, sessionClaimGone, sessionGone, currentSessionId, claudeSessionId } from './session.mjs';
+import { fsPath, sameFile, sessionAgeText, sessionClaimGone, sessionGone, sessionHost, currentSessionId, claudeSessionId } from './session.mjs';
 import { wsGet, wsLanePlan, wsTop, wsUnreadable } from './workspace.mjs';
 
 const win32 = process.platform === 'win32';
-const USAGE = 'usage: next-step [--host claude|codex] [--print|--target] [--notes FILE] [--complete|--kept [--launch-in DIR]] PLAN_FILE | next-step [--host claude|codex] [--print|--target] [--notes FILE] --draft DRAFT_FILE --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --adhoc --phase design|build --next ACTION | next-step [--host claude|codex] [--print|--target] [--notes FILE] [--key KEY] --project | next-step [--host claude|codex] --print --handoff FILE';
+const USAGE = 'usage: next-step [--host claude|codex|antigravity] [--print|--target] [--notes FILE] [--complete|--kept [--launch-in DIR]] PLAN_FILE | next-step [--host claude|codex|antigravity] [--print|--target] [--notes FILE] --draft DRAFT_FILE --next ACTION | next-step [--host claude|codex|antigravity] [--print|--target] [--notes FILE] [--key KEY] --adhoc --phase design|build --next ACTION | next-step [--host claude|codex|antigravity] [--print|--target] [--notes FILE] [--key KEY] --project | next-step [--host claude|codex|antigravity] --print --handoff FILE';
 
 // The shell's exit: STATUS ends the (possibly nested) call.
 class Exit extends Error {
@@ -243,6 +243,13 @@ function executionLaunch(line) {
   return `codex -m ${w[1]} -c model_reasoning_effort=${w[3]}`;
 }
 
+const AGY_DEFAULT = 'agy --model gemini-4-carbon-high';
+
+function antigravityLaunch(header) {
+  const pair = planExecutionPair(header);
+  return pair?.host === 'antigravity' ? `agy --model ${pair.model}-${pair.effort}` : AGY_DEFAULT;
+}
+
 // draft_planned ROOT DRAFT — a plan's Spec line names DRAFT.
 function draftPlanned(root, draft) {
   const want = dforgeNameKey(draft);
@@ -321,7 +328,7 @@ function compute(argv, opts) {
   const usage = () => fail(2, USAGE);
   const nsHandoff = opts.handoff ?? process.env.DFORGE_NEXT_STEP_HANDOFF ?? '';
 
-  let host = currentSessionId().startsWith('codex-') ? 'codex' : 'claude';
+  let host = sessionHost(currentSessionId());
   let hostGiven = 0;
   let printOnly = 0;
   let targetOnly = 0;
@@ -348,7 +355,7 @@ function compute(argv, opts) {
       i += 2;
     } else if (a === '--host') {
       if (!more) usage();
-      if (argv[i + 1] !== 'claude' && argv[i + 1] !== 'codex') usage();
+      if (!['claude', 'codex', 'antigravity'].includes(argv[i + 1])) usage();
       host = argv[i + 1];
       hostGiven = 1;
       i += 2;
@@ -415,6 +422,7 @@ function compute(argv, opts) {
 
   const launchFor = (tier) => {
     if (host === 'codex') return 'codex -m gpt-6.2-sol -c model_reasoning_effort=high';
+    if (host === 'antigravity') return AGY_DEFAULT;
     return tier === 'design' ? 'claude --model opus --effort high' : 'claude --model sonnet --effort high';
   };
 
@@ -474,7 +482,7 @@ function compute(argv, opts) {
     key = basenameOf(nsHandoff, '.md');
   } else if (adhoc === 1 || project === 1) {
     if (keyArg) key = keyArg;
-    else if (sessionId) key = `adhoc-${sessionId.startsWith('codex-') ? crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 8) : [...sessionId].slice(0, 8).join('')}`;
+    else if (sessionId) key = `adhoc-${/^(codex|agy)-/.test(sessionId) ? crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 8) : [...sessionId].slice(0, 8).join('')}`;
     else if (printOnly === 1 || targetOnly === 1) key = `adhoc-${crypto.randomBytes(4).toString('hex')}`;
     else fail(2, 'an --adhoc or --project handoff needs a session id or --key KEY (next-step --target prints one)');
   } else {
@@ -597,6 +605,7 @@ function compute(argv, opts) {
       else if (word.startsWith('done=')) mDone = word.slice(5);
       else if (word.startsWith('closed=')) mClosed = word.slice(7);
       else if (word === 'host=codex' && hostGiven !== 1) host = 'codex';
+      else if (word === 'host=antigravity' && hostGiven !== 1) host = 'antigravity';
     }
     // eslint-disable-next-line no-control-regex
     const cntrl = /[\x00-\x1f\x7f]/;
@@ -863,8 +872,10 @@ function compute(argv, opts) {
     }
     if (tasks.length === 0) fail(3, `no tasks in ${plan} (no heading matching 'Task N')`);
     const total = tasks.length;
+    const agyPlan = !planIsCodex(header) && planHost(header) === 'antigravity';
     if (planIsCodex(header)) host = 'codex';
-    launchCmd = executionLaunch(execution);
+    else if (agyPlan) host = 'antigravity';
+    launchCmd = agyPlan ? antigravityLaunch(header) : executionLaunch(execution);
     if (complete === 0 && kept === 0 && planFinished(root, rel)) complete = 1;
 
     keptShape = 'unchosen';
@@ -1126,6 +1137,8 @@ function compute(argv, opts) {
   if (servicesLine) block += `${servicesLine}\n`;
   if (launch === 1) {
     if (launchCmd) {
+      // agy takes the first prompt on its command line, quoted as the cd prefix is.
+      if (launchCmd.startsWith('agy ')) launchCmd += ` -i '${prompt.replace(/'/g, "'\\''")}'`;
       if (!onPath('cygpath')) launchCmd = `cd '${dir.replace(/'/g, "'\\''")}' && ${launchCmd}`;
       block += `\nLaunch in \`${dir}\`:\n\n\`\`\`\n${launchCmd}\n\`\`\`\n`;
     } else block += `\nLaunch from \`${dir}\`: see the **Execution:** line in \`${launchPlan || rel}\`.\n`;
@@ -1167,7 +1180,7 @@ function compute(argv, opts) {
   if (isFile(index)) markerDone = lines(sub(readText(index) ?? '')).filter((line) => /`[^`]+\.md`/.test(line)).length;
   const map = roadmapFile(primary);
   if (map) markerClosed = roadmapRows(map).filter((row) => row.split('\t')[4] === 'closed').length;
-  const marker = `<!-- next-step: kind=${markerKind} key=${key} session=${sessionId || '-'}${host === 'codex' ? ' host=codex' : ''} done=${markerDone} closed=${markerClosed} subject=${markerSubject} at=${now()} -->`;
+  const marker = `<!-- next-step: kind=${markerKind} key=${key} session=${sessionId || '-'}${host === 'claude' ? '' : ` host=${host}`} done=${markerDone} closed=${markerClosed} subject=${markerSubject} at=${now()} -->`;
 
   // The key's copies as the write saw them, under the handoff's lock: the
   // superseded sweep reuses them rather than listing every checkout again.

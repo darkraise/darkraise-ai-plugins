@@ -316,6 +316,34 @@ lacks "latest host: a Codex project block names no Claude launch" "$out" "claude
 (cd "$L" && CLAUDE_CODE_SESSION_ID=$S0 timeout 120 bash "$SCRIPT" --project >/dev/null 2>&1)
 lacks "latest host: a Claude write adds no host word" "$(grep '^<!-- next-step: ' "$LA")" "host="
 
+# --- Antigravity: launch line, marker, ad hoc key ---
+lfixture
+AP=docs/dforge/plans/2026-11-02-agy.md
+{
+  printf '# Agy\n\n**Spec:** docs/dforge/specs/demo.md\n**Host:** antigravity\n'
+  printf '**Execution:** inline — antigravity gemini-4-carbon / high — heaviest task scores 6\n\n'
+  printf '### Task 1: One\n\nBody.\n'
+} > "$L/$AP"
+git -C "$L" add -A && git -C "$L" commit -qm agy
+printf '# Draft\n' > "$LD/specs/draft.md"
+agy_ns() { (cd "$L" && ANTIGRAVITY_CONVERSATION_ID=abc CLAUDE_CODE_SESSION_ID=c1 timeout 120 bash "$SCRIPT" "$@" 2>/dev/null); }
+out=$(agy_ns --print "$AP")
+has "antigravity plan: the launch line runs agy on the plan's pair" "$out" "agy --model gemini-4-carbon-high -i '"
+lacks "antigravity plan: no Claude launch" "$out" "claude --model"
+agy_ns "$AP" >/dev/null
+AM=$(grep '^<!-- next-step: ' "$L/.dforge/handoff/2026-11-02-agy.md")
+has "antigravity plan: the marker names the agy session" "$AM" " session=agy-abc "
+has "antigravity plan: the marker names the host" "$AM" " host=antigravity "
+out=$( (cd "$L" && timeout 120 bash "$SCRIPT" --host antigravity --print --draft docs/dforge/specs/draft.md --next "Write the plan" 2>/dev/null) )
+has "antigravity draft: --host antigravity launches agy at the default pair" "$out" "agy --model gemini-4-carbon-high -i"
+AK="adhoc-$(printf '%s' agy-abc | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-8)"
+out=$(agy_ns --target --adhoc --phase build --next "Continue")
+check "antigravity adhoc: the key hashes the agy session id" "$(basename "$out")" "$AK.md"
+agy_ns --adhoc --phase build --next "Continue" >/dev/null
+latest "$L/.dforge/handoff/$AK.md"
+has "antigravity marker round-trip: a stored host=antigravity recomputes with the agy launch" "$out" "agy --model gemini-4-carbon-high -i"
+lacks "antigravity marker round-trip: no Claude launch" "$out" "claude --model"
+
 rm -f "$L/.dforge/handoff/"*.md; latest
 check "latest edges: no handoff file exits 6" "$status" 6
 printf '# Handoff\n\n## Notes\n\nx\n' > "$LL"; latest
