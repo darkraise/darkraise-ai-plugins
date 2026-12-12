@@ -489,3 +489,160 @@ test('A8: review-route, lens-route and the review gates on an Antigravity plan',
   }
   assert.equal(fs.existsSync(calls), false, 'the gates must not invoke agy inside an Antigravity session');
 });
+
+function configWorld(t) {
+  const w = gitWorld(t, 'agy-acc-config-');
+  fs.writeFileSync(path.join(w.repo, 'README.md'), 'x\n');
+  commitAll(w);
+  const claudeSettings = path.join(w.home, '.claude', 'settings.json');
+  const codexConfig = path.join(w.home, '.codex', 'config.toml');
+  fs.mkdirSync(path.dirname(claudeSettings), { recursive: true });
+  fs.mkdirSync(path.dirname(codexConfig), { recursive: true });
+  fs.writeFileSync(claudeSettings, '{"sentinel":"claude"}\n');
+  fs.writeFileSync(codexConfig, 'sentinel = "codex"\n');
+  const agy = (args, extra = {}) => sh(w.repo, { ...w.env, ...extra }, 'bash', [path.join(scripts, 'antigravity-config'), ...args]);
+  const shared = (args) => sh(w.repo, w.env, 'bash', [path.join(scripts, 'dforge-config'), ...args]);
+  const show = (extra = {}) => {
+    const r = agy(['show'], extra);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  return { ...w, agy, shared, show, claudeSettings, codexConfig };
+}
+
+test('A9: antigravity-config resolves env, then repo file, then user file, then the shared setting, then the default', (t) => {
+  const w = configWorld(t);
+  const repoFile = path.join(w.repo, '.dforge', 'antigravity-config.json');
+  const userFile = path.join(w.home, '.dforge', 'antigravity.json');
+  const key = 'finishAction';
+
+  assert.equal(w.show().values[key], 'ask');
+  assert.equal(w.show().values.autoRun, 'ask', 'autoRun defaults to ask');
+  assert.equal(w.shared(['get', 'autoRun']).stdout.trim(), 'on', 'the shared default differs, so the Antigravity default is its own');
+
+  assert.equal(w.shared(['set', key, 'merge']).status, 0);
+  assert.equal(w.show().values[key], 'merge');
+
+  fs.mkdirSync(path.dirname(userFile), { recursive: true });
+  fs.writeFileSync(userFile, JSON.stringify({ [key]: 'pr' }));
+  assert.equal(w.show().values[key], 'pr');
+
+  fs.mkdirSync(path.dirname(repoFile), { recursive: true });
+  fs.writeFileSync(repoFile, JSON.stringify({ [key]: 'keep' }));
+  assert.equal(w.show().values[key], 'keep');
+
+  assert.equal(w.show({ DFORGE_ANTIGRAVITY_FINISH_ACTION: 'wait' }).values[key], 'wait');
+
+  fs.rmSync(repoFile);
+  assert.equal(w.show().values[key], 'pr');
+  fs.rmSync(userFile);
+  assert.equal(w.show().values[key], 'merge');
+});
+
+test('A9: antigravity-config refuses sandbox and networkAccess and writes neither Claude nor Codex settings', (t) => {
+  const w = configWorld(t);
+  const sharedFile = path.join(w.home, '.dforge', 'config.json');
+  const before = {
+    claude: fs.readFileSync(w.claudeSettings, 'utf8'),
+    codex: fs.readFileSync(w.codexConfig, 'utf8'),
+  };
+  assert.equal(w.shared(['set', 'worktree', 'never']).status, 0);
+  const sharedBefore = fs.readFileSync(sharedFile, 'utf8');
+
+  for (const [setting, value] of [['sandbox', 'read-only'], ['sandbox', 'danger-full-access'], ['networkAccess', 'true']]) {
+    for (const scope of ['repo', 'user']) {
+      const r = w.agy(['set', '--scope', scope, setting, value]);
+      assert.notEqual(r.status, 0, `${setting} (${scope}) was accepted: ${r.stdout}`);
+    }
+  }
+  const shown = w.show({ DFORGE_ANTIGRAVITY_SANDBOX: 'read-only', DFORGE_ANTIGRAVITY_NETWORK_ACCESS: 'true' });
+  assert.ok(!('sandbox' in shown.values) && !('networkAccess' in shown.values));
+  assert.equal(fs.existsSync(path.join(w.repo, '.dforge', 'antigravity-config.json')) && /sandbox|networkAccess/.test(fs.readFileSync(path.join(w.repo, '.dforge', 'antigravity-config.json'), 'utf8')), false);
+
+  assert.equal(w.agy(['set', '--scope', 'user', 'worktree', 'always']).status, 0);
+  assert.equal(w.agy(['set', '--scope', 'repo', 'maxTurns', '7']).status, 0);
+  assert.equal(w.agy(['unset', '--scope', 'repo', 'maxTurns']).status, 0);
+  assert.equal(w.show().values.worktree, 'always');
+
+  assert.equal(fs.readFileSync(w.claudeSettings, 'utf8'), before.claude);
+  assert.equal(fs.readFileSync(w.codexConfig, 'utf8'), before.codex);
+  assert.equal(fs.readFileSync(sharedFile, 'utf8'), sharedBefore, 'the shared dforge setting file is untouched');
+  assert.equal(fs.existsSync(path.join(w.home, '.dforge', 'codex.json')), false);
+  const listed = [];
+  walk(w.home, (rel) => listed.push(rel));
+  assert.deepEqual(listed.filter(rel => /(^|\/)(settings\.json|settings\.local\.json|config\.toml)$/.test(rel)).sort(), ['.claude/settings.json', '.codex/config.toml']);
+});
+
+function claimWorld(t) {
+  const w = gitWorld(t, 'agy-acc-claim-');
+  fs.writeFileSync(path.join(w.repo, 'README.md'), 'x\n');
+  commitAll(w);
+  const as = (id, script, args) => sh(w.repo, { ...w.env, ANTIGRAVITY_CONVERSATION_ID: id, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' }, 'bash', [path.join(scripts, script), ...args]);
+  // A handoff file claimed by `holder`; returns the file for a second session to claim.
+  const claimed = (holder) => {
+    const written = as(holder, 'next-step', ['--host', 'antigravity', '--adhoc', '--phase', 'design', '--next', 'carry on']);
+    assert.equal(written.status, 0, written.stderr);
+    const dir = path.join(w.repo, '.dforge', 'handoff');
+    const files = fs.readdirSync(dir).filter(name => /^adhoc-[0-9a-f]{8}\.md$/.test(name));
+    const file = path.join(dir, files.find(name => fs.readFileSync(path.join(dir, name), 'utf8').includes('carry on') && !fs.existsSync(path.join(dir, 'claims', name.replace(/\.md$/, '')))));
+    assert.ok(file);
+    const claim = as(holder, 'handoff', ['claim', file]);
+    assert.equal(claim.status, 0, claim.stdout + claim.stderr);
+    return file;
+  };
+  const record = (conversation, status) => {
+    const dir = path.join(w.home, '.dforge', 'antigravity-runs', 'key', `run-${conversation}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ sessionId: conversation, status }));
+  };
+  const transcript = (product, conversation, ageSeconds) => {
+    const dir = path.join(w.home, '.gemini', product, 'brain', conversation, '.system_generated', 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(file, '{}\n');
+    const when = new Date(Date.now() - ageSeconds * 1000);
+    fs.utimesSync(file, when, when);
+  };
+  return { ...w, as, claimed, record, transcript };
+}
+
+test('A10: a conversation with a run record that is not stopped is live and its claim cannot be taken', (t) => {
+  const w = claimWorld(t);
+  for (const status of ['running', 'waiting', 'paused', 'failed', 'complete']) {
+    const holder = `holder-${status}`;
+    const file = w.claimed(holder);
+    w.record(holder, status);
+    const taker = w.as('taker-1', 'handoff', ['claim', file]);
+    assert.equal(taker.status, 3, `${status}: ${taker.stdout}${taker.stderr}`);
+    assert.match(taker.stdout + taker.stderr, /held by .*\(live/);
+  }
+  const file = w.claimed('holder-stopped');
+  w.record('holder-stopped', 'stopped');
+  const taker = w.as('taker-2', 'handoff', ['claim', file]);
+  assert.equal(taker.status, 0, taker.stdout + taker.stderr);
+  assert.match(taker.stdout, /took over the claim of .*\(gone:/);
+});
+
+test('A10: a transcript under any of the three product directories changed within the bound makes it live, none makes it gone', (t) => {
+  const w = claimWorld(t);
+  for (const product of ['antigravity-cli', 'antigravity', 'antigravity-ide']) {
+    const holder = `holder-${product}`;
+    const file = w.claimed(holder);
+    w.transcript(product, holder, 60);
+    const taker = w.as('taker-1', 'handoff', ['claim', file]);
+    assert.equal(taker.status, 3, `${product}: ${taker.stdout}${taker.stderr}`);
+    assert.match(taker.stdout + taker.stderr, /held by .*\(live/);
+
+    const stale = `stale-${product}`;
+    const staleFile = w.claimed(stale);
+    w.transcript(product, stale, 14 * 24 * 3600);
+    const takeover = w.as('taker-2', 'handoff', ['claim', staleFile]);
+    assert.equal(takeover.status, 0, `${product}: ${takeover.stdout}${takeover.stderr}`);
+    assert.match(takeover.stdout, /took over the claim of .*\(gone:/);
+  }
+
+  const bare = w.claimed('holder-bare');
+  const none = w.as('taker-3', 'handoff', ['claim', bare]);
+  assert.equal(none.status, 0, none.stdout + none.stderr);
+  assert.match(none.stdout, /took over the claim of .*\(gone:/);
+});
