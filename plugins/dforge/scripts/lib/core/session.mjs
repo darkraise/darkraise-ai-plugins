@@ -443,19 +443,83 @@ function codexIdle(id) {
   return sessionAgeText(Math.floor(Date.now() / 1000) - Math.floor(st.mtimeMs / 1000));
 }
 
-// The reason SESSION is gone (the shell's SESSION_GONE_REASON), or null while
-// it is live. find -mmin reads the real clock; the age it reports, now().
-export function currentSessionId() {
-  if (process.env.CLAUDE_CODE_SESSION_ID) return process.env.CLAUDE_CODE_SESSION_ID;
-  const id = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID || '';
+// An Antigravity run record (~/.dforge/antigravity-runs/<key>/<run>/
+// state.json) that is not stopped names session ID.
+function agyNativeLive(id) {
+  const runs = `${homeVar()}/.dforge/antigravity-runs`;
+  for (const key of codexDirs(runs)) {
+    for (const run of codexDirs(`${runs}/${key}`)) {
+      const v = readJson(`${runs}/${key}/${run}/state.json`);
+      if (v && typeof v === 'object' && v.sessionId === id && v.status !== 'stopped') return true;
+    }
+  }
+  return false;
+}
+
+// The agy conversation ID's newest log age, as sessionAgeText prints it, when
+// every file under each product's brain/ID/.system_generated/logs/ was last
+// written over codexIdleMinutes() ago; false while it is live (a run record
+// names it, or a log is recent); null when it has no log.
+function agyIdle(id) {
+  if (agyNativeLive(id)) return false;
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  let newest = null;
+  for (const product of ['antigravity-cli', 'antigravity', 'antigravity-ide']) {
+    const dir = `${homeVar()}/.gemini/${product}/brain/${id}/.system_generated/logs`;
+    let names;
+    try {
+      names = fs.readdirSync(fsPath(dir), { recursive: true });
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const st = lstat(`${dir}/${name}`);
+      if (st !== null && st.isFile() && (newest === null || st.mtimeMs > newest)) newest = st.mtimeMs;
+    }
+  }
+  if (newest === null) return null;
+  if (Math.floor((Date.now() - newest) / 60000) <= codexIdleMinutes()) return false;
+  return sessionAgeText(Math.floor(Date.now() / 1000) - Math.floor(newest / 1000));
+}
+
+// The session id by the native rule: agy-<id> in an Antigravity conversation
+// (a malformed id gives '', never another host's id), else the Claude id,
+// else codex-<id>.
+export function nativeSessionId(env = process.env) {
+  const agy = env.ANTIGRAVITY_CONVERSATION_ID;
+  if (agy) return /^[A-Za-z0-9_-]+$/.test(agy) ? `agy-${agy}` : '';
+  if (env.CLAUDE_CODE_SESSION_ID) return env.CLAUDE_CODE_SESSION_ID;
+  const id = env.CODEX_THREAD_ID || env.CODEX_SESSION_ID || '';
   return /^[A-Za-z0-9_-]+$/.test(id) ? `codex-${id}` : '';
 }
 
+// The Claude session id, for Claude-only purposes; '' inside an Antigravity
+// conversation.
+export function claudeSessionId(env = process.env) {
+  return env.ANTIGRAVITY_CONVERSATION_ID ? '' : env.CLAUDE_CODE_SESSION_ID || '';
+}
+
+export function sessionHost(sid) {
+  if (sid.startsWith('agy-')) return 'antigravity';
+  return sid.startsWith('codex-') ? 'codex' : 'claude';
+}
+
+export function currentSessionId() {
+  return nativeSessionId();
+}
+
+// The reason SESSION is gone (the shell's SESSION_GONE_REASON), or null while
+// it is live. find -mmin reads the real clock; the age it reports, now().
 export function sessionGone(sid) {
   if (!sid) return 'no session';
   if (sid.startsWith('codex-')) {
     const idle = codexIdle(sid.slice(6));
     return typeof idle === 'string' ? `no beat, rollout idle ${idle}` : null;
+  }
+  if (sid.startsWith('agy-')) {
+    const idle = agyIdle(sid.slice(4));
+    if (idle === false) return null;
+    return idle === null ? 'no beat, no transcript' : `no beat, transcript idle ${idle}`;
   }
   if (isFile(sessionBeatFile(sid))) {
     const age = sessionBeatAge(sid);
@@ -474,7 +538,7 @@ export function sessionGone(sid) {
 // cockpit marked its beat so: the session closed, or a /clear or /resume moved
 // the conversation to a new id while the old id's beat is still fresh.
 export function sessionClaimGone(sid) {
-  if (sid && !sid.startsWith('codex-')) {
+  if (sid && !sid.startsWith('codex-') && !sid.startsWith('agy-')) {
     let line = '';
     try {
       line = (fs.readFileSync(fsPath(sessionBeatFile(sid)), 'latin1').split('\n')[1] ?? '').replace(/\r/g, '');
@@ -516,6 +580,12 @@ export function sessionDead(sid, runfile = '') {
     // No rollout found falls through to the orphan-run-file rule.
     const idle = codexIdle(sid.slice(6));
     if (typeof idle === 'string') return { dead: true, reason: `no beat, rollout idle ${idle}` };
+    if (idle === false) return { dead: false, reason: '' };
+  }
+  if (sid.startsWith('agy-')) {
+    // No conversation log falls through to the orphan-run-file rule.
+    const idle = agyIdle(sid.slice(4));
+    if (typeof idle === 'string') return { dead: true, reason: `no beat, transcript idle ${idle}` };
     if (idle === false) return { dead: false, reason: '' };
   }
   const tp = sessionTranscript(sid);
@@ -831,7 +901,7 @@ export function arPick(sid, runs) {
   return pick === null ? null : [pick.active ? 'active' : 'ended', jqText(pick.file)];
 }
 
-const sessionId = () => process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
+const sessionId = () => process.env.AR_SESSION || claudeSessionId();
 
 // The caller's run file, or null when the session owns no run. AR_RUN_FILE
 // answers for AR_RUN_FILE_SESSION once a caller has set the pair.

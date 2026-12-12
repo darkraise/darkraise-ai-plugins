@@ -156,7 +156,7 @@ _ar_pick() {
 # when the session owns no run. AR_RESOLVE=local reads only the working
 # directory's repository. AR_RUN_FILE caches the answer for AR_RUN_FILE_SESSION.
 ar_path() {
-  local sid=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+  local sid=${AR_SESSION:-$(session_claude)}
   [ -n "$sid" ] || return 1
   if [ -n "${AR_RUN_FILE:-}" ] && [ "${AR_RUN_FILE_SESSION:-}" = "$sid" ] && [ -f "$AR_RUN_FILE" ]; then
     printf '%s\n' "$AR_RUN_FILE"

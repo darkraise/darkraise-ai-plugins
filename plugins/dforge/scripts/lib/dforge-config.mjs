@@ -9,11 +9,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import SCHEMA, { RETIRED, isValidValue, listNames, resolveStored } from "../../config/schema.mjs";
 import { acquireLock } from "./darkmem-mirror.mjs";
-import { resolveCodex, schema as codexSchema } from "./codex-config.mjs";
+import { resolveNative, nativeSchema } from "./native-config.mjs";
 
 export class SettingError extends Error {}
 
-const USAGE = "usage: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | key-status | key-set BUDGET < KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex] | repair [--auto] [--dry-run] [--report FILE]";
+const USAGE = "usage: dforge-config get KEY | get --json | set KEY VALUE | unset KEY | key-status | key-set BUDGET < KEY | claude-restore JSON | drop-snapshot SESSION | workflow [--host claude|codex|antigravity] | repair [--auto] [--dry-run] [--report FILE]";
 
 function homeOf(env) {
   return env.HOME || os.homedir();
@@ -271,9 +271,9 @@ function brokenFileLine(file) {
 // the session-start hook and the skills; empty when every one is at its default.
 // Native settings have their own scopes and controller; Claude keeps its original policy.
 export function workflowLine(env = process.env, host = "claude") {
-  if (host === 'codex') {
-    const { values } = resolveCodex(process.cwd(), env);
-    const parts = Object.entries(codexSchema)
+  if (host === 'codex' || host === 'antigravity') {
+    const { values } = resolveNative(host, process.cwd(), env);
+    const parts = Object.entries(nativeSchema(host))
       .filter(([key, spec]) => key === 'autoRun' || (spec.enforcedBy === 'skill' && values[key] !== spec.default))
       .map(([key]) => `${key}=${values[key]}`);
     return `dforge settings in force (each replaces the matching question or default in the skills): ${parts.join('; ')}`;
@@ -545,14 +545,16 @@ function repairOptions(args) {
 export function main(argv, env = process.env, out = process.stdout) {
   const [command, ...rest] = argv;
   try {
-    const native = Boolean(env.CODEX_THREAD_ID || env.CODEX_SESSION_ID || env.DFORGE_CODEX_RUN_ID);
+    const native = env.ANTIGRAVITY_CONVERSATION_ID || env.DFORGE_ANTIGRAVITY_RUN_ID ? "antigravity"
+      : env.CODEX_THREAD_ID || env.CODEX_SESSION_ID || env.DFORGE_CODEX_RUN_ID ? "codex" : null;
     if (command === "get" && rest.length === 1 && rest[0] === "--json") {
-      out.write(`${JSON.stringify({ ...resolve(env), ...(native ? resolveCodex(process.cwd(), env).values : {}) })}\n`);
+      out.write(`${JSON.stringify({ ...resolve(env), ...(native ? resolveNative(native, process.cwd(), env).values : {}) })}\n`);
       return 0;
     }
     if (command === "get" && rest.length === 1) {
-      need(rest[0]);
-      const values = native && codexSchema[rest[0]] ? resolveCodex(process.cwd(), env).values : resolve(env);
+      const nativeKey = Boolean(native && Object.hasOwn(nativeSchema(native), rest[0]));
+      if (!nativeKey) need(rest[0]);
+      const values = nativeKey ? resolveNative(native, process.cwd(), env).values : resolve(env);
       out.write(`${values[rest[0]]}\n`);
       return 0;
     }
@@ -565,7 +567,7 @@ export function main(argv, env = process.env, out = process.stdout) {
     if (command === "drop-snapshot" && rest.length === 1) { dropSnapshot(rest[0], env); return 0; }
     const repairWith = command === "repair" ? repairOptions(rest) : null;
     if (repairWith) return repair(repairWith, env, out);
-    const host = rest.length === 2 && rest[0] === "--host" && ["claude", "codex"].includes(rest[1]) ? rest[1] : null;
+    const host = rest.length === 2 && rest[0] === "--host" && ["claude", "codex", "antigravity"].includes(rest[1]) ? rest[1] : null;
     if (command === "workflow" && (rest.length === 0 || host)) {
       const line = workflowLine(env, host ?? "claude");
       if (line) out.write(`${line}\n`);

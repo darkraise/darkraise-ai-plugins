@@ -24,8 +24,12 @@
     "pin": "5c7a9215f552439b6c0dd25fe95de1224ee850b836ad662a3cd9eaf16f7c455c"
   },
   "plugins/dforge/scripts/agy-gate": {
-    "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default",
-    "pin": "7b81f55b156e895a8d97882e2e87f87eadfa99e7c2c8bd56ee50046c1201672f"
+    "reason": "dforge's gate opens an opt-in agy review surface on trust.review and exits early when agyReview is off; dagents' gate opens the agy executor lane on trust.smoke, on by default; Antigravity host is dforge-only",
+    "pin": "bbc190542d618caea076519b7b0485b38a920743512997edda03733c1f066e9c"
+  },
+  "plugins/dforge/scripts/ask": {
+    "reason": "Antigravity host is dforge-only",
+    "pin": "04c66199a6ce67cf852e75496600e8b6896ffecabbb0081543d429edea46b3fa"
   },
   "plugins/dforge/scripts/ci-mirror": {
     "reason": "Only the usage comment differs: darkmem docs mirror on dforge, docs root on dagents; the busy, temp-dir and amendment fixes are on both",
@@ -36,8 +40,8 @@
     "pin": "7cc35bab9753ce8ec410a6bc1edb925531b57ec28d7450c8158d6fee8408c2d5"
   },
   "plugins/dforge/scripts/codex-gate": {
-    "reason": "dagents keeps the Codex executor lane (codexLane, smoke trust, lane= field) dforge dropped, so it writes the whole file rather than dforge's review-off helper; kill-after and write-failure fixes are on both",
-    "pin": "2a019e44d7ba5cf7f8ab5e27ddbee43063fa843b5d96c1b42385d61ab514344e"
+    "reason": "dagents keeps the Codex executor lane (codexLane, smoke trust, lane= field) dforge dropped, so it writes the whole file rather than dforge's review-off helper; kill-after and write-failure fixes are on both; Antigravity host is dforge-only",
+    "pin": "05793ff190d781387b62ff6725e3fdc0a64f30272a5bc8d96b1856b5349d1676"
   },
   "plugins/dforge/scripts/context-size": {
     "reason": "dforge has strict-mode hard limits and a --finish check; dagents keeps a --wave W check for parallel subagent tasks; the bash 3.2 empty-array fix is on both",
@@ -72,8 +76,8 @@
     "pin": "bb754aeea42044647bc9edb1d6de54fadf745f0b38cb6c370beb23c555f65062"
   },
   "plugins/dforge/scripts/finish-lock": {
-    "reason": "dforge writes run-log rows for wait, take, release and fail, and pins AR_RESOLVE=local for its cross-repository run binding; dagents has neither and sources context.sh instead",
-    "pin": "051441dd597604a0ec6bde6774d2f47af68f79f3e5b1d84997e6bf3dbbeffef3"
+    "reason": "dforge writes run-log rows for wait, take, release and fail, and pins AR_RESOLVE=local for its cross-repository run binding; dagents has neither and sources context.sh instead; Antigravity host is dforge-only",
+    "pin": "355fbd9fad4656009c28cea35c15defc804044c1d0bc1da2cea2aa553d84c40f"
   },
   "plugins/dforge/scripts/handoff": {
     "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
@@ -84,32 +88,36 @@
     "pin": "4c1d9b99f4be892fcc6edd6ae94446ffbb66f34635abb9f62306f8ce811b906e"
   },
   "plugins/dforge/scripts/in-flight": {
-    "reason": "dforge lists launches from the session file or transcript, names the source and does not hold on services; dagents lists transcript launches and holds on any of them",
-    "pin": "5d766ed2f46a400403cb759b69f56066352304629bdaad26b5614ba6915851ec"
+    "reason": "dforge lists launches from the session file or transcript, names the source and does not hold on services; dagents lists transcript launches and holds on any of them; Antigravity host is dforge-only",
+    "pin": "17478bb9a1732aee882e144fd23044e84b0f004bf5b8895eba813d50cfd3870d"
   },
   "plugins/dforge/scripts/lens-route": {
-    "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have",
-    "pin": "3f119d71e22888403cd529d32c5a6245632bf8aa077ced4a4f84b4ba7db77dfd"
+    "reason": "both read the host through plan_is_codex; dforge groups the language and design lenses into one code-quality seat, which dagents does not have; Antigravity host is dforge-only",
+    "pin": "19c6cf3cc2c21c7fdb1b1f0599bf322b02cd2e56de96df4e6ca351db4acd7381"
+  },
+  "plugins/dforge/scripts/lib/agy-probe.mjs": {
+    "reason": "Antigravity host is dforge-only",
+    "pin": "4d0e380ce2f08343b11c067ab213beefa5d74e8b7d4429c35e42f715bbb80aae"
   },
   "plugins/dforge/scripts/lib/auto-run.sh": {
-    "reason": "dforge alone has session bindings that resolve a run in another primary, the cockpit-seen line in status, the run log (ar_log) and ar_hard; dagents resolves runs only in the working repository",
-    "pin": "8b415e10f7fa657e52a4c5b92e6fb63590432cc4215d763d55d7d55ca0e6e747"
+    "reason": "dforge alone has session bindings that resolve a run in another primary, the cockpit-seen line in status, the run log (ar_log) and ar_hard; dagents resolves runs only in the working repository; Antigravity host is dforge-only",
+    "pin": "8342cf71685fdcdf4511d743cdbed567141ab240d4bcb8e8854cca1b646eb85b"
   },
   "plugins/dforge/scripts/lib/codex-client.mjs": {
     "reason": "dagents adds an auth op, thread resume/persist/name options and turnTerminal tracking that its Codex task and review runners read; dforge has no consumer of these and shares the broker-reap fixes",
     "pin": "8a16e2468de97a6d0730910ad5349f2554326fd701ef9116993f7d44fb6c147c"
   },
   "plugins/dforge/scripts/lib/context.sh": {
-    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
-    "pin": "f096d643695fd77e541ff748fc7bba9f880231269b0a11556ef293fb2df6ba10"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve; Antigravity host is dforge-only",
+    "pin": "c7fc9eda3f87c49f0254e4661e06312f8da569f9f1901c06e988892b021e169e"
   },
   "plugins/dforge/scripts/lib/core/auto-run.mjs": {
-    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark; both export the hook calls (pending, totalHolds, stopRun, rulingAdd, cdPrefix) through scoped, whose dagents twin ignores resolveLocal and noBudgetLine and whose totalHolds logs no hold row there; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "161ba22f430ba72d3aaebfc205a6f41846e7e0e7fc47d5d54d19020be5e15efa"
+    "reason": "reviewed 2026-12-11: budgetLine now ignores a failed line as dagents' task-complete does; dforge alone keeps session-to-run bindings across checkouts (bound, ownBound, arBindingAround), the run log and counters, the run-checkout cd routing and exit 7, preflight, the api-rungs and cockpit status lines, the finish-lock precheck on --force, and the budget line after each run change; dagents keeps task-complete's in-process context-size and its usage mark; both export the hook calls (pending, totalHolds, stopRun, rulingAdd, cdPrefix) through scoped, whose dagents twin ignores resolveLocal and noBudgetLine and whose totalHolds logs no hold row there; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "786ad89fae6670e2dacf36100d03cc39edf7d80a3f10837d25e5a3be444ef2cb"
   },
   "plugins/dforge/scripts/lib/core/context.mjs": {
-    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve",
-    "pin": "52e73c4df58b0b0c8d99743e74eea26209264ea33b72992c82f0e8a1cb473edf"
+    "reason": "both drop a window of another model and name it; dforge keeps its session-file source text and run boundary, dagents its wave reserve line and no budget on an unknown line past the reserve; Antigravity host is dforge-only",
+    "pin": "618639b3173e89b262047baf1f3af0f4bc809c9b4ca430d735c8403e2dce0e45"
   },
   "plugins/dforge/scripts/lib/core/env.mjs": {
     "reason": "plugin names only: DFORGE/DAGENTS seams, dforge/dagents naming",
@@ -140,24 +148,24 @@
     "pin": "af282ac4d19b4de441d231f9ab06688720dac1347a8fbde0d4868d35f05203f1"
   },
   "plugins/dforge/scripts/lib/core/in-flight.mjs": {
-    "reason": "dforge adds service and timer roles from config/services.json and reads launches from its session state file; dagents keeps the plain transcript scan",
-    "pin": "ad918a92e19d289d78728d7b28448928e133696d77d315f1e79de8bad5860901"
+    "reason": "dforge adds service and timer roles from config/services.json and reads launches from its session state file; dagents keeps the plain transcript scan; Antigravity host is dforge-only",
+    "pin": "e005c76f194bae313ab8d5f1a0fbbaf12c31a56a547bc9426647a84f9e245e40"
   },
   "plugins/dforge/scripts/lib/core/lock.mjs": {
     "reason": "dagents' copy differs only in its header comment on the variables lib/lock.sh reads",
     "pin": "f8e885d376de5eb2ba93cf33a09979c5ef62a933f2922261518a72116b35ee4b"
   },
   "plugins/dforge/scripts/lib/core/next-step.mjs": {
-    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "f253524e306523f1291d16aec2459742aada84e1292a3b6c9c28ca49e2fbe06a"
+    "reason": "both carry a claimed handoff's open questions and read the host through planIsCodex; dagents keeps its 4.x subagent mode, group review and escalation, its own planRoots, and refuses a terminal block or prints a --latest stop on open questions; dforge reads a darkmem ledger and binds auto runs with a version check and launch prefix; dforge reuses the copies its handoff write listed for the superseded sweep, keeping next-step PLAN within its process budget; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "70e83dfbee23128c0a5ce57d2c12a939d19508ba5732c4b1089eba2f7e41cfef"
   },
   "plugins/dforge/scripts/lib/core/paths.mjs": {
     "reason": "dforge adds an asynchronous spawnFoundAsync for its own callers; the EISDIR, strerror, MSYS noglob, stand-in git, fsPath and no-stdin-pipe fixes and the nativePaths scope with its reset are on both",
     "pin": "f6bd4b715076da20d504336f92208b5050b38f23d462c9a6720ae3a052500287"
   },
   "plugins/dforge/scripts/lib/core/plan.mjs": {
-    "reason": "dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, and dagents keeps every root local and also reads docs/dforge names; the resolver moved to stores.mjs in both, and both share planIsCodex; dagents alone keeps the task-text and score readers and planAmendmentsReady, which moves amendments without replacing a published file",
-    "pin": "9ed3c596f457c4a2015f0fe3e1c4659f37e48a3cc92f54e9527ed4a011452190"
+    "reason": "dforge resolves plans, ledgers and handoffs through its darkmem mirror and stores, and dagents keeps every root local and also reads docs/dforge names; the resolver moved to stores.mjs in both, and both share planIsCodex; dagents alone keeps the task-text and score readers and planAmendmentsReady, which moves amendments without replacing a published file; Antigravity host is dforge-only",
+    "pin": "1a566a66469cd8d6605ace4fa4e00ed1ff21dd3d7fd7a84e689af977ccdfd964"
   },
   "plugins/dforge/scripts/lib/core/register.mjs": {
     "reason": "Same as roadmap.mjs: dforge guards resolution calls against its darkmem store setup exiting, which dagents' local store cannot do; the fsPath fix is on both",
@@ -172,8 +180,8 @@
     "pin": "952a58f7a186e13413aaef6fff77062dd6dceb587a6d79e41f945e0cc7211bc9"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
-    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "bec28937b50dee56ce10295bb8b1fe898c24f30b2f79b068dd6e3e485b291fe5"
+    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "1754da239efd1960f25219e9c970ddb2ee588bd34ee183bddc41aaf8ec3f654f"
   },
   "plugins/dforge/scripts/lib/core/stores.mjs": {
     "reason": "dforge resolves darkmem stores; dagents keeps every root in the checkout",
@@ -184,12 +192,12 @@
     "pin": "af6b3c6a3ed7552b8574c4126635504a06803d94a8447b05f8d8ecf2cb7da127"
   },
   "plugins/dforge/scripts/lib/depth.sh": {
-    "reason": "both read the host through plan_is_codex; dagents keeps depth_name for its own callers",
-    "pin": "6a7541728bd7ac5642f6bd990a5d980b3f8c4d07cb53060b85af2de0cee753c8"
+    "reason": "both read the host through plan_is_codex; dagents keeps depth_name for its own callers; Antigravity host is dforge-only",
+    "pin": "1a443f3acce27f809f8a03661373d6ebf543a46da3badcc4946cb6b058965d00"
   },
   "plugins/dforge/scripts/lib/dforge-config.mjs": {
-    "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock",
-    "pin": "30f6ca712d6bbc18c49563ec3df1afd40c8022b1750187347e9ee2e51c1f728e"
+    "reason": "dforge has API key storage, Codex-native setting resolution, inertWhen keys and unsetting removed keys; dagents keeps the one-time pre-2.0 settings import and uses home-lock.mjs instead of the darkmem lock; Antigravity host is dforge-only",
+    "pin": "aa8efe449c47e81f53d1b1c216d029a732421170bb7a540e4e9cccb5962ca9e4"
   },
   "plugins/dforge/scripts/lib/dforge-dir.sh": {
     "reason": "dforge flags an unmigrated ~/.dr-superpowers darkmem home; dagents skips darkmem's leftovers in ~/.dr-forge and detects dforge 4 and 5 layouts; the primary-root fix is on both",
@@ -204,8 +212,8 @@
     "pin": "6c5f4e88744bd1d4f5e9b53a44efbffc271ab36d9e640791087e1cecbcd8ef75"
   },
   "plugins/dforge/scripts/lib/executor-session.sh": {
-    "reason": "dforge adds a review-off helper its gate uses; dagents sources seams.sh for its clock seam, since its lane-keeping gate rewrites the whole file instead",
-    "pin": "6a10b11fd15ea051c0029001ed42a1c596a0c8381e6722a1788ee93ad9de6514"
+    "reason": "dforge adds a review-off helper its gate uses; dagents sources seams.sh for its clock seam, since its lane-keeping gate rewrites the whole file instead; Antigravity host is dforge-only",
+    "pin": "b72248ee3e6fd31a9d170d1a1a6e9b7c979d011b018f61a89cc3a2b6ebe106c5"
   },
   "plugins/dforge/scripts/lib/finish-lock.sh": {
     "reason": "dagents still keeps fl_settled_json, which nothing calls any more; dforge removed it when its lock refusals began taking JSON from the Node port. The rest of the file is the same on both sides",
@@ -224,16 +232,16 @@
     "pin": "e8574dbd6ae9853d89e593916920a7dc5a4d256280b7b26aa5c3d0662e604155"
   },
   "plugins/dforge/scripts/lib/plan.sh": {
-    "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep",
-    "pin": "05854f0f36bc0034bfe3d1db5d5ed4f284793703bd10d12b5cd32325cdfa02ff"
+    "reason": "both read the host through plan_is_codex and move amendments without replacing a published file; dforge resolves plans and ledgers through its darkmem stores and ledger names, which dagents does not keep; Antigravity host is dforge-only",
+    "pin": "6545d8d18effeccb01764ace0bb1f33622691b93dcaaef60c0668b59a87e5978"
   },
   "plugins/dforge/scripts/lib/roots.sh": {
     "reason": "dforge resolves documents and progress through darkmem-config.mjs with mirror, shared-resolution and project helpers; dagents keeps both in the checkout and also maps docs/dforge names to docs/dagents",
     "pin": "f6b5c16d68b48d69ad1a588c1b6af4afed489452658d60400eb41efae8384b51"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
-    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "8fc68a01d57ed7ad95ce646e7448a077575b7bc4f471fa781aea18bc2d127b53"
+    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "962bdf954c23a228fb3c71a17bbdfb453f3d4be5abf60a7da2d9df9c971c4c0f"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
     "reason": "both carry the window model check; dforge's reader also serves model and launches and logs, dagents has only ss_window",
@@ -247,21 +255,25 @@
     "reason": "dforge maps the session id to its marker name with a bash substitution, avoiding a fork, where dagents pipes it through tr; both give the same name for the ASCII session ids the hooks write",
     "pin": "667b5e5a68175d3022757fe2c559ecf73b845fecc5bba19abd6efcb150c997da"
   },
+  "plugins/dforge/scripts/lib/workspace.sh": {
+    "reason": "Antigravity host is dforge-only",
+    "pin": "361babfd26af71662467808c004daa02fdf7450f19dfe82c6cc4e97085c3268d"
+  },
   "plugins/dforge/scripts/plan-amend": {
     "reason": "dagents passes --no-probe to plan-lint, whose executor-lane probe only dagents has; dforge's comment names the darkmem ledger directory; the report and lint-status fix is on both",
     "pin": "217780e22cb2336f86f8a3fd7ed84b3f0ecd2556e18b5cbd06e80f58395f44fc"
   },
   "plugins/dforge/scripts/plan-lint": {
-    "reason": "dagents keeps Implementer, Executor lanes with probe, subagent mode and parallel waves; dforge retired those, added the task-path check and resolves roots via plan_root for darkmem mirror plans",
-    "pin": "408305f9d48e35cddbfbdfdcc229ebaa3f6d3839cdf230379a096165e5559ce5"
+    "reason": "dagents keeps Implementer, Executor lanes with probe, subagent mode and parallel waves; dforge retired those, added the task-path check and resolves roots via plan_root for darkmem mirror plans; Antigravity host is dforge-only",
+    "pin": "06dfc6072182aabfc1b76e65bfbae09e3e959e6f7eed241a7d24ae08f25155e4"
   },
   "plugins/dforge/scripts/repo-audit": {
     "reason": "dforge lists and recomputes darkmem-mirror ledgers and handoffs; dagents drops the mirror and adds a dforge 4.x layout notice; every fix commit is present on both sides",
     "pin": "9198b3b815c7de3d2c50e4b1cdde829d8e67be2d8f83fc3798fe846ccabc43ba"
   },
   "plugins/dforge/scripts/review-route": {
-    "reason": "both read the host through plan_is_codex; dagents keeps the 4.x native Codex seat pairs, floor and plan shape",
-    "pin": "f3e1ad19aea419ac4bb59a04954184b2bc5355702043c120b44b851bddc80203"
+    "reason": "both read the host through plan_is_codex; dagents keeps the 4.x native Codex seat pairs, floor and plan shape; Antigravity host is dforge-only",
+    "pin": "e8f00cfc15b04d0bf2d5d301fe3c41bf7112cc0af4f238fba3632885f3c21b6b"
   },
   "plugins/dforge/scripts/run-codex-review.sh": {
     "reason": "dagents adds a light tier, auto-run quota skips, panelFailures counting and thread fields its client reads; dforge adds a reason= field to every status line and keeps the usage header",
@@ -272,8 +284,8 @@
     "pin": "004b363f9a2a8613a7d6629c09387eb873cf9e7399a42761d4fe4c33d9112072"
   },
   "plugins/dforge/scripts/seat-floor": {
-    "reason": "both read the host through plan_is_codex; dagents reads the session model from the transcript only, as it keeps no session state file",
-    "pin": "45cd6234293422c495116dcb738f77cffc81b290403422275834290c078cd313"
+    "reason": "both read the host through plan_is_codex; dagents reads the session model from the transcript only, as it keeps no session state file; Antigravity host is dforge-only",
+    "pin": "d2bb7bfb33daf15db7657c4c8ac17e5e639e80e1cd7d2fa9a39b4743d80bfed7"
   },
   "plugins/dforge/scripts/session-start.sh": {
     "reason": "dforge adds darkmem sync, store sharing, a no-node store notice, parallel probes and a skip when no config file exists; dagents adds the dforge 4.x layout notice and its own watchdog runner; deferred: without GNU timeout, dagents' open-handoff count and legacy-handoff scan come back empty and its workflow guard runs with no time limit",
@@ -284,12 +296,12 @@
     "pin": "3ea345882935f8267ce0dd1d6e18fe6340fad28fed210b9c9448b80806f24fcd"
   },
   "plugins/dforge/scripts/task-brief": {
-    "reason": "dforge has --open (ledger open line, task checks from gates), the plan-header.md pointer and the workspace refusal; dagents has delegated-task dispatch lines and risk-3 marks for Codex-native inline plans",
-    "pin": "97d5466c8659bb336d9d453764701970093848d876b1d4637018036eba5e1a7b"
+    "reason": "dforge has --open (ledger open line, task checks from gates), the plan-header.md pointer and the workspace refusal; dagents has delegated-task dispatch lines and risk-3 marks for Codex-native inline plans; Antigravity host is dforge-only",
+    "pin": "2ad2fcd2bb0f3368dfaf68fd7b5d992e728b2193638d8ca40208c271506a577b"
   },
   "plugins/dforge/scripts/task-step": {
-    "reason": "both refuse a Codex plan through plan_is_codex; dagents keeps its 4.x review, verdict, rereview and suite-check loop",
-    "pin": "3ec4fcce84a012e61ee51c83ff81f0f4f5c557816972017eea2464db3d02872f"
+    "reason": "both refuse a Codex plan through plan_is_codex; dagents keeps its 4.x review, verdict, rereview and suite-check loop; Antigravity host is dforge-only",
+    "pin": "7342729ffd1b09ad78c952d4be56196f8b773cf9a7aeff4b0911ab319977bd70"
   },
   "plugins/dforge/scripts/turn-start.sh": {
     "reason": "dforge reads its hook fields in one jq call and records the darkmem roadmap closed count each turn; dagents has no darkmem store and reads fields with CR stripped per call",
@@ -300,7 +312,7 @@
     "pin": "d363e1cf818932fe1be6cbed129b5bf6e82b26e31d0c6a2d8b9df1fa7b3cfeef"
   },
   "plugins/dforge/scripts/workspace": {
-    "reason": "dforge alone refuses a workspace while documents live in darkmem; all other workspace fixes, including the plain-launch guard, are on both sides",
-    "pin": "a24d670e9b1f3a88ca912f56f849e2c725354068e615ffd8c1611ae26cf05e40"
+    "reason": "dforge alone refuses a workspace while documents live in darkmem; all other workspace fixes, including the plain-launch guard, are on both sides; Antigravity host is dforge-only",
+    "pin": "c8aaa26e1312eb78f1cd0b3aafcb3dd6708f624a7812a583622ff0cc2c7a899c"
   }
 }

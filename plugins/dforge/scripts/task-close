@@ -3,7 +3,7 @@
 # the ledger to darkmem when that is on, and, in an auto run, record the
 # completion and list the decisions waiting for the Fable batch.
 #
-# Usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT]
+# Usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]
 # CHECKPOINT is the text after the dash on the complete line:
 #   done: …; verified: …; remaining: …; discovered: …; assumptions: …
 # TEXT goes where `unreviewed` would: `review clean; scores …` or `K parked`.
@@ -25,15 +25,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 die() { echo "task-close: $1" >&2; exit "${2:-2}"; }
 
-review="unreviewed"
+review="unreviewed" host=""
 args=()
 while [ $# -gt 0 ]; do
   case $1 in
-    --review) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT]"; review=$2; shift 2 ;;
+    --review) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"; review=$2; shift 2 ;;
+    --host) [ $# -ge 2 ] && [ "$2" = antigravity ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"; host=$2; shift 2 ;;
     *) args+=("$1"); shift ;;
   esac
 done
-[ ${#args[@]} -eq 3 ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT]"
+[ ${#args[@]} -eq 3 ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"
 plan_arg=${args[0]} n=${args[1]} checkpoint=${args[2]}
 [[ $n =~ ^[0-9]+$ ]] || die "N must be a task number: $n"
 # A label counts only where a field starts: `undone:` is not `done:`.
@@ -65,9 +66,12 @@ plan_amendments_ready "$plan"
 plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null || die "an amendment does not apply; run plan-lint" 4
 plan_task_text "$src" "$n" >/dev/null || die "no Task $n in $plan" 3
 
-if plan_is_codex "$(plan_header "$src")" && [ "$review" = unreviewed ] &&
+if plan_is_native "$(plan_header "$src")" && [ "$review" = unreviewed ] &&
    plan_task_text "$src" "$n" | plan_eval_lines | grep -Eq 'risk[[:space:]]*=[[:space:]]*3([,;[:space:]]|$)'; then
-  die "Codex risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+  if plan_is_codex "$(plan_header "$src")"; then
+    die "Codex risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+  fi
+  die "native risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
 fi
 
 [ -f "$ledger" ] || die "no ledger for $plan; run task-brief --open first" 3
@@ -121,7 +125,7 @@ budget() {
 }
 
 rc=0 auto=0 budget_out=""
-AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}} ar_version_check
+AR_SESSION=${AR_SESSION:-$(session_claude)} ar_version_check
 if [ "$ar_status" -eq 0 ]; then
   auto=1
   # Measured before the completion is recorded, so the close row comes first;
@@ -156,5 +160,9 @@ fi
 if plan_is_codex "$(plan_header "$src")" && [ "$rc" -eq 0 ] &&
    [ -n "${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}}" ]; then
   bash "$HERE/codex-session" checkpoint "$plan" "$n" || rc=1
+fi
+case $(session_current) in agy-*) host=antigravity ;; esac
+if [ "$host" = antigravity ] && [ "$rc" -eq 0 ]; then
+  bash "$HERE/antigravity-session" checkpoint "$plan" "$n" || rc=1
 fi
 exit "$rc"

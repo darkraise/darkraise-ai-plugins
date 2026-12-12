@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { after, before, test } from 'node:test';
@@ -518,3 +518,29 @@ for (const [name, body, want] of LEDGER_BLOCKED) {
     assert.equal(P.ledgerBlocked(file).map((n) => `${n} `).join(''), want);
   });
 }
+
+const HOST_ROWS = [
+  ['# P\n\n**Goal:** x\n', 'claude'],
+  ['# P\n\nHost: codex\n', 'codex'],
+  ['# P\n\n**Host:** antigravity\n', 'antigravity'],
+  ['# P\n\n```\nHost: antigravity\n```\n', 'claude'],
+  ['# P\n\nHost: gemini\n', 'unknown'],
+];
+test('planHost twins', () => {
+  for (const [header, want] of HOST_ROWS) {
+    assert.equal(P.planHost(header), want, header);
+    const shell = execFileSync('bash', ['-c', '. lib/plan.sh; plan_host "$H"'], { cwd: SCRIPTS, env: { ...process.env, H: header }, encoding: 'utf8' }).trim();
+    assert.equal(shell, want, `plan_host: ${header}`);
+    const native = want === 'codex' || want === 'antigravity';
+    assert.equal(P.planIsNative(header), native, header);
+    const status = spawnSync('bash', ['-c', '. lib/plan.sh; plan_is_native "$H"'], { cwd: SCRIPTS, env: { ...process.env, H: header } }).status;
+    assert.equal(status === 0, native, `plan_is_native: ${header}`);
+  }
+});
+
+test('planExecutionPair', () => {
+  assert.deepEqual(P.planExecutionPair('# P\n\n**Execution:** inline — antigravity gemini-4-carbon / high — heaviest task scores 6\n'), { host: 'antigravity', model: 'gemini-4-carbon', effort: 'high' });
+  assert.deepEqual(P.planExecutionPair('# P\n\n**Execution:** inline — codex gpt-6.2-sol / high — x\n'), { host: 'codex', model: 'gpt-6.2-sol', effort: 'high' });
+  assert.deepEqual(P.planExecutionPair('# P\n\n**Execution:** inline -- `antigravity gemini-4-neon / xhigh` - y\n'), { host: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' });
+  assert.equal(P.planExecutionPair('# P\n\n**Execution:** inline — `claude --model opus --effort high` — x\n'), null);
+});

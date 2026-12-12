@@ -6,9 +6,10 @@ from memory during execution. Do this after the tasks are drafted and before
 the plan is committed. Retrofitting an existing plan is the same process: read
 it, score each task, and add the lines.
 
-**Codex host:** follow [native-codex.md](../../../reference/native-codex.md) — its
-`codex-v5` selector, plan headers and conversion rules replace the Claude
-floor table below.
+**Native host:** on Codex or Antigravity, follow [native-host.md](../../../reference/native-host.md)
+and the host's profile ([native-codex.md](../../../reference/native-codex.md),
+[native-antigravity.md](../../../reference/native-antigravity.md)) — its routing
+policy, plan headers and conversion rules replace the Claude floor table below.
 
 1. **Score** each task on the four axes in
    [ladder.md](../../../reference/ladder.md) — files, spec completeness,
@@ -21,7 +22,7 @@ floor table below.
 2. **Apply Rule S before the table.** On a Claude plan, if
    `files + spec + coupling >= 6`, split the task where a reviewer could
    reject one half while approving the other, and re-score both halves; on a
-   `Host: codex` plan, if it is `>= 4`, do the same. If `spec = 3`, the
+   native plan, if it is `>= 4`, do the same. If `spec = 3`, the
    approach is undecided: settle it with dforge:selecting-approaches, rewrite
    the task with the decision in its steps, and re-score. Never answer a
    reducible axis with a bigger model.

@@ -20,8 +20,8 @@ is. Buying capability to cover a decomposition defect keeps the defect and pays
 for it. If a task keeps failing Rule S no matter how you split it, that is a
 real finding about the work - say so in the plan rather than scoring around it.
 Rule S caps a compliant Claude total at 8 (`reducible <= 5` plus risk 3), which
-is why the execution floor table stops there; a `Host: codex` plan keeps
-`reducible <= 3`. See [ladder.md](../../../reference/ladder.md).
+is why the execution floor table stops there; a native (`Host: codex` or
+`Host: antigravity`) plan keeps `reducible <= 3`. See [ladder.md](../../../reference/ladder.md).
 
 ## Why the heading form matters
 

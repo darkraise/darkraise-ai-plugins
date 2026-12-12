@@ -3,7 +3,7 @@ name: writing-plans
 description: Use when you have a spec or requirements for a multi-step task, before touching code
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Writing Plans
@@ -44,7 +44,7 @@ into sub-project specs during brainstorming. If it wasn't, suggest breaking this
 into separate plans — one per subsystem. Each plan should produce working,
 testable software on its own.
 Under `autoRun=on` the spec covers the whole request by design: write one plan for it, never suggest a split,
-and take a later change of scope through the ruling seat's AMEND path. On Codex, follow [the native controller](../../reference/codex-auto-run.md).
+and take a later change of scope through the ruling seat's AMEND path. On Codex, follow the native controller ([native-codex.md](../../reference/native-codex.md)); on Antigravity the unattended auto run is not available yet ([native-antigravity.md](../../reference/native-antigravity.md)).
 
 ## File Structure
 
@@ -91,7 +91,7 @@ code and is scored with spec 2 (Score every task, step 1).
 `### Task` heading is the header. The executing session reads only the header
 and one task's brief at a time. A brief points at the header file
 (`plan-header.md`) for the Global Constraints and Contracts; a brief for a
-risk-3 task, or on a `Host: codex` plan, carries them.
+risk-3 task, or on a native (`Host: codex` or `Host: antigravity`) plan, carries them.
 
 ```markdown
 # [Feature Name] Implementation Plan
@@ -157,10 +157,14 @@ Task N contains the verifying step. When the spec's riskiest assumption reads
 
 Read [task-check-line.md](references/task-check-line.md) before you write the header's Task check and Integration check lines.
 
-Codex plans also carry `Host: codex` and `Routing policy: codex-v5` lines
-([native-codex.md](../../reference/native-codex.md)), and their Execution line
-names the native pair:
-`**Execution:** inline — codex <model> / <effort> — <why>`.
+Native plans also carry a `Host:` and a `Routing policy:` line, and their
+Execution line names the native pair: on Codex `Host: codex`,
+`Routing policy: codex-v5` and
+`**Execution:** inline — codex <model> / <effort> — <why>`
+([native-codex.md](../../reference/native-codex.md)); on Antigravity
+`Host: antigravity`, `Routing policy: antigravity-v1` and
+`**Execution:** inline — antigravity <model> / <effort> — <why>`
+([native-antigravity.md](../../reference/native-antigravity.md)).
 That pair runs the main session for the whole plan, and names the execution
 tier at its highest weighted routing score. `scripts/plan-lint` warns on any other pair,
 and errors on an inline pair below that score.
@@ -244,9 +248,9 @@ constant the spec names. A contract whose test would still pass with
 `return <constant>` or with the implementation deleted is a plan failure:
 `plan-review.md` scores it LOW.
 
-On a Codex host, tasks keep the code-given shape: Step 1 carries the complete
+On a native host (Codex or Antigravity), tasks keep the code-given shape: Step 1 carries the complete
 test code, and Step 3 is **Write the implementation** and carries every line
-of it, because [native-codex.md](../../reference/native-codex.md) keeps Rule S
+of it, because [native-host.md](../../reference/native-host.md) keeps Rule S
 at `reducible >= 4`.
 
 Step 1's test sits at the lowest layer that can fail for the task's change. Plan
@@ -297,7 +301,7 @@ Every step must contain the actual content an engineer needs. These are
 - "Write tests for the above" (without a test contract for each test)
 - "Similar to Task N" (repeat the test contract or the description — the
   engineer may be reading tasks out of order)
-- A test contract that names no exact asserted result (on a `Host: codex`
+- A test contract that names no exact asserted result (on a native
   plan, a test step without its complete test code)
 - References to types, functions, or methods not defined in any task
 

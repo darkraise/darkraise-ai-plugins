@@ -66,7 +66,11 @@ ctx_candidates() {
 # transcript never outranks the running session's record.
 ctx_find_transcript() {
   CTX_TRANSCRIPT="" CTX_SOURCE=""
-  local cands c key rec tp sid newest own="${CLAUDE_CODE_SESSION_ID:-}"
+  local cands c key rec tp sid newest own
+  # No agy transcript reader exists yet, so any transcript or rollout found
+  # from an Antigravity conversation belongs to another session.
+  [ -z "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || return 1
+  own=$(session_claude)
   if [ -n "$own" ]; then
     CTX_TRANSCRIPT=$(ar_transcript "$own") || { CTX_TRANSCRIPT=""; return 1; }
     CTX_SOURCE=record
@@ -150,10 +154,12 @@ ctx_model() {
   printf '%s' "$out"
 }
 
-# ctx_window_sid — the session whose window is read: CLAUDE_CODE_SESSION_ID,
+# ctx_window_sid — the session whose window is read: the Claude session id,
 # else the transcript's name.
 ctx_window_sid() {
-  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
+  local own
+  own=$(session_claude)
+  if [ -n "$own" ]; then printf '%s' "$own"
   elif [ -n "${CTX_TRANSCRIPT:-}" ]; then basename "$CTX_TRANSCRIPT" .jsonl
   fi
 }
@@ -258,6 +264,7 @@ ctx_rollout_files() {
 # codex_exec/exec, and the codex plugin's app-server tags them "Claude Code".
 ctx_find_rollout() {
   CTX_ROLLOUT=""
+  [ -z "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || return 1
   local sessions cands f cwd n=0
   ctx_have_jq || return 1
   sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
@@ -482,7 +489,7 @@ ctx_line() {
     if [ "$mode" = relaxed ]; then limit=final finishing=1; else limit=hard; fi
   fi
   if [ "${1:-}" != plan ]; then
-    AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+    AR_SESSION=${AR_SESSION:-$(session_claude)}
     if ar_bound; then
       # The check after the last task's complete line starts the final phase.
       [ "${1:-}" != final ] || ar_enter_final || true
@@ -497,7 +504,7 @@ ctx_line() {
     if ctx_find_transcript; then claude=$CTX_TRANSCRIPT; fi
     # A session id whose own record was found names the caller: a Codex
     # session in the same checkout must not take its budget line.
-    if [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] || [ "$CTX_SOURCE" != record ]; then
+    if [ -z "$(session_claude)" ] || [ "$CTX_SOURCE" != record ]; then
       if ctx_find_rollout; then rollout=$CTX_ROLLOUT; fi
     fi
   fi

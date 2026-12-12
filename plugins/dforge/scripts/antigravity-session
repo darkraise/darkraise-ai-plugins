@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Native session preferences, independent of Claude's hooks and global settings.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib/native-path.sh"
+exec node "$(dr_native_path "$HERE/lib/native-session.mjs")" antigravity "$@"

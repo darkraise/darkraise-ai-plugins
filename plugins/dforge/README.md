@@ -382,6 +382,49 @@ machine with no Git Bash, where the command is meaningless, and with it the
 user gets Claude Code's actionable "requires bash but Git Bash was not found"
 message instead.
 
+## Antigravity
+
+dforge runs on Antigravity (`agy`) as a native host: the session implements
+every task itself, and judges run as Antigravity subagents. The release job
+publishes an Antigravity package built from this plugin
+(`scripts/build-antigravity.mjs`) on the `antigravity` branch and as
+`dforge-agy-v<X>` tags. Install the latest package, or pin a release:
+
+```bash
+agy plugin install https://github.com/darkraise/darkraise-ai-plugins/tree/antigravity/antigravity/dforge
+agy plugin install https://github.com/darkraise/darkraise-ai-plugins/tree/dforge-agy-v<X>/antigravity/dforge
+```
+
+To update, run the install command again: agy replaces the existing
+installation, and your enable or disable choice survives it. Start with
+[Antigravity startup](reference/antigravity-startup.md) and read
+[native-antigravity.md](reference/native-antigravity.md).
+
+- **Gemini only.** Plans carry `Host: antigravity` and the `antigravity-v1`
+  routing policy, which maps the weighted task score to Gemini 4 Hydrogen,
+  Carbon or Neon at an effort. Judges run as `dforge-judge` at tier `pro`,
+  or as `dforge-judge-inherit` on the session's own model when the plan's
+  Execution pair ranks 6 or higher; `dforge-acceptance-qa` runs at `pro`. The
+  external Codex and agy review lanes are off on this host.
+- **Count-rule handoffs.** There is no context-budget verdict: a session hands
+  off after every 3 completed tasks, or after a task that needed 3 or more fix
+  rounds (`scripts/antigravity-session checkpoint`). Settings live in
+  `scripts/antigravity-config`.
+- **No cockpit pane.** The Claude Code cockpit, its notifications and the
+  attribution guard do not run on Antigravity.
+- **No unattended auto run.** The auto run is not available on Antigravity;
+  run plans interactively.
+- **The sandbox.** In agy's `auto` mode the sandbox is not a boundary: the
+  agent can set BypassSandbox on a command and agy runs it without asking.
+  Sandboxed git commits fail, because `.git` is read-only inside the sandbox,
+  and the sandbox has no network. agy's default mode asks before most
+  commands, but on agy 1.5.30 some (`node --test`) ran without a prompt, and
+  a command you allow runs outside the sandbox with the access it asked for.
+- **Windows** needs `bash` on `PATH` (Git for Windows): the SessionStart hook
+  runs `bash ./scripts/antigravity-session-start`.
+- **Validated on agy 1.5.29 and 1.5.30** (the CLI). The Antigravity IDE and the 2.0 app
+  are untested.
+
 ## One workflow plugin at a time
 
 dforge, dagents and dflow each own a whole workflow: their hooks, skills and
@@ -1516,8 +1559,9 @@ The ui-ux suites — `ui-proof.test.sh`, `ui-lint.test.sh` (one failing and one 
 
 `reference/ladder.md` holds the raw rubric, Rule S, the Claude execution floor
 table, and the external judge tables. Native Codex reads
-`reference/codex-routing.json`; `reference/native-codex.md` explains its weighted
-score, request format, and plan conversion.
+`reference/codex-routing.json`; `reference/native-host.md` explains the weighted
+score and the Evaluation request format, and `reference/native-codex.md` the
+Codex models.
 
 `reference/executors/` holds one JSON entry per external reviewer family and
 `scripts/executors` is the only reader of it: `executors ranked` prints every

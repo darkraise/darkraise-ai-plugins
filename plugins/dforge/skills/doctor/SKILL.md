@@ -5,7 +5,7 @@ description: Use when something in the workspace is broken, the pane warns (a st
 
 # Doctor
 
-**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner) instead of assuming `AskUserQuestion` is available. Required questions wait for an answer.
+**Native questions:** Before asking on a native host, follow its question policy ([Codex](../using-dforge/references/codex-tools.md#asking-your-human-partner), [Antigravity](../using-dforge/references/antigravity-tools.md#asking-your-human-partner)) instead of assuming `AskUserQuestion` is available. Required questions wait for an answer.
 
 **Announce at start:** "I'm using the doctor skill to check this workspace and fix what it finds."
 
@@ -29,7 +29,7 @@ using-dforge §Session Budget).
    `would fix:` line in the question as the preview. Say that a pruned
    worktree record cannot be restored, and that a stopped run can be resumed
    (`↻ Resume run` in the pane, or `scripts/auto-run resume --run <id>`).
-   On Codex, ask in plain text and wait for the answer. On no, change
+   On a native host (Codex or Antigravity), ask in plain text and wait for the answer. On no, change
    nothing: report the preview's `left:` lines and stop.
 4. **Apply.** On yes, run `bash <plugin-root>/scripts/doctor`. Add one
    `--stop-stale <id>` for each `would fix: stop auto run <id> (…)` line of

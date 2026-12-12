@@ -336,3 +336,43 @@ test('no reader names latest.md', () => {
     .filter(rel => /latest\.md|latest_file|latestFile/.test(readFileSync(resolve(root, rel), 'latin1')));
   assert.deepEqual(named, []);
 });
+test('session id readers go through the helper', () => {
+  const scripts = resolve(root, 'plugins/dforge/scripts');
+  const readers = [];
+  const walk = dir => {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) { walk(path); continue; }
+      const code = readFileSync(path, 'utf8').split('\n')
+        .filter(line => !/^\s*(#|\/\/)/.test(line) && line.includes('CLAUDE_CODE_SESSION_ID'));
+      if (code.length) readers.push(relative(scripts, path).split(sep).join('/'));
+    }
+  };
+  walk(scripts);
+  assert.deepEqual(readers.sort(),
+    ['lib/codex-rpc.mjs', 'lib/core/auto-run.mjs', 'lib/core/session.mjs', 'lib/core/usage-marker.mjs', 'lib/session-live.sh',
+      'lib/usage-marker.sh', 'workspace'].sort());
+});
+test('A21 only Codex files name Codex tools', () => {
+  const plugin = resolve(root, 'plugins/dforge');
+  const exempt = new Set(['reference/native-codex.md', 'reference/codex-startup.md', 'reference/codex-auto-run.md',
+    'reference/codex-cockpit.md', 'skills/using-dforge/references/codex-tools.md']);
+  const pattern = /spawn_agent|codex-auto|codex-session|codex-config/;
+  const files = [];
+  const walk = rel => {
+    for (const name of readdirSync(resolve(plugin, rel)).sort()) {
+      const child = `${rel}/${name}`;
+      if (statSync(resolve(plugin, child)).isDirectory()) walk(child);
+      else if (name.endsWith('.md')) files.push(child);
+    }
+  };
+  walk('skills');
+  walk('reference');
+  const naming = files
+    .filter(rel => !exempt.has(rel) && !/^skills\/codex-(auto-run|cockpit)\//.test(rel))
+    .filter(rel => {
+      const text = readFileSync(resolve(plugin, rel), 'utf8');
+      return pattern.test(text);
+    });
+  assert.deepEqual(naming, []);
+});
