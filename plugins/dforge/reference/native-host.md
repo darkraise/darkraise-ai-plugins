@@ -151,7 +151,10 @@ provide it; instruction-only review is unavailable.
 
 ### Judges and process roles
 
-Judges start at the host's judge floor or above. For rubric routing, evaluate
+Judges start at the host's judge floor or above. A host profile that cannot
+reach its floor for some seats names those seats and the model they run as.
+The session then records the shortfall in the ledger rather than substituting
+a model from another provider. For rubric routing, evaluate
 the bounded review brief itself. An implementer task with spec=3 must first
 receive approach work; do not submit its unresolved implementation axes as a
 judge assignment or invent passing axes. Every review uses a separate agent

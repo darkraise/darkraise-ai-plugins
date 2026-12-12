@@ -80,10 +80,16 @@ On every other plan, and before a plan exists, they dispatch `dforge-judge` at
 `pro`. `inherit` follows the session's model, so put the session on the plan's
 Gemini pair before a review is dispatched; no seat spends Claude-via-agy quota.
 
-On a plan ranked below 6, the judge runs below the owner's judge floor on
-either tier: the `pro` tier is not a fixed model. Under a
-`gemini-4-hydrogen-low` parent, `pro` resolved to
-`gemini-4-hydrogen-tiered-xhigh`, which is below `gemini-4-carbon-high`.
+The Antigravity judge floor is `gemini-4-carbon-high` (the owner's agy judge
+floor, 2026-12-07). This profile meets it only on plans ranked 6 or higher,
+where `dforge-judge-inherit` runs as the session's model. On every other plan,
+and before a plan exists, review seats run below the floor on either tier:
+`pro` is not a fixed model, and it resolved to `gemini-4-hydrogen-tiered-xhigh`
+under both a `gemini-4-hydrogen-low` and a `gemini-4-carbon-high` parent (agy
+1.5.29-1.5.30, 2026-12-12). `inherit` would sit below the floor too, because a
+low-ranked plan's session runs on that plan's pair. This is a known gap that
+the owner has not yet ruled on. Record it in the per-plan ledger line as
+`judge-tier=pro (<model observed>, below floor)`.
 
 Write one ledger line per plan recording the seat, either
 `restriction=enforced, judge-tier=inherit (<session model>)` or
