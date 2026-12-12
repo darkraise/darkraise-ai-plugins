@@ -88,3 +88,10 @@ plan without `Host: codex` as a Claude plan. Native-to-Claude conversion uses th
 preview and approval process of the plugin's README.md §Migrating Codex plans
 to codex-v5: preserve raw axes and previous assignments, and explicitly
 recalculate Claude's unweighted total for its own policy.
+
+## Host scripts
+
+The Codex session script is `scripts/codex-session`, its config script
+`scripts/codex-config`, and its controller `scripts/codex-auto`
+([native-host.md §Host scripts](native-host.md#host-scripts) lists the other
+hosts).
