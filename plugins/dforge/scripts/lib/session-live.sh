@@ -69,10 +69,10 @@ session_beat_age() {
 # session_gone SESSION — status 0 when the session is gone, SESSION_GONE_REASON
 # saying why: its cockpit beat is older than AR_BEAT_SECONDS, or, with no beat
 # file, its transcript was not written within AR_STALE_MINUTES or it has none;
-# a Codex session, as session_codex_idle says. Status 1 when it is live.
+# a Codex or agy- session, as session_codex_idle or session_agy_idle say. Status 1: live.
 session_gone() {
   local sid=$1 tp age mtime
-  SESSION_GONE_REASON=""; case $sid in codex-*) session_codex_idle "${sid#codex-}" || return 1; return 0 ;; esac
+  SESSION_GONE_REASON=""; case $sid in codex-*) session_codex_idle "${sid#codex-}" || return 1; return 0 ;; agy-*) session_agy_idle "${sid#agy-}"; [ $? -ne 1 ]; return ;; esac
   if [ -z "$sid" ]; then SESSION_GONE_REASON="no session"; return 0; fi
   if [ -f "$(session_beat_file "$sid")" ]; then
     if ! age=$(session_beat_age "$sid"); then SESSION_GONE_REASON="beat unreadable"; return 0; fi
@@ -126,6 +126,12 @@ session_dead() {
       # No rollout found (status 2) falls through to the RUNFILE rule.
       session_codex_idle "${sid#codex-}"
       case $? in 0) return 0 ;; 1) return 1 ;; esac
+      ;;
+    agy-*)
+      # No conversation log (status 2) falls through to the RUNFILE rule.
+      session_agy_idle "${sid#agy-}"
+      case $? in 0) return 0 ;; 1) return 1 ;; esac
+      SESSION_GONE_REASON=""
       ;;
   esac
   if tp=$(session_transcript "$sid"); then
@@ -213,7 +219,7 @@ session_codex_idle() {
 # `ended` alone, with a grace, so a manual /clear does not hasten a run stop.
 session_claim_gone() {
   local line
-  case $1 in codex-* | '') ;; *)
+  case $1 in codex-* | agy-* | '') ;; *)
     line=$(sed -n 2p "$(session_beat_file "$1")" 2>/dev/null | tr -d '\r')
     if [[ $line =~ ^(ended|left)\ [0-9]+$ ]]; then SESSION_GONE_REASON=${line%% *}; return 0; fi ;;
   esac
@@ -228,8 +234,61 @@ _LOADED_SESSION_LIVE=${BASH_SOURCE[0]}
 # interactive Codex session idle past the bound reads as gone, as a Claude
 # session with no cockpit does after AR_STALE_MINUTES.
 session_current() {
-  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
+  if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then session_agy_current
+  elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then printf '%s' "$CLAUDE_CODE_SESSION_ID"
   elif [[ ${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}} =~ ^[A-Za-z0-9_-]+$ ]]; then
     printf 'codex-%s' "${CODEX_THREAD_ID:-$CODEX_SESSION_ID}"
   fi
+}
+
+# New functions stay below every line the recorded twin fixtures pin.
+
+# session_agy_current — agy-<ANTIGRAVITY_CONVERSATION_ID>, or nothing for a
+# malformed id: an Antigravity conversation never falls back to another host.
+session_agy_current() {
+  [[ $ANTIGRAVITY_CONVERSATION_ID =~ ^[A-Za-z0-9_-]+$ ]] && printf 'agy-%s' "$ANTIGRAVITY_CONVERSATION_ID"
+  return 0
+}
+
+# session_claude — the Claude session id, for Claude-only purposes; nothing
+# inside an Antigravity conversation.
+session_claude() {
+  [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || printf '%s' "${CLAUDE_CODE_SESSION_ID:-}"
+  return 0
+}
+
+# session_agy_native ID — status 0 when an Antigravity run record
+# (~/.dforge/antigravity-runs/<key>/<run>/state.json) that is not stopped
+# names session ID.
+session_agy_native() {
+  local runs f
+  runs=("$HOME"/.dforge/antigravity-runs/*/*/state.json)
+  [ -f "${runs[0]}" ] || return 1
+  while IFS= read -r f; do
+    [ "$(_session_jq -r --arg id "$1" 'select(.sessionId == $id and .status != "stopped") | "live"' < "$f" 2>/dev/null)" != live ] || return 0
+  done < <(grep -l -F -e "$1" "${runs[@]}" 2>/dev/null)
+  return 1
+}
+
+# session_agy_idle ID — status 1 while the agy conversation ID is live (a run
+# record names it, or a file under one product's brain/ID/.system_generated/
+# logs/ was written within session_codex_idle_bound); status 0 when its logs
+# are older, SESSION_GONE_REASON naming the newest one's age; status 2, the
+# reason "no beat, no transcript", when it has no log.
+session_agy_idle() {
+  local d dir bound f mtime newest=""
+  ! session_agy_native "$1" || return 1
+  [[ $1 =~ ^[A-Za-z0-9_-]+$ ]] || { SESSION_GONE_REASON="no beat, no transcript"; return 2; }
+  session_codex_idle_bound; bound=$_SESSION_CODEX_IDLE_MINUTES
+  for d in antigravity-cli antigravity antigravity-ide; do
+    dir="$HOME/.gemini/$d/brain/$1/.system_generated/logs"
+    [ -d "$dir" ] || continue
+    [ -z "$(find "$dir" -type f ! -mmin +"$bound" 2>/dev/null)" ] || return 1
+    while IFS= read -r f; do
+      mtime=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || continue
+      [ -n "$newest" ] && [ "$mtime" -le "$newest" ] || newest=$mtime
+    done < <(find "$dir" -type f 2>/dev/null)
+  done
+  [ -n "$newest" ] || { SESSION_GONE_REASON="no beat, no transcript"; return 2; }
+  SESSION_GONE_REASON="no beat, transcript idle $(session_age_text $(( $(date +%s) - newest )))"
 }

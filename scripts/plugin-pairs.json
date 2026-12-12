@@ -152,8 +152,8 @@
     "pin": "952a58f7a186e13413aaef6fff77062dd6dceb587a6d79e41f945e0cc7211bc9"
   },
   "plugins/dforge/scripts/lib/core/session.mjs": {
-    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "a483761622c6e15d7564f09a55a8452034d3ad912e2cbdbac017a64e24c7133b"
+    "reason": "both carry the window model check; dforge reads through ssRead and logs the mismatch, dagents reads the file directly; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "5aa9e9066b6485cfadf9b0d9e5573204bf9cea20c55b6ded394b2e91b3d1c2db"
   },
   "plugins/dforge/scripts/lib/core/usage-marker.mjs": {
     "reason": "dagents adds umMarkRequest to read the USAGE_MARK request variables for its callers; the spawnFound fix is on both",
@@ -208,8 +208,8 @@
     "pin": "654d6588aa3eb3059a32d64ea71e9d0848c8f0092880f9991297d1d2c8589218"
   },
   "plugins/dforge/scripts/lib/session-live.sh": {
-    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
-    "pin": "8fc68a01d57ed7ad95ce646e7448a077575b7bc4f471fa781aea18bc2d127b53"
+    "reason": "dforge alone keeps a Codex thread live while a native run record names it; dagents has no native runs; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; Antigravity host is dforge-only",
+    "pin": "962bdf954c23a228fb3c71a17bbdfb453f3d4be5abf60a7da2d9df9c971c4c0f"
   },
   "plugins/dforge/scripts/lib/session-state.sh": {
     "reason": "both carry the window model check; dforge's reader also serves model and launches and logs, dagents has only ss_window",
