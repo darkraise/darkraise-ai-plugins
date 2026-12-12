@@ -141,6 +141,10 @@ bash "$ROUTE" plan.md --task 9 >/dev/null 2>&1; check "task: a missing task exit
 bash "$ROUTE" plan.md >/dev/null 2>&1; check "usage: exit 2" "$?" "2"
 { printf 'Host: codex\n\n'; cat plan.md; } > codex.md
 bash "$ROUTE" codex.md --task 1 >/dev/null 2>&1; check "a Codex-host plan exits 2" "$?" "2"
+{ printf 'Host: antigravity\n\n'; cat plan.md; } > agy.md
+out=$(bash "$ROUTE" agy.md --task 1 2>&1); status=$?
+check "an Antigravity-host plan exits 2 naming the native reference" "$status|$out" \
+  "2|lens-route: a Host: antigravity plan routes reviews through reference/native-antigravity.md"
 printf '%s\n' '# Split' '' '## Task index' '' '4. split' '' '### Task 4: split' '' '**Lenses:** lang-bash' '' \
   '#### Part A: a' '' '**Evaluation:** files 0 - spec 0 - coupling 0 - risk 3 = 3' '**Lenses:** security' '' \
   '#### Part B: b' '' '**Evaluation:** files 0 - spec 0 - coupling 0 - risk 3 = 3' '**Lenses:** test-quality, security' > split.md

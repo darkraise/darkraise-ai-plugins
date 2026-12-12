@@ -4568,6 +4568,26 @@
     "stderr": "",
     "stdout": "<TMP>/wt\n<TMP:long-fwd>/wt\n<TMP:long-fwd>/main\n"
   },
+  "ctx_candidates: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_candidates in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/main\n<TMP:long-fwd>/main\n<TMP:long-fwd>/main\n"
+  },
+  "ctx_candidates: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_candidates in <TMP>/norun with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/norun\n<TMP:long-fwd>/norun\n<TMP:long-fwd>/norun\n"
+  },
+  "ctx_candidates: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_candidates in <TMP>/outside with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/outside\n"
+  },
+  "ctx_candidates: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_candidates in <TMP>/wt with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP>/wt\n<TMP:long-fwd>/wt\n<TMP:long-fwd>/main\n"
+  },
   "ctx_candidates: export CLAUDE_CODE_SESSION_ID='none'; ctx_candidates in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
@@ -6284,6 +6304,26 @@
     "stderr": "",
     "stdout": "1|\n"
   },
+  "ctx_find_rollout: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1|\n"
+  },
+  "ctx_find_rollout: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/norun with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1|\n"
+  },
+  "ctx_find_rollout: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/outside with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1|\n"
+  },
+  "ctx_find_rollout: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/wt with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1|\n"
+  },
   "ctx_find_rollout: export CLAUDE_CODE_SESSION_ID='none'; ctx_find_rollout; printf '%s|%s\\n' $? \"$CTX_ROLLOUT\" in <TMP>/main with {}": {
     "status": 0,
     "stderr": "",
@@ -6430,6 +6470,26 @@
     "stdout": "0|<HOME:usertemp>/.claude/projects/p/o375.jsonl|record\n"
   },
   "ctx_find_transcript:  ctx_find_transcript; printf '%s|%s|%s\\n' $? \"$CTX_TRANSCRIPT\" \"$CTX_SOURCE\" in <TMP>/wt with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1||\n"
+  },
+  "ctx_find_transcript: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_transcript; printf '%s|%s|%s\\n' $? \"$CTX_TRANSCRIPT\" \"$CTX_SOURCE\" in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1||\n"
+  },
+  "ctx_find_transcript: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_transcript; printf '%s|%s|%s\\n' $? \"$CTX_TRANSCRIPT\" \"$CTX_SOURCE\" in <TMP>/norun with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1||\n"
+  },
+  "ctx_find_transcript: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_transcript; printf '%s|%s|%s\\n' $? \"$CTX_TRANSCRIPT\" \"$CTX_SOURCE\" in <TMP>/outside with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "1||\n"
+  },
+  "ctx_find_transcript: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_find_transcript; printf '%s|%s|%s\\n' $? \"$CTX_TRANSCRIPT\" \"$CTX_SOURCE\" in <TMP>/wt with {}": {
     "status": 0,
     "stderr": "",
     "stdout": "1||\n"
@@ -34844,6 +34904,26 @@
     "stdout": ""
   },
   "ctx_primary_root:  ctx_primary_root in <TMP>/wt with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main\n"
+  },
+  "ctx_primary_root: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_primary_root in <TMP>/main with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/main\n"
+  },
+  "ctx_primary_root: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_primary_root in <TMP>/norun with {}": {
+    "status": 0,
+    "stderr": "",
+    "stdout": "<TMP:long-fwd>/norun\n"
+  },
+  "ctx_primary_root: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_primary_root in <TMP>/outside with {}": {
+    "status": 1,
+    "stderr": "",
+    "stdout": ""
+  },
+  "ctx_primary_root: export ANTIGRAVITY_CONVERSATION_ID='c1'; export CLAUDE_CODE_SESSION_ID='o150'; export CODEX_HOME='<TMP>/codex'; ctx_primary_root in <TMP>/wt with {}": {
     "status": 0,
     "stderr": "",
     "stdout": "<TMP:long-fwd>/main\n"

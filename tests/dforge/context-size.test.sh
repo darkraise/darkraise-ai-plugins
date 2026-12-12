@@ -76,6 +76,9 @@ record s-1 "$T"
 run
 check "record: exit 0" "$status" "0"
 check "record: line" "$out" "budget: 285k of 465k (61%) — ok — source: record"
+ANTIGRAVITY_CONVERSATION_ID=c1 CLAUDE_CODE_SESSION_ID=s-1 run
+check "antigravity: another session's record is never measured" "$status|$out" \
+  "3|budget: unknown — unknown — no transcript found"
 
 # --- over budget ---
 asst 500000 > "$T"

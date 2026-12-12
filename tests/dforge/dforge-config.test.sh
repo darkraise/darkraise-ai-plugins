@@ -619,5 +619,36 @@ printf '{"codexLane":false}\n' > "$FILE"
 timeout 20 bash "$CMD" repair --auto > /dev/null 2>&1; rc2=$?
 check "repair: a backup named 2^53-1 is not ours: a second repair ends too" "$rc1 $rc2 $(jq -c . "$FILE" | tr -d '\r')" "0 0 {}"
 
+# --- Antigravity settings: their own scopes, no sandbox keys, no other host's files ---
+AGC="$HERE/../../plugins/dforge/scripts/antigravity-config"
+fresh agy
+AGY_REPO="$TMP/agy-repo"; mkdir -p "$AGY_REPO"; git -C "$AGY_REPO" init -q
+agc() { (cd "$AGY_REPO" && bash "$AGC" "$@" 2> "$TMP/stderr"); }
+field() { node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(v[process.argv[1]][process.argv[2]])' "$1" "$2"; }
+check "antigravity: maxTurns defaults to 30" "$(agc show | field values maxTurns) $(agc show | field sources maxTurns)" "30 default"
+mkdir -p "$HOME/.dforge"; printf '{"maxTurns":40}\n' > "$HOME/.dforge/antigravity.json"
+check "antigravity: maxTurns 40 from the user file" "$(agc show | field values maxTurns) $(agc show | field sources maxTurns)" "40 user"
+mkdir -p "$AGY_REPO/.dforge"; printf '{"maxTurns":50}\n' > "$AGY_REPO/.dforge/antigravity-config.json"
+check "antigravity: maxTurns 50 from the repository file" "$(agc show | field values maxTurns) $(agc show | field sources maxTurns)" "50 repo"
+check "antigravity: maxTurns 60 from the environment" \
+  "$(DFORGE_ANTIGRAVITY_MAX_TURNS=60 agc show | field values maxTurns) $(DFORGE_ANTIGRAVITY_MAX_TURNS=60 agc show | field sources maxTurns)" "60 environment"
+check "antigravity: autoRun asks with no files" "$(agc show | field values autoRun) $(agc show | field sources autoRun)" "ask default"
+fc set worktree always
+check "antigravity: worktree from the shared dforge setting" "$(agc show | field values worktree) $(agc show | field sources worktree)" "always shared-user"
+agc set sandbox read-only > /dev/null; rc1=$?
+agc set networkAccess true > /dev/null; rc2=$?
+check "antigravity: sandbox and networkAccess are refused" "$rc1 $rc2 $(cat "$TMP/stderr")" \
+  "2 2 antigravity-config: invalid scope, setting or arguments; run antigravity-config show"
+agc set --scope user maxTurns 45 > /dev/null; agc set effort high > /dev/null
+check "antigravity: set writes its own files" "$(node -e 'console.log(require(process.argv[1]).maxTurns, require(process.argv[2]).effort)' "$HOME/.dforge/antigravity.json" "$AGY_REPO/.dforge/antigravity-config.json")" "45 high"
+check "antigravity: no Codex or Claude settings file is written" \
+  "$([ -e "$HOME/.dforge/codex.json" ] || [ -e "$AGY_REPO/.dforge/codex-config.json" ] || [ -e "$HOME/.claude/settings.json" ]; echo $?)" "1"
+check "antigravity: workflow --host antigravity names autoRun=ask" \
+  "$( (cd "$AGY_REPO" && ANTIGRAVITY_CONVERSATION_ID=x fc workflow --host antigravity) | grep -c 'autoRun=ask')" "1"
+check "antigravity: get maxTurns in an Antigravity session reads the Antigravity value" \
+  "$( (cd "$AGY_REPO" && ANTIGRAVITY_CONVERSATION_ID=x fc get maxTurns) )" "50"
+check "antigravity: get maxTurns under an Antigravity run id reads the Antigravity value" \
+  "$( (cd "$AGY_REPO" && DFORGE_ANTIGRAVITY_RUN_ID=x fc get maxTurns) )" "50"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

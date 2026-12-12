@@ -31,7 +31,8 @@ if ! ctx_have_jq || ! ctx_find_transcript || [ "$CTX_SOURCE" != record ]; then
   exit 3
 fi
 # Claude Code names a transcript by its session id.
-sid=${CLAUDE_CODE_SESSION_ID:-$(basename "$CTX_TRANSCRIPT" .jsonl)}
+sid=$(session_claude)
+[ -n "$sid" ] || sid=$(basename "$CTX_TRANSCRIPT" .jsonl)
 if ! running=$(inflight_list "$CTX_TRANSCRIPT" "$(inflight_since "$sid")" "$sid"); then
   echo "in-flight: unknown — the transcript could not be scanned; list your background shells and agents by hand"
   exit 3

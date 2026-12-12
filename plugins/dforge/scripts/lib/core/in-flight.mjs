@@ -10,7 +10,7 @@ import { failAt, localHm, now } from './env.mjs';
 import { msysPwd, msysVar, toNative } from './paths.mjs';
 import { basenameOf } from './plan.mjs';
 import { readTabs } from './register.mjs';
-import { sessionSafe, ssLaunches, ssRead } from './session.mjs';
+import { claudeSessionId, sessionSafe, ssLaunches, ssRead } from './session.mjs';
 
 const win32 = process.platform === 'win32';
 const SESSIONS = '.claude/dforge/sessions';
@@ -499,7 +499,7 @@ export function inFlight(args = []) {
   if (!found || source !== 'record') {
     return { lines: ['in-flight: unknown — no transcript recorded for this session; list your background shells and agents by hand'], status: 3 };
   }
-  const sid = process.env.CLAUDE_CODE_SESSION_ID || basenameOf(tp, '.jsonl');
+  const sid = claudeSessionId() || basenameOf(tp, '.jsonl');
   const list = inflightList(tp, inflightSince(sid), sid);
   if (list === null) {
     return { lines: ['in-flight: unknown — the transcript could not be scanned; list your background shells and agents by hand'], status: 3 };

@@ -5,10 +5,10 @@ description: Use when a roadmap milestone or project phase looks finished, when 
 
 # Closing a Milestone
 
-**Codex review dispatch:** Follow [native review entry points](../../reference/native-codex.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at rank 8 or above with explicit model/effort and read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
+**Native review dispatch:** On a native host (Codex or Antigravity), follow [native review entry points](../../reference/native-host.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at the host's judge floor or above, with read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
 
 
-**Codex questions:** Before asking, follow [the Codex question policy](../using-dforge/references/codex-tools.md#asking-your-human-partner), including where this skill names `scripts/ask`. Required questions wait for an answer.
+**Native questions:** Before asking on a native host, follow its question policy ([Codex](../using-dforge/references/codex-tools.md#asking-your-human-partner), [Antigravity](../using-dforge/references/antigravity-tools.md#asking-your-human-partner)), including where this skill names `scripts/ask`. Required questions wait for an answer.
 
 **Announce at start:** "I'm using the closing-a-milestone skill to audit milestone <M> before it is called done."
 

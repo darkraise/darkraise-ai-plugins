@@ -1,4 +1,4 @@
-Before writing on Codex, run `bash <plugin-root>/scripts/dforge-path docs` in the project checkout and use the returned absolute root for `<docs>`.
+Before writing on a native host (Codex or Antigravity), run `bash <plugin-root>/scripts/dforge-path docs` in the project checkout and use the returned absolute root for `<docs>`.
 
 **Documentation:**
 

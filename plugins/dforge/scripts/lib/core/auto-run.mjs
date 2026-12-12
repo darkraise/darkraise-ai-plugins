@@ -21,7 +21,7 @@ import {
   arDirLocked, arFilePrimary, arGet, arHere, arInPrimary, arLockNotice, arLockRefusal, arLog, arLogFile, arLogStart,
   arLogTo, arPath, arPathCache, arPluginRoot, arPluginVersion, arPrimaryRoot, arPut, arRefusal, arRunDir, arRunId, arRunLive,
   arRunPrimary, arRunsJson, arSameCheckout, arSeenOk, arSettleWorkspace, arState, arStateDir, arUpdate, arUseFile,
-  arVersionCheck, arWriteOk, AR_BEAT_SECONDS, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
+  arVersionCheck, arWriteOk, AR_BEAT_SECONDS, claudeSessionId, fsPath, jqCompare, jqPretty, lockedStatus, rawField, readJson, sameFile,
   sessionDead, sessionGone, sessionSafe,
 } from './session.mjs';
 import { target as nextStepTarget } from './next-step.mjs';
@@ -467,7 +467,7 @@ function cdRefused(dir) {
 // DIR, of the run's); otherwise null and no cd, and a bound run logs a
 // cd-refused row.
 function cdPrefixText(dir) {
-  const sid = process.env.AR_SESSION || process.env.CLAUDE_CODE_SESSION_ID || '';
+  const sid = process.env.AR_SESSION || claudeSessionId();
   const rec = `${msysVar('HOME') || ''}/.claude/dforge/sessions/by-id/${sessionSafe(sid)}.json`;
   if (!stat(rec)?.isFile()) return '';
   let record;
@@ -2004,7 +2004,7 @@ const COMMANDS = {
 
 function run(argv, ctx) {
   const args = [...argv];
-  let session = process.env.CLAUDE_CODE_SESSION_ID || '';
+  let session = claudeSessionId();
   if (args[0] === '--session') {
     if (args.length < 2 || !args[1]) return usage();
     session = args[1];

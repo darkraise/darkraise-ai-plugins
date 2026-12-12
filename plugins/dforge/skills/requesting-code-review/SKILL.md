@@ -5,7 +5,7 @@ description: Use when completing tasks, implementing major features, or before m
 
 # Requesting Code Review
 
-**Codex review dispatch:** Follow [native review entry points](../../reference/native-codex.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at rank 8 or above with explicit model/effort and read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
+**Native review dispatch:** On a native host (Codex or Antigravity), follow [native review entry points](../../reference/native-host.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at the host's judge floor or above, with read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
 
 
 Dispatch a code reviewer subagent to catch issues before they cascade. The reviewer gets precisely crafted context for evaluation — never your session's history.
@@ -52,7 +52,7 @@ STATE_DIR=$(bash <plugin-root>/scripts/dforge-path state) && [ -n "$STATE_DIR" ]
   [ -s "$DIFF_FILE" ] && ! git diff --quiet "$BASE_SHA..$HEAD_SHA" || { echo "no diff file written: do not dispatch" >&2; false; }
 ```
 
-On Codex, dispatch an isolated native judge using the active `spawn_agent` schema: `fork_turns: "none"`, `model: "gpt-6.2-astra"`, `reasoning_effort: "high"` (or an advertised higher native judge pair). Follow [native-codex.md](../../reference/native-codex.md) for role instructions, criteria, write restrictions and report handling. Do not pass `subagent_type` or rely on Claude agent frontmatter.
+On a native host (Codex or Antigravity), dispatch an isolated native judge at the host's judge floor or above, as the host's profile names it: on Codex, the pair and dispatch tool in [native-codex.md](../../reference/native-codex.md); on Antigravity, the judge agent in [native-antigravity.md](../../reference/native-antigravity.md). Follow [native-host.md](../../reference/native-host.md) for role instructions, criteria, write restrictions and report handling. Do not pass `subagent_type` or rely on Claude agent frontmatter.
 
 On Claude Code, first run `scripts/seat-floor --kind requested dforge:judge-opus` and dispatch the seat its `seat=` line names; a raised seat is the session's own model. Dispatch it as `subagent_type`, with no `model` or `effort` argument, filling the template at [code-reviewer.md](references/code-reviewer.md). The judge has no shell and writes only its report file: the diff file is its view of the change, and its reply of at most 10 lines names the report.
 

@@ -110,7 +110,7 @@ cmd_ask() {
   MODE=$(dforge_setting decisionApi off)
   case $MODE in shadow|on) ;; *) no_ruling off ;; esac
 
-  AR_SESSION=${AR_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}
+  AR_SESSION=${AR_SESSION:-$(session_claude)}
   ar_bound || { log_ask no-run; no_ruling no-run; }
 
   if ! api_budget_state openai >/dev/null || ! price=$(api_budget_price "$MODEL" input); then
