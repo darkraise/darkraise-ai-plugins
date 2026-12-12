@@ -208,7 +208,7 @@ function assertJsonOrNothing(out, label) {
 
 for (const p of PLUGINS) {
   const current = JSON.parse(readFileSync(`${p.root}/hooks/hooks.json`, 'utf8')).hooks;
-  const base = NO_BASE ? null : JSON.parse(spawnSync('git', ['-C', REPO, 'show', `${BASE}:plugins/${p.name}/hooks/hooks.json`], { encoding: 'utf8' }).stdout).hooks;
+  const base = NO_BASE ? null : JSON.parse(git(REPO, 'show', `${BASE}:plugins/${p.name}/hooks/hooks.json`)).hooks;
   const NODE_COMMAND = (name) => new RegExp(`^command -v node >/dev/null 2>&1 \\|\\| exit 0; (?:[A-Z_]+=\\S+ )?exec node "\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/lib/core/entry\\.mjs" hook ${name}$`);
 
   test(`A1: ${p.name} PostToolUse registration runs hook edit behind the node guard with matcher, timeout and async unchanged`, () => {
@@ -735,9 +735,9 @@ function treeAt(rev) {
   if (rev === 'HEAD') return REPO;
   if (!trees[rev]) {
     const dest = tmpDir('nhqa-tree-');
-    const archive = spawnSync('git', ['-C', REPO, 'archive', '--format=tar', rev, 'plugins', 'tests', 'scripts'], { maxBuffer: 1 << 30 });
-    assert.equal(archive.status, 0);
-    const tar = spawnSync('tar', ['-x', '-C', dest], { input: archive.stdout, maxBuffer: 1 << 30 });
+    const archive = spawnSync('git', ['-C', REPO, 'archive', '--format=tar', rev, 'plugins', 'tests', 'scripts'], { maxBuffer: 1 << 30, timeout: 300000 });
+    assert.equal(archive.status, 0, `git archive ${rev}${archive.signal ? ` killed by ${archive.signal}` : ''}: ${archive.stderr?.toString()}`);
+    const tar = spawnSync('tar', ['-x', '-C', dest], { input: archive.stdout, maxBuffer: 1 << 30, timeout: 300000 });
     assert.equal(tar.status, 0, tar.stderr?.toString());
     trees[rev] = dest;
   }
@@ -756,7 +756,7 @@ test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and n
   for (const p of PLUGINS) {
     for (const rel of PHASE_1_GONE) {
       if (!NO_BASE) {
-        const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`]);
+        const was = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}:plugins/${p.name}/${rel}`], { timeout: 60000 });
         assert.equal(was.status, 0, `${p.name}/${rel} existed at ${BASE}`);
       }
       assert.equal(existsSync(`${p.root}/${rel}`), false, `${p.name}/${rel} is gone`);
