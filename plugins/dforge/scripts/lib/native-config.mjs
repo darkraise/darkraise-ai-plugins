@@ -129,5 +129,12 @@ export function runConfigCli(host, moduleUrl, argv = process.argv.slice(2)) {
   catch (error) { console.error(`${host}-config: ${error.message}`); process.exitCode = 2; }
 }
 
-// The antigravity-config script runs this module with the host as its first argument.
-if (process.argv[2] === 'antigravity') runConfigCli('antigravity', import.meta.url, process.argv.slice(3));
+function isMain() {
+  if (!process.argv[1]) return false;
+  try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+}
+
+// The antigravity-config script runs this module with the host as its first
+// argument; an importer's own argv is never read.
+if (isMain() && process.argv[2] === 'antigravity') runConfigCli('antigravity', import.meta.url, process.argv.slice(3));
