@@ -158,8 +158,9 @@ function agyAtLeast(min) {
 
 export function runCheck(pkg, { agy = true } = {}) {
   const failures = checkPackage(pkg);
-  if (agy && !agyAtLeast(MIN_AGY)) console.error(`build-antigravity: agy validation skipped: agy ${MIN_AGY.join('.')} or later is not on PATH`);
-  if (agy && agyAtLeast(MIN_AGY)) {
+  const validate = agy && agyAtLeast(MIN_AGY);
+  if (agy && !validate) console.error(`build-antigravity: agy validation skipped: agy ${MIN_AGY.join('.')} or later is not on PATH`);
+  if (validate) {
     const r = spawnSync('agy', ['plugin', 'validate', '--strict', pkg], { encoding: 'utf8', timeout: 120000 });
     if (r.status !== 0) {
       process.stderr.write(`${r.stdout ?? ''}${r.stderr ?? ''}`);
