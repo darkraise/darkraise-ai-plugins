@@ -208,7 +208,7 @@ function commitAll(w) {
 }
 
 // A plan in the Contracts form: Host antigravity, antigravity-v1, the Execution pair as given.
-function agyPlan({ pair = 'gemini-4-carbon / high', task = 'risk=0; weighted routing score=3', header = null } = {}) {
+function agyPlan({ pair = 'gemini-4-carbon / high', evaluation = 'files=1, spec=1, coupling=1, risk=0; weighted routing score=3', header = null } = {}) {
   return `# Antigravity Demo Plan
 
 Host: antigravity
@@ -250,7 +250,7 @@ None
 - Create: \`b.txt\`
 
 **Implementer:** antigravity gemini-4-hydrogen / low
-**Evaluation:** files=1, spec=1, coupling=1, ${task}
+**Evaluation:** ${evaluation}
 **Assignment source:** rubric
 `;
 }
@@ -358,4 +358,134 @@ test('A5: antigravity-session-start injects the entry skill, and prints {} for a
   const unset = start(pkg, {});
   assert.equal(unset.status, 0, unset.stderr);
   assert.deepEqual(JSON.parse(unset.stdout), {});
+});
+
+const TABLE = [
+  ['gemini-4-hydrogen', 'low'], ['gemini-4-hydrogen', 'medium'], ['gemini-4-hydrogen', 'high'], ['gemini-4-hydrogen', 'xhigh'],
+  ['gemini-4-carbon', 'low'], ['gemini-4-carbon', 'medium'], ['gemini-4-carbon', 'high'],
+  ['gemini-4-neon', 'medium'], ['gemini-4-neon', 'high'], ['gemini-4-neon', 'xhigh'],
+];
+const pairText = (rank) => `${TABLE[rank][0]} / ${TABLE[rank][1]}`;
+
+// A task whose weighted score (files + spec + coupling + 2 x risk) is exactly `score`.
+function evaluationFor(score) {
+  const risk = Math.min(3, Math.floor(score / 2));
+  let rest = score - 2 * risk;
+  const files = Math.min(3, rest); rest -= files;
+  const spec = Math.min(3, rest); rest -= spec;
+  const coupling = rest;
+  assert.equal(files + spec + coupling + 2 * risk, score);
+  return `files=${files}, spec=${spec}, coupling=${coupling}, risk=${risk}; weighted routing score=${score}`;
+}
+
+function lintWorld(t) {
+  const w = gitWorld(t, 'agy-acc-lint-');
+  fs.writeFileSync(path.join(w.repo, 'docs/dforge/specs/demo.md'), '');
+  const lint = (plan) => {
+    const file = path.join(w.root, 'plan.md');
+    fs.writeFileSync(file, plan);
+    return sh(w.repo, w.env, 'bash', [path.join(scripts, 'plan-lint'), file]);
+  };
+  return { ...w, lint };
+}
+
+test('A6: plan-lint accepts the Contracts-form pair at the highest score and errors below it or on a malformed header', (t) => {
+  const w = lintWorld(t);
+  const score = 6;
+  const evaluation = evaluationFor(score);
+
+  const ok = w.lint(agyPlan({ pair: pairText(score), evaluation }));
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /0 errors/);
+
+  const below = w.lint(agyPlan({ pair: pairText(score - 1), evaluation }));
+  assert.equal(below.status, 1, below.stdout + below.stderr);
+  assert.match(below.stdout, /ERROR header/);
+
+  const higher = evaluationFor(9);
+  const belowHigh = w.lint(agyPlan({ pair: pairText(6), evaluation: higher }));
+  assert.equal(belowHigh.status, 1, belowHigh.stdout);
+  assert.match(belowHigh.stdout, /ERROR header/);
+  const atHigh = w.lint(agyPlan({ pair: pairText(9), evaluation: higher }));
+  assert.equal(atHigh.status, 0, atHigh.stdout);
+
+  const malformed = [
+    '**Execution:** inline — antigravity gemini-4-carbon high — no slash',
+    '**Execution:** inline — antigravity gemini-4-nonesuch / high — unknown model',
+    '**Execution:** inline — claude --model sonnet --effort high — a Claude header on an Antigravity plan',
+    '**Execution:** inline — gemini-4-carbon / high — no host word',
+    '**Execution:** inline',
+  ];
+  for (const header of malformed) {
+    const r = w.lint(agyPlan({ header, evaluation }));
+    assert.equal(r.status, 1, `${header}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /ERROR/);
+  }
+  const absent = agyPlan({ evaluation }).replace(/^\*\*Execution:\*\*.*\n\n/m, '');
+  assert.ok(!absent.includes('**Execution:**'));
+  const none = w.lint(absent);
+  assert.equal(none.status, 1, none.stdout);
+});
+
+test('A7: antigravity-v1 maps weighted scores 0-9 to the Contracts table', (t) => {
+  const w = lintWorld(t);
+  const routing = JSON.parse(fs.readFileSync(path.join(plugin, 'reference', 'antigravity-routing.json'), 'utf8'));
+  assert.equal(routing.version, 'antigravity-v1');
+  assert.deepEqual(routing.execution.map(({ rank, model, effort }) => [rank, model, effort]),
+    TABLE.map(([model, effort], rank) => [rank, model, effort]));
+
+  for (let score = 0; score < TABLE.length; score++) {
+    const evaluation = evaluationFor(score);
+    const at = w.lint(agyPlan({ pair: pairText(score), evaluation }));
+    assert.equal(at.status, 0, `score ${score} at ${pairText(score)}: ${at.stdout}`);
+    if (score > 0) {
+      const under = w.lint(agyPlan({ pair: pairText(score - 1), evaluation }));
+      assert.equal(under.status, 1, `score ${score} under ${pairText(score - 1)} must error: ${under.stdout}`);
+      assert.match(under.stdout, new RegExp(`rank ${score - 1}`));
+    }
+  }
+});
+
+test('A8: review-route, lens-route and the review gates on an Antigravity plan', (t) => {
+  const w = gitWorld(t, 'agy-acc-route-');
+  const bin = path.join(w.root, 'bin');
+  fs.mkdirSync(bin);
+  const calls = path.join(w.root, 'agy-calls');
+  fs.writeFileSync(path.join(bin, 'agy'), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`, { mode: 0o755 });
+  const nodeDir = path.dirname(process.execPath);
+  const env = { ...w.env, PATH: [bin, '/usr/bin', '/bin', nodeDir].join(path.delimiter), ANTIGRAVITY_CONVERSATION_ID: CONVERSATION, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' };
+  const run = (script, args) => sh(w.repo, env, 'bash', [path.join(scripts, script), ...args]);
+  assert.equal(sh(w.repo, env, 'bash', [path.join(scripts, 'dforge-config'), 'set', 'agyReview', 'true']).status, 0);
+  assert.equal(sh(w.repo, env, 'bash', [path.join(scripts, 'dforge-config'), 'set', 'codexReview', 'true']).status, 0);
+
+  const planFile = (rank) => {
+    const file = path.join(w.repo, `plan-${rank}.md`);
+    fs.writeFileSync(file, agyPlan({ pair: pairText(rank), evaluation: evaluationFor(rank) }));
+    return file;
+  };
+  const high = planFile(9);
+  for (const args of [['--task', '1'], ['--ruling', 'final-residual'], ['--ruling', 'task-risk', '1'], ['--final']]) {
+    const r = run('review-route', [high, ...args]);
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+  }
+  for (const args of [['--task', '1'], ['--final', 'HEAD', 'HEAD']]) {
+    const r = run('lens-route', [high, ...args]);
+    assert.equal(r.status, 2, `lens-route ${args.join(' ')}: ${r.stdout}${r.stderr}`);
+  }
+
+  for (let rank = 0; rank < TABLE.length; rank++) {
+    const r = run('review-route', [planFile(rank), '--plan-round', '1']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const primary = rank >= 6 ? 'native:dforge-judge-inherit/inherit' : 'native:dforge-judge/pro';
+    assert.match(r.stdout, new RegExp(`primary=${primary.replace(/[/]/g, '\\/')} .*cap=\\d+`), `rank ${rank}: ${r.stdout}`);
+    assert.doesNotMatch(r.stdout, rank >= 6 ? /dforge-judge\/pro/ : /dforge-judge-inherit/);
+  }
+
+  for (const gate of ['agy-gate', 'codex-gate']) {
+    const r = run(gate, []);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /usable=false/, r.stdout);
+    assert.match(r.stdout, /review=false/, r.stdout);
+  }
+  assert.equal(fs.existsSync(calls), false, 'the gates must not invoke agy inside an Antigravity session');
 });
