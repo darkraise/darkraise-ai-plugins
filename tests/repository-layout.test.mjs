@@ -336,3 +336,20 @@ test('no reader names latest.md', () => {
     .filter(rel => /latest\.md|latest_file|latestFile/.test(readFileSync(resolve(root, rel), 'latin1')));
   assert.deepEqual(named, []);
 });
+test('session id readers go through the helper', () => {
+  const scripts = resolve(root, 'plugins/dforge/scripts');
+  const readers = [];
+  const walk = dir => {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) { walk(path); continue; }
+      const code = readFileSync(path, 'utf8').split('\n')
+        .filter(line => !/^\s*(#|\/\/)/.test(line) && line.includes('CLAUDE_CODE_SESSION_ID'));
+      if (code.length) readers.push(relative(scripts, path).split(sep).join('/'));
+    }
+  };
+  walk(scripts);
+  assert.deepEqual(readers.sort(),
+    ['lib/codex-rpc.mjs', 'lib/core/auto-run.mjs', 'lib/core/session.mjs', 'lib/core/usage-marker.mjs', 'lib/session-live.sh',
+      'lib/usage-marker.sh', 'workspace'].sort());
+});

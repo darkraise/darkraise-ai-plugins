@@ -230,5 +230,11 @@ sleep 1; (cd "$UW" && CLAUDE_CODE_SESSION_ID=s-u3 bash "$ASK" 'Which colour?' >/
 sleep 1; mkdir -p "$UW/docs/dforge"; printf '# Roadmap\n' > "$UW/docs/dforge/roadmap.md"
 check "ui: an epic-register workspace's docs roadmap.md holds nothing" "$(decision "$(uistop 'Which colour?')")" "none"
 
+# --- antigravity: no Claude question channel ---
+out=$(ANTIGRAVITY_CONVERSATION_ID=abc CLAUDE_CODE_SESSION_ID=c-agy bash "$P/scripts/ask" 'Which colour?' 2>&1 >/dev/null); status=$?
+check "antigravity: exit 2" "$status" "2"
+check "antigravity: says where to ask" "$out" "ask: Antigravity has no Claude question channel; ask in the conversation and wait"
+check "antigravity: no marker for the Claude id" "$(ls "$TURNS" | grep -c '^c-agy')" "0"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
