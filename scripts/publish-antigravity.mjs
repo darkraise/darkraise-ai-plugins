@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const { values: options } = parseArgs({ options: { remote: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
+const { values: options } = parseArgs({ options: { remote: { type: 'string' }, 'dry-run': { type: 'boolean' }, probe: { type: 'boolean' } } });
 const remote = options.remote ?? 'origin';
 const isDryRun = options['dry-run'] ?? false;
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -44,10 +44,37 @@ const packageTag = version => `dforge-agy-v${version}`;
 const hasTag = name => gitOk(['rev-parse', '--verify', '--quiet', `refs/tags/${name}`]);
 
 // A forced update first; a refused update is retried as a delete and a fresh create.
-function moveBranch(commit) {
-  if (gitOk(['push', '--force', remote, `${commit}:refs/heads/antigravity`])) return true;
-  git(['push', remote, ':refs/heads/antigravity'], { check: false });
-  return gitOk(['push', remote, `${commit}:refs/heads/antigravity`]);
+function moveBranch(commit, branch = 'antigravity') {
+  if (gitOk(['push', '--force', remote, `${commit}:refs/heads/${branch}`])) return true;
+  git(['push', remote, `:refs/heads/${branch}`], { check: false });
+  return gitOk(['push', remote, `${commit}:refs/heads/${branch}`]);
+}
+
+// Asks whether the job's token may push a tag and move a branch whose old
+// commit carries older workflow files, without making a release.
+function probe() {
+  git(['fetch', '--quiet', remote, `+refs/heads/main:refs/remotes/${remote}/main`]);
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-antigravity-probe-'));
+  const worktree = path.join(scratch, 'main');
+  let added = false;
+  try {
+    git(['worktree', 'add', '--quiet', '--detach', worktree, `${remote}/main`]);
+    added = true;
+    fs.mkdirSync(path.join(worktree, 'antigravity-probe'), { recursive: true });
+    fs.writeFileSync(path.join(worktree, 'antigravity-probe', 'README.md'), 'Release-token probe for the Antigravity publisher; deleted by the probe.\n');
+    git(['add', '-f', '--', 'antigravity-probe/README.md'], { cwd: worktree });
+    git(['commit', '--quiet', '-m', 'chore(dforge): Antigravity release-token probe'], { cwd: worktree });
+    const commit = gitOut(['rev-parse', 'HEAD'], { cwd: worktree });
+    const tag = gitOk(['push', remote, `${commit}:refs/tags/agy-probe-v0`]);
+    const branch = moveBranch(commit, 'agy-probe-old');
+    if (tag) git(['push', remote, ':refs/tags/agy-probe-v0'], { check: false });
+    git(['push', remote, ':refs/heads/agy-probe-old'], { check: false });
+    console.log(`probe tag=${tag ? 'ok' : 'refused'} branch=${branch ? 'ok' : 'refused'}`);
+    return 0;
+  } finally {
+    if (added) git(['worktree', 'remove', '--force', worktree], { check: false });
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 function main() {
@@ -131,7 +158,7 @@ function main() {
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = options.probe ? probe() : main();
 } catch (error) {
   console.error(`publish-antigravity: ${error.message}`);
   process.exitCode = 1;

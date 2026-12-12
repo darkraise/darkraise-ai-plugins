@@ -238,3 +238,38 @@ test('release.yml runs the publisher after release.mjs', () => {
   const publish = yml.indexOf('timeout 180s node scripts/publish-antigravity.mjs');
   assert.ok(release > 0 && publish > release, 'the publisher step follows release.mjs');
 });
+
+test('publish-antigravity --probe pushes and deletes its refs', t => {
+  const { r, refuse, publish } = publishWorld(t);
+  const main = r('rev-parse', 'refs/heads/main');
+  const older = r('rev-parse', 'dforge-v1.0.0^{commit}');
+  r('branch', 'agy-probe-old', older);
+  const before = r('for-each-ref', '--format=%(refname)').split('\n').sort();
+  const out = publish('--probe');
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.match(out.stdout, /^probe tag=ok branch=ok$/m);
+  const after = r('for-each-ref', '--format=%(refname)').split('\n').sort();
+  assert.deepEqual(after, before.filter(ref => ref !== 'refs/heads/agy-probe-old'));
+  assert.equal(r('rev-parse', 'refs/heads/main'), main);
+
+  r('branch', 'agy-probe-old', older);
+  refuse('refs/tags/agy-probe-*');
+  const refused = publish('--probe');
+  assert.equal(refused.status, 0, refused.stdout + refused.stderr);
+  assert.match(refused.stdout, /^probe tag=refused branch=ok$/m);
+  assert.equal(r('tag', '--list', 'agy-probe-v0'), '');
+  assert.throws(() => r('rev-parse', '--verify', '-q', 'refs/heads/agy-probe-old'));
+  assert.equal(r('rev-parse', 'refs/heads/main'), main);
+});
+
+test('release.yml probe input', () => {
+  const yml = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../.github/workflows/release.yml'), 'utf8');
+  assert.match(yml, /^ {6}probe:\n(?: {8}.*\n)*? {8}type: boolean$/m);
+  const steps = yml.split(/\n(?= {6}- )/);
+  const step = text => steps.find(s => s.includes(text));
+  assert.match(step('scripts/release.mjs'), /^ {8}if: \$\{\{ !inputs\.probe \}\}$/m);
+  assert.match(step('publish-antigravity.mjs\n') ?? step('timeout 180s node scripts/publish-antigravity.mjs\n'), /^ {8}if: \$\{\{ !inputs\.probe \}\}$/m);
+  assert.match(step('publish-antigravity.mjs --probe'), /^ {8}if: \$\{\{ inputs\.probe \}\}$/m);
+  assert.match(step('publish-antigravity.mjs --probe'), /timeout 180s node scripts\/publish-antigravity\.mjs --probe/);
+  assert.match(step('actions/checkout'), /ref: \$\{\{ inputs\.probe && github\.ref \|\| 'main' \}\}/);
+});
