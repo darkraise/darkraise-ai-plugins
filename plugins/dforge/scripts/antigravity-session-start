@@ -10,7 +10,10 @@
 
 json_escape() { # json_escape TEXT
   local s=${1//\\/\\\\}
-  printf '%s' "${s//\"/\\\"}"
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  printf '%s' "${s//$'\t'/\\t}"
 }
 
 payload_field() { # payload_field PAYLOAD NAME

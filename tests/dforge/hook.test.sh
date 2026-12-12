@@ -632,6 +632,14 @@ AGY_QUOTE="$TMP/a\"b\\c"; mkdir -p "$AGY_QUOTE"
 agy_hook PLUGIN_ROOT="$AGY_QUOTE" </dev/null
 check "agy hook: a quote and a backslash in the path stay valid JSON" \
   "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_QUOTE/skills/using-dforge/SKILL.md")" "1"
+AGY_NL="$TMP/n"$'\n'"l"
+if mkdir -p "$AGY_NL" 2>/dev/null; then
+  agy_hook PLUGIN_ROOT="$AGY_NL" </dev/null
+  check "agy hook: a newline in the path stays valid JSON" \
+    "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -c 'l/skills/using-dforge/SKILL.md')" "1"
+else
+  printf 'skip - agy hook: a newline in the path (the filesystem refuses the name)\n'
+fi
 agy_hook PLUGIN_ROOT="$AGY_ROOT" DFORGE_REVIEW_SEAT=1 </dev/null
 check "agy hook: a review seat gets {}" "$status|$out" "0|{}"
 agy_hook </dev/null
