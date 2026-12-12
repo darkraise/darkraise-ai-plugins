@@ -442,6 +442,22 @@ export function sessionGone(sid) {
   return `no beat, transcript idle ${sessionAgeText(now() - Math.floor(st.mtimeMs / 1000))}`;
 }
 
+// session_claim_gone: sessionGone, or 'ended' or 'left' when the session's
+// cockpit marked its beat so: the session closed, or a /clear or /resume moved
+// the conversation to a new id while the old id's beat is still fresh.
+export function sessionClaimGone(sid) {
+  if (sid && !sid.startsWith('codex-')) {
+    let line = '';
+    try {
+      line = (fs.readFileSync(fsPath(sessionBeatFile(sid)), 'latin1').split('\n')[1] ?? '').replace(/\r/g, '');
+    } catch {
+      line = '';
+    }
+    if (/^(ended|left) [0-9]+$/.test(line)) return line.split(' ')[0];
+  }
+  return sessionGone(sid);
+}
+
 // session_dead: { dead, reason } — the session is surely dead, evidence an
 // automatic stop may act on. The beat age reads now(); the ended marker, the
 // transcript and the run file read the real clock, as the shell's date +%s.

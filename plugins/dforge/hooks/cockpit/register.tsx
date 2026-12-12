@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PromptOrigin, Register, RenderChildren, RenderInput, SessionUsage, Timer, TurnUsage } from 'claude-code'
+import type { EngineInterface, PromptOrigin, Register, RenderChildren, RenderInput, SessionUsage, Timer, ToolCallResult, TurnUsage } from 'claude-code'
 
 import type {
   CockpitAccount,
@@ -360,6 +360,7 @@ type Options = {
   notifyAskAfter: number
   notifyDetail: string
   keepWarm: number
+  autoRunAnswerAfter: number
   bandLine1: string
   bandLine2: string
 }
@@ -397,6 +398,7 @@ function liveFrom(values: Partial<Options>): Live {
     notifyAskAfter = 20,
     notifyDetail = 'full',
     keepWarm = 50,
+    autoRunAnswerAfter = 30,
     bandLine1 = '',
     bandLine2 = '',
   } = values
@@ -420,6 +422,7 @@ function liveFrom(values: Partial<Options>): Live {
     notifyAskAfter,
     notifyDetail,
     keepWarm,
+    autoRunAnswerAfter,
     bandLine1,
     bandLine2,
     tuning: { handoffTokens, nudgeModel, isRelaxed: handoffMode === 'relaxed' },
@@ -622,12 +625,18 @@ export const register: Register = on => {
     // The process goes on after /clear and /resume and no session.start re-arms
     // the timers: keep them, so the poll reads the next session, and start its
     // stall grace now.
-    if (e.reason === 'clear' || e.reason === 'resume') S.watchedSince = await $.clock.now()
-    else {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      S.watchedSince = await $.clock.now()
+      // The conversation moves to a new id: mark the old one left, so a
+      // handoff it claimed is free at once (session_claim_gone).
+      S.leftSession = e.sessionId
+      await S.beating
+      await beat($, 'left', e.sessionId)
+    } else {
       S.watchdog?.cancel()
       S.watchdog = null
       await S.beating
-      await beat($, true)
+      await beat($, 'ended')
       S.poll?.cancel()
       S.poll = null
       S.autoTimer?.cancel()
@@ -1103,14 +1112,18 @@ export const register: Register = on => {
       // The pane misses this call; the tool still runs.
     }
     let ran: Awaited<ReturnType<typeof next>>
+    let isPicked = false
     try {
-      ran = await next(e)
+      const pending = next(e)
+      const picked = tool === 'AskUserQuestion' && e.agentId === undefined ? await pickWhenUnanswered($, e, pending) : null
+      isPicked = picked !== null
+      ran = picked ?? (await pending)
     } catch (error) {
       if (id !== undefined && S.waits.has(id)) await endWait($, id, '⏹ Interrupted')
       throw error
     }
     if (id !== undefined && S.waits.has(id)) {
-      await endWait($, id, ran.deny !== undefined ? '✗ Denied' : ASKING_TOOLS.includes(tool) ? '✓ Answered' : '✓ Approved')
+      await endWait($, id, ran.deny !== undefined ? '✗ Denied' : isPicked ? '⏱ Recommended option taken' : ASKING_TOOLS.includes(tool) ? '✓ Answered' : '✓ Approved')
     }
     if ((await read($, activity)).tool === tool) await setActivity($, now => (now.kind === 'running' ? { ...now, tool: null, agent: null } : now))
     const skill = tool === 'Skill' ? String((e as { skill?: unknown }).skill ?? '') : ''
@@ -3039,6 +3052,9 @@ const S = {
   watchdog: null as Timer | null,
   // The beat write in flight, which the ended marker must land after.
   beating: null as Promise<void> | null,
+  // The id a /clear or /resume left: a beat that still reads it before the
+  // engine answers the new id would erase its left line.
+  leftSession: null as string | null,
   // The roots --mode last named, and the checkout and the
   // modification times of stores.json and config.json they were read for.
   roots: { key: '', value: null } as { key: string; value: CockpitRoots | null },
@@ -3298,6 +3314,53 @@ async function settleWait($: EngineInterface, id: string, outcome: string) {
   if (wait.messageId !== null) {
     await notify($, { ...wait.event, title: outcome }, wait.messageId)
   }
+}
+
+// An auto run is unattended: a question of the main loop still open after
+// autoRunAnswerAfter minutes takes each question's recommended option, else
+// its first, and the run goes on. Returning with `pending` open closes the
+// dialog. Null when the person answered first, the wait is off, no auto run
+// of this session is active, or a question has no option to take: then the
+// caller waits on `pending` as before.
+async function pickWhenUnanswered($: EngineInterface, e: unknown, pending: Promise<ToolCallResult>): Promise<ToolCallResult | null> {
+  const minutes = (await live($)).autoRunAnswerAfter
+  if (!(minutes > 0)) return null
+  let timer: Timer | null = null
+  const expired = new Promise<'expired'>(resolve => {
+    timer = $.clock.after(minutes * 60_000, () => resolve('expired'))
+  })
+  try {
+    if ((await Promise.race([pending, expired])) !== 'expired') return null
+  } finally {
+    ;(timer as Timer | null)?.cancel()
+  }
+  const questions = (e as { questions?: unknown }).questions
+  const answers = recommendedAnswers(questions)
+  if (answers === null || (await readAutoRun($).catch(() => null))?.active !== true) return null
+  pending.catch(() => undefined)
+  const picks = Object.entries(answers).map(([question, label]) => `"${question}" = "${label}"`).join('; ')
+  return {
+    result: { questions, answers } as never,
+    context: [
+      `No answer came within ${minutes} minutes, so dforge's cockpit took the recommended option of each question for this unattended auto run (the first option where none was marked): ${picks}. Your human partner did not choose it: treat it as an assumption and say so where the run records its decisions.`,
+    ],
+  }
+}
+
+// Each question's option labelled "(Recommended)", else its first; null when
+// the questions cannot be read or one has no option.
+function recommendedAnswers(questions: unknown): Record<string, string> | null {
+  if (!Array.isArray(questions) || questions.length === 0) return null
+  const answers: Record<string, string> = {}
+  for (const one of questions) {
+    const { question, options } = (one ?? {}) as { question?: unknown; options?: unknown }
+    if (typeof question !== 'string' || !Array.isArray(options)) return null
+    const labels = options.map(option => (option as { label?: unknown } | null)?.label).filter((label): label is string => typeof label === 'string' && label !== '')
+    const label = labels.find(one => /\(recommended\)\s*$/i.test(one)) ?? labels[0]
+    if (label === undefined) return null
+    answers[question] = label
+  }
+  return answers
 }
 
 // Starts waiting on the person: the Now row says so at once, Discord after
@@ -3879,20 +3942,26 @@ async function restoreUserDefaults($: EngineInterface, saved: SavedDefaults): Pr
 // The heartbeat scripts/auto-run reads (reference/auto-run.md §Starting): the
 // epoch seconds of the last beat, in a file named for this session's id with
 // each character outside A-Za-z0-9 a dash. A session that ends for good adds
-// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead).
-async function beat($: EngineInterface, isEnded = false) {
+// a second line, `ended <epoch>` (scripts/lib/session-live.sh session_dead);
+// an id a /clear or /resume left, `left <epoch>` (session_claim_gone).
+async function beat($: EngineInterface, mark: 'ended' | 'left' | null = null, sessionId?: string) {
   const write = (async () => {
     try {
       const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
       if (!home) return
-      const id = (await $.session.id()).replace(/[^A-Za-z0-9]/g, '-')
+      const sid = sessionId ?? (await $.session.id())
+      if (mark === null) {
+        if (sid === S.leftSession) return
+        S.leftSession = null
+      }
+      const id = sid.replace(/[^A-Za-z0-9]/g, '-')
       const seconds = Math.floor((await $.clock.now()) / 1000)
-      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, isEnded ? `${seconds}\nended ${seconds}\n` : `${seconds}\n`)
+      await $.fs.write(`${home.replace(/[\\/]+$/, '')}/.claude/dforge/sessions/cockpit/${id}`, mark === null ? `${seconds}\n` : `${seconds}\n${mark} ${seconds}\n`)
     } catch {
       // A beat that cannot be written is skipped; the watchdog's tick goes on.
     }
   })()
-  if (!isEnded) S.beating = write
+  if (mark === null) S.beating = write
   await write
 }
 

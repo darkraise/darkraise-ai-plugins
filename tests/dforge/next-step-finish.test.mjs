@@ -332,7 +332,7 @@ lacks("A30: a lane plan's completion targets the workspace — not the primary",
 openToDone(`${WSD}/docs/dforge/registers/2026-11-28-data-programme.md`);
 openToDone(`${WSD}/docs/dforge/registers/data-gates.md`);
 b = await wsblock(WSD, ['--print', '--complete', GP]);
-has('A11: an epic-register programme with no open row names check-finish — the command', b.next, 'scripts/workspace check-finish');
+has('A11: an epic-register programme with no open row names check-finish — the command', b.next, 'bash <plugin-root>/scripts/workspace check-finish');
 has('A11: an epic-register programme with no open row names check-finish — the finishing skill', b.next, 'dforge:finishing-a-development-branch');
 lacks('A11: an epic-register programme with no open row names check-finish — not Nothing', b.next, 'Nothing —');
 
@@ -364,7 +364,7 @@ b = await wsblock(MWS, ['--print', '--complete', 'docs/dforge/plans/2026-11-29-m
 has('A11: a roadmap programme names the audit, then check-finish — the last milestone open', b.prompt, 'Close milestone M2 (Two) of `docs/dforge/roadmaps/media.md`');
 write(MWS_MEDIA, read(MWS_MEDIA).replace(M2_OPEN, M2_CLOSED));
 b = await wsblock(MWS, ['--print', '--complete', 'docs/dforge/plans/2026-11-29-mp.md']);
-has('A11: a roadmap programme names the audit, then check-finish — every milestone closed', b.next, 'scripts/workspace check-finish');
+has('A11: a roadmap programme names the audit, then check-finish — every milestone closed', b.next, 'bash <plugin-root>/scripts/workspace check-finish');
 lacks('A11: a roadmap programme names the audit, then check-finish — not Nothing', b.next, 'Nothing —');
 
 // --- a workspace record caught mid-write is unreadable, not a programme of none ---

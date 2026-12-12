@@ -8,6 +8,7 @@ unset CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR CLAUDE_CODE_SESSION_ID CODEX_THREAD_I
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/fixtures/run-state.sh"
 H="$HERE/../../plugins/dagents/scripts/handoff"
+NS="$HERE/../../plugins/dagents/scripts/next-step"
 AR="$HERE/../../plugins/dagents/scripts/auto-run"
 . "$HERE/../../plugins/dagents/scripts/lib/session-live.sh"
 
@@ -77,6 +78,20 @@ check "claim_takeover_of_gone_session: stdout" "${out%%(*}" "took over the claim
 check "claim_takeover_of_gone_session: the reason" "$out" "took over the claim of S2000000 (gone: beat 4m old)"
 check "claim_takeover_of_gone_session: the new session" "$(sed -n 1p "$CLAIMS/L")" "session=$S3"
 check "claim_takeover_of_gone_session: the previous session" "$(grep -c "^previous=$S2 beat 4m old\$" "$CLAIMS/L")" "1"
+
+# claim_takeover_of_ended_session: the cockpit marks a fresh beat `ended` when
+# its session closes, and `left` when a /clear or /resume moves the
+# conversation to a new id.
+beat_ended() { beat "$1"; printf '%s %s\n' "${2:-ended}" "$(date +%s)" >> "$HOME/.claude/dagents/sessions/cockpit/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"; }
+beat_ended "$S3" left
+out=$(as "$S2" claim "$HD/L.md"); rc=$?
+check "claim_takeover_of_ended_session: exit 0" "$rc" "0"
+check "claim_takeover_of_ended_session: stdout" "$out" "took over the claim of S3000000 (gone: left)"
+check "claim_takeover_of_ended_session: the new session" "$(sed -n 1p "$CLAIMS/L")" "session=$S2"
+check "claim_takeover_of_ended_session: listed as gone" "$(beat_ended "$S2"; cd "$REPO" && bash "$H" list | awk -F'\t' '$2 == "L" { print $5 }')" "claimed S2000000 gone"
+mkdir -p "$REPO/docs/dagents/specs" && printf '# L\n' > "$REPO/docs/dagents/specs/L.md"
+out=$(cd "$REPO" && CLAUDE_CODE_SESSION_ID=$S3 bash "$NS" --target --draft docs/dagents/specs/L.md --next x 2>&1); rc=$?
+check "claim_takeover_of_ended_session: next-step does not refuse an ended holder's key" "$rc:$out" "0:$HD/L.md"
 
 # claim_edges
 out=$(as S2 claim "$HD/missing.md"); rc=$?

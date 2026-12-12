@@ -712,9 +712,9 @@ out=$(HOME="$TMP/rh-home" migrate "$FM" "$R"); code=$?
 NEW="$RT/.dforge/handoff/adhoc-legacy-1700001000.md"
 check "renamed handoff names itself: exit 0" "$code" "0"
 check "renamed handoff names itself: no latest.md named" "$(grep -c 'latest\.md' "$NEW")" "0"
-check "renamed handoff names itself: the prompt names it and claims it" "$(grep -cF "its handoff is \`$NEW\`. If your working directory is not \`$RT\`, enter it first. Before anything else, claim it with dforge's \`scripts/handoff claim\` on that file. Continue the unplanned work recorded in \`$NEW\`: Fix the band." "$NEW")" "1"
+check "renamed handoff names itself: the prompt names it and claims it" "$(grep -cF "its handoff is \`$NEW\`. If your working directory is not \`$RT\`, enter it first. Before anything else, claim it with dforge's \`bash <plugin-root>/scripts/handoff claim\` on that file. Continue the unplanned work recorded in \`$NEW\`: Fix the band." "$NEW")" "1"
 printed=$(cd "$R" && HOME="$TMP/rh-home" bash "$HERE/../../plugins/dforge/scripts/next-step" --print --handoff "$NEW" 2>&1)
-check "renamed handoff names itself: next-step replays the rewritten prompt" "$(grep -cF "claim it with dforge's \`scripts/handoff claim\` on that file. Continue the unplanned work recorded in \`$NEW\`" <<<"$printed")" "1"
+check "renamed handoff names itself: next-step replays the rewritten prompt" "$(grep -cF "claim it with dforge's \`bash <plugin-root>/scripts/handoff claim\` on that file. Continue the unplanned work recorded in \`$NEW\`" <<<"$printed")" "1"
 old_block 'host=codex session=- done=0 closed=0 subject=- at=1700001100' > "$R/.dforge/handoff/latest.md"
 out=$(HOME="$TMP/rh-home" migrate "$FM" "$R"); code=$?
 NEW="$RT/.dforge/handoff/adhoc-legacy-1700001100.md"

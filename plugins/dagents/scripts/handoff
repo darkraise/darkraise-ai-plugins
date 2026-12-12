@@ -77,7 +77,7 @@ take_claim() {
   if [ -f "$file" ]; then
     held=$(claim_field "$file" session)
     if [ "$held" = "$sid" ]; then echo "claimed $key"; return 0; fi
-    if session_gone "$held"; then
+    if session_claim_gone "$held"; then
       reason=$SESSION_GONE_REASON
       printf 'session=%s\nat=%s\nprevious=%s %s\n' "$sid" "$now" "${held:--}" "$reason" > "$file.$$" &&
         mv -f "$file.$$" "$file" || { rm -f "$file.$$"; echo "handoff: cannot write $file" >&2; return 1; }
@@ -263,7 +263,7 @@ cmd_list() {
     claim=unclaimed
     if [ -n "$claims" ] && [ -f "$claims/$key" ]; then
       held=$(claim_field "$claims/$key" session)
-      if session_gone "$held"; then claim="claimed $(id8 "$held") gone"; else claim="claimed $(id8 "$held") live"; fi
+      if session_claim_gone "$held"; then claim="claimed $(id8 "$held") gone"; else claim="claimed $(id8 "$held") live"; fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$f" "$key" "${kind:-none}" "$age" "$claim"
   done

@@ -306,11 +306,19 @@ describe('auto-run-handoff-only: a state file from before the change (A12)', () 
 
 describe("auto-run-handoff-only: the pane's run line (A13)", () => {
   test("A13: the pane's run line has no regime", async ($, on) => {
-    const w = fresh(runState({ phase: 'final', compactions: 1, resumes: 2 }))
+    const w = fresh(runState({ phase: 'final', compactions: 1, resumes: 2, totals: { resumes: 2 } }))
     const clock = await begin($, on, w)
     const ui = await $.ui.mount(PANE)
     await settle(clock)
     expect(await ui.find({ type: 'Text', text: /Auto run · final · 1 compaction · 2 resumes/ })).toBeDefined()
+  })
+
+  test("the pane's run line counts every resume, not the cap's count", async ($, on) => {
+    const w = fresh(runState({ phase: 'execute', compactions: 3, resumes: 0, totals: { resumes: 7 } }))
+    const clock = await begin($, on, w)
+    const ui = await $.ui.mount(PANE)
+    await settle(clock)
+    expect(await ui.find({ type: 'Text', text: /Auto run · execute · 3 compactions · 7 resumes/ })).toBeDefined()
   })
 })
 

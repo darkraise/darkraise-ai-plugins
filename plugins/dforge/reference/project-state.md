@@ -131,7 +131,9 @@ Claims have limits:
 - A claim belongs to the session id that took it (`CLAUDE_CODE_SESSION_ID`).
   `/clear` starts a new id, and `/resume` takes back the resumed
   conversation's own id, so a claim taken under one id reads as another
-  session's until that session reads as gone.
+  session's until that session reads as gone. The cockpit marks the id a
+  `/clear` or `/resume` left (a `left` line in its heartbeat), and a claim
+  held by a marked id is taken over at once.
 - A session reads as gone when its cockpit heartbeat is older than
   `AR_BEAT_SECONDS`, or, with no heartbeat, when its transcript has gone
   unwritten for `AR_STALE_MINUTES`; a quiet session without the cockpit can

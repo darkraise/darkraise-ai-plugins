@@ -313,7 +313,7 @@ describe('A12: a run file from before the change', () => {
 describe("A13: the pane's run line", () => {
   for (const [phase, compactions, resumes] of [['spec', 0, 0], ['final', 2, 3], ['execute', 7, 4]] as const)
     test(`A13: reads Auto run · ${phase} · ${compactions} compactions · ${resumes} resumes`, async ($, on) => {
-      const w = fresh(runState({ phase, plan: planOf(phase), compactions, resumes }))
+      const w = fresh(runState({ phase, plan: planOf(phase), compactions, totals: { resumes } }))
       const clock = await begin($, on, w)
       const ui = await $.ui.mount(PANE)
       await settle(clock)
