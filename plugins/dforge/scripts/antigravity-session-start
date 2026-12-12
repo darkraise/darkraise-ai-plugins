@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Antigravity (agy) SessionStart hook: injects a pointer to the using-dforge
+# entry skill as a system message. agy runs it from the plugin directory with
+# PLUGIN_ROOT set. It prints {} for a review seat (DFORGE_REVIEW_SEAT=1), in a
+# subagent conversation, and on any failure, and always exits 0.
+#
+# agy gives hooks ANTIGRAVITY_CONVERSATION_ID but not
+# ANTIGRAVITY_ROOT_CONVERSATION_ID, so the stdin payload's rootConversationId
+# is the signal that reaches a hook; the environment check is kept as a guard.
+
+json_escape() { # json_escape TEXT
+  local s=${1//\\/\\\\}
+  printf '%s' "${s//\"/\\\"}"
+}
+
+payload_field() { # payload_field PAYLOAD NAME
+  local re="\"$2\"[[:space:]]*:[[:space:]]*\"([^\"]*)\""
+  [[ $1 =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
+}
+
+main() {
+  [ "${DFORGE_REVIEW_SEAT:-}" = 1 ] && return 1
+  local root=${PLUGIN_ROOT:-}
+  [ -n "$root" ] && [ -d "$root" ] || return 1
+  if [ -n "${ANTIGRAVITY_ROOT_CONVERSATION_ID:-}" ] &&
+     [ "$ANTIGRAVITY_ROOT_CONVERSATION_ID" != "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+    return 1
+  fi
+  local payload='' conversation parent
+  IFS= read -r -t 2 -n 65536 -d '' payload || true
+  conversation=$(payload_field "$payload" conversationId)
+  parent=$(payload_field "$payload" rootConversationId)
+  [ -n "$parent" ] && [ "$parent" != "$conversation" ] && return 1
+  local entry="$root/skills/using-dforge/SKILL.md" tools="$root/skills/using-dforge/references/antigravity-tools.md"
+  local text="You have dforge. Before responding, read $entry with view_file and follow it: it is the entry skill and routes to every other skill. agy has no Skill tool, so load each dforge skill by reading its SKILL.md, as $tools says. Plugin root: $root — call scripts by this path, with the working directory inside the project."
+  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s"}}]}\n' "$(json_escape "$text")"
+}
+
+out=$(main 2>/dev/null) && [ -n "$out" ] || out='{}'
+printf '%s\n' "$out"
+exit 0

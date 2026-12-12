@@ -617,5 +617,50 @@ ${DP}timed out after 10 s; run /dforge:doctor"
     "$(sed -n '2p' "$HERE/../../plugins/dforge/skills/doctor/SKILL.md" 2>/dev/null)" "name: doctor"
 fi
 
+# --- antigravity-session-start: the agy SessionStart hook ---
+AGY_HOOK="$HERE/../../plugins/dforge/scripts/antigravity-session-start"
+AGY_ROOT="$TMP/agy-root"; mkdir -p "$AGY_ROOT/skills/using-dforge"
+agy_hook() { # agy_hook [VAR=value ...] — stdin from the caller; sets out, status
+  out=$(env -u DFORGE_REVIEW_SEAT -u ANTIGRAVITY_CONVERSATION_ID -u ANTIGRAVITY_ROOT_CONVERSATION_ID "$@" bash "$AGY_HOOK" 2>/dev/null); status=$?
+}
+agy_hook PLUGIN_ROOT="$AGY_ROOT" </dev/null
+check "agy hook: exits 0" "$status" "0"
+check "agy hook: the message names the entry point" \
+  "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_ROOT/skills/using-dforge/SKILL.md")" "1"
+check "agy hook: injectSteps is the only top-level key" "$(jq -c 'keys' <<<"$out" 2>/dev/null)" '["injectSteps"]'
+AGY_QUOTE="$TMP/a\"b\\c"; mkdir -p "$AGY_QUOTE"
+agy_hook PLUGIN_ROOT="$AGY_QUOTE" </dev/null
+check "agy hook: a quote and a backslash in the path stay valid JSON" \
+  "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_QUOTE/skills/using-dforge/SKILL.md")" "1"
+agy_hook PLUGIN_ROOT="$AGY_ROOT" DFORGE_REVIEW_SEAT=1 </dev/null
+check "agy hook: a review seat gets {}" "$status|$out" "0|{}"
+agy_hook </dev/null
+check "agy hook: no PLUGIN_ROOT gets {}" "$status|$out" "0|{}"
+agy_hook PLUGIN_ROOT="$TMP/no-such-dir" </dev/null
+check "agy hook: a missing plugin root gets {}" "$status|$out" "0|{}"
+agy_hook PLUGIN_ROOT="$AGY_ROOT" ANTIGRAVITY_CONVERSATION_ID=child ANTIGRAVITY_ROOT_CONVERSATION_ID=root </dev/null
+check "agy hook: a subagent conversation by environment gets {}" "$status|$out" "0|{}"
+agy_hook PLUGIN_ROOT="$AGY_ROOT" ANTIGRAVITY_CONVERSATION_ID=same ANTIGRAVITY_ROOT_CONVERSATION_ID=same </dev/null
+check "agy hook: equal root and conversation ids inject" \
+  "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_ROOT/skills/using-dforge/SKILL.md")" "1"
+agy_hook PLUGIN_ROOT="$AGY_ROOT" <<<'{"conversationId":"child","rootConversationId":"root"}'
+check "agy hook: a subagent conversation by payload gets {}" "$status|$out" "0|{}"
+agy_hook PLUGIN_ROOT="$AGY_ROOT" <<<'{"conversationId":"top","rootConversationId":"top","modelName":"m"}'
+check "agy hook: a root payload injects" \
+  "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_ROOT/skills/using-dforge/SKILL.md")" "1"
+
+# run-agy-review.sh marks its agy child as a review seat, so the hook stands down.
+AGY_STUB="$TMP/agy-stub"; mkdir -p "$AGY_STUB" "$TMP/agy-home" "$TMP/agy-work"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${DFORGE_REVIEW_SEAT:-unset}" > "%s/seen-seat"\nexit 1\n' "$TMP" > "$AGY_STUB/agy"; chmod +x "$AGY_STUB/agy"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "agy-gate usable=true reason=ok review=false resets_at=- claude=off claude_resets_at=- source=cache"\n' > "$TMP/agy-gate"; chmod +x "$TMP/agy-gate"
+cp "$HERE/../../plugins/dforge/reference/agy-policy.json" "$TMP/agy-policy.json"
+printf '# r\n' > "$TMP/agy-prompt.md"
+git -C "$TMP/agy-work" init -q && git -C "$TMP/agy-work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+(cd "$TMP/agy-work" && env -u DFORGE_REVIEW_SEAT HOME="$TMP/agy-home" DR_AGY_SESSION_DIR="$TMP/agy-sessions" CLAUDE_CODE_SESSION_ID=s1 \
+  DR_AGY_POLICY="$TMP/agy-policy.json" PATH="$AGY_STUB:$PATH" AGY_REVIEW_GRACE=5 AGY_REVIEW_GATE="$TMP/agy-gate" \
+  timeout 120 bash "$HERE/../../plugins/dforge/scripts/run-agy-review.sh" --kind task --cwd "$TMP/agy-work" --out "$TMP/agy-out.json" \
+  --prompt "$TMP/agy-prompt.md" >/dev/null 2>&1)
+check "run-agy-review.sh passes DFORGE_REVIEW_SEAT=1 to agy" "$(cat "$TMP/seen-seat" 2>/dev/null)" "1"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

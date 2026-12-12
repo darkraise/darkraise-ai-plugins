@@ -34,7 +34,7 @@ function readRequest() {
 }
 
 function listModels(command, cwd) {
-  const options = { encoding: "utf8", timeout: TIMEOUT_MS, windowsHide: true };
+  const options = { encoding: "utf8", timeout: TIMEOUT_MS, windowsHide: true, env: { ...process.env, DFORGE_REVIEW_SEAT: "1" } };
   if (cwd) options.cwd = cwd;
   return spawnSync(command, ["models"], options);
 }
