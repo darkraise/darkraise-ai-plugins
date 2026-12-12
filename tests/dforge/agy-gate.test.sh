@@ -281,7 +281,13 @@ if [ "$SPAWNABLE" = yes ]; then
     "$(field session_id)/$(field usable)/$(field review)/$(field reason)/$(field agy_version)" "s1/true/true/ok/1.5.9"
   check "the session file carries no reset time" "$(field resets_at)/$(field resets_at_epoch)" "null/null"
   check "the probe ran once" "$(grep -c '^models$' "$ARGS")" "1"
-  gate
+  mkdir -p "$TMP/seatstub"
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "$1" "${DFORGE_REVIEW_SEAT:-unset}" >> "%s"\nexec "%s" "$@"\n' \
+    "$TMP/seat.log" "$STUBDIR/agy" > "$TMP/seatstub/agy"
+  chmod +x "$TMP/seatstub/agy"
+  fresh; GATE_PATH="$TMP/seatstub:$SEAL" gate --refresh
+  check "the probe runs agy models as a review seat" "$rc|$(grep '^models ' "$TMP/seat.log" | sort -u | tr -d '\r')" "0|models 1"
+  fresh; gate; gate
   check "a second call answers from the cache" "$out" \
     "agy-gate usable=true reason=ok review=true resets_at=- claude=on claude_resets_at=- source=cache"
   check "a cached answer runs no agy" "$(grep -c '^models$' "$ARGS")" "1"

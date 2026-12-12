@@ -92,7 +92,7 @@ test('A3 strict validation', t => {
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const v = agyVersion();
   if (!v || !atLeast(v, [1, 5, 29])) {
-    t.diagnostic('agy validate skipped');
+    t.skip('agy validate skipped: agy 1.5.29 or later is not on PATH');
     return;
   }
   const r = spawnSync('agy', ['plugin', 'validate', '--strict', pkg], { encoding: 'utf8', timeout: 120000 });
