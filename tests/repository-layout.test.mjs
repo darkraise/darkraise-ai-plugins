@@ -353,3 +353,33 @@ test('session id readers go through the helper', () => {
     ['lib/codex-rpc.mjs', 'lib/core/auto-run.mjs', 'lib/core/session.mjs', 'lib/core/usage-marker.mjs', 'lib/session-live.sh',
       'lib/usage-marker.sh', 'workspace'].sort());
 });
+test('A21 only Codex files name Codex tools', () => {
+  const plugin = resolve(root, 'plugins/dforge');
+  const exempt = new Set(['reference/native-codex.md', 'reference/codex-startup.md', 'reference/codex-auto-run.md',
+    'reference/codex-cockpit.md', 'skills/using-dforge/references/codex-tools.md']);
+  const pattern = /spawn_agent|codex-auto|codex-session|codex-config/;
+  const files = [];
+  const walk = rel => {
+    for (const name of readdirSync(resolve(plugin, rel)).sort()) {
+      const child = `${rel}/${name}`;
+      if (statSync(resolve(plugin, child)).isDirectory()) walk(child);
+      else if (name.endsWith('.md')) files.push(child);
+    }
+  };
+  walk('skills');
+  walk('reference');
+  const outsideHostScripts = text => {
+    let inside = false;
+    return text.split('\n').filter(line => {
+      if (/^## /.test(line)) inside = /^## Host scripts\b/.test(line);
+      return !inside;
+    }).join('\n');
+  };
+  const naming = files
+    .filter(rel => !exempt.has(rel) && !/^skills\/codex-(auto-run|cockpit)\//.test(rel))
+    .filter(rel => {
+      const text = readFileSync(resolve(plugin, rel), 'utf8');
+      return pattern.test(rel === 'reference/native-host.md' ? outsideHostScripts(text) : text);
+    });
+  assert.deepEqual(naming, []);
+});

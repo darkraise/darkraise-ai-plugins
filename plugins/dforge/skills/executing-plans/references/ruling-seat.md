@@ -50,7 +50,7 @@ no seat: log
 On any exit 2, dispatch
 the seat `scripts/seat-floor --kind ruling dforge:judge-opus` names and say why,
 quoting its message - except on a
-Codex host, where `review-route --ruling` exits 2 on every `Host: codex` plan and the
+native host, where `review-route --ruling` exits 2 on every native plan and the
 seat is the native judge named in Select the host first.
 
 **In an auto run on Claude Code,** a ruling the route gives to
@@ -102,5 +102,5 @@ it.
 yourself, write `Task <N>: Ruling: (unseated) <item> — <decision> — <cost if
 wrong>`, and say it aloud; list every unseated ruling for the final reviewer. A
 visible ruling your human partner can rework beats a session parked on a
-question. On Claude Code and on Codex this never fires - if it does, check
+question. On Claude Code and on a native host this never fires - if it does, check
 whether you are in the mode and on the host you think you are.

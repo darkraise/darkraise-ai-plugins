@@ -15,7 +15,7 @@ calls `scripts/next-step` only with `--print`, which writes nothing. See
 
 ## Steps
 
-On Codex, first inspect `scripts/codex-auto status`. If a controller is running or waiting, report its progress and pending request; use dforge:codex-auto-run for control. Do not start another implementation or resume-execution in its checkout. A paused or failed controller needs diagnosis and explicit resume.
+On Codex, first inspect the native controller's `status` (the controller [native-host.md](../../reference/native-host.md#host-scripts) §Host scripts names). If a controller is running or waiting, report its progress and pending request; use Codex's auto-run skill for control. Antigravity has no controller, so skip this there. Do not start another implementation or resume-execution in its checkout. A paused or failed controller needs diagnosis and explicit resume.
 
 1. **Orient in one call.** Run `scripts/repo-audit`
    (see using-dforge §Session Budget). It gives branch and HEAD, worktrees, dirty files, plans with
@@ -123,7 +123,7 @@ wins, and the report names which one matched.
 | 3 | Final review clean, branch unmerged (`git merge-base --is-ancestor <branch> <base>` exits non-zero), and `completed.md` has no line for the plan | dforge:finishing-a-development-branch |
 | 4 | `completed.md` exists and a spec has no plan | dforge:writing-plans |
 | 5 | `completed.md` exists and a plan is absent from it with no ledger | dforge:using-git-worktrees, then dforge:executing-plans |
-| 6 | A register holds an unresolved row, or a roadmap milestone is not closed, and no rule above matched | Run `scripts/next-step --print --project` (with `--host codex` on Codex) and recommend what its `**Next:**` line names: a plan's execution skill, dforge:writing-plans, dforge:brainstorming, the milestone audit with dforge:closing-a-milestone, or the rows awaiting your check. When it reads `Nothing`, fall to rule 7 |
+| 6 | A register holds an unresolved row, or a roadmap milestone is not closed, and no rule above matched | Run `scripts/next-step --print --project` (with `--host codex` or `--host antigravity` on a native host) and recommend what its `**Next:**` line names: a plan's execution skill, dforge:writing-plans, dforge:brainstorming, the milestone audit with dforge:closing-a-milestone, or the rows awaiting your check. When it reads `Nothing`, fall to rule 7 |
 | 7 | A dirty tree with no plan in flight | name the files and ask whether they are live work |
 | 8 | None of the above | say the project is between programmes, offer dforge:brainstorming |
 

@@ -3,7 +3,7 @@ name: finishing-a-development-branch
 description: Use when implementation is complete, all tests pass, and you need to decide how to integrate the work
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Finishing a Development Branch
@@ -358,7 +358,7 @@ The last thing in your final message is that block, verbatim. Without a
 plan file, when something follows (a register row this work left open, a
 finding awaiting a ruling), run
 `scripts/next-step --adhoc --phase <design|build> --next "<what follows>"`
-(on Codex add `--host codex`; without native session identity obtain and reuse `--key` with `--target`; plus `--notes <file>` when Step 6 wrote one) —
+(on a native host add `--host codex` or `--host antigravity`; without native session identity obtain and reuse `--key` with `--target`; plus `--notes <file>` when Step 6 wrote one) —
 `design` when what follows is rulings, a spec or a plan — and end with the
 block it prints, verbatim. When nothing follows, run
 `scripts/finish-choice clear` (the choice is used up) and end with: "No plan

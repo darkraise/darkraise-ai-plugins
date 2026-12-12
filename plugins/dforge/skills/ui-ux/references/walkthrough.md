@@ -120,8 +120,9 @@ stamp drops a judge line for another fingerprint, judge again.
 ## The judge
 
 The seat is `dforge:judge-opus` at feature and product depth and
-`dforge:judge-sonnet-high` at touch depth (on a Codex host, the native judge
-`reference/native-codex.md` names for that rank). First run
+`dforge:judge-sonnet-high` at touch depth (on a native host, the native judge
+its profile, `reference/native-codex.md` or `reference/native-antigravity.md`,
+names for that rank). First run
 `scripts/seat-floor --kind ui-proof <that seat>` and dispatch the seat its
 `seat=` line names; a raised seat is the session's own model:
 

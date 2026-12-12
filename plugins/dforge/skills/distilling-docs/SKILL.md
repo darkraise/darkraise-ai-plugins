@@ -5,7 +5,7 @@ description: Use when session notes, findings and gate reports have accumulated,
 
 # Distilling Docs
 
-**Codex review dispatch:** Follow [native review entry points](../../reference/native-codex.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at rank 8 or above with explicit model/effort and read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
+**Native review dispatch:** On a native host (Codex or Antigravity), follow [native review entry points](../../reference/native-host.md#other-native-review-entry-points). This replaces the Claude `seat-floor`/`subagent_type` dispatches and no-shell restrictions below: use an isolated native judge at the host's judge floor or above, with read-only file commands. Apply the native report and snapshot rules; the judge does not run tests.
 
 
 **Announce at start:** "I'm using the distilling-docs skill to distil <area> into the durable files."
@@ -201,7 +201,7 @@ change; everything else stands.
 ## An external memory store
 
 These files are repo-scoped, committed, and readable with no MCP server present:
-they survive a fresh clone, reach a Codex session, and travel with the branch. An
+they survive a fresh clone, reach a native (Codex or Antigravity) session, and travel with the branch. An
 external store holds cross-repo facts for one human's agents. They are not
 substitutes, and a fact can belong in both — when one is available, offer to push
 newly distilled constraints and gotchas there as well, and never do it silently.

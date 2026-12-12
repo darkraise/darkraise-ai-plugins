@@ -3,7 +3,7 @@ name: using-git-worktrees
 description: Use when starting feature work that needs isolation from current workspace or before executing implementation plans - ensures an isolated workspace exists via native tools or git worktree fallback
 ---
 
-**Codex entry:** Before proceeding, follow [native startup and preferences](../../reference/codex-startup.md), reusing this thread’s recorded choices.
+**Native entry:** First follow the host's startup ([Codex](../../reference/codex-startup.md), [Antigravity](../../reference/antigravity-startup.md)), reusing its recorded choices.
 
 
 # Using Git Worktrees
@@ -48,11 +48,11 @@ Report with branch state:
 
 Outside an auto run:
 
-On Codex, `scripts/codex-session show` also supplies this thread’s recorded `choices.worktree`; `separate` means create, `current` means work in place.
+On a native host (Codex or Antigravity), the host's session script `show` ([native-host.md](../../reference/native-host.md#host-scripts) §Host scripts) also supplies this conversation’s recorded `choices.worktree`; `separate` means create, `current` means work in place.
 
 Has the user already indicated their worktree preference in your instructions? If not, the `worktree` setting decides (read it from the session-start line `dforge settings in force (…)`, or run `scripts/dforge-config workflow` when no such line is in context): `worktree=always` creates the worktree without asking, `worktree=never` works in place and skips to Step 2, and `ask`, the default and the value when the line does not name the key, asks for consent before creating a worktree:
 
-On Codex ask: "Should Codex set up an isolated worktree? It protects your current branch from changes." On Claude Code:
+On a native host ask with its name ("Codex" or "Antigravity"): "Should Codex set up an isolated worktree? It protects your current branch from changes." On Claude Code:
 
 > "Should Claude set up an isolated worktree? It protects your current branch from changes."
 
