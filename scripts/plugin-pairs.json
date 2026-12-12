@@ -80,7 +80,7 @@
     "pin": "355fbd9fad4656009c28cea35c15defc804044c1d0bc1da2cea2aa553d84c40f"
   },
   "plugins/dforge/scripts/handoff": {
-    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both",
+    "reason": "dforge claims and lists mirror handoffs and stats list ages in one batch; dagents checks the file, workspace and session under the claims lock and refuses a superseded handoff path; deferred: dforge's claim of a handoff path next-step moved to another checkout exits 0 unclaimed, and its existence check runs outside the claims lock; the left beat line, the run's resume total, the unanswered-question pick and the bash-prefixed claim prompt are on both; dforge shortens an agy- claim like a codex- one, as the Antigravity host is dforge-only",
     "pin": "2c06e5c6826eb6a30c1ecb2968b04f8485c17f09a604be0e1f498e23742af8eb"
   },
   "plugins/dforge/scripts/impl-stop-gate": {
