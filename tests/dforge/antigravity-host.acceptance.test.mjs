@@ -614,7 +614,13 @@ test('A10: a conversation with a run record that is not stopped is live and its 
     w.record(holder, status);
     const taker = w.as('taker-1', 'handoff', ['claim', file]);
     assert.equal(taker.status, 3, `${status}: ${taker.stdout}${taker.stderr}`);
-    assert.match(taker.stdout + taker.stderr, /held by .*\(live/);
+    assert.ok((taker.stdout + taker.stderr).includes(`held by ${`agy-${holder}`.slice(-8)} (live`), `${status}: ${taker.stdout}${taker.stderr}`);
+    if (status === 'running') {
+      const key = path.basename(file, '.md');
+      const write = w.as('taker-1', 'next-step', ['--host', 'antigravity', '--key', key, '--adhoc', '--phase', 'design', '--next', 'take over']);
+      assert.equal(write.status, 7, write.stdout + write.stderr);
+      assert.ok(write.stderr.includes(`handoff ${key} is held by ${`agy-${holder}`.slice(-8)} (live`), write.stderr);
+    }
   }
   const file = w.claimed('holder-stopped');
   w.record('holder-stopped', 'stopped');

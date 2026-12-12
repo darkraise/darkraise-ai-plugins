@@ -35,7 +35,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { echo "usage: handoff claim FILE | handoff release FILE | handoff question FILE QUESTION | handoff list [--checkout] [--max-age SECONDS] [DIR]" >&2; exit 2; }
 
-id8() { case $1 in codex-*) printf '%s' "${1: -8}" ;; *) printf '%s' "${1:0:8}" ;; esac; }
+id8() { case $1 in codex-*|agy-*) printf '%s' "${1: -8}" ;; *) printf '%s' "${1:0:8}" ;; esac; }
 
 # claims_dir DIR — the primary checkout's claims directory, for any checkout.
 claims_dir() {
