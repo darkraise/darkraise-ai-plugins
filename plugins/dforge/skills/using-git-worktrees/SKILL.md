@@ -52,7 +52,7 @@ On a native host (Codex or Antigravity), the host's session script `show` ([nati
 
 Has the user already indicated their worktree preference in your instructions? If not, the `worktree` setting decides (read it from the session-start line `dforge settings in force (…)`, or run `scripts/dforge-config workflow` when no such line is in context): `worktree=always` creates the worktree without asking, `worktree=never` works in place and skips to Step 2, and `ask`, the default and the value when the line does not name the key, asks for consent before creating a worktree:
 
-On a native host ask with its name ("Codex" or "Antigravity"): "Should Codex set up an isolated worktree? It protects your current branch from changes." On Claude Code:
+On a native host ask with its name ("Codex" or "Antigravity"): "Should <host> set up an isolated worktree? It protects your current branch from changes." On Claude Code:
 
 > "Should Claude set up an isolated worktree? It protects your current branch from changes."
 

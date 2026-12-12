@@ -16,8 +16,8 @@ const HOSTS = {
   antigravity: { label: 'Antigravity', span: 'conversation' },
 };
 
-// The first failing check names the reason; the controller is a phase-2 script,
-// so its absence is the expected answer today.
+// The first failing check names the reason; the check for
+// scripts/antigravity-auto reports it not shipped until that script exists.
 function antigravityAvailability(env = process.env) {
   const version = spawnFound('agy', ['--version'], { encoding: 'utf8', timeout: 5000 });
   if (version.error || version.status !== 0) return { available: false, reason: 'agy is not executable here' };

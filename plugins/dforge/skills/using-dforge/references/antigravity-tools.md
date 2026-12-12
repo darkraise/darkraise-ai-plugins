@@ -41,7 +41,7 @@ existing authorization without its answer, and say it is optional.
 | Situation | Required question |
 | --- | --- |
 | Someone is attached to the conversation and `ask_question` is callable | Call it and wait for the answer. |
-| A headless conversation (no one attached) | Do not call `ask_question`. Ask in the final message and end the turn on the question. |
+| A headless conversation (no one attached; not reachable until the unattended auto run ships) | Do not call `ask_question`. Ask in the final message and end the turn on the question. |
 | No usable question tool | Ask in the final chat message and end the turn on the question. |
 
 A tool returning, an empty or cancelled response, a preselected option,
