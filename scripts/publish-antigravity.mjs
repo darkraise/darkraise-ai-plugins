@@ -6,7 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const { values: options } = parseArgs({ options: { remote: { type: 'string' }, 'dry-run': { type: 'boolean' }, probe: { type: 'boolean' } } });
+let options;
+try {
+  ({ values: options } = parseArgs({ options: { remote: { type: 'string' }, 'dry-run': { type: 'boolean' }, probe: { type: 'boolean' } } }));
+} catch (error) {
+  console.error(`publish-antigravity: ${error.message}`);
+  process.exit(2);
+}
 const remote = options.remote ?? 'origin';
 const isDryRun = options['dry-run'] ?? false;
 const root = fileURLToPath(new URL('../', import.meta.url));
