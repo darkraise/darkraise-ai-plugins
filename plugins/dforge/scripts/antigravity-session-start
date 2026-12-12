@@ -13,7 +13,16 @@ json_escape() { # json_escape TEXT
   s=${s//\"/\\\"}
   s=${s//$'\n'/\\n}
   s=${s//$'\r'/\\r}
-  printf '%s' "${s//$'\t'/\\t}"
+  s=${s//$'\t'/\\t}
+  local i o c u
+  for i in {1..31}; do
+    printf -v o '%03o' "$i"
+    printf -v c "\\$o"
+    [[ $s == *"$c"* ]] || continue
+    printf -v u '\\u%04x' "$i"
+    s=${s//"$c"/"$u"}
+  done
+  printf '%s' "$s"
 }
 
 payload_field() { # payload_field PAYLOAD NAME
