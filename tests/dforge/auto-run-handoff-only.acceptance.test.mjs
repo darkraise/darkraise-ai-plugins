@@ -5,6 +5,7 @@
 // go through runMain.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -434,10 +435,12 @@ async function fresh() {
   return { d, s };
 }
 const pend = (run, fields) => edit(runStateFile(run.d), (v) => Object.assign(v, fields));
+// The Stop registration's command, run as Claude Code runs it.
+const STOP_HOOK = JSON.parse(readFileSync(`${PROOT}/hooks/hooks.json`, 'utf8')).hooks.Stop[0].hooks.map((h) => h.command).find((c) => c.endsWith(' hook stop'));
 // hook RUN MESSAGE: the Stop hook's output for a turn of the run's session ending on that message
 function hook(run, message) {
-  const r = spawnSync('bash', [`${PROOT}/scripts/turn-end.sh`], {
-    cwd: TMP, env: env(E()), encoding: 'utf8', timeout: 120000,
+  const r = spawnSync('bash', ['-c', STOP_HOOK], {
+    cwd: TMP, env: { ...env(E()), CLAUDE_PLUGIN_ROOT: PROOT }, encoding: 'utf8', timeout: 120000,
     input: `${JSON.stringify({ hook_event_name: 'Stop', session_id: run.s, cwd: run.d, last_assistant_message: message })}\n`,
   });
   if (r.error) throw r.error;

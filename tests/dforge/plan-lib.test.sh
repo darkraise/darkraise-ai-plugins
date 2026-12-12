@@ -5,6 +5,14 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# final_review_state LEDGER [DIR]: plan.mjs's planFinalReviewState, which the
+# shell's plan_final_review_state gave way to, on native paths.
+frs_nat() { if [ -n "$1" ] && command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+FRS_PLAN=$(frs_nat "$HERE/../../plugins/dforge/scripts/lib/core/plan.mjs")
+final_review_state() {
+  node --input-type=module -e 'const [file, ...a] = process.argv.slice(1); const { pathToFileURL } = await import("node:url"); const { planFinalReviewState } = await import(pathToFileURL(file).href);
+process.stdout.write(planFinalReviewState(...a.filter(Boolean)));' "$FRS_PLAN" "$(frs_nat "$1")" "$(frs_nat "${2:-}")"
+}
 . "$HERE/../../plugins/dforge/scripts/lib/plan.sh"
 
 pass=0 fail=0
@@ -357,7 +365,7 @@ check "plan_primary_root: a submodule is its own primary" \
 check "plan_task_paths: a comma line range is dropped" \
   "$(printf '%s\n' '- Modify: `src/view.tsx:10-20,30-40`' | plan_task_paths)" "src/view.tsx"
 
-# --- plan_final_review_state: a merge's own conflict resolution ---
+# --- final review state: a merge's own conflict resolution ---
 FR="$TMP/fr"
 gq init -q "$FR" && printf 'old\n' > "$FR/a.sh" && printf 'b\n' > "$FR/b.sh"
 gq -C "$FR" add a.sh b.sh && gq -C "$FR" commit -q -m base
@@ -369,14 +377,14 @@ gq -C "$FR" merge -q feat >/dev/null 2>&1
 printf 'new code\n' > "$FR/a.sh" && gq -C "$FR" commit -q -am "merge feat"
 printf 'Final review: clean (commits %s..%s)\n' "$frbase" "$frhead" > "$TMP/fr-ledger.md"
 check "final review: a merge's own conflict resolution reads stale" \
-  "$(HOME="$TMP/fr-home" plan_final_review_state "$TMP/fr-ledger.md" "$FR")" "stale $(git -C "$FR" rev-parse --short HEAD^1)"
+  "$(HOME="$TMP/fr-home" final_review_state "$TMP/fr-ledger.md" "$FR")" "stale $(git -C "$FR" rev-parse --short HEAD^1)"
 gq -C "$FR" checkout -q -b feat2 HEAD && printf 'b2\n' > "$FR/b.sh" && gq -C "$FR" commit -q -am feat2
 fr2=$(git -C "$FR" rev-parse --short HEAD)
 gq -C "$FR" checkout -q main && printf 'c\n' > "$FR/c.sh" && gq -C "$FR" add c.sh && gq -C "$FR" commit -q -m c
 gq -C "$FR" merge -q --no-edit feat2 >/dev/null 2>&1
 printf 'Final review: clean (commits %s..%s)\n' "$frbase" "$fr2" > "$TMP/fr-ledger.md"
 check "final review: a clean merge of the reviewed head stays current" \
-  "$(HOME="$TMP/fr-home" plan_final_review_state "$TMP/fr-ledger.md" "$FR")" "current"
+  "$(HOME="$TMP/fr-home" final_review_state "$TMP/fr-ledger.md" "$FR")" "current"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

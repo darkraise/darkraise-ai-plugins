@@ -443,8 +443,8 @@ When the scoped re-review is clean and the heavy run has passed (**The heavy
 run** below), the clean line appended after them is a new
 `Final review: clean (commits <base>..<new head>)`, `<new head>` being the
 HEAD the heavy run passed at; so is the one after a re-review of commits made
-after an earlier clean line (the `stale` state of `plan_final_review_state`
-in `scripts/lib/plan.sh`), whose heavy run runs again at that head.
+after an earlier clean line (the `stale` state of `planFinalReviewState`
+in `scripts/lib/core/plan.mjs`), whose heavy run runs again at that head.
 
 **Acceptance tests.** The fixer never weakens a test whose name starts with
 `A<n>:`, or with `a<n>_` where the framework forbids a colon in a test name

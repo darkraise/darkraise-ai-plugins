@@ -65,9 +65,21 @@ check "zoom: user-scalable=no is reported" "$(lint_out zoom.html | grep -c 'zoom
 printf '<div tabIndex={0} />\n<div tabIndex={-1} />\n' > "$WORK/tab.tsx"
 check "tabindex: 0 and -1 are allowed" "$(lint_out tab.tsx)" ""
 
-mkdir -p "$WORK/badawk"
-printf '#!/bin/sh\nexit 2\n' > "$WORK/badawk/awk"; chmod +x "$WORK/badawk/awk"
-check "a crashed awk is exit 2, never a clean pass" "$(cd "$WORK" && PATH="$WORK/badawk:$PATH" bash "$LINT" main.css 2>/dev/null; echo "exit $?")" "exit 2"
+mkdir -p "$WORK/res/layout"
+printf '<LinearLayout>\n  <TextView\n      android:text="@string/x" />\n  <ImageView\n      android:id="@+id/a"\n      android:src="@drawable/b"\n      />\n</LinearLayout>\n' > "$WORK/res/layout/img.xml"
+check "android: a multi-line image reports its opening line" "$(lint_out res/layout/img.xml)" "res/layout/img.xml:4: android-image-description image without contentDescription"
+printf '<LinearLayout>\n  <TextView\n      android:text="@string/x" />\n  <ImageView\n      android:src="@drawable/b"\n      android:contentDescription="@string/d"\n      />\n</LinearLayout>\n' > "$WORK/res/layout/img.xml"
+check "android: a description before the close is enough" "$(lint_out res/layout/img.xml)" ""
+
+printf '<img src="a.png">\n' > "$WORK/bad.tsx"
+out=$(cd "$WORK" && DAGENTS_FAIL_AT=ui-lint-engine bash "$LINT" bad.tsx 2>"$WORK/err"); st=$?
+check "a failed lint is exit 2, never a clean pass" "$st" "2"
+check "a failed lint names the file on stderr" "$(cat "$WORK/err")" "ui-lint: lint failed on bad.tsx"
+
+mkdir -p "$WORK/nonode"
+out=$(cd "$WORK" && PATH="$WORK/nonode" "$BASH" "$LINT" a.tsx 2>"$WORK/err"); st=$?
+check "no node: exit 2" "$st" "2"
+check "no node: the wrappers' node line" "$(cat "$WORK/err")" "ui-lint: node is required but not on PATH"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

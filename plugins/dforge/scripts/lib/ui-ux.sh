@@ -1,7 +1,7 @@
 # Sourced. The ui-ux skill's shared parsing: which files are UI files, the
-# fingerprint of their contents, the project UI profile, a spec's UI/UX
-# contract and a proof report's rows. Globs are bash case patterns matched
-# against repository-relative paths, so * crosses /.
+# project UI profile and a spec's UI/UX contract; lib/core/ui-ux.mjs ports
+# them, with the fingerprint and a proof report's rows. Globs are bash case
+# patterns matched against repository-relative paths, so * crosses /.
 declare -F plan_header >/dev/null 2>&1 || . "${BASH_SOURCE[0]%[/\\]*}/plan.sh"
 
 UIUX_DEFAULT_GLOBS='*.tsx *.jsx *.vue *.svelte *.astro *.html *.css *.scss *.sass *.less *.xaml *.axaml *.rc *.Designer.cs *.razor *.cshtml *res/layout/*.xml *res/values/*.xml *res/drawable/*.xml *.ui *.qml *.glade *.blp'
@@ -9,9 +9,6 @@ UIUX_EXCLUDE_GLOBS='*.test.* *.spec.* *.stories.* *.acceptance.*'
 
 # uiux_profile ROOT — ROOT's UI profile path, whether or not it exists.
 uiux_profile() { printf '%s/ui-ux/profile.md\n' "$(dforge_docs_root "$1")"; }
-
-# uiux_proofs_dir ROOT — where ROOT's proof reports live.
-uiux_proofs_dir() { printf '%s/ui-ux/proofs\n' "$(dforge_docs_root "$1")"; }
 
 # uiux_field FILE LABEL — the value of FILE's first "**LABEL:**" line outside
 # fences, trimmed, backticks removed; nothing when there is none.
@@ -53,90 +50,6 @@ uiux_is_ui() {
     case $path in $glob) return 0 ;; esac
   done <<<"$2"
   return 1
-}
-
-# uiux_filter ROOT — the UI paths among the repository-relative paths on stdin,
-# matched as uiux_is_ui matches one. One awk pass: a bash loop over every
-# tracked file ran past the Stop hook's timeout in a large repository.
-uiux_filter() {
-  UIUX_INC=$(uiux_globs "$1") UIUX_EXC=$UIUX_EXCLUDE_GLOBS LC_ALL=C awk '
-    # A bash case pattern as an anchored regex: * and ? cross /, [!...] negates.
-    function re(g,   out, i, n, c, j, k) {
-      out = "^"; n = length(g)
-      for (i = 1; i <= n; i++) {
-        c = substr(g, i, 1)
-        if (c == "*") out = out ".*"
-        else if (c == "?") out = out "."
-        else if (c == "\\" && i < n) { i++; out = out lit(substr(g, i, 1)) }
-        else if (c == "[") {
-          j = i + 1
-          if (substr(g, j, 1) == "!" || substr(g, j, 1) == "^") j++
-          if (substr(g, j, 1) == "]") j++
-          # [:name:], [=c=] and [.c.] are one unit: their inner ] does not end the set.
-          while (j <= n && substr(g, j, 1) != "]") {
-            if (substr(g, j, 1) == "[" && index(":=.", substr(g, j + 1, 1)) && j + 1 <= n) {
-              k = index(substr(g, j + 2), substr(g, j + 1, 1) "]")
-              if (k) { j += k + 3; continue }
-            }
-            j++
-          }
-          if (j > n) { out = out lit(c); continue }
-          c = substr(g, i + 1, j - i - 1); sub(/^!/, "^", c)
-          out = out "[" c "]"; i = j
-        } else out = out lit(c)
-      }
-      return out "$"
-    }
-    function lit(c) { return c ~ /[A-Za-z0-9_\/ -]/ ? c : (c == "\\" ? "\\\\" : c == "^" ? "\\^" : "[" c "]") }
-    BEGIN {
-      inc = any(ENVIRON["UIUX_INC"], "\n"); exc = any(ENVIRON["UIUX_EXC"], " ")
-    }
-    # One alternation per list, not a loop over patterns: gawk caches only the
-    # last dynamic regex an expression saw, so cycling patterns recompiled one
-    # per test and 50000 paths took seconds instead of a tenth of one.
-    function any(list, sep,   g, n, k, out) {
-      n = split(list, g, sep)
-      for (k = 1; k <= n; k++) if (g[k] != "") out = out (out == "" ? "" : "|") "(" re(g[k]) ")"
-      return out
-    }
-    $0 == "" || inc == "" { next }
-    exc != "" && $0 ~ exc { next }
-    $0 ~ inc { print }
-  '
-}
-
-# uiux_files ROOT — every UI file in ROOT's working tree, tracked or
-# untracked but not ignored, sorted; a tracked file deleted from the tree is
-# left out.
-uiux_files() {
-  local path
-  git -C "$1" ls-files -z -co --exclude-standard 2>/dev/null | tr '\0' '\n' | LC_ALL=C sort -u | uiux_filter "$1" |
-    while IFS= read -r path; do
-      if [ -f "$1/$path" ]; then printf '%s\n' "$path"; fi
-    done
-  return 0
-}
-
-# uiux_changed ROOT BASE — the UI files that differ between BASE and the
-# working tree, committed or not, deleted ones included, plus untracked ones.
-# Status 1 and no output when git or the filter fails: an empty list would
-# read as no UI change.
-uiux_changed() (
-  set -o pipefail
-  d=$(git -C "$1" diff -z --no-renames --name-only "$2" -- 2>/dev/null | tr '\0' '\n') || exit 1
-  o=$(git -C "$1" ls-files -z -o --exclude-standard 2>/dev/null | tr '\0' '\n') || exit 1
-  out=$(printf '%s\n%s\n' "$d" "$o" | LC_ALL=C sort -u | uiux_filter "$1") || exit 1
-  [ -z "$out" ] || printf '%s\n' "$out"
-)
-
-# uiux_fingerprint ROOT — 16 hex digits naming the paths and contents of every
-# UI file, or "none" when there is none. Git does the hashing.
-uiux_fingerprint() {
-  local files hashes
-  files=$(uiux_files "$1")
-  if [ -z "$files" ]; then echo none; return 0; fi
-  hashes=$(cd "$1" && printf '%s\n' "$files" | sed 's|^|./|' | git hash-object --stdin-paths) || return 1
-  paste <(printf '%s\n' "$files") <(printf '%s\n' "$hashes") | git -C "$1" hash-object --stdin | cut -c1-16
 }
 
 # uiux_section FILE HEADING — FILE's "## HEADING" section up to the next "## "
@@ -189,35 +102,4 @@ uiux_items() {
     ' <<<"$text"
     echo
   done
-}
-
-# uiux_rows REPORT — one "ID\037verdict\037evidence\037note" line per row of
-# the report's "## Results" table whose first cell is an ID.
-uiux_rows() {
-  uiux_section "$1" Results | awk "$_PLAN_AWK"'
-    in_fence($0) { next }
-    /^\|/ {
-      n = split($0, c, "|")
-      id = c[2]; gsub(/^[ \t]+|[ \t]+$/, "", id)
-      if (id !~ /^(UI|UX|OP)-[0-9]+$/) next
-      for (i = 3; i <= 5; i++) { v[i] = (i < n ? c[i] : ""); gsub(/^[ \t]+|[ \t]+$/, "", v[i]) }
-      printf "%s\037%s\037%s\037%s\n", id, tolower(v[3]), v[4], v[5]
-    }
-  '
-}
-
-# uiux_ran_skill TRANSCRIPT — status 0 when the transcript shows a Skill tool
-# call for dforge:ui-ux (or ui-ux) or a typed /dforge:ui-ux command.
-uiux_ran_skill() {
-  [ -n "${1:-}" ] && [ -f "$1" ] || return 1
-  local hits
-  hits=$(jq -rR 'fromjson? | objects
-    | if .type? == "assistant" then
-        .message.content? | arrays | .[] | select(.type? == "tool_use" and .name? == "Skill")
-        | .input.skill? | strings | select(. == "dforge:ui-ux" or . == "ui-ux")
-      elif .type? == "user" then
-        .message.content? | (if type == "string" then . elif type == "array" then (.[] | select(.type? == "text") | .text?) else empty end)
-        | strings | select(contains("<command-name>/dforge:ui-ux"))
-      else empty end' "$1" 2>/dev/null | grep -c .)
-  [ "${hits:-0}" -gt 0 ]
 }

@@ -1,6 +1,6 @@
 // dforge's names, its home, its clock and the test seams lib/seams.sh also
 // honours. The seam variables are read on every call, as the shell reads them.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -116,4 +116,11 @@ export function pause(point) {
 export function failAt(point) {
   const at = process.env.DFORGE_FAIL_AT;
   return Boolean(at) && at === point;
+}
+
+// DFORGE_TRACE_FOR_TEST names a file that gets WORD on its own line, so a test
+// sees which reads and decisions a hook made.
+export function trace(word) {
+  const file = process.env.DFORGE_TRACE_FOR_TEST;
+  if (file) appendFileSync(file, `${word}\n`);
 }

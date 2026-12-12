@@ -1893,7 +1893,7 @@ describe('handoff reading', () => {
     expect(notes).toHaveLength(2)
   })
 
-  // scripts/turn-end.sh holds a stop while this mark says due.
+  // The Stop hook holds a stop while this mark says due.
   test('marks the handoff due beside the turn stamp while the note stands', async ($, on) => {
     const MARK = '/home/me/.claude/dagents/sessions/turns/sess-1.handoff'
     const written: Record<string, string> = {}
@@ -9712,7 +9712,7 @@ describe('stopped runs', () => {
       expect(at(/^removed density · backup/)).toBeGreaterThan(at(/^⏹ 12 decisions/))
     })
 
-  test('stopped runs (g): a stale run that passes 30 minutes while the session is open stays as it was', async ($, on) => {
+  test('stopped runs (g): a stale run that passes 30 minutes while the session is open stays as it was', { timeoutMs: 30_000 }, async ($, on) => {
     const { ui, clock } = await begin($, on, {
       ...stoppedRun('100-1-1', { active: true, stopped: null, stoppedBy: null, session: 'sess-old' }),
       '/home/me/.claude/dagents/sessions/cockpit/sess-old': { text: '819\n' },

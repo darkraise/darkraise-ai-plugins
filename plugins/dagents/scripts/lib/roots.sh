@@ -59,7 +59,6 @@ dagents_stores_init() { # [DIR]
 }
 
 dagents_docs_root() { dagents_stores_init "${1:-}"; printf '%s\n' "$_DAGENTS_DOCS_ROOT"; }
-dagents_ledger_root() { dagents_stores_init "${1:-}"; printf '%s\n' "$_DAGENTS_LEDGER_ROOT"; }
 dagents_ledger_dir() { dagents_stores_init "${2:-}"; printf '%s/%s\n' "$_DAGENTS_LEDGER_ROOT" "$1"; } # SLUG [DIR]
 
 dagents_workspace() { # SLUG [DIR]
