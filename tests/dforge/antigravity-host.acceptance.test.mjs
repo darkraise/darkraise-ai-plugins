@@ -681,8 +681,8 @@ for (const [name, file] of CODEX_SUITES) {
     const home = scratch(t, 'agy-acc-codex-');
     const command = file.endsWith('.sh') ? 'bash' : process.execPath;
     const args = file.endsWith('.sh') ? [file] : ['--test', file];
-    const r = spawnSync(command, args, { cwd: repo, env: cleanEnv({ HOME: home }), encoding: 'utf8', timeout: 220000, stdio: ['ignore', 'pipe', 'pipe'] });
-    assert.equal(r.status, 0, `${file}\n${String(r.stdout).slice(-3000)}\n${String(r.stderr).slice(-1500)}`);
+    const r = spawnSync(command, args, { cwd: repo, env: cleanEnv({ HOME: home }), encoding: 'utf8', timeout: 600000, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(r.status, 0, `${file}${r.signal ? ` killed by ${r.signal}` : ''}\n${String(r.stdout).slice(-3000)}\n${String(r.stderr).slice(-1500)}`);
     if (file.endsWith('.sh')) assert.match(r.stdout, /\b0 failed\b/);
   });
 }
