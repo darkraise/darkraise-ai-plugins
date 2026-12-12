@@ -368,18 +368,11 @@ test('A21 only Codex files name Codex tools', () => {
   };
   walk('skills');
   walk('reference');
-  const outsideHostScripts = text => {
-    let inside = false;
-    return text.split('\n').filter(line => {
-      if (/^## /.test(line)) inside = /^## Host scripts\b/.test(line);
-      return !inside;
-    }).join('\n');
-  };
   const naming = files
     .filter(rel => !exempt.has(rel) && !/^skills\/codex-(auto-run|cockpit)\//.test(rel))
     .filter(rel => {
       const text = readFileSync(resolve(plugin, rel), 'utf8');
-      return pattern.test(rel === 'reference/native-host.md' ? outsideHostScripts(text) : text);
+      return pattern.test(text);
     });
   assert.deepEqual(naming, []);
 });

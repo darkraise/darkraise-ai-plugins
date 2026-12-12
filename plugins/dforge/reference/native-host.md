@@ -228,5 +228,5 @@ for Codex, `antigravity-tools.md` for Antigravity.
 
 | Host | Session script | Config script | Controller |
 | --- | --- | --- | --- |
-| Codex | `scripts/codex-session` | `scripts/codex-config` | `scripts/codex-auto` |
+| Codex | [native-codex.md §Host scripts](native-codex.md#host-scripts) | [native-codex.md §Host scripts](native-codex.md#host-scripts) | [native-codex.md §Host scripts](native-codex.md#host-scripts) |
 | Antigravity | `scripts/antigravity-session` | `scripts/antigravity-config` | none: the unattended auto run is not available on Antigravity yet |
