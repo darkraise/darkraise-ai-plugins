@@ -19,6 +19,9 @@ export function runHook(name, { input = '', env = {}, cwd, timeout = 120000 } = 
   const result = spawnSync('bash', ['-c', command], {
     input, cwd, timeout, encoding: 'utf8', env: { ...merged, CLAUDE_PLUGIN_ROOT: root },
   });
-  if (result.error) throw result.error;
+  // A hook that exits before reading its input (the registration's no-node
+  // guard) closes the pipe under the write: EPIPE on Linux, EOF on Windows.
+  // The child's status and output are still collected.
+  if (result.error && result.error.code !== 'EPIPE' && result.error.code !== 'EOF') throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
