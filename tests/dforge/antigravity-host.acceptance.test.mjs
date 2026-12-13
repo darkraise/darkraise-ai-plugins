@@ -131,7 +131,7 @@ function runBuildTest(dir, pathValue) {
     { cwd: repo, env: cleanEnv({ HOME: home, PATH: pathValue }), encoding: 'utf8', timeout: 200000, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-test('A3: antigravity-build.test.mjs validates strictly with agy 1.5.29+ and skips without agy', (t) => {
+test('A3: antigravity-build.test.mjs validates strictly with agy 1.5.29+ and skips without agy', { skip: process.platform === 'win32' && 'a #!/bin/sh agy stub is not spawnable on win32, where node looks a command up only as .com or .exe; Linux and macOS cover it' }, (t) => {
   const dir = scratch(t, 'agy-acc-a3-');
 
   const withAgy = stubAgy(path.join(dir, 'with'), { version: '1.5.29', validateStatus: 0 });
@@ -182,6 +182,16 @@ const SIBLING = 'abcdef12-ffff-0000-ffff-000000000000';
 
 function sh(cwd, env, command, args = [], timeout = 60000) {
   return spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+// The system's tool directories, for a PATH that leaves the real agy out. Node
+// on win32 cannot look a command up in /usr/bin, so Git Bash's cygpath spells
+// it, with the directories of git and jq, which Windows keeps elsewhere.
+function systemDirs() {
+  if (process.platform !== 'win32') return ['/usr/bin', '/bin'];
+  const r = spawnSync('bash', ['-c', 'cygpath -w /usr/bin; for tool in git jq; do cygpath -w "$(dirname "$(command -v "$tool")")"; done'], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.split(/\r?\n/).filter(Boolean);
 }
 
 function gitWorld(t, prefix = 'agy-acc-world-') {
@@ -342,7 +352,8 @@ test('A5: antigravity-session-start injects the entry skill, and prints {} for a
     assert.ok(Array.isArray(message.injectSteps) && message.injectSteps.length === 1);
     const text = message.injectSteps[0].systemMessage.systemMessage;
     assert.equal(typeof text, 'string');
-    assert.ok(text.includes(path.join(root, 'skills', 'using-dforge', 'SKILL.md')), text);
+    // The script appends /skills/... to the root it is given, whatever that root's separators.
+    assert.ok(text.includes(`${root}/skills/using-dforge/SKILL.md`), text);
     assert.ok(text.includes(root), text);
     assert.ok(fs.existsSync(path.join(root, 'skills', 'using-dforge', 'SKILL.md')));
   }
@@ -453,7 +464,7 @@ test('A8: review-route, lens-route and the review gates on an Antigravity plan',
   const calls = path.join(w.root, 'agy-calls');
   fs.writeFileSync(path.join(bin, 'agy'), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`, { mode: 0o755 });
   const nodeDir = path.dirname(process.execPath);
-  const env = { ...w.env, PATH: [bin, '/usr/bin', '/bin', nodeDir].join(path.delimiter), ANTIGRAVITY_CONVERSATION_ID: CONVERSATION, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' };
+  const env = { ...w.env, PATH: [bin, ...systemDirs(), nodeDir].join(path.delimiter), ANTIGRAVITY_CONVERSATION_ID: CONVERSATION, CLAUDE_CODE_SESSION_ID: 'claudeid-0000-1111-2222' };
   const run = (script, args) => sh(w.repo, env, 'bash', [path.join(scripts, script), ...args]);
   assert.equal(sh(w.repo, env, 'bash', [path.join(scripts, 'dforge-config'), 'set', 'agyReview', 'true']).status, 0);
   assert.equal(sh(w.repo, env, 'bash', [path.join(scripts, 'dforge-config'), 'set', 'codexReview', 'true']).status, 0);

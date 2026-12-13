@@ -405,8 +405,11 @@ export async function worker(file, token) {
   } catch (error) { save({ status: 'failed', reason: error.message }); }
   finally {
     if (rpc) await rpc.close(state.threadId, activeTurn);
+    // Released before the state clears the pid: a status that reads the worker
+    // gone must find the checkout free for the next run.
+    release();
     state = change(file, current => ({ ...current, ...(current.control === 'stop' ? { status: 'stopped', reason: 'stopped by user' } : {}), pid: null, pending: null, response: null, control: null }));
-    release(); process.off('SIGTERM', signal); process.off('SIGINT', signal);
+    process.off('SIGTERM', signal); process.off('SIGINT', signal);
   }
   return shown(file);
 }
