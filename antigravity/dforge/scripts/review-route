@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Print the review seat for a risk-3 task or a plan-review round, and the
+# Claude seat that replaces it when the external reviewer panel produces no list.
+#
+# The routing table lives here rather than in prose for the reason
+# run-codex-review.sh gives: a rule a seat must follow is only reachable when a
+# test can reach it. This script never probes a reviewer: it reads the files
+# scripts/codex-gate and scripts/agy-gate keep for this session, and while
+# neither opens its review surface it names Claude seats only, with
+# reason=reviewers-off. While a surface is open, scripts/run-review-panel reads
+# each gate on every run, and its status lines decide whether the fallback is
+# used.
+#
+# Usage: review-route PLAN_FILE --task N
+#        review-route PLAN_FILE --plan-round R
+#        review-route PLAN_FILE --ruling KIND[,KIND...] [ID ...]
+#        review-route PLAN_FILE --final
+# Only a risk-3 task gets a per-task review, so --task routes risk 3 alone.
+# A ruling's ID is a task number, or a task number and part letter (7B).
+# Output: review-seat <scope> primary=<seat> fallback=<seat|-> reason=<why>
+#         (a plan round appends cap=<n>; --final appends external=on|off, off
+#         while no external reviewer's review surface is open)
+# A Claude seat is never below the session's model (scripts/seat-floor): a
+# plan round's is printed as skip, with floor=<family> ending the line; a
+# task's and a ruling's are raised to the session's judge. --final and the
+# final-residual and acceptance-ambiguous rulings keep their seat.
+# A Claude plan's round cap comes from scripts/depth-route's depth: light and
+# standard 1, full 2; any round past the cap exits 2.
+# A Host: codex plan routes only --plan-round, to a native seat printed as
+# primary=native:<model>/<effort>; its other seats come from
+# reference/native-codex.md. A Host: antigravity plan likewise, to
+# primary=native:<agent>/<tier> from reference/antigravity-routing.json: the
+# inherit judge when the plan's Execution pair ranks at judge.inherit.min_rank
+# or higher, else the pro judge.
+# Exit: 0 routed; 2 usage error, missing task, a task with no or an
+# unparseable Evaluation line, a task below risk 3, or any route but
+# --plan-round on a native-host plan.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/plan.sh"
+. "$HERE/lib/depth.sh"
+. "$HERE/lib/executor-session.sh"
+
+SONNET=dforge:judge-sonnet-high
+OPUS=dforge:judge-opus
+# jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
+# form pwd gives on Git Bash.
+ROUTING="$HERE/../reference/codex-routing.json"
+AGY_ROUTING="$HERE/../reference/antigravity-routing.json"
+SEP='( — | – | - | -- )'
+
+die() { printf 'review-route: %s\n' "$1" >&2; exit 2; }
+reviewers_on() { executor_session_on codex review || executor_session_on agy review; }
+usage() { die "usage: review-route PLAN_FILE --task N | --plan-round R | --ruling KIND[,KIND...] [ID ...] | --final"; }
+
+[ $# -ge 2 ] || usage
+plan=$(plan_locate "$1"); shift
+[ -f "$plan" ] || die "no such plan file: $plan"
+dforge_stores_init "$(_plan_ctx "$plan")"
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+src="$TMP/plan.md"
+plan_amendments_ready "$plan"
+plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null \
+  || die "an amendment does not apply; run plan-lint"
+
+# Captured, not piped: grep -q exits at its first match, and under pipefail the
+# writer's SIGPIPE would decide the if, not the match.
+header=$(plan_header "$src")
+native=0 host=$(plan_host "$header")
+plan_is_native "$header" && native=1
+if [ "$native" -eq 1 ] && [ "$1" != --plan-round ]; then
+  die "a Host: $host plan routes reviews through reference/native-$host.md"
+fi
+
+# plan_shape — sets intricate (1 when a task is at risk 3 or totals 6) for
+# --ruling. It sets no cap: a Claude plan's review cap comes from claude_cap.
+plan_shape() {
+  local n t r
+  intricate=0
+  while IFS=$'\t' read -r n t r; do
+    [ -n "$n" ] || continue
+    [ "$t" != "?" ] || die "Task $n: the Evaluation line does not parse"
+    [ "$t" != "-" ] || continue
+    if [ "$r" -ge 3 ] || [ "$t" -ge 6 ]; then intricate=1; fi
+  done < <(plan_scores "$src")
+}
+
+# claude_cap — a Claude plan's review cap from its depth (lib/depth.sh): light
+# and standard 1, full 2. A depth that does not print takes the full cap.
+claude_cap() {
+  local root depth
+  root=$(plan_root "$plan")
+  depth=$(depth_plan_depth "$src" "$root")
+  case $depth in light|standard) cap=1 ;; *) cap=2 ;; esac
+}
+
+# cap_for MAX — a Codex-host plan's review cap from its highest raw task total;
+# a Claude plan's cap does not come from here.
+cap_for() {
+  cap=1
+  if [ "$1" -ge 6 ]; then cap=3; elif [ "$1" -ge 4 ]; then cap=2; fi
+}
+
+# native_shape — sets cap through cap_for, from each task's raw total
+# (files+spec+coupling+risk, still 0-6), never the weighted routing score: the
+# bands were drawn for the raw total.
+native_shape() {
+  local n _title ev max=-1 t
+  while IFS=$'\t' read -r n _title; do
+    [ -n "$n" ] || continue
+    while IFS= read -r ev; do
+      [ -n "$ev" ] || continue
+      [[ "$ev" =~ files=([0-9]+),\ spec=([0-9]+),\ coupling=([0-9]+),\ risk=([0-9]+)\; ]] \
+        || die "Task $n: the Evaluation line does not parse: $ev"
+      t=$((10#${BASH_REMATCH[1]} + 10#${BASH_REMATCH[2]} + 10#${BASH_REMATCH[3]} + 10#${BASH_REMATCH[4]}))
+      [ "$t" -le "$max" ] || max=$t
+    done < <(plan_task_text "$src" "$n" | plan_eval_lines)
+  done < <(plan_tasks "$src")
+  cap_for "$max"
+}
+
+# floor KIND SEAT — SEAT as scripts/seat-floor answers it: FLOOR_SEAT is its
+# seat= value, or skip; FLOOR_FAMILY its model= value, or empty. A floor that
+# does not answer leaves the seat as given.
+floor() {
+  local out
+  FLOOR_SEAT=$2 FLOOR_FAMILY=""
+  out=$(bash "$HERE/seat-floor" --kind "$1" --plan "$plan" "$2" 2>/dev/null) || return 0
+  out=${out//$'\r'/}
+  case $out in
+    skip\ *) FLOOR_SEAT=skip ;;
+    seat=*) FLOOR_SEAT=${out#seat=}; FLOOR_SEAT=${FLOOR_SEAT%% *} ;;
+    *) return 0 ;;
+  esac
+  if [[ $out =~ model=([a-z]+) ]]; then FLOOR_FAMILY=${BASH_REMATCH[1]}; fi
+  return 0
+}
+
+# agy_judge — the Antigravity plan-round seat as <agent>/<tier>: the inherit
+# judge when the Execution pair (planExecutionPair's grammar) ranks at
+# judge.inherit.min_rank or higher; the pro judge for a lower rank, a pair that
+# does not parse, or one the table lacks.
+agy_judge() {
+  local LC_ALL=C line rank re='^\*\*Execution:\*\* (inline|subagent)( — | – | - | -- )`?antigravity ([a-z0-9.-]+) / ([a-z]+)`?( — | – | - | -- ).+'
+  line=$(plan_header_line "$src" Execution)
+  rank=""
+  if [[ $line =~ $re ]]; then
+    rank=$(jq -r --arg m "${BASH_REMATCH[3]}" --arg e "${BASH_REMATCH[4]}" \
+      'first(.execution[] | select(.model == $m and .effort == $e) | .rank) // empty' < "$AGY_ROUTING" | tr -d '\r')
+  fi
+  jq -r --arg rank "$rank" '.judge as $j
+    | if ($rank != "" and ($rank | tonumber) >= $j.inherit.min_rank) then "\($j.inherit.agent)/inherit"
+      else "\($j.agent)/\($j.tier)" end' < "$AGY_ROUTING" | tr -d '\r'
+}
+
+native_pair() { # native_pair RANK — model/effort of an execution rank
+  jq -r --argjson r "$1" '.execution[] | select(.rank == $r) | "\(.model)/\(.effort)"' < "$ROUTING" | tr -d '\r'
+}
+
+case "$1" in
+  --plan-round)
+    [ $# -eq 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage
+    r=$2
+    # A Claude plan's cap follows its depth, never its totals, and it has no
+    # cap-critical round: a round past the cap exits 2.
+    if [ "$native" -eq 1 ]; then native_shape; else claude_cap; fi
+    if [ "$native" -eq 0 ] && [ "$r" -gt "$cap" ]; then
+      die "plan round $r is past the cap ($cap)"
+    elif [ "$r" -gt $((cap + 1)) ]; then
+      die "plan round $r is past the cap ($cap) and its one cap-critical round"
+    elif [ "$host" = antigravity ]; then
+      pair=$(agy_judge) && [[ "$pair" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] \
+        || die "cannot read the judge from reference/antigravity-routing.json"
+      reason=round
+      [ "$r" -le "$cap" ] || reason=cap-critical
+      printf 'review-seat plan-round=%s primary=native:%s fallback=- reason=%s cap=%s\n' "$r" "$pair" "$reason" "$cap"
+    elif [ "$native" -eq 1 ]; then
+      # Every round takes the judge floor's pair; there is no external Codex round.
+      floor=$(jq -r '.role_floors.judge' < "$ROUTING" | tr -d '\r') && [[ "$floor" =~ ^[0-9]+$ ]] \
+        && pair=$(native_pair "$floor") && [[ "$pair" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] \
+        || die "cannot read the judge pair from reference/codex-routing.json"
+      judge=native:$pair
+      reason=round
+      [ "$r" -le "$cap" ] || reason=cap-critical
+      printf 'review-seat plan-round=%s primary=%s fallback=- reason=%s cap=%s\n' "$r" "$judge" "$reason" "$cap"
+    else
+      floor plan-round "$OPUS"
+      claude=$FLOOR_SEAT below=""
+      [ "$claude" != skip ] || below=" floor=$FLOOR_FAMILY"
+      if [ "$r" -eq 1 ] && reviewers_on; then
+        printf 'review-seat plan-round=1 primary=panel:plan fallback=%s reason=round cap=%s%s\n' "$claude" "$cap" "$below"
+      elif [ "$r" -eq 1 ]; then
+        printf 'review-seat plan-round=1 primary=%s fallback=- reason=reviewers-off cap=%s%s\n' "$claude" "$cap" "$below"
+      else
+        printf 'review-seat plan-round=%s primary=%s fallback=- reason=round cap=%s%s\n' "$r" "$claude" "$cap" "$below"
+      fi
+    fi
+    exit 0 ;;
+  --ruling)
+    shift
+    [ $# -ge 1 ] || usage
+    kinds=$1; shift
+    [[ "$kinds" =~ ^[a-z-]+(,[a-z-]+)*$ ]] || die "not a ruling kind: $kinds"
+    simple=1 residual=0 preflight=0 final=0
+    for kind in ${kinds//,/ }; do
+      case $kind in
+        cannot-verify) ;;
+        preflight) simple=0 preflight=1 ;;
+        final-residual) simple=0 residual=1 final=1 ;;
+        acceptance-ambiguous) simple=0 final=1 ;;
+        plan-conflict|breaker|blocked-plan) simple=0 ;;
+        *) die "not a ruling kind: $kind" ;;
+      esac
+    done
+    plan_shape
+    scores=$(plan_scores "$src")
+    ids="" risky=0
+    for id in "$@"; do
+      [[ "$id" =~ ^([0-9]+)([A-Z]?)$ ]] || die "not a task id: $id"
+      row=$(awk -F'\t' -v n="${BASH_REMATCH[1]}" '$1 == n' <<<"$scores")
+      [ -n "$row" ] || die "no Task ${BASH_REMATCH[1]} in the plan"
+      [ "$(cut -f3 <<<"$row")" != 3 ] || risky=1
+      ids="${ids:+$ids,}$id"
+    done
+    # Only a list made wholly of the simple kinds, on no risk-3 task, leaves
+    # Opus; the reason records why, for the ledger.
+    seat=$OPUS
+    if [ "$residual" -eq 1 ]; then reason=merge-gate
+    elif [ "$risky" -eq 1 ]; then reason=risk
+    elif [ "$simple" -eq 1 ]; then seat=$SONNET reason=simple-kind
+    elif [ "$preflight" -eq 1 ] && [ "$intricate" -eq 1 ]; then reason=intricate
+    else reason=routine
+    fi
+    # The final review's rulings keep their seat whatever the session's model.
+    if [ "$final" -eq 0 ]; then floor ruling "$seat"; seat=$FLOOR_SEAT; fi
+    printf 'review-seat ruling=%s tasks=%s primary=%s fallback=- reason=%s\n' "$kinds" "${ids:-plan}" "$seat" "$reason"
+    exit 0 ;;
+  --final)
+    [ $# -eq 1 ] || usage
+    external=off
+    ! reviewers_on || external=on
+    printf 'review-seat final primary=%s fallback=- reason=final external=%s\n' "$OPUS" "$external"
+    exit 0 ;;
+  --task) shift; [ $# -eq 1 ] || usage ;;
+  *) usage ;;
+esac
+
+[[ "$1" =~ ^[0-9]+$ ]] || die "not a task number: $1"
+n=$((10#$1))
+text=$(plan_task_text "$src" "$n") || die "no Task $n in the plan"
+evs=$(plan_eval_lines <<<"$text")
+[ -n "$evs" ] || die "Task $n has no **Evaluation:** line"
+# A task without a part letter carries every part's Evaluation line, so it
+# routes on its heaviest part.
+max_risk=-1
+while IFS= read -r ev; do
+  [[ "$ev" =~ ^\*\*Evaluation:\*\*\ files\ [0-9]+$SEP"spec "[0-9]+$SEP"coupling "[0-9]+$SEP"risk "([0-9]+)\ =\ ([0-9]+) ]] \
+    || die "Task $n: the Evaluation line does not parse: $ev"
+  [ "${BASH_REMATCH[4]}" -le "$max_risk" ] || max_risk=${BASH_REMATCH[4]}
+done <<<"$evs"
+[ "$max_risk" -ge 3 ] || die "Task $n is risk $max_risk: only a risk-3 task gets a per-task review"
+
+# An **Executor:** line changes nothing: the session implements every task.
+floor task-review "$OPUS"
+if reviewers_on; then
+  primary=panel:heavy+${FLOOR_SEAT#dforge:} fallback=$FLOOR_SEAT reason=risk
+else
+  # No external reviewer is open for this session, so there is nothing left
+  # to fall back to.
+  primary=$FLOOR_SEAT fallback=- reason=reviewers-off
+fi
+
+printf 'review-seat task=%s primary=%s fallback=%s reason=%s\n' "$n" "$primary" "$fallback" "$reason"
