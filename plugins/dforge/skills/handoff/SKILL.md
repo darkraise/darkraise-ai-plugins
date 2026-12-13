@@ -182,7 +182,8 @@ cleanly."
    - Between plans on a roadmap or register project:
      `scripts/next-step --notes <notes> --project`, preferred over `--adhoc`
      there. It routes from the roadmap and registers.
-   With no session id (Codex, or a shell outside Claude Code), the
+   With no session id (a shell outside Claude Code, Codex and
+   Antigravity), the
    unplanned-work and between-plans calls carry `--key <key>`: when this
    session resumed an `adhoc-` handoff, the key its first prompt names, on
    step 3's `--target` call and on this one; otherwise the key step 3's

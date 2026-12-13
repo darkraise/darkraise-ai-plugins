@@ -640,6 +640,14 @@ if mkdir -p "$AGY_NL" 2>/dev/null; then
 else
   printf 'skip - agy hook: a newline in the path (the filesystem refuses the name)\n'
 fi
+AGY_SOH="$TMP/s"$'\001'"h"
+if mkdir -p "$AGY_SOH" 2>/dev/null; then
+  agy_hook PLUGIN_ROOT="$AGY_SOH" </dev/null
+  check "agy hook: another control character in the path stays valid JSON" \
+    "$(jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out" 2>/dev/null | grep -cF "$AGY_SOH/skills/using-dforge/SKILL.md")" "1"
+else
+  printf 'skip - agy hook: a control character in the path (the filesystem refuses the name)\n'
+fi
 agy_hook PLUGIN_ROOT="$AGY_ROOT" DFORGE_REVIEW_SEAT=1 </dev/null
 check "agy hook: a review seat gets {}" "$status|$out" "0|{}"
 agy_hook </dev/null

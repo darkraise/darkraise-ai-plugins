@@ -625,7 +625,13 @@ test('A10: a conversation with a run record that is not stopped is live and its 
     w.record(holder, status);
     const taker = w.as('taker-1', 'handoff', ['claim', file]);
     assert.equal(taker.status, 3, `${status}: ${taker.stdout}${taker.stderr}`);
-    assert.match(taker.stdout + taker.stderr, /held by .*\(live/);
+    assert.ok((taker.stdout + taker.stderr).includes(`held by ${`agy-${holder}`.slice(-8)} (live`), `${status}: ${taker.stdout}${taker.stderr}`);
+    if (status === 'running') {
+      const key = path.basename(file, '.md');
+      const write = w.as('taker-1', 'next-step', ['--host', 'antigravity', '--key', key, '--adhoc', '--phase', 'design', '--next', 'take over']);
+      assert.equal(write.status, 7, write.stdout + write.stderr);
+      assert.ok(write.stderr.includes(`handoff ${key} is held by ${`agy-${holder}`.slice(-8)} (live`), write.stderr);
+    }
   }
   const file = w.claimed('holder-stopped');
   w.record('holder-stopped', 'stopped');
@@ -694,16 +700,14 @@ test('A19: no assertion in an existing Codex test changed', (t) => {
   }
 });
 
-for (const [name, file] of CODEX_SUITES) {
-  test(`A19: the Codex ${name} suite passes (${file})`, (t) => {
-    const home = scratch(t, 'agy-acc-codex-');
-    const command = file.endsWith('.sh') ? 'bash' : process.execPath;
-    const args = file.endsWith('.sh') ? [file] : ['--test', file];
-    const r = spawnSync(command, args, { cwd: repo, env: cleanEnv({ HOME: home }), encoding: 'utf8', timeout: 600000, stdio: ['ignore', 'pipe', 'pipe'] });
-    assert.equal(r.status, 0, `${file}${r.signal ? ` killed by ${r.signal}` : ''}\n${String(r.stdout).slice(-3000)}\n${String(r.stderr).slice(-1500)}`);
-    if (file.endsWith('.sh')) assert.match(r.stdout, /\b0 failed\b/);
-  });
-}
+// test-all runs each Codex suite itself; rerunning them here doubled their cost
+// and could pass this file's shard limit.
+test('A19: test-all runs every Codex suite', () => {
+  const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--list'], { cwd: repo, env: cleanEnv({}), encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(r.status, 0, r.stderr);
+  const listed = new Set(r.stdout.split(/\s+/));
+  for (const [name, file] of CODEX_SUITES) assert.ok(listed.has(file), `test-all does not run the Codex ${name} suite (${file})`);
+});
 
 test('A20: the Claude plugin agents, hooks and commands are byte-identical to the base', (t) => {
   if (!baseKnown()) return t.skip(`${BASE} is not in this clone`);

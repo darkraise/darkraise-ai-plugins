@@ -108,6 +108,10 @@ const breakers = [
   }],
   ['hooks-json', 'hooks.json', pkg => fs.writeFileSync(path.join(pkg, 'hooks.json'), '{not json')],
   ['hook-path', 'scripts/antigravity-session-start', pkg => fs.rmSync(path.join(pkg, 'scripts', 'antigravity-session-start'))],
+  ['hook-path', '../scripts/antigravity-session-start', pkg => {
+    const file = path.join(pkg, 'hooks.json');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('./scripts/', '../scripts/'));
+  }],
   ['tools-list', 'agents/dforge-judge.md', pkg => {
     const file = path.join(pkg, 'agents', 'dforge-judge.md');
     const text = fs.readFileSync(file, 'utf8').replace(/^tools:\n(?:[ \t]+- .*\n)+/m, 'tools: view_file, grep_search\n');

@@ -99,7 +99,9 @@ function main() {
   // would move the antigravity branch back to an older package.
   const target = buildable.at(-1);
   const version = versionOf(target);
-  const gaps = buildable.slice(0, -1).filter(tag => !hasTag(packageTag(versionOf(tag))));
+  // A gap below the newest published package was reported when it was left.
+  const published = buildable.findLastIndex(tag => hasTag(packageTag(versionOf(tag))));
+  const gaps = buildable.slice(published + 1, -1);
   if (gaps.length > 0) warn(`${gaps.length} older buildable dforge tag${gaps.length === 1 ? ' has' : 's have'} no Antigravity package (${gaps.join(', ')}); only the newest is published`);
 
   const agyTag = packageTag(version);
@@ -171,5 +173,6 @@ try {
   process.exitCode = options.probe ? probe() : main();
 } catch (error) {
   console.error(`publish-antigravity: ${error.message}`);
+  warn(`publish-antigravity stopped: ${error.message.split('\n')[0]}`);
   process.exitCode = 1;
 }
