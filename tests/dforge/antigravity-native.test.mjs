@@ -41,18 +41,10 @@ test('show reports the host and availability', t => {
   assert.equal(state.session, 'agy-abc');
   assert.equal(state.autoRun.available, false);
   assert.equal(state.autoRun.reason, 'antigravity-auto is not shipped');
-  assert.equal(fs.readdirSync(path.join(w.root, '.dforge/antigravity-runs')).length, 0);
+  assert.equal(fs.existsSync(path.join(w.root, '.dforge/antigravity-runs')), false, 'no run storage before antigravity-auto ships');
 
   w.stub('exit 127');
   assert.equal(show(w).autoRun.reason, 'agy is not executable here');
-
-  w.stub('echo 1.5.29');
-  // A regular file where the run directory goes: creation fails for root and on Windows alike.
-  fs.rmSync(path.join(w.root, '.dforge/antigravity-runs'), { recursive: true, force: true });
-  fs.writeFileSync(path.join(w.root, '.dforge/antigravity-runs'), 'not a directory\n');
-  const blocked = show(w);
-  assert.equal(blocked.autoRun.available, false);
-  assert.match(blocked.autoRun.reason, /^run storage is not writable: /);
 });
 
 test('set and checkpoint', t => {

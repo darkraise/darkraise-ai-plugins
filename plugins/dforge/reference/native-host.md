@@ -9,7 +9,7 @@ skill invocation activates this path; no Claude `Skill` hook is needed.
 Each host's profile supplies the values these rules refer to: its routing
 table, its judge floor, its dispatch tool and its scripts. The Codex profile is
 [native-codex.md](native-codex.md); the Antigravity profile is
-`native-antigravity.md`.
+[native-antigravity.md](native-antigravity.md).
 
 ## Scoring and assignment
 
@@ -222,7 +222,7 @@ ask and do not continue while it is pending. A tool returning, an empty or
 cancelled response, a preselected option, silence or elapsed time is not an
 answer. `scripts/ask` is a Claude Code mechanism and does not apply here. Each
 host's tools reference gives the mechanism: [codex-tools.md](../skills/using-dforge/references/codex-tools.md#asking-your-human-partner)
-for Codex, `antigravity-tools.md` for Antigravity.
+for Codex, [antigravity-tools.md](../skills/using-dforge/references/antigravity-tools.md#asking-your-human-partner) for Antigravity.
 
 ## Host scripts
 
