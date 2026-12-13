@@ -1,0 +1,15 @@
+{
+  "id": "agy",
+  "gate": "scripts/agy-gate",
+  "runner": "scripts/run-agy-review.sh",
+  "reference": "reference/external-review.md",
+  "session_dir": "agy-sessions",
+  "session_dir_env": "DR_AGY_SESSION_DIR",
+  "surfaces": [
+    "review"
+  ],
+  "priority": 10,
+  "blocks": {
+    "judge": "agy-judge"
+  }
+}

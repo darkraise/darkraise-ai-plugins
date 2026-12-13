@@ -1,0 +1,617 @@
+#!/usr/bin/env bash
+# Check an implementation plan's shape mechanically, so a planner of any size
+# gets the same verdict: the header block, task headings and index, the
+# Execution line, placeholders, and every task's assignment lines against
+# reference/ladder.md (Claude), reference/codex-routing.json (Codex) or
+# reference/antigravity-routing.json (Antigravity).
+#
+# Usage: plan-lint PLAN_FILE [--amendments FILE]
+# Default amendments: <ledger dir>/amendments.md inside a git repository.
+# Output: "ERROR|WARN|NOTE <header|Task N>: <what>" lines, then a summary line.
+# Exit: 0 no errors; 1 errors; 2 usage, missing file, or an unreadable
+# routing policy.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/plan.sh"
+. "$HERE/lib/register.sh"
+# jq reads it on stdin: under MSYS_NO_PATHCONV, jq.exe cannot open the /d/...
+# form pwd gives on Git Bash.
+REFERENCE="$HERE/../reference"
+
+usage() { echo "usage: plan-lint PLAN_FILE [--amendments FILE]" >&2; exit 2; }
+[ $# -ge 1 ] || usage
+plan=$(plan_locate "$1"); shift
+amend="" amend_given=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --amendments) [ $# -ge 2 ] || usage; amend=$2 amend_given=1; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
+dforge_stores_init "$(_plan_ctx "$plan")"
+if [ "$amend_given" -eq 0 ]; then
+  plan_amendments_ready "$plan"
+  amend=$(plan_amendments_file "$plan")
+fi
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+src="$TMP/plan.md"
+findings="$TMP/findings"
+: > "$findings"
+say() { printf '%s %s: %s\n' "$1" "$2" "$3" >> "$findings"; } # say SEV WHERE WHAT
+
+if ! plan_apply_amendments "$plan" "$amend" > "$src" 2> "$TMP/amend.err"; then
+  say ERROR header "$(head -n 1 "$TMP/amend.err")"
+  tr -d '\r' < "$plan" > "$src"
+fi
+
+root=$(plan_root "$plan")
+dforge_stores_init "$root"
+SEP='( — | – | - | -- )'
+header=$(plan_header "$src")
+
+# Parse fenced labels once per input, rather than starting awk (and often head)
+# for every field. Keep first-match semantics and the shared fence parser.
+label_lines() {
+  awk "$_PLAN_AWK"'in_fence($0) { next } /^\*\*/ { print }'
+}
+first_label() { # first_label <label> <unfenced lines>
+  local candidate
+  while IFS= read -r candidate; do
+    if [[ "$candidate" == "**$1:**"* ]]; then printf '%s\n' "$candidate"; return 0; fi
+  done <<<"$2"
+}
+header_labels=$(label_lines <<<"$header")
+header_line() { first_label "$1" "$header_labels"; }
+
+# A fenced Host or Routing policy line is an example, not the plan's own.
+unfenced_header=$(awk "$_PLAN_AWK"'in_fence($0) { next } { print }' <<<"$header")
+host=$(plan_host "$header")
+native=0
+case $host in
+  codex) native=1 ROUTING="$REFERENCE/codex-routing.json" ;;
+  antigravity) native=1 ROUTING="$REFERENCE/antigravity-routing.json" ;;
+  unknown)
+    got_host=$(sed -nE 's/^(\*\*)?Host:(\*\*)?[[:blank:]]+([^[:blank:]]+)[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
+    say ERROR header "Host is $got_host, not codex or antigravity" ;;
+esac
+# A native plan keeps the old split: its weighted 0-9 routing score assumes
+# reducible <= 3.
+rule_s_limit=6
+[ "$native" -eq 0 ] || rule_s_limit=4
+
+# A plan written under another routing policy names pairs this policy does not
+# rank, so one conversion finding replaces a pair or rank finding per task.
+policy_ok=1
+if [ "$native" -eq 1 ]; then
+  if ! command -v jq > /dev/null 2>&1; then
+    echo "plan-lint: cannot read the routing policy version from $ROUTING: jq is not installed" >&2
+    exit 2
+  fi
+  want_policy=$(jq -r '.version // empty' < "$ROUTING" 2>/dev/null | tr -d '\r')
+  if [ -z "$want_policy" ]; then
+    if jq empty < "$ROUTING" > /dev/null 2>&1; then cause="the file has no version"; else cause="the file cannot be parsed"; fi
+    echo "plan-lint: cannot read the routing policy version from $ROUTING: $cause" >&2
+    exit 2
+  fi
+  got_policy=$(sed -nE 's/^(\*\*)?Routing policy:(\*\*)?[[:blank:]]+`?([^[:blank:]`]+)`?[[:blank:]]*$/\3/p' <<<"$unfenced_header" | head -n 1)
+  if [ "$got_policy" != "$want_policy" ]; then
+    policy_ok=0
+    convert=""
+    [ "$host" != codex ] || convert="; convert the plan per README.md §Migrating Codex plans to codex-v5"
+    say ERROR header "Routing policy is ${got_policy:-missing}, not $want_policy$convert"
+  fi
+fi
+
+# --- header labels and sections ---
+for label in Goal Spec Execution; do
+  [ -n "$(header_line "$label")" ] || say ERROR header "missing **$label:** line"
+done
+header_headings=$(awk "$_PLAN_AWK"'in_fence($0) { next } /^## / { sub(/[ \t]+$/, ""); print }' <<<"$header")
+for section in "Global Constraints" "Contracts" "Assumptions (evidence)" "Task index"; do
+  grep -qxF "## $section" <<<"$header_headings" || say ERROR header "missing '## $section' section"
+done
+[ -n "$(header_line 'Plan review')" ] || say WARN header "no **Plan review:** line yet"
+
+spec_line=$(header_line Spec)
+if [ -n "$spec_line" ]; then
+  spec_path=$(sed -E 's/^\*\*Spec:\*\*[[:blank:]]*(`([^`]+)`|([^[:blank:]]+)).*/\2\3/' <<<"$spec_line")
+  [ -f "$(dforge_resolve "$spec_path" "$root")" ] || say ERROR header "Spec path does not exist: $spec_path"
+fi
+
+program=$(header_line Program)
+if [ -n "$program" ]; then
+  if [[ "$program" =~ ^\*\*Program:\*\*\ \`?([^\`\ ]+)\`?$SEP"sub-project "([0-9]+)" of "([0-9]+)$SEP(next:\ .+|last)$ ]]; then
+    ppath=${BASH_REMATCH[1]} k=${BASH_REMATCH[3]} n=${BASH_REMATCH[4]}
+    [ "$k" -le "$n" ] || say ERROR header "Program line: sub-project $k of $n"
+    [ -f "$(dforge_resolve "$ppath" "$root")" ] || say ERROR header "Program path does not exist: $ppath"
+  else
+    say ERROR header "Program line does not match '**Program:** <path> — sub-project <k> of <n> — next: <title>' or '… — last'"
+  fi
+fi
+
+# --- item registers ---
+# A register is the authority on whether the work is finished; the Program line
+# is a pointer. These checks answer both directions of "is every item covered".
+reg_specs=()
+[ -z "${spec_path:-}" ] || reg_specs+=("$spec_path")
+[ -z "${ppath:-}" ] || [ "${ppath:-}" = "${spec_path:-}" ] || reg_specs+=("$ppath")
+if [ ${#reg_specs[@]} -gt 0 ]; then
+  plan_rel=$(dforge_name "$plan" "$root")
+  plan_key=$(dforge_name_key "$plan_rel")
+  : > "$TMP/reg-ids"
+  : > "$TMP/reg-open"
+  # reg-open holds the rows split on \037, not a tab: `read` collapses runs of
+  # a whitespace IFS, so an empty cell would shift every later cell left.
+  # Every row is prefixed with its register's basename: each register numbers
+  # its rows from 1, so a bare id is ambiguous once two registers cover a plan.
+  while IFS= read -r reg_file; do
+    [ -n "$reg_file" ] || continue
+    rname=$(basename "$reg_file" .md)
+    register_rows "$reg_file" | cut -f1 | awk -v r="$rname" '{ print r "\037" $0 }' >> "$TMP/reg-ids"
+    register_open "$reg_file" | tr '\t' '\037' | awk -v r="$rname" '{ print r "\037" $0 }' >> "$TMP/reg-open"
+  done < <(register_for_spec "$root" "${reg_specs[@]}")
+  multi=$(cut -d$'\037' -f1 "$TMP/reg-ids" | sort -u | wc -l | tr -d ' ')
+  rlabel() { if [ "$multi" -gt 1 ]; then printf '%s#%s' "$1" "$2"; else printf '#%s' "$2"; fi; }
+
+  if [ -s "$TMP/reg-ids" ]; then
+    # One "<register>\037<id>" line per citation; a bare id has an empty
+    # register field.
+    cited=$(plan_item_citations "$src" || true)
+
+    [ -n "$cited" ] \
+      || say WARN header "a register covers this plan's spec but no task carries an **Items:** line"
+
+    while IFS=$'\037' read -r rname rid ritem rassigned _ _ _; do
+      [ "$(dforge_name_key "$rassigned")" = "$plan_key" ] || continue
+      grep -qxF -e "$rname"$'\037'"$rid" -e $'\037'"$rid" <<<"$cited" \
+        || say ERROR header "register row $(rlabel "$rname" "$rid") is assigned to this plan but no task cites it"
+    done < "$TMP/reg-open"
+
+    while IFS=$'\037' read -r rname rid; do
+      [ -n "$rid" ] || continue
+      if [ -n "$rname" ]; then
+        grep -qxF "$rname"$'\037'"$rid" "$TMP/reg-ids" \
+          || say ERROR header "**Items:** cites $rname#$rid, which no covering register holds"
+        continue
+      fi
+      case $(grep -cE $'\037'"$rid\$" "$TMP/reg-ids") in
+        0) say ERROR header "**Items:** cites #$rid, which no covering register holds" ;;
+        1) ;;
+        *) say ERROR header "**Items:** cites #$rid, which more than one covering register holds: write it as <register>#$rid" ;;
+      esac
+    done <<<"$cited"
+
+    if grep -qE "$SEP"'last[[:blank:]]*$' <<<"$program"; then
+      others=""
+      while IFS=$'\037' read -r rname rid _ rassigned _; do
+        [ "$(dforge_name_key "$rassigned")" = "$plan_key" ] || others="${others:+$others, }$(rlabel "$rname" "$rid")"
+      done < "$TMP/reg-open"
+      [ -z "$others" ] \
+        || say ERROR header "Program line says 'last' while register rows are open: $others"
+    fi
+  fi
+fi
+
+# --- task headings and index ---
+tasks=$(plan_tasks "$src")
+lettered=$(plan_lettered "$src")
+if [ -n "$lettered" ]; then
+  say ERROR header "task headings must be numbered ('### Task N: <title>'): $(head -n 1 <<<"$lettered") is not read"
+elif [ -z "$tasks" ]; then
+  say ERROR header "no task headings ('### Task N: <title>')"
+fi
+nums=$(cut -f1 <<<"$tasks" | grep -v '^$' || true)
+i=0
+for n in $nums; do
+  i=$((i + 1))
+  [ "$n" -eq "$i" ] || { say ERROR header "task numbers must run 1..N in order: found Task $n at position $i"; break; }
+done
+
+awk "$_PLAN_AWK"'
+  in_fence($0) { next }
+  /^#+[ \t]+/ {
+    t = $0; sub(/^#+[ \t]+/, "", t)
+    if ((tolower(t) ~ /^task[^a-z]*[0-9]/ && t !~ /^Task[ \t]+[0-9]+([ \t:.-]|$)/) || t ~ /\(Task [0-9]+\)[ \t]*$/)
+      print "ERROR header: malformed task heading: " $0
+  }
+' "$src" >> "$findings"
+
+tab=$'\t'
+index_lines=$(awk '{ h = $0; sub(/[ \t]+$/, "", h) } h == "## Task index" { on = 1; next } on && /^## / { exit } on && /^[0-9]+\. / { print }' <<<"$header" \
+  | sed -E "s/^([0-9]+)\. /\1${tab}/")
+# A missing index is already reported as a missing section.
+if [ -z "$lettered" ] && grep -qxF "## Task index" <<<"$header_headings"; then
+  [ "$index_lines" = "$tasks" ] || say ERROR header "Task index does not match the task headings (numbers and titles, in order)"
+fi
+
+# --- Execution line (R6) ---
+execution=$(header_line Execution)
+mode="" exec_model="" exec_effort=""
+if [ -n "$execution" ]; then
+  if [ "$native" -eq 1 ]; then
+    if [[ "$execution" =~ ^\*\*Execution:\*\*\ (inline|subagent)$SEP\`?$host\ ([a-z0-9.-]+)\ /\ ([a-z]+)\`?$SEP.+ ]]; then
+      mode=${BASH_REMATCH[1]}
+      m=${BASH_REMATCH[3]} e=${BASH_REMATCH[4]}
+      exec_model=$m exec_effort=$e
+      [ "$policy_ok" -eq 0 ] \
+        || jq -e --arg m "$m" --arg e "$e" '[.execution[], (.reserve // [])[]] | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
+        || say ERROR header "Execution pair $host $m / $e is not in ${ROUTING##*/}"
+    else
+      say ERROR header "Execution line does not match '**Execution:** inline — $host <model> / <effort> — <reason>'"
+    fi
+  elif [[ "$execution" =~ ^\*\*Execution:\*\*\ (inline|subagent)$SEP\`?claude\ --model\ (haiku|sonnet|opus|fable|claude-[a-z0-9.-]+)\ --effort\ (low|medium|high|xhigh|max)\`?$SEP.+ ]]; then
+    mode=${BASH_REMATCH[1]} exec_model=${BASH_REMATCH[3]} exec_effort=${BASH_REMATCH[4]}
+  else
+    say ERROR header "Execution line does not match '**Execution:** inline — claude --model <m> --effort <e> — <reason>'"
+  fi
+  [ "$mode" != subagent ] || say ERROR header "subagent execution was retired in 5.0.0; use inline — the 4.x agent workflow continues in the dagents plugin; run /dagents:migrate there"
+fi
+
+# --- placeholders ---
+awk "$_PLAN_AWK"'
+  {
+    f = in_fence($0); k = f ? -1 : is_task($0)
+    if (k >= 0) where = "Task " k
+    s = $0; gsub(/`[^`]*`/, "", s); low = tolower(s)
+    hard = (s ~ /(^|[^A-Za-z])(TBD|TODO)([^A-Za-z]|$)/ || low ~ /implement later|fill in (the )?details|similar to task [0-9]+/)
+    soft = (low ~ /add appropriate error handling|handle edge cases/)
+    if (hard) print (f ? "WARN " : "ERROR ") where ": placeholder: " $0
+    else if (soft) print "WARN " where ": placeholder: " $0
+  }
+' where=header "$src" >> "$findings"
+
+bt='`'
+# --- Step 1 forms ---
+# The forms are defined in skills/writing-plans/references/test-step-forms.md.
+# One awk pass and no other subprocess unless a task cites a Covered by test,
+# because the plan-lint suite already runs slowly on Windows.
+step1_lines=$(awk "$_PLAN_AWK"'
+  { f = in_fence($0); k = f ? -1 : is_task($0) }
+  k >= 0 { task = k; in_task = 1; next }
+  f || !in_task || (task in seen) { next }
+  /^- \[[ xX]\] \*\*Step 1: / {
+    t = $0; sub(/^- \[[ xX]\] \*\*Step 1: /, "", t); sub(/\*\*.*$/, "", t)
+    print task "\t" t; seen[task] = 1
+  }
+' "$src")
+step1_class=() step1_covered=""
+covered_re="^Covered by Task ([0-9]+)'s test $bt"
+no_test_re='^No new test, because .*[A-Za-z0-9]'
+while IFS=$'\t' read -r m heading; do
+  [ -n "$m" ] || continue
+  if [[ "$heading" == "Write the failing test"* ]]; then step1_class[m]=write
+  elif [[ "$heading" == "Extend the test $bt"* ]]; then step1_class[m]=extend
+  elif [[ "$heading" =~ $covered_re ]]; then
+    step1_class[m]=covered
+    step1_covered="$step1_covered$m $((10#${BASH_REMATCH[1]}))"$'\n'
+  elif [[ "$heading" =~ $no_test_re ]]; then step1_class[m]=none
+  elif [[ "$heading" == "No new test"* ]]; then
+    say ERROR "Task $m" 'Step 1 must read "No new test, because <reason>"'
+  else
+    say WARN "Task $m" "Step 1 \"$heading\" is none of the forms in test-step-forms.md"
+  fi
+done <<<"$step1_lines"
+
+# --- task paths ---
+# Modify and Test paths exist, or an earlier task creates them, and ranges fit
+# the file. A finished plan that its completed.md records is skipped: its paths
+# may have moved since, and historical plans are never edited. No subprocess
+# per path: the plan-lint suite already runs slowly on Windows.
+paths_ctx=$(_plan_ctx "$plan")
+paths_root=$(git -C "$paths_ctx" rev-parse --show-toplevel 2>/dev/null | tr -d '\r') || paths_root=""
+[ -n "$paths_root" ] || paths_root=$paths_ctx
+paths_check=1
+paths_done="$(dirname "$plan")/completed.md"
+if [ -f "$paths_done" ]; then
+  paths_base=$(basename "$plan")
+  while IFS= read -r l || [ -n "$l" ]; do
+    case $l in *"/$paths_base$bt"*|*"$bt$paths_base$bt"*) paths_check=0; break ;; esac
+  done < "$paths_done"
+fi
+paths_created=$'\n' paths_counts=$'\n'
+# paths_lines FILE — sets paths_n to FILE's line count, an unterminated last
+# line counted, cached in a plain string (plan-lint uses no declare -A).
+paths_lines() {
+  local cached=${paths_counts#*$'\n'"$1"$'\t'} l
+  if [ "$cached" != "$paths_counts" ]; then paths_n=${cached%%$'\n'*}; return; fi
+  paths_n=0
+  while IFS= read -r l || [ -n "$l" ]; do paths_n=$((paths_n + 1)); done < "$1"
+  paths_counts="$paths_counts$1"$'\t'"$paths_n"$'\n'
+}
+# paths_range_ok RANGE — every comma-separated a or a-b keeps 1 <= a <= b <= paths_n.
+paths_range_ok() {
+  local item a b rest=$1,
+  while [ -n "$rest" ]; do
+    item=${rest%%,*} rest=${rest#*,}
+    a=${item%%-*} b=${item#*-}
+    [ "$((10#$a))" -ge 1 ] && [ "$((10#$a))" -le "$((10#$b))" ] && [ "$((10#$b))" -le "$paths_n" ] || return 1
+  done
+}
+paths_task() { # paths_task N DETAIL — DETAIL is plan_task_paths --detail output
+  local kind path range file
+  while IFS=$'\t' read -r kind path range; do
+    [ -n "$kind" ] || continue
+    case $kind in
+      Create) paths_created="$paths_created$path"$'\n' ;;
+      Test) [ "${step1_class[$1]:-}" = write ] && paths_created="$paths_created$path"$'\n' ;;
+    esac
+  done <<<"$2"
+  while IFS=$'\t' read -r kind path range; do
+    case $kind in Modify|Test) ;; *) continue ;; esac
+    case $path in *'*'*) continue ;; esac
+    case $paths_created in *$'\n'"$path"$'\n'*) continue ;; esac
+    file="$paths_root/$path"
+    if [ ! -e "$file" ]; then
+      say ERROR "Task $1" "$path does not exist and no earlier task creates it"
+      continue
+    fi
+    [ -n "$range" ] && [ -f "$file" ] || continue
+    paths_lines "$file"
+    paths_range_ok "$range" || say ERROR "Task $1" "$path:$range is outside the file's $paths_n lines"
+  done <<<"$2"
+}
+
+# --- per task ---
+assignment=$(ladder_block assignment)
+max_total=0 max_score=0
+
+# A task the ruling seat split carries `#### Part A: …` / `#### Part B: …`
+# sections, each a unit with its own Files and Evaluation lines;
+# every unit is checked on its own.
+for n in $nums; do
+  full=$(plan_task_text "$src" "$n")
+  if [ "$paths_check" -eq 1 ]; then
+    paths_detail=$(plan_task_paths --detail <<<"$full")
+    paths_task "$n" "$paths_detail"
+  fi
+  parts=$(plan_task_parts <<<"$full")
+  if [ -n "$parts" ] \
+     && [ "$(plan_lines Evaluation <<<"$full" | grep -c .)" \
+          -gt "$(plan_eval_lines <<<"$full" | grep -c .)" ]; then
+    say NOTE "Task $n" "an **Evaluation:** line above the first part does not score the task"
+  fi
+  [ -z "$(plan_lines Executor <<<"$full")" ] \
+    || say WARN "Task $n" "the **Executor:** line is obsolete; the session implements this task — the 4.x agent workflow continues in the dagents plugin; run /dagents:migrate there"
+  for part in ${parts:--}; do
+  if [ "$part" = - ]; then
+    where="Task $n" text=$full
+  else
+    where="Task $n part $part"
+    text=$(plan_part_text "$part" <<<"$full")
+  fi
+  task_labels=$(label_lines <<<"$text")
+  line() { first_label "$1" "$task_labels"; }
+  sev=ERROR
+  [ -n "$(line Override)" ] && sev=WARN
+  [ -n "$(line Files)" ] || say ERROR "$where" "missing **Files:** block"
+  ev=$(line Evaluation)
+  [ -n "$ev" ] || { say ERROR "$where" "missing **Evaluation:** line"; continue; }
+
+  if [ "$native" -eq 1 ]; then
+    if [[ "$ev" =~ files=([0-9]+),\ spec=([0-9]+),\ coupling=([0-9]+),\ risk=([0-9]+)\;\ weighted\ routing\ score=([0-9]+) ]]; then
+      a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]} d=${BASH_REMATCH[4]} s=${BASH_REMATCH[5]}
+      a=$((10#$a)) b=$((10#$b)) c=$((10#$c)) d=$((10#$d)) s=$((10#$s))
+    else
+      say ERROR "$where" "Evaluation does not match 'files=a, spec=b, coupling=c, risk=d; weighted routing score=s'"; continue
+    fi
+    [ "$s" -eq $((a + b + c + 2 * d)) ] || say ERROR "$where" "weighted routing score $s is not files+spec+coupling+2*risk = $((a + b + c + 2 * d))"
+    [ "$s" -le "$max_score" ] || max_score=$s
+  else
+    if [[ "$ev" =~ ^\*\*Evaluation:\*\*\ files\ ([0-9]+)$SEP"spec "([0-9]+)$SEP"coupling "([0-9]+)$SEP"risk "([0-9]+)\ =\ ([0-9]+) ]]; then
+      a=${BASH_REMATCH[1]} b=${BASH_REMATCH[3]} c=${BASH_REMATCH[5]} d=${BASH_REMATCH[7]} t=${BASH_REMATCH[8]}
+      # A leading zero reads as octal in $((…)), where 08 aborts the task loop.
+      a=$((10#$a)) b=$((10#$b)) c=$((10#$c)) d=$((10#$d)) t=$((10#$t))
+    else
+      say ERROR "$where" "Evaluation does not match 'files a — spec b — coupling c — risk d = t'"; continue
+    fi
+    [ "$t" -eq $((a + b + c + d)) ] || say ERROR "$where" "scores sum to $((a + b + c + d)), not $t"
+    approach=$(line Approach)
+    if [ -n "$approach" ]; then
+      if [[ "$approach" =~ ^\*\*Approach:\*\*\ (inline|advisor|best-of-3)$SEP.+ ]]; then
+        [ "${BASH_REMATCH[1]}" != inline ] || [[ "$approach" =~ skip\ [0-9]+ ]] \
+          || say ERROR "$where" "an inline Approach must cite 'skip <n>'"
+      else
+        say ERROR "$where" "Approach does not match '<inline|advisor|best-of-3> — <reason>'"
+      fi
+    fi
+  fi
+  for v in "$a" "$b" "$c" "$d"; do
+    [ "$v" -le 3 ] || { say ERROR "$where" "each axis must be 0-3"; break; }
+  done
+  # A Lenses line names review lenses for a risk-3 task's review seat; below
+  # risk 3 no seat reads it, so it would be a silent no-op.
+  lenses=$(line Lenses)
+  if [ -n "$lenses" ]; then
+    [ "$d" -eq 3 ] || say ERROR "$where" "a **Lenses:** line needs risk 3 (risk is $d)"
+    for lid in $(sed 's/^\*\*Lenses:\*\*//' <<<"$lenses" | tr ',' ' '); do
+      [ -f "$HERE/../criteria/lenses/$lid.md" ] || say ERROR "$where" "**Lenses:** names no lens file: $lid"
+    done
+  fi
+  [ $((a + b + c)) -lt "$rule_s_limit" ] && [ "$b" -lt 3 ] || say "$sev" "$where" "Rule S: files+spec+coupling must be below $rule_s_limit and spec below 3"
+  [ $((a + b + c + d)) -le "$max_total" ] || max_total=$((a + b + c + d))
+  done
+done
+
+# R5: execution mode. Inline is the only mode; subagent mode was retired.
+# On Claude the session implements every task, heavy ones included, so the
+# inline model and effort follow the hardest task. A risk-3 task runs the
+# session's per-task review loop, which raises the effort to at least high.
+effort_rank() { case $1 in low) echo 0 ;; medium) echo 1 ;; high) echo 2 ;; xhigh) echo 3 ;; *) echo 4 ;; esac; }
+# The Execution pair is the main session's for its whole run, so an
+# over-provisioned pair costs more than any single task: it needs no more than
+# the hardest task.
+if [ "$native" -eq 1 ]; then
+  if [ "$policy_ok" -eq 0 ]; then
+    :
+  elif [ "$mode" = inline ]; then
+    exec_rank=$(jq -r --arg m "$exec_model" --arg e "$exec_effort" \
+      '.execution[] | select(.model == $m and .effort == $e) | .rank' < "$ROUTING" 2>/dev/null | tr -d '\r')
+    if [ -z "$exec_rank" ]; then
+      jq -e --arg m "$exec_model" --arg e "$exec_effort" '(.reserve // []) | any(.model == $m and .effort == $e)' < "$ROUTING" >/dev/null 2>&1 \
+        && say WARN header "inline Execution pair $host $exec_model / $exec_effort is a reserve tier; the highest task score is $max_score"
+    elif [ "$exec_rank" -lt "$max_score" ]; then
+      say ERROR header "inline Execution rank $exec_rank is below the highest task score $max_score"
+    elif [ "$exec_rank" -gt "$max_score" ]; then
+      say WARN header "inline Execution rank $exec_rank is above the highest task score $max_score"
+    fi
+  fi
+elif [ "$mode" = inline ]; then
+  family=$exec_model
+  case $exec_model in claude-*opus*) family=opus ;; claude-*sonnet*) family=sonnet ;; esac
+  read -r self_max self_risk3 < <(plan_scores "$src" | awk -F'\t' '
+    $2 ~ /^[0-9]+$/ { if ($2 + 0 > m) m = $2 + 0; if ($3 + 0 == 3) r3 = 1 }
+    END { print m + 0, r3 + 0 }')
+  read -r need_model need < <(awk -v t="$self_max" '$1 == t { print $2, $3 }' <<<"$assignment")
+  case $need in low|medium|high) ;; *) need=low ;; esac
+  [ "$self_risk3" -eq 0 ] || need=high
+  if [ "$family" != sonnet ] && [ "$family" != opus ]; then
+    say ERROR header "inline execution needs --model sonnet or opus (model $exec_model)"
+  elif [ "$family" = sonnet ] && [ "$need_model" = opus ]; then
+    say ERROR header "inline execution needs --model opus (model $exec_model)"
+  fi
+  [ "$(effort_rank "$exec_effort")" -ge "$(effort_rank "$need")" ] \
+    || say ERROR header "inline execution needs --effort $need or above (effort $exec_effort)"
+fi
+
+# --- Parallelism line ---
+# Parallel waves were retired in 5.0.0, so every plan runs one task at a time
+# and an older plan's waves line only earns a warning.
+parallelism=$(first_label Parallelism "$unfenced_header")
+if [ -z "$parallelism" ] || [[ "$parallelism" =~ ^\*\*Parallelism:\*\*[[:space:]]+sequential([[:space:]]|$) ]]; then
+  :
+elif [[ "$parallelism" =~ ^\*\*Parallelism:\*\*[[:space:]]+waves$SEP ]]; then
+  say WARN header "parallel waves were retired in 5.0.0; this plan runs one task at a time"
+else
+  say ERROR header "Parallelism line does not match '**Parallelism:** sequential'"
+fi
+
+# --- test tier and CI header lines (reference/test-tiers.md, reference/ci-parity.md) ---
+header_value() { # header_value <label> <line> — the line without its label, trimmed
+  local v=${2#"**$1:**"}
+  v=${v#"${v%%[![:space:]]*}"}
+  printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+
+integration_check=$(first_label 'Integration check' "$unfenced_header")
+task_check=$(first_label 'Task check' "$unfenced_header")
+if [ -z "$task_check" ]; then
+  say WARN header "no **Task check:** line yet"
+else
+  value=$(header_value 'Task check' "$task_check")
+  integration_span=""
+  [[ $(header_value 'Integration check' "$integration_check") =~ $bt([^$bt]+)$bt ]] && integration_span=${BASH_REMATCH[1]}
+  # The every-third-task schedule is retired: its line still lints, and the
+  # plan runs as the none form. A code span that starts with none is the none
+  # form in backticks, which task-brief would not read as none.
+  if [[ "$value" =~ ^none${SEP}full\ suite\ every\ 3\ tasks$ ]]; then
+    say WARN header '**Task check:** none — full suite every 3 tasks: the every-third-task schedule is retired; the plan runs as none — the task'"'"'s own tests'
+  elif [[ "$value" =~ ^${bt}none([^[:alnum:]_-]|$) ]] \
+    || ! [[ "$value" =~ ^$bt[^$bt]+$bt($|$SEP) || "$value" =~ ^selected${SEP}"gates.md task gates by path"$ \
+      || "$value" =~ ^none${SEP}"the task's own tests"$ ]]; then
+    say ERROR header '**Task check:** must be one command code span, "selected — gates.md task gates by path" or "none — the task'"'"'s own tests"'
+  elif [[ "$value" =~ ^$bt([^$bt]+)$bt ]] && [ "${BASH_REMATCH[1]}" = "$integration_span" ]; then
+    say WARN header '**Task check:** equals the **Integration check:** command; the task check is never the full suite'
+  fi
+fi
+
+if [ -z "$integration_check" ]; then
+  say WARN header "no **Integration check:** line yet"
+elif [ -z "$(header_value 'Integration check' "$integration_check")" ]; then
+  say ERROR header "**Integration check:** names no command"
+fi
+
+# The setup runs in every fresh worktree, so one that adds a worktree nests one.
+if [[ $(plan_header_line "$src" 'Worktree setup') =~ worktree[[:space:]]+add ]]; then
+  say ERROR header '**Worktree setup:** runs `worktree add`; the line is what a fresh worktree runs before its tests, never a command that creates one'
+fi
+
+ci_line=$(first_label 'CI' "$unfenced_header")
+if [ -z "$ci_line" ]; then
+  say WARN header "no **CI:** line yet"
+else
+  value=$(header_value 'CI' "$ci_line")
+  ci_shape="^$bt[^$bt]+$bt${SEP}platforms: .+${SEP}local: $bt[^$bt]+$bt(; $bt[^$bt]+$bt)*${SEP}uncovered: .+\$"
+  if [ "$value" != none ] && ! [[ "$value" =~ $ci_shape ]]; then
+    say ERROR header '**CI:** must be "none" or "<files> — platforms: … — local: … — uncovered: …"'
+  fi
+fi
+
+early_ci=$(first_label 'Early CI' "$unfenced_header")
+if [ -n "$early_ci" ]; then
+  value=$(header_value 'Early CI' "$early_ci")
+  if ! [[ "$value" =~ ^after\ task\ ([1-9][0-9]*)([[:space:]]|$) ]]; then
+    say ERROR header '**Early CI:** must be "after task <n>", then "— consented <YYYY-MM-DD>"'
+  else
+    early_n=${BASH_REMATCH[1]}
+    # More than nine digits is past any plan, and would overflow the test.
+    last_task=$(tail -n 1 <<<"$nums")
+    if [ -n "$last_task" ] && { [ "${#early_n}" -gt 9 ] || [ "$early_n" -gt "$last_task" ]; }; then
+      say ERROR header "**Early CI:** names Task $early_n, past the last task"
+    fi
+    [[ "$value" =~ ${SEP}consented\ [0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+      || say ERROR header '**Early CI:** lacks "— consented <YYYY-MM-DD>"'
+  fi
+fi
+
+if [ -n "$step1_covered" ]; then
+  while read -r m n; do
+    [ -n "$m" ] || continue
+    if [[ $'\n'"$nums"$'\n' != *$'\n'"$n"$'\n'* ]]; then
+      say ERROR "Task $m" "Covered by Task $n — no such task"
+      continue
+    fi
+    case ${step1_class[n]:-} in
+      write|extend) ;;
+      *) say ERROR "Task $m" "Covered by Task $n — Task $n has no test step" ;;
+    esac
+    [ "$n" -lt "$m" ] || say ERROR "Task $m" "Covered by Task $n — Task $n does not run before Task $m"
+  done <<<"$step1_covered"
+fi
+
+# --- UI/UX contract (dforge:ui-ux) ---
+# A spec with a "## UI/UX contract" makes every task that touches a UI file
+# name the contract items it delivers, and every UI- and UX- item reach some
+# task. OP- items describe the whole result: they are proven, not built.
+if [ -n "${spec_path:-}" ]; then
+  . "$HERE/lib/ui-ux.sh"
+  ui_spec=$(dforge_resolve "$spec_path" "$root")
+  ui_ids=""
+  [ ! -f "$ui_spec" ] || ui_ids=$(uiux_contract_ids "$ui_spec")
+  if [ -n "$ui_ids" ]; then
+    ui_globs=$(uiux_globs "$root")
+    ui_cited=""
+    for n in $nums; do
+      ui_text=$(plan_task_text "$src" "$n")
+      ui_line=$(plan_lines 'UI/UX' <<<"$ui_text")
+      ui_task_ids=$(grep -oE '(UI|UX|OP)-[0-9]+' <<<"$ui_line" || true)
+      ui_cited="$ui_cited$ui_task_ids"$'\n'
+      for id in $ui_task_ids; do
+        grep -qxF "$id" <<<"$ui_ids" \
+          || say ERROR "Task $n" "**UI/UX:** cites $id, which the spec's UI/UX contract does not define"
+      done
+      [ -z "$ui_line" ] || continue
+      while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        if uiux_is_ui "$path" "$ui_globs"; then
+          say ERROR "Task $n" "touches the UI file $path but has no **UI/UX:** line naming the contract items it delivers"
+          break
+        fi
+      done < <(plan_task_paths <<<"$ui_text")
+    done
+    while IFS= read -r id; do
+      case $id in UI-*|UX-*) ;; *) continue ;; esac
+      grep -qxF "$id" <<<"$ui_cited" \
+        || say ERROR header "UI/UX contract item $id is named by no task's **UI/UX:** line"
+    done <<<"$ui_ids"
+  fi
+fi
+
+cat "$findings"
+errors=$(grep -c '^ERROR' "$findings" || true)
+warnings=$(grep -c '^WARN' "$findings" || true)
+echo "plan-lint: ${errors} errors, ${warnings} warnings"
+[ "$errors" -eq 0 ]

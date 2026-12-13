@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Close a task the session implemented: append its `complete` ledger line, push
+# the ledger to darkmem when that is on, and, in an auto run, record the
+# completion and list the decisions waiting for the Fable batch.
+#
+# Usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]
+# CHECKPOINT is the text after the dash on the complete line:
+#   done: …; verified: …; remaining: …; discovered: …; assumptions: …
+# TEXT goes where `unreviewed` would: `review clean; scores …` or `K parked`.
+# The commit range is the base `task-brief --open` recorded, to HEAD.
+# Prints the line it wrote, then what the plan needs next: an auto run's
+# pending decisions, an Early CI that names this task, and the budget line
+# last: in an auto run after every task (none when the run stopped), else
+# after the last task. Writes the task's close marker (scripts/lib/usage-marker.sh).
+# Exit: 0 ok (or the task was already complete); 1 the complete line or the
+# run's record of it failed (run task-close again: a complete line left last
+# finishes the close); 2 usage, a checkpoint missing
+# one of its five fields or holding a line break, or a ledger (same basename)
+# that names another plan; 3 no such task, or no open line for it; 4 an
+# amendment does not apply; 5 an auto run stopped at this completion.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/plan.sh"
+
+die() { echo "task-close: $1" >&2; exit "${2:-2}"; }
+
+review="unreviewed" host=""
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --review) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"; review=$2; shift 2 ;;
+    --host) [ $# -ge 2 ] && [ "$2" = antigravity ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"; host=$2; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+[ ${#args[@]} -eq 3 ] || die "usage: task-close PLAN_FILE N CHECKPOINT [--review TEXT] [--host antigravity]"
+plan_arg=${args[0]} n=${args[1]} checkpoint=${args[2]}
+[[ $n =~ ^[0-9]+$ ]] || die "N must be a task number: $n"
+# A label counts only where a field starts: `undone:` is not `done:`.
+for field in 'done:' 'verified:' 'remaining:' 'discovered:' 'assumptions:'; do
+  re="(^|;[[:space:]]*)$field"
+  [[ $checkpoint =~ $re ]] || die "the checkpoint lacks '$field' (done: …; verified: …; remaining: …; discovered: …; assumptions: …)"
+done
+# A line break would start a second ledger line, which recovery would read.
+case $checkpoint in *$'\n'*|*$'\r'*) die "the checkpoint must be one line" ;; esac
+case $review in *$'\n'*|*$'\r'*) die "the --review text must be one line" ;; esac
+
+plan=$(plan_locate "$plan_arg")
+[ -f "$plan" ] || die "no such plan file: $plan"
+plan_require_same_project "$plan"
+ctx=$(_plan_ctx "$plan")
+dforge_stores_init "$ctx"
+
+slug=$(basename "$plan" .md)
+ledger="$(dforge_ledger_dir "$slug" "$ctx")/progress.md"
+named=""
+[ ! -f "$ledger" ] || named=$(ledger_plan "$ledger")
+if [ -n "$named" ] && [ -z "$(plan_ledger "$plan")" ]; then
+  die "$ledger belongs to $named, not $plan"
+fi
+
+src=$(mktemp)
+trap 'rm -f "$src"' EXIT
+plan_amendments_ready "$plan"
+plan_apply_amendments "$plan" "$(plan_amendments_file "$plan")" > "$src" 2>/dev/null || die "an amendment does not apply; run plan-lint" 4
+plan_task_text "$src" "$n" >/dev/null || die "no Task $n in $plan" 3
+
+if plan_is_native "$(plan_header "$src")" && [ "$review" = unreviewed ] &&
+   plan_task_text "$src" "$n" | plan_eval_lines | grep -Eq 'risk[[:space:]]*=[[:space:]]*3([,;[:space:]]|$)'; then
+  if plan_is_codex "$(plan_header "$src")"; then
+    die "Codex risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+  fi
+  die "native risk-3 task requires a judge review before closing; pass the reviewed result with --review" 2
+fi
+
+[ -f "$ledger" ] || die "no ledger for $plan; run task-brief --open first" 3
+
+# Without node auto-run cannot say whether a run is bound, and a bound run
+# would miss this completion: nothing is written.
+ar_err=$(bash "$HERE/auto-run" status 2>&1 >/dev/null)
+ar_status=$?
+if [ "$ar_status" -eq 2 ] && missing=$(grep -m 1 -E 'node (is required but not on PATH|[0-9]+ or newer is required)' <<<"$ar_err"); then
+  printf '%s\n' "$missing" >&2
+  exit 2
+fi
+
+# A complete line that is still the ledger's last is a close cut short after
+# its append: the retry runs the steps after it (the auto-run record above
+# all) and writes no second line.
+last=$(tr -d '\r' < "$ledger" | awk 'NF { l = $0 } END { print l }')
+if [[ $last == "Task $n: complete "* ]]; then
+  echo "task $n: already complete; finishing the close steps"
+  read -r base head < <(sed -n 's/^Task [0-9]*: complete (commits \([0-9a-f]*\)\.\.\([0-9a-f]*\),.*/\1 \2/p' <<<"$last")
+# grep -c reads the whole ledger: grep -q would close the pipe early and,
+# under pipefail, a SIGPIPE'd tr would read as "not there yet".
+elif [ "$(tr -d '\r' < "$ledger" | grep -c "^Task $n: complete")" -gt 0 ]; then
+  echo "task $n: already complete"
+  exit 0
+else
+  base=$(tr -d '\r' < "$ledger" | sed -n "s/^Task $n: implementer inline (assigned; base \\([0-9a-f]*\\)).*/\\1/p" | tail -n 1)
+  [ -n "$base" ] || die "Task $n has no open line in $ledger; run task-brief --open first" 3
+  head=$(git rev-parse --short HEAD) || die "not inside a git checkout"
+
+  line="Task $n: complete (commits $base..$head, $review) — $checkpoint"
+  printf '%s\n' "$line" >> "$ledger" || die "cannot append to $ledger" 1
+  echo "wrote: $line"
+fi
+
+# A failed push is not a failed close: the ledger line is already written.
+# A home that never used darkmem has nothing to push, so no node starts.
+if dforge_darkmem_possible && ! push_out=$(bash "$HERE/darkmem-sync" push 2>&1); then
+  echo "darkmem-sync push failed: $(tail -n 1 <<<"$push_out")"
+fi
+
+. "$HERE/lib/context.sh"
+. "$HERE/lib/usage-marker.sh"
+mode=$(ctx_plan_mode "$src" "$ledger")
+# budget [ARGS…] — the budget line, carrying this task's close marker
+# (scripts/lib/usage-marker.sh).
+budget() {
+  USAGE_MARK=close USAGE_MARK_PLAN=$plan USAGE_MARK_TASKS=$n USAGE_MARK_CALLER="task-close:$n" \
+    USAGE_MARK_RANGE="$base..$head" USAGE_MARK_DEFERRED="" DFORGE_BUDGET_CALLER="task-close:$n" \
+    bash "$HERE/context-size" "$@" 2>/dev/null
+}
+
+rc=0 auto=0 budget_out=""
+AR_SESSION=${AR_SESSION:-$(session_claude)} ar_version_check
+if [ "$ar_status" -eq 0 ]; then
+  auto=1
+  # Measured before the completion is recorded, so the close row comes first;
+  # printed last, so a handoff verdict is the last thing the session reads.
+  # shellcheck disable=SC2086 # --tail R is two words
+  budget_out=$(budget $mode)
+  ar_out=$(AR_NO_BUDGET_LINE=1 bash "$HERE/auto-run" task-complete 2>&1); ar_rc=$?
+  [ -z "$ar_out" ] || printf '%s\n' "$ar_out"
+  if [ "$ar_rc" -eq 5 ]; then
+    echo "auto run: stopped at this completion"
+    rc=5
+  elif [ "$ar_rc" -ne 0 ]; then
+    echo "auto run: task-complete exited $ar_rc; the run did not record this completion"
+    rc=1
+  fi
+  pending=$(bash "$HERE/auto-run" decision list 2>/dev/null) || true
+  [ -z "$pending" ] || printf 'auto run decisions waiting:\n%s\n' "$pending"
+fi
+
+early=$(plan_header_line "$src" 'Early CI')
+if [[ $early =~ after\ task\ ([0-9]+) ]] && [ "$((10#${BASH_REMATCH[1]}))" -eq "$((10#$n))" ]; then
+  echo "early CI: due after this task (delegated-task.md §Early CI)"
+fi
+
+if [ "$auto" -eq 1 ]; then
+  [ "$rc" -eq 5 ] || [ -z "$budget_out" ] || printf '%s\n' "$budget_out"
+elif [ "$mode" = --final ]; then
+  budget --final || true
+else
+  um_mark close "$plan" "$n" "" "task-close:$n" "$base..$head" ""
+fi
+if plan_is_codex "$(plan_header "$src")" && [ "$rc" -eq 0 ] &&
+   [ -n "${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}}" ]; then
+  bash "$HERE/codex-session" checkpoint "$plan" "$n" || rc=1
+fi
+case $(session_current) in agy-*) host=antigravity ;; esac
+if [ "$host" = antigravity ] && [ "$rc" -eq 0 ]; then
+  bash "$HERE/antigravity-session" checkpoint "$plan" "$n" || rc=1
+fi
+exit "$rc"
