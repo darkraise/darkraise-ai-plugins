@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const lib = path.join(root, 'plugins/dforge/scripts/lib');
@@ -34,9 +34,11 @@ function fixture(t) {
     // Windows keeps the checkout busy for up to ~20 s after a background worker
     // exits, with no process of ours left (probe runs 48500306759, 48501219368).
     // rmSync's maxRetries does not cover EBUSY on a nested directory, so wait here.
+    // A worker also exits a moment after its state reads it gone, still
+    // releasing its state lock (ENOTEMPTY) or holding its cwd (EPERM on Windows).
     for (let waited = 0; ; waited += 250) {
       try { fs.rmSync(temp, { recursive: true, force: true }); break; }
-      catch (error) { if (process.platform !== 'win32' || error.code !== 'EBUSY' || waited >= 30000) throw error; }
+      catch (error) { if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code) || waited >= 30000) throw error; }
       await delay(250);
     }
   });
@@ -51,7 +53,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function statusUntil(f, id, predicate) {
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
-    const r = f.call('codex-auto', ['status', id]); assert.equal(r.status, 0, r.stderr);
+    // A failed run exits 1 with its reason in the state on stdout.
+    const r = f.call('codex-auto', ['status', id]); assert.equal(r.status, 0, r.stderr || r.stdout);
     const state = JSON.parse(r.stdout); if (predicate(state)) return state;
     await delay(40);
   }
@@ -243,6 +246,25 @@ test('completed cleanup may remove its worktree without turning a verified resul
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).status, 'complete');
   assert.equal(fs.existsSync(f.cwd), false);
+});
+
+test('a stopped worker releases its checkout lock before its state reads it gone', async t => {
+  const f = fixture(t);
+  // At the release of the checkout lock (base/checkout-*/.sync.lock), the
+  // worker (argv: self _worker <id> <token>) logs whether its state
+  // (base/<id>/state.json) already shows no pid.
+  const hook = path.join(f.temp, 'release-order.mjs'), log = path.join(f.temp, 'release-order.log');
+  fs.writeFileSync(hook, `import fs from 'node:fs';\nimport path from 'node:path';\nconst rename = fs.renameSync;\n`
+    + `fs.renameSync = (from, to) => {\n  const m = /^(.*)[\\\\/]checkout-[0-9a-f]+[\\\\/]\\.sync\\.lock$/.exec(String(from));\n`
+    + `  if (m) fs.appendFileSync(${JSON.stringify(log)}, JSON.parse(fs.readFileSync(path.join(m[1], process.argv[3], 'state.json'), 'utf8')).pid === null ? 'gone\\n' : 'held\\n');\n`
+    + `  return rename(from, to);\n};\n`);
+  const env = { ...runner(f, 'hang'), NODE_OPTIONS: `--import=${pathToFileURL(hook).href}` };
+  const started = f.call('codex-auto', startArgs, env); assert.equal(started.status, 0, started.stderr);
+  const { id } = JSON.parse(started.stdout);
+  await statusUntil(f, id, s => s.status === 'running' && s.turnId);
+  assert.equal(f.call('codex-auto', ['stop', id]).status, 0);
+  await statusUntil(f, id, s => !s.workerAlive);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'held\n', 'the checkout lock was released after the state cleared the pid');
 });
 
 test('native finish seeding honors repo overrides and a live run choice over shared user defaults', async t => {
