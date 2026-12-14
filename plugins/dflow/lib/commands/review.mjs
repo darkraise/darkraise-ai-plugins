@@ -13,14 +13,14 @@ function taskOption(value) {
 }
 
 function pack(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { task: { type: 'string' }, json: { type: 'boolean' } } });
-  const built = buildPack(ctx, active, taskOption(values.task));
+  const { values } = parseArgs({ args: argv, options: { json: { type: 'boolean' } } });
+  const built = buildPack(ctx, active);
   if (values.json) {
     out(JSON.stringify(built, null, 2));
     return 0;
   }
   const file = writePack(ctx, active, built);
-  out(`Review tier ${built.tier}: ${built.files.length} files, ${built.lines} changed lines${built.task ? ` (Task ${built.task})` : ''}.`);
+  out(`Review tier ${built.tier}: ${built.files.length} files, ${built.lines} changed lines.`);
   for (const line of factLines(built)) out(`- ${line}`);
   out(`Pack: ${file}`);
   out(['Tier 0: check the diff against Acceptance yourself, then `dflow review record --tier 0`.',
@@ -145,26 +145,20 @@ function settle(ctx, active, argv, out, { statuses, verb }) {
 }
 
 function record(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, task: { type: 'string' } } });
-  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2 [--task N]');
+  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' } } });
+  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2');
   const tier = Number(values.tier);
-  const task = taskOption(values.task);
-  const required = diffTier(ctx, active, task);
+  const required = diffTier(ctx, active);
   if (tier < required) fail(`this diff needs a tier ${required} review; tier ${tier} is not enough`);
   const entry = { tier, sha: head(ctx.root), at: nowIso(ctx.env) };
   updateState(ctx.paths, state => {
-    const plan = planState(state, active.slug);
-    if (task === undefined) plan.review = entry;
-    else {
-      if (!plan.tasks[task]) fail(`Task ${task} has no record`);
-      delete plan.tasks[task].reviewPending;
-    }
+    planState(state, active.slug).review = entry;
   });
-  appendEvent(ctx, { plan: active.slug, event: 'review', tier, task: task ?? null });
-  out(`Recorded a tier ${tier} review of ${task === undefined ? relative(ctx.root, active.file) : `Task ${task}`} at ${entry.sha.slice(0, 7)}.`);
+  appendEvent(ctx, { plan: active.slug, event: 'review', tier });
+  out(`Recorded a tier ${tier} review of ${relative(ctx.root, active.file)} at ${entry.sha.slice(0, 7)}.`);
   // Shipping closes the plan and promotes its decisions, so by default the
   // owner sees the review before it happens.
-  if (task === undefined) out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
+  out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
   refreshHud(ctx);
   return 0;
 }

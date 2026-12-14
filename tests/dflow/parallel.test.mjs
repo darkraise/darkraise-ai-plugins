@@ -120,3 +120,10 @@ test('session prints the background command for a board row', t => {
   assert.ok(!fs.existsSync(path.join(root, 'pwned')));
   assert.equal(dflow(root, ['session', '9']).status, 1);
 });
+
+test('a wave leaves out a task a worker already holds', t => {
+  const root = ready(t);
+  assert.equal(dflow(root, ['worktree', 'add', '3']).status, 0);
+  const listed = JSON.parse(dflow(root, ['wave', '--json']).stdout).map(task => task.number);
+  assert.equal(listed.includes(3), false);
+});

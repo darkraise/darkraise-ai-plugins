@@ -157,17 +157,14 @@ export function blockedTasks(plan) {
   return blocked;
 }
 
-export function taskStates(plan, planState = {}) {
+// The plan file alone holds task state: its ticks and its log.
+export function taskStates(plan) {
   const blocked = blockedTasks(plan);
   const done = new Set(plan.tasks.filter(task => task.done).map(task => task.number));
   return plan.tasks.map(task => {
-    const record = planState.tasks?.[task.number] ?? {};
-    let state = 'todo';
-    if (task.done) state = record.reviewPending ? 'review' : 'done';
-    else if (blocked.has(task.number)) state = 'blocked';
-    else if (record.state === 'wip') state = 'wip';
+    const state = task.done ? 'done' : blocked.has(task.number) ? 'blocked' : 'todo';
     return {
-      ...task, state, attempts: record.attempts ?? 0, commit: record.commit ?? null,
+      ...task, state,
       blockedReason: blocked.get(task.number) ?? null,
       ready: !task.done && !blocked.has(task.number) && task.after.every(number => done.has(number)),
     };
@@ -175,7 +172,7 @@ export function taskStates(plan, planState = {}) {
 }
 
 export function nextTask(tasks) {
-  return tasks.find(task => task.state === 'wip' && task.ready) ?? tasks.find(task => task.ready) ?? null;
+  return tasks.find(task => task.ready) ?? null;
 }
 
 export function lintPlan(plan) {

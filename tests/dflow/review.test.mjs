@@ -33,19 +33,6 @@ test('the tier follows diff size and risk', t => {
   assert.match(dflow(risky, ['review', 'record', '--tier', '1']).stderr, /needs a tier 2 review/);
 });
 
-test('a diff git cannot produce is refused, not read as an empty change', t => {
-  const root = makeProject(t);
-  build(root);
-  const file = path.join(root, '.dflow/state.json');
-  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const record = Object.values(state.plans)[0];
-  record.tasks[1].commit = '0123456789abcdef0123456789abcdef01234567';
-  fs.writeFileSync(file, JSON.stringify(state));
-  const refused = dflow(root, ['review', 'pack', '--json', '--task', '1']);
-  assert.equal(refused.status, 1, refused.stdout);
-  assert.match(refused.stderr, /git cannot diff 0123456789abcdef0123456789abcdef01234567\^\.\.0123456789abcdef0123456789abcdef01234567/);
-});
-
 test('the pack lists the mechanical facts', t => {
   const root = makeProject(t);
   write(root, 'verify1.mjs', '\n');
@@ -74,8 +61,6 @@ test('the pack lists the mechanical facts', t => {
   assert.match(written, /## Design\n- D1: a parser function/);
   assert.match(written, /- A1: `node check\.mjs` passes/);
 
-  const taskPack = pack(root, '--task', '1');
-  assert.deepEqual(taskPack.files.map(entry => entry.file).sort(), ['config.mjs', 'src/limit.mjs', 'tests/limit.test.mjs']);
 });
 
 test('a torn gate-history line is skipped, not a crash', t => {
@@ -163,19 +148,6 @@ test('with autoShip on, a recorded review goes straight on to ship', t => {
   assert.match(dflow(root, ['review', 'record', '--tier', '1']).stdout, /^Next: continue with the dflow:ship skill\.$/m);
 });
 
-test('a task with a risk waits in review until its own review is recorded', t => {
-  const root = makeProject(t, { plan: PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** migration\n- [ ] Test') });
-  write(root, 'verify1.mjs', '\n');
-  write(root, 'src/limit.mjs', '1\n');
-  git(root, 'add', 'src');
-  const done = dflow(root, ['done', '1', '-m', 'feat: parse']);
-  assert.match(done.stdout, /Task 1 carries risk "migration": review its commit now \(dflow review pack --task 1\)/);
-  const states = () => JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state);
-  assert.deepEqual(states(), ['review', 'wip']);
-  assert.equal(dflow(root, ['review', 'record', '--tier', '1', '--task', '1']).status, 0);
-  assert.deepEqual(states(), ['done', 'wip']);
-});
-
 test('findings recorded at the same moment are all kept', async t => {
   const root = makeProject(t);
   build(root);
@@ -205,4 +177,17 @@ test('a changed dflow configuration is a fact of the pack', t => {
   dflow(root, ['done', '1', '-m', 'feat: parse']);
   assert.deepEqual(pack(root).facts.configuration, ['docs/dflow/config.json']);
   assert.match(dflow(root, ['review', 'pack']).stdout, /dflow configuration changed \(gates, test patterns, thresholds\): docs\/dflow\/config\.json/);
+});
+
+test('a task with a risk gets no review instruction and no pending record, and pack --task is gone', t => {
+  const root = makeProject(t, { plan: PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** security\n- [ ] Test') });
+  write(root, 'src/limit.mjs', '1\n');
+  git(root, 'add', 'src');
+  const done = dflow(root, ['done', '1', '-m', 'feat: parse']);
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stdout, /carries risk|review pack/);
+  assert.doesNotMatch(read(root, '.dflow/state.json'), /reviewPending/);
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state), ['done', 'todo']);
+  assert.notEqual(dflow(root, ['review', 'pack', '--task', '1']).status, 0);
+  assert.notEqual(dflow(root, ['review', 'record', '--tier', '1', '--task', '1']).status, 0);
 });

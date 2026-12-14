@@ -34,7 +34,7 @@ function remember(ctx, state, event) {
 }
 
 function currentTask(ctx, state, active) {
-  return nextTask(taskStates(active.plan, planState(state, active.slug)));
+  return nextTask(taskStates(active.plan));
 }
 
 function sessionStart(ctx, event, out) {

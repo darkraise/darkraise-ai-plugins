@@ -90,7 +90,7 @@ test('next refuses an unapproved plan, then walks the dependency order', t => {
   assert.doesNotMatch(first.stdout, /Task 2/);
 
   const status = JSON.parse(dflow(root, ['status', '--json']).stdout);
-  assert.deepEqual(status.plan.current, { number: 1, title: 'Parse the header', state: 'wip', attempts: 0 });
+  assert.deepEqual(status.plan.current, { number: 1, title: 'Parse the header', state: 'todo' });
   assert.equal(status.board.row.state, 'planned');
   assert.match(status.next, /^\/dflow:build — Task 1/);
   assert.ok(fs.existsSync(path.join(root, '.dflow/hud.json')));
@@ -181,4 +181,15 @@ test('decisions added on two branches merge without a conflict', t => {
   const text = read(root, 'docs/dflow/decisions.md');
   assert.match(text, /## D-one\/1/);
   assert.match(text, /## D-two\/1/);
+});
+
+test('task states come from the plan file alone: deleting the state and the events changes none', t => {
+  const root = makeProject(t);
+  assert.equal(dflow(root, ['next']).status, 0);
+  const states = () => JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state);
+  const before = states();
+  fs.rmSync(path.join(root, '.dflow/state.json'), { force: true });
+  fs.rmSync(path.join(root, '.dflow/events.jsonl'), { force: true });
+  assert.deepEqual(states(), before);
+  assert.deepEqual(before, ['todo', 'todo']);
 });

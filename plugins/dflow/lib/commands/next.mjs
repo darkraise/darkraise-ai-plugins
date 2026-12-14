@@ -1,5 +1,5 @@
 import { nextTask, taskStates } from '../plan.mjs';
-import { appendEvent, loadState, planState, updateState, taskRecord } from '../state.mjs';
+import { loadState, updateState } from '../state.mjs';
 import { activePlan, refreshHud, taskBrief } from '../status.mjs';
 import { fail } from '../util.mjs';
 
@@ -13,7 +13,7 @@ export async function run(ctx, argv, { out }) {
   const state = loadState(ctx.paths);
   const active = requireActive(ctx, state);
   if (!active.plan.fields.approved) fail(`${active.rel} is not approved; run \`dflow plan approve\` once the owner has approved it`);
-  const tasks = taskStates(active.plan, planState(state, active.slug));
+  const tasks = taskStates(active.plan);
   const task = nextTask(tasks);
   if (!task) {
     const left = tasks.filter(candidate => !candidate.done);
@@ -22,11 +22,6 @@ export async function run(ctx, argv, { out }) {
     return left.length ? 1 : 0;
   }
   updateState(ctx.paths, fresh => {
-    const record = taskRecord(fresh, active.slug, task.number);
-    if (record.state !== 'wip') {
-      record.state = 'wip';
-      appendEvent(ctx, { plan: active.slug, event: 'wip', task: task.number });
-    }
     fresh.plan = active.rel;
   });
   for (const line of taskBrief(ctx, active, task)) out(line);
