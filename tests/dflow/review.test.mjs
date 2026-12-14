@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { PLAN, dflow, dflowAsync, git, makeProject, read, write } from './helpers.mjs';
+import { PLAN, PLAN_FILE, dflow, dflowAsync, git, makeProject, read, write } from './helpers.mjs';
 
 function build(root, { sourceLines = 30, testLines = 10 } = {}) {
   write(root, 'verify1.mjs', '\n');
@@ -205,4 +205,23 @@ test('the retired test budgets change nothing, and the pack names no test ratio 
   const budgeted = packText({ verifyTimeout: 1, tests: { maxRatio: 0.01, maxSuiteGrowth: 0 } });
   assert.equal(budgeted, plain);
   assert.doesNotMatch(plain, /ratio|test lines|Suite time|OVER/i);
+});
+
+test('plan approve needs a panel record of the current text with every lens and no open finding', t => {
+  const root = makeProject(t, { approve: false });
+  const approve = () => dflow(root, ['plan', 'approve']);
+  const lenses = ['requirements', 'design', 'feasibility', 'verification'];
+  const record = list => dflow(root, ['review', 'record', '--plan', '--lenses', list.join(',')]);
+  assert.match(approve().stderr, /no panel/);
+  assert.equal(record(lenses).status, 0);
+  write(root, PLAN_FILE, read(root, PLAN_FILE).replace('- D1: a parser function', '- D1: a parser function, pure'));
+  assert.match(approve().stderr, /changed since the panel/);
+  assert.equal(record(lenses.filter(lens => lens !== 'verification')).status, 0);
+  assert.match(approve().stderr, /verification/);
+  assert.equal(record(lenses).status, 0);
+  assert.equal(dflow(root, ['review', 'add', '--file', PLAN_FILE, '--line', '1', '--severity', 'should', '--claim', 'c', '--breaks', 'b', '--quote', '# Rate-limit meter', '--lens', 'feasibility']).status, 0);
+  assert.match(approve().stderr, /open finding.*F1/);
+  assert.equal(dflow(root, ['review', 'resolve', 'F1', 'fixed']).status, 0);
+  const approved = approve();
+  assert.equal(approved.status, 0, approved.stderr);
 });

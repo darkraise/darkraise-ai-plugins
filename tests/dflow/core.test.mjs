@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseBoard } from '../../plugins/dflow/lib/board.mjs';
 import { parsePlan } from '../../plugins/dflow/lib/plan.mjs';
-import { PLAN, PLAN_FILE, dflow, git, makeProject, makeRepo, read, write } from './helpers.mjs';
+import { LENSES, PLAN, PLAN_FILE, dflow, git, makeProject, makeRepo, read, write } from './helpers.mjs';
 
 test('init scaffolds the docs once and ignores .dflow', t => {
   const root = makeRepo(t);
@@ -117,6 +117,7 @@ test('a refused approval commit leaves the plan unapproved', t => {
   write(root, 'docs/dflow/board.md', '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n');
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'docs: draft');
+  assert.equal(dflow(root, ['review', 'record', '--plan', '--lenses', LENSES]).status, 0);
   write(root, '.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n');
   fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
   const refused = dflow(root, ['plan', 'approve']);
