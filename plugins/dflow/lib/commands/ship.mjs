@@ -7,7 +7,8 @@ import { gateStates, passHolds, settled } from '../checks.mjs';
 import { blockedTasks, setField } from '../plan.mjs';
 import { proofStatus } from '../proof.mjs';
 import { baseCommit, changedSince, defaultBranch, head, relative, uncommitted } from '../repo.mjs';
-import { diffTier } from '../review.mjs';
+import { diffStat, formatRange } from '../carry.mjs';
+import { checkpoint, diffTier, milestoneOf } from '../review.mjs';
 import { runCommand } from '../run.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
@@ -25,11 +26,11 @@ const sameCommands = (known, line) => Array.isArray(known?.commands) && known.co
 // gate has just passed is not run a second time. Under --check, or when
 // `hold` says a cheaper condition is unmet, nothing is run: those lines are
 // returned as pending, since only running them can show whether they hold.
-async function acceptance(ctx, active, record, sha, hold, out) {
+async function acceptance(ctx, active, record, sha, hold, out, final) {
   const problems = [];
   const pending = [];
   record.acceptance ??= {};
-  const byGate = new Map(gateStates(ctx, record, sha, { final: true }).filter(entry => passHolds(ctx, entry.run, null, { sha })).map(entry => [entry.gate.cmd, entry.gate.name]));
+  const byGate = new Map(gateStates(ctx, record, sha, { final }).filter(entry => passHolds(ctx, entry.run, null, { sha })).map(entry => [entry.gate.cmd, entry.gate.name]));
   for (const line of active.plan.acceptance.filter(candidate => !candidate.ui)) {
     const known = record.acceptance[line.id];
     if (sameCommands(known, line) && passHolds(ctx, known, null, { sha })) continue;
@@ -145,9 +146,13 @@ export async function run(ctx, argv, { out }) {
   const cheap = [];
   const early = problems.length > 0;
   if (!early) cheap.push(...proofProblems(ctx, active, sha));
+  // A plan on a milestone's row ships without the final gates, and carries
+  // its review to the milestone's last plan when it is small and safe.
+  const tagged = Boolean(milestoneOf(ctx, active).row?.milestone);
+  const carry = tagged && !early && checkpoint(ctx, active).action === 'carry';
   const required = diffTier(ctx, active);
   const review = record.review;
-  if (!review) cheap.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
+  if (carry) { /* reviewed with the milestone's last plan */ } else if (!review) cheap.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
   else {
     if (review.tier < required) cheap.push(`the recorded review is tier ${review.tier}; this diff needs tier ${required}`);
     // Fixes made after the review are expected, so the review is recorded
@@ -166,14 +171,14 @@ export async function run(ctx, argv, { out }) {
 
   if (!early) {
     const hold = values.check || cheap.length > 0;
-    const due = gateStates(ctx, record, sha, { final: true }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
+    const due = gateStates(ctx, record, sha, { final: !tagged }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
     if (due.length) {
       if (hold) pending.push(`the gates: ${due.join(', ')}`);
-      else if (!await runGates(ctx, { final: true, out })) problems.push('a gate fails');
+      else if (!await runGates(ctx, { final: !tagged, out })) problems.push('a gate fails');
     }
     // runGates saved its own results meanwhile.
     record.gateRuns = planState(loadState(ctx.paths), active.slug).gateRuns;
-    const accepted = await acceptance(ctx, active, record, sha, hold, out);
+    const accepted = await acceptance(ctx, active, record, sha, hold, out, !tagged);
     problems.push(...accepted.problems);
     pending.push(...accepted.pending);
     const movedDuring = hold ? null : moved();
@@ -221,8 +226,14 @@ export async function run(ctx, argv, { out }) {
 
   const { written, decisions } = promote(ctx, active);
   const date = today(ctx.env);
-  fs.writeFileSync(active.file, setField(readText(active.file), 'Shipped', date));
-  if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note: `shipped ${date}` }));
+  let planText = setField(readText(active.file), 'Shipped', date);
+  if (tagged) {
+    const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
+    planText = setField(planText, 'Range', formatRange(base, diffStat(ctx, base).map(entry => entry.file)));
+    if (carry) planText = setField(planText, 'Carried', 'yes');
+  }
+  fs.writeFileSync(active.file, planText);
+  if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note: carry ? `unreviewed ${shortSha(sha)}` : `shipped ${date}` }));
   const changed = touched.filter(file => readText(file) !== before.get(file)).map(file => relative(ctx.root, file));
   mustGit(ctx.root, ['add', '--', ...changed]);
   const commit = git(ctx.root, ['commit', '-q', '-m', `docs(dflow): ship ${active.slug}`.slice(0, 72), '--', ...changed]);

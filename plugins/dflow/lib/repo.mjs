@@ -9,7 +9,8 @@ export const DEFAULTS = {
   gateTimeout: 300,
   budgets: { 'project.md': 150, 'gotchas.md': 100 },
   context: { resetAt: 150000 },
-  review: { tier0Lines: 40, tier2Lines: 800, tier2Files: 25 },
+  // minLines: a milestone's unreviewed lines below which a plan carries.
+  review: { tier0Lines: 40, tier2Lines: 800, tier2Files: 25, minLines: 400, maxLines: 3000 },
   tests: {
     patterns: ['**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/test_*.py', 'tests/', 'test/', '**/tests/', '**/__tests__/'],
   },

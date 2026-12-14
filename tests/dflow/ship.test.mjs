@@ -322,3 +322,62 @@ test('a plan approved without an Asked line still ships', t => {
   assert.equal(checked.status, 0, checked.stdout);
   assert.doesNotMatch(checked.stdout, /Asked/);
 });
+
+const TAGGED = rows => `# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n${rows.map(row => `| ${row.join(' | ')} |`).join('\n')}\n`;
+const M1 = TAGGED([['1', '[M1] Meter', '-', 'It works', 'open', '-'], ['2', '[M1] Gauge', '-', 'It works', 'open', '-']]);
+const rowsOf = text => parseBoard(text).rows.map(({ line, ...row }) => JSON.stringify(row));
+const carries = root => /^carried/m.test(dflow(root, ['review', 'pack']).stdout);
+
+test('a small plan on a milestone with another open row carries: no review, its range recorded, only its row changed', t => {
+  const root = makeProject(t, { board: M1, config: { gates: [{ name: 'e2e', cmd: 'node suite.mjs', when: 'final' }] } });
+  write(root, 'suite.mjs', 'import fs from "node:fs"; fs.writeFileSync(".dflow/e2e-ran", "1");\n');
+  buildAll(root);
+  const base = git(root, 'merge-base', 'HEAD', 'main');
+  assert.equal(carries(root), true);
+  assert.equal(fs.existsSync(path.join(root, '.dflow/review/2026-11-12-meter/pack.md')), false);
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 0, shipped.stdout);
+  assert.equal(fs.existsSync(path.join(root, '.dflow/e2e-ran')), false);
+  const plan = parsePlan(read(root, PLAN_FILE));
+  assert.deepEqual([plan.fields.range, plan.fields.carried], [`base ${base}; src/limit.mjs, src/meter.mjs`, 'yes']);
+  const before = rowsOf(git(root, 'show', `${base}:docs/dflow/board.md`));
+  const after = rowsOf(read(root, 'docs/dflow/board.md'));
+  assert.deepEqual(after.map((row, index) => row !== before[index]), [true, false]);
+  assert.match(parseBoard(read(root, 'docs/dflow/board.md')).rows[0].note, /^unreviewed [0-9a-f]{7}$/);
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried.map(entry => entry.row), [1]);
+});
+
+test('a plan with a risk, the last open row of its milestone, or an untagged plan does not carry', t => {
+  const cases = [
+    { board: M1, plan: PLAN.replace('**Risk:** none', '**Risk:** security') },
+    { board: TAGGED([['1', '[M1] Meter', '-', 'It works', 'open', '-'], ['2', '[M1] Gauge', '-', 'It works', 'done', 'shipped 2026-11-01']]) },
+    {},
+  ];
+  for (const options of cases) {
+    const root = makeProject(t, options);
+    buildAll(root);
+    assert.equal(carries(root), false, JSON.stringify(options).slice(0, 80));
+    assert.match(dflow(root, ['ship']).stdout, /no review is recorded/);
+  }
+});
+
+test('the lines of the milestone\'s carried plans count toward the minimum', t => {
+  const other = 'docs/dflow/plans/2026-11-01-other.md';
+  const root = makeProject(t, {
+    board: TAGGED([['1', '[M1] Meter', '-', 'It works', 'open', '-'], ['2', '[M1] Other', other, 'It works', 'done', 'unreviewed 0000000'], ['3', '[M1] Third', '-', 'It works', 'open', '-']]),
+    onMain: main => {
+      const base = git(main, 'rev-parse', 'HEAD');
+      write(main, 'other.txt', `${Array.from({ length: 390 }, (_, index) => `line ${index}`).join('\n')}\n`);
+      write(main, other, `${PLAN.replace('**Board:** 1', '**Board:** 2').replace('# Rate-limit meter', '# Other')}`.replace('**Risk:** none', `**Risk:** none\n**Approved:** 2026-11-01\n**Shipped:** 2026-11-01\n**Range:** base ${base}; other.txt\n**Carried:** yes`));
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'feat: other');
+    },
+  });
+  write(root, 'src/limit.mjs', `${Array.from({ length: 30 }, (_, index) => `export const a${index} = ${index};`).join('\n')}\n`);
+  git(root, 'add', 'src');
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
+  write(root, 'src/meter.mjs', '1\n');
+  git(root, 'add', 'src');
+  assert.equal(dflow(root, ['done', '2', '-m', 'feat: draw']).status, 0);
+  assert.equal(carries(root), false);
+});
