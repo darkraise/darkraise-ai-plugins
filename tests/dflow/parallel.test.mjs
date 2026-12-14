@@ -28,7 +28,7 @@ function ready(t) {
   for (const number of [1, 2, 3, 4, 5]) write(root, `verify${number}.mjs`, '\n');
   write(root, 'src/limit.mjs', '1\n');
   git(root, 'add', '-A');
-  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'verify scripts']).status, 0);
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
   return root;
 }
 

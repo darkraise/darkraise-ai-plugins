@@ -27,13 +27,8 @@ test('the CLI rewrites hud.json on every state change', t => {
   assert.deepEqual([model.plan.title, model.plan.done, model.plan.total, model.plan.current.state], ['Rate-limit meter', 0, 2, 'wip']);
   assert.deepEqual([model.gates, model.review.recorded, model.board.row.state], [null, null, 'planned']);
 
-  write(root, 'verify1.mjs', 'process.exit(1)\n');
   write(root, 'src/limit.mjs', '1\n');
   git(root, 'add', 'src');
-  dflow(root, ['done', '1', '-m', 'feat: parse']);
-  assert.equal(hud(root).plan.current.attempts, 1);
-
-  write(root, 'verify1.mjs', '\n');
   dflow(root, ['done', '1', '-m', 'feat: parse']);
   model = hud(root);
   assert.deepEqual([model.plan.done, model.plan.current.number, model.board.row.state], [1, 2, 'doing']);

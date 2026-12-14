@@ -1,6 +1,6 @@
 ---
 name: build
-description: Use to execute an approved dflow plan, or to continue one after a break, a /clear or a compaction - builds each task test-first and closes it with `dflow done`, which runs the task's verify command and makes the commit.
+description: Use to execute an approved dflow plan, or to continue one after a break, a /clear or a compaction - builds each task test-first and closes it with `dflow done`, which ticks the task and makes the commit.
 argument-hint: "[plan file]"
 ---
 
@@ -17,22 +17,15 @@ The plan file and the git history hold all task state. Do not rebuild it from me
 1. `dflow next` prints the task's brief. Work from the brief, not from the whole plan.
 2. Write the tests the task lists. Run them and see them fail for the reason you expect.
 3. Implement the general behaviour until they pass. Change only the task's `Files`. Never hard-code a value or branch on a test's input to pass it.
-4. `git add` the task's files, then:
+4. Run the task's tests and see them pass. `git add` the task's files, then:
 
    ```
    dflow done <N> -m "<type>(<scope>): <subject>"
    ```
 
-   It runs the verify command. On success it ticks the task, commits the staged code with the plan, and prints the next brief: go to step 2. The subject is imperative, at most 50 characters, with no attribution line.
+   It runs no command: it ticks the task, commits the staged code with the plan, and prints the next brief: go to step 2. The subject is imperative, at most 50 characters, with no attribution line.
 
 Run a slow command in the background and wait for its notification; do not poll. Run only the task's tests while building: the full suite runs once, at ship.
-
-## When `dflow done` refuses
-
-- **Verify failed.** Nothing was ticked or committed. Read the output, state the cause in one sentence, and fix that cause. Do not run it again unchanged.
-- **Third failure.** Make the choice it prints: the implementation is wrong, the test is wrong (`dflow amend`), the plan is wrong, or the task is blocked.
-- **Files outside the task.** Unstage them, or pass `--extra "<why they belong>"` when they truly do.
-- **A test proves less.** Restore it. Pass `--weaken "<reason>"` only when removing it is right, and say so in your report.
 
 ## Decisions, amendments, blockers
 

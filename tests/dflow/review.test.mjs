@@ -54,18 +54,17 @@ test('the pack lists the mechanical facts', t => {
   write(root, 'tests/limit.test.mjs', `${Array.from({ length: 9 }, () => 'assert.ok(true);').join('\n')}\n`);
   write(root, 'config.mjs', 'export default {};\n');
   git(root, 'add', 'src', 'tests', 'config.mjs');
-  dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'the parser reads it']);
-  dflow(root, ['amend', '2', '--verify', 'node verify2.mjs --all', '--reason', 'the flag is required']);
+  dflow(root, ['done', '1', '-m', 'feat: parse']);
+  dflow(root, ['log', '2', 'A', 'the meter needs the flag']);
   write(root, 'src/meter.mjs', '1\n');
   write(root, 'tests/limit.test.mjs', 'assert.ok(true);\n');
   git(root, 'add', 'src', 'tests');
-  dflow(root, ['done', '2', '-m', 'feat: draw', '--extra', 'test trimmed', '--weaken', 'eight duplicates removed']);
+  dflow(root, ['done', '2', '-m', 'feat: draw']);
 
   const { facts } = pack(root);
   assert.deepEqual(facts.outsidePlan, ['config.mjs']);
-  assert.deepEqual(facts.amendedVerify.map(entry => [entry.task, entry.logged]), [[2, true]]);
   assert.equal(facts.todos, 1);
-  assert.deepEqual(facts.deviations.map(entry => entry.kind), ['X', 'V', 'X', 'W']);
+  assert.deepEqual(facts.deviations.map(entry => entry.kind), ['A']);
   assert.deepEqual([facts.tests.testLines, facts.tests.sourceLines, facts.tests.newTestFiles, facts.tests.overBudget], [1, 3, 1, false]);
 
   const printed = dflow(root, ['review', 'pack']);
@@ -203,7 +202,7 @@ test('a changed dflow configuration is a fact of the pack', t => {
   write(root, 'src/limit.mjs', '1\n');
   write(root, 'docs/dflow/config.json', JSON.stringify({ gates: [] }));
   git(root, 'add', 'src', 'docs');
-  dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'gates emptied']);
+  dflow(root, ['done', '1', '-m', 'feat: parse']);
   assert.deepEqual(pack(root).facts.configuration, ['docs/dflow/config.json']);
   assert.match(dflow(root, ['review', 'pack']).stdout, /dflow configuration changed \(gates, test patterns, thresholds\): docs\/dflow\/config\.json/);
 });
