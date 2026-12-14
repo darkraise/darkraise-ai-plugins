@@ -19,6 +19,8 @@
     "code-review",
     "verification",
     "debugging",
-    "handoff"
-  ]
+    "handoff",
+    "mod"
+  ],
+  "types": "./types/index.d.ts"
 }
