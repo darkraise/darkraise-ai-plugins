@@ -22,7 +22,7 @@ coding-agent skills for two design systems.
 
 | Plugin | What it does | Claude Code | Codex |
 | --- | --- | :---: | :---: |
-| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills only: no scripts, no hooks. | ✓ | ✓ |
+| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills and agents, no scripts, plus a read-only cockpit pane on Claude Code. | ✓ | ✓ (no cockpit) |
 | [dagents](plugins/dagents/README.md) | The subagent-driven dforge 4.x workflow, continued: each scored task runs on an implementer agent on a model ladder with a judge review (inline execution on request), and external Antigravity and Codex executors, with the same cockpit on Claude Code. | ✓ | ✓ (no cockpit) |
 | [dflow](plugins/dflow/README.md) | Plans, builds, reviews and ships behind a task gate that only a passing command opens, with a board, living docs checked mechanically, UI proof and a HUD. | ✓ | |
 | [darkraise-ui](plugins/darkraise-ui/README.md) | Teaches agents to write idiomatic darkraise-ui code. | ✓ | ✓ |
@@ -73,7 +73,8 @@ Markdown and name no host's tools, so they read the same on both clients.
 
 ### Requirements
 
-dforge needs nothing beyond the client: it is skills and agents. dagents needs
+dforge needs nothing beyond the client: it is skills and agents, and a cockpit
+mod that Claude Code loads by itself. dagents needs
 Bash, Git and `jq` (on Windows, Git for Windows provides Bash), and Node 22 or
 newer on PATH for `scripts/auto-run` and `scripts/next-step`. The Claude Code
 versions the dagents cockpit is tested against are listed in
@@ -134,6 +135,12 @@ two-line band above the prompt.
 </p>
 
 See [dagents' README](plugins/dagents/README.md) for its settings.
+
+dforge has a cockpit of its own, smaller and read-only: a pane over the plan in
+hand, with cards for the plan, its phases, the handoff note, the verification
+report, the plan's log and the context against the handoff line.
+`/dforge:cockpit` opens it; [dforge's README](plugins/dforge/README.md#cockpit)
+has the cards and the settings.
 
 ## Upgrading
 

@@ -19,8 +19,9 @@ A plugin marketplace for Claude Code and Codex. The marketplace ID is `darkraise
 Run `node scripts/validate-repository.mjs`, the maintained test suites
 (`node scripts/test-all.mjs` and `node scripts/test-all.mjs --plugin
 dagents`), and `claude plugin validate` on the marketplace and every Claude
-plugin, and `claude plugin test` on `plugins/dagents` and `plugins/dflow`
-(dforge 6 is skills only: its checks are `tests/dforge/skills.test.mjs`).
+plugin, and `claude plugin test` on `plugins/dagents`, `plugins/dflow` and
+`plugins/dforge` (dforge 6 is skills plus the cockpit mod: its node checks are
+`tests/dforge/*.test.mjs`).
 Bound test and CLI execution and clean up all processes started by the
 validation run.
 

@@ -239,6 +239,7 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plu
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
   ...pluginNodeJobs('dforge'),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
+  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 120]] : []),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);
 if (options.list) {

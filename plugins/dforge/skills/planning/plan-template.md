@@ -22,6 +22,8 @@
 
 ## Phases
 
+<the build ends a phase's heading with `(done)` in the commit that finishes it>
+
 ### Phase 1: <name>
 Delivers: asked <n>, … · Changes: <files or areas>
 - <step>

@@ -39,7 +39,9 @@ flow you cannot drive goes on the owner's demo list with exact steps.
 
 ## 4. The report
 
-Write the report next to the plan with [report-template.md](report-template.md).
+Write the report next to the plan as `<plan>.verify.md`
+(`2026-05-02-export.md` gets `2026-05-02-export.verify.md`), with
+[report-template.md](report-template.md).
 Every asked item gets exactly one row:
 
 - **Done and checked:** the evidence (test name, command and its result,
