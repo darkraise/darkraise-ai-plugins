@@ -1,6 +1,24 @@
+import crypto from 'node:crypto';
 import { backticked } from './util.mjs';
 
 export const RISKS = ['none', 'security', 'data-loss', 'migration', 'concurrency'];
+export const LENSES = ['requirements', 'design', 'feasibility', 'verification', 'risk', 'ui'];
+
+// The lenses a plan's panel needs: the same four at any size, plus risk when
+// the plan or a task names one, plus ui when an Acceptance line is UI.
+export function requiredLenses(plan) {
+  const lenses = ['requirements', 'design', 'feasibility', 'verification'];
+  if (plan.risk !== 'none' || plan.tasks.some(task => task.risk !== 'none')) lenses.push('risk');
+  if (plan.acceptance.some(line => line.ui)) lenses.push('ui');
+  return lenses;
+}
+
+// What a panel reviewed: the plan's text without its Approved line, which
+// approval adds after the panel.
+export function planHash(text) {
+  const body = splitLines(text).filter(line => !line.startsWith('**Approved:**')).join('\n');
+  return crypto.createHash('sha256').update(body).digest('hex');
+}
 
 const TASK = /^#+[ \t]+(Task[ \t]+([0-9]+)[A-Za-z]*[ \t]*[:.\-]?[ \t]*(.*))$/;
 const STEP = /^[ \t]*[-*][ \t]+\[([ xX])\][ \t]+(.*)$/;
@@ -157,17 +175,14 @@ export function blockedTasks(plan) {
   return blocked;
 }
 
-export function taskStates(plan, planState = {}) {
+// The plan file alone holds task state: its ticks and its log.
+export function taskStates(plan) {
   const blocked = blockedTasks(plan);
   const done = new Set(plan.tasks.filter(task => task.done).map(task => task.number));
   return plan.tasks.map(task => {
-    const record = planState.tasks?.[task.number] ?? {};
-    let state = 'todo';
-    if (task.done) state = record.reviewPending ? 'review' : 'done';
-    else if (blocked.has(task.number)) state = 'blocked';
-    else if (record.state === 'wip') state = 'wip';
+    const state = task.done ? 'done' : blocked.has(task.number) ? 'blocked' : 'todo';
     return {
-      ...task, state, attempts: record.attempts ?? 0, commit: record.commit ?? null,
+      ...task, state,
       blockedReason: blocked.get(task.number) ?? null,
       ready: !task.done && !blocked.has(task.number) && task.after.every(number => done.has(number)),
     };
@@ -175,7 +190,7 @@ export function taskStates(plan, planState = {}) {
 }
 
 export function nextTask(tasks) {
-  return tasks.find(task => task.state === 'wip' && task.ready) ?? tasks.find(task => task.ready) ?? null;
+  return tasks.find(task => task.ready) ?? null;
 }
 
 export function lintPlan(plan) {
@@ -184,6 +199,9 @@ export function lintPlan(plan) {
   const placeholder = value => !value || /^[….\s]*$/.test(value) || /^<.*>$/.test(value);
   if (!plan.title) errors.push('no title: the first line must be `# <title>`');
   if (placeholder(plan.fields.goal)) errors.push('Goal is empty');
+  // A plan approved before the panel existed carries no Asked line.
+  // The template numbers its placeholder: `1. …` is as empty as `…`.
+  if (!plan.fields.approved && placeholder((plan.fields.asked ?? '').replace(/\b[0-9]+\.\s*/g, ''))) errors.push('Asked is empty: list what the owner asked for, numbered, so each Acceptance line can cite it');
   if (placeholder(plan.fields.branch)) errors.push('Branch is empty');
   if (plan.fields.docs === undefined || placeholder(plan.fields.docs)) errors.push('Docs is empty: name the living docs this change invalidates, or `none — <reason>`');
   else if (/^none\b/i.test(plan.fields.docs) && !/^none\s*[—-]\s*\S/i.test(plan.fields.docs)) errors.push('Docs is `none` without a reason: write `none — <reason>`');
@@ -269,23 +287,6 @@ export function appendLog(text, { date, task, kind, message }) {
   });
 }
 
-export function setVerify(text, number, commands) {
-  const task = parsePlan(text).tasks.find(candidate => candidate.number === number);
-  const verifySteps = task.steps.filter(step => /^verify:/i.test(step.text));
-  return replaceLines(text, lines => {
-    // A task with no verify step gets one after its last step, or after its
-    // last non-blank line when it has no steps at all.
-    let first = verifySteps[0]?.line - 1;
-    if (verifySteps.length === 0) {
-      first = task.steps.length ? task.steps.at(-1).line : task.endLine;
-      while (!task.steps.length && first > task.line && lines[first - 1].trim() === '') first -= 1;
-    }
-    const indent = verifySteps.length ? /^[ \t]*/.exec(lines[first])[0] : '';
-    for (const step of [...verifySteps].reverse()) lines.splice(step.line - 1, 1);
-    lines.splice(first, 0, ...commands.map(command => `${indent}- [ ] Verify: \`${command}\``));
-  });
-}
-
 export function sectionText(plan, name, limit = Infinity) {
   const section = plan.sections[name];
   if (!section) return [];
@@ -306,8 +307,9 @@ export function template({ title, branch, board }) {
 
 **Board:** ${board} · **Branch:** ${branch}
 **Goal:** …
+**Asked:** 1. …
 **Acceptance:**
-- A1: …
+- A1: … (asked 1)
 **Docs:** …
 **Risk:** none
 
@@ -316,6 +318,7 @@ export function template({ title, branch, board }) {
 - D1: …
 - Interfaces: …
 - Out of scope: …
+- Rules: the project's rule files the build follows (CLAUDE.md, AGENTS.md, …)
 
 ## Tasks
 

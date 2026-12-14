@@ -1,5 +1,5 @@
-// Acceptance tests for the harness-review leftovers (spec statements A1-A9,
-// A11-A17, A20-A24), written from the statements and run through each
+// Acceptance tests for the harness-review leftovers (spec statements A1-A3,
+// A5-A9, A11-A16, A20-A24), written from the statements and run through each
 // program's public surface: the sourced shell libraries, the Node modules the
 // plugins export, the plugin scripts, the repository scripts and the
 // validate.yml step. Every case builds its own HOME and repository under the
@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '');
-const PLUGINS = ['dforge', 'dagents'];
+const PLUGINS = ['dagents'];
 const win32 = process.platform === 'win32';
 const darwin = process.platform === 'darwin';
 const POSIX_ONLY = win32 ? 'needs a POSIX shell and /proc or ps' : false;
@@ -23,7 +23,6 @@ const lib = (plugin, name) => join(ROOT, 'plugins', plugin, 'scripts/lib', name)
 const core = (plugin, name) => pathToFileURL(join(ROOT, 'plugins', plugin, 'scripts/lib/core', name)).href;
 const script = (plugin, name) => join(ROOT, 'plugins', plugin, 'scripts', name);
 const VARS = {
-  dforge: { tenths: 'DR_LOCK_TENTHS', sleep: 'DR_LOCK_SLEEP' },
   dagents: { tenths: 'DAGENTS_LOCK_TENTHS', sleep: 'DAGENTS_LOCK_SLEEP' },
 };
 
@@ -79,7 +78,7 @@ function ago(file, seconds) {
 }
 
 // ---------------------------------------------------------------------------
-// A1-A4: how a Codex session reads to the session readers
+// A1-A3: how a Codex session reads to the session readers
 // ---------------------------------------------------------------------------
 
 const CODEX_ID = '01a26311-86ea-7981-be5e-5a68b06793e1';
@@ -168,17 +167,6 @@ for (const plugin of PLUGINS) {
   });
 }
 
-test('A4: dforge: a Codex thread named by a native run record reads as live while the run is waiting, gone once it is complete', { skip: POSIX_ONLY }, t => {
-  const w = codexWorld(t);
-  const sid = `codex-${CODEX_ID}`;
-  rollout(w.home, 600);
-  const state = join(w.home, '.dforge/codex-runs/key/run-1/state.json');
-  write(state, `${JSON.stringify({ threadId: CODEX_ID, status: 'waiting' })}\n`);
-  assertLive(readers('dforge', w.home, sid), 'waiting run, rollout idle 600 minutes');
-  write(state, `${JSON.stringify({ threadId: CODEX_ID, status: 'complete' })}\n`);
-  assertGone(readers('dforge', w.home, sid), 'no beat, rollout idle 10h', 'complete run');
-});
-
 // ---------------------------------------------------------------------------
 // A5, A6: the window a session state file gives, and the budget line
 // ---------------------------------------------------------------------------
@@ -249,20 +237,6 @@ for (const plugin of PLUGINS) {
         assert.equal(a.line, line, `${reader}: budget line`);
         assert.equal(a.rc, 'rc=0', `${reader}: status`);
       }
-      if (plugin === 'dforge') {
-        const found = [];
-        const walk = dir => {
-          for (const entry of readdirSync(dir, { withFileTypes: true })) {
-            if (entry.name === '.git') continue;
-            if (entry.isDirectory()) walk(join(dir, entry.name));
-            else if (entry.name === 'session-state.log') found.push(readFileSync(join(dir, entry.name), 'utf8'));
-          }
-        };
-        walk(w.repo);
-        assert.ok(found.length > 0, 'the session-state log exists in the repository');
-        const want = `\t${BSID}\twindow\tmodel mismatch ${fileModel} claude-haiku-5-5`;
-        assert.ok(found.join('\n').split('\n').some(l => l.endsWith(want)), `the session-state log gains "model mismatch ${fileModel} claude-haiku-5-5": ${found.join('|')}`);
-      }
     });
   }
 }
@@ -281,8 +255,8 @@ const KEEPS = [
   ['claude-next', 400000, 'claude-opus-5-5'],
   ['claude-next', 400000, 'claude-next'],
 ];
-// dforge's line says where the window came from; dagents' line names only a dropped file's model.
-const KEPT_LINE = (plugin, window) => `budget: 20k of ${window === 1000000 ? '790k (2%)' : '232k (8%)'} — ok — source: record${plugin === 'dforge' ? ', window session file' : ''}`;
+// dagents' line names only a dropped file's model, so a kept window adds nothing to it.
+const KEPT_LINE = window => `budget: 20k of ${window === 1000000 ? '790k (2%)' : '232k (8%)'} — ok — source: record`;
 
 for (const plugin of PLUGINS) {
   test(`A6: ${plugin}: a state file whose model agrees with the transcript keeps its window`, { skip: POSIX_ONLY, timeout: 240000 }, t => {
@@ -294,7 +268,7 @@ for (const plugin of PLUGINS) {
         const prefix = reader === 'shell' ? n => `${n}|` : () => '';
         assert.equal(a.direct, `${prefix('direct')}session file|${window}|`, `${label}: ${reader}: direct lookup`);
         assert.equal(a.primed, `${prefix('primed')}session file|${window}|`, `${label}: ${reader}: primed lookup`);
-        assert.equal(a.line, KEPT_LINE(plugin, window), `${label}: ${reader}: budget line`);
+        assert.equal(a.line, KEPT_LINE(window), `${label}: ${reader}: budget line`);
         assert.equal(a.rc, 'rc=0', `${label}: ${reader}: status`);
       }
     }
@@ -310,11 +284,11 @@ function suite(file, extra = []) {
   return run(file.endsWith('.mjs') ? process.execPath : 'bash', file.endsWith('.mjs') ? ['--test', ...extra, join(ROOT, file)] : [join(ROOT, file)], { env, timeout: 600000 });
 }
 for (const file of [
-  'tests/dforge/lock.test.sh', 'tests/dagents/lock.test.sh',
-  'tests/dforge/finish-lock.test.sh', 'tests/dagents/finish-lock.test.sh',
-  'tests/dforge/doctor.test.sh', 'tests/dagents/doctor.test.sh',
-  'tests/dforge/core/lock-interop.test.mjs', 'tests/dagents/core/lock-interop.test.mjs',
-  'tests/dforge/core/lock-name.test.mjs', 'tests/dagents/core/lock-name.test.mjs',
+  'tests/dagents/lock.test.sh',
+  'tests/dagents/finish-lock.test.sh',
+  'tests/dagents/doctor.test.sh',
+  'tests/dagents/core/lock-interop.test.mjs',
+  'tests/dagents/core/lock-name.test.mjs',
 ]) {
   test(`A7: ${file} passes`, { skip: POSIX_ONLY, timeout: 660000 }, () => {
     const r = suite(file);
@@ -327,7 +301,7 @@ test('A7: the old plan\'s lock-domain cases (A3, A4, A25) pass', { skip: POSIX_O
   assert.match(r.stdout, /(ℹ|#) pass [1-9]/, 'at least one of the cases ran');
 });
 test('A7: the heavy-slot suites that call the lock\'s internals pass', { skip: POSIX_ONLY, timeout: 660000 }, () => {
-  const files = ['dforge', 'dagents'].flatMap(p => readdirSync(join(ROOT, 'tests', p)).filter(f => /heavy-slot|suite-run|seams/.test(f) && f.endsWith('.test.sh')).map(f => `tests/${p}/${f}`));
+  const files = readdirSync(join(ROOT, 'tests/dagents')).filter(f => /heavy-slot|suite-run|seams/.test(f) && f.endsWith('.test.sh')).map(f => `tests/dagents/${f}`);
   assert.ok(files.length > 0, 'a heavy-slot or suite-run suite exists');
   for (const file of files) {
     const r = suite(file);
@@ -938,28 +912,4 @@ test('A16: a dagents wave whose reserve leaves no budget names the reserve and t
   const fits = run('bash', [script('dagents', 'context-size'), '--wave', '2'], { cwd: w.repo, env: w.env });
   assert.equal(fits.stdout, 'budget (wave of 2): 20k of 325k (6%) — ok — source: record\n', 'a wave that fits keeps its budget line');
   assert.equal(fits.status, 0);
-});
-
-// ---------------------------------------------------------------------------
-// A17: the plugin pairs register and the repository validation
-// ---------------------------------------------------------------------------
-
-test('A17: no plugin-pairs entry has an "unreviewed drift" reason and validate-repository passes', { timeout: 300000 }, () => {
-  const text = readFileSync(join(ROOT, 'scripts/plugin-pairs.json'), 'utf8');
-  const reasons = [];
-  const walk = value => {
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === 'object') {
-      for (const [key, inner] of Object.entries(value)) {
-        if (/reason/i.test(key) && typeof inner === 'string') reasons.push(inner);
-        walk(inner);
-      }
-    }
-  };
-  walk(JSON.parse(text));
-  assert.ok(reasons.length > 0, 'the register has reasons');
-  assert.deepEqual(reasons.filter(reason => /unreviewed drift/i.test(reason)), [], 'no reason says "unreviewed drift"');
-  assert.ok(!/unreviewed drift/i.test(text), 'the file never says "unreviewed drift"');
-  const r = run(process.execPath, [join(ROOT, 'scripts/validate-repository.mjs')], { timeout: 280000 });
-  assert.equal(r.status, 0, `${r.stdout.slice(-1500)}\n${r.stderr.slice(-1500)}`);
 });

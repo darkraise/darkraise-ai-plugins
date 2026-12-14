@@ -138,13 +138,12 @@ jobs:
           timeout 60s "$CLAUDE" plugin validate plugins/dflow
           timeout 90s "$CLAUDE" plugin test plugins/dflow
 
-      # On 2026-10-22 the cockpit's tests took 51 to 81 s on the runner, an
-      # npx download included.
-      - name: Validate and test dforge
-        timeout-minutes: 9
+      # dforge 6 is skills and agents only: validate it; its text tests run
+      # with the other node suites.
+      - name: Validate dforge
+        timeout-minutes: 2
         run: |
           timeout 60s "$CLAUDE" plugin validate plugins/dforge
-          timeout 420s "$CLAUDE" plugin test plugins/dforge
 
   # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
   # they run split over these jobs, which start beside validate.
@@ -183,8 +182,6 @@ jobs:
 
       - name: Run maintained regression suites
         timeout-minutes: 25
-        # A full run runs each tests/dforge/*.test.mjs suite a second time,
-        # its calls spawning the real wrappers (DR_RUN_SPAWNED=1).
         env:
           DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
@@ -234,7 +231,7 @@ jobs:
             echo "dagents=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename|check-plugin-pairs)\.mjs$|scripts/plugin-pairs\.json$|\.github/workflows/validate\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -Eq '^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\.mjs$|\.github/workflows/validate\.yml$)'; then
             echo "dagents=true" >> "$GITHUB_OUTPUT"
           else
             echo "dagents=false" >> "$GITHUB_OUTPUT"
@@ -410,7 +407,7 @@ jobs:
           MSYS: winsymlinks:nativestrict
         # --junit junit stays literal: pwsh passes a variable holding both
         # words to node as one argument. A numbered shard runs only in a full run.
-        run: if ('${{ matrix.shard }}' -eq 'slice') { node scripts/test-all.mjs --slice } else { node scripts/test-all.mjs --shard ${{ matrix.shard }}/9 --junit junit }
+        run: if ('${{ matrix.shard }}' -eq 'slice') { node scripts/test-all.mjs --slice } else { node scripts/test-all.mjs --shard ${{ matrix.shard }}/3 --junit junit }
       - name: Upload JUnit timing
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         uses: actions/upload-artifact@v7
@@ -498,18 +495,10 @@ jobs:
           bash --version | head -n 1
           bash --version | grep -q 'version 3\.2'
           if sed --version >/dev/null 2>&1; then echo "sed is GNU sed" >&2; exit 1; fi
-      - name: dforge smoke suite
-        timeout-minutes: 8
-        run: bash tests/dforge/macos-smoke.test.sh
       - name: dagents smoke suite
-        if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: bash tests/dagents/macos-smoke.test.sh
       # The suites scripts/test-shards.mjs ties to macOS run here and nowhere else.
-      - name: dforge macOS-only suites
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: node scripts/test-all.mjs --platform-only
       - name: dagents macOS-only suites
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -524,7 +513,7 @@ jobs:
       - name: Core node tests
         if: ${{ !cancelled() && needs.scope.outputs.scope == 'full' }}
         timeout-minutes: 15
-        run: node --test tests/dforge/core/*.test.mjs tests/dagents/core/*.test.mjs
+        run: node --test tests/dagents/core/*.test.mjs
 
   # A record dispatch stores the shell side of every core twin case
   # (DR_SHELL_RECORD=1) on each platform, twice on two runners; record-compare
@@ -540,7 +529,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [linux, win32, darwin]
-        plugin: [dforge, dagents]
+        plugin: [dagents]
         pass: [1, 2]
         include:
           - platform: linux
@@ -648,7 +637,7 @@ jobs:
       - name: Compare the two passes
         run: |
           for pass in pass1 pass2; do
-            for plugin in dforge dagents; do
+            for plugin in dagents; do
               if ! ls "$pass/$plugin"/*.json > /dev/null 2>&1; then
                 echo "::error::$pass has no $plugin recordings"
                 exit 1

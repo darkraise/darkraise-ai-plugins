@@ -4,7 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { isFreshReset, isResetFor, nextMode } from '../../plugins/dflow/hooks/hud/view.mjs';
 import { bar as meterBar, cellWidth, duration, isAtLeast, kTokens, limitForecast, limitLabel, rampColor, runsCut, sparkline, stackedRuns, track, trackRuns, windowElapsed } from '../../plugins/dflow/hooks/hud/meter.mjs';
-import { SECTIONS, boardCard, checksCard, collapsedFrom, nextRow, nowRow, planCard, taskWindow, workersCard } from '../../plugins/dflow/hooks/hud/view.mjs';
+import * as view from '../../plugins/dflow/hooks/hud/view.mjs';
+import { SECTIONS, boardCard, collapsedFrom, nextRow, nowRow, planCard, taskWindow, workersCard } from '../../plugins/dflow/hooks/hud/view.mjs';
 import { contextCard } from '../../plugins/dflow/hooks/hud/view.mjs';
 import { accountColor, accountFrom, accountKey, billingLabel, modelName, remoteRuns } from '../../plugins/dflow/hooks/hud/account.mjs';
 import { accountCard } from '../../plugins/dflow/hooks/hud/view.mjs';
@@ -24,16 +25,11 @@ test('the CLI rewrites hud.json on every state change', t => {
   const root = makeProject(t);
   dflow(root, ['next']);
   let model = hud(root);
-  assert.deepEqual([model.plan.title, model.plan.done, model.plan.total, model.plan.current.state], ['Rate-limit meter', 0, 2, 'wip']);
+  assert.deepEqual([model.plan.title, model.plan.done, model.plan.total, model.plan.current.state], ['Rate-limit meter', 0, 2, 'todo']);
   assert.deepEqual([model.gates, model.review.recorded, model.board.row.state], [null, null, 'planned']);
 
-  write(root, 'verify1.mjs', 'process.exit(1)\n');
   write(root, 'src/limit.mjs', '1\n');
   git(root, 'add', 'src');
-  dflow(root, ['done', '1', '-m', 'feat: parse']);
-  assert.equal(hud(root).plan.current.attempts, 1);
-
-  write(root, 'verify1.mjs', '\n');
   dflow(root, ['done', '1', '-m', 'feat: parse']);
   model = hud(root);
   assert.deepEqual([model.plan.done, model.plan.current.number, model.board.row.state], [1, 2, 'doing']);
@@ -119,27 +115,27 @@ const PLAN_HUD = {
   next: '/dflow:build — Task 5: Wire the meter',
   plan: {
     title: 'Rate-limit meter', file: 'docs/dflow/plans/meter.md', done: 4, total: 7,
-    current: { number: 5, title: 'Wire the meter', state: 'wip', attempts: 1 },
+    current: { number: 5, title: 'Wire the meter', state: 'todo' },
     blocked: [{ number: 6, reason: 'no API key' }],
     tasks: [
       ...[1, 2, 3, 4].map(number => ({ number, title: `Step ${number}`, state: 'done', run: 'inline' })),
-      { number: 5, title: 'Wire the meter', state: 'wip', run: 'inline' },
+      { number: 5, title: 'Wire the meter', state: 'todo', run: 'inline' },
       { number: 6, title: 'Cache the reading', state: 'blocked', run: 'inline' },
       { number: 7, title: 'Draw the meter', state: 'todo', run: 'worker' },
     ],
   },
-  gates: null,
+  // A failed gate and a blocking finding, which the HUD no longer shows.
+  gates: { ok: false, stale: false, failed: ['lint'], sha: 'abc1234', due: [] },
   review: { recorded: null, open: 2, blocking: 1 },
   board: { counts: { todo: 3, doing: 1, blocked: 1 }, row: { number: 12, state: 'doing' } },
   context: { resetAt: 150000 },
   workers: [{ task: 7, path: '.dflow/workers/7', branch: 'dflow/w7' }],
-  checks: ['Task 2 is ticked without a recorded `dflow done`'],
+  checks: ['Acceptance A1 changed after approval with no record of the owner agreeing; ship refuses it'],
 };
-const forty = Array.from({ length: 40 }, (_, index) => ({ number: index + 1, title: `T${index + 1}`, state: index < 19 ? 'done' : index === 19 ? 'wip' : 'todo', run: 'inline' }));
+const forty = Array.from({ length: 40 }, (_, index) => ({ number: index + 1, title: `T${index + 1}`, state: index < 19 ? 'done' : 'todo', run: 'inline' }));
 
 test('the Now row names the state of the plan', () => {
-  assert.equal(text(nowRow(PLAN_HUD)), '● Task 5 in progress · verify failed 1×');
-  assert.equal(text(nowRow({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, current: { number: 5, title: 't', state: 'todo', attempts: 0 } } })), '● Task 5 ready');
+  assert.equal(text(nowRow(PLAN_HUD)), '● Task 5 ready');
   assert.equal(text(nowRow({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, done: 7, current: null } })), '✓ All 7 tasks done');
   assert.equal(text(nowRow({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, current: null } })), '✗ Every remaining task is blocked');
   assert.equal(text(nowRow({ ...PLAN_HUD, plan: null })), '○ No active plan on feat/x');
@@ -148,7 +144,7 @@ test('the Now row names the state of the plan', () => {
 test('the task window centres on the current task and counts what it cuts', () => {
   const window = taskWindow(forty, 20, 8);
   assert.deepEqual([window.rows[0].number, window.rows.at(-1).number, window.above, window.aboveDone, window.below, window.belowDone], [16, 23, 15, true, 17, false]);
-  const card = planCard({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, done: 19, total: 40, current: { number: 20, title: 'T20', state: 'wip', attempts: 0 }, blocked: [], tasks: forty } });
+  const card = planCard({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, done: 19, total: 40, current: { number: 20, title: 'T20', state: 'todo' }, blocked: [], tasks: forty } });
   assert.equal(rowsOf(card).filter(row => /^[✓▸✗○] Task/.test(row)).length, 8);
   assert.ok(rowsOf(card).includes('… 15 more done'));
   assert.ok(rowsOf(card).includes('… 17 more'));
@@ -159,25 +155,24 @@ test('the Plan card lists tasks with their glyphs, details and checks', () => {
   assert.deepEqual([card.key, card.title, card.color, text(card.headline)], ['plan', 'Plan', 'yellow', '4/7 · 1 blocked']);
   assert.equal(card.headline.find(run => run.text.includes('blocked')).color, 'red');
   const rows = rowsOf(card);
-  for (const row of ['Rate-limit meter', 'docs/dflow/plans/meter.md', '✓ Task 4: Step 4', '▸ Task 5: Wire the meter', '  verify failed 1×', '✗ Task 6: Cache the reading', '  blocked: no API key', '○ Task 7: Draw the meter · worker', '⚠ Task 2 is ticked without a recorded `dflow done`']) assert.ok(rows.includes(row), row);
+  for (const row of ['Rate-limit meter', 'docs/dflow/plans/meter.md', '✓ Task 4: Step 4', '▸ Task 5: Wire the meter', '✗ Task 6: Cache the reading', '  blocked: no API key', '○ Task 7: Draw the meter · worker', '⚠ Acceptance A1 changed after approval with no record of the owner agreeing; ship refuses it']) assert.ok(rows.includes(row), row);
   assert.equal(text(planCard({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, done: 7, current: null, blocked: [] } }).headline), '✓ done');
   const none = planCard({ ...PLAN_HUD, plan: null });
   assert.deepEqual([text(none.headline), rowsOf(none)], ['', ['No active plan on feat/x.']]);
   assert.deepEqual(rowsOf(planCard({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, done: 0, total: 0, current: null, blocked: [], tasks: [] } })).slice(0, 2), ['Rate-limit meter', 'docs/dflow/plans/meter.md']);
 });
 
-test('the Checks card puts the worst reading in its headline', () => {
-  const headline = hud => text(checksCard(hud).headline);
-  assert.equal(checksCard({ ...PLAN_HUD, plan: null }), null);
-  assert.equal(headline(PLAN_HUD), '● 1 blocking');
-  assert.equal(headline({ ...PLAN_HUD, gates: { ok: false, stale: false, failed: ['lint', 'test'] } }), '✗ failed');
-  assert.equal(headline({ ...PLAN_HUD, review: { recorded: null, open: 0, blocking: 0 }, gates: { ok: true, stale: true, failed: [] } }), 'stale');
-  assert.equal(headline({ ...PLAN_HUD, review: { recorded: { tier: 2 }, open: 0, blocking: 0 }, gates: { ok: true, stale: false, failed: [] } }), '✓ passed');
-  assert.equal(headline({ ...PLAN_HUD, review: { recorded: null, open: 0, blocking: 0 } }), 'not run');
-  assert.deepEqual(rowsOf(checksCard({ ...PLAN_HUD, gates: { ok: false, stale: false, failed: ['lint', 'test'] } })), ['Gates   ✗ failed: lint, test', 'Review  not run · 2 open, 1 blocking']);
-  assert.deepEqual(rowsOf(checksCard({ ...PLAN_HUD, review: { recorded: { tier: 1 }, open: 2, blocking: 1 } })), ['Gates   not run', 'Review  tier 1 recorded · 2 open, 1 blocking']);
-  assert.equal(rowsOf(checksCard({ ...PLAN_HUD, gates: { ok: true, stale: false, failed: [] } }))[0], 'Gates   ✓ passed');
-  assert.equal(rowsOf(checksCard({ ...PLAN_HUD, gates: { ok: true, stale: true, failed: [] } }))[0], 'Gates   ✓ passed · stale, the head moved');
+test('the pane has no Checks card: no gate or finding text in any card', () => {
+  assert.equal(view.checksCard, undefined);
+  assert.ok(!SECTIONS.includes('checks'));
+  const cards = [planCard(PLAN_HUD), boardCard(PLAN_HUD), workersCard(PLAN_HUD)];
+  const shown = [...cards.flatMap(card => [card.headline, ...card.rows]), nowRow(PLAN_HUD), nextRow(PLAN_HUD)].map(text).join('\n');
+  assert.doesNotMatch(shown, /gate|lint|blocking|finding|review/i);
+});
+
+test('a saved section list naming checks loads as the other seven', () => {
+  assert.deepEqual(sectionsFrom(['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo']), ['account', 'plan', 'context', 'usage', 'board', 'workers', 'repo']);
+  assert.equal(sectionsArg('plan,checks'), null);
 });
 
 test('the Board card reads the row and the counts', () => {
@@ -192,7 +187,7 @@ test('the Workers card, the Next row and the stored collapse list', () => {
   assert.deepEqual([text(card.headline), rowsOf(card)], ['● 2 running', ['● Task 6: Cache the reading  dflow/w6', '● Task 7: Draw the meter  dflow/w7']]);
   assert.equal(workersCard({ ...PLAN_HUD, workers: [] }), null);
   assert.equal(text(nextRow(PLAN_HUD)), 'Next  /dflow:build — Task 5: Wire the meter');
-  assert.deepEqual(SECTIONS, ['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo']);
+  assert.deepEqual(SECTIONS, ['account', 'plan', 'context', 'usage', 'board', 'workers', 'repo']);
   assert.deepEqual([collapsedFrom(['plan', 'nope', 'plan', 'repo']), collapsedFrom('plan'), collapsedFrom(undefined)], [['plan', 'repo'], [], []]);
 });
 
@@ -310,16 +305,16 @@ test('the dense layout is one labelled line per card', () => {
     now,
     repo: repoFromPorcelain(PORCELAIN),
     where: { cwd: '/home/me/code/shop', root: '/home/me/code/shop', home: '/home/me', remote: null },
+    // A list saved before the Checks card went may still name it.
     shown: ['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo'],
   };
   const lines = denseLines(input, 56).map(text);
-  assert.deepEqual(lines.map(line => line.split(' ')[0]), ['acct', 'plan', 'ctx', 'lim', 'chk', 'board', 'work', 'repo', 'next']);
+  assert.deepEqual(lines.map(line => line.split(' ')[0]), ['acct', 'plan', 'ctx', 'lim', 'board', 'work', 'repo', 'next']);
   assert.equal(lines[0], 'acct  you@example.com · subscription · Remote ●');
   assert.match(lines[1], /^plan  [▰▱]{8} 4\/7 · Task 5 · 1 blocked$/);
   assert.match(lines[2], /^ctx   [▰▱┃]{8} 79% of reset · 118k$/);
-  assert.equal(lines[4], 'chk   gates not run · review 1 blocking');
-  assert.equal(lines[6], 'work  Task 7');
-  assert.equal(lines[7], 'repo  ⎇ feat/x* ↑3 ↓1 ~2 ?1');
+  assert.equal(lines[5], 'work  Task 7');
+  assert.equal(lines[6], 'repo  ⎇ feat/x* ↑3 ↓1 ~2 ?1');
   assert.ok(denseLines({ ...input, hud: { ...PLAN_HUD, workers: [] } }, 56).every(line => !text(line).startsWith('work')));
   assert.ok(denseLines(input, 30).every(line => cellWidth(text(line)) <= 30));
   assert.deepEqual(denseLines({ ...input, shown: ['repo', 'plan'] }, 56).map(line => text(line).split(' ')[0]), ['repo', 'plan', 'next']);
@@ -358,11 +353,11 @@ test('each band line shrinks a tier at a time until it fits', () => {
   assert.ok(noReset.startsWith('ctx ') && noReset.includes('118k of 1.0M') && !noReset.includes('NaN') && !noReset.includes('┃'));
 });
 
-test('a blocked task or failed gates make a warning line', () => {
-  assert.deepEqual(bandWarning(PLAN_HUD).map(run => run.text).join(''), '✗ Task 6 blocked');
-  const all = bandWarning({ ...PLAN_HUD, gates: { ok: false, stale: false, failed: ['lint'] } });
-  assert.equal(text(all), '✗ Task 6 blocked · ✗ gates failed');
-  assert.ok(all.filter(run => run.text !== ' · ').every(run => run.color === 'red'));
+test('a blocked task makes the warning line, and a failed gate does not', () => {
+  const warning = bandWarning(PLAN_HUD);
+  assert.equal(text(warning), '✗ Task 6 blocked');
+  assert.ok(warning.every(run => run.color === 'red'));
+  assert.equal(text(bandWarning({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, blocked: [{ number: 6 }, { number: 7 }] } })), '✗ 2 tasks blocked');
   assert.deepEqual(bandWarning({ ...PLAN_HUD, plan: { ...PLAN_HUD.plan, blocked: [] } }), []);
   assert.deepEqual(['band', 'pane', 'off'].map(mode => nextMode(mode, '')), ['pane', 'off', 'band']);
   assert.deepEqual([nextMode('band', 'off'), nextMode('band', 'sideways')], ['off', null]);
@@ -383,7 +378,7 @@ test('the sections list is parsed, toggled and moved', () => {
 
 test('an approved, unfinished plan with a current task is offered for resuming', () => {
   const approved = { ...PLAN_HUD, plan: { ...PLAN_HUD.plan, approved: '2026-11-12' } };
-  assert.deepEqual(resumeOffer(approved), { title: 'Rate-limit meter', next: 'Task 5: Wire the meter (in progress)' });
+  assert.deepEqual(resumeOffer(approved), { title: 'Rate-limit meter', next: 'Task 5: Wire the meter (ready)' });
   assert.equal(resumeOffer({ ...approved, plan: { ...approved.plan, current: { number: 7, title: 'Draw the meter', state: 'todo' } } }).next, 'Task 7: Draw the meter (ready)');
   assert.equal(resumeOffer(PLAN_HUD), null);
   assert.equal(resumeOffer({ ...approved, plan: { ...approved.plan, done: 7, current: null } }), null);

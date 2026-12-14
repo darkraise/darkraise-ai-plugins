@@ -137,10 +137,7 @@ const splitSuites = ['feature-workspace-qa.acceptance.test.sh'];
 
 test('a suite run in parts runs every part its script declares', () => {
   const jobs = [...jobsWithLimits(), ...jobsWithLimits('--plugin', 'dagents')];
-  const suites = [
-    ...['task-step.test.sh', 'faster-plans.acceptance.test.sh', ...splitSuites].map(name => `tests/dforge/${name}`),
-    ...splitSuites.map(name => `tests/dagents/${name}`),
-  ];
+  const suites = splitSuites.map(name => `tests/dagents/${name}`);
   for (const path of suites) {
     const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
     const declared = script.match(/^ALL="([^"]*)"\r?$/m);
@@ -152,7 +149,7 @@ test('a suite run in parts runs every part its script declares', () => {
 });
 
 test('a suite split into parts wraps its sections in the parts it declares', () => {
-  for (const plugin of ['dforge', 'dagents']) {
+  for (const plugin of ['dagents']) {
     const path = `tests/${plugin}/feature-workspace-qa.acceptance.test.sh`;
     const script = readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
     const held = [...script.matchAll(/^if selected (A\d+); then\r?$/gm)].map(match => match[1]);
@@ -163,10 +160,7 @@ test('a suite split into parts wraps its sections in the parts it declares', () 
 
 test('a suite refuses a part it does not declare before it runs anything', () => {
   const suites = [
-    ['tests/dforge/task-step.test.sh', /unknown part no-such-part/],
-    ...['dforge', 'dagents'].flatMap(plugin => [
-      [`tests/${plugin}/feature-workspace-qa.acceptance.test.sh`, /unknown statement no-such-part/],
-    ]),
+    ['tests/dagents/feature-workspace-qa.acceptance.test.sh', /unknown statement no-such-part/],
   ];
   for (const [path, refusal] of suites) {
     const result = spawnSync(bash, [path, 'no-such-part'], { cwd: root, encoding: 'utf8', timeout: 15000 });
@@ -207,7 +201,8 @@ test('a suite tied to a platform is listed only there, and --platform-only lists
   assert.ok(tied.length > 0);
   const listed = [...list(), ...list('--plugin', 'dagents')];
   for (const [path, platform] of tied) assert.equal(listed.includes(path), platform === process.platform, path);
-  const only = [...list('--platform-only'), ...list('--plugin', 'dagents', '--platform-only')].filter(Boolean);
+  const only = list('--plugin', 'dagents', '--platform-only').filter(Boolean);
+  assert.deepEqual(list('--platform-only').filter(Boolean), only, '--platform-only runs dagents\' suites when no plugin is named');
   assert.deepEqual(only.sort(), tied.filter(([, platform]) => platform === process.platform).map(([path]) => path).sort());
 });
 
@@ -256,7 +251,7 @@ test('dagents Windows shards cover every dagents suite exactly once', () => {
 test('dagents jobs run only when a change can reach them', () => {
   const workflow = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /^ {2}dagents-changes:$/m);
-  assert.ok(workflow.includes('^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename|check-plugin-pairs)\\.mjs$|scripts/plugin-pairs\\.json$|\\.github/workflows/validate\\.yml$)'), 'the path filter');
+  assert.ok(workflow.includes('^(plugins/dagents/|tests/dagents/|tests/fixtures/|scripts/(test-all|test-shards|validate-repository|lint-portability|dagents-rename)\\.mjs$|\\.github/workflows/validate\\.yml$)'), 'the path filter');
   const dagentsJob = workflow.slice(workflow.indexOf('  validate-dagents:')).slice(0, 600);
   assert.match(dagentsJob, /needs\.dagents-changes\.outputs\.dagents == 'true'/, 'validate-dagents');
   const windowsDagents = workflow.slice(workflow.indexOf('  windows-dagents:')).slice(0, 900);
@@ -270,13 +265,9 @@ test('jobs run with the guard isolated from the host', () => {
   assert.equal(sched.guardIsolation({ WORKFLOW_GUARD_CLAUDE_DIR: '/set' }, '/empty').WORKFLOW_GUARD_CLAUDE_DIR, '/set');
 });
 
-test('the Windows slice names the seven suites with a portability fault, and each exists', async () => {
+test('the Windows slice names dflow\'s and dforge\'s node suites, and each exists', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
-  assert.deepEqual([...windowsSlice].sort(), [
-    'tests/dforge/darkmem-sync.test.sh', 'tests/dforge/dforge-migrate.test.sh', 'tests/dforge/dforge-state.test.sh',
-    'tests/dforge/plan-amend.test.sh', 'tests/dforge/register.test.sh', 'tests/dforge/roadmap.test.sh',
-    'tests/dforge/working-directory.test.sh',
-  ]);
+  assert.deepEqual([...windowsSlice].sort(), ['tests/dflow/board.test.mjs', 'tests/dforge/skills.test.mjs']);
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 
@@ -327,7 +318,7 @@ test('a checkout with core modules and no core suite fails, naming the directory
 test('--slice lists exactly the slice, and runs alone', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
   const listed = list('--slice');
-  assert.deepEqual(listed.map(line => line.split(' ')[0]).sort(), [...windowsSlice].sort());
+  assert.deepEqual(listed.map(line => line.split(' ')[line.startsWith('--test ') ? 1 : 0]).sort(), [...windowsSlice].sort());
   for (const other of [['--shard', '1/16'], ['--plugin', 'dagents']]) {
     const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--slice', ...other, '--list'], { cwd: root, encoding: 'utf8' });
     assert.equal(r.status, 2, other.join(' '));

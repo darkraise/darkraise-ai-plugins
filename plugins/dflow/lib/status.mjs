@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance } from './approval.mjs';
 import { boardCounts, parseBoard } from './board.mjs';
+import { carriedPlans, lastOfProgramme } from './carry.mjs';
+import { gateStates, gateSummary } from './checks.mjs';
 import { contextSize, formatTokens } from './context.mjs';
 import { nextTask, parsePlan, sectionText, taskStates, taskText } from './plan.mjs';
 import { currentBranch, head, listPlans, relative } from './repo.mjs';
-import { loadState, planState, readEvents } from './state.mjs';
+import { loadState, planState } from './state.mjs';
 import { capLines, nowIso, readJson, readText, shortSha, writeJson } from './util.mjs';
 
 export function loadPlan(ctx, file) {
@@ -54,6 +56,8 @@ export function buildModel(ctx) {
     board: board && { counts: boardCounts(board), row: null },
     context: null,
     workers: Object.values(state.workers ?? {}),
+    // Plans that shipped carried, whose review a later plan of the milestone owes.
+    carried: board ? carriedPlans(ctx, board.rows).map(({ row, plan }) => ({ row, plan })) : [],
     checks: [],
     next: '/dflow:plan — no plan is active on this branch',
   };
@@ -62,7 +66,7 @@ export function buildModel(ctx) {
   if (!active) return model;
 
   const record = planState(state, active.slug);
-  const tasks = taskStates(active.plan, record);
+  const tasks = taskStates(active.plan);
   const upcoming = nextTask(tasks);
   const done = tasks.filter(task => task.done).length;
   const findings = loadFindings(ctx, active.slug);
@@ -75,31 +79,27 @@ export function buildModel(ctx) {
     total: tasks.length,
     done,
     blocked: tasks.filter(task => task.state === 'blocked').map(task => ({ number: task.number, reason: task.blockedReason })),
-    current: upcoming && { number: upcoming.number, title: upcoming.title, state: upcoming.state, attempts: upcoming.attempts },
+    current: upcoming && { number: upcoming.number, title: upcoming.title, state: upcoming.state },
     tasks: tasks.map(task => ({ number: task.number, title: task.title, state: task.state, run: task.run })),
     allDone: tasks.length > 0 && done === tasks.length,
   };
-  if (record.gates) model.gates = { ok: record.gates.ok, sha: record.gates.sha, stale: record.gates.sha !== sha || Boolean(record.gates.dirty), failed: record.gates.results.filter(result => !result.ok).map(result => result.name) };
+  model.gates = gateSummary(gateStates(ctx, record, sha), sha);
   model.review = {
     recorded: record.review ?? null,
+    final: record.finalReview ?? null,
     open: open.length,
     blocking: open.filter(finding => finding.severity === 'blocking').length,
   };
   if (board) {
     const row = board.rows.find(candidate => String(candidate.number) === String(active.plan.fields.board));
     if (row) model.board.row = { number: row.number, state: row.state };
+    // The programme's last open row ends with the final in place of its ship.
+    if (lastOfProgramme(ctx, board.rows, row)) model.final = { row: row.number };
   }
 
-  for (const number of unrecordedTicks(ctx, active)) model.checks.push(`Task ${number} is ticked without a recorded \`dflow done\``);
   for (const change of amendedAcceptance(ctx, active).filter(entry => !entry.logged)) model.checks.push(`Acceptance ${change.id} changed after approval with no record of the owner agreeing; ship refuses it`);
   model.next = recommend(model, ctx);
   return model;
-}
-
-// Only `dflow done` runs verify, so a box ticked any other way opens no gate.
-export function unrecordedTicks(ctx, active) {
-  const recorded = new Set(readEvents(ctx.paths).filter(event => event.plan === active.slug && event.event === 'done').map(event => event.task));
-  return active.plan.tasks.filter(task => task.done && !recorded.has(task.number)).map(task => task.number);
 }
 
 function recommend(model, ctx) {
@@ -109,10 +109,14 @@ function recommend(model, ctx) {
     if (plan.current) return `/dflow:build — Task ${plan.current.number}: ${plan.current.title}`;
     return `every remaining task is blocked or waits on a blocked task; resolve: ${plan.blocked.map(task => `Task ${task.number}`).join(', ')}`;
   }
-  if (model.review.blocking) return `fix ${model.review.blocking} blocking finding(s), then dflow review verify`;
+  // The HUD draws this line too, so it names the step and no count.
+  if (model.review.blocking) return 'fix the blocking findings (dflow review list), then dflow review verify';
+  if (model.final && !model.review.recorded) return `/dflow:review --final, then dflow ship --final — row ${model.final.row} is the programme's last open row`;
+  if (model.final && !model.review.final) return 'dflow review pack --final — the plan\'s own review is recorded; the final review of the programme is next (dflow:review skill, The final), then dflow ship --final';
   if (!model.review.recorded) return '/dflow:review — every task is done';
   if (model.checks.length) return `resolve before shipping: ${model.checks[0]}`;
-  if (ctx.config.gates.length && (!model.gates || !model.gates.ok || model.gates.stale)) return '/dflow:ship — it runs the gates, which have not passed on this commit';
+  if (model.final) return 'dflow ship --final — it runs every gate, the final ones too';
+  if (ctx.config.gates.length && (!model.gates || !model.gates.ok || model.gates.stale)) return '/dflow:ship — it runs the gates that have not passed on this code';
   return '/dflow:ship';
 }
 
@@ -123,11 +127,11 @@ export function statusLines(model) {
     lines.push(`dflow · no active plan on ${model.branch ?? 'a detached head'}`);
   } else {
     lines.push(`dflow · ${plan.title} · ${model.branch}`);
-    const current = plan.current ? ` · Task ${plan.current.number} ${plan.current.state}${plan.current.attempts ? ` (verify failed ${plan.current.attempts}×)` : ''}` : '';
+    const current = plan.current ? ` · Task ${plan.current.number} ${plan.current.state}` : '';
     const blocked = plan.blocked.length ? ` · ${plan.blocked.length} blocked` : '';
     lines.push(`Plan    ${plan.done}/${plan.total} done${current}${blocked} · ${plan.file}`);
     for (const task of plan.blocked) lines.push(`Blocked Task ${task.number}: ${task.reason}`);
-    if (model.gates) lines.push(`Gates   ${model.gates.ok ? 'passed' : `failed (${model.gates.failed.join(', ')})`} at ${shortSha(model.gates.sha)}${model.gates.stale ? ' · stale, the head moved' : ''}`);
+    if (model.gates) lines.push(`Gates   ${model.gates.ok ? 'passed' : `failed (${model.gates.failed.join(', ')})`} at ${shortSha(model.gates.sha)}${model.gates.due.length ? ` · due again: ${model.gates.due.join(', ')}` : model.gates.stale ? ' · stale, the head moved' : ''}`);
     else lines.push('Gates   not run');
     const review = model.review.recorded ? `tier ${model.review.recorded.tier} at ${shortSha(model.review.recorded.sha)}` : 'not run';
     lines.push(`Review  ${review}${model.review.open ? ` · ${model.review.open} open, ${model.review.blocking} blocking` : ''}`);
@@ -136,6 +140,7 @@ export function statusLines(model) {
     const counts = Object.entries(model.board.counts).map(([state, count]) => `${count} ${state}`).join(' · ') || 'empty';
     lines.push(`Board   ${model.board.row ? `#${model.board.row.number} ${model.board.row.state} · ` : ''}${counts}`);
   }
+  for (const entry of model.carried ?? []) lines.push(`Carried #${entry.row} ${entry.plan}: unreviewed until its milestone's last plan reviews it`);
   if (model.context) lines.push(`Context ${formatTokens(model.context.tokens)}${model.context.window ? ` of ${formatTokens(model.context.window)}` : ''} · resets at ${formatTokens(model.context.resetAt)}`);
   for (const check of model.checks) lines.push(`Check   ${check}`);
   lines.push(`Next    ${model.next}`);

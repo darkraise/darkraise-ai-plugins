@@ -42,3 +42,9 @@ test('a row edit changes that row only, and a new row takes the next number', ()
   const fresh = addRow(emptyBoard('b'), { item: 'First', assigned: '-', acceptance: 'Passes', state: 'open' });
   assert.deepEqual(parseBoard(fresh.text).rows.map(row => [row.number, row.note]), [[1, '-']]);
 });
+
+test('a row belongs to a milestone when its Item starts with a [name] tag and a space', () => {
+  const rows = parseBoard(`# b\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | [M1] Meter | - | a | open | - |\n| 2 | Meter | - | a | open | - |\n| 3 | [Meter](http://x) fix | - | a | open | - |\n| 4 | [M1]Meter | - | a | open | - |\n`).rows;
+  assert.deepEqual(rows.map(row => row.milestone), ['M1', null, null, null]);
+  assert.equal(rows[0].item, '[M1] Meter');
+});

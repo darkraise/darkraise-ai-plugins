@@ -30,12 +30,6 @@ export function planState(state, slug) {
   return state.plans[slug];
 }
 
-export function taskRecord(state, slug, number) {
-  const plan = planState(state, slug);
-  plan.tasks[number] ??= {};
-  return plan.tasks[number];
-}
-
 // One line per transition: the source for the cost phases and the
 // tick-without-commit check.
 export function appendEvent(ctx, event) {

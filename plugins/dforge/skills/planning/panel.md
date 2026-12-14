@@ -1,0 +1,58 @@
+# Plan panel: the lenses
+
+Each lens reviewer reads the plan and the code it names, through its one lens,
+and edits nothing. Write each finding as:
+
+```
+F<n> [Blocker|High|Medium|Low] <plan line or section>: <what is wrong> — <what goes wrong if it ships this way> — evidence: <quote from the plan or the code, with its path>
+```
+
+Report only what you can show. Grade by what it breaks, not by how small the
+fix is. End with one line: what you did not check.
+
+## requirements
+
+Is every asked item carried into a phase and an acceptance line, in the
+owner's sense of the words? Is anything planned that no item asks for? Does an
+acceptance line prove less than its item asks (a "can open" where the item
+asks for "can do")?
+
+## design
+
+Do the architecture, interfaces and data shapes hold for every asked item?
+What fails first, at what size or input? Is there a simpler design that meets
+the same asks? Are the honest constraints named?
+
+## feasibility
+
+Do the files, functions, APIs, tools and accounts the plan names exist and do
+what it assumes? Can each phase be built from what the earlier ones leave?
+Is any phase too large to finish and check in one go?
+
+## verification
+
+Can each acceptance line be checked by the named test, command or flow, and
+would that check fail if the item were not met? Are the gates named, each
+with a time budget? Does each phase end with a short check? For UI, does each
+UI line name the screen state and data it is checked with?
+
+## risk
+
+The risk the work carries: security (input, secrets, permissions), data
+(loss, migration, rollback), money (paid APIs, caps), concurrency. What could
+go wrong that a test in the plan would not catch?
+
+## ui
+
+Do the mockups cover every screen and every state (empty, loading, error,
+full, worst-case data) the asked items need? Is each interaction written,
+keyboard included? Can each UI acceptance line be driven in the running app?
+
+## The judge
+
+You rule on the findings above; you raise none of your own. For each, read
+the plan line and the code it cites and try to refute it. Rule `confirmed`
+when it holds (say if the severity should change) or `refuted` with the
+reason when you can show it is wrong. When you cannot tell, confirm. Merge
+duplicates: refute the later one as a duplicate. Reply one line per finding:
+`F<n> confirmed|refuted — <reason>`.

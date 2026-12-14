@@ -23,7 +23,6 @@ export function taskWindow(
   size: number,
 ): { above: number; aboveDone: boolean; rows: PlanTask[]; below: number; belowDone: boolean }
 export function planCard(hud: Hud, width?: number): Card
-export function checksCard(hud: Hud): Card | null
 export function boardCard(hud: Hud): Card | null
 export function workersCard(hud: Hud): Card | null
 export function nextRow(hud: Hud): Run[]

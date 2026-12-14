@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseBoard } from '../../plugins/dflow/lib/board.mjs';
 import { parsePlan } from '../../plugins/dflow/lib/plan.mjs';
-import { PLAN, PLAN_FILE, dflow, git, makeProject, makeRepo, read, write } from './helpers.mjs';
+import { LENSES, PLAN, PLAN_FILE, dflow, git, makeProject, makeRepo, read, write } from './helpers.mjs';
 
 test('init scaffolds the docs once and ignores .dflow', t => {
   const root = makeRepo(t);
@@ -90,7 +90,7 @@ test('next refuses an unapproved plan, then walks the dependency order', t => {
   assert.doesNotMatch(first.stdout, /Task 2/);
 
   const status = JSON.parse(dflow(root, ['status', '--json']).stdout);
-  assert.deepEqual(status.plan.current, { number: 1, title: 'Parse the header', state: 'wip', attempts: 0 });
+  assert.deepEqual(status.plan.current, { number: 1, title: 'Parse the header', state: 'todo' });
   assert.equal(status.board.row.state, 'planned');
   assert.match(status.next, /^\/dflow:build — Task 1/);
   assert.ok(fs.existsSync(path.join(root, '.dflow/hud.json')));
@@ -117,6 +117,7 @@ test('a refused approval commit leaves the plan unapproved', t => {
   write(root, 'docs/dflow/board.md', '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n');
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'docs: draft');
+  assert.equal(dflow(root, ['review', 'record', '--plan', '--lenses', LENSES]).status, 0);
   write(root, '.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n');
   fs.chmodSync(path.join(root, '.git/hooks/pre-commit'), 0o755);
   const refused = dflow(root, ['plan', 'approve']);
@@ -181,4 +182,15 @@ test('decisions added on two branches merge without a conflict', t => {
   const text = read(root, 'docs/dflow/decisions.md');
   assert.match(text, /## D-one\/1/);
   assert.match(text, /## D-two\/1/);
+});
+
+test('task states come from the plan file alone: deleting the state and the events changes none', t => {
+  const root = makeProject(t);
+  assert.equal(dflow(root, ['next']).status, 0);
+  const states = () => JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state);
+  const before = states();
+  fs.rmSync(path.join(root, '.dflow/state.json'), { force: true });
+  fs.rmSync(path.join(root, '.dflow/events.jsonl'), { force: true });
+  assert.deepEqual(states(), before);
+  assert.deepEqual(before, ['todo', 'todo']);
 });

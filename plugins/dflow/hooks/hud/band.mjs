@@ -127,13 +127,11 @@ export function bandTop({ account, remote }) {
   return parts.flatMap((runs, index) => (index ? [{ text: ' · ', dim: true }, ...runs] : runs));
 }
 
+// The red third line: a blocked task, the one thing that stops the build.
 export function bandWarning(hud) {
-  const parts = [];
   const blocked = hud.plan?.blocked ?? [];
-  if (blocked.length === 1) parts.push(`✗ Task ${blocked[0].number} blocked`);
-  else if (blocked.length > 1) parts.push(`✗ ${blocked.length} tasks blocked`);
-  if (hud.gates && !hud.gates.ok) parts.push('✗ gates failed');
-  return parts.flatMap((part, index) => [...(index ? [{ text: ' · ', dim: true }] : []), { text: part, color: 'red' }]);
+  if (!blocked.length) return [];
+  return [{ text: blocked.length === 1 ? `✗ Task ${blocked[0].number} blocked` : `✗ ${blocked.length} tasks blocked`, color: 'red' }];
 }
 
 export function guardLine(result, root) {

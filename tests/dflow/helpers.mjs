@@ -62,6 +62,7 @@ export const PLAN = `# Rate-limit meter
 
 **Board:** 1 · **Branch:** feat/x
 **Goal:** Show the remaining rate limit.
+**Asked:** 1. show how much of the rate limit is left
 **Acceptance:**
 - A1: \`node check.mjs\` passes
 **Docs:** none — the fixture has no living docs
@@ -89,7 +90,11 @@ export const PLAN = `# Rate-limit meter
 
 // A repository with dflow set up on main, and PLAN approved and committed on
 // the branch feat/x.
-export function makeProject(t, { plan = PLAN, config } = {}) {
+export const BOARD = '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n';
+
+// onMain runs on the default branch, after dflow is set up and before the
+// plan's branch starts from it.
+export function makeProject(t, { plan = PLAN, config, approve = true, board = BOARD, onMain } = {}) {
   const root = makeRepo(t, { branch: null });
   const init = dflow(root, ['init']);
   if (init.status !== 0) throw new Error(init.stderr);
@@ -98,19 +103,26 @@ export function makeProject(t, { plan = PLAN, config } = {}) {
   // ignored, as build output would be: `dflow done` refuses a tree that holds
   // changes it would not commit.
   fs.appendFileSync(path.join(root, '.gitignore'), 'verify*.mjs\ncheck.mjs\nsuite.mjs\nlint.mjs\nprobe.mjs\nshot.png\n.transcripts/\n');
-  write(root, 'docs/dflow/board.md', '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n');
+  write(root, 'docs/dflow/board.md', board);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'docs: set up dflow');
+  onMain?.(root);
   git(root, 'switch', '-q', '-c', 'feat/x');
   write(root, 'docs/dflow/plans/2026-11-12-meter.md', plan);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'docs: draft the plan');
+  if (!approve) return root;
+  const panel = dflow(root, ['review', 'record', '--plan', '--lenses', LENSES]);
+  if (panel.status !== 0) throw new Error(panel.stderr + panel.stdout);
   const approved = dflow(root, ['plan', 'approve']);
   if (approved.status !== 0) throw new Error(approved.stderr + approved.stdout);
   return root;
 }
 
 export const PLAN_FILE = 'docs/dflow/plans/2026-11-12-meter.md';
+
+// Every lens a plan can need, so any fixture plan's panel is complete.
+export const LENSES = 'requirements,design,feasibility,verification,risk,ui';
 
 // spawnSync would block the event loop that serves a stub server in the same
 // process, so tests that talk to one run the CLI asynchronously.

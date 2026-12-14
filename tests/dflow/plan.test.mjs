@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, setField, setVerify, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
+import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, requiredLenses, setField, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
 import { matchesPath } from '../../plugins/dflow/lib/util.mjs';
 import { PLAN } from './helpers.mjs';
 
@@ -52,8 +52,8 @@ test('task state follows ticks, the log and the dependency order', () => {
   assert.equal(blockedTasks(parsePlan(text)).get(1), 'no API key');
 
   text = appendLog(text, { date: '2026-11-13', task: 1, kind: 'U', message: 'key issued' });
-  tasks = taskStates(parsePlan(text), { tasks: { 1: { state: 'wip', attempts: 2 } } });
-  assert.deepEqual(tasks.map(task => [task.state, task.ready]), [['wip', true], ['todo', false]]);
+  tasks = taskStates(parsePlan(text));
+  assert.deepEqual(tasks.map(task => [task.state, task.ready]), [['todo', true], ['todo', false]]);
 
   tasks = taskStates(parsePlan(tickTask(text, 1)), {});
   assert.deepEqual(tasks.map(task => task.state), ['done', 'todo']);
@@ -66,9 +66,6 @@ test('edits change only their own lines', () => {
   const approved = setField(PLAN, 'Approved', '2026-11-12');
   assert.equal(parsePlan(approved).fields.approved, '2026-11-12');
   assert.equal(parsePlan(setField(approved, 'Approved', '2026-11-13')).fields.approved, '2026-11-13');
-  const amended = parsePlan(setVerify(PLAN, 1, ['node a.mjs', 'node b.mjs']));
-  assert.deepEqual(amended.tasks[0].verify, ['node a.mjs', 'node b.mjs']);
-  assert.deepEqual(amended.tasks[1].verify, ['node verify2.mjs']);
   const logged = parsePlan(appendLog(appendLog(PLAN, { date: '2026-11-12', task: null, kind: 'D', message: 'one' }), { date: '2026-11-12', task: 2, kind: 'G', message: 'two' }));
   assert.deepEqual(logged.log.map(entry => [entry.task, entry.kind, entry.text]), [[null, 'D', 'one'], [2, 'G', 'two']]);
 });
@@ -91,8 +88,34 @@ test('a heading at the task level that is not a task ends the task', () => {
   assert.equal(tickTask(PLAN.replace('## Log', '### Rollout checklist\n- [ ] announce it\n\n## Log'), 2).includes('- [ ] announce it'), true);
 });
 
-test('a verify step can be added to a task that has none', () => {
-  const bare = PLAN.replace('- [ ] Verify: `node verify2.mjs`\n', '');
-  assert.deepEqual(parsePlan(setVerify(bare, 2, ['node v.mjs'])).tasks[1].verify, ['node v.mjs']);
-  assert.deepEqual(parsePlan(setVerify(bare, 2, ['node v.mjs'])).tasks[0].verify, ['node verify1.mjs']);
+
+test('the only task states are todo, done and blocked, whatever the state file holds', () => {
+  const three = PLAN.replace('## Log', '### Task 3: Tidy\n**Files:** src/tidy.mjs · **After:** — · **Run:** inline · **Size:** S\n- [ ] Implement it\n\n## Log');
+  const text = appendLog(tickTask(three, 1), { date: '2026-11-12', task: 2, kind: 'B', message: 'no API key' });
+  const tasks = taskStates(parsePlan(text), { tasks: { 1: { state: 'done', reviewPending: true }, 3: { state: 'wip', attempts: 2 } } });
+  assert.deepEqual(tasks.map(task => task.state), ['done', 'blocked', 'todo']);
+  assert.equal(tasks.some(task => 'attempts' in task), false);
+  assert.equal(nextTask(tasks).number, 3);
+});
+
+test('a plan panel needs the same four lenses at any size, plus risk and ui when the plan calls for them', () => {
+  const four = ['requirements', 'design', 'feasibility', 'verification'];
+  assert.deepEqual(requiredLenses(parsePlan(PLAN)), four);
+  const tasks = Array.from({ length: 10 }, (_, index) => `### Task ${index + 1}: Step ${index + 1}\n**Files:** src/s${index}.mjs · **After:** — · **Run:** inline · **Size:** S\n- [ ] Implement it\n- [ ] Verify: \`true\`\n`).join('\n');
+  const ten = PLAN.slice(0, PLAN.indexOf('### Task 1')) + tasks + '\n## Log\n';
+  assert.equal(parsePlan(ten).tasks.length, 10);
+  assert.deepEqual(requiredLenses(parsePlan(ten)), four);
+  const risky = PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** security\n- [ ] Test');
+  assert.deepEqual(requiredLenses(parsePlan(risky)), [...four, 'risk']);
+  assert.deepEqual(requiredLenses(parsePlan(PLAN.replace('**Risk:** none', '**Risk:** migration'))), [...four, 'risk']);
+  assert.deepEqual(requiredLenses(parsePlan(PLAN.replace('- A1:', '- A2 UI: the meter turns red\n- A1:'))), [...four, 'ui']);
+});
+
+test('lint asks an unapproved plan for its Asked line and lets an approved one without it pass', () => {
+  const bare = PLAN.replace(/^\*\*Asked:\*\*.*\n/m, '');
+  assert.ok(lintPlan(parsePlan(bare)).errors.some(error => /Asked/.test(error)));
+  assert.ok(!lintPlan(parsePlan(PLAN)).errors.some(error => /Asked/.test(error)));
+  // The template's numbered placeholder is still empty.
+  assert.ok(lintPlan(parsePlan(PLAN.replace(/^\*\*Asked:\*\*.*$/m, '**Asked:** 1. …'))).errors.some(error => /Asked/.test(error)));
+  assert.ok(!lintPlan(parsePlan(setField(bare, 'Approved', '2026-11-01'))).errors.some(error => /Asked/.test(error)));
 });

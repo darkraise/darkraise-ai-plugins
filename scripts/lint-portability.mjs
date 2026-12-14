@@ -4,11 +4,10 @@ import { fileURLToPath } from 'node:url';
 
 // No message or comment in this file may hold the text the rules look for:
 // the file lies under scripts/, which the tree scan reads.
-// A plugin is installed alone, so it can source only its own helper.
-const nativePathHelper = path => {
-  const plugin = /^plugins\/([^/]+)\//.exec(path)?.[1] ?? 'dforge';
-  return `plugins/${plugin}/scripts/lib/native-path.sh${plugin === 'dforge' ? '' : ", a copy of dforge's"}`;
-};
+// A plugin is installed alone, so it can source only its own helper; a file
+// outside the plugins is pointed at dagents', the one the others copy.
+const pluginOf = path => /^plugins\/([^/]+)\//.exec(path)?.[1] ?? 'dagents';
+const nativePathHelper = path => `plugins/${pluginOf(path)}/scripts/lib/native-path.sh`;
 const MESSAGES = {
   'git-c-pwd': path => `git.exe cannot open a POSIX $PWD path; pass it through dr_native_path from ${nativePathHelper(path)}`,
   'awk-v-backslash': 'awk -v expands a backslash in its value; pass the value through ENVIRON instead',
@@ -17,7 +16,7 @@ const MESSAGES = {
   'bash4-construct': 'a bash 4 construct fails under the bash 3.2 that macOS ships; use a read loop, a child sh for the subshell pid, tr for case, or a portable lookup',
   'sed-grep-escape': 'BSD sed and grep read a backslash before a letter as that letter; use a bracket class such as [[:blank:]] or [[:space:]], or splice the character in from a variable',
   'sed-label': 'BSD sed reads a branch label up to the end of its expression; give the branch or label command an -e expression of its own',
-  'bare-timeout': path => `macOS ships no GNU timeout; source ${/^plugins\/dagents\//.test(path) ? 'plugins/dagents' : 'plugins/dforge'}/scripts/lib/timeout.sh and run the command it names, or scripts/with-timeout`,
+  'bare-timeout': path => `macOS ships no GNU timeout; source plugins/${pluginOf(path)}/scripts/lib/timeout.sh and run the command it names, or scripts/with-timeout`,
 };
 
 const EXEMPT = /(?:#|\/\/) portability: ok — +\S.*$/;

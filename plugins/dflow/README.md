@@ -1,16 +1,20 @@
 # dflow
 
-A Claude Code workflow plugin: plan, build, review and ship, with a task gate
-that only a passing command can open. Claude Code only.
+A Claude Code workflow plugin: plan, build, review and ship. It verifies what
+goes in (the plan) and what comes out (the code), and leaves the build between
+them to the session, test-first. Claude Code only.
 
 - **One document per unit of work.** The design is the head of the plan; plans
   hold decisions, signatures and test assertions, not code.
-- **Scripts keep the books.** Ticking a task and moving a board row cost no
-  model tokens.
-- **A task is done when its command passes.** `dflow done` runs the task's
-  verify command and only then ticks, commits and moves on.
-- **One review per branch, sized to the diff.** Every finding carries evidence
-  that can be re-run.
+- **A panel reads every plan.** Lens reviewers and one judge review it before
+  the one approval, and `dflow plan approve` refuses a plan without the record.
+- **The build keeps the books only.** `dflow done` ticks the task and commits;
+  it runs nothing. The build skill's rules (test first, the simplest general
+  code, the project's rule files) are held by the review.
+- **Review at checkpoints, then a final.** A plan's code is reviewed when it
+  ships, or, when it is small, with the next plan of its milestone; the
+  programme ends with a final review of the seams and every gate. Every
+  finding carries evidence that can be re-run.
 - **Docs that cannot rot quietly.** Four living files, two of them with line
   budgets, a dead-path check, and a plan that names the docs it invalidates.
 
@@ -63,10 +67,10 @@ stands dflow down when more than one is.
 
 | Step | Command | What happens |
 | --- | --- | --- |
-| Plan | `/dflow:plan <what>` | Chooses the depth, writes the plan, links a board row, asks for one approval |
+| Plan | `/dflow:plan <what>` | Chooses the depth, writes the plan, runs the lens panel, links a board row, asks for one approval |
 | Build | `/dflow:build` | For each task: tests first, implement, `dflow done <N>` |
-| Review | `/dflow:review` | Tier 0, 1 or 2 by diff size and risk; findings with evidence; then it stops for you |
-| Ship | `/dflow:ship` | Gates, acceptance, UI proof, docs, then closes the plan and the board row |
+| Review | `/dflow:review` | Tier 0, 1 or 2 by diff size and risk, in parts over 3,000 lines; a small plan of a milestone carries; findings with evidence; then it stops for you |
+| Ship | `/dflow:ship` | Gates, acceptance, UI proof, docs, then closes the plan and its board row; `--final` at the programme's last row |
 | Any time | `/dflow:status`, `/dflow:hud` | Where the work stands and the one next step |
 
 A change of a couple of files with no open decision gets no plan at all.
@@ -99,9 +103,10 @@ without a conflict. Promoted decisions are numbered within their plan, as
 
 **Board:** 12 · **Branch:** feat/rate-meter
 **Goal:** one sentence.
+**Asked:** 1. show how much of the rate limit is left 2. warn when it is low
 **Acceptance:**
-- A1: `npm test -- meter` passes
-- A2 UI: the meter turns red below 10% remaining
+- A1: `npm test -- meter` passes (asked 1)
+- A2 UI: the meter turns red below 10% remaining (asked 2)
 **Docs:** project.md, decisions.md
 **Risk:** none
 
@@ -121,12 +126,18 @@ without a conflict. Promoted decisions are numbered within their plan, as
 ## Log
 ```
 
-Header fields sit before the first `##`. `Risk` is `none`, `security`,
-`data-loss`, `migration` or `concurrency`. A task's `Run` is `inline` or
-`worker`, its `Size` S, M or L, and it may carry its own `Risk`. Log lines read
-`- <date> T<N> <K>: <text>`, where K is D (decision), G (gotcha), A (plan
-amended), V (verify amended), X (extra files), W (test weakened), B (blocked),
-U (unblocked) or N (note).
+Header fields sit before the first `##`. `Asked` numbers what the owner asked
+for, and each Acceptance line cites the items it serves. `Risk` is `none`,
+`security`, `data-loss`, `migration` or `concurrency`. A task's `Run` is
+`inline` or `worker`, its `Size` S, M or L, and it may carry its own `Risk`.
+A task's `Verify:` step is the test command the session runs itself. Log
+lines read `- <date> T<N> <K>: <text>`, where K is D (decision), G (gotcha),
+A (plan amended), B (blocked), U (unblocked) or N (note).
+
+`dflow ship` writes the rest of the header: `**Shipped:**`; on a tagged row
+`**Range:**` (the merge-base and the files the branch changed), and
+`**Carried:** yes`, `**Reviewed:** #<rows>` or `**Final:** <sha> #<rows>` as
+the review went.
 
 ### The board
 
@@ -135,19 +146,30 @@ U (unblocked) or N (note).
 plan's row: `planned` at approval, `doing` at the first finished task, `verify`
 when every task is done, `done` at ship.
 
+An Item that starts with a tag, `[M1] Rate meter`, puts the row in milestone
+`M1`. Every tagged row not yet closed by a final is the programme; an
+untagged row is its own. A plan branch writes only its own row, and the Note
+shows what its header records: `unreviewed <sha>` on a carried row,
+`shipped <date>; reviewed #3 #5` on the row whose review covered them, and
+`final <sha> #3 #5 #8` on the row that ran the final. `dflow doctor` reports
+a Note that disagrees with its plan's header; correct those on the default
+branch.
+
 ## Definition of done
 
-A **task** is done when `dflow done` saw its verify command pass on a working
-tree that matches what it commits, files outside the task's `Files` are
-explained, no existing test was weakened without a reason, and an amended
-verify line carries a reason. A task without a verify command cannot be done.
+A **task** is done when its boxes are ticked: `dflow done` ticks them and
+commits, and the plan file alone holds task state (`todo`, `done`,
+`blocked`). Nothing is checked per task; the review reads the whole diff.
 
-A **plan** is done when `dflow ship` finds every task done through `dflow done`
-(a box ticked by hand does not count), the gates and every
-acceptance command passing on the current commit, a fresh proof for every `UI`
-line, a review at the required tier that covers the current code with no
-blocking finding open, the named docs changed, and `dflow doctor` clean. A task
-the owner drops is removed from the plan with a logged amendment.
+A **plan** is done when `dflow ship` finds every task done, a standing pass
+for every gate that is due and every acceptance command (see Gates), a fresh
+proof for every `UI` line, a review at the required tier that covers the
+current code and the carried plans its pack covers, with no blocking finding
+open, the named docs changed, and `dflow doctor` clean. A small plan of a
+milestone may carry instead: it ships unreviewed, and a later plan of the
+milestone reviews it. The programme's last plan ships with `dflow ship
+--final`, which also needs the final review and runs every gate. A task the
+owner drops is removed from the plan with a logged amendment.
 
 ## Commands
 
@@ -157,15 +179,14 @@ the owner drops is removed from the plan with a logged amendment.
 | `dflow plan new\|check\|approve\|use` | Create, lint, approve or select a plan |
 | `dflow status [--json\|--brief]` | State and the one next step |
 | `dflow next` | Start the next ready task and print its brief |
-| `dflow done <N> -m "<msg>" [--extra] [--weaken] [--allow-empty]` | Verify, tick, commit |
+| `dflow done <N> -m "<msg>" [--allow-empty]` | Tick and commit |
 | `dflow block\|unblock <N> "<text>"` | Record or clear a hard blocker |
 | `dflow log <N\|-> <D\|G\|A\|N> "<text>"` | Append a plan log line |
-| `dflow amend <N> --verify "<cmd>" --reason "<why>"` | Change a verify command, logged |
-| `dflow gate [name…]` | Run the project gates |
-| `dflow review pack\|add\|list\|verify\|check\|resolve\|judge\|record` | The review |
+| `dflow gate [name…] [--force] [--keep-going] [--final]` | Run the gates that are due; `--final` adds the final ones |
+| `dflow review pack\|add\|list\|verify\|check\|resolve\|judge\|record` | The review; `pack --final`, `record --final`, `record --part <n>`, `record --plan --lenses …` |
 | `dflow proof <A-id> --shot <file> --text "<seen>"` | Record UI evidence |
-| `dflow ship [--check]` | Check the definition of done and close the plan |
-| `dflow doctor` | Docs, board and plan checks |
+| `dflow ship [--check] [--final]` | Check the definition of done and close the plan |
+| `dflow doctor` | Docs, board, Note and plan checks |
 | `dflow wave`, `dflow worktree add\|merge\|drop <N>` | Worker tasks side by side |
 | `dflow plans [--conflicts]`, `dflow session <row>` | Plans across worktrees |
 | `dflow cost [--plan <slug>]` | Token use by phase and model |
@@ -173,9 +194,28 @@ the owner drops is removed from the plan with a logged amendment.
 
 ## Review
 
-`dflow review pack` computes the tier and the mechanical facts: files outside
-the plan, amended verify lines, weakened tests, the ratio of test lines to
-source lines, suite time against the default branch, added TODO lines.
+`dflow review pack` computes the tier and the mechanical facts: files changed
+outside every task's `Files`, weakened tests, Acceptance lines changed after
+approval, changed dflow configuration, added TODO lines and logged
+deviations. Each Acceptance line not marked `UI` must be shown by a test in
+the diff, or it is a finding.
+
+**Checkpoints.** A plan on a tagged row carries when its milestone's
+unreviewed lines (its own diff and the recorded diffs of the milestone's
+carried plans, without the Markdown under `docs/dflow/`) are under
+`review.minLines` (400), no risk is set and another row of the milestone is
+open: `dflow review pack` prints `carried` and the plan ships unreviewed.
+Otherwise the pack covers this plan and every carried plan of the milestone,
+and those of a finished milestone, as one range from the oldest recorded
+base. A pack over `review.maxLines` (3,000) is tier 2 in parts, split by
+plan, then by top-level path, none over the limit unless one file is: one
+reviewer per part, `dflow review record --part <n>` for each.
+
+**The final.** On the programme's last open row, `dflow review pack --final`
+builds the programme pack: the files more than one plan changed, the files
+the plans' Designs name under `Interfaces:`, and any carried plan no review
+named. `dflow review record --final` records it, and `dflow ship --final`
+closes the programme.
 
 | Tier | When | Who |
 | --- | --- | --- |
@@ -230,7 +270,6 @@ The pane shows a Now row, then one framed card per section, then the Next row:
   auto-compaction (`┊`), a trend, and the six largest `/context` categories.
 - **Usage** (blue): the 5-hour and 7-day limits with pace and reset, other
   limits, and the session's cost.
-- **Checks** (red): gates and the review.
 - **Board** (white): the board row or counts.
 - **Workers** (magenta): each running worker's task and branch.
 - **Repo** (green): the repository, the folder, the branch with ahead and
@@ -245,7 +284,8 @@ The band is a frame in the account's color above the prompt: the email,
 billing and Remote Control on its top rule beside **Expand**; a line with the
 folder, branch, model, effort, plan progress and workers; a line with the
 context, the 5-hour and 7-day limits and the cost; and a red line when a task
-is blocked or gates failed. Each line
+is blocked. Gates and findings are `dflow status` and `dflow ship`'s to
+report. Each line
 shrinks to fit, and below 48 columns the frame goes.
 
 A session that starts on an approved plan with work left offers to resume it:
@@ -270,24 +310,84 @@ refuses overlap.
 
 ```json
 {
-  "gates": [{ "name": "test", "cmd": "npm test", "timeout": 900 }],
+  "gates": [
+    { "name": "test", "cmd": "npm test", "timeout": 600 },
+    { "name": "ui", "cmd": "npm run test:ui", "paths": ["src/ui/"] },
+    { "name": "e2e", "cmd": "npm run e2e", "when": "final", "timeout": 1200 },
+    { "name": "perf", "cmd": "npm run bench", "ci": false, "why": "needs the developer's GPU", "timeout": 900 }
+  ],
+  "gateTimeout": 300,
   "run": { "cmd": "npm run dev", "url": "http://localhost:3000" },
   "ui": { "paths": ["src/ui/"] },
-  "verifyTimeout": 600,
   "budgets": { "project.md": 150, "gotchas.md": 100 },
   "context": { "resetAt": 150000 },
-  "review": { "tier0Lines": 40, "tier2Lines": 800, "tier2Files": 25 },
-  "tests": { "maxRatio": 2, "maxSuiteGrowth": 0.2 },
+  "review": { "tier0Lines": 40, "tier2Lines": 800, "tier2Files": 25, "minLines": 400, "maxLines": 3000 },
+  "tests": { "patterns": ["**/*.test.*", "tests/"] },
   "autoShip": false,
   "defaultBranch": "main"
 }
 ```
+
+### Gates
+
+A gate is a named command with a time budget: `timeout` in seconds, or 300
+when it states none (acceptance commands take the same default). A gate runs
+on CI; a check CI cannot run sets `"ci": false` with its `why` and its own
+`timeout`, and `dflow gate` refuses one without them. A gate marked
+`"when": "final"` runs only at the final (`dflow ship --final`, `dflow gate
+--final`), and at the ship of an untagged plan, which is its own programme.
+A gate is not a command that needs a person, nor a script written only to
+gate.
+
+Gates are listed cheapest first, and `dflow gate` runs them in that order
+with three rules that keep the wait short:
+
+- **A pass stands until the code changes.** Each gate's result is recorded
+  against its commit. It still counts at a later commit when nothing the gate
+  covers differs between the two, so a commit that only updates the living
+  docs, the plan or the board reruns nothing. The same holds for acceptance
+  commands. A pass on uncommitted changes, of a command since edited, or of a
+  commit that a rebase replaced does not stand.
+- **A gate can name what it covers.** With `"paths": ["src/ui/", "*.css"]`
+  a gate is skipped on a branch that changes none of those files, and its
+  pass stands until one of them changes. Without `paths` a gate covers every
+  file but the Markdown under `docs/dflow/`; a gate that reads those names
+  them in `paths`.
+- **The first failure stops the run.** The gates after it are listed as
+  skipped; `--keep-going` runs them all.
+
+`dflow gate` runs only what is due and `dflow gate --force` runs
+everything again, which is the answer when something git does not track
+changed (a dependency, the environment). `dflow gate <name>` runs that gate
+whatever its state. `dflow ship` checks the conditions that cost nothing
+first (review, proofs, docs, doctor) and runs gates and acceptance commands
+only once those hold; an acceptance command identical to a gate that just
+passed is not run a second time.
 
 A gate may also carry `green`, a regular expression (multiline) that the last
 256 KiB of the command's output must match: a gate whose command exits 0
 without a match fails, which catches a suite that passes because it ran
 nothing. A `green` that is not a valid pattern fails the gate without running
 its command.
+
+## Upgrading from 1.x
+
+- `dflow done` runs no command: the verify run, its failure count, the
+  refusal of files outside `Files` and of weakened tests are gone, with the
+  `--extra` and `--weaken` flags and `dflow amend`. Both facts moved to the
+  review pack.
+- A gate or an acceptance command with no `timeout` is stopped after 300
+  seconds (900 before). Give a longer gate its own `timeout`.
+- `verifyTimeout`, `tests.maxRatio` and `tests.maxSuiteGrowth` are read and
+  ignored; `tests.patterns` stays.
+- `dflow plan approve` needs a panel record (`dflow review record --plan
+  --lenses …`) of the current plan text. A plan approved under 1.x still
+  ships, `**Asked:**` line or not.
+- Task states are `todo`, `done` and `blocked`, from the plan file alone; a
+  box ticked by hand counts.
+- The HUD has no Checks card; a saved section list naming it loses the name.
+- Untagged board rows work as before: one review and every gate at ship. A
+  shipped 1.x plan is in no programme.
 
 ## Development
 
