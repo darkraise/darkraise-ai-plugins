@@ -1,12 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { CockpitContext, CockpitLimit, CockpitOptions, CockpitShown, CockpitSnapshot, CockpitView } from '../../types'
+import type { CockpitContext, CockpitField, CockpitLimit, CockpitOptions, CockpitShown, CockpitSnapshot, CockpitView } from '../../types'
 import { findReport, isFinished, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { PlanEntry } from './model.mjs'
-import { DEFAULTS, optionsFrom } from './settings.mjs'
+import { DEFAULTS, OPEN_AT_START, cleanFolder, escapeStep, optionsFrom, toggleCard } from './settings.mjs'
 import {
+  CARDS,
   NARROW,
+  TITLES,
   clockText,
   contextCard,
   emptyPlanCard,
@@ -17,6 +19,7 @@ import {
   switcherText,
   unreadPlanCard,
   verifyCard,
+  wrap,
 } from './view.mjs'
 
 // The cockpit: a read-only pane over the plan in hand. It lists and reads the
@@ -36,6 +39,8 @@ const FILL = '#8080800f'
 const ACCENT = 'permission'
 
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
+const CLOSED: CockpitField = { isOpen: false, draft: '', refused: null }
+const fieldAtom = atom({ plugin: 'dforge', key: 'field' } as const, CLOSED)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump the tag when the snapshot's fields change: a reload keeps the old value.
 const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-1' })
@@ -264,6 +269,61 @@ async function toggleCollapsed($: any, key: string): Promise<void> {
   await update($, optionsAtom, now => ({ ...now, collapsed }))
 }
 
+const OPTION_KEYS = ['cards', 'limits', 'openAtStart', 'collapsed'] as const
+const OPEN_LABELS: Record<string, string> = { never: 'Never', 'with-plan': 'With a plan', always: 'Always' }
+const RESET_QUESTION = "Reset every option, and this repository's plans folder, to the defaults?"
+
+async function setOption<K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> {
+  await $.store.set(key, value)
+  await update($, optionsAtom, now => ({ ...now, [key]: value }))
+}
+
+async function showView($: any, view: CockpitView): Promise<void> {
+  await update($, fieldAtom, () => CLOSED)
+  await update($, viewAtom, () => view)
+}
+
+// Back to the cards, the focus on the button that left them (UX-4).
+async function backToCards($: any): Promise<void> {
+  await showView($, 'cards')
+  await $.ui.focus({ requestId: PANE, key: 'pane-settings' }).catch(() => undefined)
+}
+
+async function toggleCardShown($: any, key: string): Promise<void> {
+  const cards = toggleCard((await read($, optionsAtom)).cards, key)
+  if (cards === null) {
+    await $.ui.toast('Keep one card shown')
+    return
+  }
+  await setOption($, 'cards', cards)
+}
+
+async function setFolder($: any, folder: string | null): Promise<void> {
+  if (root === '') root = await findRoot($)
+  const { [root]: _, ...others } = await storedMap($, 'folders')
+  await $.store.set('folders', folder === null ? others : { ...others, [root]: folder })
+  await update($, fieldAtom, () => CLOSED)
+  await readFiles($, true)
+}
+
+// Enter in the folder field: a folder that exists is saved, nothing typed is auto, anything else is refused (UX-7).
+async function submitFolder($: any, text: string): Promise<void> {
+  const folder = cleanFolder(text)
+  if (root === '') root = await findRoot($)
+  if (folder !== null && !(await $.fs.exists(under(folder)).catch(() => false))) {
+    await update($, fieldAtom, () => ({ isOpen: true, draft: text, refused: folder }))
+    return
+  }
+  await setFolder($, folder)
+}
+
+async function resetOptions($: any): Promise<void> {
+  for (const key of OPTION_KEYS) await $.store.delete(key)
+  await update($, optionsAtom, () => ({ ...DEFAULTS, cards: [...DEFAULTS.cards], collapsed: [] }))
+  await showView($, 'settings')
+  await setFolder($, null)
+}
+
 function drawRuns(table: any, key: string, runs: Run[]) {
   const { Text } = table
   return runs.map((one, index) => (
@@ -300,11 +360,165 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => 
   )
 }
 
+// The settings view (S10–S12, S14): the cockpit's own options, each stored at once.
+async function drawSettings($: any, table: any, columns: number) {
+  const { Box, Button, Input, Text } = table
+  const isNarrow = columns < NARROW
+  const options = await read($, optionsAtom)
+  const field = await read($, fieldAtom)
+  const snapshot = await read($, snapshotAtom)
+  const header = (
+    <Box key="settings-header" flexDirection="row" justifyContent="space-between">
+      <Box key="settings-title">
+        <Text color={ACCENT} bold>
+          dforge · settings
+        </Text>
+      </Box>
+      <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />
+    </Box>
+  )
+
+  if ((await read($, viewAtom)) === 'reset') {
+    return (
+      <Box flexDirection="column">
+        {header}
+        {wrap(RESET_QUESTION, columns - 4).map((row, index) => (
+          <Box key={`reset-row-${index}`}>
+            <Text>{row}</Text>
+          </Box>
+        ))}
+        <Box key="reset-buttons" flexDirection="row" columnGap={2}>
+          <Button key="reset-confirm" label="Reset options" onPress={() => resetOptions($)}>
+            <Text color="red">Reset options</Text>
+          </Button>
+          <Button key="reset-keep" label="Keep them" hotkey="k" onPress={() => showView($, 'settings')} />
+        </Box>
+      </Box>
+    )
+  }
+
+  const indent = isNarrow ? 2 : 15
+  const heading = (key: string, text: string) => (
+    <Box key={key} width={isNarrow ? undefined : indent}>
+      <Text bold>{text}</Text>
+    </Box>
+  )
+  const toggle = (key: string, isOn: boolean, text: string, onPress: () => unknown) => (
+    <Button key={key} label={`${isOn ? '✓' : '·'} ${text}`} plain onPress={onPress}>
+      <Text color={isOn ? 'green' : undefined} dimColor={!isOn}>
+        {isOn ? '✓ ' : '· '}
+      </Text>
+      <Text dimColor={!isOn}>{text}</Text>
+    </Button>
+  )
+  const perRow = isNarrow ? 2 : 3
+  const cardRows: string[][] = []
+  for (let i = 0; i < CARDS.length; i += perRow) cardRows.push(CARDS.slice(i, i + perRow))
+  const [on, off] = table.isDesktop ? ['◉', '○'] : ['(•)', '( )']
+  const radios = OPEN_AT_START.map(value => {
+    const isOn = options.openAtStart === value
+    return (
+      <Button key={`open-${value}`} label={`${isOn ? on : off} ${OPEN_LABELS[value]}`} plain onPress={() => setOption($, 'openAtStart', value as CockpitOptions['openAtStart'])}>
+        <Text color={isOn ? ACCENT : undefined} dimColor={!isOn}>{`${isOn ? on : off} `}</Text>
+        <Text>{OPEN_LABELS[value]}</Text>
+      </Button>
+    )
+  })
+  const limits = toggle('option-limits', options.limits, 'shown in Context', () => setOption($, 'limits', !options.limits))
+
+  const isSet = snapshot?.isSet ?? false
+  const folderText = isSet ? snapshot!.folders[0]! : snapshot !== null && snapshot.plans.length > 0 ? `auto: ${snapshot.folders[0]}` : 'auto: no plan found'
+  const folderControls = field.isOpen
+    ? [
+        <Input key="folder-input" value={field.draft} autoFocus submitLabel="save" onSubmit={(text: string) => submitFolder($, text)} />,
+        <Button key="folder-cancel" label="Cancel" plain dimColor onPress={() => update($, fieldAtom, () => CLOSED)} />,
+      ]
+    : [
+        <Box key="folder-value">
+          <Text>{folderText}</Text>
+        </Box>,
+        <Button key="folder-change" label="Change" plain onPress={() => update($, fieldAtom, () => ({ isOpen: true, draft: isSet ? folderText : '', refused: null }))} />,
+        ...(isSet ? [<Button key="folder-auto" label="Auto" plain dimColor onPress={() => setFolder($, null)} />] : []),
+      ]
+  const hint = field.isOpen ? (
+    <Box key="folder-hint" paddingLeft={indent}>
+      {field.refused === null ? (
+        <Text dimColor>Enter saves · relative to the repository root</Text>
+      ) : (
+        <Text color="red">{`✗ ${field.refused}: no such folder`}</Text>
+      )}
+    </Box>
+  ) : null
+
+  return (
+    <Box flexDirection="column">
+      {header}
+      <Box key="settings-gap">
+        <Text> </Text>
+      </Box>
+      {heading('settings-cards-label', 'Cards shown')}
+      {cardRows.map((keys, index) => (
+        <Box key={`settings-cards-${index}`} flexDirection="row" paddingLeft={2}>
+          {keys.map(key => (
+            <Box key={`card-${key}-cell`} width={12}>
+              {toggle(`card-${key}`, options.cards.includes(key), TITLES[key]!, () => toggleCardShown($, key))}
+            </Box>
+          ))}
+        </Box>
+      ))}
+      {isNarrow
+        ? [
+            heading('settings-limits-label', 'Usage limits'),
+            <Box key="settings-limits" paddingLeft={2}>
+              {limits}
+            </Box>,
+            heading('settings-open-label', 'Open at start'),
+            ...radios.map((radio, index) => (
+              <Box key={`settings-open-${index}`} paddingLeft={2}>
+                {radio}
+              </Box>
+            )),
+            heading('settings-folder-label', 'Plans folder'),
+            <Box key="settings-folder" flexDirection="row" paddingLeft={2} columnGap={2}>
+              {folderControls}
+            </Box>,
+          ]
+        : [
+            <Box key="settings-limits" flexDirection="row">
+              {heading('settings-limits-label', 'Usage limits')}
+              {limits}
+            </Box>,
+            <Box key="settings-open" flexDirection="row">
+              {heading('settings-open-label', 'Open at start')}
+              <Box key="settings-open-choices" flexDirection="row" columnGap={2}>
+                {radios}
+              </Box>
+            </Box>,
+            <Box key="settings-folder" flexDirection="row">
+              {heading('settings-folder-label', 'Plans folder')}
+              <Box key="settings-folder-controls" flexDirection="row" columnGap={2}>
+                {folderControls}
+              </Box>
+            </Box>,
+          ]}
+      {hint}
+      <Box key="settings-gap-end">
+        <Text> </Text>
+      </Box>
+      <Box key="settings-reset" flexDirection="row" justifyContent="flex-end">
+        <Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => showView($, 'reset')} />
+      </Box>
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     sessionId = ''
     await checkSession($)
+    // A session starts on the cards, whatever view the last one left.
+    await showView($, 'cards')
     const options = await read($, optionsAtom)
 
     if (options.openAtStart === 'always') {
@@ -333,6 +547,12 @@ export const register: Register = on => {
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const args = (e.args ?? '').trim()
+    if (args === 'settings') {
+      await showView($, 'settings')
+      if (await isOpen($)) return { text: 'Cockpit opened.' }
+      const opened = await openPane($, true)
+      return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+    }
     if (args !== '') return { text: 'Usage: /dforge:cockpit [settings]' }
 
     if (await isOpen($)) {
@@ -340,16 +560,27 @@ export const register: Register = on => {
       return { text: 'Cockpit closed.' }
     }
 
-    await update($, viewAtom, () => 'cards')
+    await showView($, 'cards')
     const opened = await openPane($, true)
     return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
   }).catch(($, e, next) => next(e))
+
+  // Escape steps back: out of the folder field, out of the Reset question, out of the settings.
+  on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
+    const step = escapeStep(await read($, viewAtom), (await read($, fieldAtom)).isOpen)
+    if (step === null) return next(e)
+    if (step === 'close-field') await update($, fieldAtom, () => CLOSED)
+    else if (step === 'settings') await showView($, 'settings')
+    else await backToCards($)
+    return {}
+  })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const columns = e.props.bodyColumns
     const elements = $.ui.resolve(e) as any
     const table = { ...elements, isDesktop: e.surface === 'desktop' }
     const { Box, Button, Text } = table
+    if ((await read($, viewAtom)) !== 'cards') return drawSettings($, table, columns)
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     const snapshot = await read($, snapshotAtom)
@@ -397,6 +628,7 @@ export const register: Register = on => {
             <Box key="header-read">
               <Text dimColor>{readAt}</Text>
             </Box>
+            <Button key="pane-settings" label={isNarrow ? 's' : 'Settings'} hotkey="s" plain onPress={() => showView($, 'settings')} />
             <Button key="pane-refresh" label={isNarrow ? 'r' : 'Refresh'} hotkey="r" plain onPress={async () => $.ui.toast(await refreshNow($))} />
           </Box>
         </Box>

@@ -175,6 +175,14 @@ function world(on: any, given: Partial<Omit<World, 'files'>> & { files?: Record<
     w.stored[e.key] = e.value
     return { value: undefined }
   })
+  on('store.delete', (_: unknown, e: any) => {
+    delete w.stored[e.key]
+    return { value: undefined }
+  })
+  on('ui.focus', { plugin: '*' }, (_: unknown, e: any) => {
+    w.calls.push(`focus ${e.key ?? e.element}`)
+    return { value: {} }
+  })
   on('ui.open', (_: unknown, e: any) => {
     w.calls.push(`open ${e.id}${e.focus ? ' focus' : ''}`)
     w.isPaneUp = true
@@ -545,4 +553,178 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
   await $.turn.complete(TURN)
   await $.command.run(run())
   expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+})
+
+// The settings view: opened from the cards by its button.
+async function inSettings($: any, surface: 'terminal' | 'desktop' = 'terminal', columns = 56) {
+  const pane = await opened($, surface, columns)
+  await pane.press({ key: 'pane-settings' })
+  return pane
+}
+const label = async (pane: any, key: string) => (await pane.find({ key }))?.props.label
+
+for (const surface of SURFACES) {
+  test(`S10 and S14 on ${surface}: settings at rest, Log hidden, the folder auto`, async ($, on) => {
+    const w = world(on)
+    w.stored.cards = ['plan', 'phases', 'handoff', 'verify', 'context']
+    const pane = await inSettings($, surface)
+    expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+    expect(await pane.find({ key: 'plan' })).toBeUndefined()
+    expect((await pane.find({ key: 'settings-back' }))?.props.hotkey).toBe('b')
+    expect(await label(pane, 'card-plan')).toBe('✓ Plan')
+    expect(await label(pane, 'card-log')).toBe('· Log')
+    expect(await label(pane, 'option-limits')).toBe('✓ shown in Context')
+    const [on_, off] = surface === 'desktop' ? ['◉', '○'] : ['(•)', '( )']
+    expect(await label(pane, 'open-always')).toBe(`${on_} Always`)
+    expect(await label(pane, 'open-never')).toBe(`${off} Never`)
+    expect(await label(pane, 'open-with-plan')).toBe(`${off} With a plan`)
+    expect((await pane.find({ key: 'folder-value' }))?.text).toBe('auto: docs/plans')
+    expect(await label(pane, 'folder-change')).toBe('Change')
+    expect(await pane.find({ key: 'folder-auto' })).toBeUndefined()
+    expect((await pane.find({ key: 'options-reset' }))?.props.hotkey).toBe('o')
+  })
+}
+
+test('S10n: at 40 columns the card toggles go two to a row', async ($, on) => {
+  world(on)
+  const wide = await inSettings($)
+  expect(await wide.find({ key: 'settings-cards-1' })).toBeDefined()
+  expect(await wide.find({ key: 'settings-cards-2' })).toBeUndefined()
+  await wide.unmount()
+  const narrow = await $.ui.mount({ ...PANE(40), surface: 'terminal' })
+  expect(await narrow.find({ key: 'settings-cards-2' })).toBeDefined()
+  expect((await narrow.find({ key: 'settings-folder-label' }))?.text).toBe('Plans folder')
+})
+
+test('UX-4: Settings opens the view, Back returns to the cards with focus on Settings', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  expect((await pane.find({ key: 'pane-settings' }))?.props.hotkey).toBe('s')
+  await pane.press({ key: 'pane-settings' })
+  expect(await pane.find({ key: 'plan' })).toBeUndefined()
+  await pane.press({ key: 'settings-back' })
+  expect(await headline(pane, 'plan')).toBe('approved 2026-12-10')
+  expect(w.calls).toContain('focus pane-settings')
+})
+
+test('UX-1: /dforge:cockpit settings opens the pane on settings, or switches an open one', async ($, on) => {
+  const w = world(on)
+  w.stored.openAtStart = 'never'
+  await $.session.start(START)
+  expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  await pane.press({ key: 'settings-back' })
+  expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  expect(w.isPaneUp).toBe(true)
+})
+
+test('UX-5: a card toggle hides the card at once, and the last one stays', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await pane.press({ key: 'card-log' })
+  expect(w.stored.cards).toEqual(['plan', 'phases', 'handoff', 'verify', 'context'])
+  expect(await label(pane, 'card-log')).toBe('· Log')
+  await pane.press({ key: 'settings-back' })
+  expect(await pane.find({ key: 'log' })).toBeUndefined()
+  expect(await headline(pane, 'verify')).toBe('not run')
+  await pane.press({ key: 'pane-settings' })
+  for (const key of ['plan', 'phases', 'handoff', 'verify']) await pane.press({ key: `card-${key}` })
+  expect(w.stored.cards).toEqual(['context'])
+  await pane.press({ key: 'card-context' })
+  expect(w.toasts.at(-1)).toBe('Keep one card shown')
+  expect(w.stored.cards).toEqual(['context'])
+})
+
+test('UX-5: the limits toggle takes the limits row out of Context', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await pane.press({ key: 'option-limits' })
+  expect(w.stored.limits).toBe(false)
+  expect(await label(pane, 'option-limits')).toBe('· shown in Context')
+  await pane.press({ key: 'settings-back' })
+  expect(await rows(pane, 'context')).toEqual(['████████████████████······┃·························', '380k of 1M · line 500k (50%) · 120k to the line'])
+})
+
+test('UX-6: Open at start is stored, and the next session follows it', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await pane.press({ key: 'open-never' })
+  expect(w.stored.openAtStart).toBe('never')
+  expect(await label(pane, 'open-never')).toBe('(•) Never')
+  expect(await label(pane, 'open-always')).toBe('( ) Always')
+  w.calls.length = 0
+  w.isPaneUp = false
+  w.sessionId = 's2'
+  await $.session.start(START)
+  expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
+})
+
+test('S11 and UX-7: a folder that does not exist is refused, one that does is saved and used', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, 'docs/specs/plans/2026-12-01-specs.md': OTHER('Specs plan') } })
+  const pane = await inSettings($)
+  await pane.press({ key: 'folder-change' })
+  expect((await pane.find({ key: 'folder-input' }))?.props.value).toBe('')
+  expect((await pane.find({ key: 'folder-hint' }))?.text).toBe('Enter saves · relative to the repository root')
+  await pane.input({ key: 'folder-input', text: 'docs/spec/plans' })
+  expect((await pane.find({ key: 'folder-hint' }))?.text).toBe('✗ docs/spec/plans: no such folder')
+  expect(w.stored.folders).toBeUndefined()
+  await pane.input({ key: 'folder-input', text: 'docs\\specs\\plans\\' })
+  expect(w.stored.folders).toEqual({ '/repo': 'docs/specs/plans' })
+  expect(await pane.find({ key: 'folder-input' })).toBeUndefined()
+  expect((await pane.find({ key: 'folder-value' }))?.text).toBe('docs/specs/plans')
+  expect(await label(pane, 'folder-auto')).toBe('Auto')
+  await pane.press({ key: 'settings-back' })
+  expect((await rows(pane, 'plan'))[0]).toBe('Specs plan')
+})
+
+test('UX-7: Cancel closes the field unchanged, and Auto clears the folder', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, 'docs/specs/plans/readme.md': '# Read me\n' } })
+  w.stored.folders = { '/repo': 'docs/specs/plans' }
+  const pane = await inSettings($)
+  expect((await pane.find({ key: 'folder-value' }))?.text).toBe('docs/specs/plans')
+  await pane.press({ key: 'folder-change' })
+  expect((await pane.find({ key: 'folder-input' }))?.props.value).toBe('docs/specs/plans')
+  await pane.press({ key: 'folder-cancel' })
+  expect(await pane.find({ key: 'folder-input' })).toBeUndefined()
+  expect(w.stored.folders).toEqual({ '/repo': 'docs/specs/plans' })
+  await pane.press({ key: 'folder-auto' })
+  expect(w.stored.folders).toEqual({})
+  expect((await pane.find({ key: 'folder-value' }))?.text).toBe('auto: docs/plans')
+})
+
+test('S12 and UX-8: Reset options asks first; Keep them changes nothing, Reset restores the defaults', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, 'docs/specs/plans/2026-12-01-specs.md': OTHER('Specs plan') } })
+  Object.assign(w.stored, { cards: ['plan', 'context'], limits: false, openAtStart: 'with-plan', collapsed: ['plan'], folders: { '/repo': 'docs/specs/plans', '/other': 'x' } })
+  const pane = await opened($)
+  await $.command.run(run('settings'))
+  await pane.press({ key: 'options-reset' })
+  expect(await rows(pane, 'reset')).toEqual(["Reset every option, and this repository's plans", 'folder, to the defaults?'])
+  expect((await pane.find({ key: 'reset-keep' }))?.props.hotkey).toBe('k')
+  await pane.press({ key: 'reset-keep' })
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  expect(w.stored.limits).toBe(false)
+  await pane.press({ key: 'options-reset' })
+  await pane.press({ key: 'reset-confirm' })
+  for (const key of ['cards', 'limits', 'openAtStart', 'collapsed']) expect(w.stored[key]).toBeUndefined()
+  expect(w.stored.folders).toEqual({ '/other': 'x' })
+  expect(await label(pane, 'option-limits')).toBe('✓ shown in Context')
+  expect(await label(pane, 'open-always')).toBe('(•) Always')
+  await pane.press({ key: 'settings-back' })
+  expect((await rows(pane, 'plan'))[0]).toBe('Export orders to CSV')
+  expect(await rows(pane, 'log')).toEqual(['2026-12-11 phase 2: CSV dialect RFC 4180 with CRLF —', '  Excel opens it unchanged', '2026-12-11 phase 2: dates as ISO 8601 UTC — sortable', '2026-12-12 phase 3: the writer flushes every 1000', '  rows — memory stays flat on the 2M-row sample'])
+})
+
+test('settings hold after a reload: a new session reads them back', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await pane.press({ key: 'card-verify' })
+  await pane.press({ key: 'option-limits' })
+  w.sessionId = 's2'
+  await $.session.start(START)
+  await pane.unmount()
+  const again = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  expect(await again.find({ key: 'verify' })).toBeUndefined()
+  expect((await rows(again, 'context')).length).toBe(2)
 })

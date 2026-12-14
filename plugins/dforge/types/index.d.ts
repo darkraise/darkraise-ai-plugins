@@ -19,7 +19,11 @@ export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number } }
   | { error: string }
 
-export type CockpitView = 'cards' | 'settings'
+/** The cards, the settings, or the settings' Reset question. */
+export type CockpitView = 'cards' | 'settings' | 'reset'
+
+/** The plans folder field of the settings: open or not, what it holds, and a folder it refused. */
+export type CockpitField = { isOpen: boolean; draft: string; refused: string | null }
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
@@ -69,6 +73,7 @@ declare module 'claude-code' {
   interface PluginState {
     dforge: {
       view: CockpitView
+      field: CockpitField
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       context: CockpitContext | null
