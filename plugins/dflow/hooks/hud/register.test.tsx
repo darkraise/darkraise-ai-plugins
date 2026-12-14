@@ -22,16 +22,17 @@ const HUD = {
     approved: null,
     done: 4,
     total: 7,
-    current: { number: 5, title: 'Wire the meter', state: 'wip', attempts: 1 },
+    current: { number: 5, title: 'Wire the meter', state: 'todo' },
     blocked: [{ number: 6, reason: 'no API key' }],
     tasks: [
       ...[1, 2, 3, 4].map(number => ({ number, title: `Step ${number}`, state: 'done', run: 'inline' })),
-      { number: 5, title: 'Wire the meter', state: 'wip', run: 'inline' },
+      { number: 5, title: 'Wire the meter', state: 'todo', run: 'inline' },
       { number: 6, title: 'Cache the reading', state: 'blocked', run: 'inline' },
       { number: 7, title: 'Draw the meter', state: 'todo', run: 'worker' },
     ],
   },
-  gates: null,
+  // A failed gate and a blocking finding, which the HUD does not show.
+  gates: { ok: false, stale: false, failed: ['lint'] },
   review: { recorded: null, open: 2, blocking: 1 },
   board: { counts: { doing: 1, open: 3 }, row: { number: 12, state: 'doing' } },
   context: { resetAt: 150000 },
@@ -203,12 +204,21 @@ test('the band is framed in the account color with Expand on its top rule', asyn
   expect(rows.length).toBe(4)
   for (const row of rows) expect([...row].length).toBe(BAND.props.bodyColumns)
   expect((await band.find({ key: 'band-line-0' }))?.text).toContain('dflow 4/7 · Task 5')
-  expect((await band.find({ key: 'band-warning' }))?.text).toContain('✗ Task 6 blocked')
+  expect((await band.find({ key: 'band-warning' }))?.text).toMatch(/^│ ✗ Task 6 blocked +│$/)
   expect((await band.find({ key: 'band-expand' }))?.props.hotkey).toBeUndefined()
   await band.press({ key: 'band-expand' })
   expect(w.stored.mode).toBe('pane')
   expect(w.calls).toContain('open dflow-hud')
   expect(w.calls).toContain('write /repo/.dflow/context/s1.json {"session":"s1","tokens":118000,"window":1000000,"at":"2026-11-12T12:00:00.000Z"}')
+})
+
+test('a failed gate draws no third band line; a blocked task does', async ($, on) => {
+  const unblocked = { ...HUD, plan: { ...HUD.plan, blocked: [] } }
+  world(on, { files: { [HUD_FILE]: JSON.stringify(unblocked) } })
+  await $.session.start(START)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ key: 'band-warning' })).toBeUndefined()
+  expect((await band.findAll({ type: 'Text' })).some((one: any) => /gate|lint/.test(one.text))).toBe(false)
 })
 
 test('below 48 columns the band drops its frame', async ($, on) => {
@@ -333,11 +343,13 @@ test('the pane draws the Now row, the cards in order and the Next row', async ($
   await $.session.start(START)
   await $.command.run(run('dflow:hud', 'pane'))
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const at = await order(pane, [/^● Task 5 in progress/, /^▾ Plan$/, /^▾ Checks$/, /^▾ Board$/, /^▾ Workers$/, /^Next {2}/])
+  const at = await order(pane, [/^● Task 5 ready/, /^▾ Plan$/, /^▾ Board$/, /^▾ Workers$/, /^Next {2}/])
   expect(at.every(index => index >= 0)).toBe(true)
   expect([...at].sort((a, b) => a - b)).toEqual(at)
   expect((await pane.find({ key: 'plan' }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'yellow' })
-  expect((await pane.find({ key: 'checks-headline' }))?.text).toBe('● 1 blocking')
+  // A failed gate and a blocking finding leave no Checks card and no text.
+  expect(await pane.find({ key: 'checks' })).toBeUndefined()
+  expect((await pane.findAll({ type: 'Text' })).some((one: any) => /Checks|gate|lint|blocking|finding/.test(one.text))).toBe(false)
 })
 
 test('a card title collapses the card and the choice is stored', async ($, on) => {
@@ -444,12 +456,12 @@ test('worst-case data is cut to the pane, never wrapped', async ($, on) => {
     plan: {
       ...HUD.plan,
       title: long(120), done: 19, total: 40,
-      current: { number: 20, title: `🚀 é ñ ü ${long(110)}`, state: 'wip', attempts: 3 },
+      current: { number: 20, title: `🚀 é ñ ü ${long(110)}`, state: 'todo' },
       blocked: [{ number: 21, reason: long(200) }],
       tasks: Array.from({ length: 40 }, (_, i) => ({
         number: i + 1,
         title: i === 18 ? 'aVeryLongUnbrokenIdentifierThatHasNoSpacesAnywhereInItAtAll_0123456789abcdef0123456' : i === 19 ? `🚀 é ñ ü ${long(110)}` : long(120),
-        state: i < 19 ? 'done' : i === 19 ? 'wip' : i === 20 ? 'blocked' : 'todo',
+        state: i < 19 ? 'done' : i === 20 ? 'blocked' : 'todo',
         run: i === 21 ? 'worker' : 'inline',
       })),
     },
@@ -461,7 +473,7 @@ test('worst-case data is cut to the pane, never wrapped', async ($, on) => {
   await $.command.run(run('dflow:hud', 'pane'))
   const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'terminal' })
   const texts = await pane.findAll({ type: 'Text' })
-  const rows = (await pane.findAll({ type: 'Box' })).filter((one: any) => /^(plan|workers|checks)-row-\d+$/.test(String(one.key)))
+  const rows = (await pane.findAll({ type: 'Box' })).filter((one: any) => /^(plan|workers)-row-\d+$/.test(String(one.key)))
   expect(rows.length).toBeGreaterThan(8)
   for (const row of rows) {
     expect(texts.some((one: any) => one.text === row.text && one.props.wrap === 'truncate-end')).toBe(true)
@@ -657,10 +669,10 @@ test('the pane draws every card in order, each framed in its color', async ($, o
   await $.session.start(START)
   await $.command.run(run('dflow:hud', 'pane'))
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const at = await order(pane, [/^● Task 5/, /^▾ Account$/, /^M$/, /^▾ Plan$/, /^▾ Context$/, /^▾ Usage$/, /^▾ Checks$/, /^▾ Board$/, /^▾ Workers$/, /^▾ Repo$/, /^Next {2}/])
+  const at = await order(pane, [/^● Task 5/, /^▾ Account$/, /^M$/, /^▾ Plan$/, /^▾ Context$/, /^▾ Usage$/, /^▾ Board$/, /^▾ Workers$/, /^▾ Repo$/, /^Next {2}/])
   expect(at.every(index => index >= 0)).toBe(true)
   expect([...at].sort((a, b) => a - b)).toEqual(at)
-  const colors: Record<string, string> = { plan: 'yellow', context: 'cyan', usage: 'blue', checks: 'red', board: 'white', workers: 'magenta', repo: 'green' }
+  const colors: Record<string, string> = { plan: 'yellow', context: 'cyan', usage: 'blue', board: 'white', workers: 'magenta', repo: 'green' }
   for (const [key, color] of Object.entries(colors)) expect((await pane.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: color })
   expect((await pane.find({ key: 'account' }))?.props.borderColor).toBe(accountColor('~/.claude'))
 })
@@ -736,8 +748,8 @@ test('the Sections view hides, moves and resets the cards', async ($, on) => {
   await pane.press({ key: 'pane-density' })
   await pane.press({ key: 'pane-sections' })
   await pane.press({ key: 'sections-reset' })
-  expect(w.stored.sections).toEqual(['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo'])
-  for (const key of ['account', 'plan', 'usage', 'checks', 'board', 'workers', 'repo']) await pane.press({ key: `sections-${key}-switch` })
+  expect(w.stored.sections).toEqual(['account', 'plan', 'context', 'usage', 'board', 'workers', 'repo'])
+  for (const key of ['account', 'plan', 'usage', 'board', 'workers', 'repo']) await pane.press({ key: `sections-${key}-switch` })
   expect(w.stored.sections).toEqual(['context'])
   await pane.press({ key: 'sections-context-switch' })
   expect(w.stored.sections).toEqual(['context'])
@@ -748,6 +760,19 @@ test('the Sections view hides, moves and resets the cards', async ($, on) => {
   const reads = w.calls.filter(call => call === 'usage breakdown').length
   await w.clock!.advance(10000)
   expect(w.calls.filter(call => call === 'usage breakdown').length).toBe(reads)
+})
+
+test('a saved section list naming checks loads as the other seven', async ($, on) => {
+  const w = world(on, { files: { [HUD_FILE]: JSON.stringify(HUD) } })
+  w.stored.sections = ['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo']
+  await $.session.start(START)
+  await $.command.run(run('dflow:hud', 'pane'))
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ key: 'checks' })).toBeUndefined()
+  expect(await pane.find({ key: 'board' })).toBeDefined()
+  await pane.press({ key: 'pane-sections' })
+  for (const key of ['account', 'plan', 'context', 'usage', 'board', 'workers', 'repo']) expect(await pane.find({ key: `sections-${key}-switch` })).toBeDefined()
+  expect(await pane.find({ key: 'sections-checks-switch' })).toBeUndefined()
 })
 
 test('leaving the pane from the Sections view brings it back on the cards', async ($, on) => {
@@ -772,7 +797,7 @@ test('/dflow:hud sections sets the list or names the valid cards', async ($, on)
   await $.command.run(run('dflow:hud', 'pane'))
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ key: 'checks' })).toBeUndefined()
-  expect((await $.command.run(run('dflow:hud', 'sections plan,shells'))).text).toBe('Sections: account, plan, context, usage, checks, board, workers, repo')
+  expect((await $.command.run(run('dflow:hud', 'sections plan,shells'))).text).toBe('Sections: account, plan, context, usage, board, workers, repo')
   expect(w.stored.sections).toEqual(['plan', 'context', 'repo'])
   w.isPaneUp = false
   await $.command.run(run('dflow:hud', 'sections'))

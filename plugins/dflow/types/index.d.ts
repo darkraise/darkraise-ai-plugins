@@ -1,6 +1,6 @@
 export type Mode = 'band' | 'pane' | 'off'
 
-export type HudTask = { number: number; title: string; state: string; attempts?: number }
+export type HudTask = { number: number; title: string; state: string }
 
 export type Hud = {
   branch: string | null

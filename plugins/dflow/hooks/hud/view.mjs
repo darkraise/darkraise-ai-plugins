@@ -41,25 +41,18 @@ export function contextFile(session) {
 }
 
 // The cards of the pane, in the order it shows them by default.
-export const SECTIONS = ['account', 'plan', 'context', 'usage', 'checks', 'board', 'workers', 'repo'];
+// A stored list naming a card that is gone (`checks`) loses the name.
+export const SECTIONS = ['account', 'plan', 'context', 'usage', 'board', 'workers', 'repo'];
 
 const TASK_ROWS = 8;
-const isDone = task => task.state === 'done' || task.state === 'review';
-const STATE_WORDS = { todo: 'ready', wip: 'in progress' };
-
-function failedRuns(attempts) {
-  return [{ text: `verify failed ${attempts}×`, color: 'yellow' }];
-}
+const isDone = task => task.state === 'done';
+const STATE_WORDS = { todo: 'ready' };
 
 export function nowRow(hud) {
   const { plan } = hud;
   if (!plan) return [{ text: `○ No active plan on ${hud.branch ?? 'this checkout'}`, dim: true }];
   const { current } = plan;
-  if (current) {
-    const runs = [{ text: '●', color: 'cyan' }, { text: ` Task ${current.number} ${STATE_WORDS[current.state] ?? current.state}` }];
-    if (current.attempts) runs.push({ text: ' · ' }, ...failedRuns(current.attempts));
-    return runs;
-  }
+  if (current) return [{ text: '●', color: 'cyan' }, { text: ` Task ${current.number} ${STATE_WORDS[current.state] ?? current.state}` }];
   if (plan.done === plan.total) return [{ text: '✓', color: 'green' }, { text: ` All ${plan.total} tasks done` }];
   return [{ text: '✗', color: 'red' }, { text: ' Every remaining task is blocked' }];
 }
@@ -92,11 +85,7 @@ function meterRuns(share, width) {
 
 function taskRows(plan, task) {
   const label = `Task ${task.number}: ${task.title}${task.run === 'worker' ? ' · worker' : ''}`;
-  if (plan.current?.number === task.number) {
-    const rows = [[{ text: '▸', color: 'cyan', bold: true }, { text: ` ${label}` }]];
-    if (plan.current.attempts) rows.push([{ text: '  ' }, ...failedRuns(plan.current.attempts)]);
-    return rows;
-  }
+  if (plan.current?.number === task.number) return [[{ text: '▸', color: 'cyan', bold: true }, { text: ` ${label}` }]];
   if (isDone(task)) return [[{ text: '✓', color: 'green' }, { text: ` ${label}` }]];
   if (task.state === 'blocked') {
     const reason = plan.blocked.find(entry => entry.number === task.number)?.reason;
@@ -127,31 +116,6 @@ export function planCard(hud, width = 50) {
   if (window.below) card.rows.push(overflowRow(window.below, window.belowDone));
   for (const check of hud.checks ?? []) card.rows.push([{ text: `⚠ ${check}`, color: 'yellow' }]);
   return card;
-}
-
-function checksHeadline(gates, review) {
-  if (gates && !gates.ok) return [{ text: '✗ failed', color: 'red' }];
-  if (review?.blocking) return [{ text: `● ${review.blocking} blocking`, color: 'red' }];
-  if (gates?.stale) return [{ text: 'stale', color: 'yellow' }];
-  if (gates?.ok) return [{ text: '✓ passed', color: 'green' }];
-  return [{ text: 'not run', dim: true }];
-}
-
-export function checksCard(hud) {
-  if (!hud.plan) return null;
-  const { gates, review } = hud;
-  let gateRuns = [{ text: 'not run', dim: true }];
-  if (gates && !gates.ok) gateRuns = [{ text: `✗ failed: ${gates.failed.join(', ')}`, color: 'red' }];
-  else if (gates?.ok) gateRuns = [{ text: '✓ passed', color: 'green' }, ...(gates.stale ? [{ text: ' · stale, the head moved', color: 'yellow' }] : [])];
-  const reviewRuns = review?.recorded ? [{ text: `tier ${review.recorded.tier} recorded` }] : [{ text: 'not run', dim: true }];
-  if (review?.open) reviewRuns.push({ text: ` · ${review.open} open, ${review.blocking} blocking`, ...(review.blocking ? { color: 'red' } : {}) });
-  return {
-    key: 'checks',
-    title: 'Checks',
-    color: 'red',
-    headline: checksHeadline(gates, review),
-    rows: [[{ text: 'Gates   ' }, ...gateRuns], [{ text: 'Review  ' }, ...reviewRuns]],
-  };
 }
 
 export function boardCard(hud) {
@@ -369,7 +333,7 @@ export function repoCard({ repo, where }) {
   return card;
 }
 
-const DENSE_LABELS = { account: 'acct', plan: 'plan', context: 'ctx', usage: 'lim', checks: 'chk', board: 'board', workers: 'work', repo: 'repo' };
+const DENSE_LABELS = { account: 'acct', plan: 'plan', context: 'ctx', usage: 'lim', board: 'board', workers: 'work', repo: 'repo' };
 const DENSE_METER = 8;
 
 function denseAccount({ account, remote }) {
@@ -424,18 +388,6 @@ function denseUsage({ usage, now }) {
   return parts.flatMap((runs, index) => (index ? [{ text: ' · ', dim: true }, ...runs] : runs));
 }
 
-function denseChecks({ hud }) {
-  if (!hud.plan) return null;
-  const { gates, review } = hud;
-  let gate = [{ text: 'not run', dim: true }];
-  if (gates && !gates.ok) gate = [{ text: `✗ ${gates.failed.join(', ')}`, color: 'red' }];
-  else if (gates?.ok) gate = [{ text: '✓ passed', color: 'green' }];
-  let verdict = [{ text: 'not run', dim: true }];
-  if (review?.blocking) verdict = [{ text: `${review.blocking} blocking`, color: 'red' }];
-  else if (review?.recorded) verdict = [{ text: `tier ${review.recorded.tier}` }];
-  return [{ text: 'gates ' }, ...gate, { text: ' · review ' }, ...verdict];
-}
-
 function denseBoard({ hud }) {
   const { board } = hud;
   if (!board) return null;
@@ -455,7 +407,7 @@ function denseRepo({ repo, where }) {
   return [{ text: `⎇ ${repo.branch}` }, ...(isDirty ? [{ text: '*', color: 'yellow' }] : []), ...(counts.length ? [{ text: ` ${counts.join(' ')}`, dim: true }] : [])];
 }
 
-const DENSE_CONTENT = { account: denseAccount, plan: densePlan, context: denseContext, usage: denseUsage, checks: denseChecks, board: denseBoard, workers: denseWorkers, repo: denseRepo };
+const DENSE_CONTENT = { account: denseAccount, plan: densePlan, context: denseContext, usage: denseUsage, board: denseBoard, workers: denseWorkers, repo: denseRepo };
 
 // One labelled line per shown card with something to show, then the Next line.
 export function denseLines(input, width) {
