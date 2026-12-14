@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { amendedAcceptance, amendedFiles, amendedVerify, approvedPlan } from './approval.mjs';
+import { amendedAcceptance, approvedPlan } from './approval.mjs';
 import { sectionText } from './plan.mjs';
-import { baseCommit, currentBranch, defaultBranch, relative } from './repo.mjs';
+import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
-import { isTestFile, weakenedTests } from './tests-check.mjs';
+import { weakenedTests } from './tests-check.mjs';
 import { fail, gitList, gitOut, matchesAny, readText, shortSha, withLock, writeJson } from './util.mjs';
 
 export const SEVERITIES = ['blocking', 'should', 'nit'];
@@ -28,28 +28,6 @@ function numstat(ctx, range) {
   });
 }
 
-function suiteGrowth(ctx) {
-  const text = readText(path.join(ctx.paths.stateDir, 'gate-history.jsonl'));
-  if (!text) return null;
-  // A gate run killed mid-append leaves a partial last line.
-  const runs = text.split('\n').filter(Boolean).flatMap(line => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  }).filter(run => run.ok);
-  const total = branch => {
-    const latest = new Map();
-    for (const run of runs) if (run.branch === branch) latest.set(run.name, run.seconds);
-    return latest.size ? [...latest.values()].reduce((sum, seconds) => sum + seconds, 0) : null;
-  };
-  const before = total(defaultBranch(ctx.root, ctx.config));
-  const after = total(currentBranch(ctx.root));
-  if (!before || after === null) return null;
-  return { before, after, growth: (after - before) / before };
-}
-
 export function requiredTier(ctx, active, files) {
   const lines = files.reduce((sum, entry) => sum + entry.added + entry.deleted, 0);
   const limits = ctx.config.review;
@@ -67,15 +45,8 @@ export function buildPack(ctx, active) {
   const files = numstat(ctx, range);
   const tasks = active.plan.tasks;
   const planned = tasks.flatMap(task => task.files);
-  const testFiles = files.filter(entry => isTestFile(ctx.config, entry.file));
-  const sourceFiles = files.filter(entry => !isTestFile(ctx.config, entry.file));
-  const testLines = testFiles.reduce((sum, entry) => sum + entry.added, 0);
-  const sourceLines = sourceFiles.reduce((sum, entry) => sum + entry.added, 0);
   const diffRange = `${range.base}..${range.head}`;
   const added = (gitOut(ctx.root, ['diff', '-U0', '--no-renames', diffRange, '--', '.', OWN]) ?? '').split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++'));
-  const newFiles = new Set((gitOut(ctx.root, ['diff', '--name-only', '--diff-filter=A', '--no-renames', diffRange, '--', '.', OWN]) ?? '').split('\n').filter(Boolean));
-  const growth = suiteGrowth(ctx);
-  const ratio = sourceLines ? testLines / sourceLines : (testLines ? Infinity : 0);
   const pack = {
     plan: active.rel,
     range,
@@ -84,12 +55,8 @@ export function buildPack(ctx, active) {
     lines: files.reduce((sum, entry) => sum + entry.added + entry.deleted, 0),
     facts: {
       outsidePlan: files.map(entry => entry.file).filter(file => !matchesAny(planned, file)),
-      amendedVerify: amendedVerify(ctx, active),
-      amendedFiles: amendedFiles(ctx, active),
       amendedAcceptance: amendedAcceptance(ctx, active),
       weakenedTests: weakenedTests(ctx, [diffRange]),
-      tests: { testLines, sourceLines, ratio, newTestFiles: testFiles.filter(entry => newFiles.has(entry.file)).length, overBudget: ratio > ctx.config.tests.maxRatio },
-      suite: growth && { ...growth, overBudget: growth.growth > ctx.config.tests.maxSuiteGrowth },
       todos: added.filter(line => /\b(TODO|FIXME|XXX)\b/.test(line)).length,
       configuration: gitList(ctx.root, ['diff', '--name-only', '--no-renames', '-z', diffRange, '--', 'docs/dflow']).filter(file => !file.endsWith('.md')),
       deviations: active.plan.log.filter(entry => 'XWVA'.includes(entry.kind)),
@@ -102,15 +69,8 @@ export function factLines(pack) {
   const { facts } = pack;
   const lines = [];
   if (facts.outsidePlan.length) lines.push(`Changed outside every task's Files: ${facts.outsidePlan.join(', ')}`);
-  for (const entry of facts.amendedVerify) lines.push(`Task ${entry.task} verify changed after approval${entry.logged ? '' : ' WITHOUT a logged reason'}: was ${entry.was.join(' && ')}; now ${entry.now.join(' && ')}`);
-  for (const entry of facts.amendedFiles) lines.push(`Task ${entry.task} Files changed after approval${entry.logged ? '' : ' WITHOUT a logged reason'}: was ${entry.was.join(', ')}; now ${entry.now.join(', ')}`);
   for (const entry of facts.amendedAcceptance) lines.push(`Acceptance ${entry.id} changed after approval${entry.logged ? '' : ' WITHOUT a record of the owner agreeing'}: was ${entry.was ?? 'absent'}; now ${entry.now ?? 'removed'}`);
   for (const line of facts.weakenedTests) lines.push(`Weakened test: ${line}`);
-  const tests = facts.tests;
-  const ratio = Number.isFinite(tests.ratio) ? `${tests.ratio.toFixed(1)}×` : 'tests only';
-  lines.push(`Tests: ${tests.testLines} test lines against ${tests.sourceLines} source lines added (${ratio}), ${tests.newTestFiles} new test file(s)${tests.overBudget ? ' — OVER the test budget: trim or justify' : ''}`);
-  if (facts.suite) lines.push(`Suite time: ${facts.suite.before.toFixed(1)}s on the default branch, ${facts.suite.after.toFixed(1)}s here (${(facts.suite.growth * 100).toFixed(0)}%)${facts.suite.overBudget ? ' — OVER the growth budget' : ''}`);
-  else lines.push('Suite time: unknown (no recorded gate run on both branches)');
   if (facts.configuration.length) lines.push(`dflow configuration changed (gates, test patterns, thresholds): ${facts.configuration.join(', ')} — read the change`);
   if (facts.todos) lines.push(`${facts.todos} added line(s) carry TODO, FIXME or XXX`);
   for (const entry of facts.deviations) lines.push(`Logged deviation, ${entry.task ? `Task ${entry.task}` : 'plan'} ${entry.kind}: ${entry.text}`);

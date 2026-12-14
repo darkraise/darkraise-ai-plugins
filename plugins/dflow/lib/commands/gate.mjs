@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { gateStates } from '../checks.mjs';
-import { currentBranch, head, relative, uncommitted } from '../repo.mjs';
+import { head, relative, uncommitted } from '../repo.mjs';
 import { runCommand } from '../run.mjs';
 import { loadState, planState, updateState } from '../state.mjs';
 import { activePlan, refreshHud } from '../status.mjs';
@@ -91,8 +91,6 @@ export async function runGates(ctx, { names = [], force = false, keepGoing = fal
         }
       });
     }
-    fs.mkdirSync(ctx.paths.stateDir, { recursive: true });
-    for (const result of results) fs.appendFileSync(path.join(ctx.paths.stateDir, 'gate-history.jsonl'), `${JSON.stringify({ sha, branch: currentBranch(ctx.root), ...result })}\n`);
   }
   if (!all.length) out('No gates are configured; add them with `dflow init --gate "<name>=<command>"`.');
   else if (!results.length && !waiting) out(`Nothing to run at ${shortSha(sha)}: every gate's pass still stands. \`dflow gate --force\` runs them all again.`);
