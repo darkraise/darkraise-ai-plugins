@@ -225,3 +225,38 @@ test('plan approve needs a panel record of the current text with every lens and 
   const approved = approve();
   assert.equal(approved.status, 0, approved.stderr);
 });
+
+test('a pack over review.maxLines is split into parts, and tier 2 is recorded only once every part is', t => {
+  const root = makeProject(t);
+  build(root, { sourceLines: 1700, testLines: 1700 });
+  const built = pack(root);
+  assert.equal(built.lines, 3401);
+  assert.equal(built.tier, 2);
+  assert.equal(built.parts.length, 2);
+  for (const part of built.parts) assert.ok(part.lines <= 3000, JSON.stringify(part));
+  assert.deepEqual(built.parts.map(part => part.n), [1, 2]);
+  assert.deepEqual(built.parts.flatMap(part => part.files).sort(), built.files.map(entry => entry.file).sort());
+
+  assert.match(dflow(root, ['review', 'record', '--part', '3']).stderr, /part 3/);
+  assert.equal(dflow(root, ['review', 'record', '--part', '1']).status, 0);
+  const early = dflow(root, ['review', 'record', '--tier', '2']);
+  assert.notEqual(early.status, 0);
+  assert.match(early.stderr, /part 2/);
+  assert.equal(dflow(root, ['review', 'record', '--part', '2']).status, 0);
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+});
+
+test('a pack whose one file is over the limit is one part, and a pack within it has none', t => {
+  const root = makeProject(t);
+  write(root, 'verify1.mjs', '\n');
+  write(root, 'verify2.mjs', '\n');
+  write(root, 'src/limit.mjs', `${Array.from({ length: 3400 }, (_, index) => `export const a${index} = ${index};`).join('\n')}\n`);
+  git(root, 'add', 'src');
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
+  assert.equal(dflow(root, ['done', '2', '-m', 'feat: draw', '--allow-empty']).status, 0);
+  assert.deepEqual(pack(root).parts, [{ n: 1, files: ['src/limit.mjs'], lines: 3400 }]);
+
+  const small = makeProject(t);
+  build(small);
+  assert.equal(pack(small).parts, undefined);
+});

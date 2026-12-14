@@ -7,8 +7,8 @@ import { gateStates, passHolds, settled } from '../checks.mjs';
 import { blockedTasks, setField } from '../plan.mjs';
 import { proofStatus } from '../proof.mjs';
 import { baseCommit, changedSince, defaultBranch, head, relative, uncommitted } from '../repo.mjs';
-import { diffStat, formatRange } from '../carry.mjs';
-import { checkpoint, diffTier, milestoneOf } from '../review.mjs';
+import { diffStat, formatRange, rowList } from '../carry.mjs';
+import { checkpoint, milestoneOf, reviewScope } from '../review.mjs';
 import { runCommand } from '../run.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
@@ -150,7 +150,10 @@ export async function run(ctx, argv, { out }) {
   // its review to the milestone's last plan when it is small and safe.
   const tagged = Boolean(milestoneOf(ctx, active).row?.milestone);
   const carry = tagged && !early && checkpoint(ctx, active).action === 'carry';
-  const required = diffTier(ctx, active);
+  // A review covers the milestone's carried plans with this one.
+  const scope = carry ? null : reviewScope(ctx, active);
+  const required = scope?.tier;
+  const covered = scope?.carried.map(entry => entry.row) ?? [];
   const review = record.review;
   if (carry) { /* reviewed with the milestone's last plan */ } else if (!review) cheap.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
   else {
@@ -231,9 +234,11 @@ export async function run(ctx, argv, { out }) {
     const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
     planText = setField(planText, 'Range', formatRange(base, diffStat(ctx, base).map(entry => entry.file)));
     if (carry) planText = setField(planText, 'Carried', 'yes');
+    if (covered.length) planText = setField(planText, 'Reviewed', rowList(covered));
   }
   fs.writeFileSync(active.file, planText);
-  if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note: carry ? `unreviewed ${shortSha(sha)}` : `shipped ${date}` }));
+  const note = carry ? `unreviewed ${shortSha(sha)}` : `shipped ${date}${covered.length ? `; reviewed ${rowList(covered)}` : ''}`;
+  if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note }));
   const changed = touched.filter(file => readText(file) !== before.get(file)).map(file => relative(ctx.root, file));
   mustGit(ctx.root, ['add', '--', ...changed]);
   const commit = git(ctx.root, ['commit', '-q', '-m', `docs(dflow): ship ${active.slug}`.slice(0, 72), '--', ...changed]);

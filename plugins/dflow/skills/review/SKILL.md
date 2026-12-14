@@ -21,6 +21,10 @@ It prints the tier, the mechanical facts and the pack's path. Act on the facts f
 - **Tier 1.** Dispatch one `dflow:reviewer` (model opus; effort medium, or high when the plan has a risk). Its whole prompt: `Review pack: <path>`.
 - **Tier 2.** Run the workflow script `${CLAUDE_PLUGIN_ROOT}/workflows/deep-review.js` with the Workflow tool, `args: { "pack": "<path>" }`. Invoking this skill is the owner's request for it. Without the Workflow tool, dispatch two reviewers in one message (one told to look at correctness and plan conformance, one at the plan's risk), then a third to refute their findings with `dflow review judge`.
 
+- **Parts.** A pack over `review.maxLines` lists its parts. Run the workflow with `args: { "pack": "<path>", "parts": <the parts of dflow review pack --json>, "risk": <its risk> }`: one correctness reviewer per part, one risk reviewer per part when a risk is set, one verifier. Then `dflow review record --part <n>` for each part in its `reviewedParts`; `--tier 2` refuses until every part has one.
+
+A pack that names carried plans covers them too: their files from the oldest base. Review them as part of this change.
+
 The reviewer writes findings to disk. Do not ask it to repeat them in its reply. If the workflow returns `complete: false`, a lens or the verifier did not run: run it again before recording the review.
 
 ## 3. Prove and fix
