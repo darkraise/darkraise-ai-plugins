@@ -50,6 +50,16 @@ test('every dflow command named in a skill, an agent or a workflow exists', () =
   assert.deepEqual([...named].filter(name => !COMMANDS[name]), []);
 });
 
+test('every review action a skill, an agent or a workflow names exists, and none names a retired one', () => {
+  const files = [...markdownFiles(path.join(PLUGIN, 'skills')), ...markdownFiles(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'workflows/deep-review.js'), path.join(PLUGIN, 'workflows/plan-panel.js')];
+  const actions = COMMANDS.review[1].split(' | ');
+  const text = files.map(file => fs.readFileSync(file, 'utf8')).join('\n');
+  const named = new Set([...text.matchAll(/dflow review ([a-z]+)/g)].map(match => match[1]));
+  assert.ok(named.size >= 6, `only ${[...named].join(', ')} found; the pattern no longer matches`);
+  assert.deepEqual([...named].filter(action => !actions.includes(action)), []);
+  for (const retired of ['dflow amend', '--extra', '--weaken', 'verifyTimeout', 'maxRatio', 'maxSuiteGrowth', 'review pack --task', 'verify failed']) assert.ok(!text.includes(retired), retired);
+});
+
 test('the agents name a model and an effort, and the reviewer cannot edit', () => {
   const reviewer = frontmatter(fs.readFileSync(path.join(PLUGIN, 'agents/reviewer.md'), 'utf8'));
   const worker = frontmatter(fs.readFileSync(path.join(PLUGIN, 'agents/worker.md'), 'utf8'));
