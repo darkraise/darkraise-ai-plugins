@@ -184,7 +184,7 @@ test('parseReport counts the asked rows by result and the gates by pass', () => 
     const report = parseReport(text);
     assert.equal(report.rows.length, 6);
     assert.deepEqual(report.rows[4], { n: 5, asked: 'Excel opens the file', result: 'not verified' });
-    assert.deepEqual(report.rows[5], { n: 6, asked: 'Exports of over 1M rows', result: 'gap' });
+    assert.deepEqual(report.rows[5], { n: 6, asked: 'Export over 1M rows', result: 'gap' });
     assert.deepEqual(report.gates, { pass: 3, fail: 0 });
     assert.deepEqual(reportSummary(report), { done: 4, notVerified: 1, gap: 1, total: 6, gatesPass: 3, gatesTotal: 3, finished: false });
     assert.equal(isFinished(report), false);

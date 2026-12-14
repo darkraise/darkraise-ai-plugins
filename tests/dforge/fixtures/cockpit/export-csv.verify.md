@@ -11,7 +11,7 @@
 | 3 | Dates sort as text | done and checked | test `iso dates` passes |
 | 4 | A download button on the orders page | done and checked | screenshot `orders.png` matches the mockup |
 | 5 | Excel opens the file | not verified | no Excel here; owner: open `sample.csv` in Excel |
-| 6 | Exports of over 1M rows | gap | the writer streams, the download does not; closing it: stream the response |
+| 6 | Export over 1M rows | gap | the writer streams, the download does not; closing it: stream the response |
 
 ## Gates
 
