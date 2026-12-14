@@ -90,7 +90,11 @@ export const PLAN = `# Rate-limit meter
 
 // A repository with dflow set up on main, and PLAN approved and committed on
 // the branch feat/x.
-export function makeProject(t, { plan = PLAN, config, approve = true } = {}) {
+export const BOARD = '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n';
+
+// onMain runs on the default branch, after dflow is set up and before the
+// plan's branch starts from it.
+export function makeProject(t, { plan = PLAN, config, approve = true, board = BOARD, onMain } = {}) {
   const root = makeRepo(t, { branch: null });
   const init = dflow(root, ['init']);
   if (init.status !== 0) throw new Error(init.stderr);
@@ -99,9 +103,10 @@ export function makeProject(t, { plan = PLAN, config, approve = true } = {}) {
   // ignored, as build output would be: `dflow done` refuses a tree that holds
   // changes it would not commit.
   fs.appendFileSync(path.join(root, '.gitignore'), 'verify*.mjs\ncheck.mjs\nsuite.mjs\nlint.mjs\nprobe.mjs\nshot.png\n.transcripts/\n');
-  write(root, 'docs/dflow/board.md', '# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n');
+  write(root, 'docs/dflow/board.md', board);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'docs: set up dflow');
+  onMain?.(root);
   git(root, 'switch', '-q', '-c', 'feat/x');
   write(root, 'docs/dflow/plans/2026-11-12-meter.md', plan);
   git(root, 'add', '-A');

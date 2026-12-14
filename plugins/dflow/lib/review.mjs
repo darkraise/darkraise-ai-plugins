@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance, approvedPlan } from './approval.mjs';
+import { parseBoard } from './board.mjs';
+import { carriedPlans, diffStat, lineCount } from './carry.mjs';
 import { sectionText } from './plan.mjs';
 import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
@@ -26,6 +28,36 @@ function numstat(ctx, range) {
     const [added, deleted, file] = line.split('\t');
     return { file, added: Number(added) || 0, deleted: Number(deleted) || 0 };
   });
+}
+
+// The plan's board row, and the other rows of its milestone.
+export function milestoneOf(ctx, active) {
+  const text = readText(ctx.paths.board);
+  const rows = text === null ? [] : parseBoard(text).rows;
+  const row = rows.find(candidate => String(candidate.number) === String(active.plan.fields.board)) ?? null;
+  const mates = row?.milestone ? rows.filter(candidate => candidate.milestone === row.milestone && candidate.number !== row.number) : [];
+  return { row, mates };
+}
+
+const risky = active => active.plan.risk !== 'none' || active.plan.tasks.some(task => task.risk !== 'none');
+
+// Whether this plan carries its review to a later plan of its milestone:
+// its row is tagged, no risk is set, another row of the milestone is not
+// done, and the milestone's unreviewed lines (this plan's diff and the
+// recorded diffs of its carried plans) are under review.minLines.
+export function checkpoint(ctx, active) {
+  const own = lineCount(diffStat(ctx, reviewRange(ctx, active).base));
+  const { row, mates } = milestoneOf(ctx, active);
+  if (!row?.milestone) return { action: 'review', lines: own, carried: [] };
+  const carried = carriedPlans(ctx, mates);
+  let lines = own;
+  for (const entry of carried) {
+    if (!entry.base) fail(`board row ${entry.row}'s plan ${entry.plan} carried with no **Range:** base`);
+    lines += lineCount(diffStat(ctx, entry.base, entry.files));
+  }
+  const open = mates.some(mate => mate.state !== 'done');
+  const carry = !risky(active) && open && lines < ctx.config.review.minLines;
+  return { action: carry ? 'carry' : 'review', lines, carried };
 }
 
 export function requiredTier(ctx, active, files) {

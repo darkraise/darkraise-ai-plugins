@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance } from './approval.mjs';
 import { boardCounts, parseBoard } from './board.mjs';
+import { carriedPlans } from './carry.mjs';
 import { gateStates, gateSummary } from './checks.mjs';
 import { contextSize, formatTokens } from './context.mjs';
 import { nextTask, parsePlan, sectionText, taskStates, taskText } from './plan.mjs';
@@ -55,6 +56,8 @@ export function buildModel(ctx) {
     board: board && { counts: boardCounts(board), row: null },
     context: null,
     workers: Object.values(state.workers ?? {}),
+    // Plans that shipped carried, whose review a later plan of the milestone owes.
+    carried: board ? carriedPlans(ctx, board.rows).map(({ row, plan }) => ({ row, plan })) : [],
     checks: [],
     next: '/dflow:plan — no plan is active on this branch',
   };
@@ -130,6 +133,7 @@ export function statusLines(model) {
     const counts = Object.entries(model.board.counts).map(([state, count]) => `${count} ${state}`).join(' · ') || 'empty';
     lines.push(`Board   ${model.board.row ? `#${model.board.row.number} ${model.board.row.state} · ` : ''}${counts}`);
   }
+  for (const entry of model.carried ?? []) lines.push(`Carried #${entry.row} ${entry.plan}: unreviewed until its milestone's last plan reviews it`);
   if (model.context) lines.push(`Context ${formatTokens(model.context.tokens)}${model.context.window ? ` of ${formatTokens(model.context.window)}` : ''} · resets at ${formatTokens(model.context.resetAt)}`);
   for (const check of model.checks) lines.push(`Check   ${check}`);
   lines.push(`Next    ${model.next}`);

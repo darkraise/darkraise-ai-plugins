@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { head, relative } from '../repo.mjs';
-import { addFinding, buildPack, diffTier, factLines, findingLine, quotePresent, updateFindings, writePack } from '../review.mjs';
+import { addFinding, buildPack, checkpoint, diffTier, factLines, findingLine, milestoneOf, quotePresent, updateFindings, writePack } from '../review.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
 import { LENSES, planHash } from '../plan.mjs';
@@ -15,6 +15,12 @@ function taskOption(value) {
 
 function pack(ctx, active, argv, out) {
   const { values } = parseArgs({ args: argv, options: { json: { type: 'boolean' } } });
+  const point = checkpoint(ctx, active);
+  if (point.action === 'carry') {
+    if (values.json) out(JSON.stringify(point, null, 2));
+    else out(`carried: ${point.lines} unreviewed line(s) in milestone ${milestoneOf(ctx, active).row.milestone}, under the ${ctx.config.review.minLines}-line minimum, and another row of it is open. No pack: \`dflow ship\` ships this plan without a review, and the milestone's last plan reviews it.`);
+    return 0;
+  }
   const built = buildPack(ctx, active);
   if (values.json) {
     out(JSON.stringify(built, null, 2));
