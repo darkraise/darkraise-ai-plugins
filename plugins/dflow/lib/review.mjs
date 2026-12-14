@@ -3,7 +3,6 @@ import path from 'node:path';
 import { amendedAcceptance, amendedFiles, amendedVerify, approvedPlan } from './approval.mjs';
 import { sectionText } from './plan.mjs';
 import { baseCommit, currentBranch, defaultBranch, relative } from './repo.mjs';
-import { planState, loadState } from './state.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
 import { isTestFile, weakenedTests } from './tests-check.mjs';
 import { fail, gitList, gitOut, matchesAny, readText, shortSha, withLock, writeJson } from './util.mjs';
@@ -11,14 +10,9 @@ import { fail, gitList, gitOut, matchesAny, readText, shortSha, withLock, writeJ
 export const SEVERITIES = ['blocking', 'should', 'nit'];
 const OWN = ':(exclude)docs/dflow';
 
-// The commits a review covers: one task's commit, or the plan's branch since
-// it left the default branch (since approval, when built on the default branch).
-export function reviewRange(ctx, active, taskNumber) {
-  if (taskNumber !== undefined) {
-    const commit = planState(loadState(ctx.paths), active.slug).tasks[taskNumber]?.commit;
-    if (!commit) fail(`Task ${taskNumber} has no recorded commit`);
-    return { base: `${commit}^`, head: commit };
-  }
+// The commits a review covers: the plan's branch since it left the default
+// branch (since approval, when built on the default branch).
+export function reviewRange(ctx, active) {
   const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
   if (!base) fail('no base commit: the plan is neither on a branch off the default branch nor approved');
   return { base, head: 'HEAD' };
@@ -64,15 +58,14 @@ export function requiredTier(ctx, active, files) {
 }
 
 // The tier the diff needs, without the rest of the pack.
-export function diffTier(ctx, active, taskNumber) {
-  const range = reviewRange(ctx, active, taskNumber);
-  return taskNumber === undefined ? requiredTier(ctx, active, numstat(ctx, range)) : 1;
+export function diffTier(ctx, active) {
+  return requiredTier(ctx, active, numstat(ctx, reviewRange(ctx, active)));
 }
 
-export function buildPack(ctx, active, taskNumber) {
-  const range = reviewRange(ctx, active, taskNumber);
+export function buildPack(ctx, active) {
+  const range = reviewRange(ctx, active);
   const files = numstat(ctx, range);
-  const tasks = taskNumber === undefined ? active.plan.tasks : active.plan.tasks.filter(task => task.number === taskNumber);
+  const tasks = active.plan.tasks;
   const planned = tasks.flatMap(task => task.files);
   const testFiles = files.filter(entry => isTestFile(ctx.config, entry.file));
   const sourceFiles = files.filter(entry => !isTestFile(ctx.config, entry.file));
@@ -85,22 +78,21 @@ export function buildPack(ctx, active, taskNumber) {
   const ratio = sourceLines ? testLines / sourceLines : (testLines ? Infinity : 0);
   const pack = {
     plan: active.rel,
-    task: taskNumber ?? null,
     range,
-    tier: taskNumber === undefined ? requiredTier(ctx, active, files) : 1,
+    tier: requiredTier(ctx, active, files),
     files,
     lines: files.reduce((sum, entry) => sum + entry.added + entry.deleted, 0),
     facts: {
       outsidePlan: files.map(entry => entry.file).filter(file => !matchesAny(planned, file)),
-      amendedVerify: amendedVerify(ctx, active).filter(entry => taskNumber === undefined || entry.task === taskNumber),
-      amendedFiles: amendedFiles(ctx, active).filter(entry => taskNumber === undefined || entry.task === taskNumber),
-      amendedAcceptance: taskNumber === undefined ? amendedAcceptance(ctx, active) : [],
+      amendedVerify: amendedVerify(ctx, active),
+      amendedFiles: amendedFiles(ctx, active),
+      amendedAcceptance: amendedAcceptance(ctx, active),
       weakenedTests: weakenedTests(ctx, [diffRange]),
       tests: { testLines, sourceLines, ratio, newTestFiles: testFiles.filter(entry => newFiles.has(entry.file)).length, overBudget: ratio > ctx.config.tests.maxRatio },
       suite: growth && { ...growth, overBudget: growth.growth > ctx.config.tests.maxSuiteGrowth },
       todos: added.filter(line => /\b(TODO|FIXME|XXX)\b/.test(line)).length,
       configuration: gitList(ctx.root, ['diff', '--name-only', '--no-renames', '-z', diffRange, '--', 'docs/dflow']).filter(file => !file.endsWith('.md')),
-      deviations: active.plan.log.filter(entry => 'XWVA'.includes(entry.kind) && (taskNumber === undefined || entry.task === taskNumber)),
+      deviations: active.plan.log.filter(entry => 'XWVA'.includes(entry.kind)),
     },
   };
   return pack;
@@ -127,8 +119,8 @@ export function factLines(pack) {
 
 export function writePack(ctx, active, pack) {
   const { plan } = active;
-  const file = path.join(ctx.paths.stateDir, 'review', active.slug, pack.task ? `pack-task-${pack.task}.md` : 'pack.md');
-  const scope = pack.task ? `Task ${pack.task} of ${plan.title}` : plan.title;
+  const file = path.join(ctx.paths.stateDir, 'review', active.slug, 'pack.md');
+  const scope = plan.title;
   const text = [
     `# Review pack: ${scope}`,
     '',

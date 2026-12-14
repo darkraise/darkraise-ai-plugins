@@ -52,8 +52,8 @@ test('task state follows ticks, the log and the dependency order', () => {
   assert.equal(blockedTasks(parsePlan(text)).get(1), 'no API key');
 
   text = appendLog(text, { date: '2026-11-13', task: 1, kind: 'U', message: 'key issued' });
-  tasks = taskStates(parsePlan(text), { tasks: { 1: { state: 'wip', attempts: 2 } } });
-  assert.deepEqual(tasks.map(task => [task.state, task.ready]), [['wip', true], ['todo', false]]);
+  tasks = taskStates(parsePlan(text));
+  assert.deepEqual(tasks.map(task => [task.state, task.ready]), [['todo', true], ['todo', false]]);
 
   tasks = taskStates(parsePlan(tickTask(text, 1)), {});
   assert.deepEqual(tasks.map(task => task.state), ['done', 'todo']);
@@ -88,3 +88,12 @@ test('a heading at the task level that is not a task ends the task', () => {
   assert.equal(tickTask(PLAN.replace('## Log', '### Rollout checklist\n- [ ] announce it\n\n## Log'), 2).includes('- [ ] announce it'), true);
 });
 
+
+test('the only task states are todo, done and blocked, whatever the state file holds', () => {
+  const three = PLAN.replace('## Log', '### Task 3: Tidy\n**Files:** src/tidy.mjs · **After:** — · **Run:** inline · **Size:** S\n- [ ] Implement it\n\n## Log');
+  const text = appendLog(tickTask(three, 1), { date: '2026-11-12', task: 2, kind: 'B', message: 'no API key' });
+  const tasks = taskStates(parsePlan(text), { tasks: { 1: { state: 'done', reviewPending: true }, 3: { state: 'wip', attempts: 2 } } });
+  assert.deepEqual(tasks.map(task => task.state), ['done', 'blocked', 'todo']);
+  assert.equal(tasks.some(task => 'attempts' in task), false);
+  assert.equal(nextTask(tasks).number, 3);
+});

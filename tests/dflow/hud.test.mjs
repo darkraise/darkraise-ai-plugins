@@ -24,7 +24,7 @@ test('the CLI rewrites hud.json on every state change', t => {
   const root = makeProject(t);
   dflow(root, ['next']);
   let model = hud(root);
-  assert.deepEqual([model.plan.title, model.plan.done, model.plan.total, model.plan.current.state], ['Rate-limit meter', 0, 2, 'wip']);
+  assert.deepEqual([model.plan.title, model.plan.done, model.plan.total, model.plan.current.state], ['Rate-limit meter', 0, 2, 'todo']);
   assert.deepEqual([model.gates, model.review.recorded, model.board.row.state], [null, null, 'planned']);
 
   write(root, 'src/limit.mjs', '1\n');

@@ -6,7 +6,7 @@ import { gateStates, gateSummary } from './checks.mjs';
 import { contextSize, formatTokens } from './context.mjs';
 import { nextTask, parsePlan, sectionText, taskStates, taskText } from './plan.mjs';
 import { currentBranch, head, listPlans, relative } from './repo.mjs';
-import { loadState, planState, readEvents } from './state.mjs';
+import { loadState, planState } from './state.mjs';
 import { capLines, nowIso, readJson, readText, shortSha, writeJson } from './util.mjs';
 
 export function loadPlan(ctx, file) {
@@ -63,7 +63,7 @@ export function buildModel(ctx) {
   if (!active) return model;
 
   const record = planState(state, active.slug);
-  const tasks = taskStates(active.plan, record);
+  const tasks = taskStates(active.plan);
   const upcoming = nextTask(tasks);
   const done = tasks.filter(task => task.done).length;
   const findings = loadFindings(ctx, active.slug);
@@ -76,7 +76,7 @@ export function buildModel(ctx) {
     total: tasks.length,
     done,
     blocked: tasks.filter(task => task.state === 'blocked').map(task => ({ number: task.number, reason: task.blockedReason })),
-    current: upcoming && { number: upcoming.number, title: upcoming.title, state: upcoming.state, attempts: upcoming.attempts },
+    current: upcoming && { number: upcoming.number, title: upcoming.title, state: upcoming.state },
     tasks: tasks.map(task => ({ number: task.number, title: task.title, state: task.state, run: task.run })),
     allDone: tasks.length > 0 && done === tasks.length,
   };
@@ -91,16 +91,9 @@ export function buildModel(ctx) {
     if (row) model.board.row = { number: row.number, state: row.state };
   }
 
-  for (const number of unrecordedTicks(ctx, active)) model.checks.push(`Task ${number} is ticked without a recorded \`dflow done\``);
   for (const change of amendedAcceptance(ctx, active).filter(entry => !entry.logged)) model.checks.push(`Acceptance ${change.id} changed after approval with no record of the owner agreeing; ship refuses it`);
   model.next = recommend(model, ctx);
   return model;
-}
-
-// Only `dflow done` runs verify, so a box ticked any other way opens no gate.
-export function unrecordedTicks(ctx, active) {
-  const recorded = new Set(readEvents(ctx.paths).filter(event => event.plan === active.slug && event.event === 'done').map(event => event.task));
-  return active.plan.tasks.filter(task => task.done && !recorded.has(task.number)).map(task => task.number);
 }
 
 function recommend(model, ctx) {
@@ -124,7 +117,7 @@ export function statusLines(model) {
     lines.push(`dflow · no active plan on ${model.branch ?? 'a detached head'}`);
   } else {
     lines.push(`dflow · ${plan.title} · ${model.branch}`);
-    const current = plan.current ? ` · Task ${plan.current.number} ${plan.current.state}${plan.current.attempts ? ` (verify failed ${plan.current.attempts}×)` : ''}` : '';
+    const current = plan.current ? ` · Task ${plan.current.number} ${plan.current.state}` : '';
     const blocked = plan.blocked.length ? ` · ${plan.blocked.length} blocked` : '';
     lines.push(`Plan    ${plan.done}/${plan.total} done${current}${blocked} · ${plan.file}`);
     for (const task of plan.blocked) lines.push(`Blocked Task ${task.number}: ${task.reason}`);

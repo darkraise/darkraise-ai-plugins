@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { parseBoard } from '../board.mjs';
 import { parsePlan, taskStates } from '../plan.mjs';
 import { head, relative } from '../repo.mjs';
-import { appendEvent, loadState, planState, updateState, taskRecord } from '../state.mjs';
+import { loadState, updateState } from '../state.mjs';
 import { refreshHud, taskBrief } from '../status.mjs';
 import { fail, git, gitOut, mustGit, readText, shortSha } from '../util.mjs';
 import { requireActive } from './next.mjs';
@@ -40,7 +40,7 @@ function wave(ctx, argv, out) {
   const { values } = parseArgs({ args: argv, options: { json: { type: 'boolean' } } });
   const state = loadState(ctx.paths);
   const active = requireActive(ctx, state);
-  const tasks = taskStates(active.plan, planState(state, active.slug));
+  const tasks = taskStates(active.plan);
   const ready = readyWave(tasks, state.workers ?? {});
   if (values.json) {
     out(JSON.stringify(ready.map(task => ({ number: task.number, title: task.title, size: task.size, files: task.files }))));
@@ -77,7 +77,7 @@ function add(ctx, argv, out) {
   if (!Number.isInteger(number)) fail('usage: dflow worktree add <N>');
   const state = loadState(ctx.paths);
   const active = requireActive(ctx, state);
-  const task = taskStates(active.plan, planState(state, active.slug)).find(candidate => candidate.number === number);
+  const task = taskStates(active.plan).find(candidate => candidate.number === number);
   if (!task) fail(`${active.rel} has no Task ${number}`);
   if (!task.ready) fail(`Task ${number} is not ready (${task.state})`);
   state.workers ??= {};
@@ -94,11 +94,6 @@ function add(ctx, argv, out) {
   updateState(ctx.paths, fresh => {
     fresh.workers ??= {};
     fresh.workers[number] = worker;
-    const record = taskRecord(fresh, active.slug, number);
-    if (record.state !== 'wip') {
-      record.state = 'wip';
-      appendEvent(ctx, { plan: active.slug, event: 'wip', task: number });
-    }
   });
   out(`Read ${brief} and do the task it describes.`);
   refreshHud(ctx);

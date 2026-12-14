@@ -1,7 +1,6 @@
 ---
 name: review
-description: Use when every task of a dflow plan is done and before it ships, or to review one risky task - sizes the review to the diff, gets an independent review whose findings carry reproducible evidence, and fixes only what reproduces.
-argument-hint: "[--task <N>]"
+description: Use when every task of a dflow plan is done and before it ships - sizes the review to the diff, gets an independent review whose findings carry reproducible evidence, and fixes only what reproduces.
 ---
 
 # Review
