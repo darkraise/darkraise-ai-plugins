@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance } from './approval.mjs';
 import { boardCounts, parseBoard } from './board.mjs';
-import { carriedPlans } from './carry.mjs';
+import { carriedPlans, lastOfProgramme } from './carry.mjs';
 import { gateStates, gateSummary } from './checks.mjs';
 import { contextSize, formatTokens } from './context.mjs';
 import { nextTask, parsePlan, sectionText, taskStates, taskText } from './plan.mjs';
@@ -86,12 +86,15 @@ export function buildModel(ctx) {
   model.gates = gateSummary(gateStates(ctx, record, sha), sha);
   model.review = {
     recorded: record.review ?? null,
+    final: record.finalReview ?? null,
     open: open.length,
     blocking: open.filter(finding => finding.severity === 'blocking').length,
   };
   if (board) {
     const row = board.rows.find(candidate => String(candidate.number) === String(active.plan.fields.board));
     if (row) model.board.row = { number: row.number, state: row.state };
+    // The programme's last open row ends with the final in place of its ship.
+    if (lastOfProgramme(ctx, board.rows, row)) model.final = { row: row.number };
   }
 
   for (const change of amendedAcceptance(ctx, active).filter(entry => !entry.logged)) model.checks.push(`Acceptance ${change.id} changed after approval with no record of the owner agreeing; ship refuses it`);
@@ -107,8 +110,10 @@ function recommend(model, ctx) {
     return `every remaining task is blocked or waits on a blocked task; resolve: ${plan.blocked.map(task => `Task ${task.number}`).join(', ')}`;
   }
   if (model.review.blocking) return `fix ${model.review.blocking} blocking finding(s), then dflow review verify`;
+  if (model.final && (!model.review.recorded || !model.review.final)) return `/dflow:review --final, then dflow ship --final — row ${model.final.row} is the programme's last open row`;
   if (!model.review.recorded) return '/dflow:review — every task is done';
   if (model.checks.length) return `resolve before shipping: ${model.checks[0]}`;
+  if (model.final) return 'dflow ship --final — it runs every gate, the final ones too';
   if (ctx.config.gates.length && (!model.gates || !model.gates.ok || model.gates.stale)) return '/dflow:ship — it runs the gates that have not passed on this code';
   return '/dflow:ship';
 }

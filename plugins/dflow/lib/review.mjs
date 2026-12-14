@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance, approvedPlan } from './approval.mjs';
 import { parseBoard } from './board.mjs';
-import { carriedPlans, diffStat, lineCount } from './carry.mjs';
-import { sectionText } from './plan.mjs';
+import { carriedPlans, diffStat, lastOfProgramme, lineCount, programme, readRange, rowList } from './carry.mjs';
+import { parsePlan, sectionText } from './plan.mjs';
 import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
 import { weakenedTests } from './tests-check.mjs';
@@ -119,29 +119,114 @@ export function reviewScope(ctx, active) {
   let range = own;
   let files = ownFiles;
   if (carried.length) {
-    for (const entry of carried) {
-      if (!entry.base || !resolves(ctx, entry.base)) fail(`board row ${entry.row}'s plan ${entry.plan} carried from base ${entry.base ?? '(none recorded)'}, which git cannot resolve; the review that covers it counts from that base`);
-    }
-    const base = gitOut(ctx.root, ['merge-base', '--octopus', own.base, ...carried.map(entry => entry.base)]);
-    if (!base) fail(`git finds no common base for ${[own.base, ...carried.map(entry => entry.base)].map(shortSha).join(', ')}`);
+    const base = oldestBase(ctx, [{ row: '(this plan)', plan: active.rel, base: own.base }, ...carried]);
     range = { base, head: own.head };
     files = diffStat(ctx, base, [...new Set([...ownFiles.map(entry => entry.file), ...carried.flatMap(entry => entry.files)])]);
   }
-  const scope = { own, ownFiles, range, carried, files, lines: lineCount(files), tier: requiredTier(ctx, active, files) };
-  const max = ctx.config.review.maxLines;
-  if (scope.lines > max) {
-    const taken = new Set();
-    const take = names => files.filter(entry => names.includes(entry.file) && !taken.has(entry.file) && taken.add(entry.file));
-    const groups = carried.map(entry => take(entry.files));
-    groups.push(files.filter(entry => !taken.has(entry.file)));
-    scope.parts = splitParts(groups, max);
-  }
-  return scope;
+  return withParts(ctx, { own, ownFiles, range, carried, files, lines: lineCount(files), tier: requiredTier(ctx, active, files) });
 }
 
-// The tier the review needs, without the rest of the pack.
-export function diffTier(ctx, active) {
-  return reviewScope(ctx, active).tier;
+// The parts of a scope over review.maxLines: each carried plan's files, then
+// the rest.
+function withParts(ctx, scope) {
+  const max = ctx.config.review.maxLines;
+  if (scope.lines <= max) return scope;
+  const taken = new Set();
+  const take = names => scope.files.filter(entry => names.includes(entry.file) && !taken.has(entry.file) && taken.add(entry.file));
+  const groups = scope.carried.map(entry => take(entry.files));
+  groups.push(scope.files.filter(entry => !taken.has(entry.file)));
+  return { ...scope, parts: splitParts(groups, max) };
+}
+
+// The oldest of the bases, each of which git has to resolve.
+function oldestBase(ctx, entries) {
+  for (const entry of entries) {
+    if (!entry.base || !resolves(ctx, entry.base)) fail(`board row ${entry.row}'s plan ${entry.plan} records the base ${entry.base ?? '(none)'}, which git cannot resolve; the review that covers it counts from that base`);
+  }
+  const base = gitOut(ctx.root, ['merge-base', '--octopus', ...entries.map(entry => entry.base)]);
+  if (!base) fail(`git finds no common base for ${entries.map(entry => shortSha(entry.base)).join(', ')}`);
+  return base;
+}
+
+// The paths the Design's `Interfaces:` lines name: a token with a slash or a
+// file extension, without a `:symbol` after it.
+export function interfaceFiles(plan) {
+  const files = [];
+  let inside = false;
+  for (const line of sectionText(plan, 'design')) {
+    if (/^\s*[-*] /.test(line)) inside = /^\s*[-*] +Interfaces:/i.test(line);
+    else if (!/^\s/.test(line)) inside = false;
+    if (!inside) continue;
+    for (const token of line.replace(/^\s*[-*] +Interfaces:/i, '').split(/[\s`,;()]+/)) {
+      const file = token.split(':')[0].replace(/[.]+$/, '');
+      if (/^[\w.-]+(\/[\w.-]+)*$/.test(file) && (file.includes('/') || /\.[A-Za-z0-9]+$/.test(file))) files.push(file);
+    }
+  }
+  return files;
+}
+
+// The final review of the programme, run on its last open row: from the
+// oldest base of the programme's plans, the files more than one plan changed
+// and the files their Designs name as interfaces, plus, whole, every carried
+// plan no review has named.
+export function finalScope(ctx, active) {
+  const { row, rows } = milestoneOf(ctx, active);
+  if (!row?.milestone) fail('an untagged plan is its own programme: `dflow ship` reviews it and runs every gate, so it has no final');
+  const members = programme(ctx, rows);
+  if (!lastOfProgramme(ctx, rows, row)) fail(`the final runs on the programme's last open row; ${rowList(members.filter(member => member.number !== row.number && member.state !== 'done').map(member => member.number))} still open`);
+  const own = reviewRange(ctx, active);
+  const plans = [{ row: row.number, plan: active.rel, parsed: active.plan, base: own.base, files: numstat(ctx, own).map(entry => entry.file) }];
+  for (const member of members.filter(candidate => candidate.number !== row.number)) {
+    const parsed = parsePlan(readText(path.join(ctx.root, member.assigned)) ?? '');
+    const range = readRange(parsed.fields.range);
+    if (!range) fail(`board row ${member.number}'s plan ${member.assigned} records no **Range:**; the final counts from it`);
+    plans.push({ row: member.number, plan: member.assigned, parsed, base: range.base, files: range.files });
+  }
+  const base = oldestBase(ctx, plans);
+  const counts = new Map();
+  for (const file of plans.flatMap(entry => entry.files)) counts.set(file, (counts.get(file) ?? 0) + 1);
+  const carried = carriedPlans(ctx, members.filter(member => member.number !== row.number));
+  const wanted = new Set([
+    ...[...counts].filter(([, count]) => count > 1).map(([file]) => file),
+    ...plans.flatMap(entry => interfaceFiles(entry.parsed)),
+    ...carried.flatMap(entry => entry.files),
+  ]);
+  const files = diffStat(ctx, base, [...wanted]);
+  return withParts(ctx, {
+    final: true,
+    rows: members.map(member => member.number).sort((left, right) => left - right),
+    plans: plans.map(({ row: number, plan }) => ({ row: number, plan })),
+    range: { base, head: 'HEAD' },
+    carried,
+    files,
+    lines: lineCount(files),
+    tier: requiredTier(ctx, active, files),
+    risk: plans.some(entry => entry.parsed.risk !== 'none' || entry.parsed.tasks.some(task => task.risk !== 'none')),
+  });
+}
+
+export function writeFinalPack(ctx, active, scope) {
+  const file = path.join(ctx.paths.stateDir, 'review', active.slug, 'final-pack.md');
+  const text = [
+    `# Final review pack: the programme of rows ${rowList(scope.rows)}`,
+    '',
+    `Run on ${active.rel} · tier ${scope.tier} · ${scope.files.length} files, ${scope.lines} changed lines`,
+    `Diff: \`git diff ${shortSha(scope.range.base)}..${scope.range.head} -- <each file under Files>\``,
+    '',
+    'Each plan\'s own review read its whole diff. Look at the seams between the plans: the files more than one of them changed and the interfaces their Designs name. A carried plan below was never reviewed; read it whole.',
+    '',
+    '## Plans',
+    ...scope.plans.map(entry => `- #${entry.row} ${entry.plan}`),
+    '',
+    ...(scope.carried.length ? ['## Carried plans no review has named', ...scope.carried.map(entry => `- #${entry.row} ${entry.plan}, from ${shortSha(entry.base)}: ${entry.files.join(', ')}`), ''] : []),
+    ...(scope.parts ? ['## Parts (each within review.maxLines unless one file is over it)', ...scope.parts.map(part => `- Part ${part.n}, ${part.lines} lines: ${part.files.join(', ')}`), ''] : []),
+    '## Files',
+    ...scope.files.map(entry => `- ${entry.file} (+${entry.added} −${entry.deleted})`),
+    '',
+  ].join('\n');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return relative(ctx.root, file);
 }
 
 export function buildPack(ctx, active) {
