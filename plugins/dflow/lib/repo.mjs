@@ -5,6 +5,8 @@ import { fail, git, gitOut, mustGit, readJson } from './util.mjs';
 export const DEFAULTS = {
   defaultBranch: null,
   gates: [],
+  // Seconds a gate or an acceptance command may run when it states no budget.
+  gateTimeout: 300,
   budgets: { 'project.md': 150, 'gotchas.md': 100 },
   context: { resetAt: 150000 },
   review: { tier0Lines: 40, tier2Lines: 800, tier2Files: 25 },

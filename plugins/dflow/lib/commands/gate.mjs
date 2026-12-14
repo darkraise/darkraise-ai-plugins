@@ -13,13 +13,18 @@ import { fail, nowIso, shortSha, tail } from '../util.mjs';
 // while nothing the gate covers has changed, and a gate with `paths` that
 // this branch does not touch has nothing to prove. It stops running at the
 // first gate that fails, since the gates are listed cheapest first.
-export async function runGates(ctx, { names = [], force = false, keepGoing = false, out }) {
+export async function runGates(ctx, { names = [], force = false, keepGoing = false, final = false, out }) {
   const all = ctx.config.gates;
+  // A check CI cannot run has no default budget, and says why it is local.
+  for (const gate of all.filter(candidate => candidate.ci === false)) {
+    if (!gate.why) fail(`gate ${gate.name} has "ci": false but no "why": say why CI cannot run it`);
+    if (!gate.timeout) fail(`gate ${gate.name} has "ci": false but no "timeout": give it its own budget in seconds`);
+  }
   const unknown = names.filter(name => !all.some(gate => gate.name === name));
   if (unknown.length) fail(`no gate named ${unknown.join(', ')}; configured: ${all.map(gate => gate.name).join(', ') || 'none'}`);
   const state = loadState(ctx.paths);
   const active = activePlan(ctx, state);
-  const states = gateStates(ctx, active && planState(state, active.slug));
+  const states = gateStates(ctx, active && planState(state, active.slug), head(ctx.root), { final: final || names.length > 0 });
   const selected = names.length ? states.filter(entry => names.includes(entry.gate.name)) : states;
   const results = [];
   const changes = () => uncommitted(ctx).map(entry => `${entry.code} ${entry.file}`);
@@ -56,7 +61,8 @@ export async function runGates(ctx, { names = [], force = false, keepGoing = fal
       out(`skip  ${gate.name} (not run: ${stopped} failed)`);
       continue;
     }
-    const result = await runCommand(gate.cmd, { cwd: ctx.root, timeoutSeconds: gate.timeout ?? 900, logFile, env: ctx.env });
+    const budget = gate.timeout ?? ctx.config.gateTimeout;
+    const result = await runCommand(gate.cmd, { cwd: ctx.root, timeoutSeconds: budget, logFile, env: ctx.env });
     const matched = !green || !result.ok || green.test(result.output);
     results.push({ name: gate.name, ok: result.ok && matched, seconds: Number(result.seconds.toFixed(1)) });
     if (result.ok && matched) {
@@ -66,7 +72,7 @@ export async function runGates(ctx, { names = [], force = false, keepGoing = fal
     if (!keepGoing) stopped = gate.name;
     out(result.ok
       ? `FAIL  ${gate.name}: output does not match green /${gate.green}/ (${result.seconds.toFixed(1)}s)`
-      : `FAIL  ${gate.name}: \`${gate.cmd}\` ${result.timedOut ? `timed out after ${gate.timeout ?? 900}s` : `exited ${result.status}`} (${result.seconds.toFixed(1)}s)`);
+      : `FAIL  ${gate.name}: \`${gate.cmd}\` ${result.timedOut ? `timed out after ${budget}s${gate.timeout ? '' : '; set `timeout` (seconds) on the gate in docs/dflow/config.json if it needs longer'}` : `exited ${result.status}`} (${result.seconds.toFixed(1)}s)`);
     for (const line of tail(result.output, 30)) out(`      ${line}`);
     out(`      full log: ${relative(ctx.root, logFile)}`);
   }
@@ -101,7 +107,7 @@ export async function runGates(ctx, { names = [], force = false, keepGoing = fal
 export async function run(ctx, argv, { out }) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
-    options: { force: { type: 'boolean' }, 'keep-going': { type: 'boolean' } },
+    options: { force: { type: 'boolean' }, 'keep-going': { type: 'boolean' }, final: { type: 'boolean' } },
   });
-  return (await runGates(ctx, { names: positionals, force: values.force, keepGoing: values['keep-going'], out })) ? 0 : 1;
+  return (await runGates(ctx, { names: positionals, force: values.force, keepGoing: values['keep-going'], final: values.final, out })) ? 0 : 1;
 }

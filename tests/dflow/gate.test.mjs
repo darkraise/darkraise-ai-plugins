@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { DEFAULTS } from '../../plugins/dflow/lib/repo.mjs';
 import { dflow, git, makeProject, write } from './helpers.mjs';
 
 const CONFIG = { gates: [{ name: 'lint', cmd: 'node lint.mjs' }, { name: 'test', cmd: 'node suite.mjs' }] };
@@ -194,4 +195,43 @@ test('green matches any line of the output, not only the first', t => {
   const r = dflow(root, ['gate']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^ok {4}summary/m);
+});
+
+test('a gate with no timeout is stopped at the default budget, and the message names the key to set', t => {
+  assert.equal(DEFAULTS.gateTimeout, 300);
+  const root = makeProject(t, { config: { gateTimeout: 1, gates: [{ name: 'slow', cmd: 'node suite.mjs' }] } });
+  write(root, 'suite.mjs', 'setTimeout(() => {}, 20000);\n');
+  const started = Date.now();
+  const result = dflow(root, ['gate']);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /^FAIL {2}slow: `node suite\.mjs` timed out after 1s/m);
+  assert.match(result.stdout, /set `timeout`/);
+  assert.ok(Date.now() - started < 15000);
+});
+
+test('a final gate runs only under --final', t => {
+  const root = makeProject(t, { config: counted('test', { name: 'e2e', cmd: 'node suite.mjs e2e', when: 'final' }) });
+  write(root, 'suite.mjs', COUNTED);
+  assert.equal(dflow(root, ['gate']).status, 0);
+  assert.deepEqual(runs(root), ['test']);
+  assert.equal(dflow(root, ['gate', '--final']).status, 0);
+  assert.deepEqual(runs(root), ['test', 'e2e']);
+});
+
+test('a gate CI cannot run needs a reason and its own budget, checked before anything runs', t => {
+  const cases = [
+    [{ name: 'perf', cmd: 'node suite.mjs perf', ci: false, timeout: 60 }, /perf.*why/],
+    [{ name: 'perf', cmd: 'node suite.mjs perf', ci: false, why: 'it needs the GPU box' }, /perf.*timeout/],
+  ];
+  for (const [gate, message] of cases) {
+    const root = makeProject(t, { config: counted('test', gate) });
+    write(root, 'suite.mjs', COUNTED);
+    const result = dflow(root, ['gate']);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.deepEqual(runs(root), []);
+  }
+  const root = makeProject(t, { config: counted('test', { name: 'perf', cmd: 'node suite.mjs perf', ci: false, why: 'it needs the GPU box', timeout: 60 }) });
+  write(root, 'suite.mjs', COUNTED);
+  assert.equal(dflow(root, ['gate']).status, 0);
 });
