@@ -121,18 +121,20 @@ test('the plan-panel workflow runs a reviewer per lens and one judge, and names 
     calls.push({ prompt, ...options });
     return options.schema.properties.recorded ? { recorded: [`F${calls.length}`] } : { confirmed: ['F1'], refuted: ['F2'] };
   };
-  const result = await run({ plan: 'docs/dflow/plans/p.md', lenses }, agent);
+  const panel = '/plugins/dflow/skills/plan/panel.md';
+  await assert.rejects(run({ plan: 'p.md', lenses }, agent), /panel/);
+  const result = await run({ plan: 'docs/dflow/plans/p.md', lenses, panel }, agent);
   assert.deepEqual(result, { complete: true, lenses, missingLenses: [], recorded: ['F1', 'F2', 'F3', 'F4', 'F5'], confirmed: ['F1'], refuted: ['F2'] });
   assert.deepEqual(calls.map(call => [call.agentType, call.model, call.effort]), Array(6).fill(['dflow:reviewer', 'opus', 'high']));
   for (const [index, lens] of lenses.entries()) {
-    assert.match(calls[index].prompt, /skills\/plan\/panel\.md/);
+    assert.ok(calls[index].prompt.includes(`Read the heading \`## ${lens}\` of ${panel}`), calls[index].prompt);
     assert.match(calls[index].prompt, new RegExp(`## ${lens}\\b`));
     assert.match(calls[index].prompt, new RegExp(`--lens ${lens}\\b`));
   }
   assert.match(calls[5].prompt, /dflow review judge/);
 
   const failing = async (prompt, options) => (options.label === 'lens:design' ? null : agent(prompt, options));
-  const partial = await run({ plan: 'p.md', lenses }, failing);
+  const partial = await run({ plan: 'p.md', lenses, panel }, failing);
   assert.deepEqual([partial.complete, partial.missingLenses, partial.lenses], [false, ['design'], lenses.filter(lens => lens !== 'design')]);
   await assert.rejects(run(undefined, agent), /plan-panel needs args/);
 });

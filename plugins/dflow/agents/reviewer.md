@@ -36,7 +36,7 @@ You change no file. Bash is for reading, searching and running evidence commands
 
 ## A plan panel
 
-Given a plan document and a lens instead of a pack, read that lens's heading in the plan skill's `panel.md` and review the plan through it alone. The same rules apply: cite the plan line, quote it, and pass `--lens <lens>`. Given the judge's role instead, rule each recorded finding with `dflow review judge` and record none.
+Given a plan document and a lens instead of a pack, read that lens's heading in the `panel.md` file your prompt names and review the plan through it alone. The same rules apply: cite the plan line, quote it, and pass `--lens <lens>`. Given the judge's role instead, rule each recorded finding with `dflow review judge` and record none.
 
 ## Your reply
 

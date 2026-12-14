@@ -200,7 +200,8 @@ export function lintPlan(plan) {
   if (!plan.title) errors.push('no title: the first line must be `# <title>`');
   if (placeholder(plan.fields.goal)) errors.push('Goal is empty');
   // A plan approved before the panel existed carries no Asked line.
-  if (!plan.fields.approved && placeholder(plan.fields.asked)) errors.push('Asked is empty: list what the owner asked for, numbered, so each Acceptance line can cite it');
+  // The template numbers its placeholder: `1. …` is as empty as `…`.
+  if (!plan.fields.approved && placeholder((plan.fields.asked ?? '').replace(/\b[0-9]+\.\s*/g, ''))) errors.push('Asked is empty: list what the owner asked for, numbered, so each Acceptance line can cite it');
   if (placeholder(plan.fields.branch)) errors.push('Branch is empty');
   if (plan.fields.docs === undefined || placeholder(plan.fields.docs)) errors.push('Docs is empty: name the living docs this change invalidates, or `none — <reason>`');
   else if (/^none\b/i.test(plan.fields.docs) && !/^none\s*[—-]\s*\S/i.test(plan.fields.docs)) errors.push('Docs is `none` without a reason: write `none — <reason>`');

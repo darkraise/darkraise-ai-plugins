@@ -14,7 +14,7 @@ import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
 import { git, gitOut, mustGit, readText, shortSha, tail, today } from '../util.mjs';
 import { diagnose } from './doctor.mjs';
-import { runGates } from './gate.mjs';
+import { gateConfigProblems, runGates } from './gate.mjs';
 import { requireActive } from './next.mjs';
 
 const PROMOTED = { D: 'decisions.md', G: 'gotchas.md' };
@@ -188,13 +188,17 @@ export async function run(ctx, argv, { out }) {
   const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
   if (base) cheap.push(...docsDelta(ctx, active, base));
   cheap.push(...diagnose(ctx, { plans: [active], notes: false }).map(problem => `doctor: ${problem}`));
+  cheap.push(...gateConfigProblems(ctx));
 
   if (!early) {
     const hold = values.check || cheap.length > 0;
-    const due = gateStates(ctx, record, sha, { final: allGates }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
+    // At the final a gate counts as unaffected only when no plan of the
+    // programme touched its paths.
+    const since = programmeScope?.range.base;
+    const due = gateStates(ctx, record, sha, { final: allGates, since }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
     if (due.length) {
       if (hold) pending.push(`the gates: ${due.join(', ')}`);
-      else if (!await runGates(ctx, { final: allGates, out })) problems.push('a gate fails');
+      else if (!await runGates(ctx, { final: allGates, since, out })) problems.push('a gate fails');
     }
     // runGates saved its own results meanwhile.
     record.gateRuns = planState(loadState(ctx.paths), active.slug).gateRuns;
@@ -248,14 +252,13 @@ export async function run(ctx, argv, { out }) {
   const date = today(ctx.env);
   let planText = setField(readText(active.file), 'Shipped', date);
   if (tagged) {
-    const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
     planText = setField(planText, 'Range', formatRange(base, diffStat(ctx, base).map(entry => entry.file)));
     if (carry) planText = setField(planText, 'Carried', 'yes');
     if (covered.length) planText = setField(planText, 'Reviewed', rowList(covered));
     if (programmeScope) planText = setField(planText, 'Final', `${sha} ${rowList(programmeScope.rows)}`);
   }
   fs.writeFileSync(active.file, planText);
-  const note = carry ? `unreviewed ${shortSha(sha)}`
+  const note = carry ? `unreviewed ${shortSha(base)}`
     : programmeScope ? `final ${shortSha(sha)} ${rowList(programmeScope.rows)}`
       : `shipped ${date}${covered.length ? `; reviewed ${rowList(covered)}` : ''}`;
   if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note }));

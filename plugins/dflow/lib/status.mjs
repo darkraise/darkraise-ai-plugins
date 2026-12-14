@@ -109,8 +109,10 @@ function recommend(model, ctx) {
     if (plan.current) return `/dflow:build — Task ${plan.current.number}: ${plan.current.title}`;
     return `every remaining task is blocked or waits on a blocked task; resolve: ${plan.blocked.map(task => `Task ${task.number}`).join(', ')}`;
   }
-  if (model.review.blocking) return `fix ${model.review.blocking} blocking finding(s), then dflow review verify`;
-  if (model.final && (!model.review.recorded || !model.review.final)) return `/dflow:review --final, then dflow ship --final — row ${model.final.row} is the programme's last open row`;
+  // The HUD draws this line too, so it names the step and no count.
+  if (model.review.blocking) return 'fix the blocking findings (dflow review list), then dflow review verify';
+  if (model.final && !model.review.recorded) return `/dflow:review --final, then dflow ship --final — row ${model.final.row} is the programme's last open row`;
+  if (model.final && !model.review.final) return 'dflow review pack --final — the plan\'s own review is recorded; the final review of the programme is next (dflow:review skill, The final), then dflow ship --final';
   if (!model.review.recorded) return '/dflow:review — every task is done';
   if (model.checks.length) return `resolve before shipping: ${model.checks[0]}`;
   if (model.final) return 'dflow ship --final — it runs every gate, the final ones too';

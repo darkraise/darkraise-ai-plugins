@@ -13,7 +13,7 @@ Code only.
 
 | Goal | Mechanism | How it is checked |
 |---|---|---|
-| Low token use | Bookkeeping in one CLI, hooks and a mod; one document per unit of work; lean plans; one review per branch; context reset at task boundaries | `dflow cost` per plan; the same eval cases run through dflow and dforge |
+| Low token use | Bookkeeping in one CLI, hooks and a mod; one document per unit of work; lean plans; reviews at checkpoints and one final per programme; context reset at task boundaries | `dflow cost` per plan; the same eval cases run through dflow and dforge |
 | High output quality | A plan reviewed by a lens panel before approval, test-first tasks under a short rules block, project gates at ship, independent evidence-bound reviews at checkpoints and a final, UI proof in the running app | Eval pass rate; findings that reproduce |
 | Maintainable docs | Four living files with size budgets, updated by the change that invalidates them; a mechanical staleness check | `dflow doctor` in ship and CI |
 | Trackable plan | Checkboxes committed with each task, a board table, the darkmem board, a HUD | `/dflow:status`, `/dflow:hud`, the darkmem board |
@@ -359,7 +359,8 @@ plan receives the proof manifest.
 | Building coupled tasks | the session | Opus 5.5 medium or Sonnet 5.5 high in a fresh session |
 | Read-heavy exploration | darkmem `code_search`, else built-in `Explore` | — |
 | Independent tasks, two or more at once | `worker` in a worktree | Sonnet 5.5; effort low, medium or high by task size |
-| Branch review, plan critique | `reviewer` | Opus 5.5 medium; high when a risk is set |
+| Checkpoint review | `reviewer` | Opus 5.5 medium; high when a risk is set |
+| Plan panel lenses and judge | `reviewer` | Opus 5.5 high |
 | Verifier in the deep review | workflow agent | Sonnet 5.5 high |
 
 Cache rules the routing follows: the session keeps one model for a whole
@@ -411,8 +412,8 @@ Fable 5.2 run with a one-million-token window and compact on their own only
 at about 967,000 tokens, so without a rule a long build keeps growing.
 Three layers:
 
-1. **Keep it from growing.** CLI output is capped at about 30 lines; verify
-   and gate output is cut to the failures, with the full log on disk; the
+1. **Keep it from growing.** CLI output is capped at about 30 lines; gate
+   and acceptance output is cut to the failures, with the full log on disk; the
    session works from the task brief, not the whole plan; reading goes
    through section search or `Explore`; reviewers return typed findings; UI
    is proven on text.
@@ -503,7 +504,7 @@ the CLI over REST; no mirror directory and no reconcile step.
 | Board plans | `dflow/plans/*.md`; `### Task N: title` headings with checkbox steps |
 | Row to plan link | the Assigned cell holds `docs/dflow/plans/<file>.md` |
 | Workstream | one per plan, keyed by the plan's file name without `.md`, property `plan_uri` |
-| Task state | a ledger entry with properties `task`, `state` (`todo wip review blocked done`), `commit`; the body of a `blocked` entry is the reason; `todo` is sent when a task is unblocked |
+| Task state | a ledger entry with properties `task`, `state` (`todo blocked done`), `commit`; the body of a `blocked` entry is the reason; `todo` is sent when a task is unblocked |
 | Client header | `X-Darkmem-Client: dflow` |
 
 The routes are the ones darkmem has today (documents, work log, board row

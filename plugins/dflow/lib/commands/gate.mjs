@@ -13,18 +13,23 @@ import { fail, nowIso, shortSha, tail } from '../util.mjs';
 // while nothing the gate covers has changed, and a gate with `paths` that
 // this branch does not touch has nothing to prove. It stops running at the
 // first gate that fails, since the gates are listed cheapest first.
-export async function runGates(ctx, { names = [], force = false, keepGoing = false, final = false, out }) {
+// A check CI cannot run has no default budget, and says why it is local.
+export function gateConfigProblems(ctx) {
+  return ctx.config.gates.filter(gate => gate.ci === false).flatMap(gate => [
+    ...(gate.why ? [] : [`gate ${gate.name} has "ci": false but no "why": say why CI cannot run it`]),
+    ...(gate.timeout ? [] : [`gate ${gate.name} has "ci": false but no "timeout": give it its own budget in seconds`]),
+  ]);
+}
+
+export async function runGates(ctx, { names = [], force = false, keepGoing = false, final = false, since, out }) {
   const all = ctx.config.gates;
-  // A check CI cannot run has no default budget, and says why it is local.
-  for (const gate of all.filter(candidate => candidate.ci === false)) {
-    if (!gate.why) fail(`gate ${gate.name} has "ci": false but no "why": say why CI cannot run it`);
-    if (!gate.timeout) fail(`gate ${gate.name} has "ci": false but no "timeout": give it its own budget in seconds`);
-  }
+  const misconfigured = gateConfigProblems(ctx);
+  if (misconfigured.length) fail(misconfigured[0]);
   const unknown = names.filter(name => !all.some(gate => gate.name === name));
   if (unknown.length) fail(`no gate named ${unknown.join(', ')}; configured: ${all.map(gate => gate.name).join(', ') || 'none'}`);
   const state = loadState(ctx.paths);
   const active = activePlan(ctx, state);
-  const states = gateStates(ctx, active && planState(state, active.slug), head(ctx.root), { final: final || names.length > 0 });
+  const states = gateStates(ctx, active && planState(state, active.slug), head(ctx.root), { final: final || names.length > 0, since });
   const selected = names.length ? states.filter(entry => names.includes(entry.gate.name)) : states;
   const results = [];
   const changes = () => uncommitted(ctx).map(entry => `${entry.code} ${entry.file}`);

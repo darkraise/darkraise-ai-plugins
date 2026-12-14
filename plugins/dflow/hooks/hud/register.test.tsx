@@ -212,7 +212,8 @@ test('the band is framed in the account color with Expand on its top rule', asyn
   expect(w.calls).toContain('write /repo/.dflow/context/s1.json {"session":"s1","tokens":118000,"window":1000000,"at":"2026-11-12T12:00:00.000Z"}')
 })
 
-test('a failed gate draws no third band line; a blocked task does', async ($, on) => {
+// The band test above draws the third line for a blocked task.
+test('a failed gate draws no third band line', async ($, on) => {
   const unblocked = { ...HUD, plan: { ...HUD.plan, blocked: [] } }
   world(on, { files: { [HUD_FILE]: JSON.stringify(unblocked) } })
   await $.session.start(START)
