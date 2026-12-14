@@ -16,10 +16,14 @@ export type Hud = {
     tasks: { number: number; title: string; state: string; run?: string }[]
   }
   gates: null | { ok: boolean; stale: boolean; failed: string[]; due?: string[] }
-  review: null | { recorded: null | { tier: number }; open: number; blocking: number }
+  review: null | { recorded: null | { tier: number }; final?: null | { tier: number }; open: number; blocking: number }
   board: null | { counts: Record<string, number>; row: null | { number: number; state: string } }
   context: null | { resetAt: number }
   workers: { task: number; path?: string; branch?: string }[]
+  // Plans that shipped carried and that no review has named yet.
+  carried?: { row: number; plan: string }[]
+  // Set on the programme's last open row, which ends with the final.
+  final?: { row: number }
   checks: string[]
 }
 

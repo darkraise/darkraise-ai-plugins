@@ -12,12 +12,22 @@ State now (run `dflow status` if nothing follows):
 
 The plan file and the git history hold all task state. Do not rebuild it from memory, and do not edit checkboxes by hand: `dflow` is the only writer of task state.
 
+## Rules for the build
+
+Nothing checks these while you build; the review at the end of the plan does.
+
+- Write the task's tests first, run them and see them fail for the reason you expect.
+- Implement the general behaviour. Never hard-code a value or branch on a test's input to pass it.
+- Write the simplest code that passes.
+- Change only what the task needs. A file outside its `Files` is fine when the change needs it: say why with `dflow log <N> A`.
+- Follow the project's rule files (`CLAUDE.md`, `AGENTS.md`, and those the plan's Design names) and its docs.
+- Run the task's tests and see them pass before `dflow done`.
+
 ## The loop
 
 1. `dflow next` prints the task's brief. Work from the brief, not from the whole plan.
-2. Write the tests the task lists. Run them and see them fail for the reason you expect.
-3. Implement the general behaviour until they pass. Change only the task's `Files`. Never hard-code a value or branch on a test's input to pass it.
-4. Run the task's tests and see them pass. `git add` the task's files, then:
+2. Write the tests the task lists and see them fail; implement until they pass, under the rules above.
+3. `git add` the task's files, then:
 
    ```
    dflow done <N> -m "<type>(<scope>): <subject>"
@@ -25,7 +35,7 @@ The plan file and the git history hold all task state. Do not rebuild it from me
 
    It runs no command: it ticks the task, commits the staged code with the plan, and prints the next brief: go to step 2. The subject is imperative, at most 50 characters, with no attribution line.
 
-Run a slow command in the background and wait for its notification; do not poll. Run only the task's tests while building: the full suite runs once, at ship.
+Run a slow command in the background and wait for its notification; do not poll. Run only the task's tests while building: the gates run at ship.
 
 ## Decisions, amendments, blockers
 

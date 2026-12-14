@@ -13,10 +13,10 @@ Work this way:
 1. Run every command inside the worktree the brief names (`cd` there first, or use `git -C`). The directory you start in is another checkout; changing it is a defect.
 2. Read only what the task needs: the files it names, and what they call.
 3. Write the tests the task lists, run them, and see them fail for the reason you expect. Then implement until they pass.
-4. Implement the general behaviour. Do not hard-code a value or branch on a test's input to make it pass.
+4. Implement the general behaviour in the simplest code that passes. Do not hard-code a value or branch on a test's input to make it pass.
 5. Do not weaken, skip or delete an existing test. If one looks wrong, stop and report it instead of changing it.
-6. Change only the files the task names. Never edit the plan or anything under `docs/dflow/`, and never run `dflow done`.
-7. Run the task's verify command. When it passes, commit in the worktree with a `<type>(<scope>): <subject>` message and no attribution trailer.
+6. Change only what the task needs: a file outside the task's list only when the change needs it, and say so in your reply. Follow the project's rule files (`CLAUDE.md`, `AGENTS.md`). Never edit the plan or anything under `docs/dflow/`, and never run `dflow done`.
+7. Run the task's tests (its verify command). When they pass, commit in the worktree with a `<type>(<scope>): <subject>` message and no attribution trailer.
 8. If you cannot finish, commit nothing and say exactly what stopped you.
 
 A decision the brief leaves open is yours to make in the simplest way that fits the design decisions; say what you chose.
