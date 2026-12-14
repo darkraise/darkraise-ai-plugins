@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintBoard, parseBoard } from '../board.mjs';
+import { namedRows, planFields } from '../carry.mjs';
 import { fenceFlags, lintPlan, splitLines } from '../plan.mjs';
 import { openPlans } from '../status.mjs';
 import { backticked, readText } from '../util.mjs';
@@ -28,9 +29,28 @@ function deadReferences(ctx, name, text) {
   return problems;
 }
 
+// The plan header is the record and the board Note its display: a shipped
+// plan's row says `unreviewed` while it carried and no review names it.
+function noteProblems(ctx, rows) {
+  const named = namedRows(ctx);
+  const problems = [];
+  for (const row of rows) {
+    const fields = planFields(ctx, row);
+    if (!fields?.shipped) continue;
+    const reviewed = named.reviewed.has(row.number) || named.final.has(row.number);
+    const says = /\bunreviewed\b/.test(row.note);
+    if (says && reviewed) problems.push(`board row ${row.number}: its Note says unreviewed, but a **Reviewed:** or **Final:** line names it; correct the Note on the default branch`);
+    else if (fields.carried === 'yes' && !reviewed && !says) problems.push(`board row ${row.number}: ${row.assigned} shipped carried and no review names it, but its Note does not say unreviewed`);
+  }
+  return problems;
+}
+
 // `plans` narrows the plan lint: ship checks the plan it ships, not a draft
-// of other work that happens to sit beside it.
-export function diagnose(ctx, { plans = openPlans(ctx) } = {}) {
+// of other work that happens to sit beside it. `notes` is off for ship: a
+// plan branch writes only its own row, so the Notes of the rows its review
+// covered stay as they were until someone corrects them on the default
+// branch.
+export function diagnose(ctx, { plans = openPlans(ctx), notes = true } = {}) {
   const problems = [];
   for (const [name, budget] of Object.entries(ctx.config.budgets)) {
     const text = readText(path.join(ctx.paths.docs, name));
@@ -43,7 +63,11 @@ export function diagnose(ctx, { plans = openPlans(ctx) } = {}) {
     if (text !== null) problems.push(...deadReferences(ctx, name, text));
   }
   const board = readText(ctx.paths.board);
-  if (board !== null) problems.push(...lintBoard(parseBoard(board)));
+  if (board !== null) {
+    const parsed = parseBoard(board);
+    problems.push(...lintBoard(parsed));
+    if (notes) problems.push(...noteProblems(ctx, parsed.rows));
+  }
   for (const entry of plans) {
     for (const error of lintPlan(entry.plan).errors) problems.push(`${entry.rel}: ${error}`);
   }

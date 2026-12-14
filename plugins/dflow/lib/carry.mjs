@@ -49,7 +49,7 @@ export function namedRows(ctx) {
   return named;
 }
 
-function planFields(ctx, row) {
+export function planFields(ctx, row) {
   if (!row.assigned || row.assigned === '-') return null;
   const text = readText(path.join(ctx.root, row.assigned));
   return text === null ? null : parsePlan(text).fields;

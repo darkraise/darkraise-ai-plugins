@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PLAN_FILE, dflow, makeProject, read, write } from './helpers.mjs';
+import { PLAN, PLAN_FILE, dflow, git, makeProject, read, write } from './helpers.mjs';
 
 test('doctor passes on a clean project', t => {
   const root = makeProject(t);
@@ -25,4 +25,39 @@ test('doctor names an over-budget doc, a dead path, a bad board row and a plan t
     '- board row 2: state "waiting" is not one of open, planned, doing, verify, done, deferred, n/a',
     `- ${PLAN_FILE}: Goal is empty`,
   ]);
+});
+
+// Row 2 shipped carried; row 3's review named it; row 4 shipped carried and
+// nothing has named it yet.
+function notesProject(t, notes) {
+  const plan = row => `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
+  const shipped = (row, header) => PLAN.replace('**Board:** 1', `**Board:** ${row}`).replace('# Rate-limit meter', `# Row ${row}`)
+    .replace('**Risk:** none', `**Risk:** none\n**Approved:** 2026-11-01\n**Shipped:** 2026-11-01\n**Range:** base 0000000; x.txt${header}`);
+  const board = `# board\n\n| # | Item | Assigned | Acceptance | State | Note |\n|---|---|---|---|---|---|\n| 1 | Meter | - | It works | open | - |\n${[2, 3, 4].map(row => `| ${row} | [M1] Row ${row} | ${plan(row)} | It works | done | ${notes[row]} |`).join('\n')}\n`;
+  return makeProject(t, {
+    board,
+    onMain: main => {
+      write(main, plan(2), shipped(2, '\n**Carried:** yes'));
+      write(main, plan(3), shipped(3, '\n**Reviewed:** #2'));
+      write(main, plan(4), shipped(4, '\n**Carried:** yes'));
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'feat: rows 2 to 4');
+    },
+  });
+}
+
+test('doctor reports a board Note that disagrees with its plan\'s header', t => {
+  const consistent = notesProject(t, { 2: 'reviewed by #3', 3: 'shipped 2026-11-01; reviewed #2', 4: 'unreviewed 0000004' });
+  assert.match(dflow(consistent, ['doctor']).stdout, /dflow doctor: ok/);
+
+  const edited = notesProject(t, { 2: 'unreviewed 0000002', 3: 'shipped 2026-11-01; reviewed #2', 4: 'shipped 2026-11-01' });
+  const result = dflow(edited, ['doctor']);
+  assert.equal(result.status, 1);
+  const lines = result.stdout.trim().split('\n');
+  assert.equal(lines[0], 'dflow doctor: 2 problem(s)');
+  assert.match(lines[1], /^- board row 2: its Note says unreviewed, but a \*\*Reviewed:\*\* or \*\*Final:\*\* line names it/);
+  assert.match(lines[2], /^- board row 4: .*shipped carried.*Note does not say unreviewed/);
+  // A plan branch writes only its own row, so ship does not hold another
+  // row's Note against it.
+  assert.doesNotMatch(dflow(edited, ['ship', '--check']).stdout, /board row/);
 });

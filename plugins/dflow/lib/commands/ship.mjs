@@ -187,7 +187,7 @@ export async function run(ctx, argv, { out }) {
 
   const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
   if (base) cheap.push(...docsDelta(ctx, active, base));
-  cheap.push(...diagnose(ctx, { plans: [active] }).map(problem => `doctor: ${problem}`));
+  cheap.push(...diagnose(ctx, { plans: [active], notes: false }).map(problem => `doctor: ${problem}`));
 
   if (!early) {
     const hold = values.check || cheap.length > 0;
