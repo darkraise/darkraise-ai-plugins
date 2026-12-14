@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { addRow, emptyBoard, parseBoard, rewriteRow } from '../board.mjs';
-import { lintPlan, setField, template } from '../plan.mjs';
+import { lintPlan, planHash, requiredLenses, setField, template } from '../plan.mjs';
 import { currentBranch, relative } from '../repo.mjs';
-import { appendEvent, updateState } from '../state.mjs';
-import { activePlan, loadPlan, openPlans, refreshHud } from '../status.mjs';
+import { appendEvent, loadState, planState, updateState } from '../state.mjs';
+import { activePlan, loadFindings, loadPlan, openPlans, refreshHud } from '../status.mjs';
 import { fail, git, mustGit, readText, today } from '../util.mjs';
 
 function resolvePlan(ctx, name) {
@@ -80,6 +80,14 @@ function approve(ctx, argv, out) {
   const { errors } = lintPlan(entry.plan);
   if (errors.length) fail(`${entry.rel} does not lint (${errors.length} problem(s)); run \`dflow plan check\``);
   if (entry.plan.fields.approved) fail(`${entry.rel} was approved on ${entry.plan.fields.approved}`);
+  const required = requiredLenses(entry.plan);
+  const panel = planState(loadState(ctx.paths), entry.slug).panel;
+  if (!panel) fail(`no panel is recorded for ${entry.rel}; run the plan panel, then \`dflow review record --plan --lenses ${required.join(',')}\``);
+  if (panel.hash !== planHash(entry.text)) fail(`${entry.rel} changed since the panel reviewed it; have the panel check the change, then record it again`);
+  const missing = required.filter(lens => !panel.lenses.includes(lens));
+  if (missing.length) fail(`the recorded panel lacks the lens(es) this plan needs: ${missing.join(', ')}`);
+  const open = loadFindings(ctx, entry.slug).filter(finding => finding.status === 'open');
+  if (open.length) fail(`${open.length} open finding(s) of the plan: ${open.map(finding => finding.id).join(', ')}; fix or decline each with \`dflow review resolve\``);
   const boardBefore = readText(ctx.paths.board);
   const committed = [entry.rel];
   const row = Number(entry.plan.fields.board);

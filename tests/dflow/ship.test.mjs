@@ -312,3 +312,13 @@ test('an untagged plan ships through its final gates', t => {
   assert.equal(shipped.status, 0, shipped.stdout);
   assert.ok(fs.existsSync(path.join(root, '.dflow/e2e-ran')));
 });
+
+test('a plan approved without an Asked line still ships', t => {
+  const root = readyToShip(t);
+  write(root, PLAN_FILE, read(root, PLAN_FILE).replace(/^\*\*Asked:\*\*.*\n/m, ''));
+  git(root, 'commit', '-q', '-am', 'docs: a 1.x plan has no Asked line');
+  dflow(root, ['review', 'record', '--tier', '0']);
+  const checked = dflow(root, ['ship', '--check']);
+  assert.equal(checked.status, 0, checked.stdout);
+  assert.doesNotMatch(checked.stdout, /Asked/);
+});

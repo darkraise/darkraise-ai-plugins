@@ -3,7 +3,8 @@ import { head, relative } from '../repo.mjs';
 import { addFinding, buildPack, diffTier, factLines, findingLine, quotePresent, updateFindings, writePack } from '../review.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
-import { fail, nowIso } from '../util.mjs';
+import { LENSES, planHash } from '../plan.mjs';
+import { fail, nowIso, readText } from '../util.mjs';
 import { requireActive } from './next.mjs';
 
 function taskOption(value) {
@@ -144,9 +145,25 @@ function settle(ctx, active, argv, out, { statuses, verb }) {
   return 0;
 }
 
+function recordPanel(ctx, active, lenses, out) {
+  const named = (lenses ?? '').split(',').map(lens => lens.trim()).filter(Boolean);
+  if (!named.length) fail(`usage: dflow review record --plan --lenses <${LENSES.join(',')}>`);
+  const unknown = named.filter(lens => !LENSES.includes(lens));
+  if (unknown.length) fail(`no lens named ${unknown.join(', ')}; the lenses are ${LENSES.join(', ')}`);
+  const entry = { hash: planHash(readText(active.file)), lenses: [...new Set(named)], at: nowIso(ctx.env) };
+  updateState(ctx.paths, state => {
+    planState(state, active.slug).panel = entry;
+  });
+  appendEvent(ctx, { plan: active.slug, event: 'panel', lenses: entry.lenses });
+  out(`Recorded the plan panel of ${relative(ctx.root, active.file)} (${entry.lenses.join(', ')}).`);
+  refreshHud(ctx);
+  return 0;
+}
+
 function record(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' } } });
-  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2');
+  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, plan: { type: 'boolean' }, lenses: { type: 'string' } } });
+  if (values.plan) return recordPanel(ctx, active, values.lenses, out);
+  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2, or --plan --lenses <a,b,…>');
   const tier = Number(values.tier);
   const required = diffTier(ctx, active);
   if (tier < required) fail(`this diff needs a tier ${required} review; tier ${tier} is not enough`);

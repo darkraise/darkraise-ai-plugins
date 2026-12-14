@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, setField, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
+import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, requiredLenses, setField, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
 import { matchesPath } from '../../plugins/dflow/lib/util.mjs';
 import { PLAN } from './helpers.mjs';
 
@@ -96,4 +96,24 @@ test('the only task states are todo, done and blocked, whatever the state file h
   assert.deepEqual(tasks.map(task => task.state), ['done', 'blocked', 'todo']);
   assert.equal(tasks.some(task => 'attempts' in task), false);
   assert.equal(nextTask(tasks).number, 3);
+});
+
+test('a plan panel needs the same four lenses at any size, plus risk and ui when the plan calls for them', () => {
+  const four = ['requirements', 'design', 'feasibility', 'verification'];
+  assert.deepEqual(requiredLenses(parsePlan(PLAN)), four);
+  const tasks = Array.from({ length: 10 }, (_, index) => `### Task ${index + 1}: Step ${index + 1}\n**Files:** src/s${index}.mjs · **After:** — · **Run:** inline · **Size:** S\n- [ ] Implement it\n- [ ] Verify: \`true\`\n`).join('\n');
+  const ten = PLAN.slice(0, PLAN.indexOf('### Task 1')) + tasks + '\n## Log\n';
+  assert.equal(parsePlan(ten).tasks.length, 10);
+  assert.deepEqual(requiredLenses(parsePlan(ten)), four);
+  const risky = PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** security\n- [ ] Test');
+  assert.deepEqual(requiredLenses(parsePlan(risky)), [...four, 'risk']);
+  assert.deepEqual(requiredLenses(parsePlan(PLAN.replace('**Risk:** none', '**Risk:** migration'))), [...four, 'risk']);
+  assert.deepEqual(requiredLenses(parsePlan(PLAN.replace('- A1:', '- A2 UI: the meter turns red\n- A1:'))), [...four, 'ui']);
+});
+
+test('lint asks an unapproved plan for its Asked line and lets an approved one without it pass', () => {
+  const bare = PLAN.replace(/^\*\*Asked:\*\*.*\n/m, '');
+  assert.ok(lintPlan(parsePlan(bare)).errors.some(error => /Asked/.test(error)));
+  assert.ok(!lintPlan(parsePlan(PLAN)).errors.some(error => /Asked/.test(error)));
+  assert.ok(!lintPlan(parsePlan(setField(bare, 'Approved', '2026-11-01'))).errors.some(error => /Asked/.test(error)));
 });

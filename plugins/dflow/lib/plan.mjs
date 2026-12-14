@@ -1,6 +1,24 @@
+import crypto from 'node:crypto';
 import { backticked } from './util.mjs';
 
 export const RISKS = ['none', 'security', 'data-loss', 'migration', 'concurrency'];
+export const LENSES = ['requirements', 'design', 'feasibility', 'verification', 'risk', 'ui'];
+
+// The lenses a plan's panel needs: the same four at any size, plus risk when
+// the plan or a task names one, plus ui when an Acceptance line is UI.
+export function requiredLenses(plan) {
+  const lenses = ['requirements', 'design', 'feasibility', 'verification'];
+  if (plan.risk !== 'none' || plan.tasks.some(task => task.risk !== 'none')) lenses.push('risk');
+  if (plan.acceptance.some(line => line.ui)) lenses.push('ui');
+  return lenses;
+}
+
+// What a panel reviewed: the plan's text without its Approved line, which
+// approval adds after the panel.
+export function planHash(text) {
+  const body = splitLines(text).filter(line => !line.startsWith('**Approved:**')).join('\n');
+  return crypto.createHash('sha256').update(body).digest('hex');
+}
 
 const TASK = /^#+[ \t]+(Task[ \t]+([0-9]+)[A-Za-z]*[ \t]*[:.\-]?[ \t]*(.*))$/;
 const STEP = /^[ \t]*[-*][ \t]+\[([ xX])\][ \t]+(.*)$/;
@@ -181,6 +199,8 @@ export function lintPlan(plan) {
   const placeholder = value => !value || /^[….\s]*$/.test(value) || /^<.*>$/.test(value);
   if (!plan.title) errors.push('no title: the first line must be `# <title>`');
   if (placeholder(plan.fields.goal)) errors.push('Goal is empty');
+  // A plan approved before the panel existed carries no Asked line.
+  if (!plan.fields.approved && placeholder(plan.fields.asked)) errors.push('Asked is empty: list what the owner asked for, numbered, so each Acceptance line can cite it');
   if (placeholder(plan.fields.branch)) errors.push('Branch is empty');
   if (plan.fields.docs === undefined || placeholder(plan.fields.docs)) errors.push('Docs is empty: name the living docs this change invalidates, or `none — <reason>`');
   else if (/^none\b/i.test(plan.fields.docs) && !/^none\s*[—-]\s*\S/i.test(plan.fields.docs)) errors.push('Docs is `none` without a reason: write `none — <reason>`');
@@ -286,6 +306,7 @@ export function template({ title, branch, board }) {
 
 **Board:** ${board} · **Branch:** ${branch}
 **Goal:** …
+**Asked:** 1. …
 **Acceptance:**
 - A1: …
 **Docs:** …
