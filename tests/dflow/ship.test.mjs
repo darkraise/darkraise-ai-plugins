@@ -651,3 +651,17 @@ test('ship refuses a gate CI cannot run that gives no reason, even when nothing 
   assert.equal(checked.status, 1);
   assert.match(checked.stdout, /gate perf has "ci": false but no "why"/);
 });
+
+test('a deferred or n/a row counts as closed: the last real plan does not carry, and the final is not held back', t => {
+  const root = makeProject(t, {
+    board: TAGGED([
+      ['1', '[M1] Meter', '-', 'It works', 'open', '-'],
+      ['2', '[M1] Gauge', '-', 'It works', 'n/a', 'dropped by the owner'],
+      ['3', '[M2] Later', '-', 'It works', 'deferred', 'next quarter'],
+    ]),
+  });
+  buildAll(root);
+  assert.equal(carries(root), false);
+  assert.match(dflow(root, ['status']).stdout, /^Next {4}\/dflow:review --final/m);
+  assert.deepEqual(JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout).rows, [1]);
+});

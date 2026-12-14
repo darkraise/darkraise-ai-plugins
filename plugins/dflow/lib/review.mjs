@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance, approvedPlan } from './approval.mjs';
 import { parseBoard } from './board.mjs';
-import { carriedPlans, diffStat, lastOfProgramme, lineCount, parseNumstat, programme, readRange, rowList } from './carry.mjs';
+import { carriedPlans, closedRow, diffStat, lastOfProgramme, lineCount, parseNumstat, programme, readRange, rowList } from './carry.mjs';
 import { parsePlan, sectionText } from './plan.mjs';
 import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
@@ -42,7 +42,7 @@ export function milestoneOf(ctx, active) {
 export function coveredPlans(ctx, active) {
   const { row, rows } = milestoneOf(ctx, active);
   if (!row?.milestone) return [];
-  const finished = name => rows.every(candidate => candidate.milestone !== name || candidate.state === 'done');
+  const finished = name => rows.every(candidate => candidate.milestone !== name || closedRow(candidate));
   return carriedPlans(ctx, rows.filter(candidate => candidate.number !== row.number && candidate.milestone
     && (candidate.milestone === row.milestone || finished(candidate.milestone))));
 }
@@ -63,7 +63,7 @@ export function checkpoint(ctx, active) {
     if (!entry.base) fail(`board row ${entry.row}'s plan ${entry.plan} carried with no **Range:** base`);
     lines += lineCount(diffStat(ctx, entry.base, entry.files));
   }
-  const open = mates.some(mate => mate.state !== 'done');
+  const open = mates.some(mate => !closedRow(mate));
   const carry = !risky(active) && open && lines < ctx.config.review.minLines;
   return { action: carry ? 'carry' : 'review', lines, carried };
 }
