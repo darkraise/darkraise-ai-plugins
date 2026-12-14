@@ -143,8 +143,8 @@ explained, no existing test was weakened without a reason, and an amended
 verify line carries a reason. A task without a verify command cannot be done.
 
 A **plan** is done when `dflow ship` finds every task done through `dflow done`
-(a box ticked by hand does not count), the gates and every
-acceptance command passing on the current commit, a fresh proof for every `UI`
+(a box ticked by hand does not count), a standing pass for every gate and
+acceptance command (see Gates), a fresh proof for every `UI`
 line, a review at the required tier that covers the current code with no
 blocking finding open, the named docs changed, and `dflow doctor` clean. A task
 the owner drops is removed from the plan with a logged amendment.
@@ -161,7 +161,7 @@ the owner drops is removed from the plan with a logged amendment.
 | `dflow block\|unblock <N> "<text>"` | Record or clear a hard blocker |
 | `dflow log <N\|-> <D\|G\|A\|N> "<text>"` | Append a plan log line |
 | `dflow amend <N> --verify "<cmd>" --reason "<why>"` | Change a verify command, logged |
-| `dflow gate [name…]` | Run the project gates |
+| `dflow gate [name…] [--force] [--keep-going]` | Run the gates that are due |
 | `dflow review pack\|add\|list\|verify\|check\|resolve\|judge\|record` | The review |
 | `dflow proof <A-id> --shot <file> --text "<seen>"` | Record UI evidence |
 | `dflow ship [--check]` | Check the definition of done and close the plan |
@@ -270,7 +270,10 @@ refuses overlap.
 
 ```json
 {
-  "gates": [{ "name": "test", "cmd": "npm test", "timeout": 900 }],
+  "gates": [
+    { "name": "test", "cmd": "npm test", "timeout": 900 },
+    { "name": "ui", "cmd": "npm run test:ui", "paths": ["src/ui/"] }
+  ],
   "run": { "cmd": "npm run dev", "url": "http://localhost:3000" },
   "ui": { "paths": ["src/ui/"] },
   "verifyTimeout": 600,
@@ -282,6 +285,33 @@ refuses overlap.
   "defaultBranch": "main"
 }
 ```
+
+### Gates
+
+Gates are listed cheapest first, and `dflow gate` runs them in that order
+with three rules that keep the wait short:
+
+- **A pass stands until the code changes.** Each gate's result is recorded
+  against its commit. It still counts at a later commit when nothing the gate
+  covers differs between the two, so a commit that only updates the living
+  docs, the plan or the board reruns nothing. The same holds for acceptance
+  commands. A pass on uncommitted changes, of a command since edited, or of a
+  commit that a rebase replaced does not stand.
+- **A gate can name what it covers.** With `"paths": ["src/ui/", "*.css"]`
+  a gate is skipped on a branch that changes none of those files, and its
+  pass stands until one of them changes. Without `paths` a gate covers every
+  file but the Markdown under `docs/dflow/`; a gate that reads those names
+  them in `paths`.
+- **The first failure stops the run.** The gates after it are listed as
+  skipped; `--keep-going` runs them all.
+
+`dflow gate` runs only what is due and `dflow gate --force` runs
+everything again, which is the answer when something git does not track
+changed (a dependency, the environment). `dflow gate <name>` runs that gate
+whatever its state. `dflow ship` checks the conditions that cost nothing
+first (review, proofs, docs, doctor) and runs gates and acceptance commands
+only once those hold; an acceptance command identical to a gate that just
+passed is not run a second time.
 
 A gate may also carry `green`, a regular expression (multiline) that the last
 256 KiB of the command's output must match: a gate whose command exits 0

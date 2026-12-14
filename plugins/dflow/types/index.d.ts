@@ -15,7 +15,7 @@ export type Hud = {
     approved: string | null
     tasks: { number: number; title: string; state: string; run?: string }[]
   }
-  gates: null | { ok: boolean; stale: boolean; failed: string[] }
+  gates: null | { ok: boolean; stale: boolean; failed: string[]; due?: string[] }
   review: null | { recorded: null | { tier: number }; open: number; blocking: number }
   board: null | { counts: Record<string, number>; row: null | { number: number; state: string } }
   context: null | { resetAt: number }

@@ -12,7 +12,7 @@ export const COMMANDS = {
   unblock: ['commands/block.mjs', 'clear a blocker: unblock <N> "<what changed>"'],
   log: ['commands/log.mjs', 'append a plan log line: log <N|-> <D|G|N> "<text>"'],
   amend: ['commands/amend.mjs', 'change a task\'s verify command with a logged reason'],
-  gate: ['commands/gate.mjs', 'run the project gates and record the result'],
+  gate: ['commands/gate.mjs', 'run the gates that are due and record each result: gate [name…] [--force] [--keep-going]'],
   doctor: ['commands/doctor.mjs', 'check docs budgets, dead references, the board and open plans'],
   review: ['commands/review.mjs', 'pack | add | list | verify | check | resolve | judge | record'],
   proof: ['commands/proof.mjs', 'record UI evidence for an acceptance line'],
