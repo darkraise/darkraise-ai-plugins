@@ -13,8 +13,7 @@ dflow review pack
 
 It prints the tier, the mechanical facts and the pack's path. Act on the facts first:
 
-- `OVER the test budget`: trim tests that repeat each other or pin wording, or record why the volume is right (`dflow log - N "<reason>"`).
-- `WITHOUT a logged reason`, a weakened test, files outside the plan: fix it, or log the reason.
+- A weakened test, files outside the plan, an Acceptance line changed without the owner: fix it, or log the reason.
 
 ## 2. Run the tier it names
 

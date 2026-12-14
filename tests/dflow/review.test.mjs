@@ -52,7 +52,7 @@ test('the pack lists the mechanical facts', t => {
   assert.deepEqual(facts.outsidePlan, ['config.mjs']);
   assert.equal(facts.todos, 1);
   assert.deepEqual(facts.deviations.map(entry => entry.kind), ['A']);
-  assert.deepEqual([facts.tests.testLines, facts.tests.sourceLines, facts.tests.newTestFiles, facts.tests.overBudget], [1, 3, 1, false]);
+  assert.deepEqual(Object.keys(facts).sort(), ['amendedAcceptance', 'configuration', 'deviations', 'outsidePlan', 'todos', 'weakenedTests']);
 
   const printed = dflow(root, ['review', 'pack']);
   assert.match(printed.stdout, /Changed outside every task's Files: config\.mjs/);
@@ -60,22 +60,6 @@ test('the pack lists the mechanical facts', t => {
   const written = read(root, '.dflow/review/2026-11-12-meter/pack.md');
   assert.match(written, /## Design\n- D1: a parser function/);
   assert.match(written, /- A1: `node check\.mjs` passes/);
-
-});
-
-test('a torn gate-history line is skipped, not a crash', t => {
-  const root = makeProject(t);
-  build(root);
-  write(root, '.dflow/gate-history.jsonl', '{"name":"test","ok":true,"seconds":2,"branch":"main"}\n{"name":"te');
-  const printed = dflow(root, ['review', 'pack']);
-  assert.equal(printed.status, 0, printed.stderr);
-});
-
-test('more test lines than twice the source is reported as over budget', t => {
-  const root = makeProject(t);
-  build(root, { sourceLines: 4, testLines: 30 });
-  assert.equal(pack(root).facts.tests.overBudget, true);
-  assert.match(dflow(root, ['review', 'pack']).stdout, /OVER the test budget/);
 });
 
 test('add validates a finding and a quote must be in the file', t => {
@@ -190,4 +174,35 @@ test('a task with a risk gets no review instruction and no pending record, and p
   assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state), ['done', 'todo']);
   assert.notEqual(dflow(root, ['review', 'pack', '--task', '1']).status, 0);
   assert.notEqual(dflow(root, ['review', 'record', '--tier', '1', '--task', '1']).status, 0);
+});
+
+test('the pack reports a file outside every task and a removed assertion', t => {
+  const root = makeProject(t);
+  // The test file is on the default branch, so the branch removes a line of it.
+  git(root, 'switch', '-q', 'main');
+  write(root, 'tests/limit.test.mjs', 'assert.equal(a0, 0);\nassert.equal(a1, 1);\n');
+  git(root, 'add', 'tests');
+  git(root, 'commit', '-q', '-m', 'test: limit');
+  git(root, 'switch', '-q', 'feat/x');
+  git(root, 'merge', '-q', '--no-edit', 'main');
+  write(root, 'src/limit.mjs', '1\n');
+  write(root, 'stray.mjs', '1\n');
+  write(root, 'tests/limit.test.mjs', 'assert.equal(a0, 0);\n');
+  git(root, 'add', 'src', 'stray.mjs', 'tests');
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
+  const printed = dflow(root, ['review', 'pack']).stdout;
+  assert.match(printed, /Changed outside every task's Files: stray\.mjs/);
+  assert.match(printed, /Weakened test: tests\/limit\.test\.mjs/);
+});
+
+test('the retired test budgets change nothing, and the pack names no test ratio or suite time', t => {
+  const packText = config => {
+    const root = makeProject(t, { config });
+    build(root);
+    return dflow(root, ['review', 'pack']).stdout;
+  };
+  const plain = packText(undefined);
+  const budgeted = packText({ verifyTimeout: 1, tests: { maxRatio: 0.01, maxSuiteGrowth: 0 } });
+  assert.equal(budgeted, plain);
+  assert.doesNotMatch(plain, /ratio|test lines|Suite time|OVER/i);
 });
