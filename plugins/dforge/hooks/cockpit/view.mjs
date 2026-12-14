@@ -1,7 +1,7 @@
 // The cockpit's cards as rows of runs, each cut to the card's width, so what
 // the tree holds is what a surface draws. Pure: the mod hands it readings.
 import { cellWidth, kTokens, runsCut } from './meter.mjs';
-import { currentPhase, sessionOf } from './model.mjs';
+import { currentPhase, reportSummary, sessionOf } from './model.mjs';
 
 export const CARDS = ['plan', 'phases', 'handoff', 'verify', 'log', 'context'];
 export const TITLES = { plan: 'Plan', phases: 'Phases', handoff: 'Handoff', verify: 'Verify', log: 'Log', context: 'Context' };
@@ -137,6 +137,79 @@ export function phasesCard({ plan }, width) {
     rows.push([dim(`Session ${session.k} of ${session.of}: ${phasesText(session.phases)}${isVerifyNext ? ', then Verify' : ''}`)]);
   }
   return card('phases', `${plan.phases.filter(phase => phase.done).length} of ${total}`, rows, width);
+}
+
+// A note or report sits next to the plan, whose path the Plan card shows: only its name.
+const besidePlan = path => `…/${path.split('/').pop()}`;
+
+// Where the plan says the session hands off, when the context has not asked yet.
+function handoffDue(plan, current) {
+  if (current === 'built') return { lead: 'Hand off before Verify: past the line.', then: 'Run dforge:handoff, then Verify in a fresh session.' };
+  const lead = typeof current === 'number' ? `Hand off at the end of phase ${current}: past the line.` : 'Hand off at the end of this phase: past the line.';
+  return { lead, then: 'Commit the phase, then run dforge:handoff.' };
+}
+
+function handoffPlanned(plan, current) {
+  const session = sessionOf(plan.sessions, current);
+  if (current === 'built') return [run(`Next: run dforge:verifying${session ? ` (session ${session.k})` : ''}.`)];
+  if (typeof current === 'number' && session !== null && Array.isArray(session.phases)) {
+    return [dim(`Hand off after phase ${Math.max(...session.phases)} (the session break).`)];
+  }
+  return [dim('Hand off at a phase end once past the line.')];
+}
+
+/** The Handoff card (S2, S3, S4, S5): the due line past the handoff line, then the note or the plan's break. */
+export function handoffCard({ plan, note, notePath, context }, width) {
+  const current = currentPhase(plan.phases);
+  const isDue = isPastLine(context);
+  const rows = [];
+  if (isDue) {
+    const { lead, then } = handoffDue(plan, current);
+    rows.push([run(lead, { color: 'yellow', bold: true })], [run(then)]);
+  }
+  let head = 'no note';
+  if (note !== null) {
+    head = ['note' + (note.n === null ? '' : ` ${note.n}`), note.date].filter(Boolean).join(' · ');
+    rows.push([dim(besidePlan(notePath))]);
+    if (note.next !== null) rows.push([run(`Next: ${note.next}`)]);
+    const gaps = note.gaps > 0 ? run(`✗ ${note.gaps} ${note.gaps === 1 ? 'gap' : 'gaps'}`, { color: 'red' }) : run('0 gaps');
+    rows.push([run(`${note.done} done and checked · ${note.notVerified} not verified · `), gaps]);
+  } else if (!isDue) {
+    rows.push(handoffPlanned(plan, current));
+  }
+  return card('handoff', isDue ? [run(`due · ${head}`, { color: 'yellow', bold: true })] : head, rows, width);
+}
+
+/** The Verify card (S2, S5, S6): the report's asked rows by result and its gates. */
+export function verifyCard({ report, reportPath }, width) {
+  if (report === null) return card('verify', 'not run', [[dim('No report next to the plan yet.')]], width);
+  if ('error' in report) return card('verify', 'could not read', [[run('✗ ', { color: 'red' }), run(`${besidePlan(reportPath)}: ${report.error}`)]], width);
+  const summary = reportSummary(report);
+  const items = result => report.rows.filter(row => row.result === result).map(row => `${row.n} ${row.asked}`).join(', ');
+  const rows = [[dim(besidePlan(reportPath))], [run('✓ ', { color: 'green' }), run(`${summary.done} done and checked`)]];
+  if (summary.notVerified > 0) rows.push([run('? ', { color: 'yellow' }), run(`${summary.notVerified} not verified: ${items('not verified')}`)]);
+  if (summary.gap > 0) rows.push([run('✗ ', { color: 'red' }), run(`${summary.gap} ${summary.gap === 1 ? 'gap' : 'gaps'}: ${items('gap')}`)]);
+  if (summary.gatesTotal > 0) {
+    const gates = `Gates ${summary.gatesPass} of ${summary.gatesTotal} pass`;
+    rows.push(summary.gatesPass < summary.gatesTotal ? [run('✗ ', { color: 'red' }), run(gates)] : [run(gates)]);
+  }
+  return card('verify', `${summary.done} of ${summary.total} checked`, rows, width);
+}
+
+/** One Log entry on at most two rows: the second indented, and cut when the entry runs on. */
+function logRows(entry, width) {
+  const [first = ''] = wrap(entry, width);
+  const rest = entry.split(/\s+/).filter(Boolean).slice(first.split(' ').length).join(' ');
+  return rest === '' ? [[run(first)]] : [[run(first)], [run(`  ${rest}`)]];
+}
+
+/** The Log card (S2, S7): the last three decisions, as written. */
+export function logCard({ plan }, width) {
+  if (plan.log === null) return card('log', '?', [[dim('No ## Log heading.')]], width);
+  const count = plan.log.length;
+  if (count === 0) return card('log', 'empty', [[dim('No decisions logged yet.')]], width);
+  const head = count > 3 ? `${count} entries · last 3` : `${count} ${count === 1 ? 'entry' : 'entries'}`;
+  return card('log', head, plan.log.slice(-3).flatMap(entry => logRows(entry, width)), width);
 }
 
 function limitName(kind) {

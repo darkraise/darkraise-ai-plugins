@@ -46,10 +46,67 @@ Session 1: phases 1-2 · Session 2: phases 3-4 · Session 3: Verify — each end
 
 ## Log
 
+- 2026-12-11 phase 1: the query keeps its server-side filter — no second filter path
+- 2026-12-11 phase 2: column order comes from the table config — one source of truth
+- 2026-12-11 phase 2: CSV dialect RFC 4180 with CRLF — Excel opens it unchanged
 - 2026-12-11 phase 2: dates as ISO 8601 UTC — sortable
+- 2026-12-12 phase 3: the writer flushes every 1000 rows — memory stays flat on the 2M-row sample
 `
+const NOTE_TEXT = `# Export orders to CSV handoff 2 — 2026-12-12
+
+## Done and checked
+
+- Phase 1: the query test passes.
+- Phase 2: the columns test passes.
+
+## Not verified
+
+- Excel on macOS opens the file.
+
+## Gaps against the ask
+
+- Asked 6: exports over 1M rows are not streamed yet.
+
+## Next
+
+1. Phase 3: write the streaming writer test
+`
+const REPORT_TEXT = `# Verification: Export orders to CSV
+
+**Plan:** docs/plans/2026-12-10-export-csv.md
+
+## Asked items
+
+| # | Asked | Result | Evidence |
+|---|---|---|---|
+| 1 | Export the filtered orders to CSV | done and checked | a |
+| 2 | Keep the column order of the table | done and checked | b |
+| 3 | Dates sort as text | done and checked | c |
+| 4 | A download button on the orders page | done and checked | d |
+| 5 | Excel opens the file | not verified | e |
+| 6 | Export over 1M rows | gap | f |
+
+## Gates
+
+| Gate | Command | Result | Time |
+|---|---|---|---|
+| Unit | npm test | pass | 41 s |
+| E2E | npm run e2e | pass | 180 s |
+| Lint | npm run lint | pass | 12 s |
+`
+const BUILT = (text: string): string => text.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)')
 const OTHER = (title: string) => `# ${title}\n\n**Asked:** 1. One thing.\n**Approved:** 2026-12-01\n\n## Phases\n\n### Phase 1: Only (done)\n### Phase 2: Last\n`
 const D1 = 'docs/plans/2026-12-10-export-csv.md'
+const NOTE = 'docs/plans/2026-12-10-export-csv.handoff.md'
+const REPORT = 'docs/plans/2026-12-10-export-csv.verify.md'
+const LOG_ROWS = [
+  '2026-12-11 phase 2: CSV dialect RFC 4180 with CRLF —',
+  '  Excel opens it unchanged',
+  '2026-12-11 phase 2: dates as ISO 8601 UTC — sortable',
+  '2026-12-12 phase 3: the writer flushes every 1000',
+  '  rows — memory stays flat on the 2M-row sample',
+]
+const NOTE_ROWS = ['…/2026-12-10-export-csv.handoff.md', 'Next: Phase 3: write the streaming writer test', '2 done and checked · 1 not verified · ✗ 1 gap']
 
 function world(on: any, given: Partial<Omit<World, 'files'>> & { files?: Record<string, string | File> } = {}): World {
   const files: Record<string, File> = {}
@@ -165,7 +222,7 @@ async function opened($: any, surface: 'terminal' | 'desktop' = 'terminal', colu
 }
 
 for (const surface of SURFACES) {
-  test(`S2 on ${surface}: the Plan, Phases and Context cards of D1, framed in their colours`, async ($, on) => {
+  test(`S2 on ${surface}: the six cards of D1, framed in their colours`, async ($, on) => {
     world(on)
     const pane = await opened($, surface)
     expect((await pane.find({ key: 'header-switcher' }))?.text).toBe('plan 1 of 1')
@@ -180,7 +237,13 @@ for (const surface of SURFACES) {
       '380k of 1M · line 500k (50%) · 120k to the line',
       '5h limit 22% · weekly 41%',
     ])
-    const colors: Record<string, string> = { plan: 'yellow', phases: 'magenta', context: 'cyan' }
+    expect(await headline(pane, 'handoff')).toBe('no note')
+    expect(await rows(pane, 'handoff')).toEqual(['Hand off after phase 4 (the session break).'])
+    expect(await headline(pane, 'verify')).toBe('not run')
+    expect(await rows(pane, 'verify')).toEqual(['No report next to the plan yet.'])
+    expect(await headline(pane, 'log')).toBe('5 entries · last 3')
+    expect(await rows(pane, 'log')).toEqual(LOG_ROWS)
+    const colors: Record<string, string> = { plan: 'yellow', phases: 'magenta', handoff: 'blue', verify: 'green', log: 'gray', context: 'cyan' }
     for (const [key, color] of Object.entries(colors)) {
       expect((await pane.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: color })
       expect((await pane.find({ key }))?.props.backgroundColor).toBe(surface === 'desktop' ? '#8080800f' : undefined)
@@ -194,6 +257,22 @@ for (const surface of SURFACES) {
     expect(await rows(pane, 'plan')).toEqual(['No dforge plan in docs/plans, docs/dforge/plans or', 'plans.', 'dforge:planning writes one; Settings can name', 'another folder.'])
     expect(await headline(pane, 'context')).toBe('no reading yet')
     expect(await pane.find({ key: 'phases' })).toBeUndefined()
+  })
+
+  test(`S13 on ${surface}: D2 at 380k, every card with a note under the line`, async ($, on) => {
+    world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+    const pane = await opened($, surface)
+    expect(await headline(pane, 'plan')).toBe('approved 2026-12-10')
+    expect(await headline(pane, 'phases')).toBe('2 of 4')
+    expect(await headline(pane, 'handoff')).toBe('note 2 · 2026-12-12')
+    expect(await rows(pane, 'handoff')).toEqual(NOTE_ROWS)
+    expect(await headline(pane, 'verify')).toBe('not run')
+    expect(await rows(pane, 'log')).toEqual(LOG_ROWS)
+    expect(await headline(pane, 'context')).toBe('38% of 1M')
+    for (const key of ['plan', 'phases', 'handoff', 'verify', 'log', 'context']) {
+      expect((await pane.find({ key }))?.props.borderStyle).toBe('round')
+      expect((await pane.find({ key }))?.props.backgroundColor).toBe(surface === 'desktop' ? '#8080800f' : undefined)
+    }
   })
 }
 
@@ -223,6 +302,34 @@ test('S3: past the line the Context card turns yellow', async ($, on) => {
   const pane = await opened($)
   expect(await headline(pane, 'context')).toBe('56% of 1M · past line')
   expect((await pane.find({ key: 'context' }))?.props.borderColor).toBe('yellow')
+  expect(await headline(pane, 'handoff')).toBe('due · no note')
+  expect(await rows(pane, 'handoff')).toEqual(['Hand off at the end of phase 3: past the line.', 'Commit the phase, then run dforge:handoff.'])
+})
+
+test('S3: past the line with a note, the due line leads and the note follows', async ($, on) => {
+  world(on, { tokens: 560_000, files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const pane = await opened($)
+  expect(await headline(pane, 'handoff')).toBe('due · note 2 · 2026-12-12')
+  expect(await rows(pane, 'handoff')).toEqual(['Hand off at the end of phase 3: past the line.', 'Commit the phase, then run dforge:handoff.', ...NOTE_ROWS])
+  expect((await pane.find({ key: 'handoff' }))?.props.borderColor).toBe('blue')
+})
+
+test('S3: the due line appears when a turn takes the context past the line', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  expect(await headline(pane, 'handoff')).toBe('no note')
+  w.tokens = 520_000
+  await $.turn.complete(TURN)
+  expect(await headline(pane, 'handoff')).toBe('due · no note')
+})
+
+test('S4: a note written while the pane is open shows within a second', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'handoff')).toBe('note 2 · 2026-12-12')
+  expect(await rows(pane, 'handoff')).toEqual(NOTE_ROWS)
 })
 
 test('the compaction point is marked from the breakdown', async ($, on) => {
@@ -233,10 +340,39 @@ test('the compaction point is marked from the breakdown', async ($, on) => {
 })
 
 test('S5: all phases built names Verify next', async ($, on) => {
-  world(on, { files: { [D1]: PLAN_TEXT.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)') } })
+  world(on, { files: { [D1]: BUILT(PLAN_TEXT) } })
   const pane = await opened($)
   expect(await headline(pane, 'phases')).toBe('4 of 4 · all built')
   expect((await rows(pane, 'phases')).at(-1)).toBe('All phases built · next: Verify (session 3)')
+  expect(await headline(pane, 'handoff')).toBe('no note')
+  expect(await rows(pane, 'handoff')).toEqual(['Next: run dforge:verifying (session 3).'])
+  expect(await headline(pane, 'verify')).toBe('not run')
+})
+
+test('S6: the report next to the plan, with a gap', async ($, on) => {
+  world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: REPORT_TEXT } })
+  const pane = await opened($)
+  expect(await headline(pane, 'verify')).toBe('4 of 6 checked')
+  expect(await rows(pane, 'verify')).toEqual([
+    '…/2026-12-10-export-csv.verify.md',
+    '✓ 4 done and checked',
+    '? 1 not verified: 5 Excel opens the file',
+    '✗ 1 gap: 6 Export over 1M rows',
+    'Gates 3 of 3 pass',
+  ])
+})
+
+test('S6: a report under another name is found by its heading and Plan line', async ($, on) => {
+  world(on, { files: { [D1]: BUILT(PLAN_TEXT), 'docs/plans/2026-12-14-report.md': REPORT_TEXT } })
+  const pane = await opened($)
+  expect(await headline(pane, 'verify')).toBe('4 of 6 checked')
+  expect((await rows(pane, 'verify'))[0]).toBe('…/2026-12-14-report.md')
+})
+
+test('a report that cannot be parsed reads could not read, not not run', async ($, on) => {
+  world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: '# Verification: Export orders to CSV\n\nNo table yet.\n' } })
+  const pane = await opened($)
+  expect(await headline(pane, 'verify')).toBe('could not read')
 })
 
 test('S7: an older plan with no Phases heading, not approved', async ($, on) => {
@@ -245,6 +381,15 @@ test('S7: an older plan with no Phases heading, not approved', async ($, on) => 
   expect(await headline(pane, 'plan')).toBe('not approved')
   expect(await rows(pane, 'plan')).toEqual(['Migrate the importer', 'docs/plans/2026-11-02-importer.md', '2 asks · panel not run', '✗ No "## Phases" heading: phases not shown.'])
   expect(await headline(pane, 'phases')).toBe('?')
+  expect(await headline(pane, 'log')).toBe('?')
+  expect(await rows(pane, 'log')).toEqual(['No ## Log heading.'])
+})
+
+test('S7: a Log holding only the placeholder is empty', async ($, on) => {
+  world(on, { files: { 'docs/plans/2026-11-02-importer.md': '# Migrate the importer\n\n**Asked:** 1. Move it.\n\n## Log\n\n<one line per decision made during the build: date, phase, decision, reason>\n' } })
+  const pane = await opened($)
+  expect(await headline(pane, 'log')).toBe('empty')
+  expect(await rows(pane, 'log')).toEqual(['No decisions logged yet.'])
 })
 
 test('S8: a folder that can no longer be read keeps the last reading, marked stale', async ($, on) => {

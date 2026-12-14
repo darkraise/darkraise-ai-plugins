@@ -10,10 +10,13 @@ import {
   clockText,
   contextCard,
   emptyPlanCard,
+  handoffCard,
+  logCard,
   phasesCard,
   planCard,
   switcherText,
   unreadPlanCard,
+  verifyCard,
 } from './view.mjs'
 
 // The cockpit: a read-only pane over the plan in hand. It lists and reads the
@@ -355,6 +358,8 @@ export const register: Register = on => {
     const count = snapshot?.plans.length ?? 0
     const at = shown === null ? 0 : Math.max(0, snapshot!.plans.indexOf(shown.path))
     const readAt = snapshot === null ? '' : snapshot.isStale ? 'stale' : clockText(snapshot.readAt, isNarrow)
+    const readable = shown?.plan && shown.error === null ? shown.plan : null
+    const context = await read($, contextAtom)
 
     const built: Record<string, Card | null> = {
       plan:
@@ -365,8 +370,11 @@ export const register: Register = on => {
             : shown.error !== null || shown.plan === null
               ? unreadPlanCard({ path: shown.path, why: shown.error ?? 'could not be read', readAt: clockText(snapshot.readAt) }, width)
               : planCard({ plan: shown.plan, path: shown.path }, width),
-      phases: shown?.plan && shown.error === null ? phasesCard({ plan: shown.plan }, width) : null,
-      context: contextCard({ context: await read($, contextAtom), limits: await read($, limitsAtom), showLimits: options.limits }, width),
+      phases: readable ? phasesCard({ plan: readable }, width) : null,
+      handoff: readable ? handoffCard({ plan: readable, note: shown!.note, notePath: shown!.path.replace(/\.md$/, '.handoff.md'), context }, width) : null,
+      verify: readable ? verifyCard({ report: shown!.report, reportPath: shown!.reportPath }, width) : null,
+      log: readable ? logCard({ plan: readable }, width) : null,
+      context: contextCard({ context, limits: await read($, limitsAtom), showLimits: options.limits }, width),
     }
     const cards = options.cards.map(key => built[key]).filter((card): card is Card => card !== null && card !== undefined)
 

@@ -6,15 +6,18 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
-import { parsePlan } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import {
   contextCard,
   emptyPlanCard,
+  handoffCard,
+  logCard,
   meterRuns,
   phasesCard,
   planCard,
   switcherText,
   unreadPlanCard,
+  verifyCard,
   wrap,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
@@ -24,6 +27,12 @@ const D1u = D1.replace(/ \(done\)/g, '');
 const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
 const D4 = fixture('importer-rework.md');
 const D5 = fixture('not-approved.md');
+const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
+const REPORT = parseReport(fixture('export-csv.verify.md'));
+const NOTE_PATH = 'docs/plans/2026-12-10-export-csv.handoff.md';
+const REPORT_PATH = 'docs/plans/2026-12-10-export-csv.verify.md';
+const AT_380K = { tokens: 380_000, window: 1_000_000 };
+const AT_560K = { tokens: 560_000, window: 1_000_000 };
 const WIDE = 52;
 const NARROW = 36;
 const text = runs => runs.map(one => one.text).join('');
@@ -37,6 +46,9 @@ test('every row of every card fits its width', () => {
     phasesCard({ plan: parsePlan(D4) }, NARROW),
     contextCard({ context: { tokens: 380_000, window: 1_000_000 }, limits: LIMITS, showLimits: true }, NARROW),
     emptyPlanCard({ folders: AUTO, isSet: false }, NARROW),
+    handoffCard({ plan: parsePlan(D1), note: NOTE, notePath: NOTE_PATH, context: AT_560K }, NARROW),
+    verifyCard({ report: REPORT, reportPath: REPORT_PATH }, NARROW),
+    logCard({ plan: parsePlan(D1) }, NARROW),
   ];
   for (const card of cards) for (const row of rows(card)) assert.ok(cellWidth(row) <= NARROW, `${card.key}: ${row}`);
 });
@@ -175,4 +187,137 @@ test('wrap keeps whole words and never returns an empty row', () => {
   assert.deepEqual(wrap('one two three', 7), ['one two', 'three']);
   assert.deepEqual(wrap('', 10), []);
   assert.deepEqual(wrap('averyveryverylongword x', 5), ['averyveryverylongword', 'x']);
+});
+
+test('S2: no note, no report, and the last three decisions of the Log', () => {
+  const plan = parsePlan(D1);
+  const handoff = handoffCard({ plan, note: null, notePath: NOTE_PATH, context: AT_380K }, WIDE);
+  assert.equal(handoff.color, 'blue');
+  assert.equal(text(handoff.headline), 'no note');
+  assert.deepEqual(rows(handoff), ['Hand off after phase 4 (the session break).']);
+  assert.equal(handoff.rows[0][0].dim, true);
+
+  const verify = verifyCard({ report: null, reportPath: null }, WIDE);
+  assert.equal(verify.color, 'green');
+  assert.equal(text(verify.headline), 'not run');
+  assert.deepEqual(rows(verify), ['No report next to the plan yet.']);
+  assert.equal(verify.rows[0][0].dim, true);
+
+  const log = logCard({ plan }, WIDE);
+  assert.equal(log.color, 'gray');
+  assert.equal(text(log.headline), '5 entries · last 3');
+  assert.deepEqual(rows(log), [
+    '2026-12-11 phase 2: CSV dialect RFC 4180 with CRLF —',
+    '  Excel opens it unchanged',
+    '2026-12-11 phase 2: dates as ISO 8601 UTC — sortable',
+    '2026-12-12 phase 3: the writer flushes every 1000',
+    '  rows — memory stays flat on the 2M-row sample',
+  ]);
+  assert.equal(log.rows[0][0].dim, undefined);
+});
+
+test('S3: past the line, the due line leads the Handoff card, above the note', () => {
+  const handoff = handoffCard({ plan: parsePlan(D1), note: NOTE, notePath: NOTE_PATH, context: AT_560K }, WIDE);
+  assert.equal(handoff.color, 'blue');
+  assert.equal(text(handoff.headline), 'due · note 2 · 2026-12-12');
+  assert.deepEqual(handoff.headline.map(one => [one.color, one.bold]), [['yellow', true]]);
+  assert.deepEqual(rows(handoff), [
+    'Hand off at the end of phase 3: past the line.',
+    'Commit the phase, then run dforge:handoff.',
+    '…/2026-12-10-export-csv.handoff.md',
+    'Next: Phase 3: write the streaming writer test',
+    '2 done and checked · 1 not verified · ✗ 1 gap',
+  ]);
+  assert.deepEqual([handoff.rows[0][0].color, handoff.rows[0][0].bold], ['yellow', true]);
+  assert.equal(handoff.rows[1][0].dim, undefined);
+});
+
+test('S3: the due line shows with no note too', () => {
+  const handoff = handoffCard({ plan: parsePlan(D1), note: null, notePath: NOTE_PATH, context: AT_560K }, WIDE);
+  assert.equal(text(handoff.headline), 'due · no note');
+  assert.deepEqual(rows(handoff), ['Hand off at the end of phase 3: past the line.', 'Commit the phase, then run dforge:handoff.']);
+});
+
+test('S4: a note below the line: its path, its next step and its counts', () => {
+  const handoff = handoffCard({ plan: parsePlan(D1), note: NOTE, notePath: NOTE_PATH, context: AT_380K }, WIDE);
+  assert.equal(text(handoff.headline), 'note 2 · 2026-12-12');
+  assert.equal(handoff.headline[0].dim, true);
+  assert.deepEqual(rows(handoff), ['…/2026-12-10-export-csv.handoff.md', 'Next: Phase 3: write the streaming writer test', '2 done and checked · 1 not verified · ✗ 1 gap']);
+  assert.equal(handoff.rows[0][0].dim, true);
+  const gap = handoff.rows[2].at(-1);
+  assert.deepEqual([gap.text, gap.color], ['✗ 1 gap', 'red']);
+});
+
+test('a note with no gap and no Next item says so plainly', () => {
+  const note = { ...NOTE, gaps: 0, next: null };
+  const handoff = handoffCard({ plan: parsePlan(D1), note, notePath: NOTE_PATH, context: AT_380K }, WIDE);
+  assert.deepEqual(rows(handoff), ['…/2026-12-10-export-csv.handoff.md', '2 done and checked · 1 not verified · 0 gaps']);
+  assert.equal(handoff.rows[1].some(one => one.color === 'red'), false);
+  assert.equal(text(handoffCard({ plan: parsePlan(D1), note: { ...NOTE, n: null, date: null }, notePath: NOTE_PATH, context: AT_380K }, WIDE).headline), 'note');
+});
+
+test('S5: every phase built, no note: the next step is Verify', () => {
+  const handoff = handoffCard({ plan: parsePlan(D3a), note: null, notePath: NOTE_PATH, context: AT_380K }, WIDE);
+  assert.equal(text(handoff.headline), 'no note');
+  assert.deepEqual(rows(handoff), ['Next: run dforge:verifying (session 3).']);
+  assert.equal(handoff.rows[0][0].dim, undefined);
+  assert.equal(text(verifyCard({ report: null, reportPath: null }, WIDE).headline), 'not run');
+});
+
+test('the Handoff card with no session line or no progress names the rule, not a phase', () => {
+  const plain = parsePlan(D1.replace(/## Sessions[\s\S]*?(?=## Acceptance)/, ''));
+  assert.deepEqual(rows(handoffCard({ plan: plain, note: null, notePath: NOTE_PATH, context: AT_380K }, WIDE)), ['Hand off at a phase end once past the line.']);
+  const unmarked = parsePlan(D1u);
+  assert.deepEqual(rows(handoffCard({ plan: unmarked, note: null, notePath: NOTE_PATH, context: AT_560K }, WIDE)).slice(0, 1), ['Hand off at the end of this phase: past the line.']);
+  assert.deepEqual(rows(handoffCard({ plan: parsePlan(D3a), note: null, notePath: NOTE_PATH, context: AT_560K }, WIDE)), ['Hand off before Verify: past the line.', 'Run dforge:handoff, then Verify in a fresh session.']);
+  assert.deepEqual(rows(handoffCard({ plan: parsePlan(D3a.replace(/## Sessions[\s\S]*?(?=## Acceptance)/, '')), note: null, notePath: NOTE_PATH, context: AT_380K }, WIDE)), ['Next: run dforge:verifying.']);
+});
+
+test('S6: a report with a gap counts its rows by result and its gates', () => {
+  const verify = verifyCard({ report: REPORT, reportPath: REPORT_PATH }, WIDE);
+  assert.equal(text(verify.headline), '4 of 6 checked');
+  assert.deepEqual(rows(verify), [
+    '…/2026-12-10-export-csv.verify.md',
+    '✓ 4 done and checked',
+    '? 1 not verified: 5 Excel opens the file',
+    '✗ 1 gap: 6 Export over 1M rows',
+    'Gates 3 of 3 pass',
+  ]);
+  assert.equal(verify.rows[0][0].dim, true);
+  assert.deepEqual(verify.rows.slice(1, 4).map(row => row[0].color), ['green', 'yellow', 'red']);
+});
+
+test('a finished report drops the empty rows, and failed gates are marked', () => {
+  const report = { rows: REPORT.rows.map(row => ({ ...row, result: 'done and checked' })), gates: { pass: 2, fail: 1 } };
+  const verify = verifyCard({ report, reportPath: REPORT_PATH }, WIDE);
+  assert.equal(text(verify.headline), '6 of 6 checked');
+  assert.deepEqual(rows(verify), ['…/2026-12-10-export-csv.verify.md', '✓ 6 done and checked', '✗ Gates 2 of 3 pass']);
+  assert.equal(verify.rows[2][0].color, 'red');
+  assert.deepEqual(rows(verifyCard({ report: { rows: report.rows, gates: { pass: 0, fail: 0 } }, reportPath: REPORT_PATH }, WIDE)), ['…/2026-12-10-export-csv.verify.md', '✓ 6 done and checked']);
+});
+
+test('a report that cannot be read says so, apart from not run', () => {
+  const verify = verifyCard({ report: { error: 'No "## Asked items" table' }, reportPath: REPORT_PATH }, WIDE);
+  assert.equal(text(verify.headline), 'could not read');
+  assert.deepEqual(rows(verify), ['✗ …/2026-12-10-export-csv.verify.md: No "## Asked i…']);
+  assert.equal(verify.rows[0][0].color, 'red');
+});
+
+test('S7: a Log holding only the placeholder is empty; a missing one is named', () => {
+  const empty = logCard({ plan: parsePlan(D5) }, WIDE);
+  assert.equal(text(empty.headline), 'empty');
+  assert.deepEqual(rows(empty), ['No decisions logged yet.']);
+  const missing = logCard({ plan: parsePlan(D5.replace(/## Log[\s\S]*$/, '')) }, WIDE);
+  assert.equal(text(missing.headline), '?');
+  assert.deepEqual(rows(missing), ['No ## Log heading.']);
+});
+
+test('the Log counts one entry, and cuts a third row', () => {
+  const one = parsePlan(D1.replace(/## Log[\s\S]*$/, '## Log\n\n- 2026-12-11 phase 1: short\n'));
+  assert.equal(text(logCard({ plan: one }, WIDE).headline), '1 entry');
+  const long = parsePlan(D1.replace(/## Log[\s\S]*$/, `## Log\n\n- ${'word '.repeat(40).trim()}\n- second\n`));
+  const log = logCard({ plan: long }, WIDE);
+  assert.equal(text(log.headline), '2 entries');
+  assert.equal(rows(log).length, 3);
+  assert.ok(rows(log)[1].startsWith('  word') && rows(log)[1].endsWith('…'));
 });
