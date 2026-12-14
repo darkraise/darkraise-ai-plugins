@@ -296,3 +296,19 @@ test('ship runs nothing slow while a cheap condition is unmet, and nothing twice
   assert.match(shipped.stdout, /^held  A1: .* passed as the gate test$/m);
   assert.deepEqual([runs('runs'), runs('checks')], [1, 1], 'the gate ran once, before the docs commit, and its command was not run again for A1');
 });
+
+test('an acceptance command takes the gate default budget', t => {
+  const root = readyToShip(t, { config: { gateTimeout: 1 } });
+  write(root, 'check.mjs', 'setTimeout(() => {}, 20000);\n');
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 1, shipped.stdout);
+  assert.match(shipped.stdout, /A1 fails: `node check\.mjs` timed out after 1s/);
+});
+
+test('an untagged plan ships through its final gates', t => {
+  const root = readyToShip(t, { config: { gates: [{ name: 'e2e', cmd: 'node suite.mjs', when: 'final' }] } });
+  write(root, 'suite.mjs', 'import fs from "node:fs"; fs.writeFileSync(".dflow/e2e-ran", "1");\n');
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 0, shipped.stdout);
+  assert.ok(fs.existsSync(path.join(root, '.dflow/e2e-ran')));
+});

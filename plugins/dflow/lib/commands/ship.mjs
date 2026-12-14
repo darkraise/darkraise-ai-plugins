@@ -29,7 +29,7 @@ async function acceptance(ctx, active, record, sha, hold, out) {
   const problems = [];
   const pending = [];
   record.acceptance ??= {};
-  const byGate = new Map(gateStates(ctx, record, sha).filter(entry => passHolds(ctx, entry.run, null, { sha })).map(entry => [entry.gate.cmd, entry.gate.name]));
+  const byGate = new Map(gateStates(ctx, record, sha, { final: true }).filter(entry => passHolds(ctx, entry.run, null, { sha })).map(entry => [entry.gate.cmd, entry.gate.name]));
   for (const line of active.plan.acceptance.filter(candidate => !candidate.ui)) {
     const known = record.acceptance[line.id];
     if (sameCommands(known, line) && passHolds(ctx, known, null, { sha })) continue;
@@ -45,10 +45,10 @@ async function acceptance(ctx, active, record, sha, hold, out) {
       }
       const logFile = path.join(ctx.paths.logs, active.slug, `acceptance-${line.id}.log`);
       fs.rmSync(logFile, { force: true });
-      const result = await runCommand(command, { cwd: ctx.root, timeoutSeconds: 900, logFile, env: ctx.env });
+      const result = await runCommand(command, { cwd: ctx.root, timeoutSeconds: ctx.config.gateTimeout, logFile, env: ctx.env });
       record.acceptance[line.id] = { ok: result.ok, sha, commands: line.commands };
       if (result.ok) continue;
-      problems.push(`${line.id} fails: \`${command}\` ${result.timedOut ? 'timed out' : `exited ${result.status}`}`);
+      problems.push(`${line.id} fails: \`${command}\` ${result.timedOut ? `timed out after ${ctx.config.gateTimeout}s` : `exited ${result.status}`}`);
       for (const text of tail(result.output, 15)) out(`      ${text}`);
       break;
     }
@@ -166,10 +166,10 @@ export async function run(ctx, argv, { out }) {
 
   if (!early) {
     const hold = values.check || cheap.length > 0;
-    const due = gateStates(ctx, record, sha).filter(entry => !settled(entry)).map(entry => entry.gate.name);
+    const due = gateStates(ctx, record, sha, { final: true }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
     if (due.length) {
       if (hold) pending.push(`the gates: ${due.join(', ')}`);
-      else if (!await runGates(ctx, { out })) problems.push('a gate fails');
+      else if (!await runGates(ctx, { final: true, out })) problems.push('a gate fails');
     }
     // runGates saved its own results meanwhile.
     record.gateRuns = planState(loadState(ctx.paths), active.slug).gateRuns;

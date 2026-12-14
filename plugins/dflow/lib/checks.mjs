@@ -44,7 +44,8 @@ function sameCommand(run, gate) {
 //   unaffected  it names paths, and this branch changes none of them
 //   failed      its last run failed
 //   due         it has to run
-export function gateStates(ctx, record, sha = head(ctx.root)) {
+// A gate marked `when: "final"` is left out unless `final` is true.
+export function gateStates(ctx, record, sha = head(ctx.root), { final = false } = {}) {
   const dirty = uncommitted(ctx).map(entry => entry.file);
   const base = baseCommit(ctx.root, ctx.config);
   // Gates that passed together share a commit: one comparison serves them all.
@@ -54,7 +55,7 @@ export function gateStates(ctx, record, sha = head(ctx.root)) {
     return seen.get(since);
   };
   let branch;
-  return ctx.config.gates.map(gate => {
+  return ctx.config.gates.filter(gate => final || gate.when !== 'final').map(gate => {
     const recorded = record?.gateRuns?.[gate.name];
     const run = sameCommand(recorded, gate) ? recorded : null;
     if (passHolds(ctx, run, gate, { sha, dirty, changedOf })) return { gate, run, state: 'held' };
