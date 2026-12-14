@@ -3,6 +3,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { amendedAcceptance, approvedPlan } from '../approval.mjs';
 import { parseBoard, rewriteRow } from '../board.mjs';
+import { gateStates, passHolds, settled } from '../checks.mjs';
 import { blockedTasks, setField } from '../plan.mjs';
 import { proofStatus } from '../proof.mjs';
 import { baseCommit, changedSince, defaultBranch, head, relative, uncommitted } from '../repo.mjs';
@@ -17,37 +18,52 @@ import { requireActive } from './next.mjs';
 
 const PROMOTED = { D: 'decisions.md', G: 'gotchas.md' };
 
-// Runs the acceptance commands that have not passed on this commit. Under
-// --check nothing is run: those lines are returned as pending, since only
-// running them can show whether they hold.
-async function acceptance(ctx, active, record, sha, checkOnly, out) {
+const sameCommands = (known, line) => Array.isArray(known?.commands) && known.commands.join('\n') === line.commands.join('\n');
+
+// Runs the acceptance commands whose pass does not stand at this commit. A
+// pass stands while only the living docs have changed since, and a command a
+// gate has just passed is not run a second time. Under --check, or when
+// `hold` says a cheaper condition is unmet, nothing is run: those lines are
+// returned as pending, since only running them can show whether they hold.
+async function acceptance(ctx, active, record, sha, hold, out) {
   const problems = [];
   const pending = [];
   record.acceptance ??= {};
+  const byGate = new Map(gateStates(ctx, record, sha).filter(entry => passHolds(ctx, entry.run, null, { sha })).map(entry => [entry.gate.cmd, entry.gate.name]));
   for (const line of active.plan.acceptance.filter(candidate => !candidate.ui)) {
     const known = record.acceptance[line.id];
-    if (known?.ok && known.sha === sha) continue;
-    if (checkOnly) {
+    if (sameCommands(known, line) && passHolds(ctx, known, null, { sha })) continue;
+    if (hold) {
       pending.push(`${line.id}: ${line.commands.map(command => `\`${command}\``).join(', ')}`);
       continue;
     }
     for (const command of line.commands) {
+      if (byGate.has(command)) {
+        record.acceptance[line.id] = { ok: true, sha, commands: line.commands };
+        out(`held  ${line.id}: \`${command}\` passed as the gate ${byGate.get(command)}`);
+        continue;
+      }
       const logFile = path.join(ctx.paths.logs, active.slug, `acceptance-${line.id}.log`);
       fs.rmSync(logFile, { force: true });
       const result = await runCommand(command, { cwd: ctx.root, timeoutSeconds: 900, logFile, env: ctx.env });
-      record.acceptance[line.id] = { ok: result.ok, sha };
+      record.acceptance[line.id] = { ok: result.ok, sha, commands: line.commands };
       if (result.ok) continue;
       problems.push(`${line.id} fails: \`${command}\` ${result.timedOut ? 'timed out' : `exited ${result.status}`}`);
       for (const text of tail(result.output, 15)) out(`      ${text}`);
       break;
     }
   }
+  return { problems, pending };
+}
+
+function proofProblems(ctx, active, sha) {
+  const problems = [];
   for (const line of proofStatus(ctx, active, sha)) {
     if (line.state === 'missing') problems.push(`${line.id} (UI) has no proof; drive it in the running app and record it with \`dflow proof ${line.id}\``);
     if (line.state === 'stale' && !line.touched) problems.push(`${line.id} (UI) was proven at ${shortSha(line.proof.sha)}, which git cannot compare with HEAD any more; prove it again`);
     else if (line.state === 'stale') problems.push(`${line.id} (UI) was proven at ${shortSha(line.proof.sha)}, before ${line.touched.join(', ')} changed; prove it again`);
   }
-  return { problems, pending };
+  return problems;
 }
 
 function docsDelta(ctx, active, base) {
@@ -124,44 +140,52 @@ export async function run(ctx, argv, { out }) {
     return changed.length ? `the working tree changed while ship ran its checks: ${changed.map(entry => entry.file).join(', ')} (a file a check writes itself belongs in .gitignore)` : null;
   };
 
-  if (!problems.length) {
-    // A recorded pass counts only for this commit and a clean tree.
-    const gatesHold = record.gates?.ok && record.gates.sha === sha && !record.gates.dirty;
-    if (ctx.config.gates.length && !gatesHold) {
-      if (values.check) pending.push(`the gates: ${ctx.config.gates.map(gate => gate.name).join(', ')}`);
+  // The conditions that cost nothing to check come first: gates and acceptance
+  // commands can run for minutes, and are not run for a plan that could not
+  // ship whatever they said.
+  const cheap = [];
+  const early = problems.length > 0;
+  if (!early) cheap.push(...proofProblems(ctx, active, sha));
+  const required = diffTier(ctx, active);
+  const review = record.review;
+  if (!review) cheap.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
+  else {
+    if (review.tier < required) cheap.push(`the recorded review is tier ${review.tier}; this diff needs tier ${required}`);
+    // Fixes made after the review are expected, so the review is recorded
+    // once they are in. Code committed after that has been seen by nobody.
+    const since = changedSince(ctx, review.sha)?.filter(file => !(file.startsWith('docs/dflow/') && file.endsWith('.md')));
+    if (!since) cheap.push(`the recorded review is of ${shortSha(review.sha)}, which git cannot compare with HEAD any more; review again and run \`dflow review record\``);
+    else if (since.length) cheap.push(`${since.length} file(s) changed after the recorded review (${since.slice(0, 5).join(', ')}${since.length > 5 ? ', …' : ''}); review them and run \`dflow review record\` again`);
+  }
+  const findings = loadFindings(ctx, active.slug);
+  const blocking = findings.filter(finding => finding.status === 'open' && finding.severity === 'blocking');
+  if (blocking.length) cheap.push(`${blocking.length} blocking finding(s) are open: ${blocking.map(finding => finding.id).join(', ')}`);
+
+  const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
+  if (base) cheap.push(...docsDelta(ctx, active, base));
+  cheap.push(...diagnose(ctx, { plans: [active] }).map(problem => `doctor: ${problem}`));
+
+  if (!early) {
+    const hold = values.check || cheap.length > 0;
+    const due = gateStates(ctx, record, sha).filter(entry => !settled(entry)).map(entry => entry.gate.name);
+    if (due.length) {
+      if (hold) pending.push(`the gates: ${due.join(', ')}`);
       else if (!await runGates(ctx, { out })) problems.push('a gate fails');
     }
-    const accepted = await acceptance(ctx, active, record, sha, values.check, out);
+    // runGates saved its own results meanwhile.
+    record.gateRuns = planState(loadState(ctx.paths), active.slug).gateRuns;
+    const accepted = await acceptance(ctx, active, record, sha, hold, out);
     problems.push(...accepted.problems);
     pending.push(...accepted.pending);
-    const movedDuring = moved();
+    const movedDuring = hold ? null : moved();
     if (movedDuring) problems.push(movedDuring);
-    // runGates saved its own result meanwhile, so merge into the file's state.
-    else {
+    else if (!hold) {
       updateState(ctx.paths, latest => {
         planState(latest, active.slug).acceptance = record.acceptance;
       });
     }
   }
-
-  const required = diffTier(ctx, active);
-  const review = planState(loadState(ctx.paths), active.slug).review;
-  if (!review) problems.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
-  else {
-    if (review.tier < required) problems.push(`the recorded review is tier ${review.tier}; this diff needs tier ${required}`);
-    // Fixes made after the review are expected, so the review is recorded
-    // once they are in. Code committed after that has been seen by nobody.
-    const since = changedSince(ctx, review.sha)?.filter(file => !(file.startsWith('docs/dflow/') && file.endsWith('.md')));
-    if (!since) problems.push(`the recorded review is of ${shortSha(review.sha)}, which git cannot compare with HEAD any more; review again and run \`dflow review record\``);
-    else if (since.length) problems.push(`${since.length} file(s) changed after the recorded review (${since.slice(0, 5).join(', ')}${since.length > 5 ? ', …' : ''}); review them and run \`dflow review record\` again`);
-  }
-  const findings = loadFindings(ctx, active.slug);
-  const blocking = findings.filter(finding => finding.status === 'open' && finding.severity === 'blocking');
-  if (blocking.length) problems.push(`${blocking.length} blocking finding(s) are open: ${blocking.map(finding => finding.id).join(', ')}`);
-
-  const base = baseCommit(ctx.root, ctx.config) ?? approvedPlan(ctx, active)?.commit;
-  if (base) problems.push(...docsDelta(ctx, active, base));
-  problems.push(...diagnose(ctx, { plans: [active] }).map(problem => `doctor: ${problem}`));
+  problems.push(...cheap);
 
   if (problems.length) {
     out(`Not done: ${problems.length} condition(s) of the definition of done are unmet.`);

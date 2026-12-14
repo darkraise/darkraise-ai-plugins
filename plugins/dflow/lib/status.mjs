@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance } from './approval.mjs';
 import { boardCounts, parseBoard } from './board.mjs';
+import { gateStates, gateSummary } from './checks.mjs';
 import { contextSize, formatTokens } from './context.mjs';
 import { nextTask, parsePlan, sectionText, taskStates, taskText } from './plan.mjs';
 import { currentBranch, head, listPlans, relative } from './repo.mjs';
@@ -79,7 +80,7 @@ export function buildModel(ctx) {
     tasks: tasks.map(task => ({ number: task.number, title: task.title, state: task.state, run: task.run })),
     allDone: tasks.length > 0 && done === tasks.length,
   };
-  if (record.gates) model.gates = { ok: record.gates.ok, sha: record.gates.sha, stale: record.gates.sha !== sha || Boolean(record.gates.dirty), failed: record.gates.results.filter(result => !result.ok).map(result => result.name) };
+  model.gates = gateSummary(gateStates(ctx, record, sha), sha);
   model.review = {
     recorded: record.review ?? null,
     open: open.length,
@@ -112,7 +113,7 @@ function recommend(model, ctx) {
   if (model.review.blocking) return `fix ${model.review.blocking} blocking finding(s), then dflow review verify`;
   if (!model.review.recorded) return '/dflow:review — every task is done';
   if (model.checks.length) return `resolve before shipping: ${model.checks[0]}`;
-  if (ctx.config.gates.length && (!model.gates || !model.gates.ok || model.gates.stale)) return '/dflow:ship — it runs the gates, which have not passed on this commit';
+  if (ctx.config.gates.length && (!model.gates || !model.gates.ok || model.gates.stale)) return '/dflow:ship — it runs the gates that have not passed on this code';
   return '/dflow:ship';
 }
 
@@ -127,7 +128,7 @@ export function statusLines(model) {
     const blocked = plan.blocked.length ? ` · ${plan.blocked.length} blocked` : '';
     lines.push(`Plan    ${plan.done}/${plan.total} done${current}${blocked} · ${plan.file}`);
     for (const task of plan.blocked) lines.push(`Blocked Task ${task.number}: ${task.reason}`);
-    if (model.gates) lines.push(`Gates   ${model.gates.ok ? 'passed' : `failed (${model.gates.failed.join(', ')})`} at ${shortSha(model.gates.sha)}${model.gates.stale ? ' · stale, the head moved' : ''}`);
+    if (model.gates) lines.push(`Gates   ${model.gates.ok ? 'passed' : `failed (${model.gates.failed.join(', ')})`} at ${shortSha(model.gates.sha)}${model.gates.due.length ? ` · due again: ${model.gates.due.join(', ')}` : model.gates.stale ? ' · stale, the head moved' : ''}`);
     else lines.push('Gates   not run');
     const review = model.review.recorded ? `tier ${model.review.recorded.tier} at ${shortSha(model.review.recorded.sha)}` : 'not run';
     lines.push(`Review  ${review}${model.review.open ? ` · ${model.review.open} open, ${model.review.blocking} blocking` : ''}`);

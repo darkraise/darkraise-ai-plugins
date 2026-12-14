@@ -271,3 +271,29 @@ test('code committed after the review, and a gate that passed on uncommitted cha
   dflow(root, ['review', 'record', '--tier', '0']);
   assert.equal(dflow(root, ['ship']).status, 0);
 });
+
+test('ship runs nothing slow while a cheap condition is unmet, and nothing twice once it holds', t => {
+  const cmd = 'node -e "require(\'fs\').appendFileSync(\'.dflow/runs\', \'x\')"';
+  const root = makeProject(t, {
+    config: { gates: [{ name: 'test', cmd }] },
+    plan: PLAN.replace('- A1: `node check.mjs` passes', `- A1: \`${cmd}\` passes\n- A4: \`node check.mjs\` passes`),
+  });
+  buildAll(root);
+  write(root, 'check.mjs', 'import fs from \'node:fs\';\nfs.appendFileSync(\'.dflow/checks\', \'x\');\n');
+  const runs = name => (fs.existsSync(path.join(root, '.dflow', name)) ? read(root, `.dflow/${name}`).length : 0);
+
+  const early = dflow(root, ['ship']);
+  assert.equal(early.status, 1);
+  assert.match(early.stdout, /- no review is recorded/);
+  assert.match(early.stdout, /^Not yet run, `dflow ship` runs them: the gates: test; A1: /m);
+  assert.equal(runs('runs'), 0, 'no gate ran for a plan that could not ship');
+
+  dflow(root, ['review', 'record', '--tier', '0']);
+  assert.equal(dflow(root, ['gate']).status, 0);
+  dflow(root, ['log', '-', 'N', 'a note that changes no code']);
+  git(root, 'commit', '-q', '-am', 'docs: log a note');
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 0, shipped.stdout + shipped.stderr);
+  assert.match(shipped.stdout, /^held  A1: .* passed as the gate test$/m);
+  assert.deepEqual([runs('runs'), runs('checks')], [1, 1], 'the gate ran once, before the docs commit, and its command was not run again for A1');
+});

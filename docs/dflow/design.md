@@ -157,10 +157,13 @@ only its own row, so parallel branches merge without conflict.
 
 1. Every task is `done`. A task the owner drops is taken out of the plan
    with a logged amendment; the CLI has no deferred state.
-2. The project gates (lint, type check, full test suite, build) pass on the
-   current head, run fresh.
-3. Every Acceptance line has evidence at the current head: a passing
-   command, or for a `UI` line a proof (section 10). A line changed, added or
+2. The project gates (lint, type check, full test suite, build) each have a
+   standing pass: one recorded on a committed tree, with nothing the gate
+   covers changed between that commit and the head. A gate covers its
+   `paths`, or without them every file but the Markdown under `docs/dflow/`.
+   A gate with `paths` that the branch does not touch has nothing to prove.
+3. Every Acceptance line has evidence at the current head: a command with a
+   standing pass by the same rule, or for a `UI` line a proof (section 10). A line changed, added or
    removed after approval needs a plan-level `A:` log line recording that the
    owner agreed, naming the line and each command it now runs.
 4. The review ran at its tier, and no blocking finding is open.

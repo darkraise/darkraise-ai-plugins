@@ -25,7 +25,7 @@ It lists every condition of the definition of done that does not hold. Fix each:
 dflow ship
 ```
 
-It runs the gates and the acceptance commands on the current commit, then promotes the log, marks the plan shipped, moves the board row to done and commits. Run it in the background when the gates are slow, and wait for the notification. If a gate or an acceptance command fails, fix the cause and run it again; do not report the plan as done.
+It runs the gates and acceptance commands that are due, then promotes the log, marks the plan shipped, moves the board row to done and commits. Run it in the background when the gates are slow, and wait for the notification. A pass stands until code it covers changes, so a docs-only commit reruns nothing, and the first failing gate stops the rest. If a gate or an acceptance command fails, fix the cause and run `dflow ship` again; do not report the plan as done. Do not reach for `dflow gate --force` unless something git does not track changed.
 
 ## 3. After it succeeds
 

@@ -1,27 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { gateStates } from '../checks.mjs';
 import { currentBranch, head, relative, uncommitted } from '../repo.mjs';
 import { runCommand } from '../run.mjs';
 import { loadState, planState, updateState } from '../state.mjs';
 import { activePlan, refreshHud } from '../status.mjs';
-import { fail, nowIso, tail } from '../util.mjs';
+import { fail, nowIso, shortSha, tail } from '../util.mjs';
 
-// Runs the configured gates in order. A run of every gate is recorded against
-// the head commit; a run of a named subset is not, since it proves less.
-export async function runGates(ctx, { names = [], out }) {
+// Runs the gates in order and records each result against the head commit.
+// Without names it runs only the gates that are due: a pass still stands
+// while nothing the gate covers has changed, and a gate with `paths` that
+// this branch does not touch has nothing to prove. It stops running at the
+// first gate that fails, since the gates are listed cheapest first.
+export async function runGates(ctx, { names = [], force = false, keepGoing = false, out }) {
   const all = ctx.config.gates;
   const unknown = names.filter(name => !all.some(gate => gate.name === name));
   if (unknown.length) fail(`no gate named ${unknown.join(', ')}; configured: ${all.map(gate => gate.name).join(', ') || 'none'}`);
-  const selected = names.length ? all.filter(gate => names.includes(gate.name)) : all;
   const state = loadState(ctx.paths);
   const active = activePlan(ctx, state);
+  const states = gateStates(ctx, active && planState(state, active.slug));
+  const selected = names.length ? states.filter(entry => names.includes(entry.gate.name)) : states;
   const results = [];
   const changes = () => uncommitted(ctx).map(entry => `${entry.code} ${entry.file}`);
   const shaBefore = head(ctx.root);
   const changesBefore = changes();
   // A pass on uncommitted changes says nothing about the commit.
   const dirty = changesBefore.length > 0;
-  for (const gate of selected) {
+  let stopped = null;
+  let waiting = 0;
+  for (const { gate, run, state: standing } of selected) {
+    if (!names.length && !force && standing === 'held') {
+      out(`held  ${gate.name} (passed at ${shortSha(run.sha)}; nothing it covers has changed)`);
+      continue;
+    }
+    if (!names.length && !force && standing === 'unaffected') {
+      out(`n/a   ${gate.name} (this branch changes none of its paths)`);
+      continue;
+    }
     const logFile = path.join(ctx.paths.logs, active?.slug ?? '_', `gate-${gate.name}.log`);
     fs.rmSync(logFile, { force: true });
     let green = null;
@@ -35,6 +51,11 @@ export async function runGates(ctx, { names = [], out }) {
         continue;
       }
     }
+    if (stopped) {
+      waiting += 1;
+      out(`skip  ${gate.name} (not run: ${stopped} failed)`);
+      continue;
+    }
     const result = await runCommand(gate.cmd, { cwd: ctx.root, timeoutSeconds: gate.timeout ?? 900, logFile, env: ctx.env });
     const matched = !green || !result.ok || green.test(result.output);
     results.push({ name: gate.name, ok: result.ok && matched, seconds: Number(result.seconds.toFixed(1)) });
@@ -42,6 +63,7 @@ export async function runGates(ctx, { names = [], out }) {
       out(`ok    ${gate.name} (${result.seconds.toFixed(1)}s)`);
       continue;
     }
+    if (!keepGoing) stopped = gate.name;
     out(result.ok
       ? `FAIL  ${gate.name}: output does not match green /${gate.green}/ (${result.seconds.toFixed(1)}s)`
       : `FAIL  ${gate.name}: \`${gate.cmd}\` ${result.timedOut ? `timed out after ${gate.timeout ?? 900}s` : `exited ${result.status}`} (${result.seconds.toFixed(1)}s)`);
@@ -57,21 +79,31 @@ export async function runGates(ctx, { names = [], out }) {
     refreshHud(ctx);
     return false;
   }
-  const ok = results.every(result => result.ok);
-  if (!names.length) {
+  if (results.length) {
     if (active) {
+      const at = nowIso(ctx.env);
       updateState(ctx.paths, fresh => {
-        planState(fresh, active.slug).gates = { sha, at: nowIso(ctx.env), ok, dirty, results };
+        const record = planState(fresh, active.slug);
+        record.gateRuns ??= {};
+        for (const result of results) {
+          const gate = all.find(candidate => candidate.name === result.name);
+          record.gateRuns[result.name] = { sha, at, ok: result.ok, dirty, seconds: result.seconds, cmd: gate.cmd, ...(gate.green === undefined ? {} : { green: gate.green }) };
+        }
       });
     }
     fs.mkdirSync(ctx.paths.stateDir, { recursive: true });
     for (const result of results) fs.appendFileSync(path.join(ctx.paths.stateDir, 'gate-history.jsonl'), `${JSON.stringify({ sha, branch: currentBranch(ctx.root), ...result })}\n`);
   }
   if (!all.length) out('No gates are configured; add them with `dflow init --gate "<name>=<command>"`.');
+  else if (!results.length && !waiting) out(`Nothing to run at ${shortSha(sha)}: every gate's pass still stands. \`dflow gate --force\` runs them all again.`);
   refreshHud(ctx);
-  return ok;
+  return results.every(result => result.ok) && !waiting;
 }
 
 export async function run(ctx, argv, { out }) {
-  return (await runGates(ctx, { names: argv, out })) ? 0 : 1;
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true,
+    options: { force: { type: 'boolean' }, 'keep-going': { type: 'boolean' } },
+  });
+  return (await runGates(ctx, { names: positionals, force: values.force, keepGoing: values['keep-going'], out })) ? 0 : 1;
 }

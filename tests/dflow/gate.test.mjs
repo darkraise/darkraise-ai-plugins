@@ -24,11 +24,94 @@ test('gate prints failures only and records a full run with the head commit', t 
   gates = JSON.parse(dflow(root, ['status', '--json']).stdout).gates;
   assert.deepEqual([gates.ok, gates.sha], [true, git(root, 'rev-parse', 'HEAD')]);
 
-  git(root, 'commit', '-q', '--allow-empty', '-m', 'chore: move the head');
-  assert.equal(JSON.parse(dflow(root, ['status', '--json']).stdout).gates.stale, true);
+  write(root, 'src/meter.mjs', 'export const b = 2;\n');
+  git(root, 'add', 'src');
+  git(root, 'commit', '-q', '-m', 'feat: change code');
+  gates = JSON.parse(dflow(root, ['status', '--json']).stdout).gates;
+  assert.deepEqual([gates.stale, gates.due], [true, ['lint', 'test']]);
 });
 
-test('a named subset runs but is not recorded, and an unknown name is refused', t => {
+// Each run of a gate adds its name to .dflow/runs, which git ignores.
+const COUNTED = 'import fs from \'node:fs\';\nfs.appendFileSync(\'.dflow/runs\', `${process.argv[2]}\\n`);\nif (fs.existsSync(`.dflow/fail-${process.argv[2]}`)) process.exit(1);\n';
+const counted = (...names) => ({ gates: names.map(name => (typeof name === 'string' ? { name, cmd: `node suite.mjs ${name}` } : name)) });
+const runs = root => (fs.existsSync(path.join(root, '.dflow/runs')) ? fs.readFileSync(path.join(root, '.dflow/runs'), 'utf8').trim().split('\n') : []);
+
+test('a pass stands across a commit that changes only living docs, and bare gate runs only what is due', t => {
+  const root = makeProject(t, { config: counted('lint', 'test') });
+  write(root, 'suite.mjs', COUNTED);
+  assert.equal(dflow(root, ['gate']).status, 0);
+  write(root, 'docs/dflow/project.md', '# fixture\n\nNow with a meter.\n');
+  git(root, 'commit', '-q', '-am', 'docs: describe the meter');
+  const held = dflow(root, ['gate']);
+  assert.equal(held.status, 0, held.stdout);
+  assert.match(held.stdout, /^held  lint \(passed at [0-9a-f]{7}; nothing it covers has changed\)/m);
+  assert.match(held.stdout, /^Nothing to run at [0-9a-f]{7}: every gate's pass still stands\./m);
+  assert.deepEqual(runs(root), ['lint', 'test']);
+  assert.equal(JSON.parse(dflow(root, ['status', '--json']).stdout).gates.stale, false);
+
+  assert.equal(dflow(root, ['gate', '--force']).status, 0);
+  assert.deepEqual(runs(root), ['lint', 'test', 'lint', 'test']);
+});
+
+test('the gates stop at the first failure unless told to keep going, and a named rerun is recorded', t => {
+  const root = makeProject(t, { config: counted('lint', 'test', 'build') });
+  write(root, 'suite.mjs', COUNTED);
+  write(root, '.dflow/fail-lint', '');
+  const stopped = dflow(root, ['gate']);
+  assert.equal(stopped.status, 1);
+  assert.match(stopped.stdout, /^FAIL  lint:/m);
+  assert.match(stopped.stdout, /^skip  test \(not run: lint failed\)\nskip  build \(not run: lint failed\)/m);
+  assert.deepEqual(runs(root), ['lint']);
+  const gates = JSON.parse(dflow(root, ['status', '--json']).stdout).gates;
+  assert.deepEqual([gates.ok, gates.failed, gates.due], [false, ['lint'], ['test', 'build']]);
+
+  assert.equal(dflow(root, ['gate', '--keep-going']).status, 1);
+  assert.deepEqual(runs(root), ['lint', 'lint', 'test', 'build']);
+
+  fs.rmSync(path.join(root, '.dflow/fail-lint'));
+  assert.equal(dflow(root, ['gate', 'lint']).status, 0);
+  const after = dflow(root, ['gate']);
+  assert.equal(after.status, 0, after.stdout);
+  assert.deepEqual(runs(root), ['lint', 'lint', 'test', 'build', 'lint'], 'the named pass and the two earlier passes all stand');
+});
+
+test('a gate with paths is skipped on a branch that changes none of them and stands until one changes', t => {
+  const root = makeProject(t, { config: counted('test', { name: 'ui', cmd: 'node suite.mjs ui', paths: ['src/ui/', '*.css'] }) });
+  write(root, 'suite.mjs', COUNTED);
+  const first = dflow(root, ['gate']);
+  assert.equal(first.status, 0, first.stdout);
+  assert.match(first.stdout, /^n\/a   ui \(this branch changes none of its paths\)/m);
+  assert.deepEqual(runs(root), ['test']);
+
+  write(root, 'src/ui/meter.mjs', 'export const m = 1;\n');
+  git(root, 'add', 'src');
+  git(root, 'commit', '-q', '-m', 'feat: a meter');
+  assert.equal(dflow(root, ['gate']).status, 0);
+  assert.deepEqual(runs(root), ['test', 'test', 'ui']);
+
+  write(root, 'src/limit.mjs', 'export const a = 1;\n');
+  git(root, 'add', 'src');
+  git(root, 'commit', '-q', '-m', 'feat: a parser');
+  const third = dflow(root, ['gate']);
+  assert.match(third.stdout, /^held  ui /m);
+  assert.deepEqual(runs(root), ['test', 'test', 'ui', 'test']);
+});
+
+test('a pass does not stand once its commit is no longer beneath the head, or its command changed', t => {
+  const root = makeProject(t, { config: counted('test') });
+  write(root, 'suite.mjs', COUNTED);
+  assert.equal(dflow(root, ['gate']).status, 0);
+  git(root, 'commit', '-q', '--amend', '-m', 'docs: redraft the plan');
+  assert.equal(dflow(root, ['gate']).status, 0);
+  assert.deepEqual(runs(root), ['test', 'test']);
+
+  write(root, 'docs/dflow/config.json', JSON.stringify({ gates: [{ name: 'test', cmd: 'node suite.mjs test2' }] }));
+  git(root, 'commit', '-q', '-am', 'chore: change the gate');
+  assert.equal(dflow(root, ['gate']).status, 0);
+  assert.deepEqual(runs(root), ['test', 'test', 'test2']);
+});
+
+test('a named run alone leaves the gates not run, and an unknown name is refused', t => {
   const root = makeProject(t, { config: CONFIG });
   write(root, 'lint.mjs', '\n');
   assert.equal(dflow(root, ['gate', 'lint']).status, 0);
