@@ -14,7 +14,7 @@ disable-model-invocation: true
    dflow init --gate "lint=<command>" --gate "types=<command>" --gate "test=<command>" --gate "build=<command>"
    ```
 
-   Leave out what the project does not have. Run `dflow gate` once in the background; a gate that fails before any change is a fact for the owner, not something to fix now.
+   Leave out what the project does not have. The order matters: the first failure stops the run. A slow gate that only some files can break (an end-to-end suite, a UI build) gets a `paths` list in `docs/dflow/config.json`, so it runs only on a branch that touches them. Run `dflow gate` once in the background; a gate that fails before any change is a fact for the owner, not something to fix now.
 
 3. **A project with a UI.** Add to `docs/dflow/config.json` the command that starts the app and the files that are UI:
 

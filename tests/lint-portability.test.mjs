@@ -73,11 +73,9 @@ test('a git -C hit names the native-path helper of its own plugin', () => {
     for (const dir of ['scripts', 'tests']) {
       const message = advice(`plugins/${plugin}/${dir}/x.sh`);
       assert.ok(message.includes(`plugins/${plugin}/scripts/lib/native-path.sh`), message);
-      assert.ok(!message.includes('plugins/dforge/scripts/lib/native-path.sh'), message);
     }
   }
-  assert.ok(advice('plugins/dforge/scripts/x.sh').includes('plugins/dforge/scripts/lib/native-path.sh'));
-  assert.ok(advice('scripts/x.sh').includes('plugins/dforge/scripts/lib/native-path.sh'));
+  assert.ok(advice('scripts/x.sh').includes('plugins/dagents/scripts/lib/native-path.sh'));
 });
 
 function fixtureTree(files) {
@@ -172,7 +170,7 @@ test('GNU-only sed and grep forms are reported', () => {
     [`echo "$(cat f | sed 's/a/b/; t; s/c/d/')"`, 'sed-label'],
     ['a && timeout 5 cmd', 'bare-timeout'],
   ];
-  for (const [line, rule] of rows) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [{ line: 2, rule }], line);
+  for (const [line, rule] of rows) assert.deepEqual(found('plugins/dagents/scripts/x', [SHEBANG, line]), [{ line: 2, rule }], line);
 });
 
 test('byte and tab idioms outside sed and grep are not reported', () => {
@@ -189,8 +187,8 @@ test('byte and tab idioms outside sed and grep are not reported', () => {
     String.raw`sed 's/a\\tb//'`,
     String.raw`sed "s/a\\\\tb//"`,
   ];
-  for (const line of lines) assert.deepEqual(found('plugins/dforge/scripts/x', [SHEBANG, line]), [], line);
-  assert.deepEqual(found('plugins/dforge/scripts/lib/timeout.sh', [SHEBANG, 'timeout 5 cmd']), []);
+  for (const line of lines) assert.deepEqual(found('plugins/dagents/scripts/x', [SHEBANG, line]), [], line);
+  assert.deepEqual(found('plugins/dagents/scripts/lib/timeout.sh', [SHEBANG, 'timeout 5 cmd']), []);
 });
 
 test('the repository has no portability hit', () => {

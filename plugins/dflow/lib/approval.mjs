@@ -14,44 +14,8 @@ export function approvedPlan(ctx, active) {
 // The log stores its text with runs of whitespace collapsed, so commands are
 // compared the same way, or a command holding two spaces could never match
 // the line that explains it.
-function sameCommands(a, b) {
-  return a.length === b.length && a.every((command, index) => squash(command) === squash(b[index]));
-}
-
 function names(text, command) {
   return squash(text).includes(`\`${squash(command)}\``);
-}
-
-// Tasks whose verify commands differ from the approved plan, with whether a
-// logged `V:` line explains the change.
-export function amendedVerify(ctx, active, approved = approvedPlan(ctx, active)) {
-  if (!approved) return [];
-  const before = new Map(approved.plan.tasks.map(task => [task.number, task.verify]));
-  return active.plan.tasks.flatMap(task => {
-    const was = before.get(task.number);
-    const notes = active.plan.log.filter(entry => entry.task === task.number);
-    // A task the approved plan did not have is explained by a logged
-    // amendment; a changed command only by a V line that names that command,
-    // so one `dflow amend` does not excuse a later hand edit.
-    if (!was) return [{ task: task.number, was: [], now: task.verify, added: true, logged: notes.some(entry => entry.kind === 'A' || entry.kind === 'V') }];
-    if (sameCommands(was, task.verify)) return [];
-    const logged = notes.some(entry => entry.kind === 'V' && task.verify.every(command => names(entry.text, command)));
-    return [{ task: task.number, was, now: task.verify, logged }];
-  });
-}
-
-// A task's Files set what `dflow done` accepts, so a list changed after
-// approval needs a logged amendment of that task.
-export function amendedFiles(ctx, active, approved = approvedPlan(ctx, active)) {
-  if (!approved) return [];
-  const key = files => [...files].sort().join('\n');
-  const before = new Map(approved.plan.tasks.map(task => [task.number, task.files]));
-  return active.plan.tasks.flatMap(task => {
-    const was = before.get(task.number);
-    if (!was || key(was) === key(task.files)) return [];
-    const logged = active.plan.log.some(entry => entry.task === task.number && entry.kind === 'A');
-    return [{ task: task.number, was, now: task.files, logged }];
-  });
 }
 
 function describe(line) {

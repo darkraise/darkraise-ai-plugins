@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -14,8 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '');
-const PLUGINS = ['dforge', 'dagents'];
-const TENTHS = { dforge: 'DR_LOCK_TENTHS', dagents: 'DAGENTS_LOCK_TENTHS' };
+const PLUGINS = ['dagents'];
+const TENTHS = { dagents: 'DAGENTS_LOCK_TENTHS' };
 const win32 = process.platform === 'win32';
 const plugin = name => join(ROOT, 'plugins', name);
 const scriptOf = (name, program) => join(plugin(name), 'scripts', program);
@@ -133,42 +133,20 @@ function ciWorld(t, name) {
 }
 const appendFile = (file, text) => writeFileSync(file, readFileSync(file, 'utf8') + text);
 
-// The cockpit's echo of a run binding, which dforge's `auto-run start` waits for.
-function cockpitEcho(home, name) {
-  const dir = join(home, '.claude', name, 'sessions', 'run');
-  const seen = new Map();
-  const timer = setInterval(() => {
-    let names;
-    try { names = readdirSync(dir).filter(n => n.endsWith('.json')); } catch { return; }
-    for (const n of names) {
-      try {
-        const text = readFileSync(join(dir, n), 'utf8');
-        if (seen.get(n) !== text) { writeFileSync(join(dir, n.replace(/\.json$/, '.seen')), text); seen.set(n, text); }
-      } catch { /* removed meanwhile */ }
-    }
-  }, 40);
-  return () => clearInterval(timer);
-}
-
 // Start an auto run bound to SESSION in the repository, through auto-run itself.
 async function startRun(world, name) {
   write(join(world.home, '.claude', name, 'sessions', 'cockpit', SESSION), `${epoch()}\n`);
-  const stop = cockpitEcho(world.home, name);
-  try {
-    const child = spawn('bash', [scriptOf(name, 'auto-run'), '--session', SESSION, 'start', '--spec', 'docs/spec.md', '--isolation', 'in-place'], {
-      cwd: world.repo, env: world.env, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let err = '';
-    child.stderr.on('data', d => { err += d; });
-    child.stdout.resume();
-    const status = await new Promise(resolve => {
-      const killer = setTimeout(() => child.kill('SIGKILL'), 60000);
-      child.on('close', code => { clearTimeout(killer); resolve(code); });
-    });
-    assert.equal(status, 0, `auto-run start: ${err}`);
-  } finally {
-    stop();
-  }
+  const child = spawn('bash', [scriptOf(name, 'auto-run'), '--session', SESSION, 'start', '--spec', 'docs/spec.md', '--isolation', 'in-place'], {
+    cwd: world.repo, env: world.env, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let err = '';
+  child.stderr.on('data', d => { err += d; });
+  child.stdout.resume();
+  const status = await new Promise(resolve => {
+    const killer = setTimeout(() => child.kill('SIGKILL'), 60000);
+    child.on('close', code => { clearTimeout(killer); resolve(code); });
+  });
+  assert.equal(status, 0, `auto-run start: ${err}`);
   const bound = run('bash', [scriptOf(name, 'auto-run'), 'status'], { cwd: world.repo, env: { ...world.env, CLAUDE_CODE_SESSION_ID: SESSION } });
   assert.equal(bound.status, 0, `the run is bound to the session: ${bound.stderr}`);
 }
@@ -402,8 +380,8 @@ for (const name of PLUGINS) {
 
 const CI_SCOPE = join(ROOT, 'scripts/ci-scope.mjs');
 const CHECK_TWINS = join(ROOT, 'scripts/check-twins.mjs');
-const SHELL_TWIN = 'plugins/dforge/scripts/lib/session-live.sh';
-const MODULE_TWIN = 'plugins/dforge/scripts/lib/core/session.mjs';
+const SHELL_TWIN = 'plugins/dagents/scripts/lib/session-live.sh';
+const MODULE_TWIN = 'plugins/dagents/scripts/lib/core/session.mjs';
 const NEEDS_OK = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 
 // A scratch repository of commits, and a gh stand-in that answers `run list`.
@@ -573,7 +551,7 @@ test('A20: when the last green full run cannot be looked up, plan emits twins=fa
 // A7, A8: next-step clears only the no-plan finish records its session owns
 // ---------------------------------------------------------------------------
 
-const STATE = { dforge: '.dforge', dagents: '.dagents' };
+const STATE = { dagents: '.dagents' };
 const ME = 'e5000000-0000-4000-8000-000000000001';
 const OTHER_LIVE = 'a1000000-0000-4000-8000-000000000002';
 const OTHER_GONE = 'a2000000-0000-4000-8000-000000000003';
@@ -682,19 +660,13 @@ function budgetWorld(t, name, { tokens, model, window }) {
   return budget;
 }
 
-test('A10: a dagents budget line in a session whose recorded window is 200,000 measures against it, as dforge does', { skip: POSIX_ONLY, timeout: 120000 }, t => {
+test('A10: a dagents budget line in a session whose recorded window is 200,000 measures against it', { skip: POSIX_ONLY, timeout: 120000 }, t => {
   for (const [tokens, line, status] of [
     [50000, 'budget: 50k of 46k (108%) — handoff — source: record', 5],
     [30000, 'budget: 30k of 46k (65%) — ok — source: record', 0],
   ]) {
-    const seen = {};
-    for (const name of PLUGINS) {
-      const budget = budgetWorld(t, name, { tokens, model: 'claude-opus-5-5', window: 200000 });
-      seen[name] = budget();
-      assert.deepEqual(seen[name], { status, line }, `${name} at ${tokens} tokens`);
-      seen[`${name}--final`] = budget('--final');
-    }
-    assert.deepEqual(seen['dagents--final'], seen['dforge--final'], 'the same final-phase line');
+    const budget = budgetWorld(t, 'dagents', { tokens, model: 'claude-opus-5-5', window: 200000 });
+    assert.deepEqual(budget(), { status, line }, `dagents at ${tokens} tokens`);
   }
 });
 
@@ -738,94 +710,4 @@ test('A11: dagents prints the host-blocked hint when a spawn fails with EPERM or
   const other = probe("throw Object.assign(new Error('gone'), { code: 'ENOENT' });");
   assert.equal(other.status, 1);
   assert.ok(!other.stderr.includes(HINT), 'another error prints no hint');
-});
-
-// ---------------------------------------------------------------------------
-// A14, A15, A16: the cross-plugin pair check in validate-repository.mjs
-// ---------------------------------------------------------------------------
-
-const VALIDATE = join(ROOT, 'scripts/validate-repository.mjs');
-const PAIRS_FILE = 'scripts/plugin-pairs.json';
-
-async function renamer() {
-  return import(pathToFileURL(join(ROOT, 'scripts/dagents-rename.mjs')).href);
-}
-function tracked(dir, ...roots) {
-  return run('git', ['-C', dir, 'ls-files', '-z', '--', ...roots], { timeout: 60000 }).stdout.split('\0').filter(Boolean);
-}
-// The dforge script and hook files that have a dagents counterpart, each with
-// the dforge text after the rename and the counterpart's text.
-async function pairsOf(dir) {
-  const { renamePath, renameText } = await renamer();
-  return tracked(dir, 'plugins/dforge/scripts', 'plugins/dforge/hooks').flatMap(path => {
-    const other = renamePath(path);
-    if (other === path || !existsSync(join(dir, other))) return [];
-    const renamed = Buffer.from(renameText(readFileSync(join(dir, path), 'utf8')), 'utf8');
-    return [{ path, other, renamed, same: renamed.equals(readFileSync(join(dir, other))) }];
-  });
-}
-const listed = dir => JSON.parse(readFileSync(join(dir, PAIRS_FILE), 'utf8'));
-const validate = dir => run(process.execPath, [VALIDATE, dir], { timeout: 120000 });
-
-// The committed tree of this checkout, as its own repository.
-function cloneOfHead(t) {
-  const dir = join(scratch(t, 'pairs'), 'clone');
-  // A path with --no-local, not a file:// URL: Git for Windows reads file:///D:/x as /D:/x.
-  const r = run('git', ['clone', '-q', '--no-local', '--depth', '1', ROOT, dir], { timeout: 120000 });
-  assert.equal(r.status, 0, r.stderr);
-  return dir;
-}
-
-test('A14: validate-repository fails, naming the path, when a differing pair is not listed', async t => {
-  const dir = cloneOfHead(t);
-  const base = validate(dir);
-  assert.equal(base.status, 0, `the committed tree validates: ${base.stderr}`);
-  const pins = listed(dir);
-  const identical = (await pairsOf(dir)).filter(p => p.same && !pins[p.path]);
-  for (const prefix of ['plugins/dforge/scripts/', 'plugins/dforge/hooks/']) {
-    const pair = identical.find(p => p.path.startsWith(prefix));
-    assert.ok(pair, `an identical pair under ${prefix} exists to drift`);
-    const original = readFileSync(join(dir, pair.other));
-    writeFileSync(join(dir, pair.other), Buffer.concat([original, Buffer.from('\n// drift\n')]));
-    const r = validate(dir);
-    assert.notEqual(r.status, 0, `${pair.other} drifted: ${r.stdout}`);
-    assert.ok(r.stderr.includes(pair.path), `the failure names ${pair.path}: ${r.stderr}`);
-    writeFileSync(join(dir, pair.other), original);
-    assert.equal(validate(dir).status, 0, 'restored, the tree validates again');
-  }
-});
-
-test('A15: validate-repository fails when a listed pair changed since its pin, and when it became identical', async t => {
-  const dir = cloneOfHead(t);
-  const pins = listed(dir);
-  const pairs = (await pairsOf(dir)).filter(p => pins[p.path] && !p.same);
-  assert.ok(pairs.length > 0, 'the tree lists a differing pair');
-  const pair = pairs[0];
-  const original = readFileSync(join(dir, pair.other));
-
-  writeFileSync(join(dir, pair.other), Buffer.concat([original, Buffer.from('\n// changed after the pin\n')]));
-  const stale = validate(dir);
-  assert.notEqual(stale.status, 0, `a listed pair whose content changed fails: ${stale.stdout}`);
-  assert.ok(stale.stderr.includes(pair.path), `the failure names ${pair.path}: ${stale.stderr}`);
-
-  writeFileSync(join(dir, pair.other), pair.renamed);
-  const same = validate(dir);
-  assert.notEqual(same.status, 0, `a listed pair that became identical fails: ${same.stdout}`);
-  assert.ok(same.stderr.includes(pair.path), `the failure names ${pair.path}: ${same.stderr}`);
-
-  writeFileSync(join(dir, pair.other), original);
-  assert.equal(validate(dir).status, 0, 'restored, the tree validates again');
-});
-
-test('A16: validate-repository passes on this tree, and every differing pair is listed with a reason', async () => {
-  const r = validate(ROOT);
-  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-  const pins = listed(ROOT);
-  const differing = (await pairsOf(ROOT)).filter(p => !p.same);
-  assert.ok(differing.length > 0, 'the plugins differ somewhere');
-  for (const pair of differing) {
-    assert.equal(typeof pins[pair.path]?.reason, 'string', `${pair.path} is listed`);
-    assert.ok(pins[pair.path].reason.trim().length > 0, `${pair.path} has a reason`);
-  }
-  for (const path of Object.keys(pins)) assert.ok(differing.some(p => p.path === path), `${path} is listed and still differs`);
 });

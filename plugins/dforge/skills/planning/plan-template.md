@@ -1,0 +1,52 @@
+# <Title>
+
+**Asked:** 1. <item, in the owner's words> 2. <item> …
+**Panel:** <filled after the panel>
+**Approved:** <filled at approval>
+
+## What reading the code found
+
+- <what exists and can be reused>
+- <what blocks or limits the ask>
+
+## Design decisions
+
+- D1: <decision> — <why; the alternative and why not>
+- Interfaces: <the signatures, data shapes or file formats other parts depend on>
+- Out of scope: <what this plan will not do>
+- Rules: <the project's rule files the build follows>
+
+## Decisions for the owner
+
+1. <question> — recommended: <answer>, because <reason>.
+
+## Phases
+
+### Phase 1: <name>
+Delivers: asked <n>, … · Changes: <files or areas>
+- <step>
+- Check: `<the short command or screenshot that ends the phase>`
+
+### Phase 2: <name>
+…
+
+## Sessions
+
+Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends with a handoff note
+
+## Acceptance
+
+- A1 (asked 1): <how the finished result shows it> — `<command>` | test `<name>` | flow <name> in the running app | demo
+- A2 UI (asked 2): <flow and screen state, as in the mockup> — driven in the app
+
+## Gates
+
+- <name>: `<command>` — budget <seconds> s
+
+## UI
+
+<links to the approved mockups, when the work has a user interface>
+
+## Log
+
+<one line per decision made during the build: date, phase, decision, reason>

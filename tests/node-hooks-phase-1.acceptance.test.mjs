@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const PLUGINS = ['dforge', 'dagents'];
+const PLUGINS = ['dagents'];
 const SELF = relative(ROOT, fileURLToPath(import.meta.url)).replace(/\\/g, '/');
 const GONE = ['scripts/turn-end.sh', 'scripts/ui-turn-end.sh', 'scripts/ui-edit-hook.sh', 'scripts/lib/last-message.sh', 'scripts/lib/next-ending.sh', 'scripts/lib/ui-lint.awk'];
 const NAMES = ['turn-end.sh', 'ui-edit-hook.sh', 'lib/last-message.sh', 'lib/next-ending.sh', 'ui-lint.awk'];

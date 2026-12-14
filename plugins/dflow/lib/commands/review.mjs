@@ -1,9 +1,11 @@
 import { parseArgs } from 'node:util';
 import { head, relative } from '../repo.mjs';
-import { addFinding, buildPack, diffTier, factLines, findingLine, quotePresent, updateFindings, writePack } from '../review.mjs';
+import { addFinding, buildPack, checkpoint, factLines, finalScope, findingLine, milestoneOf, quotePresent, reviewScope, updateFindings, writeFinalPack, writePack } from '../review.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
-import { fail, nowIso } from '../util.mjs';
+import { LENSES, planHash } from '../plan.mjs';
+import { lastOfProgramme } from '../carry.mjs';
+import { fail, nowIso, readText } from '../util.mjs';
 import { requireActive } from './next.mjs';
 
 function taskOption(value) {
@@ -12,20 +14,45 @@ function taskOption(value) {
   return Number(value);
 }
 
+const PARTS_HINT = (ctx, file, scope, flag) => `Over the ${ctx.config.review.maxLines}-line limit, in ${scope.parts.length} part(s): run the deep-review workflow with \`args: { "pack": "${file}", "parts": <the parts of \`dflow review pack${flag} --json\`>, "risk": ${Boolean(scope.risk)} }\`, then \`dflow review record${flag} --part <n>\` for each part it reviewed, then \`dflow review verify\`.`;
+
+const TIER_HINT = flag => [`Tier 0: check the diff against Acceptance yourself, then \`dflow review record${flag} --tier 0\`.`,
+  'Tier 1: dispatch one dflow:reviewer with the pack path, then `dflow review verify`.',
+  'Tier 2: run the deep-review workflow with the pack path, then `dflow review verify`.'];
+
+function finalPack(ctx, active, json, out) {
+  const scope = finalScope(ctx, active);
+  if (json) {
+    out(JSON.stringify(scope, null, 2));
+    return 0;
+  }
+  const file = writeFinalPack(ctx, active, scope);
+  out(`Final review of the programme ${scope.rows.map(row => `#${row}`).join(' ')}, tier ${scope.tier}: ${scope.files.length} files, ${scope.lines} changed lines from ${scope.range.base.slice(0, 7)}.`);
+  out(`Pack: ${file}`);
+  out(scope.parts ? PARTS_HINT(ctx, file, scope, ' --final') : `${TIER_HINT(' --final')[scope.tier]} Record it with \`dflow review record --final --tier ${scope.tier}\`.`);
+  return 0;
+}
+
 function pack(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { task: { type: 'string' }, json: { type: 'boolean' } } });
-  const built = buildPack(ctx, active, taskOption(values.task));
+  const { values } = parseArgs({ args: argv, options: { json: { type: 'boolean' }, final: { type: 'boolean' } } });
+  if (values.final) return finalPack(ctx, active, values.json, out);
+  const point = checkpoint(ctx, active);
+  if (point.action === 'carry') {
+    if (values.json) out(JSON.stringify(point, null, 2));
+    else out(`carried: ${point.lines} unreviewed line(s) in milestone ${milestoneOf(ctx, active).row.milestone}, under the ${ctx.config.review.minLines}-line minimum, and another row of it is open. No pack: \`dflow ship\` ships this plan without a review, and the milestone's last plan reviews it.`);
+    return 0;
+  }
+  const built = buildPack(ctx, active);
   if (values.json) {
     out(JSON.stringify(built, null, 2));
     return 0;
   }
   const file = writePack(ctx, active, built);
-  out(`Review tier ${built.tier}: ${built.files.length} files, ${built.lines} changed lines${built.task ? ` (Task ${built.task})` : ''}.`);
+  out(`Review tier ${built.tier}: ${built.files.length} files, ${built.lines} changed lines.`);
+  if (built.carried.length) out(`It covers the carried plans of rows ${built.carried.map(entry => `#${entry.row}`).join(' ')}, from ${built.range.base.slice(0, 7)}.`);
   for (const line of factLines(built)) out(`- ${line}`);
   out(`Pack: ${file}`);
-  out(['Tier 0: check the diff against Acceptance yourself, then `dflow review record --tier 0`.',
-    'Tier 1: dispatch one dflow:reviewer with the pack path, then `dflow review verify`.',
-    'Tier 2: run the deep-review workflow with the pack path, then `dflow review verify`.'][built.tier]);
+  out(built.parts ? PARTS_HINT(ctx, file, built, '') : TIER_HINT('')[built.tier]);
   return 0;
 }
 
@@ -144,27 +171,68 @@ function settle(ctx, active, argv, out, { statuses, verb }) {
   return 0;
 }
 
-function record(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, task: { type: 'string' } } });
-  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2 [--task N]');
-  const tier = Number(values.tier);
-  const task = taskOption(values.task);
-  const required = diffTier(ctx, active, task);
-  if (tier < required) fail(`this diff needs a tier ${required} review; tier ${tier} is not enough`);
-  const entry = { tier, sha: head(ctx.root), at: nowIso(ctx.env) };
+function recordPanel(ctx, active, lenses, out) {
+  const named = (lenses ?? '').split(',').map(lens => lens.trim()).filter(Boolean);
+  if (!named.length) fail(`usage: dflow review record --plan --lenses <${LENSES.join(',')}>`);
+  const unknown = named.filter(lens => !LENSES.includes(lens));
+  if (unknown.length) fail(`no lens named ${unknown.join(', ')}; the lenses are ${LENSES.join(', ')}`);
+  const entry = { hash: planHash(readText(active.file)), lenses: [...new Set(named)], at: nowIso(ctx.env) };
   updateState(ctx.paths, state => {
-    const plan = planState(state, active.slug);
-    if (task === undefined) plan.review = entry;
-    else {
-      if (!plan.tasks[task]) fail(`Task ${task} has no record`);
-      delete plan.tasks[task].reviewPending;
-    }
+    planState(state, active.slug).panel = entry;
   });
-  appendEvent(ctx, { plan: active.slug, event: 'review', tier, task: task ?? null });
-  out(`Recorded a tier ${tier} review of ${task === undefined ? relative(ctx.root, active.file) : `Task ${task}`} at ${entry.sha.slice(0, 7)}.`);
+  appendEvent(ctx, { plan: active.slug, event: 'panel', lenses: entry.lenses });
+  out(`Recorded the plan panel of ${relative(ctx.root, active.file)} (${entry.lenses.join(', ')}).`);
+  refreshHud(ctx);
+  return 0;
+}
+
+const sameFiles = (left, right) => left.join('\n') === right.join('\n');
+
+// A part of the current pack is reviewed: the pack's files are split the
+// same way when the tier 2 review is recorded.
+function recordPart(ctx, active, value, final, out) {
+  if (!/^[0-9]+$/.test(value)) fail('--part takes a part number');
+  const { parts } = final ? finalScope(ctx, active) : reviewScope(ctx, active);
+  if (!parts) fail('this pack is within review.maxLines and has no parts; record it with --tier');
+  const part = parts.find(candidate => candidate.n === Number(value));
+  if (!part) fail(`this pack has ${parts.length} part(s); there is no part ${value}`);
+  const entry = { files: part.files, sha: head(ctx.root), at: nowIso(ctx.env) };
+  updateState(ctx.paths, state => {
+    const record = planState(state, active.slug);
+    const key = final ? 'finalParts' : 'parts';
+    record[key] = { ...record[key], [part.n]: entry };
+  });
+  out(`Recorded the ${final ? 'final ' : ''}review of part ${part.n} of ${parts.length} (${part.files.length} files, ${part.lines} lines).`);
+  return 0;
+}
+
+function record(ctx, active, argv, out) {
+  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, plan: { type: 'boolean' }, lenses: { type: 'string' }, part: { type: 'string' }, final: { type: 'boolean' } } });
+  if (values.plan) return recordPanel(ctx, active, values.lenses, out);
+  if (values.part !== undefined) return recordPart(ctx, active, values.part, values.final, out);
+  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record [--final] --tier 0|1|2, [--final] --part <n>, or --plan --lenses <a,b,…>');
+  const tier = Number(values.tier);
+  const final = Boolean(values.final);
+  const flag = final ? ' --final' : '';
+  const scope = final ? finalScope(ctx, active) : reviewScope(ctx, active);
+  const required = scope.tier;
+  if (tier < required) fail(`this diff needs a tier ${required} review; tier ${tier} is not enough`);
+  const recordedParts = planState(loadState(ctx.paths), active.slug)[final ? 'finalParts' : 'parts'] ?? {};
+  const unreviewed = (scope.parts ?? []).filter(part => !recordedParts[part.n] || !sameFiles(recordedParts[part.n].files, part.files));
+  if (unreviewed.length) fail(`${unreviewed.map(part => `part ${part.n}`).join(', ')} of the pack has no recorded review; review it and run \`dflow review record${flag} --part <n>\``);
+  // The carried plans the review read: ship refuses one it did not.
+  const entry = { tier, sha: head(ctx.root), at: nowIso(ctx.env), covers: scope.carried.map(carried => carried.row) };
+  updateState(ctx.paths, state => {
+    planState(state, active.slug)[final ? 'finalReview' : 'review'] = entry;
+  });
+  appendEvent(ctx, { plan: active.slug, event: final ? 'final-review' : 'review', tier });
+  out(`Recorded a tier ${tier}${final ? ' final' : ''} review of ${relative(ctx.root, active.file)} at ${entry.sha.slice(0, 7)}.`);
+  // On the programme's last row the final review follows the plan's own.
+  const { row, rows } = milestoneOf(ctx, active);
+  if (!final && lastOfProgramme(ctx, rows, row)) out('Next: the final review of the programme: `dflow review pack --final` (the dflow:review skill, The final), then `dflow ship --final`.');
   // Shipping closes the plan and promotes its decisions, so by default the
   // owner sees the review before it happens.
-  if (task === undefined) out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
+  else out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
   refreshHud(ctx);
   return 0;
 }

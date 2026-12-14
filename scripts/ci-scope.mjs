@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 // matches the full title exactly.
 export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)', record: 'Validate marketplace (record)' };
 
-// With the 8 dagents shards in validate.yml, 17 Windows jobs: a full run's
+// With the 8 dagents shards in validate.yml, 11 Windows jobs: a full run's
 // Windows jobs then all start at once under GitHub's limit of 20 running
-// jobs, where 33 smaller shards left the last of them queued for 20 minutes.
-const WINDOWS_SHARDS = Array.from({ length: 9 }, (_, i) => i + 1);
+// jobs. dforge 6 left the main suite six jobs, so three shards hold them.
+const WINDOWS_SHARDS = Array.from({ length: 3 }, (_, i) => i + 1);
 // GitHub's Linux runner has four processors, so each plugin's suites run as
 // this many jobs beside validate and validate-dagents.
 const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };

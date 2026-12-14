@@ -1,15 +1,12 @@
 import { readFileSync, existsSync, readdirSync, realpathSync } from 'node:fs';
 import { resolve, relative, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { renamePath } from './dagents-rename.mjs';
 import { lintTree } from './lint-portability.mjs';
-import { pairFailures } from './check-plugin-pairs.mjs';
 
 const maintained = ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge'];
 const NAMESPACED = ['dforge', 'dagents'];
 // dagents is dforge 4.17.1 renamed, so it keeps dforge's rules and allowlists under its own paths.
 const WORKFLOW = ['dforge', 'dagents'];
-const withDagents = paths => new Set(paths.flatMap(path => [path, renamePath(path)]));
 // dagents spells dforge only where it migrates or reads a dforge 4.x layout,
 // lists its siblings, or names its origin.
 export const DAGENTS_DFORGE_ALLOWED = new Set([
@@ -101,26 +98,14 @@ export function validateRepository(root, { names = maintained } = {}) {
   for (const name of claudeOnly) {
     if (existsSync(resolve(root, `plugins/${name}/.codex-plugin/plugin.json`))) errors.push(`${name}: Claude-only plugin has a Codex manifest`);
   }
-  const guardBase = 'plugins/dforge/scripts/workflow-guard.mjs';
+  // dforge 6 ships no scripts: dagents' workflow guard is the one dflow copies.
+  const guardBase = 'plugins/dagents/scripts/workflow-guard.mjs';
   const guard = existsSync(resolve(root, guardBase)) ? readFileSync(resolve(root, guardBase)) : null;
   if (guard === null) errors.push(`${guardBase}: missing`);
-  for (const name of ['dagents', 'dflow']) {
+  for (const name of ['dflow']) {
     const rel = `plugins/${name}/scripts/workflow-guard.mjs`;
     const copy = existsSync(resolve(root, rel)) ? readFileSync(resolve(root, rel)) : null;
     if (guard !== null && (copy === null || !copy.equals(guard))) errors.push(`${rel}: differs from ${guardBase}`);
-  }
-  // The usage report ships in both workflow plugins: its core and prices byte
-  // for byte, its wrapper and marker library apart from the plugin name.
-  const bytesOf = rel => existsSync(resolve(root, rel)) ? readFileSync(resolve(root, rel)) : null;
-  for (const [file, normalised] of [['scripts/lib/usage-report.mjs', false], ['reference/api-prices.json', false],
-    ['scripts/usage-report', true], ['scripts/lib/usage-marker.sh', true]]) {
-    const base = `plugins/dforge/${file}`;
-    const rel = `plugins/dagents/${file}`;
-    const original = bytesOf(base);
-    let copy = bytesOf(rel);
-    if (original === null) { errors.push(`${base}: missing`); continue; }
-    if (normalised && copy !== null) copy = Buffer.from(copy.toString('utf8').replaceAll('dagents', 'dforge').replaceAll('DAGENTS', 'DFORGE'), 'utf8');
-    if (copy === null || !copy.equals(original)) errors.push(`${rel}: differs from ${base}${normalised ? ' beyond the plugin name' : ''}`);
   }
   for (const name of names) {
     const skillRoot = resolve(root, 'plugins', name, 'skills');
@@ -152,60 +137,52 @@ export function validateRepository(root, { names = maintained } = {}) {
     visit(skillRoot);
   }
   const legacyPattern = /(?:^|[^\w-])superpowers:|dr-superpowers:|dcc-superpower-companions:/;
-  // dforge-migrate rewrites the older prefixes in active plans, so it and its
+  // dagents-migrate rewrites the older prefixes in active plans, so it and its
   // tests and the migrate skill must spell them.
-  const legacyAllowed = withDagents([
-    'plugins/dforge/tests/cockpit.test.ts',
-    'plugins/dforge/tests/cockpit-auto-run.test.ts',
-    'plugins/dforge/tests/cockpit-guards.test.ts',
-    'plugins/dforge/tests/cockpit-settings.test.ts',
-    'plugins/dforge/tests/cockpit-shells.test.ts',
-    'plugins/dforge/scripts/dforge-migrate',
-    'tests/dforge/dforge-migrate.test.sh',
-    'plugins/dforge/skills/migrate/SKILL.md',
+  const legacyAllowed = new Set([
+    'plugins/dagents/tests/cockpit.test.ts',
+    'plugins/dagents/scripts/dagents-migrate',
+    'tests/dagents/dagents-migrate.test.sh',
+    'plugins/dagents/skills/migrate/SKILL.md',
   ]);
-  // dforge 3.0 spells the retired name only where it translates historical
+  // dagents spells the retired name only where it translates historical
   // citations, migrates a pre-3.0 layout, cites this repository's historical
-  // specs, or credits upstream.
-  const superpowersAllowed = withDagents([
-    'plugins/dforge/scripts/workflow-guard.mjs',
-    'plugins/dforge/reference/codex-startup.md',
-    'plugins/dforge/README.md',
-    'plugins/dforge/hooks/cockpit/lib.ts',
-    'plugins/dforge/scripts/dforge-migrate',
-    'plugins/dforge/scripts/lib/dforge-dir.sh',
-    'plugins/dforge/scripts/lib/roots.sh',
-    'plugins/dforge/scripts/lib/core/plan.mjs',
-    'plugins/dforge/reference/project-state.md',
-    'plugins/dforge/skills/project-status/SKILL.md',
-    'plugins/dforge/skills/finishing-a-development-branch/SKILL.md',
-    'plugins/dforge/reference/auto-run.md',
-    'plugins/dforge/reference/session-budget.md',
-    'plugins/dforge/skills/migrate/SKILL.md',
+  // specs, or credits upstream. dforge 6 spells it nowhere but its licences.
+  const superpowersAllowed = new Set([
+    'plugins/dagents/scripts/workflow-guard.mjs',
+    'plugins/dagents/README.md',
+    'plugins/dagents/hooks/cockpit/lib.ts',
+    'plugins/dagents/scripts/dagents-migrate',
+    'plugins/dagents/scripts/lib/dagents-dir.sh',
+    'plugins/dagents/scripts/lib/roots.sh',
+    'plugins/dagents/scripts/lib/core/plan.mjs',
+    'plugins/dagents/reference/project-state.md',
+    'plugins/dagents/skills/project-status/SKILL.md',
+    'plugins/dagents/skills/finishing-a-development-branch/SKILL.md',
+    'plugins/dagents/reference/auto-run.md',
+    'plugins/dagents/reference/session-budget.md',
+    'plugins/dagents/skills/migrate/SKILL.md',
     'plugins/dagents/reference/parallel-waves.md',
   ]);
   // Third-party licence texts and the test suites spell every retired name.
   const licensesOrTests = /^plugins\/(?:dforge|dagents)\/(?:LICENSES|tests)\//;
   const superpowersExempt = rel => superpowersAllowed.has(rel) ||
     licensesOrTests.test(rel) ||
-    /^plugins\/(?:dforge|dagents)\/scripts\/lib\/(?:darkmem-(?:sync|mirror|reconcile)|(?:dforge|dagents)-home-migrate)\.mjs$/.test(rel);
-  // dforge 4.0 spells the dr-forge names only where it migrates or translates
+    /^plugins\/dagents\/scripts\/lib\/(?:darkmem-(?:sync|mirror|reconcile)|dagents-home-migrate)\.mjs$/.test(rel);
+  // dagents spells the dr-forge names only where it migrates or translates
   // them. A dated plan or spec name (2026-10-12-dr-forge-settings) cites
   // history and is not a retired name.
   const retiredForge = /dr-forge|(?<!D)FORGE|(?<![A-Za-z0-9d])forge(?![a-z])/;
-  const forgeAllowed = withDagents([
-    'plugins/dforge/scripts/workflow-guard.mjs',
-    'plugins/dforge/README.md',
-    'plugins/dforge/hooks/cockpit/lib.ts',
-    'plugins/dforge/scripts/dforge-migrate',
-    'plugins/dforge/scripts/lib/dforge-dir.sh',
-    'plugins/dforge/scripts/lib/roots.sh',
-    'plugins/dforge/scripts/lib/core/plan.mjs',
-    'plugins/dforge/scripts/lib/dforge-home-migrate.mjs',
-    'plugins/dforge/scripts/lib/darkmem-mirror.mjs',
-    'plugins/dforge/scripts/lib/darkmem-sync.mjs',
-    'plugins/dforge/scripts/lib/darkmem-reconcile.mjs',
-    'plugins/dforge/skills/migrate/SKILL.md',
+  const forgeAllowed = new Set([
+    'plugins/dagents/scripts/workflow-guard.mjs',
+    'plugins/dagents/README.md',
+    'plugins/dagents/hooks/cockpit/lib.ts',
+    'plugins/dagents/scripts/dagents-migrate',
+    'plugins/dagents/scripts/lib/dagents-dir.sh',
+    'plugins/dagents/scripts/lib/roots.sh',
+    'plugins/dagents/scripts/lib/core/plan.mjs',
+    'plugins/dagents/scripts/lib/dagents-home-migrate.mjs',
+    'plugins/dagents/skills/migrate/SKILL.md',
   ]);
   const forgeExempt = rel => forgeAllowed.has(rel) || licensesOrTests.test(rel);
   for (const name of names) {
@@ -276,7 +253,7 @@ const UNITS = ['k', '%', 's', 'min'];
 const ZEROS = ['auto', 'off', 'any', 'hidden', 'unset'];
 
 let schemaLoads = 0;
-export async function validateSchema(root, plugin = 'dforge') {
+export async function validateSchema(root, plugin = 'dagents') {
   const rel = `plugins/${plugin}/config/schema.mjs`;
   let schema;
   // A query per load: import() caches by URL, and a schema file can change between calls.
@@ -316,7 +293,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const errors = [...validateRepository(root)];
   for (const name of maintained) if (existsSync(resolve(root, 'plugins', name, 'config/schema.mjs'))) errors.push(...await validateSchema(root, name));
   errors.push(...lintTree(root));
-  errors.push(...pairFailures(root));
   if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
   else console.log('Repository catalogs, manifests, versions, bundled links and the settings schema are valid.');
 }

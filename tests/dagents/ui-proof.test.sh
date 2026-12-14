@@ -296,7 +296,7 @@ out=$(cd "$TR" && up check --base "$TA" --active 2>&1); st=$?
 check "check: a base whose tree cannot be read fails the scope step" \
   "$st|$(grep -cx "ui-proof: FAIL scope: cannot list the UI files changed since $TA" <<<"$out")" "1|1"
 # --- the baseline the bash ui-proof pinned at 1b799959 ---
-BL="$HERE/../dforge/core/fixtures/ui-proof-baseline"
+BL="$HERE/core/fixtures/ui-proof-baseline"
 BLBASE=$(bash "$BL/checkout.sh" "$TMP/baseline" dagents 2>/dev/null)
 check "baseline: the fingerprint is the pinned digest" "$(cd "$TMP/baseline" && up fingerprint)" "$(cat "$BL/digest")"
 out=$(cd "$TMP/baseline" && up check --base "$BLBASE"); st=$?

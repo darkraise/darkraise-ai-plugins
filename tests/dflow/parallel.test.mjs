@@ -28,7 +28,7 @@ function ready(t) {
   for (const number of [1, 2, 3, 4, 5]) write(root, `verify${number}.mjs`, '\n');
   write(root, 'src/limit.mjs', '1\n');
   git(root, 'add', '-A');
-  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'verify scripts']).status, 0);
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
   return root;
 }
 
@@ -119,4 +119,11 @@ test('session prints the background command for a board row', t => {
   assert.equal(sh(root, 'sh', ['-c', printed.replace(/^claude --bg/, 'printf %s')]).stdout, "/dflow:plan board row 2: Fix $(touch pwned) and it's `id`");
   assert.ok(!fs.existsSync(path.join(root, 'pwned')));
   assert.equal(dflow(root, ['session', '9']).status, 1);
+});
+
+test('a wave leaves out a task a worker already holds', t => {
+  const root = ready(t);
+  assert.equal(dflow(root, ['worktree', 'add', '3']).status, 0);
+  const listed = JSON.parse(dflow(root, ['wave', '--json']).stdout).map(task => task.number);
+  assert.equal(listed.includes(3), false);
 });

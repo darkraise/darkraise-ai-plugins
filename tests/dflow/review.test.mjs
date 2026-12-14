@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { PLAN, dflow, dflowAsync, git, makeProject, read, write } from './helpers.mjs';
+import { PLAN, PLAN_FILE, dflow, dflowAsync, git, makeProject, read, write } from './helpers.mjs';
 
 function build(root, { sourceLines = 30, testLines = 10 } = {}) {
   write(root, 'verify1.mjs', '\n');
@@ -33,19 +33,6 @@ test('the tier follows diff size and risk', t => {
   assert.match(dflow(risky, ['review', 'record', '--tier', '1']).stderr, /needs a tier 2 review/);
 });
 
-test('a diff git cannot produce is refused, not read as an empty change', t => {
-  const root = makeProject(t);
-  build(root);
-  const file = path.join(root, '.dflow/state.json');
-  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const record = Object.values(state.plans)[0];
-  record.tasks[1].commit = '0123456789abcdef0123456789abcdef01234567';
-  fs.writeFileSync(file, JSON.stringify(state));
-  const refused = dflow(root, ['review', 'pack', '--json', '--task', '1']);
-  assert.equal(refused.status, 1, refused.stdout);
-  assert.match(refused.stderr, /git cannot diff 0123456789abcdef0123456789abcdef01234567\^\.\.0123456789abcdef0123456789abcdef01234567/);
-});
-
 test('the pack lists the mechanical facts', t => {
   const root = makeProject(t);
   write(root, 'verify1.mjs', '\n');
@@ -54,19 +41,18 @@ test('the pack lists the mechanical facts', t => {
   write(root, 'tests/limit.test.mjs', `${Array.from({ length: 9 }, () => 'assert.ok(true);').join('\n')}\n`);
   write(root, 'config.mjs', 'export default {};\n');
   git(root, 'add', 'src', 'tests', 'config.mjs');
-  dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'the parser reads it']);
-  dflow(root, ['amend', '2', '--verify', 'node verify2.mjs --all', '--reason', 'the flag is required']);
+  dflow(root, ['done', '1', '-m', 'feat: parse']);
+  dflow(root, ['log', '2', 'A', 'the meter needs the flag']);
   write(root, 'src/meter.mjs', '1\n');
   write(root, 'tests/limit.test.mjs', 'assert.ok(true);\n');
   git(root, 'add', 'src', 'tests');
-  dflow(root, ['done', '2', '-m', 'feat: draw', '--extra', 'test trimmed', '--weaken', 'eight duplicates removed']);
+  dflow(root, ['done', '2', '-m', 'feat: draw']);
 
   const { facts } = pack(root);
   assert.deepEqual(facts.outsidePlan, ['config.mjs']);
-  assert.deepEqual(facts.amendedVerify.map(entry => [entry.task, entry.logged]), [[2, true]]);
   assert.equal(facts.todos, 1);
-  assert.deepEqual(facts.deviations.map(entry => entry.kind), ['X', 'V', 'X', 'W']);
-  assert.deepEqual([facts.tests.testLines, facts.tests.sourceLines, facts.tests.newTestFiles, facts.tests.overBudget], [1, 3, 1, false]);
+  assert.deepEqual(facts.deviations.map(entry => entry.kind), ['A']);
+  assert.deepEqual(Object.keys(facts).sort(), ['amendedAcceptance', 'configuration', 'deviations', 'outsidePlan', 'todos', 'weakenedTests']);
 
   const printed = dflow(root, ['review', 'pack']);
   assert.match(printed.stdout, /Changed outside every task's Files: config\.mjs/);
@@ -74,24 +60,6 @@ test('the pack lists the mechanical facts', t => {
   const written = read(root, '.dflow/review/2026-11-12-meter/pack.md');
   assert.match(written, /## Design\n- D1: a parser function/);
   assert.match(written, /- A1: `node check\.mjs` passes/);
-
-  const taskPack = pack(root, '--task', '1');
-  assert.deepEqual(taskPack.files.map(entry => entry.file).sort(), ['config.mjs', 'src/limit.mjs', 'tests/limit.test.mjs']);
-});
-
-test('a torn gate-history line is skipped, not a crash', t => {
-  const root = makeProject(t);
-  build(root);
-  write(root, '.dflow/gate-history.jsonl', '{"name":"test","ok":true,"seconds":2,"branch":"main"}\n{"name":"te');
-  const printed = dflow(root, ['review', 'pack']);
-  assert.equal(printed.status, 0, printed.stderr);
-});
-
-test('more test lines than twice the source is reported as over budget', t => {
-  const root = makeProject(t);
-  build(root, { sourceLines: 4, testLines: 30 });
-  assert.equal(pack(root).facts.tests.overBudget, true);
-  assert.match(dflow(root, ['review', 'pack']).stdout, /OVER the test budget/);
 });
 
 test('add validates a finding and a quote must be in the file', t => {
@@ -105,7 +73,8 @@ test('add validates a finding and a quote must be in the file', t => {
   assert.match(dflow(root, [...base, '--cmd', 'node probe.mjs']).stdout, /^F2 recorded/);
   const status = JSON.parse(dflow(root, ['status', '--json']).stdout);
   assert.deepEqual([status.review.open, status.review.blocking], [2, 2]);
-  assert.match(status.next, /fix 2 blocking finding/);
+  // The HUD draws the Next line, which carries no finding count.
+  assert.equal(status.next, 'fix the blocking findings (dflow review list), then dflow review verify');
 });
 
 test('verify never runs a reviewer\'s command; the session runs it and records the exit status with check', t => {
@@ -164,19 +133,6 @@ test('with autoShip on, a recorded review goes straight on to ship', t => {
   assert.match(dflow(root, ['review', 'record', '--tier', '1']).stdout, /^Next: continue with the dflow:ship skill\.$/m);
 });
 
-test('a task with a risk waits in review until its own review is recorded', t => {
-  const root = makeProject(t, { plan: PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** migration\n- [ ] Test') });
-  write(root, 'verify1.mjs', '\n');
-  write(root, 'src/limit.mjs', '1\n');
-  git(root, 'add', 'src');
-  const done = dflow(root, ['done', '1', '-m', 'feat: parse']);
-  assert.match(done.stdout, /Task 1 carries risk "migration": review its commit now \(dflow review pack --task 1\)/);
-  const states = () => JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state);
-  assert.deepEqual(states(), ['review', 'wip']);
-  assert.equal(dflow(root, ['review', 'record', '--tier', '1', '--task', '1']).status, 0);
-  assert.deepEqual(states(), ['done', 'wip']);
-});
-
 test('findings recorded at the same moment are all kept', async t => {
   const root = makeProject(t);
   build(root);
@@ -203,7 +159,105 @@ test('a changed dflow configuration is a fact of the pack', t => {
   write(root, 'src/limit.mjs', '1\n');
   write(root, 'docs/dflow/config.json', JSON.stringify({ gates: [] }));
   git(root, 'add', 'src', 'docs');
-  dflow(root, ['done', '1', '-m', 'feat: parse', '--extra', 'gates emptied']);
+  dflow(root, ['done', '1', '-m', 'feat: parse']);
   assert.deepEqual(pack(root).facts.configuration, ['docs/dflow/config.json']);
   assert.match(dflow(root, ['review', 'pack']).stdout, /dflow configuration changed \(gates, test patterns, thresholds\): docs\/dflow\/config\.json/);
+});
+
+test('a task with a risk gets no review instruction and no pending record, and pack --task is gone', t => {
+  const root = makeProject(t, { plan: PLAN.replace('**Run:** inline · **Size:** S\n- [ ] Test', '**Run:** inline · **Size:** S · **Risk:** security\n- [ ] Test') });
+  write(root, 'src/limit.mjs', '1\n');
+  git(root, 'add', 'src');
+  const done = dflow(root, ['done', '1', '-m', 'feat: parse']);
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stdout, /carries risk|review pack/);
+  assert.doesNotMatch(read(root, '.dflow/state.json'), /reviewPending/);
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).plan.tasks.map(task => task.state), ['done', 'todo']);
+  assert.notEqual(dflow(root, ['review', 'pack', '--task', '1']).status, 0);
+  assert.notEqual(dflow(root, ['review', 'record', '--tier', '1', '--task', '1']).status, 0);
+});
+
+test('the pack reports a file outside every task and a removed assertion', t => {
+  const root = makeProject(t);
+  // The test file is on the default branch, so the branch removes a line of it.
+  git(root, 'switch', '-q', 'main');
+  write(root, 'tests/limit.test.mjs', 'assert.equal(a0, 0);\nassert.equal(a1, 1);\n');
+  git(root, 'add', 'tests');
+  git(root, 'commit', '-q', '-m', 'test: limit');
+  git(root, 'switch', '-q', 'feat/x');
+  git(root, 'merge', '-q', '--no-edit', 'main');
+  write(root, 'src/limit.mjs', '1\n');
+  write(root, 'stray.mjs', '1\n');
+  write(root, 'tests/limit.test.mjs', 'assert.equal(a0, 0);\n');
+  git(root, 'add', 'src', 'stray.mjs', 'tests');
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
+  const printed = dflow(root, ['review', 'pack']).stdout;
+  assert.match(printed, /Changed outside every task's Files: stray\.mjs/);
+  assert.match(printed, /Weakened test: tests\/limit\.test\.mjs/);
+});
+
+test('the retired test budgets change nothing, and the pack names no test ratio or suite time', t => {
+  const packText = config => {
+    const root = makeProject(t, { config });
+    build(root);
+    return dflow(root, ['review', 'pack']).stdout;
+  };
+  const plain = packText(undefined);
+  const budgeted = packText({ verifyTimeout: 1, tests: { maxRatio: 0.01, maxSuiteGrowth: 0 } });
+  assert.equal(budgeted, plain);
+  assert.doesNotMatch(plain, /ratio|test lines|Suite time|OVER/i);
+});
+
+test('plan approve needs a panel record of the current text with every lens and no open finding', t => {
+  const root = makeProject(t, { approve: false });
+  const approve = () => dflow(root, ['plan', 'approve']);
+  const lenses = ['requirements', 'design', 'feasibility', 'verification'];
+  const record = list => dflow(root, ['review', 'record', '--plan', '--lenses', list.join(',')]);
+  assert.match(approve().stderr, /no panel/);
+  assert.equal(record(lenses).status, 0);
+  write(root, PLAN_FILE, read(root, PLAN_FILE).replace('- D1: a parser function', '- D1: a parser function, pure'));
+  assert.match(approve().stderr, /changed since the panel/);
+  assert.equal(record(lenses.filter(lens => lens !== 'verification')).status, 0);
+  assert.match(approve().stderr, /verification/);
+  assert.equal(record(lenses).status, 0);
+  assert.equal(dflow(root, ['review', 'add', '--file', PLAN_FILE, '--line', '1', '--severity', 'should', '--claim', 'c', '--breaks', 'b', '--quote', '# Rate-limit meter', '--lens', 'feasibility']).status, 0);
+  assert.match(approve().stderr, /open finding.*F1/);
+  assert.equal(dflow(root, ['review', 'resolve', 'F1', 'fixed']).status, 0);
+  const approved = approve();
+  assert.equal(approved.status, 0, approved.stderr);
+});
+
+test('a pack over review.maxLines is split into parts, and tier 2 is recorded only once every part is', t => {
+  const root = makeProject(t);
+  build(root, { sourceLines: 1700, testLines: 1700 });
+  const built = pack(root);
+  assert.equal(built.lines, 3401);
+  assert.equal(built.tier, 2);
+  assert.equal(built.parts.length, 2);
+  for (const part of built.parts) assert.ok(part.lines <= 3000, JSON.stringify(part));
+  assert.deepEqual(built.parts.map(part => part.n), [1, 2]);
+  assert.deepEqual(built.parts.flatMap(part => part.files).sort(), built.files.map(entry => entry.file).sort());
+
+  assert.match(dflow(root, ['review', 'record', '--part', '3']).stderr, /part 3/);
+  assert.equal(dflow(root, ['review', 'record', '--part', '1']).status, 0);
+  const early = dflow(root, ['review', 'record', '--tier', '2']);
+  assert.notEqual(early.status, 0);
+  assert.match(early.stderr, /part 2/);
+  assert.equal(dflow(root, ['review', 'record', '--part', '2']).status, 0);
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+});
+
+test('a pack whose one file is over the limit is one part, and a pack within it has none', t => {
+  const root = makeProject(t);
+  write(root, 'verify1.mjs', '\n');
+  write(root, 'verify2.mjs', '\n');
+  write(root, 'src/limit.mjs', `${Array.from({ length: 3400 }, (_, index) => `export const a${index} = ${index};`).join('\n')}\n`);
+  git(root, 'add', 'src');
+  assert.equal(dflow(root, ['done', '1', '-m', 'feat: parse']).status, 0);
+  assert.equal(dflow(root, ['done', '2', '-m', 'feat: draw', '--allow-empty']).status, 0);
+  assert.deepEqual(pack(root).parts, [{ n: 1, files: ['src/limit.mjs'], lines: 3400 }]);
+
+  const small = makeProject(t);
+  build(small);
+  assert.equal(pack(small).parts, undefined);
 });

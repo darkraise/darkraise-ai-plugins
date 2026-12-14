@@ -53,7 +53,9 @@ export function parseBoard(text) {
       continue;
     }
     const [, , item, assigned, acceptance, state, note] = candidate.fields;
-    board.rows.push({ number: candidate.number, item, assigned, acceptance, state, note, line: candidate.line });
+    // `[name] ` opens a milestone's row; `[text](url)` is a link, not a tag.
+    const milestone = /^\[([^\]]+)\] /.exec(item)?.[1] ?? null;
+    board.rows.push({ number: candidate.number, item, milestone, assigned, acceptance, state, note, line: candidate.line });
   }
   board.malformed.sort((left, right) => left.line - right.line);
   return board;

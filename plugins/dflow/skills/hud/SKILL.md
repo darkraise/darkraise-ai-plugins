@@ -1,6 +1,6 @@
 ---
 name: hud
-description: Show or switch the dflow HUD - a framed band above the prompt or a pane of cards with the account, plan, context, usage, checks, board, workers and repo. `/dflow:hud [band|pane|off|sections [<cards>]]`.
+description: Show or switch the dflow HUD - a framed band above the prompt or a pane of cards with the account, plan, context, usage, board, workers and repo. `/dflow:hud [band|pane|off|sections [<cards>]]`.
 argument-hint: "[band|pane|off|sections [<cards>]]"
 disable-model-invocation: true
 ---

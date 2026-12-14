@@ -6,7 +6,6 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as C from '../../../plugins/dagents/scripts/lib/core/context.mjs';
 import * as U from '../../../plugins/dagents/scripts/lib/core/usage-marker.mjs';
-import * as D from '../../../plugins/dforge/scripts/lib/core/context.mjs';
 import { canonical, caseEnv, FIXED_NOW, HOSTS, inProcess, REPO_ROOT, runBatch, twins, VERSION, wrapperSleeper } from './core-harness.mjs';
 
 const win32 = process.platform === 'win32';
@@ -593,16 +592,14 @@ test('budget-line: ctxLine equals the line context-size prints', () => {
 test('A10: the recorded window sets the budget', () => {
   const model = 'claude-sonnet-5-5';
   const record = json({ session: 's-1', updated: NOW * 1000, window: 200000, model, partial: false, launches: [] });
-  const files = ['dagents', 'dforge'].map((p) => `${F.home}/.claude/${p}/sessions/state/s-1.json`);
-  for (const f of files) write(f, record);
+  const file = `${F.home}/.claude/dagents/sessions/state/s-1.json`;
+  write(file, record);
   const env = { ...BASE, CLAUDE_CODE_SESSION_ID: 's-1', DFORGE_NO_SETTINGS: '1' };
   try {
     assert.equal(inProcess(F.main, env, () => C.ctxWindow(model)), '200000');
-    const budget = inProcess(F.main, env, () => C.ctxBudget(model));
-    assert.equal(budget, inProcess(F.main, env, () => D.ctxBudget(model)));
-    assert.equal(budget, '46000');
+    assert.equal(inProcess(F.main, env, () => C.ctxBudget(model)), '46000');
   } finally {
-    for (const f of files) fs.rmSync(f, { force: true });
+    fs.rmSync(file, { force: true });
   }
 });
 
