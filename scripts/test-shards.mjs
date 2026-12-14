@@ -28,6 +28,7 @@ export const platformSuites = {
 // shard at an even split, and plan-lint's paths part is a small fraction of it.
 export const windowsSeconds = {
   'tests/dforge/skills.test.mjs': 10,
+  'tests/dforge/cockpit-model.test.mjs': 10,
   'tests/dagents/codex-statusline.test.mjs': 15,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
@@ -275,6 +276,7 @@ export const suiteParts = {
 // listed here, a listed file is missing, or a listed file has no weight.
 export const pluginNodeSuites = {
   'tests/dforge/skills.test.mjs': 60,
+  'tests/dforge/cockpit-model.test.mjs': 60,
   'tests/dagents/codex-statusline.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
