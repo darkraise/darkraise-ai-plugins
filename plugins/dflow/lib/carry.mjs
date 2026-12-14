@@ -62,14 +62,20 @@ export function planFields(ctx, row) {
   return text === null ? null : parsePlan(text).fields;
 }
 
+// A row the owner set aside closes like a done one (the owner's ruling of
+// 2026-12-14): it holds no milestone or programme open, and, having shipped
+// no plan, is in no programme.
+const SET_ASIDE = ['deferred', 'n/a'];
+export const closedRow = row => row.state === 'done' || SET_ASIDE.includes(row.state);
+
 // A plan shipped by dflow 2 records one of these; a dflow 1 plan none.
 const MARKS = ['range', 'carried', 'reviewed', 'final'];
 
 // The programme: every tagged row no **Final:** line names, leaving out a
-// done row whose plan shipped under dflow 1.
+// row set aside and a done row whose plan shipped under dflow 1.
 export function programme(ctx, rows) {
   const { final } = namedRows(ctx);
-  return rows.filter(row => row.milestone && !final.has(row.number)
+  return rows.filter(row => row.milestone && !final.has(row.number) && !SET_ASIDE.includes(row.state)
     && (row.state !== 'done' || MARKS.some(mark => planFields(ctx, row)?.[mark])));
 }
 
