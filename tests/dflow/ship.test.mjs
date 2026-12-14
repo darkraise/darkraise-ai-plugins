@@ -397,6 +397,7 @@ function carriedOnMain(main, { row, file, lines = 3 }) {
 
 // Row 1, the active plan, is the last open row of M1; rows 2 and 3 of M1
 // carried from different bases, and row 4 carried in M2, which is finished.
+// Row 5 keeps the programme open, so row 1 ships without the final.
 function coveringProject(t) {
   const plans = {};
   const assigned = row => `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
@@ -406,6 +407,7 @@ function coveringProject(t) {
       ['2', '[M1] Two', assigned(2), 'It works', 'done', 'unreviewed 0000002'],
       ['3', '[M1] Three', assigned(3), 'It works', 'done', 'unreviewed 0000003'],
       ['4', '[M2] Four', assigned(4), 'It works', 'done', 'unreviewed 0000004'],
+      ['5', '[M3] Later', '-', 'It works', 'open', '-'],
     ]),
     onMain: main => {
       plans[2] = carriedOnMain(main, { row: 2, file: 'two.txt' });
@@ -453,7 +455,145 @@ test('the covering plan ships naming the rows it reviewed, changing only its own
   assert.equal(parsePlan(read(root, PLAN_FILE)).fields.reviewed, '#2 #3 #4');
   const before = rowsOf(git(root, 'show', `${base}:docs/dflow/board.md`));
   const after = rowsOf(read(root, 'docs/dflow/board.md'));
-  assert.deepEqual(after.map((row, index) => row !== before[index]), [true, false, false, false]);
+  assert.deepEqual(after.map((row, index) => row !== before[index]), [true, false, false, false, false]);
   assert.equal(parseBoard(read(root, 'docs/dflow/board.md')).rows[0].note, 'shipped 2026-11-12; reviewed #2 #3 #4');
   assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried, []);
+});
+
+// A plan that shipped on the default branch under dflow 2: its **Range:**
+// records the head it started at and the files it changed; `header` adds
+// lines such as **Carried:** or **Final:**.
+function shippedOnMain(main, { row, files, header = '', design = '' }) {
+  const base = git(main, 'rev-parse', 'HEAD');
+  const plan = `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
+  for (const file of files) write(main, file, `${fs.existsSync(path.join(main, file)) ? read(main, file) : ''}row ${row}\n`);
+  write(main, plan, PLAN.replace('**Board:** 1', `**Board:** ${row}`).replace('# Rate-limit meter', `# Row ${row}`)
+    .replace('- D1: a parser function — one call site', `- D1: a parser function — one call site${design}`)
+    .replace('**Risk:** none', `**Risk:** none\n**Approved:** 2026-11-01\n**Shipped:** 2026-11-01\n**Range:** base ${base}; ${files.join(', ')}${header}`));
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', `feat: row ${row}`);
+  return { base, plan };
+}
+const planOf = row => `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
+
+// Rows 1 and 2 of M1 shipped reviewed; row 3, the active plan, is the
+// programme's last open row.
+function finalProject(t, { config, rows } = {}) {
+  const plans = {};
+  const root = makeProject(t, {
+    config,
+    plan: PLAN.replace('**Board:** 1', '**Board:** 3'),
+    board: TAGGED(rows ?? [
+      ['1', '[M1] One', planOf(1), 'It works', 'done', 'shipped 2026-11-01'],
+      ['2', '[M2] Two', planOf(2), 'It works', 'done', 'shipped 2026-11-01'],
+      ['3', '[M2] Meter', '-', 'It works', 'open', '-'],
+    ]),
+    onMain: main => {
+      plans[1] = shippedOnMain(main, { row: 1, files: ['one.txt', 'shared.txt'] });
+      plans[2] = shippedOnMain(main, { row: 2, files: ['two.txt', 'shared.txt'], design: '\n- Interfaces: `api.txt` exports `call(x)`; see lib/seam.mjs:open' });
+      write(main, 'api.txt', 'api\n');
+      write(main, 'lib/seam.mjs', 'seam\n');
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'chore: files the interfaces name');
+    },
+  });
+  buildAll(root);
+  write(root, 'api.txt', 'api changed\n');
+  write(root, 'lib/seam.mjs', 'seam changed\n');
+  git(root, 'commit', '-q', '-am', 'fix: touch the interfaces');
+  return { root, plans };
+}
+
+test('the programme\'s last open row ends with the final: status names it, plain ship refuses, and the pack holds the seams', t => {
+  const { root, plans } = finalProject(t);
+  const status = dflow(root, ['status']).stdout;
+  assert.match(status, /^Next {4}.*\/dflow:review --final.*dflow ship --final/m);
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 1);
+  assert.match(shipped.stdout, /dflow ship --final/);
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout);
+  assert.equal(pack.range.base, plans[1].base);
+  assert.deepEqual(pack.rows, [1, 2, 3]);
+  assert.deepEqual(pack.carried, []);
+  assert.deepEqual(pack.files.map(entry => entry.file).sort(), ['api.txt', 'lib/seam.mjs', 'shared.txt']);
+  assert.match(dflow(root, ['review', 'pack', '--final']).stdout, /^Pack: \.dflow\/review\/2026-11-12-meter\/final-pack\.md$/m);
+});
+
+test('ship --final needs the final review, runs the final gates, and records the head and the programme\'s rows', t => {
+  const { root } = finalProject(t, { config: { gates: [{ name: 'e2e', cmd: 'node suite.mjs', when: 'final' }] } });
+  const base = git(root, 'merge-base', 'HEAD', 'main');
+  write(root, 'suite.mjs', 'process.exit(1);\n');
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  let result = dflow(root, ['ship', '--final']);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /no final review is recorded/);
+  assert.equal(dflow(root, ['review', 'record', '--final', '--tier', '2']).status, 0);
+  result = dflow(root, ['ship', '--final']);
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /a gate fails/);
+  write(root, 'suite.mjs', '\n');
+  const sha = git(root, 'rev-parse', 'HEAD');
+  result = dflow(root, ['ship', '--final']);
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(parsePlan(read(root, PLAN_FILE)).fields.final, `${sha} #1 #2 #3`);
+  const after = rowsOf(read(root, 'docs/dflow/board.md'));
+  const before = rowsOf(git(root, 'show', `${base}:docs/dflow/board.md`));
+  assert.deepEqual(after.map((row, index) => row !== before[index]), [false, false, true]);
+  assert.equal(parseBoard(read(root, 'docs/dflow/board.md')).rows[2].note, `final ${sha.slice(0, 7)} #1 #2 #3`);
+});
+
+test('two plans that both carried are in the final pack, and ship --final refuses a review that does not cover them', t => {
+  const { root } = finalProject(t, {
+    rows: [
+      ['1', '[M1] One', planOf(1), 'It works', 'done', 'unreviewed 0000001'],
+      ['2', '[M1] Two', planOf(2), 'It works', 'done', 'shipped 2026-11-01'],
+      ['3', '[M2] Meter', '-', 'It works', 'open', '-'],
+    ],
+  });
+  const marked = file => write(root, file, read(root, file).replace('**Shipped:** 2026-11-01', '**Shipped:** 2026-11-01\n**Carried:** yes'));
+  marked(planOf(1));
+  git(root, 'commit', '-q', '-am', 'docs: row 1 carried');
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  assert.equal(dflow(root, ['review', 'record', '--final', '--tier', '2']).status, 0);
+  // Row 2's plan turns out to have carried too: it saw row 1 open.
+  marked(planOf(2));
+  git(root, 'commit', '-q', '-am', 'docs: row 2 carried');
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout);
+  assert.deepEqual(pack.carried.map(entry => entry.row), [1, 2]);
+  assert.ok(pack.files.some(entry => entry.file === 'two.txt'), 'a carried plan is in the final pack whole');
+  const refused = dflow(root, ['ship', '--final']);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stdout, /does not cover the carried plan\(s\) of #2/);
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  assert.equal(dflow(root, ['review', 'record', '--final', '--tier', '2']).status, 0);
+  const shipped = dflow(root, ['ship', '--final']);
+  assert.equal(shipped.status, 0, shipped.stdout);
+});
+
+test('after a final, a new tagged row is a programme of one, and a dflow 1 row is in no programme', t => {
+  const root = makeProject(t, {
+    plan: PLAN.replace('**Board:** 1', '**Board:** 4'),
+    board: TAGGED([
+      ['1', '[M1] One', planOf(1), 'It works', 'done', 'unreviewed 0000001'],
+      ['2', '[M1] Two', planOf(2), 'It works', 'done', 'shipped 2026-11-01'],
+      ['3', '[M1] Three', planOf(3), 'It works', 'done', 'final 0000003 #1 #2 #3'],
+      ['4', '[M2] New', '-', 'It works', 'open', '-'],
+      ['5', '[bug] Old fix', planOf(5), 'It works', 'done', 'shipped 2026-10-01'],
+    ]),
+    onMain: main => {
+      shippedOnMain(main, { row: 1, files: ['shared.txt'], header: '\n**Carried:** yes' });
+      shippedOnMain(main, { row: 2, files: ['shared.txt'] });
+      shippedOnMain(main, { row: 3, files: ['shared.txt'], header: '\n**Reviewed:** #1\n**Final:** 0000003 #1 #2 #3' });
+      write(main, planOf(5), PLAN.replace('**Board:** 1', '**Board:** 5').replace('**Risk:** none', '**Risk:** none\n**Approved:** 2026-10-01\n**Shipped:** 2026-10-01'));
+      write(main, 'shared.txt', 'the 1.x fix\n');
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'fix: old');
+    },
+  });
+  buildAll(root);
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried, []);
+  assert.match(dflow(root, ['status']).stdout, /dflow ship --final/);
+  assert.deepEqual(JSON.parse(dflow(root, ['review', 'pack', '--json']).stdout).carried, []);
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout);
+  assert.deepEqual([pack.rows, pack.carried, pack.files], [[4], [], []]);
 });

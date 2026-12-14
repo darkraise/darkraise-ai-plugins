@@ -15,7 +15,7 @@ export const COMMANDS = {
   doctor: ['commands/doctor.mjs', 'check docs budgets, dead references, the board and open plans'],
   review: ['commands/review.mjs', 'pack | add | list | verify | check | resolve | judge | record'],
   proof: ['commands/proof.mjs', 'record UI evidence for an acceptance line'],
-  ship: ['commands/ship.mjs', 'check the definition of done and close the plan'],
+  ship: ['commands/ship.mjs', 'check the definition of done and close the plan; --final on the programme\'s last row'],
   wave: ['commands/parallel.mjs', 'list worker tasks that can run at the same time'],
   worktree: ['commands/parallel.mjs', 'add | merge | drop a worker worktree'],
   plans: ['commands/parallel.mjs', 'list open plans across worktrees; --conflicts'],

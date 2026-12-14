@@ -27,6 +27,8 @@ dflow ship
 
 It runs the gates and acceptance commands that are due, then promotes the log, marks the plan shipped, moves the board row to done and commits. Run it in the background when the gates are slow, and wait for the notification. A pass stands until code it covers changes, so a docs-only commit reruns nothing, and the first failing gate stops the rest. If a gate or an acceptance command fails, fix the cause and run `dflow ship` again; do not report the plan as done. Do not reach for `dflow gate --force` unless something git does not track changed.
 
+**The final.** On the programme's last open tagged row, `dflow ship` refuses and names the final, which takes its place: run the dflow:review skill for the plan's own pack and for `dflow review pack --final` (record it with `dflow review record --final --tier <N>`), then `dflow ship --final`. It runs every gate, those marked `"when": "final"` too, and writes `**Final:**` with the head and every row of the programme.
+
 ## 3. After it succeeds
 
 1. When the darkmem memory tools are connected, file the facts it printed with one `memory_batch_add`: one fact per entry, one to three sentences, tagged `project/<name>`.

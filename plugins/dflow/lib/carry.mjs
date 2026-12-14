@@ -32,27 +32,52 @@ export function formatRange(base, files) {
 
 // `#3 #5` as a **Reviewed:** or **Final:** line names rows.
 export const rowList = rows => rows.map(row => `#${row}`).join(' ');
-const namedRows = value => [...(value ?? '').matchAll(/#([0-9]+)/g)].map(match => Number(match[1]));
+const namesIn = value => [...(value ?? '').matchAll(/#([0-9]+)/g)].map(match => Number(match[1]));
 
-// The rows a plan's **Reviewed:** or **Final:** line names: reviewed since
-// they carried.
-export function reviewedRows(ctx) {
-  const rows = new Set();
+// The rows the plans' **Reviewed:** lines name, and those their **Final:**
+// lines name, read from every plan file: the plan that wrote one may not be
+// on its row yet.
+export function namedRows(ctx) {
+  const named = { reviewed: new Set(), final: new Set() };
   for (const file of listPlans(ctx.paths)) {
     const text = readText(file);
     if (text === null) continue;
     const { fields } = parsePlan(text);
-    for (const row of [...namedRows(fields.reviewed), ...namedRows(fields.final)]) rows.add(row);
+    for (const row of namesIn(fields.reviewed)) named.reviewed.add(row);
+    for (const row of namesIn(fields.final)) named.final.add(row);
   }
-  return rows;
+  return named;
+}
+
+function planFields(ctx, row) {
+  if (!row.assigned || row.assigned === '-') return null;
+  const text = readText(path.join(ctx.root, row.assigned));
+  return text === null ? null : parsePlan(text).fields;
+}
+
+// A plan shipped by dflow 2 records one of these; a dflow 1 plan none.
+const MARKS = ['range', 'carried', 'reviewed', 'final'];
+
+// The programme: every tagged row no **Final:** line names, leaving out a
+// done row whose plan shipped under dflow 1.
+export function programme(ctx, rows) {
+  const { final } = namedRows(ctx);
+  return rows.filter(row => row.milestone && !final.has(row.number)
+    && (row.state !== 'done' || MARKS.some(mark => planFields(ctx, row)?.[mark])));
+}
+
+// Whether `row` is the programme's last row not done: its plan ends with the
+// final in place of its ship.
+export function lastOfProgramme(ctx, rows, row) {
+  return Boolean(row?.milestone) && programme(ctx, rows).every(member => member.number === row.number || member.state === 'done');
 }
 
 // The board rows whose plan shipped carried and that no review has named
 // since, with the range each recorded.
 export function carriedPlans(ctx, rows) {
-  const reviewed = reviewedRows(ctx);
+  const named = namedRows(ctx);
   return rows.flatMap(row => {
-    if (!row.assigned || row.assigned === '-' || reviewed.has(row.number)) return [];
+    if (!row.assigned || row.assigned === '-' || named.reviewed.has(row.number) || named.final.has(row.number)) return [];
     const text = readText(path.join(ctx.root, row.assigned));
     if (text === null) return [];
     const { fields } = parsePlan(text);

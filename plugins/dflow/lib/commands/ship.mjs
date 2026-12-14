@@ -7,8 +7,8 @@ import { gateStates, passHolds, settled } from '../checks.mjs';
 import { blockedTasks, setField } from '../plan.mjs';
 import { proofStatus } from '../proof.mjs';
 import { baseCommit, changedSince, defaultBranch, head, relative, uncommitted } from '../repo.mjs';
-import { diffStat, formatRange, rowList } from '../carry.mjs';
-import { checkpoint, milestoneOf, reviewScope } from '../review.mjs';
+import { diffStat, formatRange, lastOfProgramme, rowList } from '../carry.mjs';
+import { checkpoint, finalScope, milestoneOf, reviewScope } from '../review.mjs';
 import { runCommand } from '../run.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
@@ -55,6 +55,22 @@ async function acceptance(ctx, active, record, sha, hold, out, final) {
     }
   }
   return { problems, pending };
+}
+
+// What keeps a recorded review from standing for `scope`: none recorded, a
+// lower tier, a carried plan it did not cover, or code changed after it.
+function reviewProblems(ctx, review, scope, { name, skill, flag }) {
+  if (!review) return [`no ${name} is recorded; this diff needs tier ${scope.tier} (${skill})`];
+  const problems = [];
+  if (review.tier < scope.tier) problems.push(`the recorded ${name} is tier ${review.tier}; this diff needs tier ${scope.tier}`);
+  const uncovered = scope.carried.map(entry => entry.row).filter(row => !(review.covers ?? []).includes(row));
+  if (uncovered.length) problems.push(`the recorded ${name} does not cover the carried plan(s) of ${rowList(uncovered)}; review them and run \`dflow review record${flag}\` again`);
+  // Fixes made after the review are expected, so the review is recorded
+  // once they are in. Code committed after that has been seen by nobody.
+  const since = changedSince(ctx, review.sha)?.filter(file => !(file.startsWith('docs/dflow/') && file.endsWith('.md')));
+  if (!since) problems.push(`the recorded ${name} is of ${shortSha(review.sha)}, which git cannot compare with HEAD any more; review again and run \`dflow review record${flag}\``);
+  else if (since.length) problems.push(`${since.length} file(s) changed after the recorded ${name} (${since.slice(0, 5).join(', ')}${since.length > 5 ? ', …' : ''}); review them and run \`dflow review record${flag}\` again`);
+  return problems;
 }
 
 function proofProblems(ctx, active, sha) {
@@ -111,7 +127,7 @@ function promote(ctx, active) {
 }
 
 export async function run(ctx, argv, { out }) {
-  const { values } = parseArgs({ args: argv, options: { check: { type: 'boolean' } } });
+  const { values } = parseArgs({ args: argv, options: { check: { type: 'boolean' }, final: { type: 'boolean' } } });
   const state = loadState(ctx.paths);
   const active = requireActive(ctx, state);
   const record = planState(state, active.slug);
@@ -122,6 +138,14 @@ export async function run(ctx, argv, { out }) {
   const open = active.plan.tasks.filter(task => !task.done);
   const blocked = blockedTasks(active.plan);
   if (open.length) problems.push(`not every task is done: ${open.map(task => `Task ${task.number}${blocked.has(task.number) ? ' (blocked)' : ''}`).join(', ')}`);
+  // The programme's last open row ends with the final in place of its ship.
+  const { row: ownRow, rows } = milestoneOf(ctx, active);
+  const tagged = Boolean(ownRow?.milestone);
+  const last = lastOfProgramme(ctx, rows, ownRow);
+  if (values.final && !tagged) problems.push('an untagged plan is its own programme and has no final: run `dflow ship`, which reviews it and runs every gate');
+  else if (values.final && !last) problems.push('the final runs on the programme\'s last open row, and another tagged row is still open: run `dflow ship`');
+  else if (!values.final && last) problems.push(`row ${ownRow.number} is the programme's last open row, so the final takes the place of its ship: /dflow:review --final, then \`dflow ship --final\``);
+  const final = Boolean(values.final) && last;
   // Ship runs the acceptance commands the plan holds now, so a line changed
   // after approval counts only once the owner's agreement is on record.
   for (const change of amendedAcceptance(ctx, active).filter(entry => !entry.logged)) {
@@ -148,22 +172,15 @@ export async function run(ctx, argv, { out }) {
   if (!early) cheap.push(...proofProblems(ctx, active, sha));
   // A plan on a milestone's row ships without the final gates, and carries
   // its review to the milestone's last plan when it is small and safe.
-  const tagged = Boolean(milestoneOf(ctx, active).row?.milestone);
   const carry = tagged && !early && checkpoint(ctx, active).action === 'carry';
   // A review covers the milestone's carried plans with this one.
   const scope = carry ? null : reviewScope(ctx, active);
-  const required = scope?.tier;
   const covered = scope?.carried.map(entry => entry.row) ?? [];
-  const review = record.review;
-  if (carry) { /* reviewed with the milestone's last plan */ } else if (!review) cheap.push(`no review is recorded; this diff needs tier ${required} (/dflow:review)`);
-  else {
-    if (review.tier < required) cheap.push(`the recorded review is tier ${review.tier}; this diff needs tier ${required}`);
-    // Fixes made after the review are expected, so the review is recorded
-    // once they are in. Code committed after that has been seen by nobody.
-    const since = changedSince(ctx, review.sha)?.filter(file => !(file.startsWith('docs/dflow/') && file.endsWith('.md')));
-    if (!since) cheap.push(`the recorded review is of ${shortSha(review.sha)}, which git cannot compare with HEAD any more; review again and run \`dflow review record\``);
-    else if (since.length) cheap.push(`${since.length} file(s) changed after the recorded review (${since.slice(0, 5).join(', ')}${since.length > 5 ? ', …' : ''}); review them and run \`dflow review record\` again`);
-  }
+  if (scope) cheap.push(...reviewProblems(ctx, record.review, scope, { name: 'review', skill: '/dflow:review', flag: '' }));
+  const programmeScope = final ? finalScope(ctx, active) : null;
+  if (programmeScope) cheap.push(...reviewProblems(ctx, record.finalReview, programmeScope, { name: 'final review', skill: '/dflow:review --final', flag: ' --final' }));
+  // Every gate is due at the final, and at the ship of an untagged plan.
+  const allGates = !tagged || final;
   const findings = loadFindings(ctx, active.slug);
   const blocking = findings.filter(finding => finding.status === 'open' && finding.severity === 'blocking');
   if (blocking.length) cheap.push(`${blocking.length} blocking finding(s) are open: ${blocking.map(finding => finding.id).join(', ')}`);
@@ -174,14 +191,14 @@ export async function run(ctx, argv, { out }) {
 
   if (!early) {
     const hold = values.check || cheap.length > 0;
-    const due = gateStates(ctx, record, sha, { final: !tagged }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
+    const due = gateStates(ctx, record, sha, { final: allGates }).filter(entry => !settled(entry)).map(entry => entry.gate.name);
     if (due.length) {
       if (hold) pending.push(`the gates: ${due.join(', ')}`);
-      else if (!await runGates(ctx, { final: !tagged, out })) problems.push('a gate fails');
+      else if (!await runGates(ctx, { final: allGates, out })) problems.push('a gate fails');
     }
     // runGates saved its own results meanwhile.
     record.gateRuns = planState(loadState(ctx.paths), active.slug).gateRuns;
-    const accepted = await acceptance(ctx, active, record, sha, hold, out, !tagged);
+    const accepted = await acceptance(ctx, active, record, sha, hold, out, allGates);
     problems.push(...accepted.problems);
     pending.push(...accepted.pending);
     const movedDuring = hold ? null : moved();
@@ -235,9 +252,12 @@ export async function run(ctx, argv, { out }) {
     planText = setField(planText, 'Range', formatRange(base, diffStat(ctx, base).map(entry => entry.file)));
     if (carry) planText = setField(planText, 'Carried', 'yes');
     if (covered.length) planText = setField(planText, 'Reviewed', rowList(covered));
+    if (programmeScope) planText = setField(planText, 'Final', `${sha} ${rowList(programmeScope.rows)}`);
   }
   fs.writeFileSync(active.file, planText);
-  const note = carry ? `unreviewed ${shortSha(sha)}` : `shipped ${date}${covered.length ? `; reviewed ${rowList(covered)}` : ''}`;
+  const note = carry ? `unreviewed ${shortSha(sha)}`
+    : programmeScope ? `final ${shortSha(sha)} ${rowList(programmeScope.rows)}`
+      : `shipped ${date}${covered.length ? `; reviewed ${rowList(covered)}` : ''}`;
   if (row) fs.writeFileSync(ctx.paths.board, rewriteRow(boardText, row.number, { state: 'done', note }));
   const changed = touched.filter(file => readText(file) !== before.get(file)).map(file => relative(ctx.root, file));
   mustGit(ctx.root, ['add', '--', ...changed]);
