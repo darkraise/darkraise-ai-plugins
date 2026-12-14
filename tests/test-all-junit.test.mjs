@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PROFILE = join(ROOT, 'plugins/dforge/scripts/test-profile');
+const PROFILE = join(ROOT, 'plugins/dagents/scripts/test-profile');
 // Without claude on PATH test-all adds no `claude plugin test` job to the scratch tree.
 const PATH = process.env.PATH.split(delimiter).filter(dir => !['claude', 'claude.exe', 'claude.cmd'].some(name => existsSync(join(dir, name)))).join(delimiter);
 

@@ -119,7 +119,7 @@ test('A10: validate-repository passes on a copy of the branch head', () => {
 for (const [construct, line] of CONSTRUCTS) {
   test(`A10: validate-repository fails on ${construct} added to a shipped script of the branch head`, () => {
     const root = repositoryCopy();
-    const path = 'plugins/dforge/scripts/with-timeout';
+    const path = 'plugins/dagents/scripts/with-timeout';
     writeFileSync(join(root, path), `${spawnSync('cat', [join(root, path)], { encoding: 'utf8' }).stdout}\n${line}\n`);
     const result = node(join(root, 'scripts', 'validate-repository.mjs'), root);
     assert.equal(result.status, 1, `exit ${result.status}: ${result.stdout}${result.stderr}`);

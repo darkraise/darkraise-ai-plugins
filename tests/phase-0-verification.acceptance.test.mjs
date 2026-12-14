@@ -35,8 +35,9 @@ const stepsOf = name => jobBlock(name).split(/\n {6}- /).slice(1).map(step => `-
 
 // --- ci-scope ---
 // The Windows shard counts: 16 and 17 when these statements were written,
-// 9 and 8 since each shard runs two suites at a time.
-const MAIN_SHARDS = 9;
+// 9 and 8 since each shard runs two suites at a time, and 3 and 8 since
+// dforge 6 left the main suite six jobs.
+const MAIN_SHARDS = 3;
 const DAGENTS_SHARDS = 8;
 const SHARDS_MAIN = JSON.stringify(Array.from({ length: MAIN_SHARDS }, (_, i) => i + 1));
 const SHARDS_DAGENTS = JSON.stringify(Array.from({ length: DAGENTS_SHARDS }, (_, i) => i + 1));
@@ -413,7 +414,8 @@ test('A20: A29 of dagents-split fails when a tests/dagents suite runs a root scr
 });
 
 // --- the Windows slice (A18, A28) ---
-const SLICE = ['darkmem-sync', 'register', 'dforge-migrate', 'dforge-state', 'working-directory', 'roadmap', 'plan-amend'].map(name => `tests/dforge/${name}.test.sh`);
+// dflow's node suites run as one job named by its first file, beside dforge 6's text checks.
+const SLICE = ['tests/dflow/board.test.mjs', 'tests/dforge/skills.test.mjs'];
 const listed = (cwd, ...args) => {
   const result = spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd, encoding: 'utf8', timeout: 60000, env: cleanEnv() });
   assert.equal(result.status, 0, result.stderr);
@@ -422,7 +424,7 @@ const listed = (cwd, ...args) => {
 // A PATH without claude, so test-all adds no `claude plugin test` job to a scratch tree.
 const PATH_NO_CLAUDE = process.env.PATH.split(delimiter).filter(dir => !['claude', 'claude.exe', 'claude.cmd'].some(name => existsSync(join(dir, name)))).join(delimiter);
 
-test('A28: windowsSlice names exactly the seven suites and the Windows slice is one job', async () => {
+test('A28: windowsSlice names exactly the slice suites and the Windows slice is one job', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
   assert.deepEqual([...windowsSlice].sort(), [...SLICE].sort());
   const steps = stepsOf('windows').filter(step => /node scripts\/test-all\.mjs/.test(step));
@@ -437,7 +439,7 @@ test('A28: the slice is a single entry in the Windows matrix of a push', t => {
 
 test('A18: test-all --slice lists exactly the suites windowsSlice names', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
-  assert.deepEqual([...new Set(listed(ROOT, '--slice').map(line => line.split(' ')[0]))].sort(), [...windowsSlice].sort());
+  assert.deepEqual([...new Set(listed(ROOT, '--slice').map(line => line.split(' ')[line.startsWith('--test ') ? 1 : 0]))].sort(), [...windowsSlice].sort());
 });
 
 test('A18: test-all --slice runs exactly the suites windowsSlice names', t => {
@@ -445,12 +447,16 @@ test('A18: test-all --slice runs exactly the suites windowsSlice names', t => {
   for (const sub of ['scripts', 'tests/dforge', 'tests/dflow']) mkdirSync(join(dir, sub), { recursive: true });
   cpSync(join(ROOT, 'scripts/test-all.mjs'), join(dir, 'scripts/test-all.mjs'));
   const shards = readFileSync(join(ROOT, 'scripts/test-shards.mjs'), 'utf8');
-  // The scratch tree holds none of the repository's converted suites.
-  const replaced = shards.replace(/export const windowsSlice = \[[^\]]*\];/, "export const windowsSlice = ['tests/dforge/a.test.sh', 'tests/dforge/c.test.sh'];")
-    .replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, 'export const pluginNodeSuites = {\n};');
+  // The scratch tree holds none of the repository's suites: four node suites
+  // of its own, two of them in the slice.
+  const names = ['a', 'b', 'c', 'd'].map(name => `tests/dforge/${name}.test.mjs`);
+  const weights = names.map(name => `  '${name}': 10,`).join('\n');
+  const replaced = shards.replace(/export const windowsSlice = \[[^\]]*\];/, `export const windowsSlice = ['${names[0]}', '${names[2]}'];`)
+    .replace(/^export const pluginNodeSuites = \{\n[\s\S]*?^\};$/m, `export const pluginNodeSuites = {\n${weights}\n};`)
+    .replace(/^export const windowsSeconds = \{\n/m, `export const windowsSeconds = {\n${weights}\n`);
   assert.notEqual(replaced, shards, 'windowsSlice was found');
   writeFileSync(join(dir, 'scripts/test-shards.mjs'), replaced);
-  for (const name of ['a', 'b', 'c', 'd']) writeFileSync(join(dir, `tests/dforge/${name}.test.sh`), `echo ${name} >> "$RAN_LOG"\necho "ok   - ${name}"\n`);
+  for (const name of ['a', 'b', 'c', 'd']) writeFileSync(join(dir, `tests/dforge/${name}.test.mjs`), `import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.RAN_LOG, '${name}\\n');\n`);
   const log = join(dir, 'ran.log');
   const result = spawnSync(process.execPath, ['scripts/test-all.mjs', '--slice'], { cwd: dir, encoding: 'utf8', timeout: 120000, env: cleanEnv({ PATH: PATH_NO_CLAUDE, RAN_LOG: log }) });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -519,10 +525,10 @@ for (const jobs of ['1', '2']) {
     assert.ok(Number(rows[0].time) < 0.6, `the time before the first line is no case: ${rows[0].time}`);
     for (const value of alpha.matchAll(/="([^"]*)"/g)) assert.doesNotMatch(value[1].replace(/&(?:amp|lt|gt|quot|apos);/g, ''), /[<&"]/, `unescaped text in ${value[0]}`);
     assert.equal(cases(read('beta')).length, 1, 'a job with no ok/FAIL line gets one case');
-    const profile = spawnSync(BASH, [join(ROOT, 'plugins/dforge/scripts/test-profile'), join(dir, 'junit')], { encoding: 'utf8', timeout: 60000 });
+    const profile = spawnSync(BASH, [join(ROOT, 'plugins/dagents/scripts/test-profile'), join(dir, 'junit')], { encoding: 'utf8', timeout: 60000 });
     assert.equal(profile.status, 0, profile.stderr);
     assert.match(profile.stdout, /tests\/dagents\/alpha\.test\.sh/);
-    const brief = spawnSync(BASH, [join(ROOT, 'plugins/dforge/scripts/test-profile'), '--brief', join(dir, 'junit')], { encoding: 'utf8', timeout: 60000 });
+    const brief = spawnSync(BASH, [join(ROOT, 'plugins/dagents/scripts/test-profile'), '--brief', join(dir, 'junit')], { encoding: 'utf8', timeout: 60000 });
     assert.equal(brief.status, 0, brief.stderr);
     const overhead = Number(/\boverhead=([\d.]+)s/.exec(brief.stdout)?.[1]);
     assert.ok(overhead >= 0.9, `the time before the first line is reported as overhead: ${brief.stdout}`);

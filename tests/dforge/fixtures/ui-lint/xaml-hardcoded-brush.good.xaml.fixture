@@ -1,1 +1,0 @@
-<TextBlock Foreground="{ThemeResource SystemErrorTextColor}" Text="Error" />

@@ -405,7 +405,6 @@ check "A78: a reused row carries the duration" "$([ "$took" -ge 3 ] && last_row 
 # that file exists, so a holder lasts exactly as long as its case needs it.
 unset DR_HEAVY_RUN_HELD
 export DR_HEAVY_RUN_DIR="$TMP/slots"
-OTHER="$HERE/../../plugins/dforge/scripts/suite-run"
 CONFIG="$HERE/../../plugins/dagents/scripts/dagents-config"
 S="$TMP/s"
 mkdir -p "$S"
@@ -460,9 +459,9 @@ check "A13: both runs exit 0" "$(rc_of 13a) $(rc_of 13b)" "0 0"
 check "A13: a finished run leaves no slot behind" "$(slot_files)" ""
 
 go 14a "$R1" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/14a"
-go 14b "$R2" "$OTHER" -- bash "$TMP/slow.sh" 2 "$S/14b"
+go 14b "$R2" "$SUITE" -- bash "$TMP/slow.sh" 2 "$S/14b"
 settle
-serial "A14: two repositories and the two plugins share the slot" 14a 14b
+serial "A14: two repositories share the slot" 14a 14b
 check "A14: both runs exit 0" "$(rc_of 14a) $(rc_of 14b)" "0 0"
 
 # The form a gate with a Setup takes: "Setup && Command" as the one argument of

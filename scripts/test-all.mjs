@@ -207,7 +207,7 @@ function shellJobs(plugin) {
     return (suiteParts[path] ?? [[]]).map(part => [bash, [path, ...part], suiteSeconds[path] ?? 600]);
   });
 }
-const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plugin === 'dagents' ? [
+const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plugin === 'dagents' ? [
   ...shellJobs('dagents'),
   ...pluginNodeJobs('dagents'),
   ...coreJobs('dagents', {
@@ -237,24 +237,8 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dforge') : options.plug
   // Its A7 suite reruns and A10's 60 s overruns outlast the root group's bound.
   [process.execPath, ['--test', 'tests/node-hooks.acceptance.test.mjs'], 1800],
   [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
-  ...coreJobs('dforge', {
-      'tests/dforge/core/context.test.mjs': 1120,
-      'tests/dforge/core/entry.test.mjs': 40,
-      'tests/dforge/core/env-paths.test.mjs': 40,
-      'tests/dforge/core/finish-workspace.test.mjs': 1910,
-      'tests/dforge/core/git.test.mjs': 40,
-      'tests/dforge/core/harness.test.mjs': 170,
-      'tests/dforge/core/inflight-preflight.test.mjs': 140,
-      'tests/dforge/core/lock-interop.test.mjs': 130,
-      'tests/dforge/core/lock-name.test.mjs': 40,
-      'tests/dforge/core/plan-register.test.mjs': 290,
-      'tests/dforge/core/roadmap-route.test.mjs': 1630,
-      'tests/dforge/core/session.test.mjs': 1730,
-    }),
-  ...shellJobs('dforge'),
   ...pluginNodeJobs('dforge'),
-  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 300], ['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
-  ...tscJobs('dforge'),
+  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);
 if (options.list) {

@@ -1,0 +1,71 @@
+---
+name: planning
+description: Use before building anything that is more than a small, obvious change - reads the code, writes one short decisive plan with numbered asks, design decisions and how each ask will be checked, runs a panel of lens reviewers and a judge, and gets one approval.
+---
+
+# Planning
+
+One document per piece of work, sized to it: a feature gets a page, a
+product a few pages. Write it with [plan-template.md](plan-template.md) into
+the project's plans folder (`docs/plans/` unless the project has one).
+
+## 1. Read first
+
+Read the code and docs the work touches before you write a line: what
+exists, what can be reused, what blocks the ask. Use the project's search
+tools, not guesses. The plan's first section says what you found.
+
+## 2. Write the plan
+
+- **Asked.** The owner's items, numbered, in their words. Nothing in the plan
+  that no item asks for; no item without a phase that delivers it.
+- **Design decisions.** Each with your recommendation and its reason. Name the
+  honest constraints (what the tools or APIs cannot do) here, not after the
+  build.
+- **Decisions for the owner.** Only what is theirs: scope, money, taste,
+  external accounts, irreversible choices. Each with your recommendation.
+- **Phases.** In build order. Each names the files or areas it changes and the
+  short check that ends it.
+- **Sessions.** Group the phases into sessions, each small enough to read,
+  build and check in a fresh context with room to spare; Verify is often a
+  session of its own. A session ends with a handoff note (dforge:handoff).
+- **Acceptance.** One line per asked item: how the finished result will show it
+  is met, as a test, a command, a flow driven in the running app, or a demo
+  for the owner. Mark UI lines `UI`.
+- **Gates.** The long checks Verify runs once: the full suite, end-to-end,
+  performance; each with a time budget.
+
+When the work has a user interface, run dforge:ui now: the mockups belong to
+the plan.
+
+## 3. The panel
+
+Review the plan before the owner sees it. Dispatch one reviewer per lens, all
+in one message, each with the plan's path and its heading in
+[panel.md](panel.md): `requirements`, `design`, `feasibility`, `verification`,
+plus `risk` when the work touches security, data, money or a migration, and
+`ui` when it has a user interface. Use `dforge:judge-fable` for the lenses.
+
+Then one judge (`dforge:judge-opus`) reads every finding against the plan and
+the code, merges duplicates, and rules each confirmed or refuted with a
+reason. It raises no finding of its own.
+
+Fix the plan for each confirmed finding. When a fix changes more than a few
+lines, send the judge the changed lines once more. Add one line under the
+title: `**Panel:** <lenses>; judge <seat>; <n> confirmed and fixed, <m>
+refuted`.
+
+## 4. One approval
+
+Give the owner the plan's path and a short summary: the asks, the main
+decisions, the questions for them, the confirmed findings and what you did
+about them. Ask the questions in the same message. Approval covers the whole
+plan; record it as `**Approved:** <date>`. Then build under the rules in
+dforge:using-dforge.
+
+## Red flags
+
+- A phase that delivers no asked item, or an asked item no phase delivers.
+- An acceptance line that says "works" with no way to see it.
+- A design decision that hides a constraint the owner would want to know.
+- Questions trickled one at a time instead of asked together.

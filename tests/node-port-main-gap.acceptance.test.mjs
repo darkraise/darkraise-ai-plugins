@@ -4,7 +4,7 @@
 // finish-lock and scripts/check-twins.mjs in throwaway repositories under a
 // throwaway HOME.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -16,8 +16,7 @@ const LONG = process.env.NODE_PORT_ACCEPTANCE === '1' ? false : 'reruns whole su
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PLUGINS = {
-  dforge: { name: 'dforge', root: join(ROOT, 'plugins/dforge'), state: '.dforge', docs: 'docs/dforge', now: 'DFORGE_NOW', nosettings: 'DFORGE_NO_SETTINGS', bindWait: 'DFORGE_BIND_WAIT' },
-  dagents: { name: 'dagents', root: join(ROOT, 'plugins/dagents'), state: '.dagents', docs: 'docs/dagents', now: 'DAGENTS_NOW', nosettings: 'DAGENTS_NO_SETTINGS', bindWait: 'DAGENTS_BIND_WAIT' },
+  dagents: { name: 'dagents', root: join(ROOT, 'plugins/dagents'), state: '.dagents', docs: 'docs/dagents', now: 'DAGENTS_NOW', nosettings: 'DAGENTS_NO_SETTINGS' },
 };
 const BOTH = Object.values(PLUGINS);
 const NOW = 1700000000;
@@ -85,24 +84,6 @@ function world(t, p, { pinned = false, env = {} } = {}) {
   };
   w.age = (file, secondsAgo) => { const at = clock() - secondsAgo; utimesSync(file, at, at); };
   return w;
-}
-
-// `auto-run` with the cockpit's echo of the run binding, which start and
-// resume wait for: each binding record is copied to its .seen name.
-function arEchoed(w, session, args, { cwd = w.repo, env = {} } = {}) {
-  return new Promise(resolve => {
-    const child = spawn(BASH, [join(w.p.root, 'scripts/auto-run'), '--session', session, ...args], { cwd, env: { ...w.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = ''; let stderr = '';
-    child.stdout.on('data', d => { stdout += d; }); child.stderr.on('data', d => { stderr += d; });
-    const dir = join(w.sessions, 'run');
-    const echo = setInterval(() => {
-      let names = [];
-      try { names = readdirSync(dir).filter(n => n.endsWith('.json')); } catch { return; }
-      for (const n of names) { try { writeFileSync(join(dir, n.replace(/\.json$/, '.seen')), readFileSync(join(dir, n))); } catch { /* being rewritten */ } }
-    }, 30);
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
-    child.on('close', status => { clearInterval(echo); clearTimeout(timer); resolve({ status, stdout, stderr }); });
-  });
 }
 
 // path -> content of every file under DIRS (relative to the world).
@@ -258,14 +239,6 @@ for (const p of BOTH) {
   });
 }
 
-test('A9: dforge: the octal-number error of DFORGE_BIND_WAIT on start names the shell line', async t => {
-  const p = PLUGINS.dforge;
-  const w = world(t, p, { env: { [p.bindWait]: '08' } });
-  w.beat('s1', 0);
-  const r = await arEchoed(w, 's1', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-  assert.match(r.stderr, /auto-run\.sh: line \d+: 08: value too great for base/);
-});
-
 // ------------------------------------------------------------------ cd-prefix
 
 // Directories around a repository: START (where the session began), a linked
@@ -318,7 +291,6 @@ for (const p of BOTH) {
   test(`A17: ${p.name}: the usage errors of stop and cd-prefix exit 2 with the usage text`, t => {
     const lists = [['stop', '--stale', '--bogus'], ['stop', '--run', 'x'], ['stop', '--stale', '--run'], ['stop', '--dry-run'], ['stop', '--stale', 'extra'],
       ['cd-prefix', '--dir'], ['cd-prefix', '--dir', ''], ['cd-prefix', 'x'], ['cd-prefix', '--dir', 'a', 'b'], ['cd-prefix', '--bogus']];
-    if (p.name === 'dforge') lists.push(['bound', 'x'], ['bound', '--dir', 'x']);
     for (const args of lists) {
       const w = world(t, p, { pinned: true });
       w.beat('s-call', 0);
@@ -329,60 +301,11 @@ for (const p of BOTH) {
   });
 }
 
-test('A5: dforge: a plain cd-prefix checks the run\'s checkout against the run\'s repository and a refusal is logged on a bound run', async t => {
-  const p = PLUGINS.dforge;
-  const w = cdWorld(t, p);
-  const started = await arEchoed(w, 's-cd', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-  assert.equal(started.status, 0, started.stderr);
-  const [id] = readdirSync(w.runs).filter(n => n.endsWith('.json')).map(n => n.replace(/\.json$/, ''));
-  const setWorkspace = dir => { const f = w.runFile(id); const j = JSON.parse(readFileSync(f, 'utf8')); j.workspace = dir; writeFileSync(f, JSON.stringify(j)); };
-  const logged = () => lines(w.ar('s-cd', ['log']).stdout).filter(l => l.includes('cd-refused'));
-  setWorkspace(w.OW);
-  const refused = w.ar('s-cd', ['cd-prefix']);
-  assert.deepEqual([refused.status, refused.stdout], [4, '']);
-  setWorkspace(w.W);
-  const accepted = w.ar('s-cd', ['cd-prefix']);
-  assert.deepEqual([accepted.status, accepted.stdout], [0, `cd '${w.top(w.W)}' && `]);
-  assert.equal(logged().filter(l => l.includes(w.OW)).length, 1, `the refused workspace is logged once: ${w.ar('s-cd', ['log']).stdout}`);
-  assert.equal(logged().filter(l => l.includes(w.P)).length, 0);
-  const dir = w.ar('s-cd', ['cd-prefix', '--dir', w.P]);
-  assert.deepEqual([dir.status, dir.stdout], [4, '']);
-  assert.equal(logged().filter(l => l.includes(w.P)).length, 1, 'a refused --dir is logged on a bound run');
-  // with no run bound to the session, a refusal leaves no row anywhere
-  w.record('s-cd2', { cwd: w.start });
-  w.beat('s-cd2', 0);
-  const other = w.ar('s-cd2', ['cd-prefix', '--dir', w.P]);
-  assert.equal(other.status, 4);
-  assert.equal(logged().filter(l => l.includes(w.P)).length, 1);
-});
-
-test('A5: dforge: next-step prints a cd prefix only when a run is bound', async t => {
-  const p = PLUGINS.dforge;
-  const plan = `${p.docs}/plans/2026-12-06-widget.md`;
-  const w = cdWorld(t, p);
-  mkdirSync(join(w.repo, p.docs, 'plans'), { recursive: true });
-  mkdirSync(join(w.repo, p.docs, 'specs'), { recursive: true });
-  writeFileSync(join(w.repo, w.spec), '# S\n');
-  writeFileSync(join(w.repo, plan), `# Widget\n\n**Spec:** \`${w.spec}\`\n**Execution:** inline — \`claude --model opus --effort high\` — small\n\n### Task 1: One\n\nBody.\n`);
-  writeFileSync(join(w.repo, '.gitignore'), '.dforge/\n');
-  w.git(['add', '-A']); w.git(['commit', '-q', '-m', 'plan']);
-  const nextStep = () => w.script('next-step', ['--print', plan], { env: { CLAUDE_CODE_SESSION_ID: 's-cd' } });
-  const unbound = nextStep();
-  assert.equal(unbound.status, 0, unbound.stderr);
-  const started = await arEchoed(w, 's-cd', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-  assert.equal(started.status, 0, started.stderr);
-  w.beat('s-cd', 0);
-  const bound = nextStep();
-  assert.equal(bound.status, 0, bound.stderr);
-  assert.doesNotMatch(mask(w, unbound.stdout), /starts elsewhere/);
-  assert.match(mask(w, bound.stdout), /Your session starts elsewhere: run every command as `cd '@\/repo' && …`\./);
-});
-
 // ------------------------------------------------- start, lock and launch words
 
-test('A6: dforge, dagents: a session holding the finish lock starts an in-place run on HEAD\'s branch, not the lock\'s primaryBranch', async t => {
+test('A6: dagents: a session holding the finish lock starts an in-place run on HEAD\'s branch, not the lock\'s primaryBranch', t => {
   for (const p of BOTH) {
-    const w = world(t, p, { env: { [p.bindWait]: '5' } });
+    const w = world(t, p);
     w.beat('s-fl', 0);
     const take = w.script('finish-lock', ['--session', 's-fl', 'take', '--base', 'main']);
     assert.equal(take.status, 0, `${p.name}: ${take.stdout}${take.stderr}`);
@@ -390,7 +313,7 @@ test('A6: dforge, dagents: a session holding the finish lock starts an in-place 
     const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
     assert.equal(lock.primaryBranch, 'main');
     w.git(['switch', '-q', '-c', 'feature-x']);
-    const started = await arEchoed(w, 's-fl', ['start', '--spec', w.spec, '--isolation', 'in-place']);
+    const started = w.ar('s-fl', ['start', '--spec', w.spec, '--isolation', 'in-place']);
     assert.equal(started.status, 0, `${p.name}: ${started.stderr}`);
     assert.doesNotMatch(started.stderr, /finish lock|held by/i, p.name);
     const [id] = readdirSync(w.runs).filter(n => n.endsWith('.json')).map(n => n.replace(/\.json$/, ''));
@@ -432,18 +355,18 @@ for (const p of BOTH) {
     assert.deepEqual({ status: r.status, stdout: r.stdout, stderr: mask(w, r.stderr) }, { status: 2, stdout: '', stderr: 'auto-run: no live cockpit in this session\n' });
   });
 
-  test(`A7: ${p.name}: a lane whose workspace records an empty branch takes HEAD's branch as its base`, async t => {
-    const w = laneWorld(t, p, { [p.bindWait]: '5' });
+  test(`A7: ${p.name}: a lane whose workspace records an empty branch takes HEAD's branch as its base`, t => {
+    const w = laneWorld(t, p);
     const read = () => { const d = join(w.repo, p.state, 'sdd/auto-run'); return readdirSync(d).filter(n => n.endsWith('.json')).map(n => JSON.parse(readFileSync(join(d, n), 'utf8'))); };
     const record = JSON.parse(readFileSync(w.record$, 'utf8'));
     assert.equal(record.branch, 'feat/demo');
     w.beat('s-lane', 0);
-    const first = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
+    const first = w.ar('s-lane', ['start', '--spec', w.spec], { cwd: w.lane });
     assert.equal(first.status, 0, first.stderr);
     assert.equal(read()[0].base, 'feat/demo', 'the workspace branch is a lane\'s base');
     rmSync(join(w.repo, p.state, 'sdd/auto-run'), { recursive: true, force: true });
     writeFileSync(w.record$, JSON.stringify({ ...record, branch: '' }));
-    const second = await arEchoed(w, 's-lane', ['start', '--spec', w.spec], { cwd: w.lane });
+    const second = w.ar('s-lane', ['start', '--spec', w.spec], { cwd: w.lane });
     assert.equal(second.status, 0, second.stderr);
     const empty = read()[0].base;
     assert.equal(empty, w.git(['branch', '--show-current'], w.lane).stdout.trim(), 'an empty workspace branch falls back to HEAD\'s branch');
@@ -508,38 +431,6 @@ function toolDir(w, { without = [], stubs = {} } = {}) {
 }
 const recorder = (log, real) => `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`;
 
-test('A8: dforge: auto-run bound runs in Node: exit 0 bound, exit 3 and the not-bound line when not, nothing on stdout', async t => {
-  const p = PLUGINS.dforge;
-  const w = world(t, p);
-  const nodeLog = join(w.dir, 'node.log');
-  const bin = toolDir(w, { stubs: { node: recorder(nodeLog, REAL_NODE) } });
-  const env = { PATH: `${bin}:${process.env.PATH}` };
-  const unbound = w.ar('s-b', ['bound'], { env });
-  assert.deepEqual([unbound.status, unbound.stdout, unbound.stderr], [3, '', 'auto-run: no auto run is bound to this session\n']);
-  w.beat('s-b', 0);
-  const started = await arEchoed(w, 's-b', ['start', '--spec', w.spec, '--isolation', 'in-place']);
-  assert.equal(started.status, 0, started.stderr);
-  writeFileSync(nodeLog, '');
-  const bound = w.ar('s-b', ['bound'], { env });
-  assert.deepEqual([bound.status, bound.stdout, bound.stderr], [0, '', '']);
-  assert.match(readFileSync(nodeLog, 'utf8'), /auto-run/, 'bound ran under node');
-});
-
-test('A8: dforge: auto-run bound with no node on PATH exits 2 with the node-is-required line, as status does', t => {
-  const p = PLUGINS.dforge;
-  const w = world(t, p);
-  const bin = toolDir(w, { without: ['node', 'nodejs'] });
-  const env = { PATH: bin };
-  assert.equal(spawnSync('/bin/sh', ['-c', 'command -v node'], { env, encoding: 'utf8' }).stdout.trim(), '', 'the fixture PATH has no node');
-  const status = w.ar('s-b', ['status'], { env });
-  const bound = w.ar('s-b', ['bound'], { env });
-  assert.equal(status.status, 2);
-  assert.match(status.stderr, /node is required/);
-  assert.deepEqual([bound.status, bound.stdout], [2, '']);
-  assert.match(bound.stderr, /node is required/);
-  assert.equal(bound.stderr, status.stderr);
-});
-
 test('A8: dagents: auto-run bound stays the shell\'s usage exit 2', t => {
   const p = PLUGINS.dagents;
   const w = world(t, p, { pinned: true });
@@ -566,7 +457,7 @@ for (const p of BOTH) {
     assert.equal(existsSync(nodeLog), false, existsSync(nodeLog) ? readFileSync(nodeLog, 'utf8') : '');
     // control: the recorder logs a node start when a run is active
     w.run('run-live', 's-live'); w.beat('s-live', 5);
-    mkdirSync(join(w.home, p.state === '.dforge' ? '.dforge' : '.dagents'), { recursive: true });
+    mkdirSync(join(w.home, p.state), { recursive: true });
     writeFileSync(join(w.home, p.state, 'config.json'), '{}');
     w.script('doctor', ['--auto', '--session', 's-caller'], { env });
     assert.equal(existsSync(nodeLog), true, 'the recorder sees a node start when there is a run to read');
@@ -596,8 +487,7 @@ function tracedCount(w, subcommand, session) {
 }
 
 for (const p of BOTH) {
-  const subs = p.name === 'dforge' ? ['pending', 'bound'] : ['pending'];
-  for (const sub of subs) {
+  for (const sub of ['pending']) {
     test(`A16: ${p.name}: ${sub} with no run bound starts no more processes beside other sessions' stopped runs than beside none, nor than status (4)`, { skip: !HAS_STRACE && 'strace is not installed' }, t => {
       const w = world(t, p);
       writeFileSync(join(w.repo, '.gitignore'), `${p.state}/\n`);
@@ -619,10 +509,9 @@ for (const p of BOTH) {
 // ------------------------------------------------------------- drift guard
 
 const GUARD = join(ROOT, 'scripts/check-twins.mjs');
-const SH = 'plugins/dforge/scripts/lib/session-live.sh';
-const MOD = 'plugins/dforge/scripts/lib/core/session.mjs';
-const UNRELATED = 'plugins/dforge/scripts/lib/core/paths.mjs';
-const OTHER_MOD = 'plugins/dagents/scripts/lib/core/session.mjs';
+const SH = 'plugins/dagents/scripts/lib/session-live.sh';
+const MOD = 'plugins/dagents/scripts/lib/core/session.mjs';
+const UNRELATED = 'plugins/dagents/scripts/lib/core/paths.mjs';
 
 function twinsRepo(t) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'npmg-twins-')));
@@ -647,7 +536,7 @@ function twinsRepo(t) {
     return { status: r.status, out: r.stdout + r.stderr };
   };
   git('init', '-q', '-b', 'main');
-  const base = commit({ [SH]: 'base\n', [MOD]: 'base\n', [UNRELATED]: 'base\n', [OTHER_MOD]: 'base\n', 'plugins/dagents/scripts/lib/session-live.sh': 'base\n' }, 'base');
+  const base = commit({ [SH]: 'base\n', [MOD]: 'base\n', [UNRELATED]: 'base\n' }, 'base');
   const branch = (name, from = base) => git('switch', '-q', '-C', name, from);
   return { dir, git, commit, guard, base, branch };
 }
@@ -663,16 +552,14 @@ test('A10: check-twins exits 1 naming the shell file when the range changes a ma
   expectFail('shell alone', r.commit({ [SH]: 'changed\n' }, 'shell'));
   r.branch('unrelated');
   expectFail('shell and an unrelated module', r.commit({ [SH]: 'changed\n', [UNRELATED]: 'changed\n' }, 'shell and paths'));
-  r.branch('other-plugin');
-  expectFail('shell and the other plugin\'s module', r.commit({ [SH]: 'changed\n', [OTHER_MOD]: 'changed\n' }, 'shell and dagents session'));
   r.branch('other-exempt');
-  expectFail('an exemption naming another file', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: plugins/dforge/scripts/lib/lock.sh — not this one`));
+  expectFail('an exemption naming another file', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: plugins/dagents/scripts/lib/lock.sh — not this one`));
   r.branch('no-reason');
   expectFail('an exemption with no reason', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH}`));
   r.branch('empty-reason');
   expectFail('an exemption with an empty reason', r.commit({ [SH]: 'changed\n' }, `shell\n\nTwin-exempt: ${SH} — `));
   r.branch('renamed');
-  r.git('mv', SH, 'plugins/dforge/scripts/lib/session-alive.sh');
+  r.git('mv', SH, 'plugins/dagents/scripts/lib/session-alive.sh');
   r.git('commit', '-q', '-m', 'rename');
   expectFail('a renamed mapped file', r.git('rev-parse', 'HEAD'));
   // the module a base moved later does not cover a branch's own shell change
@@ -724,7 +611,7 @@ test('A10: every shell file a module header names is a key of the map, and every
   const { MAP } = await import(GUARD);
   const unmapped = map => {
     const missing = [];
-    for (const plugin of ['dforge', 'dagents']) {
+    for (const plugin of ['dagents']) {
       const core = join(ROOT, `plugins/${plugin}/scripts/lib/core`);
       for (const file of readdirSync(core).filter(n => n.endsWith('.mjs'))) {
         const text = readFileSync(join(core, file), 'utf8').split('\n');
@@ -741,7 +628,7 @@ test('A10: every shell file a module header names is a key of the map, and every
   };
   assert.deepEqual(unmapped(MAP), []);
   const without = { ...MAP };
-  delete without['plugins/dforge/scripts/lib/session-live.sh'];
+  delete without[SH];
   assert.ok(unmapped(without).length > 0, 'a header naming a shell file the map lacks is detected');
   for (const [shell, modules] of Object.entries(MAP)) {
     for (const path of [shell, ...modules]) assert.ok(existsSync(join(ROOT, path)), `${path} does not exist`);
@@ -752,23 +639,6 @@ test('A10: every shell file a module header names is a key of the map, and every
 
 test('A11: every mapped shell file and finish-lock is byte-identical to its f2c46917 version, but the wrappers\' Node lists',
   { skip: 'retired: the retire-shell-implementation spec deletes the shell implementation these files held' }, () => {});
-
-// ------------------------------------------------------------------ register
-
-test('A13: every row of the register is done or ruled not applicable with its evidence, and register check reports 0 errors', { skip: 'deferred: register row 37; the register is gitignored, so no clone holds it' }, () => {
-  const file = join(ROOT, 'docs/dforge/registers/2026-12-06-node-port-main-gap.md');
-  assert.ok(existsSync(file), 'the register exists');
-  const rows = readFileSync(file, 'utf8').split('\n').filter(l => /^\| \d+ \|/.test(l)).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
-  assert.ok(rows.length >= 33, `rows: ${rows.length}`);
-  for (const [id, item, , , state, note] of rows) {
-    assert.ok(state === 'done' || /^(n\/a|not applicable)$/i.test(state), `row ${id} (${item.slice(0, 50)}) is ${state}`);
-    assert.ok(note.length > 0, `row ${id} has its evidence`);
-    assert.ok(/^not applicable:|Task \d|^[A-Za-z].{20}/.test(note), `row ${id}'s note reads as evidence: ${note.slice(0, 60)}`);
-  }
-  const check = spawnSync(BASH, [join(ROOT, 'plugins/dforge/scripts/register'), 'check', file], { encoding: 'utf8', timeout: 60000 });
-  assert.equal(check.status, 0, check.stdout + check.stderr);
-  assert.match(check.stdout + check.stderr, /register: 0 errors/);
-});
 
 // ------------------------------------------------- the slice run's failures
 
@@ -781,17 +651,17 @@ function suite(command, args, { env = {}, timeout = 900000 } = {}) {
 
 test('A1: tests/self-heal.acceptance.test.mjs passes on node, every test of it', { skip: LONG }, () => {
   const r = suite('node', ['--test', 'tests/self-heal.acceptance.test.mjs']);
-  const count = name => Number((new RegExp(`^ℹ ${name} (\\d+)$`, 'm').exec(r.out) ?? [])[1]);
+  const count = name => Number((new RegExp(`^(?:ℹ|#) ${name} (\\d+)$`, 'm').exec(r.out) ?? [])[1]);
   assert.equal(count('fail'), 0, r.out.slice(-3000));
   assert.equal(r.status, 0);
-  assert.ok(count('tests') >= 41, `at least the 41 checks of the failing run: ${count('tests')}`);
+  assert.ok(count('tests') > 0, 'the suite ran a test');
   assert.equal(count('pass'), count('tests'));
 });
 
-test('A1: validate-repository, the auto-run suites main added and the macOS smoke pass on node for both plugins', { skip: LONG }, () => {
+test('A1: validate-repository, the auto-run suites main added and the macOS smoke pass on node for dagents', { skip: LONG }, () => {
   const v = suite('node', ['scripts/validate-repository.mjs']);
   assert.equal(v.status, 0, v.out.slice(-3000));
-  for (const plugin of ['dforge', 'dagents']) {
+  for (const plugin of ['dagents']) {
     for (const file of ['auto-run-runs.test.mjs', 'session-live.test.sh', 'macos-smoke.test.sh']) {
       const path = `tests/${plugin}/${file}`;
       if (!existsSync(join(ROOT, path))) continue;

@@ -40,7 +40,7 @@ function lintFixture(t, files) {
   return { status: run.status, hits, out: run.stdout, err: run.stderr };
 }
 const script = (...lines) => ['#!/usr/bin/env bash', ...lines, ''].join('\n');
-const PLUGINS = ['dforge', 'dagents'];
+const PLUGINS = ['dagents', 'dflow'];
 
 test('A14: lint-portability reports each GNU-only sed, grep and timeout form in a shipped script', t => {
   const cases = [
@@ -157,7 +157,7 @@ test('A17: the macos job puts /bin/bash first on PATH and fails unless bash is 3
   assert.ok(putFirst, 'a step adds a bash directory to PATH');
   assert.ok(assertStep, 'a step checks sed --version');
   assert.ok(steps.indexOf(putFirst) < steps.indexOf(assertStep), 'PATH is set before it is checked');
-  for (const name of ['tests/dforge/macos-smoke.test.sh', 'tests/dagents/macos-smoke.test.sh']) {
+  for (const name of ['tests/dagents/macos-smoke.test.sh']) {
     assert.ok(steps.indexOf(assertStep) < steps.indexOf(stepWith(name)), `${name} runs after the check`);
   }
 
@@ -193,8 +193,8 @@ test('A17: the macos job puts /bin/bash first on PATH and fails unless bash is 3
   assert.notEqual(check(t, { bash: '3.2.57(1)', sedGnu: true }).status, 0, 'a sed that answers --version fails the job');
 });
 
-test('A17: the macos job fails when either smoke suite fails', { skip: process.platform === 'win32' && 'runs the macos job steps under /bin/bash; the validate job runs it on Linux' }, t => {
-  for (const plugin of PLUGINS) {
+test('A17: the macos job fails when the smoke suite fails', { skip: process.platform === 'win32' && 'runs the macos job steps under /bin/bash; the validate job runs it on Linux' }, t => {
+  for (const plugin of ['dagents']) {
     const name = `tests/${plugin}/macos-smoke.test.sh`;
     const step = stepWith(name);
     assert.ok(step, `a step runs ${name}`);

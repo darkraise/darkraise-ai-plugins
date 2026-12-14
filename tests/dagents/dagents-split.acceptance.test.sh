@@ -351,21 +351,22 @@ git clone -q "$W/proj" "$W/clone" 2>/dev/null
 out=$(in_world "$W" bash "$MIGRATE" "$W/clone" 2>&1); rc=$?
 check "A10: a fresh clone of a version-5 project is refused too" "$rc:$(printf '%s\n' "$out" | grep -c 'not migratable'):$(exists "$W/clone/docs/dagents")" "1:1:no"
 
-# A 4.x project opened once under dforge 5 still migrates.
+# A 4.x project opened once under dforge 5 still migrates. dforge 5's scripts
+# are gone, so the files its session-start, turn-start and stop hooks left in
+# such a project and home are seeded as they wrote them.
 mk4x m8
 W="$TMP/m8"; P="$W/proj"
-dforge_event() { printf '{"session_id":"five-s1","cwd":"%s","source":"startup","hook_event_name":"%s","transcript_path":"%s/t.jsonl","stop_hook_active":false,"prompt":"go"}' "$P" "$1" "$W"; }
-for hook in "session-start.sh:SessionStart" "turn-start.sh:UserPromptSubmit" "hook-stop:Stop"; do
-  dforge_event "${hook#*:}" | ( cd "$P" && export HOME="$W/home" CLAUDE_PLUGIN_ROOT="$PLUGIN/../dforge" CLAUDE_PLUGIN_DATA="$W/data5" WORKFLOW_GUARD_CLAUDE_DIR="$W/guard" WORKFLOW_GUARD_MANAGED_DIR="$W/guard" WORKFLOW_GUARD_PROJECT_DIR="$W/guard"
-    if [ "${hook%%:*}" = hook-stop ]; then . "$HERE/fixtures/hook-run.sh"; HOOK_RUN_ROOT="$PLUGIN/../dforge" hook_stop
-    else bash "$PLUGIN/../dforge/scripts/${hook%%:*}"; fi >/dev/null 2>&1 )
-done
+printf '*\n' > "$P/.dforge/.gitignore"
+: > "$W/home/.dforge/.lock"
+mkdir -p "$W/home/.claude/dforge/sessions/by-id"
+printf '{"session_id":"five-s1","transcript_path":"%s/t.jsonl","cwd":"%s","source":"startup"}\n' "$W" "$P" > "$W/home/.claude/dforge/sessions/by-id/five-s1.json"
 migrate "$W"
 check "A10: a 4.x project opened once under dforge 5 still migrates" "$rc:$(exists "$P/docs/dagents/plans/2026-01-01-active.md"):$(exists "$P/docs/dforge")" "0:yes:no"
 
 
 # --- A20: dforge 5 in another project keeps its darkmem mapping and stores ----
-DFORGE="$PLUGIN/../dforge"
+# dforge 5's scripts are gone, so what it would resolve for project B is read
+# from the files it resolved it from: ~/.dforge is left byte for byte.
 in_world_at() { # in_world_at W DIR PLUGIN-ROOT CMD… — like in_world, from DIR with another plugin's root
   local w=$1 dir=$2 root=$3; shift 3
   ( cd "$dir" && export HOME="$w/home" CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PLUGIN_DATA="$w/data" \
@@ -381,19 +382,18 @@ A=$(git -C "$W/a" rev-parse --show-toplevel); B=$(git -C "$W/b" rev-parse --show
 mkdir -p "$W/home/.dforge/mirror/proj-b/dforge" "$W/home/.dforge/mirror/proj-b/work/sdd" "$W/home/.dforge/mirror/proj-b/work/handoff"
 printf '{"darkmemEnabled":true,"handoffTokens":5555,"darkmem":{"url":"http://127.0.0.1:9","repos":{"%s":{"project":"proj-b"}}}}\n' "$B" > "$W/home/.dforge/config.json"
 printf '{"%s":{"documents":"local","progress":"local","project":"proj-a"},"%s":{"documents":"darkmem","progress":"local"}}\n' "$A" "$B" > "$W/home/.dforge/stores.json"
-five_view() { # what dforge 5 resolves for project B
-  in_world_at "$W" "$W/b" "$DFORGE" bash "$DFORGE/scripts/darkmem-sync" status 2>&1 | sed "s#$W#@W#g"
-  in_world_at "$W" "$W/b" "$DFORGE" bash "$DFORGE/scripts/dforge-config" get handoffTokens 2>&1
+five_home() { # every path and file content under ~/.dforge
+  ( cd "$W/home/.dforge" && find . \( -type f -o -type d \) | sort | while IFS= read -r f; do
+      if [ -f "$f" ]; then printf '%s %s\n' "$(cksum < "$f")" "$f"; else printf 'dir %s\n' "$f"; fi
+    done )
 }
-five_view > /dev/null
-b_before=$(five_view); b_record=$(jq -S --arg k "$B" '.[$k]' "$W/home/.dforge/stores.json"); b_config=$(sed "s#$W#@W#g" "$W/home/.dforge/config.json" | cksum)
+b_before=$(five_home); b_record=$(jq -S --arg k "$B" '.[$k]' "$W/home/.dforge/stores.json"); b_config=$(sed "s#$W#@W#g" "$W/home/.dforge/config.json" | cksum)
 out=$(in_world_at "$W" "$W/a" "$PLUGIN" bash "$MIGRATE" 2>&1); rc=$?
 check "A20: project A migrates" "$rc" "0"
-check "A20: dforge 5 in project B resolves the same mapping and applied stores" "$(five_view)" "$b_before"
+check "A20: ~/.dforge, where dforge 5 resolves project B's mapping and applied stores, is unchanged" "$(five_home)" "$b_before"
 check "A20: B's applied stores record in ~/.dforge/stores.json is unchanged" "$(jq -S --arg k "$B" '.[$k]' "$W/home/.dforge/stores.json")" "$b_record"
 check "A20: ~/.dforge/config.json is unchanged" "$(sed "s#$W#@W#g" "$W/home/.dforge/config.json" | cksum)" "$b_config"
 check "A20: B's mirror is untouched" "$(exists "$W/home/.dforge/mirror/proj-b/dforge")$(exists "$W/home/.dagents/mirror/proj-b")" "yesno"
-check "A20: the status names B's darkmem project" "$(printf '%s\n' "$b_before" | grep -c 'project proj-b')" "1"
 
 # --- A21: a migrated plan and ledger that cite docs/dforge keep their meaning ---
 W="$TMP/a21"; P="$W/proj"

@@ -42,7 +42,7 @@ function scratch(t) {
 }
 const full = sha => ({ databaseId: 11, displayTitle: 'Validate marketplace (full)', headSha: sha });
 const slice = sha => ({ databaseId: 12, displayTitle: 'Validate marketplace (slice)', headSha: sha });
-const SHARDS = JSON.stringify(Array.from({ length: 9 }, (_, i) => i + 1));
+const SHARDS = JSON.stringify(Array.from({ length: 3 }, (_, i) => i + 1));
 const LINUX = { linux: '["1/3","2/3","3/3"]', linux_dagents: '["1/2","2/2"]' };
 
 test('a push and a pull request run the slice', t => {
@@ -146,16 +146,16 @@ test('A20: a lookup error fails twins', t => {
 
 test('A19: a later push re-judges an unpaired change', t => {
   const { repo, commit, gh, plan } = scratch(t);
-  commit('plugins/dforge/scripts/lib/core/session.mjs', 'feat: session module');
-  const F = commit('plugins/dforge/scripts/lib/session-live.sh', 'feat: session shell');
-  const S = commit('plugins/dforge/scripts/lib/session-live.sh', 'fix: shell only');
+  commit('plugins/dagents/scripts/lib/core/session.mjs', 'feat: session module');
+  const F = commit('plugins/dagents/scripts/lib/session-live.sh', 'feat: session shell');
+  const S = commit('plugins/dagents/scripts/lib/session-live.sh', 'fix: shell only');
   const U = commit('README.md', 'docs: unrelated');
   const r = plan({ EVENT: 'push', SHA: U, BEFORE: S, CI_SCOPE_GH: gh([full(F)]) });
   assert.equal(r.outputs.twins, `judge:${F}`);
   const checkTwins = (from, to) => spawnSync(process.execPath, [CHECK_TWINS, from, to], { cwd: repo, encoding: 'utf8' });
   const judged = checkTwins(F, U);
   assert.equal(judged.status, 1, judged.stdout + judged.stderr);
-  assert.match(judged.stdout, /plugins\/dforge\/scripts\/lib\/session-live\.sh changed without/);
+  assert.match(judged.stdout, /plugins\/dagents\/scripts\/lib\/session-live\.sh changed without/);
   assert.equal(checkTwins(S, U).status, 0, 'the pushed range alone misses the earlier change');
 });
 

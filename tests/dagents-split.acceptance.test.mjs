@@ -1,6 +1,8 @@
-// Regression tests for running dforge, dagents and dflow side by side: the
-// workflow guard CLI, the hooks' stand-down, the per-plugin suite limits and
-// the CI path filter, run through the repository scripts and the shipped files.
+// Regression tests for running dagents and dflow beside the other workflow
+// plugins: the workflow guard CLI, the hooks' stand-down, dagents' suite limits
+// and the CI path filter, run through the repository scripts and the shipped
+// files. dforge 6 ships no guard and no hooks, but the guard still counts an
+// enabled dforge as a sibling, so dforge stays in the settings these tests write.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -11,6 +13,8 @@ import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SIBLINGS = ['dforge', 'dagents', 'dflow'];
+// The siblings that ship the guard and a SessionStart hook.
+const GUARDED = ['dagents', 'dflow'];
 const GUARD = name => join(ROOT, 'plugins', name, 'scripts/workflow-guard.mjs');
 
 function cleanEnv(extra = {}) {
@@ -66,7 +70,7 @@ test('A15: the standalone guard exits 0 with at most one workflow plugin, 3 with
   ];
   for (const [map, status, names] of cases) {
     w.enable(w.user_settings(), { dforge: false, dagents: false, dflow: false, ...map });
-    for (const owner of SIBLINGS) {
+    for (const owner of GUARDED) {
       const result = w.run(owner, ['--host', 'claude']);
       assert.equal(result.status, status, `${owner} ${JSON.stringify(map)}: ${result.stderr}`);
       assert.deepEqual(activeNames(result.stdout), names, `${owner} ${JSON.stringify(map)}`);
@@ -155,9 +159,6 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
   assert.equal(without.stdout.split(nodeLine).length, 2, 'the start names node once');
   assert.equal(without.stdout.replace(nodeLine, ''), withNode.stdout, 'the output is the one a conflict-free session prints');
   assert.doesNotMatch(without.stdout, /workflow-guard\.mjs --host claude|systemMessage/);
-  const guardNoNode = run('bash', ['-c', `"${join(w.dir, 'nonode/bash')}" "${join(ROOT, 'plugins/dforge/scripts/session-start.sh')}"`], { env: { ...w.env, PATH: bin }, input: event, cwd: w.project });
-  assert.equal(guardNoNode.status, 0);
-  assert.equal(guardNoNode.stderr, '');
 });
 
 // A12
@@ -183,7 +184,7 @@ test('A12: the guard never writes a settings file or the install record, under a
   };
   const before = watched();
   const event = JSON.stringify({ session_id: 'a12', source: 'startup', hook_event_name: 'SessionStart', cwd: w.project });
-  for (const owner of SIBLINGS) {
+  for (const owner of GUARDED) {
     for (const host of ['claude', 'codex']) w.run(owner, ['--host', host]);
     w.run(owner, ['--host', 'claude', '--self', owner, '--hook', 'session-start'], event);
   }
@@ -191,7 +192,7 @@ test('A12: the guard never writes a settings file or the install record, under a
   for (const file of ['settings.json']) w.enable(join(w.claude, file), { dforge: false, dagents: false, dflow: false });
   rmSync(join(w.project, '.claude/settings.json')); rmSync(join(w.project, '.claude/settings.local.json')); rmSync(join(w.managed, 'managed-settings.json')); rmSync(join(w.managed, 'managed-settings.d'), { recursive: true });
   const quiet = watched();
-  for (const owner of SIBLINGS) {
+  for (const owner of GUARDED) {
     w.run(owner, ['--host', 'claude']);
     w.run(owner, ['--host', 'claude', '--self', owner, '--hook', 'session-start'], event);
   }
@@ -204,11 +205,11 @@ test('A18: Codex fallback reads config.toml for installed plugins, and the two h
   w.env.WORKFLOW_GUARD_CODEX_LIST = join(w.dir, 'unavailable-cli.json');
   for (const name of ['dforge', 'dagents']) mkdirSync(join(w.codex, 'plugins/cache/darkraise', name), { recursive: true });
   w.write(join(w.codex, 'config.toml'), '[plugins."dforge@darkraise"]\nenabled = true\n\n[plugins."dagents@darkraise"]\nenabled = true\n');
-  for (const owner of SIBLINGS) assert.equal(w.run(owner, ['--host', 'codex']).status, 3, owner);
+  for (const owner of GUARDED) assert.equal(w.run(owner, ['--host', 'codex']).status, 3, owner);
   w.write(join(w.codex, 'config.toml'), '[plugins."dagents@darkraise"]\nenabled = true\n');
   w.install(w.user('dforge'));
   w.enable(w.user_settings(), { dforge: true });
-  for (const owner of SIBLINGS) {
+  for (const owner of GUARDED) {
     assert.equal(w.run(owner, ['--host', 'claude']).status, 0, `${owner} claude`);
     assert.equal(w.run(owner, ['--host', 'codex']).status, 0, `${owner} codex`);
   }
@@ -219,8 +220,8 @@ test('A18: Codex fallback reads config.toml for installed plugins, and the two h
 
 // A Codex session resolved a skill-relative `references/codex-tools.md`
 // against the plugin root, missed the file and never ran the guard.
-test('A24: each Codex entry skill names the guard itself and its reference by a plugin-root path', () => {
-  for (const plugin of ['dforge', 'dagents']) {
+test('A24: dagents\' Codex entry skill names the guard itself and its reference by a plugin-root path', () => {
+  for (const plugin of ['dagents']) {
     const reference = `skills/using-${plugin}/references/codex-tools.md`;
     const line = readFileSync(join(ROOT, 'plugins', plugin, 'skills', `using-${plugin}`, 'SKILL.md'), 'utf8').split('\n').find(text => text.startsWith('- Codex:'));
     assert.ok(line, `${plugin}: the entry skill has a Codex line`);
@@ -232,9 +233,9 @@ test('A24: each Codex entry skill names the guard itself and its reference by a 
 });
 
 // A16
-test('A16: the three guard copies are byte-identical, and validate-repository fails when one differs', t => {
-  const bytes = SIBLINGS.map(name => readFileSync(GUARD(name)));
-  assert.ok(bytes[0].equals(bytes[1]) && bytes[0].equals(bytes[2]), 'copies differ');
+test('A16: the two guard copies are byte-identical, and validate-repository fails when one differs', t => {
+  const bytes = GUARDED.map(name => readFileSync(GUARD(name)));
+  assert.ok(bytes[0].equals(bytes[1]), 'copies differ');
   const dir = scratch(t);
   const copy = join(dir, 'repo');
   mkdirSync(copy);
@@ -244,7 +245,7 @@ test('A16: the three guard copies are byte-identical, and validate-repository fa
   }
   const clean = run(process.execPath, [join(copy, 'scripts/validate-repository.mjs'), copy], { cwd: copy, timeout: 90000 });
   assert.equal(clean.status, 0, clean.stderr);
-  for (const name of SIBLINGS) {
+  for (const name of GUARDED) {
     const file = join(copy, 'plugins', name, 'scripts/workflow-guard.mjs');
     const original = readFileSync(file);
     writeFileSync(file, Buffer.concat([original, Buffer.from('\n// drift\n')]));
@@ -256,7 +257,7 @@ test('A16: the three guard copies are byte-identical, and validate-repository fa
 });
 
 // A22
-test('A22: a dagents suite sharing a dforge suite\'s basename has its own limit, parts and weight', async () => {
+test('A22: each dagents suite has its own limit, parts and weight, keyed by repository path', async () => {
   const shards = await import(pathToFileURL(join(ROOT, 'scripts/test-shards.mjs')).href);
   const listing = args => {
     const result = run(process.execPath, ['scripts/test-all.mjs', ...args, '--list', '--limits']);
@@ -271,28 +272,19 @@ test('A22: a dagents suite sharing a dforge suite\'s basename has its own limit,
     }
     return suites;
   };
-  const forge = listing([]);
   const agents = listing(['--plugin', 'dagents']);
-  const names = dir => readdirSync(join(ROOT, 'tests', dir)).filter(name => /\.(test|acceptance)(\.test)?\.sh$/.test(name));
-  const shared = names('dforge').filter(name => names('dagents').includes(name));
-  assert.ok(shared.length > 20, 'many suites share a basename');
-  let differing = 0;
+  const names = readdirSync(join(ROOT, 'tests/dagents')).filter(name => /\.(test|acceptance)(\.test)?\.sh$/.test(name));
   // A suite tied to another platform is left out of this platform's listing.
-  const here = name => [`tests/dforge/${name}`, `tests/dagents/${name}`].every(path => (shards.platformSuites[path] ?? process.platform) === process.platform);
-  for (const name of shared.filter(here)) {
-    const forgePath = `tests/dforge/${name}`;
-    const agentsPath = `tests/dagents/${name}`;
-    const f = forge.get(forgePath); const a = agents.get(agentsPath);
-    assert.ok(f, `${forgePath} is not run by test-all`);
-    assert.ok(a, `${agentsPath} is not run by test-all --plugin dagents`);
-    for (const [path, listed] of [[forgePath, f], [agentsPath, a]]) {
-      assert.equal(listed.seconds, shards.suiteSeconds[path] ?? 600, `${path} limit`);
-      assert.deepEqual(listed.parts, (shards.suiteParts[path] ?? [[]]), `${path} parts`);
-      assert.ok(Object.hasOwn(shards.windowsSeconds, path), `${path} has its own weight`);
-    }
-    if (f.seconds !== a.seconds || JSON.stringify(f.parts) !== JSON.stringify(a.parts) || JSON.stringify(shards.windowsSeconds[forgePath]) !== JSON.stringify(shards.windowsSeconds[agentsPath])) differing += 1;
+  const here = path => (shards.platformSuites[path] ?? process.platform) === process.platform;
+  const paths = names.map(name => `tests/dagents/${name}`).filter(here);
+  assert.ok(paths.length > 20, 'dagents has many shell suites');
+  for (const path of paths) {
+    const listed = agents.get(path);
+    assert.ok(listed, `${path} is not run by test-all --plugin dagents`);
+    assert.equal(listed.seconds, shards.suiteSeconds[path] ?? 600, `${path} limit`);
+    assert.deepEqual(listed.parts, (shards.suiteParts[path] ?? [[]]), `${path} parts`);
+    assert.ok(Object.hasOwn(shards.windowsSeconds, path), `${path} has its own weight`);
   }
-  assert.ok(differing > 0, 'at least one shared basename is limited, split or weighed differently per plugin');
   for (const map of [shards.windowsSeconds, shards.suiteSeconds, shards.suiteParts]) {
     for (const key of Object.keys(map)) assert.match(key, /^tests\/([a-z0-9-]+\/){0,2}[^/]+$/,`${key} is keyed by repository path`);
   }
@@ -365,12 +357,12 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
     g('reset', '-q', '--hard', base);
     return value;
   };
-  const ROOT_SCRIPTS = ['test-all', 'test-shards', 'validate-repository', 'lint-portability', 'dagents-rename', 'check-plugin-pairs'].map(name => `scripts/${name}.mjs`);
+  const ROOT_SCRIPTS = ['test-all', 'test-shards', 'validate-repository', 'lint-portability', 'dagents-rename'].map(name => `scripts/${name}.mjs`);
   for (const file of ['plugins/dflow/x.md', 'plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md', 'README.md2', 'tests/dforge/x.test.sh', 'tests/dflow/x.test.mjs', 'tests/x.test.mjs', 'scripts/release.mjs']) {
     assert.equal(decide(file), 'false', `${file} starts a dagents job`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request) starts a dagents job`);
   }
-  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', 'tests/fixtures/x.md', ...ROOT_SCRIPTS, 'scripts/plugin-pairs.json', '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
+  for (const file of ['plugins/dagents/x.md', 'tests/dagents/x.test.sh', 'tests/fixtures/x.md', ...ROOT_SCRIPTS, '.github/workflows/validate.yml']) assert.equal(decide(file), 'true', `${file} skips the dagents jobs`);
   assert.equal(decide('tests/dforge/x.test.sh', 'workflow_dispatch'), 'false', 'a slice dispatch compares against from');
   // A full run compares against the last green full run, whatever its event.
   for (const event of ['workflow_dispatch', 'schedule']) {
@@ -400,12 +392,12 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });
 
-// A11 and A27: the three plugins' hooks under a conflict
+// A11 and A27: dagents' and dflow's hooks under a conflict, dforge a sibling
 const hooksOf = name => json(`plugins/${name}/hooks/hooks.json`).hooks;
 const commandsOf = (name, event) => (hooksOf(name)[event] ?? []).flatMap(group => group.hooks.map(hook => hook.command));
 function hookWorld(t) {
   const w = world(t);
-  const datas = Object.fromEntries(SIBLINGS.map(name => [name, join(w.dir, `data-${name}`)]));
+  const datas = Object.fromEntries(GUARDED.map(name => [name, join(w.dir, `data-${name}`)]));
   for (const dir of Object.values(datas)) mkdirSync(dir, { recursive: true });
   const fire = (name, event, payload = {}, extraEnv = {}) => run('bash', ['-c', commandsOf(name, event)[0]], {
     cwd: w.project,
@@ -426,7 +418,7 @@ function hookWorld(t) {
   return { ...w, datas, fire, files };
 }
 const COMBOS = [['dforge', 'dagents'], ['dagents', 'dflow'], ['dforge', 'dflow'], ['dforge', 'dagents', 'dflow']];
-test('A11: each plugin\'s SessionStart names every active plugin with the local command first, then stays quiet', t => {
+test('A11: dagents\' and dflow\'s SessionStart name every active plugin with the local command first, then stay quiet', t => {
   for (const active of COMBOS) {
     const w = hookWorld(t);
     w.install(w.user(...SIBLINGS));
@@ -434,7 +426,7 @@ test('A11: each plugin\'s SessionStart names every active plugin with the local 
     w.enable(w.user_settings(), { dforge: false, dagents: false, dflow: false });
     for (const name of active) w.enable(scopeFile[name], { [name]: true });
     const scopeOf = { dforge: 'user', dagents: 'project', dflow: 'local' };
-    for (const self of active) {
+    for (const self of active.filter(name => GUARDED.includes(name))) {
       const result = w.fire(self, 'SessionStart');
       assert.equal(result.status, 0, `${active} ${self}: ${result.stderr}`);
       const out = JSON.parse(result.stdout);
@@ -473,7 +465,7 @@ test('A27: a no-conflict SessionStart deletes its session\'s marker, and a fork 
   w.install(w.user(...SIBLINGS));
   w.enable(w.user_settings(), { dforge: true, dagents: true, dflow: true });
   const mine = dir => Object.keys(w.files(dir)).filter(file => file.includes('sess-A27-marker'));
-  for (const self of SIBLINGS) {
+  for (const self of GUARDED) {
     for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
       const hit = w.fire(self, 'SessionStart', { session_id: 'sess-A27-marker', source });
       assert.equal(hit.status, 0, `${self} ${source}: ${hit.stderr}`);
@@ -491,105 +483,29 @@ test('A27: a no-conflict SessionStart deletes its session\'s marker, and a fork 
       for (const file of Object.keys(w.files(w.datas[self]))) rmSync(file, { force: true });
     }
   }
-  const matchers = SIBLINGS.map(name => hooksOf(name).SessionStart[0].matcher);
+  const matchers = GUARDED.map(name => hooksOf(name).SessionStart[0].matcher);
   for (const matcher of matchers) assert.equal(matcher, 'startup|resume|clear|compact|fork');
 });
 test('A11: control, a conflict-free turn-start hook does write its stamp', t => {
   const w = hookWorld(t);
   w.install(w.user(...SIBLINGS));
+  const turn = () => run('bash', ['-c', commandsOf('dagents', 'UserPromptSubmit')[0]], {
+    cwd: w.project, env: { ...w.env, CLAUDE_PLUGIN_ROOT: join(ROOT, 'plugins/dagents'), CLAUDE_PLUGIN_DATA: w.datas.dagents },
+    input: JSON.stringify({ session_id: 'sess-A11-ctl', cwd: w.project, hook_event_name: 'UserPromptSubmit', prompt: 'hi' }),
+  });
   w.enable(w.user_settings(), { dforge: true, dagents: false, dflow: false });
-  for (const self of ['dforge', 'dagents']) {
-    const before = Object.keys(w.files(w.env.HOME)).length;
-    const hook = run('bash', ['-c', commandsOf(self, 'UserPromptSubmit')[0]], {
-      cwd: w.project, env: { ...w.env, CLAUDE_PLUGIN_ROOT: join(ROOT, 'plugins', self), CLAUDE_PLUGIN_DATA: w.datas[self] },
-      input: JSON.stringify({ session_id: 'sess-A11-ctl', cwd: w.project, hook_event_name: 'UserPromptSubmit', prompt: 'hi' }),
-    });
-    assert.equal(hook.status, 0, hook.stderr);
-    if (self === 'dforge') assert.ok(Object.keys(w.files(w.env.HOME)).length >= before, 'dforge stays on');
-    else {
-      w.enable(w.user_settings(), { dforge: false, dagents: true, dflow: false });
-      const hook2 = run('bash', ['-c', commandsOf(self, 'UserPromptSubmit')[0]], {
-        cwd: w.project, env: { ...w.env, CLAUDE_PLUGIN_ROOT: join(ROOT, 'plugins', self), CLAUDE_PLUGIN_DATA: w.datas[self] },
-        input: JSON.stringify({ session_id: 'sess-A11-ctl', cwd: w.project, hook_event_name: 'UserPromptSubmit', prompt: 'hi' }),
-      });
-      assert.equal(hook2.status, 0, hook2.stderr);
-      assert.ok(Object.keys(w.files(w.env.HOME)).length > before, 'a plugin that is the only one active writes its turn stamp');
-    }
-  }
-});
-
-// A28
-test('A28: dforge 5\'s plan-lint names dagents and /dagents:migrate in its subagent-mode error and Executor-line warning', t => {
-  const dir = scratch(t);
-  const project = join(dir, 'project');
-  mkdirSync(join(project, 'docs'), { recursive: true });
-  writeFileSync(join(project, 'docs/spec.md'), '# Spec\n');
-  execFileSync('git', ['init', '-q', project], { timeout: 30000 });
-  const plan = mode => `# Demo Implementation Plan
-
-> **For agentic workers:** REQUIRED SUB-SKILL: the skill the **Execution:** line names.
-
-**Goal:** Demo.
-
-**Spec:** \`docs/spec.md\`
-
-**Execution:** ${mode} — \`claude --model sonnet --effort high\` — Task 1 scores 2
-
-**Task check:** \`bash quick.sh\` — gate 1 has Tier: task
-
-**Integration check:** \`bash test.sh\`
-
-**CI:** none
-
-## Global Constraints
-
-- Bash only.
-
-## Contracts
-
-None
-
-## Assumptions (evidence)
-
-- None.
-
-## Task index
-
-1. First thing
-
-### Task 1: First thing
-
-**Files:**
-- Create: \`a.txt\`
-
-**Implementer:** dforge:impl-sonnet-low
-**Evaluation:** files 0 - spec 1 - coupling 1 - risk 0 = 2
-**Executor:** codex gpt-6.2-sol / low
-
-- [ ] **Step 1: Write the failing test**
-`;
-  const lint = mode => {
-    const file = join(project, `plan-${mode}.md`);
-    writeFileSync(file, plan(mode));
-    const env = cleanEnv({ HOME: join(dir, 'home') });
-    mkdirSync(env.HOME, { recursive: true });
-    const result = run('bash', [join(ROOT, 'plugins/dforge/scripts/plan-lint'), file], { cwd: project, env });
-    return result.stdout + result.stderr;
-  };
-  const subagent = lint('subagent').split('\n');
-  const error = subagent.find(line => /^ERROR header:.*subagent/i.test(line));
-  assert.ok(error, `no subagent-mode error:\n${subagent.join('\n')}`);
-  assert.match(error, /dagents/);
-  assert.match(error, /\/dagents:migrate/);
-  const warning = lint('inline').split('\n').find(line => /^WARN Task 1:.*Executor/.test(line));
-  assert.ok(warning, 'no Executor-line warning');
-  assert.match(warning, /dagents/);
-  assert.match(warning, /\/dagents:migrate/);
+  const before = Object.keys(w.files(w.env.HOME)).length;
+  const off = turn();
+  assert.equal(off.status, 0, off.stderr);
+  w.enable(w.user_settings(), { dforge: false, dagents: true, dflow: false });
+  const on = turn();
+  assert.equal(on.status, 0, on.stderr);
+  assert.ok(Object.keys(w.files(w.env.HOME)).length > before, 'a plugin that is the only one active writes its turn stamp');
 });
 
 // A17
 test('A17: a session with exactly one workflow plugin active gets no guard output and no marker', t => {
-  for (const only of SIBLINGS) {
+  for (const only of GUARDED) {
     const w = hookWorld(t);
     w.install(w.user(...SIBLINGS));
     w.enable(w.user_settings(), Object.fromEntries(SIBLINGS.map(name => [name, name === only])));
@@ -607,7 +523,7 @@ test('A17: a session with exactly one workflow plugin active gets no guard outpu
 });
 
 // A25
-test('A25: with an exported host config enabling the siblings, the hook suites of dagents, dforge and dflow still pass', t => {
+test('A25: with an exported host config enabling the siblings, the hook suites of dagents and dflow still pass', t => {
   const dir = scratch(t);
   const claude = join(dir, 'claude'); const project = join(dir, 'project');
   mkdirSync(join(claude, 'plugins'), { recursive: true });
@@ -619,7 +535,6 @@ test('A25: with an exported host config enabling the siblings, the hook suites o
   const env = cleanEnv({ CLAUDE_CONFIG_DIR: claude, CLAUDE_PROJECT_DIR: project });
   const suites = [
     ['bash', ['tests/dagents/hook.test.sh']],
-    ['bash', ['tests/dforge/hook.test.sh']],
     [process.execPath, ['--test', 'tests/dflow/hooks.test.mjs']],
   ];
   for (const [command, args] of suites) {

@@ -98,14 +98,14 @@ test('full-scope Windows jobs upload their timing per shard unless cancelled', (
   }
 });
 
-test('the macos job runs both smoke suites under bash 3.2 and BSD sed', () => {
+test('the macos job runs the dagents smoke suite under bash 3.2 and BSD sed', () => {
   const block = job('macos');
   assert.match(block, /^ {4}runs-on: macos-15$/m);
   assert.match(block, /^ {4}if: needs\.scope\.outputs\.run == 'true'$/m);
   const steps = block.split(/\n {6}- /).slice(1);
   const assertStep = steps.findIndex(step => /version 3\\?\.2/.test(step) && /sed --version/.test(step));
   assert.ok(assertStep >= 0, 'one step asserts bash 3.2 and BSD sed');
-  for (const suite of ['tests/dforge/macos-smoke.test.sh', 'tests/dagents/macos-smoke.test.sh']) {
+  for (const suite of ['tests/dagents/macos-smoke.test.sh']) {
     const at = steps.findIndex(step => step.includes(`run: bash ${suite}`));
     assert.ok(at > assertStep, `${suite} runs after the assertion`);
   }
