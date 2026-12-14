@@ -381,3 +381,79 @@ test('the lines of the milestone\'s carried plans count toward the minimum', t =
   assert.equal(dflow(root, ['done', '2', '-m', 'feat: draw']).status, 0);
   assert.equal(carries(root), false);
 });
+
+// A plan that shipped carried on the default branch: it changed `file` from
+// the head it started at, which its **Range:** records.
+function carriedOnMain(main, { row, file, lines = 3 }) {
+  const base = git(main, 'rev-parse', 'HEAD');
+  const plan = `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
+  write(main, file, `${Array.from({ length: lines }, (_, index) => `row ${row} line ${index}`).join('\n')}\n`);
+  write(main, plan, PLAN.replace('**Board:** 1', `**Board:** ${row}`).replace('# Rate-limit meter', `# Row ${row}`)
+    .replace('**Risk:** none', `**Risk:** none\n**Approved:** 2026-11-01\n**Shipped:** 2026-11-01\n**Range:** base ${base}; ${file}\n**Carried:** yes`));
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', `feat: row ${row}`);
+  return { base, plan };
+}
+
+// Row 1, the active plan, is the last open row of M1; rows 2 and 3 of M1
+// carried from different bases, and row 4 carried in M2, which is finished.
+function coveringProject(t) {
+  const plans = {};
+  const assigned = row => `docs/dflow/plans/2026-11-0${row}-row${row}.md`;
+  const root = makeProject(t, {
+    board: TAGGED([
+      ['1', '[M1] Meter', '-', 'It works', 'open', '-'],
+      ['2', '[M1] Two', assigned(2), 'It works', 'done', 'unreviewed 0000002'],
+      ['3', '[M1] Three', assigned(3), 'It works', 'done', 'unreviewed 0000003'],
+      ['4', '[M2] Four', assigned(4), 'It works', 'done', 'unreviewed 0000004'],
+    ]),
+    onMain: main => {
+      plans[2] = carriedOnMain(main, { row: 2, file: 'two.txt' });
+      plans[3] = carriedOnMain(main, { row: 3, file: 'three.txt' });
+      plans[4] = carriedOnMain(main, { row: 4, file: 'four.txt' });
+    },
+  });
+  buildAll(root);
+  return { root, plans };
+}
+
+test('the last open row of a milestone never carries, and its pack covers the carried plans from the oldest base', t => {
+  const { root, plans } = coveringProject(t);
+  assert.equal(carries(root), false);
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--json']).stdout);
+  assert.equal(pack.range.base, plans[2].base);
+  assert.deepEqual(pack.files.map(entry => entry.file).sort(), ['four.txt', 'src/limit.mjs', 'src/meter.mjs', 'three.txt', 'two.txt']);
+  assert.deepEqual(pack.carried.map(entry => entry.row), [2, 3, 4]);
+  assert.deepEqual(pack.facts.outsidePlan, [], 'a carried plan\'s files are not outside this plan');
+  assert.match(dflow(root, ['review', 'pack']).stdout, /^Pack: /m);
+});
+
+test('a carried plan whose base git cannot resolve fails the pack', t => {
+  const root = makeProject(t, {
+    board: TAGGED([['1', '[M1] Meter', '-', 'It works', 'open', '-'], ['2', '[M1] Two', 'docs/dflow/plans/2026-11-02-row2.md', 'It works', 'done', 'unreviewed 0000002']]),
+    onMain: main => {
+      carriedOnMain(main, { row: 2, file: 'two.txt' });
+      write(main, 'docs/dflow/plans/2026-11-02-row2.md', read(main, 'docs/dflow/plans/2026-11-02-row2.md').replace(/base [0-9a-f]+/, 'base 0123456789abcdef0123456789abcdef01234567'));
+      git(main, 'commit', '-q', '-am', 'docs: a base git never had');
+    },
+  });
+  buildAll(root);
+  const result = dflow(root, ['review', 'pack']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /0123456/);
+});
+
+test('the covering plan ships naming the rows it reviewed, changing only its own row', t => {
+  const { root } = coveringProject(t);
+  const base = git(root, 'merge-base', 'HEAD', 'main');
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried.map(entry => entry.row), [2, 3, 4]);
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  const shipped = dflow(root, ['ship']);
+  assert.equal(shipped.status, 0, shipped.stdout);
+  assert.equal(parsePlan(read(root, PLAN_FILE)).fields.reviewed, '#2 #3 #4');
+  const before = rowsOf(git(root, 'show', `${base}:docs/dflow/board.md`));
+  const after = rowsOf(read(root, 'docs/dflow/board.md'));
+  assert.deepEqual(after.map((row, index) => row !== before[index]), [true, false, false, false]);
+  assert.equal(parseBoard(read(root, 'docs/dflow/board.md')).rows[0].note, 'shipped 2026-11-12; reviewed #2 #3 #4');
+  assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried, []);
+});

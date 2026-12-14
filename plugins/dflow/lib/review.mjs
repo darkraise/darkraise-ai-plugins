@@ -7,7 +7,7 @@ import { sectionText } from './plan.mjs';
 import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
 import { weakenedTests } from './tests-check.mjs';
-import { fail, gitList, gitOut, matchesAny, readText, shortSha, withLock, writeJson } from './util.mjs';
+import { fail, git, gitList, gitOut, matchesAny, readText, shortSha, withLock, writeJson } from './util.mjs';
 
 export const SEVERITIES = ['blocking', 'should', 'nit'];
 const OWN = ':(exclude)docs/dflow';
@@ -30,13 +30,24 @@ function numstat(ctx, range) {
   });
 }
 
-// The plan's board row, and the other rows of its milestone.
+// The plan's board row, the other rows of its milestone, and every row.
 export function milestoneOf(ctx, active) {
   const text = readText(ctx.paths.board);
   const rows = text === null ? [] : parseBoard(text).rows;
   const row = rows.find(candidate => String(candidate.number) === String(active.plan.fields.board)) ?? null;
   const mates = row?.milestone ? rows.filter(candidate => candidate.milestone === row.milestone && candidate.number !== row.number) : [];
-  return { row, mates };
+  return { row, mates, rows };
+}
+
+// The carried plans a review of this plan covers: those of its milestone,
+// and those of another milestone with no open row left, which no later plan
+// of their own would review.
+export function coveredPlans(ctx, active) {
+  const { row, rows } = milestoneOf(ctx, active);
+  if (!row?.milestone) return [];
+  const finished = name => rows.every(candidate => candidate.milestone !== name || candidate.state === 'done');
+  return carriedPlans(ctx, rows.filter(candidate => candidate.number !== row.number && candidate.milestone
+    && (candidate.milestone === row.milestone || finished(candidate.milestone))));
 }
 
 const risky = active => active.plan.risk !== 'none' || active.plan.tasks.some(task => task.risk !== 'none');
@@ -61,32 +72,97 @@ export function checkpoint(ctx, active) {
 }
 
 export function requiredTier(ctx, active, files) {
-  const lines = files.reduce((sum, entry) => sum + entry.added + entry.deleted, 0);
+  const lines = lineCount(files);
   const limits = ctx.config.review;
-  if (active.plan.risk !== 'none' || active.plan.tasks.some(task => task.risk !== 'none') || lines > limits.tier2Lines || files.length > limits.tier2Files) return 2;
+  if (risky(active) || lines > limits.tier2Lines || files.length > limits.tier2Files || lines > limits.maxLines) return 2;
   return lines <= limits.tier0Lines ? 0 : 1;
 }
 
-// The tier the diff needs, without the rest of the pack.
+// A pack over review.maxLines in parts: split by plan, then a plan over the
+// limit by top-level path, then a path over it by file; consecutive pieces
+// share a part while they fit. Only a single file can make a part too big.
+export function splitParts(groups, max) {
+  const pieces = [];
+  for (const group of groups.filter(entries => entries.length)) {
+    if (lineCount(group) <= max) {
+      pieces.push(group);
+      continue;
+    }
+    const byTop = new Map();
+    for (const entry of group) {
+      const top = entry.file.split('/')[0];
+      byTop.set(top, [...(byTop.get(top) ?? []), entry]);
+    }
+    for (const entries of byTop.values()) {
+      if (lineCount(entries) <= max) pieces.push(entries);
+      else pieces.push(...entries.map(entry => [entry]));
+    }
+  }
+  const parts = [];
+  for (const piece of pieces) {
+    const last = parts.at(-1);
+    if (last && lineCount(last) + lineCount(piece) <= max) last.push(...piece);
+    else parts.push([...piece]);
+  }
+  return parts.map((entries, index) => ({ n: index + 1, files: entries.map(entry => entry.file), lines: lineCount(entries) }));
+}
+
+const resolves = (ctx, sha) => git(ctx.root, ['rev-parse', '--verify', '--quiet', `${sha}^{commit}`]).ok;
+
+// What a review of this plan covers: its own diff and, from the oldest base
+// any of them recorded, the files of the carried plans it covers; the tier
+// that needs, and the parts when it is over review.maxLines.
+export function reviewScope(ctx, active) {
+  const own = reviewRange(ctx, active);
+  const ownFiles = numstat(ctx, own);
+  const carried = coveredPlans(ctx, active);
+  let range = own;
+  let files = ownFiles;
+  if (carried.length) {
+    for (const entry of carried) {
+      if (!entry.base || !resolves(ctx, entry.base)) fail(`board row ${entry.row}'s plan ${entry.plan} carried from base ${entry.base ?? '(none recorded)'}, which git cannot resolve; the review that covers it counts from that base`);
+    }
+    const base = gitOut(ctx.root, ['merge-base', '--octopus', own.base, ...carried.map(entry => entry.base)]);
+    if (!base) fail(`git finds no common base for ${[own.base, ...carried.map(entry => entry.base)].map(shortSha).join(', ')}`);
+    range = { base, head: own.head };
+    files = diffStat(ctx, base, [...new Set([...ownFiles.map(entry => entry.file), ...carried.flatMap(entry => entry.files)])]);
+  }
+  const scope = { own, ownFiles, range, carried, files, lines: lineCount(files), tier: requiredTier(ctx, active, files) };
+  const max = ctx.config.review.maxLines;
+  if (scope.lines > max) {
+    const taken = new Set();
+    const take = names => files.filter(entry => names.includes(entry.file) && !taken.has(entry.file) && taken.add(entry.file));
+    const groups = carried.map(entry => take(entry.files));
+    groups.push(files.filter(entry => !taken.has(entry.file)));
+    scope.parts = splitParts(groups, max);
+  }
+  return scope;
+}
+
+// The tier the review needs, without the rest of the pack.
 export function diffTier(ctx, active) {
-  return requiredTier(ctx, active, numstat(ctx, reviewRange(ctx, active)));
+  return reviewScope(ctx, active).tier;
 }
 
 export function buildPack(ctx, active) {
-  const range = reviewRange(ctx, active);
-  const files = numstat(ctx, range);
+  const scope = reviewScope(ctx, active);
+  const { range, files } = scope;
   const tasks = active.plan.tasks;
   const planned = tasks.flatMap(task => task.files);
-  const diffRange = `${range.base}..${range.head}`;
+  // The facts are of this plan's own diff; the carried plans had theirs.
+  const diffRange = `${scope.own.base}..${scope.own.head}`;
   const added = (gitOut(ctx.root, ['diff', '-U0', '--no-renames', diffRange, '--', '.', OWN]) ?? '').split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++'));
   const pack = {
     plan: active.rel,
     range,
-    tier: requiredTier(ctx, active, files),
+    tier: scope.tier,
+    risk: risky(active),
     files,
-    lines: files.reduce((sum, entry) => sum + entry.added + entry.deleted, 0),
+    lines: scope.lines,
+    carried: scope.carried,
+    ...(scope.parts ? { parts: scope.parts } : {}),
     facts: {
-      outsidePlan: files.map(entry => entry.file).filter(file => !matchesAny(planned, file)),
+      outsidePlan: scope.ownFiles.map(entry => entry.file).filter(file => !matchesAny(planned, file)),
       amendedAcceptance: amendedAcceptance(ctx, active),
       weakenedTests: weakenedTests(ctx, [diffRange]),
       todos: added.filter(line => /\b(TODO|FIXME|XXX)\b/.test(line)).length,
@@ -117,7 +193,9 @@ export function writePack(ctx, active, pack) {
     `# Review pack: ${scope}`,
     '',
     `Plan: ${active.rel} · tier ${pack.tier} · ${pack.files.length} files, ${pack.lines} changed lines`,
-    `Diff: \`git diff ${shortSha(pack.range.base)}..${pack.range.head} -- . '${OWN}'\``,
+    pack.carried.length
+      ? `Diff: \`git diff ${shortSha(pack.range.base)}..${pack.range.head} -- <each file under Files>\``
+      : `Diff: \`git diff ${shortSha(pack.range.base)}..${pack.range.head} -- . '${OWN}'\``,
     '',
     `Goal: ${plan.fields.goal ?? ''}`,
     '',
@@ -133,6 +211,16 @@ export function writePack(ctx, active, pack) {
     '## Files',
     ...pack.files.map(entry => `- ${entry.file} (+${entry.added} −${entry.deleted})`),
     '',
+    ...(pack.carried.length ? [
+      '## Carried plans this review covers',
+      ...pack.carried.map(entry => `- #${entry.row} ${entry.plan}, from ${shortSha(entry.base)}: ${entry.files.join(', ')}`),
+      '',
+    ] : []),
+    ...(pack.parts ? [
+      '## Parts (each within review.maxLines unless one file is over it)',
+      ...pack.parts.map(part => `- Part ${part.n}, ${part.lines} lines: ${part.files.join(', ')}`),
+      '',
+    ] : []),
   ].join('\n');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);

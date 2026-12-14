@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { head, relative } from '../repo.mjs';
-import { addFinding, buildPack, checkpoint, diffTier, factLines, findingLine, milestoneOf, quotePresent, updateFindings, writePack } from '../review.mjs';
+import { addFinding, buildPack, checkpoint, factLines, findingLine, milestoneOf, quotePresent, reviewScope, updateFindings, writePack } from '../review.mjs';
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
 import { LENSES, planHash } from '../plan.mjs';
@@ -28,8 +28,13 @@ function pack(ctx, active, argv, out) {
   }
   const file = writePack(ctx, active, built);
   out(`Review tier ${built.tier}: ${built.files.length} files, ${built.lines} changed lines.`);
+  if (built.carried.length) out(`It covers the carried plans of rows ${built.carried.map(entry => `#${entry.row}`).join(' ')}, from ${built.range.base.slice(0, 7)}.`);
   for (const line of factLines(built)) out(`- ${line}`);
   out(`Pack: ${file}`);
+  if (built.parts) {
+    out(`Over the ${ctx.config.review.maxLines}-line limit, in ${built.parts.length} part(s): run the deep-review workflow with \`args: { "pack": "${file}", "parts": <the parts of \`dflow review pack --json\`>, "risk": ${built.risk} }\`, then \`dflow review record --part <n>\` for each part it reviewed, then \`dflow review verify\`.`);
+    return 0;
+  }
   out(['Tier 0: check the diff against Acceptance yourself, then `dflow review record --tier 0`.',
     'Tier 1: dispatch one dflow:reviewer with the pack path, then `dflow review verify`.',
     'Tier 2: run the deep-review workflow with the pack path, then `dflow review verify`.'][built.tier]);
@@ -166,13 +171,37 @@ function recordPanel(ctx, active, lenses, out) {
   return 0;
 }
 
+const sameFiles = (left, right) => left.join('\n') === right.join('\n');
+
+// A part of the current pack is reviewed: the pack's files are split the
+// same way when the tier 2 review is recorded.
+function recordPart(ctx, active, value, out) {
+  if (!/^[0-9]+$/.test(value)) fail('--part takes a part number');
+  const { parts } = reviewScope(ctx, active);
+  if (!parts) fail('this pack is within review.maxLines and has no parts; record it with --tier');
+  const part = parts.find(candidate => candidate.n === Number(value));
+  if (!part) fail(`this pack has ${parts.length} part(s); there is no part ${value}`);
+  const entry = { files: part.files, sha: head(ctx.root), at: nowIso(ctx.env) };
+  updateState(ctx.paths, state => {
+    const record = planState(state, active.slug);
+    record.parts = { ...record.parts, [part.n]: entry };
+  });
+  out(`Recorded the review of part ${part.n} of ${parts.length} (${part.files.length} files, ${part.lines} lines).`);
+  return 0;
+}
+
 function record(ctx, active, argv, out) {
-  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, plan: { type: 'boolean' }, lenses: { type: 'string' } } });
+  const { values } = parseArgs({ args: argv, options: { tier: { type: 'string' }, plan: { type: 'boolean' }, lenses: { type: 'string' }, part: { type: 'string' } } });
   if (values.plan) return recordPanel(ctx, active, values.lenses, out);
-  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2, or --plan --lenses <a,b,…>');
+  if (values.part !== undefined) return recordPart(ctx, active, values.part, out);
+  if (!/^[012]$/.test(values.tier ?? '')) fail('usage: dflow review record --tier 0|1|2, --part <n>, or --plan --lenses <a,b,…>');
   const tier = Number(values.tier);
-  const required = diffTier(ctx, active);
+  const scope = reviewScope(ctx, active);
+  const required = scope.tier;
   if (tier < required) fail(`this diff needs a tier ${required} review; tier ${tier} is not enough`);
+  const recordedParts = planState(loadState(ctx.paths), active.slug).parts ?? {};
+  const unreviewed = (scope.parts ?? []).filter(part => !recordedParts[part.n] || !sameFiles(recordedParts[part.n].files, part.files));
+  if (unreviewed.length) fail(`${unreviewed.map(part => `part ${part.n}`).join(', ')} of the pack has no recorded review; review it and run \`dflow review record --part <n>\``);
   const entry = { tier, sha: head(ctx.root), at: nowIso(ctx.env) };
   updateState(ctx.paths, state => {
     planState(state, active.slug).review = entry;

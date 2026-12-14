@@ -76,6 +76,20 @@ test('the workflow script starts with a literal meta and runs to a result', asyn
   const failing = async (prompt, options) => (options.label === 'review:risk' ? null : agent(prompt, options));
   const partial = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)({ pack: 'p' }, failing, thunks => Promise.all(thunks.map(thunk => thunk())), () => {}, () => {});
   assert.deepEqual([partial.complete, partial.missingLenses], [false, ['risk']]);
+
+  // A pack in parts gets one correctness reviewer per part, and one risk
+  // reviewer per part only when the plan sets a risk.
+  const parts = [{ n: 1, files: ['src/a.mjs'], lines: 2000 }, { n: 2, files: ['tests/a.test.mjs'], lines: 1500 }];
+  calls.length = 0;
+  const split = await run({ pack: 'p', parts });
+  assert.deepEqual(calls.map(options => options.label), ['review:correctness:1', 'review:correctness:2', 'verify']);
+  assert.deepEqual([split.complete, split.reviewedParts], [true, [1, 2]]);
+  calls.length = 0;
+  await run({ pack: 'p', parts, risk: true });
+  assert.deepEqual(calls.map(options => options.label), ['review:correctness:1', 'review:risk:1', 'review:correctness:2', 'review:risk:2', 'verify']);
+  const failingPart = async (prompt, options) => (options.label === 'review:correctness:2' ? null : agent(prompt, options));
+  const short = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)({ pack: 'p', parts }, failingPart, thunks => Promise.all(thunks.map(thunk => thunk())), () => {}, () => {});
+  assert.deepEqual([short.complete, short.reviewedParts, short.missingLenses], [false, [1], ['correctness:2']]);
 });
 
 test('panel.md holds one heading for each lens a plan can need', () => {
