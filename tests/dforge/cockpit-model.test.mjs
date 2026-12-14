@@ -17,6 +17,7 @@ import {
   reportSummary,
   sessionOf,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { DEFAULTS, cleanFolder, escapeStep, optionsFrom, toggleCard } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
 const crlf = text => text.replace(/\n/g, '\r\n');
@@ -226,4 +227,34 @@ test('the cockpit plan itself reads', { skip: !fs.existsSync(own) && 'local plan
   assert.equal(plan.approved, '2026-12-15');
   assert.equal(plan.phases.length, 5);
   assert.equal(plan.sessions.length, 3);
+});
+
+test('settings: a stored value that fails its check reads as the default', () => {
+  assert.deepEqual(optionsFrom({}), { cards: ['plan', 'phases', 'handoff', 'verify', 'log', 'context'], limits: true, openAtStart: 'always', collapsed: [] });
+  assert.deepEqual(optionsFrom({ cards: 'plan', limits: 'yes', openAtStart: 'sometimes', collapsed: 7 }), optionsFrom({}));
+  assert.deepEqual(optionsFrom({ cards: [], collapsed: ['nope'] }).cards, DEFAULTS.cards);
+  assert.deepEqual(optionsFrom({ cards: ['log', 'plan', 'nope'], limits: false, openAtStart: 'with-plan', collapsed: ['log'] }), { cards: ['plan', 'log'], limits: false, openAtStart: 'with-plan', collapsed: ['log'] });
+});
+
+test('settings: a card toggles in its fixed place, and the last shown one stays', () => {
+  assert.deepEqual(toggleCard(DEFAULTS.cards, 'log'), ['plan', 'phases', 'handoff', 'verify', 'context']);
+  assert.deepEqual(toggleCard(['plan', 'context'], 'log'), ['plan', 'log', 'context']);
+  assert.equal(toggleCard(['verify'], 'verify'), null);
+  assert.deepEqual(toggleCard(['verify'], 'plan'), ['plan', 'verify']);
+});
+
+test('settings: a typed folder keeps its words, with forward slashes and no trailing one', () => {
+  assert.equal(cleanFolder('  docs/specs/plans/ '), 'docs/specs/plans');
+  assert.equal(cleanFolder('..\\shared\\plans\\'), '../shared/plans');
+  assert.equal(cleanFolder('/srv/plans'), '/srv/plans');
+  assert.equal(cleanFolder('C:\\work\\plans'), 'C:/work/plans');
+  assert.equal(cleanFolder('   '), null);
+  assert.equal(cleanFolder('/'), '/');
+});
+
+test('settings: Escape steps back one level, and leaves the cards view alone', () => {
+  assert.equal(escapeStep('settings', true), 'close-field');
+  assert.equal(escapeStep('reset', false), 'settings');
+  assert.equal(escapeStep('settings', false), 'cards');
+  assert.equal(escapeStep('cards', false), null);
 });
