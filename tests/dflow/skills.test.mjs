@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { COMMANDS } from '../../plugins/dflow/lib/cli.mjs';
+import { LENSES } from '../../plugins/dflow/lib/plan.mjs';
 import { PLUGIN } from './helpers.mjs';
 
 const SKILLS = ['plan', 'build', 'review', 'ship', 'status', 'init', 'hud'];
@@ -39,8 +40,8 @@ test('the skills invoked by name only are marked so', () => {
   }
 });
 
-test('every dflow command named in a skill, an agent or the workflow exists', () => {
-  const files = [...markdownFiles(path.join(PLUGIN, 'skills')), ...markdownFiles(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'workflows/deep-review.js')];
+test('every dflow command named in a skill, an agent or a workflow exists', () => {
+  const files = [...markdownFiles(path.join(PLUGIN, 'skills')), ...markdownFiles(path.join(PLUGIN, 'agents')), path.join(PLUGIN, 'workflows/deep-review.js'), path.join(PLUGIN, 'workflows/plan-panel.js')];
   const named = new Set();
   for (const file of files) {
     for (const match of fs.readFileSync(file, 'utf8').matchAll(/(?:`|^\s*|bin\/dflow" )dflow ([a-z-]+)/gm)) named.add(match[1]);
@@ -75,4 +76,39 @@ test('the workflow script starts with a literal meta and runs to a result', asyn
   const failing = async (prompt, options) => (options.label === 'review:risk' ? null : agent(prompt, options));
   const partial = await new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)({ pack: 'p' }, failing, thunks => Promise.all(thunks.map(thunk => thunk())), () => {}, () => {});
   assert.deepEqual([partial.complete, partial.missingLenses], [false, ['risk']]);
+});
+
+test('panel.md holds one heading for each lens a plan can need', () => {
+  const text = fs.readFileSync(path.join(PLUGIN, 'skills/plan/panel.md'), 'utf8');
+  const headings = [...text.matchAll(/^## (\S+)\s*$/gm)].map(match => match[1]);
+  for (const lens of LENSES) assert.equal(headings.filter(heading => heading === lens).length, 1, lens);
+});
+
+test('the plan-panel workflow runs a reviewer per lens and one judge, and names a lens that did not run', async () => {
+  const source = fs.readFileSync(path.join(PLUGIN, 'workflows/plan-panel.js'), 'utf8');
+  assert.match(source, /^export const meta = \{\n {2}name: 'plan-panel',/);
+  const AsyncFunction = (async () => {}).constructor;
+  const body = source.replace(/^export const meta/, 'const meta');
+  const parallel = thunks => Promise.all(thunks.map(thunk => thunk()));
+  const run = (stubArgs, stub) => new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', body)(stubArgs, stub, parallel, () => {}, () => {});
+  const lenses = ['requirements', 'design', 'feasibility', 'verification', 'risk'];
+  const calls = [];
+  const agent = async (prompt, options) => {
+    calls.push({ prompt, ...options });
+    return options.schema.properties.recorded ? { recorded: [`F${calls.length}`] } : { confirmed: ['F1'], refuted: ['F2'] };
+  };
+  const result = await run({ plan: 'docs/dflow/plans/p.md', lenses }, agent);
+  assert.deepEqual(result, { complete: true, lenses, missingLenses: [], recorded: ['F1', 'F2', 'F3', 'F4', 'F5'], confirmed: ['F1'], refuted: ['F2'] });
+  assert.deepEqual(calls.map(call => [call.agentType, call.model, call.effort]), Array(6).fill(['dflow:reviewer', 'opus', 'high']));
+  for (const [index, lens] of lenses.entries()) {
+    assert.match(calls[index].prompt, /skills\/plan\/panel\.md/);
+    assert.match(calls[index].prompt, new RegExp(`## ${lens}\\b`));
+    assert.match(calls[index].prompt, new RegExp(`--lens ${lens}\\b`));
+  }
+  assert.match(calls[5].prompt, /dflow review judge/);
+
+  const failing = async (prompt, options) => (options.label === 'lens:design' ? null : agent(prompt, options));
+  const partial = await run({ plan: 'p.md', lenses }, failing);
+  assert.deepEqual([partial.complete, partial.missingLenses, partial.lenses], [false, ['design'], lenses.filter(lens => lens !== 'design')]);
+  await assert.rejects(run(undefined, agent), /plan-panel needs args/);
 });
