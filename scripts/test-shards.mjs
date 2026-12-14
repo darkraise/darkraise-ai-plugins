@@ -29,6 +29,7 @@ export const platformSuites = {
 export const windowsSeconds = {
   'tests/dforge/skills.test.mjs': 10,
   'tests/dforge/cockpit-model.test.mjs': 10,
+  'tests/dforge/cockpit-view.test.mjs': 10,
   'tests/dagents/codex-statusline.test.mjs': 15,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
@@ -277,6 +278,7 @@ export const suiteParts = {
 export const pluginNodeSuites = {
   'tests/dforge/skills.test.mjs': 60,
   'tests/dforge/cockpit-model.test.mjs': 60,
+  'tests/dforge/cockpit-view.test.mjs': 60,
   'tests/dagents/codex-statusline.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
