@@ -138,12 +138,13 @@ jobs:
           timeout 60s "$CLAUDE" plugin validate plugins/dflow
           timeout 90s "$CLAUDE" plugin test plugins/dflow
 
-      # dforge 6 is skills and agents only: validate it; its text tests run
-      # with the other node suites.
+      # dforge 6 is skills and agents plus the cockpit mod: validate it and
+      # test the mod; its text and parser tests run with the other node suites.
       - name: Validate dforge
-        timeout-minutes: 2
+        timeout-minutes: 3
         run: |
           timeout 60s "$CLAUDE" plugin validate plugins/dforge
+          timeout 90s "$CLAUDE" plugin test plugins/dforge
 
   # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
   # they run split over these jobs, which start beside validate.

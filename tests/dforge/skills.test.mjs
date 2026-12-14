@@ -117,3 +117,9 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Hand off instead of filling the context\.\*\*[\s\S]*dforge:handoff/);
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
 });
+
+test('the cockpit reads what the skills write: a built phase is marked (done), the report is <plan>.verify.md', () => {
+  assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Commit each phase\*\*[^\n]*\n?[^\n]*`\(done\)`/);
+  assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>\n]*`\(done\)`[^>\n]*>/);
+  assert.match(read('skills/verifying/SKILL.md'), /Write the report next to the plan as `<plan>\.verify\.md`/);
+});
