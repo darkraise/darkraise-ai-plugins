@@ -1,5 +1,7 @@
-// dforge 6 is skills, prompts and agents: these checks hold the text together.
+// dforge 6 is skills, prompts and agents, plus the cockpit mod for Claude
+// Code: these checks hold the text together and keep the mod in its folders.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -23,6 +25,12 @@ function frontmatter(text) {
   return Object.fromEntries(block[1].split('\n').map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim().replace(/^"|"$/g, '')]));
 }
 const markdown = files(PLUGIN).filter(file => file.endsWith('.md'));
+// The plugin's files as git sees them, tracked or new: a --plugin-dir load
+// lays gitignored type declarations beside the mod, which are not the plugin's.
+const own = () => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '.'], { cwd: PLUGIN, encoding: 'utf8', timeout: 30_000 })
+  .split('\n').filter(Boolean).filter(rel => fs.existsSync(path.join(PLUGIN, rel)));
+// Commands the cockpit mod answers, which a text may name beside the skills and agents.
+const COMMANDS = ['cockpit'];
 
 test('the plugin ships the six skills, each small and named in its frontmatter', () => {
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'skills')).sort(), [...SKILLS].sort());
@@ -35,13 +43,22 @@ test('the plugin ships the six skills, each small and named in its frontmatter',
   }
 });
 
-test('the plugin holds no script, hook or settings: only Markdown and its manifest', () => {
-  const kinds = files(PLUGIN).map(file => path.relative(PLUGIN, file).replace(/\\/g, '/'))
-    .filter(rel => !rel.endsWith('.md') && rel !== '.claude-plugin/plugin.json' && rel !== '.codex-plugin/plugin.json' && !rel.startsWith('LICENSES/'));
+test('the plugin holds no script or settings: Markdown, its manifests, and the cockpit mod in hooks/, types/ and its command', () => {
+  const kinds = own()
+    .filter(rel => !rel.endsWith('.md') && rel !== '.claude-plugin/plugin.json' && rel !== '.codex-plugin/plugin.json' && !rel.startsWith('LICENSES/'))
+    .filter(rel => !rel.startsWith('hooks/') && !rel.startsWith('types/'));
   assert.deepEqual(kinds, []);
+  const extraMarkdown = own().filter(rel => rel.endsWith('.md') && !/^(skills|agents|LICENSES)\//.test(rel) && rel !== 'README.md');
+  assert.deepEqual(extraMarkdown, COMMANDS.filter(name => fs.existsSync(path.join(PLUGIN, `commands/${name}.md`))).map(name => `commands/${name}.md`));
   const manifest = JSON.parse(read('.claude-plugin/plugin.json'));
   assert.equal(manifest.name, 'dforge');
   assert.match(manifest.version, /^6\./);
+});
+
+test('the mod reaches Claude Code only: Codex loads the skills and no hooks', () => {
+  const codex = JSON.parse(read('.codex-plugin/plugin.json'));
+  assert.equal(codex.skills, './skills/');
+  assert.deepEqual(codex.hooks, {});
 });
 
 test('every relative link in the plugin resolves', () => {
@@ -58,7 +75,7 @@ test('every skill and agent a text names exists', () => {
   for (const file of markdown) {
     const text = fs.readFileSync(file, 'utf8');
     for (const [, name] of text.matchAll(/dforge:([a-z][a-z-]*)/g)) {
-      assert.ok(SKILLS.includes(name) || AGENTS.includes(name), `${path.relative(PLUGIN, file)} names dforge:${name}`);
+      assert.ok(SKILLS.includes(name) || AGENTS.includes(name) || COMMANDS.includes(name), `${path.relative(PLUGIN, file)} names dforge:${name}`);
     }
   }
   for (const name of AGENTS) {
