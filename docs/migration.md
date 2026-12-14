@@ -1,9 +1,14 @@
 # Migration
 
 Notes for moving to the current plugin names and for re-registering the
-marketplace. dforge's own upgrade steps live in its README:
-[Migrating to 5.0](../plugins/dforge/README.md#migrating-to-50) and the earlier
-Migrating sections.
+marketplace.
+
+dforge 6.0.0 is skills and agents only: plan, UI mockup, build rules and
+verify (see [Upgrading from 5.x](../plugins/dforge/README.md#upgrading-from-5x)).
+It has no migrate skill, cockpit or settings. The older-layout steps below
+that name `/dforge:migrate`, the cockpit or `dforge-config` describe dforge
+5.x and earlier; dagents, dforge 4.17.1 renamed, carries them under its own
+names (`/dagents:migrate`, its cockpit and `dagents-config`).
 
 ## Re-registering the marketplace
 
@@ -78,15 +83,15 @@ replacement; see [Retired plugins](#retired-plugins).
 
 `dr-forge` 2.0.0 replaces `dr-superpowers` and `dr-cockpit`: install it, start
 one session so it imports their settings, then uninstall both (see
-[Migrating from dr-superpowers and dr-cockpit](../plugins/dforge/README.md#migrating-from-dr-superpowers-and-dr-cockpit)).
+[Migrating from dr-superpowers and dr-cockpit](../plugins/dagents/README.md#migrating-from-dr-superpowers-and-dr-cockpit)).
 `dr-forge` 3.0.0 then renames the pre-3.0 repository directories and the home
 with `forge-migrate` (see
-[Migrating to 3.0](../plugins/dforge/README.md#migrating-to-30)).
+[Migrating to 3.0](../plugins/dagents/README.md#migrating-to-30)).
 
 `dforge` 4.0.0 replaces `dr-forge`: install `dforge@darkraise`, uninstall
 `dr-forge@darkraise`, and run `/dforge:migrate` in each repository. It takes a
 dr-superpowers repository straight to 4.0 as well (see
-[Migrating to 4.0](../plugins/dforge/README.md#migrating-to-40)).
+[Migrating to 4.0](../plugins/dagents/README.md#migrating-to-40)).
 
 `darkraise-ui` and `darkraise-win32ui` 0.3.0 replace `dcc-darkraise-ui` and
 `dcc-darkraise-win32ui`, with the same skills: install the new names, then

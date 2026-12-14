@@ -313,18 +313,9 @@ if want A22; then
 fi
 
 
-# A18 is the twin check: every statement the dforge suite tests, bar the two
-# section 5 leaves out (A13 next-step, A23 the cd-refused row), has a test here
-# and in each plugin's pane test, under dagents' names.
+# A18: the dagents lines carry no dforge name. (The twin check against the
+# dforge suites went with dforge 5's scripts and tests.)
 if want A18; then
-  names_of() { grep -o '"A[0-9]*:' "$1" | tr -d '":' | sort -u | tr '\n' ' '; }
-  sh_d=$(names_of "$HERE/../dforge/run-file-trust.acceptance.test.sh")
-  sh_a=$(names_of "$HERE/run-file-trust.acceptance.test.sh" | tr ' ' '\n' | grep -vx 'A18' | tr '\n' ' ')
-  ts_d=$(grep -o "A[0-9]*:" "$HERE/../../plugins/dforge/tests/run-file-trust.acceptance.test.ts" | tr -d ':' | sort -u | tr '\n' ' ')
-  ts_a=$(grep -o "A[0-9]*:" "$HERE/../../plugins/dagents/tests/run-file-trust.acceptance.test.ts" | tr -d ':' | sort -u | tr '\n' ' ')
-  sh_d_twin=$(printf '%s' "$sh_d" | tr ' ' '\n' | grep -vxE 'A13|A23' | tr '\n' ' ')
-  check "A18: the dagents shell suite tests every statement the dforge one does, bar A13 and A23" "$sh_a" "$sh_d_twin"
-  check "A18: the dagents pane suite tests every statement the dforge pane suite does" "$ts_a" "$ts_d"
   repo
   dead_run r-18 acc-a18-owner '{}'
   out=$(doc --auto --session "$CALLER")

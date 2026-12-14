@@ -1,0 +1,56 @@
+---
+name: verifying
+description: Use when every phase of a plan is built, before calling the work done - independent review of the diff against the plan, the long gates once, the UI driven against its mockups, and a report that gives every asked item a checked row or an honest gap.
+---
+
+# Verifying
+
+The work is done when the result is checked against what was asked, not when
+the code compiles. Do all four parts, in order.
+
+## 1. Review
+
+Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
+<file>`; the base is where the plan's work started). Size the review to it:
+
+- up to about 3,000 changed lines: one reviewer (`dforge:judge-opus`);
+- larger: split by area, one reviewer per part of at most about 3,000 lines,
+  all dispatched in one message.
+
+Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff
+file and its part. Then one judge (`dforge:judge-opus`) rules every finding
+confirmed or refuted, as the plan panel's judge does. Fix each confirmed
+finding, commit, and send the fix's diff to the judge once to confirm it.
+
+## 2. Gates
+
+Run each gate the plan names, once, at the head, within its budget: the full
+test suite, end-to-end, performance. Compare a failure with the base before
+you call it yours (run the same command at the base). Fix what the work
+broke; report what was already failing.
+
+## 3. UI
+
+For each acceptance line marked `UI`: drive the flow in the running app by the
+method the plan names, at the sizes and with the data the mockups give, and
+save a screenshot of each state. Compare each with its mockup and its
+interaction lines. Look at every screenshot yourself before you count it. A
+flow you cannot drive goes on the owner's demo list with exact steps.
+
+## 4. The report
+
+Write the report next to the plan with [report-template.md](report-template.md).
+Every asked item gets exactly one row:
+
+- **Done and checked:** the evidence (test name, command and its result,
+  screenshot path).
+- **Not verified:** why it could not be checked, and what the owner should try.
+- **Gap:** what the result does not do that the item asks, and what closing it
+  would take.
+
+Hold every row against the item's words, not against the plan's phases: a
+phase can be finished while its item is still only half met. Then report to
+the owner: the outcome first, the rows that are not "done and checked", the
+demo list, the gates, and the findings fixed and refuted. Do not call the work
+done while a "not verified" or "gap" row stands that the owner has not
+accepted.

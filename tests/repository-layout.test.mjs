@@ -33,23 +33,23 @@ test('repository validator rejects broken distribution contracts', async t => {
     ['name mismatch', c => { c.plugins[0].name = 'wrong'; }, /name|membership/],
     ['client version mismatch', c => { c.version = '0.9.0'; }, /version mismatch/, 'plugins/dforge/.codex-plugin/plugin.json'],
     ['implicit Claude hooks', c => { delete c.hooks; }, /empty Codex hooks/, 'plugins/dforge/.codex-plugin/plugin.json'],
-    ['missing bundled reference', (c, dir) => { rmSync(resolve(dir, 'plugins/dforge/reference/native-codex.md')); }, /missing bundled reference/],
-    ['legacy name reference', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/reference/stray.md'), 'superpowers:brainstorming\n'); }, /legacy plugin-name reference/],
-    ['pre-2.0 plugin prefix', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/reference/stray.md'), 'see dr-superpowers:brainstorming\n'); }, /legacy plugin-name reference/],
-    ['unresolved dforge reference', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/reference/stray.md'), 'see dforge:no-such-skill\n'); }, /unresolved dforge reference no-such-skill/],
-    ['retired superpowers name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'mkdir -p .superpowers/sdd\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired superpowers name/],
+    ['missing bundled reference', (c, dir) => { rmSync(resolve(dir, 'plugins/dforge/skills/planning/panel.md')); }, /missing bundled reference/],
+    ['legacy name reference', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'superpowers:brainstorming\n'); }, /legacy plugin-name reference/],
+    ['pre-2.0 plugin prefix', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'see dr-superpowers:brainstorming\n'); }, /legacy plugin-name reference/],
+    ['unresolved dforge reference', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'see dforge:no-such-skill\n'); }, /unresolved dforge reference no-such-skill/],
+    ['retired superpowers name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'mkdir -p .superpowers/sdd\n'); }, /plugins\/dforge\/stray\.sh:1: retired superpowers name/],
     ['retired name in the Claude catalog entry', c => { c.plugins.find(p => p.name === 'dforge').keywords.push('superpowers'); }, /\.claude-plugin\/marketplace\.json: dforge entry: retired superpowers name/],
     ['retired name in the Codex catalog entry', c => { c.plugins.find(p => p.name === 'dforge').description = 'a superpowers fork'; }, /\.agents\/plugins\/marketplace\.json: dforge entry: retired superpowers name/, '.agents/plugins/marketplace.json'],
-    ['retired name in any case', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/reference/stray.md'), 'a Superpowers worktree\n'); }, /plugins\/dforge\/reference\/stray\.md:1: retired superpowers name/],
-    ['retired dr-forge name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'mkdir -p .forge/sdd\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired dr-forge variable', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'echo "$DR_FORGE_BUDGET"\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired dr-forge docs root', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'cat docs/forge/plans/p.md\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired dr-forge home', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'ls ~/.dr-forge\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired dr-forge home in UTF-16LE text', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('ls ~/.dr-forge\n', 'utf16le')])); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired dr-forge home in UTF-16BE text', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('ls ~/.dr-forge\n', 'utf16le').swap16()])); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired forge_ code name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'forge_dir .\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired FORGE variable', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'echo "$FORGE_HOME"\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
-    ['retired _forge code name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/scripts/stray.sh'), 'my_forge_dir=.\n'); }, /plugins\/dforge\/scripts\/stray\.sh:1: retired dr-forge name/],
+    ['retired name in any case', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'a Superpowers worktree\n'); }, /plugins\/dforge\/stray\.md:1: retired superpowers name/],
+    ['retired dr-forge name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'mkdir -p .forge/sdd\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired dr-forge variable', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'echo "$DR_FORGE_BUDGET"\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired dr-forge docs root', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'cat docs/forge/plans/p.md\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired dr-forge home', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'ls ~/.dr-forge\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired dr-forge home in UTF-16LE text', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('ls ~/.dr-forge\n', 'utf16le')])); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired dr-forge home in UTF-16BE text', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('ls ~/.dr-forge\n', 'utf16le').swap16()])); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired forge_ code name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'forge_dir .\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired FORGE variable', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'echo "$FORGE_HOME"\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
+    ['retired _forge code name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.sh'), 'my_forge_dir=.\n'); }, /plugins\/dforge\/stray\.sh:1: retired dr-forge name/],
     ['retired dcc- plugin name', (c, dir) => { writeFileSync(resolve(dir, 'plugins/darkraise-ui/stray.md'), 'install dcc-darkraise-ui\n'); }, /plugins\/darkraise-ui\/stray\.md:1: retired dcc- plugin name/],
   ]) {
     await t.test(name, () => {
@@ -68,7 +68,7 @@ test('repository validator rejects broken distribution contracts', async t => {
   }
 });
 
-for (const plugin of ['dforge', 'dagents']) {
+for (const plugin of ['dagents']) {
   test(`${plugin} ships /${plugin}:cockpit as a command file that names the unloaded mod`, () => {
     const text = readFileSync(resolve(root, `plugins/${plugin}/commands/cockpit.md`), 'utf8');
     const head = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
@@ -102,11 +102,11 @@ test('bundled-link check ignores links inside fenced code blocks', async () => {
     for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
       cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
     }
-    const file = resolve(dir, 'plugins/dforge/skills/selecting-approaches/fenced.md');
+    const file = resolve(dir, 'plugins/dforge/skills/planning/fenced.md');
     writeFileSync(file, '````markdown\n```\n[inner](missing-inner.md)\n```\n[example](missing-example.md)\n````\n');
     assert.deepEqual(validateRepository(dir), []);
     writeFileSync(file, '````\n[example](missing-example.md)\n````\n[live](missing-live.md)\n');
-    assert.deepEqual(validateRepository(dir), [`plugins${sep}dforge${sep}skills${sep}selecting-approaches${sep}fenced.md: missing bundled reference missing-live.md`]);
+    assert.deepEqual(validateRepository(dir), [`plugins${sep}dforge${sep}skills${sep}planning${sep}fenced.md: missing bundled reference missing-live.md`]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -117,13 +117,13 @@ test('the retired superpowers name is allowed only in the allowlisted files', as
     for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
       cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
     }
-    for (const path of ['plugins/dforge/tests/stray.test.sh', 'plugins/dforge/LICENSES/stray-LICENSE', 'plugins/dforge/scripts/lib/dforge-home-migrate.mjs', 'plugins/darkraise-ui/stray.md']) {
+    for (const path of ['plugins/dagents/tests/stray.test.sh', 'plugins/dforge/LICENSES/stray-LICENSE', 'plugins/dagents/scripts/lib/dagents-home-migrate.mjs', 'plugins/darkraise-ui/stray.md']) {
       writeFileSync(resolve(dir, path), 'superpowers\n');
     }
     const retired = () => validateRepository(dir).filter(error => error.includes('retired superpowers name'));
     assert.deepEqual(retired(), []);
-    writeFileSync(resolve(dir, 'plugins/dforge/scripts/lib/dforge-home-migrate.sh'), 'superpowers\n');
-    assert.deepEqual(retired(), ['plugins/dforge/scripts/lib/dforge-home-migrate.sh:1: retired superpowers name']);
+    writeFileSync(resolve(dir, 'plugins/dagents/scripts/lib/dagents-home-migrate.sh'), 'superpowers\n');
+    assert.deepEqual(retired(), ['plugins/dagents/scripts/lib/dagents-home-migrate.sh:1: retired superpowers name']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -134,15 +134,15 @@ test('the retired dr-forge names are allowed only in the allowlisted files', asy
     for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
       cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
     }
-    for (const path of ['plugins/dforge/tests/stray.test.sh', 'plugins/dforge/scripts/lib/roots.sh', 'plugins/dforge/LICENSES/stray-LICENSE']) {
+    for (const path of ['plugins/dagents/tests/stray.test.sh', 'plugins/dagents/scripts/lib/roots.sh', 'plugins/dforge/LICENSES/stray-LICENSE']) {
       writeFileSync(resolve(dir, path), 'mkdir -p .forge\n');
     }
     // A dated plan name cites history, and other words merely contain the letters.
-    writeFileSync(resolve(dir, 'plugins/dforge/reference/dated.md'), 'see docs/dforge/plans/2026-10-12-dr-forge-settings.md; git forges forget\n');
+    writeFileSync(resolve(dir, 'plugins/dforge/dated.md'), 'see docs/dforge/plans/2026-10-12-dr-forge-settings.md; git forges forget\n');
     const retired = () => validateRepository(dir).filter(error => error.includes('retired dr-forge name'));
     assert.deepEqual(retired(), []);
-    writeFileSync(resolve(dir, 'plugins/dforge/reference/stray.md'), 'run dr-forge:brainstorming\n');
-    assert.deepEqual(retired(), ['plugins/dforge/reference/stray.md:1: retired dr-forge name']);
+    writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'run dr-forge:brainstorming\n');
+    assert.deepEqual(retired(), ['plugins/dforge/stray.md:1: retired dr-forge name']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -170,7 +170,7 @@ test('the name sweeps skip binary files', async () => {
       cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
     }
     const bytes = Buffer.from('superpowers dr-forge\u0000 dcc-darkraise-ui\n', 'utf8');
-    writeFileSync(resolve(dir, 'plugins/dforge/reference/image.bin'), bytes);
+    writeFileSync(resolve(dir, 'plugins/dforge/image.bin'), bytes);
     writeFileSync(resolve(dir, 'plugins/darkraise-ui/image.bin'), bytes);
     assert.deepEqual(validateRepository(dir), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -183,8 +183,8 @@ test('reference check skips template placeholders and resolves agents', async ()
     for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
       cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
     }
-    writeFileSync(resolve(dir, 'plugins/dforge/reference/placeholder.md'),
-      'subagent_type: dforge:impl-<model>-<effort>\nagent dforge:judge-fable\nskill dforge:writing-plans\n');
+    writeFileSync(resolve(dir, 'plugins/dforge/placeholder.md'),
+      'subagent_type: dforge:impl-<model>-<effort>\nagent dforge:judge-fable\nskill dforge:planning\n');
     assert.deepEqual(validateRepository(dir), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -196,17 +196,17 @@ test('the settings schema is valid, and broken schemas are caught', async () => 
   const broken = async text => {
     const dir = mkdtempSync(resolve(tmpdir(), 'dr-schema-'));
     try {
-      mkdirSync(resolve(dir, 'plugins/dforge/config'), { recursive: true });
-      writeFileSync(resolve(dir, 'plugins/dforge/config/schema.mjs'), text);
+      mkdirSync(resolve(dir, 'plugins/dagents/config'), { recursive: true });
+      writeFileSync(resolve(dir, 'plugins/dagents/config/schema.mjs'), text);
       return (await validateSchema(dir)).join('\n');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   };
-  const real = readFileSync(resolve(root, 'plugins/dforge/config/schema.mjs'), 'utf8');
+  const real = readFileSync(resolve(root, 'plugins/dagents/config/schema.mjs'), 'utf8');
   assert.match(await broken(real.replace("default: 'auto'", "default: 'tiles'")), /schema layout: default does not fit its type/);
-  assert.match(await broken("export default { darkmem: { type: 'string', default: '', group: 'Cockpit', title: 't', description: 'd', target: 'dforge' } }\n"), /schema darkmem: the key is reserved/);
+  assert.match(await broken("export default { darkmem: { type: 'string', default: '', group: 'Cockpit', title: 't', description: 'd', target: 'dagents' } }\n"), /schema darkmem: the key is reserved/);
   assert.match(await broken('export default [];\n'), /must default-export an object/);
-  assert.match(await broken("export default { n: { type: 'number', default: Infinity, group: 'Cockpit', title: 't', description: 'd', target: 'dforge' } }\n"), /schema n: default does not fit its type/);
-  const entry = extra => `export default { n: { type: 'number', default: 0, min: 0, max: 10, group: 'Cockpit', label: 'N', title: 't', description: 'd', target: 'dforge', ${extra} } }\n`;
+  assert.match(await broken("export default { n: { type: 'number', default: Infinity, group: 'Cockpit', title: 't', description: 'd', target: 'dagents' } }\n"), /schema n: default does not fit its type/);
+  const entry = extra => `export default { n: { type: 'number', default: 0, min: 0, max: 10, group: 'Cockpit', label: 'N', title: 't', description: 'd', target: 'dagents', ${extra} } }\n`;
   assert.match(await broken(real.replace("label: 'Layout'", "label: 'A label that is far too long'")), /schema layout: label is required, at most 16 characters/);
   assert.match(await broken(real.replace("group: 'Finish'", "group: 'Elsewhere'")), /group must be one of Cockpit, Minimized, Context, Workflow, Process, Finish, Notifications/);
   assert.match(await broken(entry("unit: 'parsecs'")), /schema n: unit must be one of k, %, s, min, on a number/);
@@ -216,15 +216,15 @@ test('the settings schema is valid, and broken schemas are caught', async () => 
   assert.match(await broken(entry("enforcedBy: 'luck'")), /schema n: enforcedBy must be script or skill/);
   assert.match(await broken(entry('floor: 50')), /schema n: floor must lie between 1 and max, on a number whose min is 0/);
   assert.match(await broken(entry('floor: 5').replace('min: 0', 'min: 1').replace('default: 0', 'default: 5')), /schema n: floor must lie between 1 and max, on a number whose min is 0/);
-  const flag = extra => `export default { b: { type: 'boolean', default: false, group: 'Cockpit', label: 'B', title: 't', description: 'd', target: 'dforge', ${extra} } }\n`;
+  const flag = extra => `export default { b: { type: 'boolean', default: false, group: 'Cockpit', label: 'B', title: 't', description: 'd', target: 'dagents', ${extra} } }\n`;
   assert.equal(await broken(flag('')), '');
   assert.match(await broken(flag("unit: 'k'")), /schema b: unit must be one of k, %, s, min, on a number/);
   assert.match(await broken(flag("zero: 'off'")), /schema b: zero must be one of auto, off, any, hidden, unset, on a number/);
   assert.equal(await broken(entry('floor: 5')), '');
 });
 
-test('the cockpit\'s module mirrors of dforge JSON files match them', async () => {
-  const sources = ['plugins/dforge/config/services.json', 'plugins/dforge/tests/fixtures/service-commands.json', 'plugins/dforge/tests/fixtures/fast-mode/cases.json'];
+test('the cockpit\'s module mirrors of dagents JSON files match them', async () => {
+  const sources = ['plugins/dagents/tests/fixtures/fast-mode/cases.json'];
   const regenerate = `node -e "const fs = require('node:fs'); for (const file of process.argv.slice(1)) fs.writeFileSync(file.slice(0, -5) + '.mjs', '// Generated from ' + file.split('/').pop() + ': edit that file, then run the command in tests/repository-layout.test.mjs.\\nexport default ' + JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')), null, 2) + '\\n')" ${sources.join(' ')}`;
   for (const rel of sources) {
     const mirror = rel.slice(0, -'.json'.length) + '.mjs';
@@ -282,48 +282,21 @@ test('dagents spells dforge only where it must, and names only its 1.x version',
   assert.ok(!errors.some(e => e.startsWith('plugins/dagents/reference/stray.md:3')), errors.join('\n'));
 });
 
-test('the three workflow-guard copies are byte-identical', async t => {
+test('the two workflow-guard copies are byte-identical', async t => {
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
-  const copies = ['dforge', 'dagents', 'dflow'].map(p => readFileSync(resolve(root, `plugins/${p}/scripts/workflow-guard.mjs`), 'utf8'));
+  const copies = ['dagents', 'dflow'].map(p => readFileSync(resolve(root, `plugins/${p}/scripts/workflow-guard.mjs`), 'utf8'));
   assert.ok(copies.every(c => c === copies[0]));
   const dir = mkdtempSync(resolve(tmpdir(), 'guard-copy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
   writeFileSync(resolve(dir, 'plugins/dflow/scripts/workflow-guard.mjs'), copies[0] + '\n// drift\n');
-  assert.ok(validateRepository(dir).includes('plugins/dflow/scripts/workflow-guard.mjs: differs from plugins/dforge/scripts/workflow-guard.mjs'));
-});
-
-test('usage report identity', async t => {
-  const { validateRepository } = await import('../scripts/validate-repository.mjs');
-  const dir = mkdtempSync(resolve(tmpdir(), 'usage-identity-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
-  const identity = e => /usage-report|api-prices|usage-marker/.test(e);
-  assert.deepEqual(validateRepository(dir).filter(identity), []);
-  const cases = [
-    ['scripts/lib/usage-report.mjs', ''],
-    ['reference/api-prices.json', ''],
-    ['scripts/usage-report', ' beyond the plugin name'],
-    ['scripts/lib/usage-marker.sh', ' beyond the plugin name'],
-  ];
-  for (const [rel, suffix] of cases) {
-    const file = resolve(dir, 'plugins/dagents', rel);
-    const original = readFileSync(file);
-    // The first byte that is no part of a plugin name: a newline.
-    const at = original.indexOf(0x0a);
-    const changed = Buffer.from(original);
-    changed[at] = 0x20;
-    writeFileSync(file, changed);
-    const errors = validateRepository(dir).filter(identity);
-    writeFileSync(file, original);
-    assert.deepEqual(errors, [`plugins/dagents/${rel}: differs from plugins/dforge/${rel}${suffix}`]);
-  }
+  assert.ok(validateRepository(dir).includes('plugins/dflow/scripts/workflow-guard.mjs: differs from plugins/dagents/scripts/workflow-guard.mjs'));
 });
 
 // A18 (2026-11-20 parallel-session handoff spec): handoffs are keyed files, and
 // only the migrate scripts, which rename an older checkout's latest.md, name it.
 test('no reader names latest.md', () => {
-  const allowed = new Set(['plugins/dforge/scripts/dforge-migrate', 'plugins/dagents/scripts/dagents-migrate']);
+  const allowed = new Set(['plugins/dagents/scripts/dagents-migrate']);
   const walk = rel => {
     const full = resolve(root, rel);
     if (!existsSync(full)) return [];
@@ -336,27 +309,8 @@ test('no reader names latest.md', () => {
     .filter(rel => /latest\.md|latest_file|latestFile/.test(readFileSync(resolve(root, rel), 'latin1')));
   assert.deepEqual(named, []);
 });
-test('session id readers go through the helper', () => {
-  const scripts = resolve(root, 'plugins/dforge/scripts');
-  const readers = [];
-  const walk = dir => {
-    for (const name of readdirSync(dir).sort()) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) { walk(path); continue; }
-      const code = readFileSync(path, 'utf8').split('\n')
-        .filter(line => !/^\s*(#|\/\/)/.test(line) && line.includes('CLAUDE_CODE_SESSION_ID'));
-      if (code.length) readers.push(relative(scripts, path).split(sep).join('/'));
-    }
-  };
-  walk(scripts);
-  assert.deepEqual(readers.sort(),
-    ['lib/codex-rpc.mjs', 'lib/core/auto-run.mjs', 'lib/core/session.mjs', 'lib/core/usage-marker.mjs', 'lib/session-live.sh',
-      'lib/usage-marker.sh', 'workspace'].sort());
-});
-test('A21 only Codex files name Codex tools', () => {
+test('A21 dforge 6 skills name no Codex tool: they are host-neutral', () => {
   const plugin = resolve(root, 'plugins/dforge');
-  const exempt = new Set(['reference/native-codex.md', 'reference/codex-startup.md', 'reference/codex-auto-run.md',
-    'reference/codex-cockpit.md', 'skills/using-dforge/references/codex-tools.md']);
   const pattern = /spawn_agent|codex-auto|codex-session|codex-config/;
   const files = [];
   const walk = rel => {
@@ -367,12 +321,5 @@ test('A21 only Codex files name Codex tools', () => {
     }
   };
   walk('skills');
-  walk('reference');
-  const naming = files
-    .filter(rel => !exempt.has(rel) && !/^skills\/codex-(auto-run|cockpit)\//.test(rel))
-    .filter(rel => {
-      const text = readFileSync(resolve(plugin, rel), 'utf8');
-      return pattern.test(text);
-    });
-  assert.deepEqual(naming, []);
+  assert.deepEqual(files.filter(rel => pattern.test(readFileSync(resolve(plugin, rel), 'utf8'))), []);
 });

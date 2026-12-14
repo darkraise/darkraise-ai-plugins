@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname as pathDirname, join as pathJoin, relative as pathRelative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { runHook } from './dforge/fixtures/hook-run.mjs';
+import { runHook } from './dagents/fixtures/hook-run.mjs';
 
 // Git Bash reads a path with forward slashes: with backslashes a script cannot find its own directory.
 const slash = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
@@ -26,7 +26,6 @@ const HEAVY = process.env.RETIRE_SHELL_ACCEPTANCE === '1' ? false : 'reruns whol
 const ROOT = slash(fileURLToPath(new URL('../', import.meta.url))).replace(/\/$/, '');
 const BASE = 'ee17f002ea7d5dfd478752b239d63a831f41dfe7';
 const PLUGINS = [
-  { name: 'dforge', P: 'DFORGE', state: '.dforge', docs: 'docs/dforge', root: join(ROOT, 'plugins/dforge') },
   { name: 'dagents', P: 'DAGENTS', state: '.dagents', docs: 'docs/dagents', root: join(ROOT, 'plugins/dagents') },
 ];
 const NOW = 1796000000;
@@ -143,7 +142,7 @@ test('A1: the wrappers hold only the wrapper, with no shell implementation', () 
       assert.match(code.at(-1), new RegExp(`^exec node "\\$_w_entry" ${name} "\\$@"$`), `${path}: last line is the exec of node`);
       assert.match(text, /command -v node/, `${path}: checks for node`);
       assert.match(text, /node is required but not on PATH/, `${path}: names the missing node`);
-      assert.match(text, /DFORGE_ROOT_SPELLED|DAGENTS_ROOT_SPELLED/, `${path}: MSYS spelling`);
+      assert.match(text, /DAGENTS_ROOT_SPELLED/, `${path}: MSYS spelling`);
       assert.match(text, /_PATHCONV_WAS/, `${path}: path conversion`);
       assert.match(text, /_WRAPPER_PID=\$\$/, `${path}: wrapper pid`);
       assert.doesNotMatch(text, /\bjq\b|\bawk\b|\bsed\b|auto-run\.sh|^\s*[a-z_]+\(\)\s*\{|\bsource\b/m, `${path}: no shell implementation`);
@@ -196,7 +195,7 @@ function transcript(w, calls) {
   return out;
 }
 
-test('A2: DFORGE_IMPL=sh / DAGENTS_IMPL=sh changes nothing in auto-run and next-step', t => {
+test('A2: DAGENTS_IMPL=sh changes nothing in auto-run and next-step', t => {
   for (const p of PLUGINS) {
     const results = [];
     for (const impl of [undefined, 'sh']) {
@@ -516,7 +515,7 @@ test('A8: outside the live files no core test file starts bash for a twin case',
     }
   }
   assert.deepEqual(offenders, [], 'a core file starts bash for a twin case on every platform');
-  assert.equal(exempt.length, 4, `register row 6 keeps one live script comparison in inflight-preflight and one in context, per plugin: ${exempt.join('; ')}`);
+  assert.equal(exempt.length, 2, `register row 6 keeps one live script comparison in inflight-preflight and one in context: ${exempt.join('; ')}`);
 });
 
 test('A8: a missing recording fails naming the case', { skip: HEAVY }, t => {
@@ -658,7 +657,7 @@ const present = name => headText().includes(name) || headText().includes(name.re
 
 test('A12: no check of a staying suite is deleted unless it exercises retired code', { skip: NO_BASE || RELEASED }, () => {
   const deleted = deletedFunctions();
-  const changed = gitRoot('diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f));
+  const changed = gitRoot('diff', '--name-only', '--diff-filter=M', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/dagents\/[^/]+\.test\.sh$/.test(f));
   assert.ok(changed.length > 5);
   const offenders = [];
   for (const f of changed) {
@@ -674,7 +673,7 @@ test('A12: no check of a staying suite is deleted unless it exercises retired co
 
 test('A12: a converted suite keeps every check name of its shell original unless it exercised retired code', { skip: NO_BASE || RELEASED }, () => {
   const deleted = deletedFunctions();
-  const gone = gitRoot('diff', '--name-only', '--diff-filter=D', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/(dforge|dagents)\/[^/]+\.test\.sh$/.test(f) && !/node-port/.test(f));
+  const gone = gitRoot('diff', '--name-only', '--diff-filter=D', BASE, 'HEAD', '--', 'tests').stdout.split('\n').filter(f => /^tests\/dagents\/[^/]+\.test\.sh$/.test(f) && !/node-port/.test(f));
   const offenders = [];
   let converted = 0;
   for (const f of gone) {
@@ -834,7 +833,7 @@ test('A11: lock-interop and lock-name pass on this platform', { skip: HEAVY }, (
 
 // ------------------------------------------------------------------------ A13
 
-test('A13: the change releases dforge and dagents as a minor version whose notes name the removals', { skip: NO_BASE }, t => {
+test('A13: the change releases dagents as a minor version whose notes name the removals', { skip: NO_BASE }, t => {
   const r = spawnSync(process.execPath, ['scripts/release.mjs', '--dry-run'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 });
   assert.equal(r.status, 0, r.stderr);
   // The statement is about this change's own release: it is cut once a version has moved past the base commit's, and what is
@@ -867,7 +866,7 @@ test('A14: no workflow step, option or file names the retired switch outside the
     if (!existsSync(join(ROOT, f))) continue;
     read(f).split('\n').forEach((line, i) => {
       if (!/DFORGE_IMPL|DAGENTS_IMPL/.test(line)) return;
-      const notice = /\/session-start\.sh$/.test(f) && /is no longer read; auto-run and next-step run on node/.test(line) || (/\/session-start\.sh$/.test(f) && /^\[ -z "\$\{(DFORGE|DAGENTS)_IMPL:-\}" \]/.test(line));
+      const notice = /\/session-start\.sh$/.test(f) && /is no longer read; auto-run and next-step run on node/.test(line) || (/\/session-start\.sh$/.test(f) && /^\[ -z "\$\{DAGENTS_IMPL:-\}" \]/.test(line));
       if (!notice) offenders.push(`${f}:${i + 1}: ${line.trim().slice(0, 100)}`);
     });
   }
@@ -891,7 +890,7 @@ test('A17: check-twins has no row keyed by the entry scripts', async () => {
 
 test('A17: a change to a recorded shell function fails check-twins unless its module changed or the range is exempt', async t => {
   const { MAP } = await import(pathToFileURL(join(ROOT, 'scripts/check-twins.mjs')).href);
-  const key = Object.keys(MAP).find(k => /plugins\/dforge\/scripts\/lib\/plan\.sh$/.test(k));
+  const key = Object.keys(MAP).find(k => /plugins\/dagents\/scripts\/lib\/plan\.sh$/.test(k));
   assert.ok(key, 'a mapped plan.sh');
   const module = MAP[key].find(f => f.endsWith('.mjs'));
   assert.ok(module && MAP[key].some(f => f.includes('recorded')), 'the row has a module and recordings');
@@ -931,21 +930,21 @@ test('A17: on Linux a twin case runs the shell live and fails when the shell or 
     for (const top of ['plugins', 'tests', 'scripts']) assert.equal(spawnSync('cp', ['-a', join(ROOT, top), to], { timeout: 120000 }).status, 0);
     return to;
   };
-  const run = tree => spawnSync(process.execPath, ['--test', 'tests/dforge/core/git.test.mjs'], { cwd: tree, env: cleanEnv({ HOME: dir }), encoding: 'utf8', timeout: 240000 });
+  const run = tree => spawnSync(process.execPath, ['--test', 'tests/dagents/core/git.test.mjs'], { cwd: tree, env: cleanEnv({ HOME: dir }), encoding: 'utf8', timeout: 240000 });
   const clean = copyTree('clean');
   assert.equal(run(clean).status, 0, 'unchanged, the file passes');
   // The shell side changed, module and recording as they were.
   const shellSide = copyTree('shell');
-  const lib = join(shellSide, 'plugins/dforge/scripts/lib/dforge-dir.sh');
-  writeFileSync(lib, `${readFileSync(lib, 'utf8')}\ndforge_dir() { printf 'mutated\\n'; }\n`);
+  const lib = join(shellSide, 'plugins/dagents/scripts/lib/dagents-dir.sh');
+  writeFileSync(lib, `${readFileSync(lib, 'utf8')}\ndagents_dir() { printf 'mutated\\n'; }\n`);
   const a = run(shellSide);
   assert.notEqual(a.status, 0, 'a shell that disagrees with its recording fails');
-  assert.match(a.stdout + a.stderr, /shell differs from its recording|dforge_dir/);
+  assert.match(a.stdout + a.stderr, /shell differs from its recording|dagents_dir/);
   // The recording changed, shell and module as they were: both disagree with it.
   const recSide = copyTree('recording');
-  const rec = join(recSide, 'tests/dforge/core/fixtures/recorded/git.linux.json');
+  const rec = join(recSide, 'tests/dagents/core/fixtures/recorded/git.linux.json');
   const data = JSON.parse(readFileSync(rec, 'utf8'));
-  const key = Object.keys(data).find(k => k.startsWith('dforge_dir'));
+  const key = Object.keys(data).find(k => k.startsWith('dagents_dir'));
   data[key] = { ...data[key], stdout: 'something else\n' };
   writeFileSync(rec, JSON.stringify(data, null, 2));
   const b = run(recSide);
@@ -971,11 +970,6 @@ test('A18: an internal error prints the versioned line, exits 1 and keeps the st
     const r = w.script('auto-run', ['--session', 's-ie', 'counters'], { env });
     assert.equal(r.status, 1);
     assert.equal(r.stderr, `${line}\n`, `${p.name}: only the line, no stack`);
-    if (p.name === 'dforge') {
-      const log = w.script('auto-run', ['--session', 's-ie', 'log']);
-      assert.match(log.stdout, /\tinternal-error\t/, `${p.name}: the run log keeps an internal-error row`);
-      assert.match(log.stdout, /counters: boom/);
-    }
     const dbg = poisonedWorld(t, p, true);
     dbg.w.run('r-ie', 's-ie');
     dbg.w.beat('s-ie');

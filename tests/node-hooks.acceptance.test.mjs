@@ -17,7 +17,7 @@ const NO_BASE = spawnSync('git', ['-C', REPO, 'cat-file', '-e', `${BASE}^{commit
 const WIN = process.platform === 'win32';
 const fwd = (p) => p.replace(/\\/g, '/');
 
-const PLUGINS = ['dforge', 'dagents'].map((name) => ({
+const PLUGINS = ['dagents'].map((name) => ({
   name,
   upper: name.toUpperCase(),
   root: `${REPO}/plugins/${name}`,
@@ -259,7 +259,7 @@ for (const p of PLUGINS) {
     const asyncBase = base.Stop.flatMap((e) => e.hooks).filter((h) => h.async === true);
     const asyncNow = current.Stop.flatMap((e) => e.hooks).filter((h) => h.async === true);
     assert.deepEqual(asyncNow, asyncBase);
-    assert.equal(asyncNow.length, p.name === 'dforge' ? 1 : 0);
+    assert.equal(asyncNow.length, 0);
     assert.deepEqual(Object.keys(current), Object.keys(base));
   });
 
@@ -521,32 +521,6 @@ for (const p of PLUGINS) {
       }
     }
   });
-
-  // dagents has no darkmem stores, so it has no store config to malform.
-  if (p.name === 'dforge') {
-    test(`A6: ${p.name} a malformed store config stays tolerated: no internal error, exit 0, the due handoff still held`, () => {
-      const w = makeWorld(p, { profile: true });
-      put(`${w.home}/.dforge/config.json`, `{"darkmem":{"url":"http://127.0.0.1:9","repos":{"${git(w.repo, 'rev-parse', '--show-toplevel')}":{"project":"superpowers","documentStore":"cloud"}}}}\n`);
-      const edit = runHook(w, 'edit', editInput(w, `${w.repo}/src/App.tsx`));
-      assert.equal(edit.status, 0, edit.stderr);
-      assert.doesNotMatch(edit.stderr, /internal error/);
-      const session = nextSession();
-      prompt(w, session);
-      const stop = runHook(w, 'stop', stopInput(w, session, 'Done.'));
-      assert.equal(stop.status, 0, stop.stderr);
-      assert.doesNotMatch(stop.stderr, /internal error/);
-      assert.equal(stop.stdout, '');
-      put(`${w.turns}/${session}.handoff`, 'due\n');
-      const due = runHook(w, 'stop', stopInput(w, session, 'Done.'));
-      assert.equal(due.status, 0, due.stderr);
-      assert.doesNotMatch(due.stderr, /internal error/);
-      assert.deepEqual(parse(due.stdout), {
-        decision: 'block',
-        reason: `A budget note said handoff. Finish the task in flight, run dforge:handoff, and end with the block \`bash "${p.root}/scripts/next-step"\` prints, verbatim. To ask your human partner first, run \`bash "${p.root}/scripts/ask" "<question>"\` and end on the question.`,
-        systemMessage: 'dforge held the stop: a budget note said handoff, and the message ends without the next step',
-      });
-    });
-  }
 }
 
 // ---------------------------------------------------------------- A7
@@ -624,7 +598,7 @@ for (const p of PLUGINS) {
 
   for (const suite of ['ui-lint', 'ui-proof']) {
     test(`A7: ${p.name} the existing ${suite} suite passes`, () => {
-      const r = spawnSync(BASH, [`${REPO}/plugins/dforge/scripts/with-timeout`, '600', BASH, `${REPO}/tests/${p.name}/${suite}.test.sh`], { encoding: 'utf8', timeout: 660000, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+      const r = spawnSync(BASH, [`${REPO}/plugins/dagents/scripts/with-timeout`, '600', BASH, `${REPO}/tests/${p.name}/${suite}.test.sh`], { encoding: 'utf8', timeout: 660000, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
       assert.equal(r.status, 0, `${r.stdout.split('\n').filter((l) => /^FAIL|passed|failed/.test(l)).join('\n')}\n${r.stderr}`);
       assert.match(r.stdout, /\d+ passed, 0 failed/);
     });
@@ -744,15 +718,17 @@ function treeAt(rev) {
   return trees[rev];
 }
 
+// dforge 6 holds no code: a comparison with BASE reads the plugins that kept theirs.
+const CUT = (rel) => /^(plugins|tests)\/dforge\//.test(rel);
 // Shell code only: .sh files and the extensionless scripts under plugins/*/scripts.
 const isShell = (rel) => /\.sh$/.test(rel) || /^plugins\/[a-z]+\/scripts\/[a-z0-9-]+$/.test(rel);
 const isComment = (line) => /^\s*(#|\/\/|\*|\/\*)/.test(line);
 const DEFINES = /^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*[{(]?/;
 function shellFiles(root) {
-  return filesOf(root).map((f) => [f, f.slice(root.length + 1)]).filter(([, rel]) => /^(plugins|tests|scripts)\//.test(rel) && isShell(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel));
+  return filesOf(root).map((f) => [f, f.slice(root.length + 1)]).filter(([, rel]) => /^(plugins|tests|scripts)\//.test(rel) && isShell(rel) && !CUT(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel));
 }
 
-test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and no code mentions them', () => {
+test('A11: phase 1 deletes its hook scripts and libraries in dagents, and no code mentions them', () => {
   for (const p of PLUGINS) {
     for (const rel of PHASE_1_GONE) {
       if (!NO_BASE) {
@@ -765,7 +741,7 @@ test('A11: phase 1 deletes its hook scripts and libraries in both plugins, and n
   const names = PHASE_1_GONE.map((rel) => rel.slice(rel.lastIndexOf('/') + 1));
   const hits = [];
   for (const [file, rel] of filesOf(REPO).map((f) => [f, f.slice(REPO.length + 1)])) {
-    if (!/^(plugins|tests|scripts)\//.test(rel) || /\.(md|txt)$/.test(rel) || rel.startsWith('tests/fixtures/history/') || rel === 'scripts/plugin-pairs.json' || SELF_FILES.includes(rel)) continue;
+    if (!/^(plugins|tests|scripts)\//.test(rel) || /\.(md|txt)$/.test(rel) || rel.startsWith('tests/fixtures/history/') || SELF_FILES.includes(rel)) continue;
     readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
       if (isComment(line)) return;
       for (const name of names) if (line.includes(name)) hits.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`);
@@ -801,7 +777,7 @@ test('A11: no shell script, library or test references a bash function that phas
   // Every code file: a test in node that runs a function through bash -c calls it too.
   const anyCode = (root) => filesOf(root).filter((file) => {
     const rel = file.slice(root.length + 1);
-    return /^(plugins|tests|scripts)\//.test(rel) && !/\.(md|txt|json|png)$/.test(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel);
+    return /^(plugins|tests|scripts)\//.test(rel) && !/\.(md|txt|json|png)$/.test(rel) && !CUT(rel) && !rel.startsWith('tests/fixtures/history/') && !SELF_FILES.includes(rel);
   });
   const baseDefs = defs(treeAt(BASE));
   const headDefs = defs(REPO);
@@ -863,7 +839,7 @@ function runSuite(file) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const command = file.endsWith('.sh')
-    ? [BASH, [`${REPO}/plugins/dforge/scripts/with-timeout`, '1100', BASH, `${REPO}/${file}`]]
+    ? [BASH, [`${REPO}/plugins/dagents/scripts/with-timeout`, '1100', BASH, `${REPO}/${file}`]]
     : [process.execPath, ['--test', `${REPO}/${file}`]];
   return new Promise((resolve) => {
     const child = spawn(command[0], command[1], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env });
@@ -886,15 +862,6 @@ async function runAll(files, jobs = Number(process.env.A2_JOBS) || 3) {
   }));
   return results;
 }
-
-test('A2: every suite that names a dforge hook script or runs a hook registration passes', { timeout: 14400000, skip: SUITES_ALONE }, async () => {
-  const files = hookSuites((f) => !f.startsWith('tests/dagents/'));
-  assert.ok(files.length >= 20, `found ${files.length} suites`);
-  const results = await runAll(files);
-  const failed = results.filter((r) => r.status !== 0);
-  console.log(`A2 dforge: ${results.length} suites, ${failed.length} failed`);
-  assert.deepEqual(failed.map((r) => `${r.file} (exit ${r.status}): ${r.failures.join(' | ')}`), []);
-});
 
 test('A2: every suite that names a dagents hook script or runs a hook registration passes', { timeout: 14400000, skip: SUITES_ALONE }, async () => {
   const files = hookSuites((f) => f.startsWith('tests/dagents/'));

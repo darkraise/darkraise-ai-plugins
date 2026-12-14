@@ -10,8 +10,8 @@ import { MAP } from '../scripts/check-twins.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts/check-twins.mjs');
 
-const SHELL = 'plugins/dforge/scripts/lib/session-live.sh';
-const MODULE = 'plugins/dforge/scripts/lib/core/session.mjs';
+const SHELL = 'plugins/dagents/scripts/lib/session-live.sh';
+const MODULE = 'plugins/dagents/scripts/lib/core/session.mjs';
 const MISSING = `check-twins: ${SHELL} changed without ${MAP[SHELL].join(', ')}\n`;
 
 function git(dir, ...args) {
@@ -47,8 +47,8 @@ function mapped() {
 test('a recorded shell change needs its module, recording or exemption', () => {
   const { dir, base } = mapped();
   try {
-    const plan = 'plugins/dforge/scripts/lib/plan.sh';
-    const recorded = ['darwin', 'linux', 'win32'].map(os => `tests/dforge/core/fixtures/recorded/plan-register.${os}.json`);
+    const plan = 'plugins/dagents/scripts/lib/plan.sh';
+    const recorded = ['darwin', 'linux', 'win32'].map(os => `tests/dagents/core/fixtures/recorded/plan-register.${os}.json`);
     const run = (name, files, message) => {
       git(dir, 'switch', '-q', '-c', name, base);
       return twins(base, commit(dir, files, message), dir);
@@ -56,7 +56,7 @@ test('a recorded shell change needs its module, recording or exemption', () => {
     let r = run('plan-only', { [plan]: 'shell\n' }, 'plan only');
     assert.equal(r.status, 1, r.stderr);
     const named = r.stdout.replace(/\n$/, '').replace(`check-twins: ${plan} changed without `, '').split(', ');
-    assert.ok(named.includes('plugins/dforge/scripts/lib/core/plan.mjs'), r.stdout);
+    assert.ok(named.includes('plugins/dagents/scripts/lib/core/plan.mjs'), r.stdout);
     for (const path of recorded) assert.ok(named.includes(path), `${path}: ${r.stdout}`);
     r = run('plan-recorded', { [plan]: 'shell\n', [recorded[1]]: '{}\n' }, 'plan and its recording');
     assert.deepEqual([r.status, r.stdout], [0, ''], r.stderr);
@@ -71,18 +71,18 @@ test('a plugin with core tests and no recordings stops the check', () => {
   const dir = mkdtempSync(join(tmpdir(), 'check-twins-bare-'));
   try {
     mkdirSync(join(dir, 'scripts'));
-    mkdirSync(join(dir, 'tests/dforge/core'), { recursive: true });
+    mkdirSync(join(dir, 'tests/dagents/core'), { recursive: true });
     writeFileSync(join(dir, 'scripts/check-twins.mjs'), readFileSync(script));
     const r = spawnSync(process.execPath, [join(dir, 'scripts/check-twins.mjs'), 'HEAD'], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.notEqual(r.status, 0, r.stdout);
-    assert.match(r.stderr, /check-twins: tests\/dforge\/core\/fixtures\/recorded is missing/);
+    assert.match(r.stderr, /check-twins: tests\/dagents\/core\/fixtures\/recorded is missing/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('no row is keyed by the entry scripts', () => {
-  for (const plugin of ['dforge', 'dagents']) {
+  for (const plugin of ['dagents']) {
     for (const name of ['auto-run', 'next-step']) assert.equal(MAP[`plugins/${plugin}/scripts/${name}`], undefined, `${plugin} ${name}`);
   }
 });
@@ -101,13 +101,10 @@ test('ranges', () => {
     expect(base, commit(dir, { [SHELL]: 'shell\n' }, 'shell only'), 1, MISSING);
 
     branch('unrelated-module');
-    expect(base, commit(dir, { [SHELL]: 'shell\n', 'plugins/dforge/scripts/lib/core/paths.mjs': 'paths\n' }, 'beside paths.mjs'), 1, MISSING);
-
-    branch('other-plugin');
-    expect(base, commit(dir, { [SHELL]: 'shell\n', 'plugins/dagents/scripts/lib/core/session.mjs': 'dagents\n' }, 'beside dagents'), 1, MISSING);
+    expect(base, commit(dir, { [SHELL]: 'shell\n', 'plugins/dagents/scripts/lib/core/paths.mjs': 'paths\n' }, 'beside paths.mjs'), 1, MISSING);
 
     branch('exempt-other');
-    expect(base, commit(dir, { [SHELL]: 'shell\n' }, 'shell\n\nTwin-exempt: plugins/dforge/scripts/lib/plan.sh — a comment only'), 1, MISSING);
+    expect(base, commit(dir, { [SHELL]: 'shell\n' }, 'shell\n\nTwin-exempt: plugins/dagents/scripts/lib/plan.sh — a comment only'), 1, MISSING);
 
     branch('exempt-no-reason');
     expect(base, commit(dir, { [SHELL]: 'shell\n' }, `shell\n\nTwin-exempt: ${SHELL} —`), 1, MISSING);
@@ -142,7 +139,7 @@ test('ranges', () => {
     expect(base, base, 0, '');
 
     branch('renamed');
-    git(dir, 'mv', SHELL, 'plugins/dforge/scripts/lib/session-alive.sh');
+    git(dir, 'mv', SHELL, 'plugins/dagents/scripts/lib/session-alive.sh');
     expect(base, commit(dir, {}, 'rename'), 1, MISSING);
 
     expect('deadbeef', base, 1, 'check-twins: cannot read FROM deadbeef\n');
@@ -165,7 +162,7 @@ function headerNames(text) {
 
 test('map matches headers', () => {
   const named = new Set();
-  for (const plugin of ['dforge', 'dagents']) {
+  for (const plugin of ['dagents']) {
     const core = `plugins/${plugin}/scripts/lib/core`;
     for (const file of readdirSync(join(root, core)).filter(name => name.endsWith('.mjs'))) {
       for (const name of headerNames(readFileSync(join(root, core, file), 'utf8'))) {
@@ -177,7 +174,6 @@ test('map matches headers', () => {
       }
     }
   }
-  assert.ok(named.has('plugins/dforge/scripts/lib/session-live.sh'));
   assert.ok(named.has('plugins/dagents/scripts/lib/session-live.sh'));
   for (const [shell, modules] of Object.entries(MAP)) {
     assert.ok(modules.length > 0, shell);

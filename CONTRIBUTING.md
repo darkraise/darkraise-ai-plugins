@@ -51,7 +51,6 @@ node scripts/test-all.mjs
 node scripts/test-all.mjs --plugin dagents
 claude plugin validate .
 claude plugin validate plugins/<plugin>
-claude plugin test plugins/dforge
 claude plugin test plugins/dagents
 claude plugin test plugins/dflow
 ```
@@ -64,8 +63,8 @@ count, and `--jobs 1` runs the suites in order with their output streamed.
 On Windows a suite's limit is multiplied by the number running at a time.
 Unset `CLAUDE_CONFIG_DIR` first, since a value leaking in from
 your shell changes the budget tests. A suite that runs against the real home
-directory sets `DFORGE_NO_SETTINGS=1`, under which every `dforge_setting`
-answers its default without reading `~/.dforge/config.json`. Installation and upgrade tests use
+directory sets `DAGENTS_NO_SETTINGS=1`, under which every `dagents_setting`
+answers its default without reading `~/.dagents/config.json`. Installation and upgrade tests use
 disposable profiles, caches and Git repositories; they must never modify your
 installed plugins or call a paid model.
 
@@ -75,7 +74,7 @@ CI runs at two scopes. Each push runs the Linux suites and one Windows job,
 suites run as three jobs beside `validate`, and dagents' as two beside
 `validate-dagents`; the homelab runner takes them in those two jobs. The full run comes nightly at
 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the Linux
-suites and every Windows shard, 9 for the main suite and 8 under
+suites and every Windows shard, 3 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
 without running it), each uploading its JUnit timings as an artifact, plus
 the core Node tests on macOS. A push to `main` whose every job passed
@@ -97,9 +96,10 @@ raised or the suite is split.
 
 Add a test with a behavior change, and write it first: watch it fail for the
 expected reason, then make it pass. Put each test at the lowest layer that can
-fail for the change. dforge's shell suites live in
-`tests/dforge/*.test.sh` and print one `ok` or `FAIL` line per check,
-ending with a `N passed, M failed` line.
+fail for the change. dagents' shell suites live in
+`tests/dagents/*.test.sh` and print one `ok` or `FAIL` line per check,
+ending with a `N passed, M failed` line; dforge 6's text checks are
+`tests/dforge/skills.test.mjs`.
 
 ## Pull requests
 

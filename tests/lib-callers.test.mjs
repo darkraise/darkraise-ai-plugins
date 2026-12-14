@@ -17,7 +17,7 @@ const UNCALLED = {
 // Stop and edit hooks.
 const DELETED = {
   dforge: [
-    'spec_plans', '_spec_plan_files',
+    'spec_plans', '_spec_plan_files', 'plan_heavy',
     'ar_is_stale',
     'ar_path_cache', 'ar_run_primary', 'ar_log_file', 'ar_refusal', '_ar_lock_json', '_ar_lock_stranded',
     'ar_lock_refusal', 'ar_lock_notice', '_ar_checkout_top', 'ar_binding_write', 'ar_binding_around', '_ar_binding_rollback',

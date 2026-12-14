@@ -55,23 +55,6 @@ function pluginMap(plugin, entries) {
 const same = names => names.map(name => [[`lib/${name}.sh`], [name]]);
 
 export const MAP = {
-  ...pluginMap('dforge', [
-    [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
-    [['lib/auto-run.sh'], ['auto-run', 'session', 'context', 'preflight']],
-    [['lib/session-live.sh', 'lib/session-state.sh'], ['session']],
-    [['lib/finish-lock.sh'], ['finish-lock']],
-    [['lib/lock.sh'], ['lock']],
-    [['lib/roots.sh', 'lib/dforge-dir.sh'], ['plan', 'stores']],
-    [['lib/plan.sh'], ['plan']],
-    [['lib/stand-down.sh'], ['hook-input']],
-    [['lib/turn-refs.sh'], ['turn-refs']],
-    [['lib/fast-mode.sh'], ['fast-mode']],
-    [['lib/ask-marker.sh'], ['endings']],
-    [['lib/context.sh', 'lib/dforge-env.sh'], ['context']],
-    [['lib/seams.sh'], ['env']],
-    [['lib/native-path.sh'], ['paths', 'workspace']],
-    ...same(['register', 'roadmap', 'ui-ux', 'usage-marker', 'workspace']),
-  ]),
   ...pluginMap('dagents', [
     [['in-flight', 'lib/in-flight.sh'], ['in-flight']],
     [['lib/auto-run.sh'], ['auto-run', 'session', 'context']],

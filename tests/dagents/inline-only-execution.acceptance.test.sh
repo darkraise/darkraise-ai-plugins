@@ -347,8 +347,6 @@ if selected A13; then
         out=$(cd "$REPO_ROOT" && HOME="$ORIG_HOME" "$TIMEOUT_BIN" 90 "$CLAUDE_BIN" plugin validate "plugins/$p" 2>&1); rc=$?
         check "A13: claude plugin validate passes on plugins/$p" "$rc" "0"
       done
-      out=$(cd "$REPO_ROOT" && HOME="$ORIG_HOME" "$TIMEOUT_BIN" 300 "$CLAUDE_BIN" plugin test plugins/dforge 2>&1); rc=$?
-      check "A13: claude plugin test plugins/dagents passes" "$rc" "0"
     else
       printf 'skip - A13: no claude CLI at %s\n' "$CLAUDE_BIN"
     fi
