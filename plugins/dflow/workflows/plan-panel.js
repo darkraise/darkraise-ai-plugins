@@ -9,8 +9,10 @@ export const meta = {
 }
 
 const input = args || {}
-if (!input.plan || !Array.isArray(input.lenses) || !input.lenses.length) {
-  throw new Error('plan-panel needs args: { plan: "<plan path>", lenses: ["requirements", "design", …] }')
+// The reviewers run in the project, so the lens texts are named by a path
+// they can open: the plan skill passes it.
+if (!input.plan || !input.panel || !Array.isArray(input.lenses) || !input.lenses.length) {
+  throw new Error('plan-panel needs args: { plan: "<plan path>", panel: "<path of the plan skill\'s panel.md>", lenses: ["requirements", "design", …] }')
 }
 
 const SUMMARY = {
@@ -32,7 +34,7 @@ const VERDICTS = {
 
 phase('Lenses')
 const results = await parallel(input.lenses.map(lens => () => agent(
-  `Review the plan document at ${input.plan} through one lens. Read the heading \`## ${lens}\` of skills/plan/panel.md in the dflow plugin: it says what this lens asks. Read the plan and the code it names; edit nothing. Record each finding against the plan's path and line with \`dflow review add --file ${input.plan} --line <n> --severity blocking|should|nit --claim "<…>" --breaks "<…>" --quote "<exact plan text>" --lens ${lens}\`, or with --cmd when a command shows it. Return the ids you recorded.`,
+  `Review the plan document at ${input.plan} through one lens. Read the heading \`## ${lens}\` of ${input.panel}: it says what this lens asks. Read the plan and the code it names; edit nothing. Record each finding against the plan's path and line with \`dflow review add --file ${input.plan} --line <n> --severity blocking|should|nit --claim "<…>" --breaks "<…>" --quote "<exact plan text>" --lens ${lens}\`, or with --cmd when a command shows it. Return the ids you recorded.`,
   { label: `lens:${lens}`, phase: 'Lenses', agentType: 'dflow:reviewer', model: 'opus', effort: 'high', schema: SUMMARY },
 )))
 

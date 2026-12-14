@@ -44,10 +44,12 @@ function sameCommand(run, gate) {
 //   unaffected  it names paths, and this branch changes none of them
 //   failed      its last run failed
 //   due         it has to run
-// A gate marked `when: "final"` is left out unless `final` is true.
-export function gateStates(ctx, record, sha = head(ctx.root), { final = false } = {}) {
+// A gate marked `when: "final"` is left out unless `final` is true. `since`
+// is the commit "unaffected" counts from: the branch's base, or at the final
+// the programme's, so a gate only an earlier plan's files touch still runs.
+export function gateStates(ctx, record, sha = head(ctx.root), { final = false, since } = {}) {
   const dirty = uncommitted(ctx).map(entry => entry.file);
-  const base = baseCommit(ctx.root, ctx.config);
+  const base = since ?? baseCommit(ctx.root, ctx.config);
   // Gates that passed together share a commit: one comparison serves them all.
   const seen = new Map();
   const changedOf = since => {

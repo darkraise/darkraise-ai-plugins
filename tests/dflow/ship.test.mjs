@@ -343,7 +343,7 @@ test('a small plan on a milestone with another open row carries: no review, its 
   const before = rowsOf(git(root, 'show', `${base}:docs/dflow/board.md`));
   const after = rowsOf(read(root, 'docs/dflow/board.md'));
   assert.deepEqual(after.map((row, index) => row !== before[index]), [true, false]);
-  assert.match(parseBoard(read(root, 'docs/dflow/board.md')).rows[0].note, /^unreviewed [0-9a-f]{7}$/);
+  assert.equal(parseBoard(read(root, 'docs/dflow/board.md')).rows[0].note, `unreviewed ${base.slice(0, 7)}`);
   assert.deepEqual(JSON.parse(dflow(root, ['status', '--json']).stdout).carried.map(entry => entry.row), [1]);
 });
 
@@ -523,7 +523,9 @@ test('ship --final needs the final review, runs the final gates, and records the
   const { root } = finalProject(t, { config: { gates: [{ name: 'e2e', cmd: 'node suite.mjs', when: 'final' }] } });
   const base = git(root, 'merge-base', 'HEAD', 'main');
   write(root, 'suite.mjs', 'process.exit(1);\n');
-  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  const own = dflow(root, ['review', 'record', '--tier', '2']);
+  assert.match(own.stdout, /^Next: .*`dflow review pack --final`/m);
+  assert.match(dflow(root, ['status']).stdout, /^Next {4}dflow review pack --final/m);
   let result = dflow(root, ['ship', '--final']);
   assert.equal(result.status, 1);
   assert.match(result.stdout, /no final review is recorded/);
@@ -596,4 +598,56 @@ test('after a final, a new tagged row is a programme of one, and a dflow 1 row i
   assert.deepEqual(JSON.parse(dflow(root, ['review', 'pack', '--json']).stdout).carried, []);
   const pack = JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout);
   assert.deepEqual([pack.rows, pack.carried, pack.files], [[4], [], []]);
+});
+
+test('the final runs a final gate whose paths only an earlier plan of the programme changed', t => {
+  const { root } = finalProject(t, { config: { gates: [{ name: 'e2e', cmd: 'node suite.mjs', when: 'final', paths: ['two.txt'] }] } });
+  write(root, 'suite.mjs', 'import fs from "node:fs"; fs.writeFileSync(".dflow/e2e-ran", "1");\n');
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  assert.equal(dflow(root, ['review', 'record', '--final', '--tier', '2']).status, 0);
+  const shipped = dflow(root, ['ship', '--final']);
+  assert.equal(shipped.status, 0, shipped.stdout);
+  assert.ok(fs.existsSync(path.join(root, '.dflow/e2e-ran')), 'the final gate ran');
+});
+
+test('a path with a non-ASCII letter or a comma is recorded and covered as it is', t => {
+  const root = makeProject(t, {
+    board: TAGGED([['1', '[M1] Meter', '-', 'It works', 'open', '-'], ['2', '[M1] Two', 'docs/dflow/plans/2026-11-02-row2.md', 'It works', 'done', 'unreviewed 0000002'], ['3', '[M2] Later', '-', 'It works', 'open', '-']]),
+    onMain: main => carriedOnMain(main, { row: 2, file: 'café,menu.txt' }),
+  });
+  buildAll(root);
+  write(root, 'données.txt', 'x\n');
+  git(root, 'add', 'données.txt');
+  git(root, 'commit', '-q', '-m', 'feat: data');
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--json']).stdout);
+  assert.ok(pack.files.some(entry => entry.file === 'café,menu.txt'), JSON.stringify(pack.files));
+  assert.ok(pack.files.some(entry => entry.file === 'données.txt'), JSON.stringify(pack.files));
+  assert.equal(dflow(root, ['review', 'record', '--tier', '2']).status, 0);
+  assert.equal(dflow(root, ['ship']).status, 0);
+  assert.match(parsePlan(read(root, PLAN_FILE)).fields.range, /; données\.txt, src\/limit\.mjs, src\/meter\.mjs$/);
+});
+
+test('an Interfaces path written from inside a package still reaches the final pack', t => {
+  const root = makeProject(t, {
+    plan: PLAN.replace('**Board:** 1', '**Board:** 3'),
+    board: TAGGED([['1', '[M1] One', planOf(1), 'It works', 'done', 'shipped 2026-11-01'], ['3', '[M1] Meter', '-', 'It works', 'open', '-']]),
+    onMain: main => {
+      write(main, 'packages/meter/core/api.mjs', 'api\n');
+      git(main, 'add', '-A');
+      git(main, 'commit', '-q', '-m', 'chore: a package');
+      shippedOnMain(main, { row: 1, files: ['one.txt'], design: '\n- Interfaces: `core/api.mjs` exports `read()`' });
+    },
+  });
+  buildAll(root);
+  write(root, 'packages/meter/core/api.mjs', 'api changed\n');
+  git(root, 'commit', '-q', '-am', 'fix: the api');
+  const pack = JSON.parse(dflow(root, ['review', 'pack', '--final', '--json']).stdout);
+  assert.deepEqual(pack.files.map(entry => entry.file), ['packages/meter/core/api.mjs']);
+});
+
+test('ship refuses a gate CI cannot run that gives no reason, even when nothing makes it due', t => {
+  const root = readyToShip(t, { config: { gates: [{ name: 'perf', cmd: 'node probe.mjs', ci: false, paths: ['bench/'] }] } });
+  const checked = dflow(root, ['ship', '--check']);
+  assert.equal(checked.status, 1);
+  assert.match(checked.stdout, /gate perf has "ci": false but no "why"/);
 });

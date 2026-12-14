@@ -4,6 +4,7 @@ import { addFinding, buildPack, checkpoint, factLines, finalScope, findingLine, 
 import { appendEvent, loadState, planState, updateState } from '../state.mjs';
 import { loadFindings, refreshHud } from '../status.mjs';
 import { LENSES, planHash } from '../plan.mjs';
+import { lastOfProgramme } from '../carry.mjs';
 import { fail, nowIso, readText } from '../util.mjs';
 import { requireActive } from './next.mjs';
 
@@ -226,9 +227,12 @@ function record(ctx, active, argv, out) {
   });
   appendEvent(ctx, { plan: active.slug, event: final ? 'final-review' : 'review', tier });
   out(`Recorded a tier ${tier}${final ? ' final' : ''} review of ${relative(ctx.root, active.file)} at ${entry.sha.slice(0, 7)}.`);
+  // On the programme's last row the final review follows the plan's own.
+  const { row, rows } = milestoneOf(ctx, active);
+  if (!final && lastOfProgramme(ctx, rows, row)) out('Next: the final review of the programme: `dflow review pack --final` (the dflow:review skill, The final), then `dflow ship --final`.');
   // Shipping closes the plan and promotes its decisions, so by default the
   // owner sees the review before it happens.
-  out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
+  else out(ctx.config.autoShip ? 'Next: continue with the dflow:ship skill.' : 'Next: report the review to the owner and end your turn; shipping is their call (/dflow:ship).');
   refreshHud(ctx);
   return 0;
 }

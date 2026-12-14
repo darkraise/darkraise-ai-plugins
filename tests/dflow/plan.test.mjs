@@ -115,5 +115,7 @@ test('lint asks an unapproved plan for its Asked line and lets an approved one w
   const bare = PLAN.replace(/^\*\*Asked:\*\*.*\n/m, '');
   assert.ok(lintPlan(parsePlan(bare)).errors.some(error => /Asked/.test(error)));
   assert.ok(!lintPlan(parsePlan(PLAN)).errors.some(error => /Asked/.test(error)));
+  // The template's numbered placeholder is still empty.
+  assert.ok(lintPlan(parsePlan(PLAN.replace(/^\*\*Asked:\*\*.*$/m, '**Asked:** 1. …'))).errors.some(error => /Asked/.test(error)));
   assert.ok(!lintPlan(parsePlan(setField(bare, 'Approved', '2026-11-01'))).errors.some(error => /Asked/.test(error)));
 });

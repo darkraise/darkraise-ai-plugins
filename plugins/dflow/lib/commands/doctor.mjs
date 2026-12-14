@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintBoard, parseBoard } from '../board.mjs';
-import { namedRows, planFields } from '../carry.mjs';
+import { namedRows, planFields, programme, rowList } from '../carry.mjs';
 import { fenceFlags, lintPlan, splitLines } from '../plan.mjs';
 import { openPlans } from '../status.mjs';
 import { backticked, readText } from '../util.mjs';
@@ -41,6 +41,12 @@ function noteProblems(ctx, rows) {
     const says = /\bunreviewed\b/.test(row.note);
     if (says && reviewed) problems.push(`board row ${row.number}: its Note says unreviewed, but a **Reviewed:** or **Final:** line names it; correct the Note on the default branch`);
     else if (fields.carried === 'yes' && !reviewed && !says) problems.push(`board row ${row.number}: ${row.assigned} shipped carried and no review names it, but its Note does not say unreviewed`);
+  }
+  // Two last rows shipped side by side each saw the other open, so neither
+  // ran the final.
+  const members = programme(ctx, rows);
+  if (members.length && members.every(row => row.state === 'done')) {
+    problems.push(`the programme of rows ${rowList(members.map(row => row.number))} is done, but no **Final:** names it: add a tagged row whose plan runs /dflow:review --final and dflow ship --final`);
   }
   return problems;
 }

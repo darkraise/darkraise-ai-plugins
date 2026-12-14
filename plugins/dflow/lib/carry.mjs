@@ -10,20 +10,27 @@ export const docsMarkdown = file => file.startsWith('docs/dflow/') && file.endsW
 // under docs/dflow/; within `files` when given.
 export function diffStat(ctx, base, files) {
   if (files && !files.length) return [];
-  const output = gitOut(ctx.root, ['diff', '--numstat', '--no-renames', `${base}..HEAD`, '--', ...(files ?? ['.'])]);
+  const output = gitOut(ctx.root, ['diff', '--numstat', '-z', '--no-renames', `${base}..HEAD`, '--', ...(files ?? ['.'])]);
   if (output === null) fail(`git cannot diff ${base}..HEAD; the base a review counts from has to exist`);
-  return output.split('\n').filter(Boolean).map(line => {
-    const [added, deleted, file] = line.split('\t');
-    return { file, added: Number(added) || 0, deleted: Number(deleted) || 0 };
-  }).filter(entry => !docsMarkdown(entry.file));
+  return parseNumstat(output).filter(entry => !docsMarkdown(entry.file));
+}
+
+// `git diff --numstat -z`: one `added\tdeleted\tpath` record per NUL, the
+// path unquoted whatever letters it holds.
+export function parseNumstat(output) {
+  return output.split('\0').filter(Boolean).map(record => {
+    const [added, deleted, ...file] = record.replace(/^\n/, '').split('\t');
+    return { file: file.join('\t'), added: Number(added) || 0, deleted: Number(deleted) || 0 };
+  });
 }
 
 export const lineCount = stat => stat.reduce((sum, entry) => sum + entry.added + entry.deleted, 0);
 
-// `**Range:** base <sha>; <file>, <file>` as dflow ship writes it.
+// `**Range:** base <sha>; <file>, <file>` as dflow ship writes it. Files are
+// separated by a comma and a space, so a comma inside a name survives.
 export function readRange(value) {
   const match = /^base ([0-9a-f]{7,40});[ \t]*(.*)$/.exec(value ?? '');
-  return match ? { base: match[1], files: match[2].split(',').map(file => file.trim()).filter(Boolean) } : null;
+  return match ? { base: match[1], files: match[2].split(', ').map(file => file.trim()).filter(Boolean) } : null;
 }
 
 export function formatRange(base, files) {

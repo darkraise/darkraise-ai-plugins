@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { amendedAcceptance, approvedPlan } from './approval.mjs';
 import { parseBoard } from './board.mjs';
-import { carriedPlans, diffStat, lastOfProgramme, lineCount, programme, readRange, rowList } from './carry.mjs';
+import { carriedPlans, diffStat, lastOfProgramme, lineCount, parseNumstat, programme, readRange, rowList } from './carry.mjs';
 import { parsePlan, sectionText } from './plan.mjs';
 import { baseCommit, relative } from './repo.mjs';
 import { findingsFile, loadFindings } from './status.mjs';
@@ -21,13 +21,10 @@ export function reviewRange(ctx, active) {
 }
 
 function numstat(ctx, range) {
-  const output = gitOut(ctx.root, ['diff', '--numstat', '--no-renames', `${range.base}..${range.head}`, '--', '.', OWN]);
+  const output = gitOut(ctx.root, ['diff', '--numstat', '-z', '--no-renames', `${range.base}..${range.head}`, '--', '.', OWN]);
   // An empty answer would understate the change and so the review tier.
   if (output === null) fail(`git cannot diff ${range.base}..${range.head}; the commits a review covers have to exist`);
-  return output.split('\n').filter(Boolean).map(line => {
-    const [added, deleted, file] = line.split('\t');
-    return { file, added: Number(added) || 0, deleted: Number(deleted) || 0 };
-  });
+  return parseNumstat(output);
 }
 
 // The plan's board row, the other rows of its milestone, and every row.
@@ -165,6 +162,19 @@ export function interfaceFiles(plan) {
   return files;
 }
 
+// The repository paths the named files stand for: a name that is no tracked
+// path, such as one written from inside a package, is the one tracked path
+// that ends with it.
+function tracked(ctx, names) {
+  const files = gitList(ctx.root, ['ls-files', '-z']);
+  const known = new Set(files);
+  return names.flatMap(name => {
+    if (known.has(name)) return [name];
+    const matches = files.filter(file => file.endsWith(`/${name}`));
+    return matches.length === 1 ? matches : [name];
+  });
+}
+
 // The final review of the programme, run on its last open row: from the
 // oldest base of the programme's plans, the files more than one plan changed
 // and the files their Designs name as interfaces, plus, whole, every carried
@@ -188,7 +198,7 @@ export function finalScope(ctx, active) {
   const carried = carriedPlans(ctx, members.filter(member => member.number !== row.number));
   const wanted = new Set([
     ...[...counts].filter(([, count]) => count > 1).map(([file]) => file),
-    ...plans.flatMap(entry => interfaceFiles(entry.parsed)),
+    ...tracked(ctx, plans.flatMap(entry => interfaceFiles(entry.parsed))),
     ...carried.flatMap(entry => entry.files),
   ]);
   const files = diffStat(ctx, base, [...wanted]);

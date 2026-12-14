@@ -73,7 +73,8 @@ test('add validates a finding and a quote must be in the file', t => {
   assert.match(dflow(root, [...base, '--cmd', 'node probe.mjs']).stdout, /^F2 recorded/);
   const status = JSON.parse(dflow(root, ['status', '--json']).stdout);
   assert.deepEqual([status.review.open, status.review.blocking], [2, 2]);
-  assert.match(status.next, /fix 2 blocking finding/);
+  // The HUD draws the Next line, which carries no finding count.
+  assert.equal(status.next, 'fix the blocking findings (dflow review list), then dflow review verify');
 });
 
 test('verify never runs a reviewer\'s command; the session runs it and records the exit status with check', t => {
