@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, setField, setVerify, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
+import { appendLog, blockedTasks, lintPlan, nextTask, parsePlan, setField, taskStates, tickTask } from '../../plugins/dflow/lib/plan.mjs';
 import { matchesPath } from '../../plugins/dflow/lib/util.mjs';
 import { PLAN } from './helpers.mjs';
 
@@ -66,9 +66,6 @@ test('edits change only their own lines', () => {
   const approved = setField(PLAN, 'Approved', '2026-11-12');
   assert.equal(parsePlan(approved).fields.approved, '2026-11-12');
   assert.equal(parsePlan(setField(approved, 'Approved', '2026-11-13')).fields.approved, '2026-11-13');
-  const amended = parsePlan(setVerify(PLAN, 1, ['node a.mjs', 'node b.mjs']));
-  assert.deepEqual(amended.tasks[0].verify, ['node a.mjs', 'node b.mjs']);
-  assert.deepEqual(amended.tasks[1].verify, ['node verify2.mjs']);
   const logged = parsePlan(appendLog(appendLog(PLAN, { date: '2026-11-12', task: null, kind: 'D', message: 'one' }), { date: '2026-11-12', task: 2, kind: 'G', message: 'two' }));
   assert.deepEqual(logged.log.map(entry => [entry.task, entry.kind, entry.text]), [[null, 'D', 'one'], [2, 'G', 'two']]);
 });
@@ -91,8 +88,3 @@ test('a heading at the task level that is not a task ends the task', () => {
   assert.equal(tickTask(PLAN.replace('## Log', '### Rollout checklist\n- [ ] announce it\n\n## Log'), 2).includes('- [ ] announce it'), true);
 });
 
-test('a verify step can be added to a task that has none', () => {
-  const bare = PLAN.replace('- [ ] Verify: `node verify2.mjs`\n', '');
-  assert.deepEqual(parsePlan(setVerify(bare, 2, ['node v.mjs'])).tasks[1].verify, ['node v.mjs']);
-  assert.deepEqual(parsePlan(setVerify(bare, 2, ['node v.mjs'])).tasks[0].verify, ['node verify1.mjs']);
-});

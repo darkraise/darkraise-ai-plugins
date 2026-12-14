@@ -269,23 +269,6 @@ export function appendLog(text, { date, task, kind, message }) {
   });
 }
 
-export function setVerify(text, number, commands) {
-  const task = parsePlan(text).tasks.find(candidate => candidate.number === number);
-  const verifySteps = task.steps.filter(step => /^verify:/i.test(step.text));
-  return replaceLines(text, lines => {
-    // A task with no verify step gets one after its last step, or after its
-    // last non-blank line when it has no steps at all.
-    let first = verifySteps[0]?.line - 1;
-    if (verifySteps.length === 0) {
-      first = task.steps.length ? task.steps.at(-1).line : task.endLine;
-      while (!task.steps.length && first > task.line && lines[first - 1].trim() === '') first -= 1;
-    }
-    const indent = verifySteps.length ? /^[ \t]*/.exec(lines[first])[0] : '';
-    for (const step of [...verifySteps].reverse()) lines.splice(step.line - 1, 1);
-    lines.splice(first, 0, ...commands.map(command => `${indent}- [ ] Verify: \`${command}\``));
-  });
-}
-
 export function sectionText(plan, name, limit = Infinity) {
   const section = plan.sections[name];
   if (!section) return [];
