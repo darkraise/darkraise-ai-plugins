@@ -88,6 +88,7 @@ type World = {
   listed: number
   /** Every write of the agents' count, with how long it lasts. */
   agentSets: { value: any; lasts: unknown }[]
+  waitingSets: { value: any; lasts: unknown }[]
   /** Resolves a foreground call the test holds open, by its command or description. */
   finish: Record<string, (result?: unknown) => void>
   /** The test's engine, for the events the kit does not raise by itself. */
@@ -265,6 +266,7 @@ function world(on: any, given: Given = {}): World {
     agents: [],
     listed: 0,
     agentSets: [],
+    waitingSets: [],
     finish: {},
     engine: null,
     ...given,
@@ -289,6 +291,10 @@ function world(on: any, given: Given = {}): World {
   })
   on('state.set', { plugin: 'dforge', key: 'agents' }, (_: unknown, e: any, next: any) => {
     w.agentSets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('state.set', { plugin: 'dforge', key: 'waiting' }, (_: unknown, e: any, next: any) => {
+    w.waitingSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
   on('agent.list', () => {
@@ -2123,10 +2129,14 @@ test("waiting: a cleared conversation waits for nothing of the last one's", asyn
 
 test("waiting: a command's text is never stored", async ($, on) => {
   const w = world(on)
-  await opened($)
+  const pane = await opened($)
   await leaves($, w, [background('b1', 'deploy --token s3cret')])
   await w.clock.advance(5000)
+  expect((await waitText(pane)).join('')).toContain('deploy --token s3cret')
   expect(JSON.stringify([w.stored, w.agentSets, w.tokenSets])).not.toContain('s3cret')
+  // The one value that holds it is the session's own: no write of it lasts.
+  expect(JSON.stringify(w.waitingSets)).toContain('s3cret')
+  for (const one of w.waitingSets) expect(one.lasts).toBe(undefined)
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {

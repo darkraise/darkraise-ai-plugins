@@ -285,7 +285,7 @@ test('D16: planning asks where to build beside how, in the words the cockpit hea
 
 test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the move', () => {
   const text = flatText('skills/planning/worktree.md');
-  const steps = ['git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD', 'info/exclude', '`**Worktree:** .claude/worktrees/<name>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
+  const steps = ['git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<name>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
   assert.match(text, /named `<name>\.\*`, with the dot/);
   assert.match(text, /always relative to the main checkout/);
@@ -297,12 +297,29 @@ test('D16: the worktree is made in order: the checkout, the line and the copy, t
 test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /a merge, a pull request, or leaving the branch/);
-  const steps = ['Take the Worktree line out', '`ExitWorktree` with `keep`', 'aside', 'git merge', 'ignored files', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  const steps = ['Take the Worktree line out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<name>`\)/);
   assert.match(closing, /before the branch is pushed/);
-  for (const skill of ['using-dforge', 'verifying']) assert.match(flatText(`skills/${skill}/SKILL.md`), /worktree\.md, "Close it"/, skill);
+  assert.match(closing, /one by one/);
+  assert.match(closing, /Never force a removal/);
+});
+
+test('D16: the session itself lands an accepted worktree by the steps, and hands the owner no bare merge', () => {
+  for (const skill of ['using-dforge', 'verifying']) {
+    const text = flatText(`skills/${skill}/SKILL.md`);
+    assert.match(text, /read dforge:planning's worktree\.md and take the steps of "Close it" yourself, `ExitWorktree` among them/, skill);
+    assert.match(text, /a bare `git merge` and `git worktree remove` lose the plan's ignored files/, skill);
+  }
+});
+
+test("D16, D17: the worktrees' folder hides itself from git, with no write into .git that a host would ask about", () => {
+  for (const path of ['skills/planning/worktree.md', 'skills/using-dforge/parallel.md']) {
+    const text = flatText(path);
+    assert.match(text, /write `\*` to `\.claude\/worktrees\/\.gitignore`/, path);
+    assert.doesNotMatch(text, /info\/exclude/, path);
+  }
 });
 
 test('D16: a plan is built only where it lives, and a lost worktree is the owner\'s to settle', () => {
@@ -344,7 +361,7 @@ test('D17: a group is marked, dispatched from one commit, merged one by one and 
   assert.match(steps, /name no model/);
   for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<plan name>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
   assert.match(steps, /`<plan name>` is the plan's file name without `\.md`/);
-  assert.ok(steps.indexOf('info/exclude') > 0 && steps.indexOf('info/exclude') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
+  assert.ok(steps.indexOf('.claude/worktrees/.gitignore') > 0 && steps.indexOf('.claude/worktrees/.gitignore') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
   assert.match(steps, /git merge --abort/);
   assert.match(steps, /the `worktree-agent-…` one the host made/);
   assert.match(steps, /Hand off only after the whole group/);

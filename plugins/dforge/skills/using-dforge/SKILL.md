@@ -80,8 +80,10 @@ Nothing checks these while you build; the Verify step does.
 When the owner accepts the report or gives the plan up, write
 `**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
 handoff note if there is one. Only the owner closes a plan; one whose report is
-clean is closed without the line. A plan built in a worktree also has a branch
-to land: dforge:planning's worktree.md, "Close it".
+clean is closed without the line. To land a plan built in a worktree, read
+dforge:planning's worktree.md and take the steps of "Close it" yourself,
+`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
+plan's ignored files.
 
 ## Questions
 

@@ -7,9 +7,8 @@ may start the same. The main checkout is the first line of `git worktree list`.
 ## Make it
 
 1. `git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD`, from the
-   main checkout. When `git check-ignore` knows no rule for the folder, add
-   `.claude/worktrees/` to the file `git rev-parse --git-path info/exclude`
-   names.
+   main checkout. When `git check-ignore` knows no rule for the folder, write
+   `*` to `.claude/worktrees/.gitignore`: it hides itself too.
 2. Write `**Worktree:** .claude/worktrees/<name>` under `**Approved:**` in the
    plan, always relative to the main checkout, and copy the plan's files to the
    same folder in the worktree. That copy is the live plan now; the one left
@@ -29,17 +28,20 @@ failed and stop: the plan is not built in the main checkout instead.
 When the owner has accepted the report, they pick: a merge, a pull request, or
 leaving the branch. Until it is merged the main checkout's copy keeps its line.
 
-1. Take the Worktree line out of the live plan. Commit that when Git tracks the
-   plan.
+1. Take the Worktree line out of the live plan. Unless Git ignores the plans
+   folder, commit all the plan's files there, the report and mockups too.
 2. `ExitWorktree` with `keep`. The rest is done from the main checkout.
 3. Move its copies of the plan's files aside, those alone that the branch brings
-   (`git diff --name-only HEAD...dforge/<name>`), then `git merge
-   dforge/<name>`. Delete them once it has succeeded, put them back if it has
-   not. The plan's files the branch did not bring, all of them when Git ignores
-   the plans folder, are copied from the worktree over the old ones.
-4. Name to the owner the other ignored files in the worktree that the install
-   did not make (`git status --short --ignored`, run there): they go with it. On
-   their word, `git worktree remove <folder>` and `git branch -d dforge/<name>`.
+   (`git diff --name-only HEAD...dforge/<name>`), then `git merge dforge/<name>`.
+   Delete the copies once it has succeeded. On a conflict `git merge --abort`,
+   put the copies back, name the files to the owner and stop. The plan's files
+   the branch did not bring, all of them when Git ignores the plans folder, are
+   copied from the worktree over the old ones.
+4. Name to the owner, one by one, the other files that only the worktree holds:
+   `git ls-files --others`, run there, less what the install made. They go with
+   it. On their word, `git worktree remove <folder>` and `git branch -d
+   dforge/<name>`. Never force a removal Git refuses unless they know what it
+   takes.
 
 For a pull request take step 1 before the branch is pushed, and the others once
 it is merged, with `git pull` in place of the merge.
