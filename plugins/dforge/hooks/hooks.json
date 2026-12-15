@@ -1,4 +1,4 @@
 {
-  "description": "Loads the cockpit mod: a read-only pane, opened with /dforge:cockpit, that shows the plan in hand, its phases and sessions, its handoff note, its verification report, its log and the context against the handoff line, and a settings view for the pane's own options.",
+  "description": "Loads the cockpit mod: a read-only pane, opened with /dforge:cockpit, that shows the account, the context against the handoff budget, the plan in hand with its phases, sessions and handoff note, its verification report and the repository's status, and a settings view for the pane's own options and the handoff budget, which it also tells the model.",
   "modules": ["./cockpit/register.tsx"]
 }

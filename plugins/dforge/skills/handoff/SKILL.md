@@ -14,8 +14,9 @@ compacts it. A compacted summary loses what a note keeps.
 At the end of a phase, never in the middle of one, when:
 
 - the plan's `## Sessions` line ends this session here;
-- the context is past about half its window (many files read, long outputs,
-  fix rounds), even if the plan put the break later;
+- the context is past the handoff budget: half the window unless the
+  cockpit's note names another (many files read, long outputs, fix rounds),
+  even if the plan put the break later;
 - the owner stops, or the work waits on something outside the session.
 
 Commit the phase first, so the note points at a clean head.
@@ -23,8 +24,8 @@ Commit the phase first, so the note points at a clean head.
 ## Write the note
 
 One note per plan, so several pieces of work can be in flight: next to the
-plan, named after it (`docs/plans/2026-05-02-export.md` hands off in
-`docs/plans/2026-05-02-export.handoff.md`). Work with no plan uses
+plan, named after it (`docs/dforge/plans/2026-05-02-export.md` hands off in
+`docs/dforge/plans/2026-05-02-export.handoff.md`). Work with no plan uses
 `HANDOFF.md` at the project root. Rewrite the whole note each time: it holds
 the current state, not a history; the plan's `## Log` keeps the decisions.
 

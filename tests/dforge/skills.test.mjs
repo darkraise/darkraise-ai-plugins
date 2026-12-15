@@ -133,3 +133,24 @@ test('the cockpit reads what the skills write: a built phase is marked (done), t
   assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>\n]*`\(done\)`[^>\n]*>/);
   assert.match(read('skills/verifying/SKILL.md'), /Write the report next to the plan as `<plan>\.verify\.md`/);
 });
+
+test('the skills and the cockpit share one plans folder and one handoff budget', async () => {
+  const { PLANS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const planning = read('skills/planning/SKILL.md');
+  const handoff = read('skills/handoff/SKILL.md');
+  const using = read('skills/using-dforge/SKILL.md');
+  assert.ok(planning.includes(`\`${PLANS_FOLDER}/\``), `planning writes plans to ${PLANS_FOLDER}/`);
+  assert.ok(handoff.includes(`\`${PLANS_FOLDER}/2026-05-02-export.handoff.md\``), `the handoff example sits in ${PLANS_FOLDER}/`);
+  for (const [name, text] of [['planning', planning], ['handoff', handoff]]) assert.doesNotMatch(text, /`docs\/plans\//, `${name} names the old folder`);
+  for (const [name, text] of [['handoff', handoff], ['using-dforge', using]]) {
+    const flat = text.replace(/\s+/g, ' ');
+    assert.ok(flat.includes("past the handoff budget: half the window unless the cockpit's note names another"), `${name} names the budget`);
+    assert.doesNotMatch(flat, /about half its window/, `${name} keeps the old line`);
+  }
+});
+
+test('A2: the cockpit command and the hooks description name no log', () => {
+  const command = frontmatter(read('commands/cockpit.md')).description;
+  const hooks = JSON.parse(read('hooks/hooks.json')).description;
+  for (const [name, text] of [['commands/cockpit.md', command], ['hooks.json', hooks]]) assert.doesNotMatch(text, /\blog\b/i, `${name}: ${text}`);
+});
