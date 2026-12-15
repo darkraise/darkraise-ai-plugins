@@ -2392,6 +2392,22 @@ test('wake-up: none in an auto run, which looks after its own session', async ($
   expect(wakeUps(w)).toEqual([])
 })
 
+test('wake-up: one in the conversation of a run that was stopped', async ($, on) => {
+  const w = await started($, on, { ttl: '1h', life: 15 })
+  await answered($, 'stop')
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect([record(w).state, wakeUps(w)]).toEqual(['stopped', [wakeWords(5, '1 shell')]])
+})
+
+test('wake-up: one after the turn that finished a run and left work, judged only when the timer is set', LONG, async ($, on) => {
+  const w = await started($, on, { ttl: '1h', life: 60 })
+  w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
+  await leaves($, w, [SERVER])
+  await w.clock.advance(50 * MINUTE)
+  expect([record(w).state, wakeUps(w)]).toEqual(['finished', [wakeWords(50, '1 shell')]])
+})
+
 test('wake-up: none in a session that is not interactive', async ($, on) => {
   const w = world(on, { ttl: '1h', life: 15 })
   w.stored.openAtStart = 'never'
