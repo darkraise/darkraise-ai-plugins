@@ -252,6 +252,8 @@ test("D16: a session that left the run's checkout stops the run, whatever it han
   assert.deepEqual(decide(run(), seen({ isMoved: true, answer: READY })), moved);
   assert.deepEqual(decide(run(), seen({ isMoved: true, answer: READY, isNoteFresh: false })), moved);
   assert.deepEqual(decide(run(), seen({ isMoved: true })), moved, 'no nudge either: it would go on elsewhere');
+  assert.deepEqual(decide(run(), seen({ isMoved: true, reason: 'error' })), moved, 'nor a retry');
+  assert.equal(decide(run(), seen({ isMoved: true, reason: 'aborted' })).kind, 'interrupted');
   assert.equal(decide(run(), seen({ isMoved: true, answer: 'Auto run stopped: Needs the key.' })).kind, 'session');
   assert.equal(decide(run(), seen({ isMoved: true, hasReport: true })).act, 'finish');
   const stopped = advance(run(), moved, NOW);

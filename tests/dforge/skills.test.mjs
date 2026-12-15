@@ -455,3 +455,36 @@ test('A2: the cockpit command and the hooks description name no log', () => {
 test("a file of the owner's that is committed since no longer stops a run", () => {
   assert.match(flatText('skills/handoff/auto-run.md'), /A file on an older such line that your prompt does not name and `git status` shows clean is theirs no longer/);
 });
+
+// ---- What the review of the flow plan left ----
+
+test("D13: CLAUDE.md asks for what a change can reach, and for no suite of an untouched plugin", () => {
+  const rules = fs.readFileSync(path.join(PLUGIN, '../../CLAUDE.md'), 'utf8').split('## Validation')[1].replace(/\s+/g, ' ');
+  assert.match(rules, /Run what the change can reach; CI runs the rest\./);
+  assert.match(rules, /For a changed plugin: its own node tests/);
+  assert.match(rules, /Everything else is CI's: a suite of an untouched plugin is not run locally\./);
+  assert.match(rules, /leave `claude plugin test` of `dflow` and `dagents` and `node scripts\/test-all\.mjs` to CI/);
+});
+
+test('D16: a start that failed leaves nothing behind that stops the next one, and removes nothing it did not make', () => {
+  const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
+  assert.match(making, /When step 1 itself fails, remove nothing/);
+  assert.match(making, /When a later step fails, take back the Worktree line, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<name>`\)/);
+});
+
+test('D16: after a squashed pull request the branch goes only when its last commit is what was merged', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /`git branch -D` then, once the merged pull request's last commit is the branch's/);
+});
+
+test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /say where it lives, or follow dforge:handoff's reconcile\.md when that folder is gone/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask then how its branch lands; an auto run asks nothing, leaves the branch and says where it is/);
+});
+
+test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
+  const text = flatText('skills/handoff/reconcile.md');
+  const merge = text.indexOf('merge and check each branch');
+  for (const step of ['**Parallel phases.**', '**Processes.**', '**Check.**', '**Log.**']) assert.ok(merge > text.indexOf(step), step);
+  assert.match(text, /Merge none of them yet/);
+});

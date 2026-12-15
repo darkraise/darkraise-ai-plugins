@@ -20,8 +20,11 @@ may start the same. The main checkout is the first line of `git worktree list`.
    (dforge:using-dforge).`
 
 Commit nothing on the owner's branch. Tell them that their uncommitted changes
-stay behind. When a step fails, take the Worktree line out again, say what
-failed and stop: the plan is not built in the main checkout instead.
+stay behind. When step 1 itself fails, remove nothing: a folder or branch of
+that name may hold work. When a later step fails, take back the Worktree line,
+the folder (`git worktree remove --force <folder>`) and the branch (`git branch
+-d dforge/<name>`). Say what failed and stop: the plan is not built in the main
+checkout instead.
 
 ## Close it
 
@@ -45,4 +48,5 @@ leaving the branch. Until it is merged the main checkout's copy keeps its line.
    unless they know what it takes.
 
 For a pull request take step 1 before the branch is pushed, and the others once
-it is merged, with `git pull` in place of the merge.
+it is merged, with `git pull` in place of the merge. After a squash `-d` refuses:
+`git branch -D` then, once the merged pull request's last commit is the branch's.
