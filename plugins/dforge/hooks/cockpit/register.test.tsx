@@ -2413,7 +2413,7 @@ test("go on: a fresh session after a stop before any hand-off still names the ow
   await w.clock.advance(SETTLE)
   expect(w.clears).toBe(2)
   expect(prompts(w).at(-1)).toBe(
-    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
   )
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])

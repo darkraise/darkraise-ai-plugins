@@ -70,6 +70,11 @@ Every asked item gets exactly one row:
 Hold every row against the item's words, not against the plan's phases: a
 phase can be finished while its item is still only half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
-demo list, the gates, and the findings fixed, listed and refuted. Do not call the work
-done while a "not verified" or "gap" row stands that the owner has not
+demo list, the gates, and the findings fixed, listed and refuted. Do not call
+the work done while a "not verified" or "gap" row stands that the owner has not
 accepted.
+
+Once the report is written, delete the plan's handoff note: the report says
+everything it did. A clean report, every asked row done and checked, no gate
+failed or still `on CI`, closes the plan by itself. Any other waits for the
+owner, whose word closes it (dforge:using-dforge, "Closing a plan").

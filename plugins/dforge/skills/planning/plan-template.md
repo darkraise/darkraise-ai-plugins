@@ -3,6 +3,7 @@
 **Asked:** 1. <item, in the owner's words> 2. <item> …
 **Panel:** <filled after the panel>
 **Approved:** <filled at approval>
+**Closed:** <filled when the owner accepts the report or gives the plan up>
 
 ## What reading the code found
 
@@ -22,7 +23,7 @@
 
 ## Phases
 
-<the build ends a phase's heading with `(done)` in the commit that finishes it>
+<the build ends a phase's heading with `(building from …)`, the head commit, when its work starts, and with `(done)` instead in the commit that finishes it>
 
 ### Phase 1: <name>
 Delivers: asked <n>, … · Changes: <files or areas>

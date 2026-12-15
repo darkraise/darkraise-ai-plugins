@@ -195,6 +195,58 @@ test('D12: known failures are listed by name, others run once at the base, and a
   assert.match(verifying, /cannot pass on this machine at all is not a local gate/);
 });
 
+// ---- Closing, one note, reconciling ----
+
+test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {
+  const template = read('skills/planning/plan-template.md');
+  assert.match(template, /\*\*Approved:\*\* <[^>\n]*>\n\*\*Closed:\*\* <[^>\n]*>\n/);
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`\*\*Closed:\*\* <date> — <why>` under `\*\*Approved:\*\*`/);
+  assert.match(rules, /accepts the report or gives the plan up/);
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /every asked row done and checked, no gate failed or still `on CI`, closes the plan by itself/);
+});
+
+test('A6: a plan has at most one note, and none once its report is written', () => {
+  const handoff = flatText('skills/handoff/SKILL.md');
+  assert.match(handoff, /At most one note per plan/);
+  assert.match(handoff, /dforge:verifying deletes the note once the report is written/);
+  assert.match(handoff, /Closing a plan deletes any note still there/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /delete its handoff note/);
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /The session that writes the report ends the run by that alone: it needs neither a note nor one of these lines/);
+});
+
+test('D3: a phase is marked when its work starts, from which commit, and whose files were open then', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`\(building from <sha7>\)`/);
+  assert.match(rules, /not committed by itself/);
+  assert.match(rules, /`Owner's files: <paths>`/);
+  assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>]*\(building from [^>]*>/);
+});
+
+test('D6: an interrupted build is taken up by reconcile.md, its steps in order', () => {
+  const skill = flatText('skills/handoff/SKILL.md');
+  assert.ok(skill.includes('[reconcile.md](reconcile.md)'));
+  assert.match(skill, /marked `\(building from …\)` that this session did not start/);
+  assert.match(skill, /description: .*interrupted/);
+  assert.ok(flatText('skills/handoff/auto-run.md').includes('[reconcile.md](reconcile.md)'));
+  const text = flatText('skills/handoff/reconcile.md');
+  const steps = ['**Git.**', '**Work.**', '**Processes.**', '**Check.**', '**Log.**'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /git rev-parse --git-path index\.lock/);
+  assert.match(text, /only when no git process runs/);
+  assert.match(text, /Throw away or redo nothing uncommitted without their word/);
+  assert.match(text, /stop one only on their word/);
+  assert.match(text, /An auto run stops none/);
+  assert.match(text, /before anything is built on the work/);
+});
+
+test('D9: a turn of an auto run may end on a command that still runs', () => {
+  assert.match(flatText('skills/handoff/auto-run.md'), /A turn may also end with neither line while a long command runs/);
+});
+
 // ---- The auto run ----
 
 test('an approved plan asks once how to build it, in the words the cockpit hears', () => {

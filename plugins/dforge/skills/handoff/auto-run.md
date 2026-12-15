@@ -15,8 +15,12 @@ The last line of your last message is one of these two, alone on its line:
   do or settle.
 
 Write the note before either line, and leave no agent or shell running. After
-the last phase, hand off; the next session runs dforge:verifying, and its
-report ends the run.
+the last phase, hand off; the next session runs dforge:verifying. The session
+that writes the report ends the run by that alone: it needs neither a note nor
+one of these lines.
+
+A turn may also end with neither line while a long command runs in the
+background: its end starts the next turn.
 
 ## What to stop for
 
@@ -53,4 +57,5 @@ When your prompt names files as the owner's, list them in the plan's `## Log`
 as `Owner's files: <paths>` and leave them alone: commit only the files your
 phases change. When it says the last session ended early, the commits after
 the head it names and every other uncommitted change are that session's work:
-read them against the plan, then finish or redo the phase in hand.
+take them up as [reconcile.md](reconcile.md) says, then finish or redo the
+phase in hand.
