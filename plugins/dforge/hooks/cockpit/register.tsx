@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import type { CockpitContext, CockpitField, CockpitLimit, CockpitOptions, CockpitShown, CockpitSnapshot, CockpitView } from '../../types'
 import { findReport, isFinished, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { PlanEntry } from './model.mjs'
-import { DEFAULTS, OPEN_AT_START, cleanFolder, escapeStep, optionsFrom, toggleCard } from './settings.mjs'
+import { DEFAULTS, ESCAPE_FOCUS, OPEN_AT_START, cleanFolder, escapeStep, optionsFrom, toggleCard } from './settings.mjs'
 import {
   CARDS,
   NARROW,
@@ -594,7 +594,11 @@ export const register: Register = on => {
     if (step === null) return next(e)
     if (step === 'close-field') await update($, fieldAtom, () => CLOSED)
     else if (step === 'settings') await showView($, 'settings')
-    else await backToCards($)
+    else await showView($, 'cards')
+    // Escape hands the keys back to the prompt even when taken: an open asked
+    // from this hook takes them again, then the ring lands where the step left (UX-4).
+    await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
+    await $.ui.focus({ requestId: PANE, key: ESCAPE_FOCUS[step] }).catch(() => undefined)
     return {}
   })
 

@@ -30,6 +30,9 @@ export function cleanFolder(text) {
   return folder.length > 1 ? folder.replace(/\/+$/, '') : folder;
 }
 
+/** Where the focus lands after each Escape step: on the control that led into what was left. */
+export const ESCAPE_FOCUS = Object.freeze({ 'close-field': 'folder-change', settings: 'options-reset', cards: 'pane-settings' });
+
 /** What Escape does in the pane: close the folder field, leave the Reset question, leave the settings; null lets the key go on. */
 export function escapeStep(view, isFieldOpen) {
   if (isFieldOpen) return 'close-field';
