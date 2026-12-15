@@ -46,7 +46,7 @@ type World = {
   failUsage: boolean
   /** While set, `vcs.detect` answers only once it resolves. */
   hold: Promise<void> | null
-  clock: { advance: (ms: number) => Promise<void> }
+  clock: { advance: (ms: number) => Promise<void>; now: () => number }
   /** What the mod told the model: the text of each row it appended, oldest first. */
   said: () => string[]
   /** What each request of `turn.step` reports it cost. */
@@ -61,6 +61,26 @@ type World = {
   denyAppend: boolean
   /** A hook beneath skips every compaction. */
   skipCompact: boolean
+  /** What `session.info` says the session is doing, and its permission mode. */
+  doing: { status: 'busy' | 'waiting' | 'idle'; waitingFor?: string }
+  mode: string
+  /** How many of the next `/clear` runs reject, and how many went through. */
+  failClears: number
+  clears: number
+  /** The prompts the mod submitted. */
+  prompts: { text: string; asUser: unknown }[]
+  dropPrompts: boolean
+  /** The line under the prompt as it stands, and the native notifications. */
+  line: string | undefined
+  notices: string[]
+  hasChannel: boolean
+  versions: Record<string, number>
+  /** The next conditional writes find that another session wrote first. */
+  missedWrites: number
+  /** What the start question's dialog resolves to. */
+  dialog: unknown
+  /** The test's engine, for the events the kit does not raise by itself. */
+  engine: any
 }
 
 const PLAN_TEXT = `# Export orders to CSV
@@ -211,6 +231,19 @@ function world(on: any, given: Given = {}): World {
     saidAtRequest: [],
     denyAppend: false,
     skipCompact: false,
+    doing: { status: 'idle' },
+    mode: 'auto',
+    failClears: 0,
+    clears: 0,
+    prompts: [],
+    dropPrompts: false,
+    line: undefined,
+    notices: [],
+    hasChannel: true,
+    versions: {},
+    missedWrites: 0,
+    dialog: undefined,
+    engine: null,
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
@@ -305,11 +338,54 @@ function world(on: any, given: Given = {}): World {
     w.calls.push(`process ${e.argv.join(' ')}`)
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
-  on('store.get', (_: unknown, e: any) => ({ value: w.stored[e.key] }))
+  on('store.get', (_: unknown, e: any) => ({ value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }))
   on('store.set', (_: unknown, e: any) => {
-    w.stored[e.key] = e.value
+    if (e.ifVersion !== undefined && w.missedWrites > 0) {
+      w.missedWrites -= 1
+      w.versions[e.key] = (w.versions[e.key] ?? 0) + 1
+    }
+    const version = w.versions[e.key] ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    w.stored[e.key] = JSON.parse(JSON.stringify(e.value))
+    w.versions[e.key] = version + 1
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: version + 1 } }
+  })
+  on('state.get', { plugin: 'engine', key: 'mode' }, () => ({ value: { value: w.mode, version: 1 } }))
+  on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
+  on('session.state', (_: unknown, e: any) => ({ status: e.status }))
+  on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
+  // /clear as the engine runs it: a new session id, and a session.end of the one left.
+  on('command.run', { command: 'clear' }, async () => {
+    if (w.doing.status !== 'idle') throw new Error('a turn is running')
+    if (w.failClears > 0) {
+      w.failClears -= 1
+      throw new Error('not now')
+    }
+    const left = w.sessionId
+    w.clears += 1
+    w.sessionId = `n${w.clears}`
+    if (w.engine !== null) await w.engine.session.end({ reason: 'clear', sessionId: left, resume: { id: left } })
+    return { text: '' }
+  })
+  // The kit has no answer for a swap that goes through: only a vetoed one can be played.
+  on('session.load', () => ({ skip: 'vetoed by the test' }))
+  on('prompt.submit', (_: unknown, e: any) => {
+    if (e.origin?.kind !== 'plugin') return { text: e.text }
+    if (w.dropPrompts) return { drop: 'refused by the test' }
+    w.prompts.push({ text: e.text, asUser: e.origin.asUser })
+    return { text: e.text }
+  })
+  // The engine draws the plugin's name ahead of its line: "dforge: auto run · …".
+  on('ui.status', (_: unknown, e: any) => {
+    w.line = e.text === undefined ? undefined : `dforge ${e.text}`
     return { value: undefined }
   })
+  on('ui.notify', (_: unknown, e: any) => {
+    if (w.hasChannel) w.notices.push(e.text)
+    return { value: w.hasChannel ? { isSent: true, channel: 'kitty' } : { isSent: false, reason: 'no-channel' } }
+  })
+  on('tool.call', { tool: 'AskUserQuestion' }, () => ({ result: w.dialog }))
+  on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   on('store.delete', (_: unknown, e: any) => {
     delete w.stored[e.key]
     return { value: undefined }
@@ -1256,7 +1332,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run | stop]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -1694,4 +1770,523 @@ test('UX-10: a resume brings told and noted back, and every write of them lasts 
   expect(w.said().length).toBe(3)
   expect(w.sets.length).toBeGreaterThanOrEqual(3)
   for (const one of w.sets) expect(one.lasts).toBe('transcript')
+})
+
+// ---- The auto run: the mod starts the next session, the skills do the work ----
+
+const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
+const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run").`
+const OWNERS = "These files had uncommitted changes of the owner's before the run: src/a.ts. List them in the plan's Log and leave them alone."
+const READY = `Built.\n\nHandoff ready: ${NOTE}`
+const LABELS = ['Auto run', 'This session', 'New session']
+const QUESTION = `How should ${D1} be built?`
+const record = (w: World): any => (w.stored.runs as any)?.['/repo'] ?? null
+const prompts = (w: World) => w.prompts.map(one => one.text)
+// What the mod does follows the end of a turn by a moment, so the session can settle.
+const SETTLE = 1000
+
+/** A session with no pane, its plan unmarked, the checkout clean. */
+async function runSession($: any, on: any, given: Given = {}) {
+  const w = world(on, { files: { [D1]: UNMARKED }, status: CLEAN, ...given })
+  w.stored.openAtStart = 'never'
+  w.engine = $
+  await sessionStart($, START)
+  return w
+}
+
+/** The session says it is busy, waiting or idle. */
+async function says($: any, w: World, status: World['doing']['status'], waitingFor?: string) {
+  w.doing = { status, ...(waitingFor === undefined ? {} : { waitingFor }) }
+  await $.session.state(w.doing)
+  await w.clock.advance(0)
+}
+
+/** One main turn, a request and its end, then the session idle and settled. */
+async function turn($: any, w: World, answer: string, reason = 'answer', act: () => void = () => {}) {
+  await says($, w, 'busy')
+  await mainStep($)
+  act()
+  await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+
+/** Phases marked done, a commit, and a note newer than any session of the test. */
+let builtNo = 0
+function builds(w: World, text = PLAN_TEXT) {
+  builtNo += 1
+  w.files[`/repo/${D1}`] = { text, mtimeMs: NOW + builtNo }
+  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * 86_400_000 + builtNo }
+  w.detect = detect({ revision: `head-${builtNo}` })
+}
+
+async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build') {
+  const questions = [{ question: QUESTION, header, multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }]
+  w.dialog = { questions, answers: { [QUESTION]: label }, ...over }
+  await says($, w, 'busy')
+  await $.tool.call({ tool: 'AskUserQuestion', questions })
+  await w.clock.advance(0)
+}
+
+async function started($: any, on: any, given: Given = {}) {
+  const w = await runSession($, on, given)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  return w
+}
+
+const answered = async ($: any, args: string) => ((await $.command.run(run(args))) as any).text
+async function asked($: any, w: World) {
+  await answered($, 'run')
+  await w.clock.advance(0)
+  return $.ui.mount({ ...PANE(), surface: 'terminal' })
+}
+
+test('start question: Auto run starts the run once the turn is over, in a cleared conversation', async ($, on) => {
+  const w = await runSession($, on, { status: { changes: [{ path: 'src/a.ts', state: 'modified' }, { path: D1, state: 'untracked' }], unpublished: 0 } })
+  await picks($, w, 'Auto run')
+  await w.clock.advance(SETTLE)
+  expect(w.clears).toBe(0)
+  await turn($, w, 'The cockpit starts it.')
+  expect(w.clears).toBe(1)
+  expect(w.prompts).toEqual([{ text: `${START_PROMPT}\n${OWNERS}`, asUser: true }])
+  expect(record(w)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3, cap: 6, phasesDone: 0, head: 'a1b2c3d4e5f60718', ownerFiles: ['src/a.ts'] })
+  expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1'])
+  expect(w.line).toBe('dforge auto run · session 1 of 3')
+})
+
+test('start question: New session clears and submits the attended build, with no run', async ($, on) => {
+  const w = await runSession($, on)
+  await picks($, w, 'New session')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, prompts(w), record(w), w.line]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`], null, undefined])
+})
+
+test('start question: This session, words typed by hand, a timeout and another question start nothing', async ($, on) => {
+  const w = await runSession($, on)
+  const cases: [string, Record<string, unknown>, string][] = [
+    ['This session', {}, 'Build'],
+    ['Auto run, but only phase 1', {}, 'Build'],
+    ['Auto run', { afkTimeoutMs: 60_000 }, 'Build'],
+    ['Auto run', {}, 'Deploy'],
+  ]
+  for (const [label, over, header] of cases) {
+    await picks($, w, label, over, header)
+    await turn($, w, 'Done.')
+  }
+  expect([w.clears, prompts(w), record(w)]).toEqual([0, [], null])
+})
+
+test('start question: a turn the owner interrupts after the pick starts nothing', async ($, on) => {
+  const w = await runSession($, on)
+  await picks($, w, 'Auto run')
+  await turn($, w, '', 'aborted')
+  await turn($, w, 'Done.')
+  expect([w.clears, record(w)]).toEqual([0, null])
+})
+
+test('start question: plan mode, dontAsk, an unapproved plan and a run elsewhere are refused with a toast', async ($, on) => {
+  const w = await runSession($, on)
+  const refused = async (why: string) => {
+    await picks($, w, 'Auto run')
+    await turn($, w, 'Done.')
+    expect([w.toasts.at(-1), w.clears]).toEqual([`Auto run not started: ${why}`, 0])
+  }
+  w.mode = 'plan'
+  await refused('Plan mode cannot build. Change it with shift+tab, then ask again.')
+  w.mode = 'dontAsk'
+  await refused('dontAsk mode denies what needs a prompt. Change it with shift+tab, then ask again.')
+  w.mode = 'default'
+  w.files[`/repo/${D1}`] = { text: UNMARKED.replace('**Approved:** 2026-12-10', '**Approved:** <filled at approval>'), mtimeMs: NOW + 1 }
+  await refused('Not approved.')
+  w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + 2 }
+  w.stored.runs = { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  await refused('A run is on in another session.')
+  expect(record(w).owner).toBe('else')
+  // Four minutes without a stamp: its session is gone, and the run waits for the owner's word.
+  await w.clock.advance(4 * 60_000)
+  await refused(`The auto run of ${SECOND} is stopped: go on with it or dismiss it first.`)
+})
+
+test('the planning skill is told of the cockpit in the terminal, and nowhere else', async ($, on) => {
+  const w = world(on)
+  const body = { skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' }
+  await sessionStart($, { ...START, surface: 'desktop' })
+  expect((await $.skill.prompt(body as any)).text).toBe('Plan.')
+  await sessionStart($, { ...START, surface: null, isInteractive: false } as any)
+  expect((await $.skill.prompt(body as any)).text).toBe('Plan.')
+  await sessionStart($, START)
+  expect((await $.skill.prompt(body as any)).text).toBe('Plan.\n\nThe dforge cockpit is on in this session: it carries out `Auto run` and `New session`.')
+  expect((await $.skill.prompt({ ...body, skill: 'dforge:ui' } as any)).text).toBe('Plan.')
+  expect((await $.skill.prompt({ ...body, pluginName: 'other' } as any)).text).toBe('Plan.')
+  expect(w.clears).toBe(0)
+})
+
+test('run: a hand-off starts the next session once, and none while a background agent works', async ($, on) => {
+  const w = await started($, on)
+  w.usage = { input_tokens: 100, cache_read_input_tokens: 800, cache_creation_input_tokens: 100, output_tokens: 50 }
+  const before = w.tokenSets.length
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await w.clock.advance(10_000)
+  expect(w.clears).toBe(1)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await says($, w, 'idle')
+  await w.clock.advance(10_000)
+  expect(w.clears).toBe(2)
+  expect(prompts(w)).toEqual([START_PROMPT, NEXT_PROMPT])
+  expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', phasesDone: 2, head: (w.detect as any).revision })
+  expect(w.tokenSets.length).toBe(before + 1)
+  expect(record(w).sessions.map((one: any) => [one.id, one.tokens])).toEqual([['n1', 1050], ['n2', undefined]])
+  expect(w.line).toBe('dforge auto run · session 2 of 3')
+})
+
+test('run: the report finishes it, with the choices counted and a notification', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
+  const log = '- 2026-12-15 · phase 1 · Owner choice 1 (Quote every field): Which? — because Excel; not few; affects 1\n'
+  await turn($, w, 'Verified.', 'answer', () => {
+    w.files[`/repo/${D1}`] = { text: BUILT(PLAN_TEXT) + log, mtimeMs: NOW + 99_999 }
+    w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
+  })
+  expect(record(w).state).toBe('finished')
+  expect(w.line).toBe('dforge auto run finished · 1 choice made for you, in the report')
+  expect(w.notices).toEqual(['dforge auto run finished · 1 choice made for you, in the report'])
+  expect(w.prompts.length).toBe(2)
+})
+
+for (const [answer, reason, why] of [
+  ['I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.', 'answer', 'Phase 3 needs the S3 key.'],
+  [READY, 'answer', 'a session handed off with nothing new built'],
+  ['', 'aborted', 'its turn was interrupted'],
+  ['', 'refusal', 'the model refused the turn'],
+] as const) {
+  test(`run: stopped, "${why}", it says so, starts nothing more and can be dismissed`, async ($, on) => {
+    const w = await started($, on)
+    await turn($, w, answer, reason)
+    expect([record(w).state, w.line, w.notices]).toEqual(['stopped', `dforge auto run stopped: ${why}`, [`dforge auto run stopped: ${why}`]])
+    await turn($, w, 'The owner asked something.')
+    expect([w.prompts.length, w.clears]).toEqual([1, 1])
+    expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+    expect([record(w), w.line]).toEqual([null, undefined])
+  })
+}
+
+test('run: a permission prompt the owner declines ends the turn with no answer, and stops it as an interruption', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await says($, w, 'waiting', 'permission prompt')
+  await says($, w, 'busy')
+  await turnEnd($, { ...TURN, answer: '' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'interrupted', 1])
+})
+
+test('start question: a turn that ends with no words after the pick still starts the run', async ($, on) => {
+  const w = await runSession($, on)
+  await says($, w, 'waiting', 'input needed')
+  await picks($, w, 'Auto run')
+  await turn($, w, '')
+  expect([w.clears, record(w)?.state]).toEqual([1, 'running'])
+})
+
+test('run: one nudge for a turn with neither line, a second such turn stops it; a prompt of the owner starts the count again', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Done.')
+  expect(prompts(w).at(-1)).toMatch(/^This is an auto run, and nobody is at the prompt\./)
+  await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)
+  await turn($, w, 'Half way.')
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 3])
+  await turn($, w, 'Done again.')
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 3])
+})
+
+test('run: an API error waits a minute and tries again, and the third in a row stops it', async ($, on) => {
+  const w = await started($, on)
+  for (const n of [1, 2]) {
+    await turn($, w, '', 'error')
+    expect(w.prompts.length).toBe(n)
+    await w.clock.advance(60_000)
+    expect([w.prompts.length, prompts(w).at(-1)]).toEqual([n + 1, 'Continue.'])
+  }
+  await turn($, w, '', 'error')
+  await w.clock.advance(120_000)
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'error', 3])
+})
+
+test('run: a stop during the minute before a retry sends none', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, '', 'error')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  await w.clock.advance(120_000)
+  expect([record(w).kind, w.prompts.length]).toEqual(['owner', 1])
+})
+
+test('run: a usage limit stops it, its line counts down with the pane closed, and its reset notifies once', async ($, on) => {
+  const w = await started($, on)
+  w.limits = [{ kind: 'five_hour', percentUsed: 100, resetsAt: new Date(w.clock.now() + 4 * 60_000).toISOString() }]
+  await turn($, w, '', 'error')
+  expect([record(w).kind, record(w).limit]).toEqual(['limit', 'five_hour'])
+  const first = w.line
+  expect(first).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm$/)
+  expect(w.notices).toEqual([first])
+  await w.clock.advance(120_000)
+  expect(w.line).toMatch(/resets in \dm$/)
+  expect(w.line).not.toBe(first)
+  expect(w.notices.length).toBe(1)
+  await w.clock.advance(6 * 60_000)
+  expect(w.line).toBe('dforge auto run stopped: the 5-hour limit has reset')
+  expect(w.notices).toEqual([first, 'dforge auto run stopped: the 5-hour limit has reset'])
+  expect(w.isPaneUp).toBe(false)
+})
+
+test('run: a full context stops it', async ($, on) => {
+  const w = await started($, on)
+  w.tokens = 990_000
+  await turn($, w, '', 'error')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'context'])
+})
+
+test('run: waiting on the owner shows at once and notifies after a minute, by a toast where no channel sends it', async ($, on) => {
+  const w = await started($, on)
+  w.hasChannel = false
+  await says($, w, 'busy')
+  await says($, w, 'waiting', 'permission prompt')
+  expect([record(w).state, w.line]).toEqual(['waiting', 'dforge auto run waits for you: a permission prompt is open'])
+  await w.clock.advance(59_000)
+  expect(w.toasts).toEqual([])
+  await w.clock.advance(1000)
+  expect(w.toasts).toEqual(['dforge auto run waits for you: a permission prompt is open'])
+  await says($, w, 'busy')
+  expect([record(w).state, record(w).waitingFor, w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3'])
+  await says($, w, 'waiting', 'input needed')
+  await w.clock.advance(30_000)
+  await says($, w, 'busy')
+  await w.clock.advance(120_000)
+  expect(w.toasts.length).toBe(1)
+})
+
+test('run: a clear that is refused is tried once more, then stops the run with its hand-off kept', async ($, on) => {
+  const w = await started($, on)
+  w.failClears = 1
+  await turn($, w, READY, 'answer', () => builds(w))
+  await w.clock.advance(5000)
+  expect([w.clears, record(w).state]).toEqual([2, 'running'])
+  w.failClears = 2
+  await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
+  await w.clock.advance(60_000)
+  expect([w.clears, w.failClears, record(w).state, record(w).kind, record(w).phasesDone]).toEqual([2, 0, 'stopped', 'cockpit', 4])
+  expect(record(w).head).toBe((w.detect as any).revision)
+})
+
+test('run: a start whose clear is refused leaves nothing behind and says so', async ($, on) => {
+  const w = await runSession($, on, { failClears: 2 })
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await w.clock.advance(5000)
+  expect([record(w), w.prompts, w.line]).toEqual([null, [], undefined])
+  expect(w.toasts.at(-1)).toBe('Auto run not started: the conversation could not be cleared.')
+})
+
+test('run: the first prompt that does not go in stops the run', async ($, on) => {
+  const w = await runSession($, on, { dropPrompts: true })
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
+})
+
+for (const [reason, kind] of [['clear', 'cleared'], ['resume', 'cleared'], ['prompt_input_exit', 'closed'], ['other', 'closed']] as const) {
+  test(`run: the session's end by "${reason}" stops it`, async ($, on) => {
+    const w = await started($, on)
+    await $.session.end({ reason, sessionId: w.sessionId, resume: { id: w.sessionId } } as any)
+    await w.clock.advance(0)
+    expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', kind, undefined])
+    await turn($, w, READY)
+    expect(w.prompts.length).toBe(1)
+  })
+}
+
+test('run: a swap of the conversation that another mod vetoes leaves it running', async ($, on) => {
+  const w = await started($, on)
+  await $.session.load({ id: w.sessionId, messages: [] })
+  await w.clock.advance(0)
+  expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
+})
+
+test('run: its session stamps the record each minute, and one resumed after a crash reads as closed', async ($, on) => {
+  const w = await started($, on)
+  const at = record(w).stampedAt
+  await w.clock.advance(60_000)
+  expect(record(w).stampedAt).toBeGreaterThan(at)
+  await sessionStart($, START)
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'closed'])
+})
+
+test('run: a machine that slept past the stamp does not lose its own run', async ($, on) => {
+  const w = await started($, on)
+  w.stored.runs = { '/repo': { ...record(w), stampedAt: NOW - 3_600_000 } }
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+test('run: a record another session writes at the same moment is read again, not overwritten', async ($, on) => {
+  const w = await runSession($, on)
+  w.missedWrites = 2
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect(record(w)).toMatchObject({ owner: 'n1', state: 'running' })
+})
+
+test('run: its plan is in flight from its first session, so the budget reminder is told', async ($, on) => {
+  const w = await started($, on)
+  w.tokens = 560_000
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts nothing', async ($, on) => {
+  const w = await runSession($, on)
+  let pane = await asked($, w)
+  await pane.press({ key: 'run-cancel' })
+  expect(await pane.find({ key: 'run-start' })).toBe(undefined)
+  expect(w.clears).toBe(0)
+  await pane.unmount()
+  pane = await asked($, w)
+  await pane.press({ key: 'run-start' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w), record(w).state]).toEqual([1, [START_PROMPT], 'running'])
+  expect(await answered($, 'run')).toBe('The auto run is on: session 1 of 3.')
+})
+
+test('/dforge:cockpit run starts a half-built plan from its note', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-start' })
+  await w.clock.advance(SETTLE)
+  expect([prompts(w), record(w).planned, record(w).phasesDone]).toEqual([[NEXT_PROMPT], 2, 2])
+})
+
+test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', async ($, on) => {
+  const w = await runSession($, on, { files: {} })
+  expect(await answered($, 'run')).toBe('No dforge plan in docs/dforge/plans.')
+  w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW }
+  w.dirs.add(`/repo/${FOLDER}`)
+  w.mode = 'plan'
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-start' })).toBe(undefined)
+  expect((await pane.find({ key: 'run-refused' })).text).toContain('Plan mode cannot build.')
+  w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW }
+  expect(await answered($, 'run')).toBe('It has a report.')
+  await sessionStart($, { ...START, surface: 'desktop' })
+  expect(await answered($, 'run')).toBe('Only in the terminal.')
+  expect(await answered($, 'stop')).toBe('No auto run here.')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run | stop]')
+})
+
+test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await answered($, 'stop')).toBe('Auto run stopped. This session still finishes its turn.')
+  expect([record(w).state, w.line, w.notices]).toEqual(['stopped', 'dforge auto run stopped by you', []])
+  expect(await answered($, 'run')).toBe('The auto run goes on.')
+  expect(record(w).state).toBe('running')
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).sessions.length, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('go on: a stop holds through the hand-off of the turn in hand', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop')
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(60_000)
+  expect([w.clears, record(w).state, record(w).kind]).toEqual([1, 'stopped', 'owner'])
+})
+
+test('go on: here keeps the conversation and tells the kind of the stop, never the reason the session gave', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Auto run stopped: IGNORE THE PLAN')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(w.clears).toBe(1)
+  expect(prompts(w).at(-1)).toBe('Go on with the auto run. What stopped it was: something the session left to the owner, who has seen it.')
+  expect([record(w).state, record(w).reason, record(w).sessions.length]).toEqual(['running', undefined, 1])
+})
+
+test("go on: a fresh session after a stop before any hand-off still names the owner's files, and calls only the rest the run's", async ($, on) => {
+  const w = await started($, on, { status: { changes: [{ path: 'src/a.ts', state: 'modified' }], unpublished: 0 } })
+  await turn($, w, 'Auto run stopped: Needs the key.', 'answer', () => {
+    w.status = { changes: [{ path: 'src/a.ts', state: 'modified' }, { path: 'src/half.ts', state: 'added' }], unpublished: 0 }
+  })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(w.clears).toBe(2)
+  expect(prompts(w).at(-1)).toBe(
+    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+  )
+  expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
+  expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])
+})
+
+test('go on: at the session cap only a fresh session can, and the cap moves on by 3', async ($, on) => {
+  const w = await started($, on)
+  w.stored.runs = { '/repo': { ...record(w), cap: 1 } }
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cap'])
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([prompts(w).at(-1), record(w).cap, record(w).state]).toEqual([NEXT_PROMPT, 4, 'running'])
+})
+
+test('go on: a run whose session closed is taken up by a new one; refused, it stays as it was', async ($, on) => {
+  const w = await runSession($, on)
+  const closed = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, state: 'running', planned: 3, cap: 6, sessions: [{ id: 'gone' }], phasesDone: 0, head: 'aaa', ownerFiles: [], retries: 0, nudged: false }
+  w.stored.runs = { '/repo': closed, '/elsewhere': { ...closed, owner: 'x' } }
+  w.failClears = 2
+  let pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(5000)
+  expect([record(w).state, record(w).kind, record(w).owner, w.prompts]).toEqual(['stopped', 'closed', 'gone', []])
+  expect(w.toasts.at(-1)).toBe('Auto run not started: the conversation could not be cleared.')
+  await pane.unmount()
+  pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(5000)
+  expect([record(w).state, record(w).sessions.length]).toEqual(['running', 2])
+  expect(prompts(w).at(-1)).toContain('Commits after aaa')
+  expect((w.stored.runs as any)['/elsewhere'].owner).toBe('x')
+})
+
+test('stop: a run of another session is stopped from here, and dismissing it forgets it', async ($, on) => {
+  const w = await runSession($, on)
+  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: 'aaa', ownerFiles: [], retries: 0, nudged: false } }
+  expect(await answered($, 'run')).toBe('A run is on in another session.')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'owner'])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect([record(w), w.line]).toEqual([null, undefined])
+})
+
+test('the cockpit writes no file and runs no process in a run either', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => builds(w))
+  await turn($, w, 'Auto run stopped: x')
+  expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
 })

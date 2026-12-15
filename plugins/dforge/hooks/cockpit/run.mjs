@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration } from './meter.mjs';
-import { currentPhase, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, currentPhase, sessionOf } from './model.mjs';
 import { withoutControls } from './view.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
@@ -38,7 +38,7 @@ export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles
     state: 'running',
     planned,
     cap: planned + MORE_SESSIONS,
-    sessions: [{ id: owner }],
+    sessions: [{ id: owner, startedAt: now }],
     phasesDone,
     head,
     ownerFiles,
@@ -106,11 +106,13 @@ const without = record => Object.fromEntries(Object.entries(record).filter(([, v
 
 /**
  * The record after a step: decide's, or the owner's `fresh`, `here` and
- * `unstop`. `at` names the new session, and the phases and head of a hand-off.
+ * `unstop`. `at` names the new session, and the phases and head of a hand-off,
+ * from which the next session's own work counts.
  */
 export function advance(run, step, now, at = {}) {
-  const stamped = { ...run, stampedAt: now };
-  const joined = () => [...run.sessions, { id: at.session }];
+  const base = at.phasesDone === undefined ? {} : { phasesDone: at.phasesDone, head: at.head };
+  const stamped = { ...run, stampedAt: now, ...base };
+  const joined = () => [...run.sessions, { id: at.session, startedAt: now }];
   if (step.act === 'finish') return without({ ...stamped, ...RUNNING, state: 'finished' });
   if (step.act === 'stop') {
     const { act, ...why } = step;
@@ -118,7 +120,7 @@ export function advance(run, step, now, at = {}) {
   }
   if (step.act === 'retry') return { ...stamped, retries: run.retries + 1 };
   if (step.act === 'nudge') return { ...stamped, retries: 0, nudged: true };
-  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), phasesDone: at.phasesDone, head: at.head });
+  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined() });
   if (step.act === 'fresh') {
     const cap = run.kind === 'cap' ? run.cap + MORE_SESSIONS : run.cap;
     return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), cap });
@@ -126,7 +128,7 @@ export function advance(run, step, now, at = {}) {
   return without({ ...stamped, ...RUNNING });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -159,10 +161,50 @@ export function freshPrompt(run, note) {
   }
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
     rows.push(
-      `The last session of this run ended early. Commits after ${run.head} and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
     );
   }
   return rows.join('\n');
+}
+
+/** The first prompt of the attended build the start question's New session starts (D14). */
+export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
+
+const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new' };
+// A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
+const pickOf = label => PICKS[String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim()];
+
+/**
+ * What the owner picked in the start question (D14): an auto run or a new
+ * session, and the plan; null for this session, for any other question, for
+ * words of their own, and for an answer the dialog gave itself.
+ */
+export function startPick(input, result) {
+  const asked = input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
+  if (asked === undefined || !result?.answers || result.afkTimeoutMs !== undefined || result.followUp) return null;
+  const path = /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
+  const name = path === undefined ? undefined : /^(?:.*\/)?docs\/dforge\/plans\/([^/]+\.md)$/.exec(path)?.[1];
+  const pick = pickOf(result.answers[asked.question]);
+  if (name === undefined || pick === undefined || pick === 'here') return null;
+  return { pick, plan: `${PLANS_FOLDER}/${name}` };
+}
+
+/** Why a plan cannot be built by an auto run, in the command's words (UX-1); null when it can. */
+export function cannotRun({ isTerminal, approved, hasReport }) {
+  if (!isTerminal) return 'Only in the terminal.';
+  if (approved === null) return 'Not approved.';
+  return hasReport ? 'It has a report.' : null;
+}
+
+const MODES = { plan: 'Plan mode cannot build.', dontAsk: 'dontAsk mode denies what needs a prompt.' };
+
+/** Why the permission mode refuses a run (D10); null when it does not. */
+export const modeRefusal = mode => (Object.hasOwn(MODES, mode ?? '') ? `${MODES[mode]} Change it with shift+tab, then ask again.` : null);
+
+/** The files with uncommitted changes, the plan and its own files aside: the sessions write those (D13). */
+export function ownerFilesOf(changes, plan) {
+  const stem = plan.replace(/\.md$/, '.');
+  return (changes ?? []).map(one => one.path).filter(path => !path.startsWith(stem) && !plan.startsWith(`${path.replace(/\/$/, '')}/`));
 }
 
 const KINDS = {
@@ -192,6 +234,7 @@ const STOPS = {
   cap: 'it reached its last allowed session',
   closed: 'its session closed',
   cleared: 'its conversation was cleared',
+  cockpit: 'the cockpit could not start its next step',
   owner: 'by you',
 };
 
