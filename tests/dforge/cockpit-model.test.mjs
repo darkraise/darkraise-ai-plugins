@@ -209,6 +209,23 @@ test('findReport prefers <plan>.verify.md, then a # Verification: file naming th
   };
   assert.equal(findReport(name, [name, 'other.md', 'notes.md', 'report-old.md'], heads), 'report-old.md');
   assert.equal(findReport(name, [name, 'other.md'], heads), null);
+  assert.equal(findReport(name, ['report-old.md'], { 'report-old.md': `\uFEFF${heads['report-old.md']}` }), 'report-old.md');
+});
+
+test('telling plans and reports apart reads only the top of a file, so large and many files stay cheap', () => {
+  const body = 'A long line of a plan or a report, again and again.\n'.repeat(1000);
+  const heads = {};
+  for (let i = 0; i < 400; i += 1) heads[`p${i}.md`] = `# Plan ${i}\n\n**Asked:** 1. a\n${body}`;
+  heads['r.md'] = `# Verification: Plan 7\n\n**Plan:** docs/dforge/plans/p7.md\n${body}`;
+  const names = Object.keys(heads);
+  const start = performance.now();
+  const plans = names.filter(name => isPlan(name, heads[name]));
+  const found = plans.filter(name => findReport(name, names, heads) === 'r.md');
+  const ms = performance.now() - start;
+  assert.equal(plans.length, 400);
+  assert.deepEqual(found, ['p7.md']);
+  // Splitting each whole file takes seconds here; the tops take a few ms.
+  assert.ok(ms < 1000, `${ms} ms`);
 });
 
 test('parseReport counts the asked rows by result and the gates by pass', () => {

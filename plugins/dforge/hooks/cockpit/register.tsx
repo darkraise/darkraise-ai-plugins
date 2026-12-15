@@ -61,6 +61,8 @@ let budgetPress: Promise<void> = Promise.resolve()
 // What the folder looked like at the last reading, so an unchanged one is not reread.
 let signature = ''
 let lastRepoAt = 0
+// How long the last repository read took: a slow one is repeated less often (P2).
+let lastRepoMs = 0
 let lastMinute = -1
 // The repository read in flight: one at a time, a second caller waits for it.
 let repoRead: Promise<void> | null = null
@@ -173,11 +175,13 @@ async function readFiles($: any, isForced = false): Promise<void> {
     await keep(EMPTY(await countOldPlans($, at)))
     return
   }
-  const { names, heads, failed } = await plansIn($, listing)
+  // The listing is compared before any text is looked at: most ticks end here.
   const sign = JSON.stringify(listing.files)
   const chosen = await read($, planAtom)
   if (!isForced && sign === signature && before !== null && !before.isStale && before.shown?.path === (chosen ?? before.shown?.path)) return
-  signature = sign
+  const { names, heads, failed } = await plansIn($, listing)
+  // A file that could not be read is tried again at the next tick.
+  signature = failed.size > 0 ? '' : sign
 
   const byName = new Map(listing.files.map(one => [one.name, one]))
   const entries: PlanEntry[] = names.map(name => {
@@ -306,8 +310,9 @@ const isUnknown = (answer: any) => answer !== null && typeof answer === 'object'
 // The repository as the engine reads it: no process. A failed read keeps the last reading, stale.
 function readRepo($: any): Promise<void> {
   if (repoRead !== null) return repoRead
+  let startedAt = 0
   repoRead = (async () => {
-    lastRepoAt = await $.clock.now()
+    startedAt = lastRepoAt = await $.clock.now()
     const at = await currentRoot($)
     // An answer about a root the session has left since is dropped.
     const keep = async (value: CockpitRepo) => {
@@ -328,8 +333,9 @@ function readRepo($: any): Promise<void> {
       const kept = before !== null && before.state === null && before.repo !== null
       await keep(kept ? { ...before, failed: true } : { ...repoFrom(session, undefined, undefined), failed: false })
     }
-  })().finally(() => {
+  })().finally(async () => {
     repoRead = null
+    lastRepoMs = (await $.clock.now()) - startedAt
   })
   return repoRead
 }
@@ -490,7 +496,7 @@ async function tick($: any): Promise<void> {
   if (isFresh) return readAll($)
   await readFiles($).catch(() => undefined)
   const now = await $.clock.now()
-  if (now - lastRepoAt >= REPO_MS) await readRepo($).catch(() => undefined)
+  if (now - lastRepoAt >= Math.max(REPO_MS, 20 * lastRepoMs)) await readRepo($).catch(() => undefined)
   if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
 }
 
