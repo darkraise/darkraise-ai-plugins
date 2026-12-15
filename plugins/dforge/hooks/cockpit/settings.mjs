@@ -3,14 +3,13 @@
 
 export const OPEN_AT_START = ['never', 'with-plan', 'always'];
 
-/** Where the focus lands after each Escape step: on the control that led into what was left (UX-4, UX-8). */
-export const ESCAPE_FOCUS = Object.freeze({ settings: 'options-reset', cards: 'pane-settings' });
+/** Where the focus lands after Escape or Back, by the view left: on the control that led into it (UX-3, UX-4, UX-8). */
+export const ESCAPE_FOCUS = Object.freeze({ reset: 'options-reset', settings: 'pane-settings', run: 'run-ask' });
 
-/** What Escape does in the pane: leave the Reset question, leave the settings; null lets the key go on. */
+/** What Escape does in the pane: leave the Reset question, the settings or the auto run's question; null lets the key go on. */
 export function escapeStep(view) {
   if (view === 'reset') return 'settings';
-  if (view === 'settings') return 'cards';
-  return null;
+  return view === 'settings' || view === 'run' ? 'cards' : null;
 }
 
 /** The cards, in their fixed order. */

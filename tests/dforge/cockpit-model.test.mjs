@@ -280,14 +280,15 @@ test('the cockpit plan itself reads', { skip: !fs.existsSync(own) && 'local plan
 test('settings: Escape steps back one level, and leaves the cards view alone', () => {
   assert.equal(escapeStep('reset'), 'settings');
   assert.equal(escapeStep('settings'), 'cards');
+  assert.equal(escapeStep('run'), 'cards');
   assert.equal(escapeStep('cards'), null);
 });
 
 test('settings: after each Escape step the focus lands on the control that led into what was left, one the pane draws', () => {
-  assert.deepEqual({ ...ESCAPE_FOCUS }, { settings: 'options-reset', cards: 'pane-settings' });
+  assert.deepEqual({ ...ESCAPE_FOCUS }, { reset: 'options-reset', settings: 'pane-settings', run: 'run-ask' });
   const pane = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
-  for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"`));
-  assert.match(pane, /ESCAPE_FOCUS\[back\]/);
+  for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"|key: '${key}'`));
+  assert.match(pane, /ESCAPE_FOCUS\[view\]/);
 });
 
 test('isInFlight: approved, no report, and a phase marked done or a handoff note', () => {

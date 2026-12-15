@@ -1,9 +1,11 @@
-// The cockpit's cards as rows of runs, each cut to the card's width, so what
-// the tree holds is what a surface draws. Pure: the mod hands it readings.
+// The cockpit's cards and the auto run's question as rows of runs, each cut to
+// its width, so what the tree holds is what a surface draws. A run with a
+// `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, deviceName, modelName } from './account.mjs';
-import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed } from './meter.mjs';
+import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, currentPhase, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
+import { MORE_SESSIONS, choiceWords, plannedSessions, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', plans: 'magenta', repo: 'blue' };
@@ -16,6 +18,8 @@ const run = (text, look = {}) => ({ text, ...look });
 const dim = text => run(text, { dim: true });
 const tone = color => ({ color });
 const loud = color => ({ color, bold: true });
+// As the terminal draws a button.
+const button = label => run(`[ ${label} ]`, { button: label });
 
 /** Words wrapped greedily to `width` cells, a word longer than the row cut. */
 export function wrap(text, width) {
@@ -77,22 +81,6 @@ export function phaseWindow(phases, current) {
 
 // A note or report sits next to the plan, whose path the Plans card shows: only its name.
 const besidePlan = path => `…/${path.split('/').pop()}`;
-
-/**
- * Text from files, git and the account with escape sequences, control
- * characters and bidi controls taken out, so none reaches the terminal (D9).
- */
-export function withoutControls(value) {
-  if (typeof value === 'string') {
-    return value
-      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '')
-      .replace(/[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, '');
-  }
-  if (Array.isArray(value)) return value.map(withoutControls);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withoutControls(inner)]));
-  return value;
-}
 
 const clean = one => ({ ...one, text: withoutControls(one.text) });
 
@@ -168,6 +156,9 @@ export function meterRow(label, share, ramp, width, marks = [], full = 1) {
     run(`${Math.round(share * 100)}%`.padStart(6), loud(step(share / full))),
   ];
 }
+
+// Buttons two spaces apart, as many on a row as fit.
+const buttonRows = (labels, width) => (labels.length === 0 ? [] : wrapParts(labels.map(label => [button(label)]), width));
 
 // ---- Account ----
 
@@ -398,13 +389,88 @@ function gateRows({ gatesPass, gatesTotal }, width) {
   return rows;
 }
 
+// ---- The auto run in Plans (D9) ----
+
+const counted = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+// The state of a run: its glyph, its words and their colour, and why.
+function runState({ record, isTurnRunning }, choices, now) {
+  const chosen = choices > 0 ? [choiceWords(choices)] : [];
+  if (record.state === 'waiting') return { mark: '▲', words: ['auto run waits for you', ...chosen], color: 'yellow', why: waitWords(record) };
+  if (record.state === 'finished') return { mark: '✓', words: ['auto run finished', counted(record.sessions.length, 'session')], color: 'green', why: null };
+  if (record.state === 'running') return { mark: '●', words: ['auto run', sessionWords(record), ...chosen], color: 'green', why: null };
+  if (record.kind !== 'owner') return { mark: '■', words: ['auto run stopped', ...chosen], color: 'red', why: stopWords(record, now) };
+  return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
+}
+
+/** The run's buttons in Plans: none where another session has it. */
+export function runButtons(autoRun) {
+  if (autoRun === 'offer') return ['Auto run'];
+  const { record, isElsewhere, canGoOn } = autoRun;
+  if (isElsewhere) return [];
+  if (record.state === 'running' || record.state === 'waiting') return ['Stop'];
+  return record.state === 'stopped' && canGoOn ? ['Go on', 'Dismiss'] : ['Dismiss'];
+}
+
+const ELSEWHERE = 'auto run is on in another session';
+
+/**
+ * The run's rows: what it is doing with its buttons beside it when they fit,
+ * else on a row of their own below; why, in three rows at most. `run` is
+ * 'offer' for a plan an auto run can build, or the run of this plan.
+ */
+function runRows(autoRun, plan, choices, now, width) {
+  if (autoRun !== 'offer' && autoRun.isElsewhere) return [[dim(ELSEWHERE)]];
+  const isOffer = autoRun === 'offer';
+  const { mark, words, color, why } = isOffer
+    ? { mark: null, words: [`${counted(plannedSessions(plan), 'session')}${plan.marked ? ' left' : ''}`], color: null, why: null }
+    : runState(autoRun, choices, now);
+  const look = isOffer ? { dim: true } : loud(color);
+  const parts = words.map(word => [run(width < NARROW - 4 ? word.replace('session ', '') : word, look)]);
+  if (mark !== null) parts[0].unshift(run(`${mark} `, look));
+  const buttons = buttonRows(runButtons(autoRun), width);
+
+  const joined = parts.flatMap((part, index) => (index === 0 ? part : [dim(SEPARATOR), ...part]));
+  const reasons = why === null ? [] : wrap(why, width - 2);
+  if (reasons.length > 3) reasons.splice(2, reasons.length, cutText(`${reasons[2]} …`, width - 2));
+  const reasonRows = reasons.map(text => [run(`  ${text}`)]);
+  const room = width - runsWidth(joined) - runsWidth(buttons[0]);
+  if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
+
+  const rows = [];
+  for (const part of parts) {
+    const last = rows[rows.length - 1];
+    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
+    else rows.push([...part]);
+  }
+  return [...rows, ...reasonRows, ...buttons];
+}
+
+// What a collapsed card says of the run in place of its own headline.
+function runHeadline(autoRun) {
+  if (autoRun.isElsewhere) return [dim('auto run elsewhere')];
+  const { mark, words, color } = runState(autoRun, 0, 0);
+  const { record } = autoRun;
+  if (record.state === 'stopped') return [run(`${mark} auto run stopped`, loud(color))];
+  if (record.state !== 'running') return [run(`${mark} ${words[0]}`, loud(color))];
+  const n = record.sessions.length;
+  return [run(`${mark} auto run · ${n <= record.planned ? `${n} of ${record.planned}` : `session ${n}`}`, loud(color))];
+}
+
+// The choices a run took for the owner, the first three by name.
+function choiceRows(choices) {
+  if (choices.length === 0) return [];
+  const rows = [[run('▲ ', loud('yellow')), run(`${choiceWords(choices.length)} made for you`, tone('yellow'))], ...choices.slice(0, 3).map(one => [run(`  ${one.n} ${one.name}`)])];
+  return choices.length > 3 ? [...rows, [dim(`  +${choices.length - 3} more in the report`)]] : rows;
+}
+
 // The verification report under its rule: how many asked items it found done
 // and checked, as a bar; the rows it could not check or found missing; its gates.
-function reportRows(report, reportPath, path, width) {
+function reportRows(report, reportPath, path, choices, width) {
   const rows = [rule('green', width), [run('✓ verification report', loud('green'))]];
   // A report beside the plan under the plan's own name needs no path.
   if (reportPath !== path.replace(/\.md$/, '.verify.md')) rows.push([dim(besidePlan(reportPath))]);
-  if ('error' in report) return [...rows, [run('× ', loud('red')), run(report.error)]];
+  if ('error' in report) return [...rows, [run('× ', loud('red')), run(report.error)], ...choiceRows(choices)];
   const summary = reportSummary(report);
   const items = result => report.rows.filter(row => row.result === result).map(row => `${row.n} ${row.asked}`).join(', ');
   if (summary.total > 0) rows.push(progressRow(summary.done, summary.total, width));
@@ -412,16 +478,17 @@ function reportRows(report, reportPath, path, width) {
   if (summary.notVerified > 0) rows.push([run('? ', loud('yellow')), run(`${summary.notVerified} not verified: `, tone('yellow')), run(items('not verified'))]);
   if (summary.gap > 0) rows.push([run('× ', loud('red')), run(`${summary.gap} ${summary.gap === 1 ? 'gap' : 'gaps'}: `, tone('red')), run(items('gap'))]);
   if (summary.gatesTotal > 0) rows.push(...gateRows(summary, width));
-  return rows;
+  return [...rows, ...choiceRows(choices)];
 }
 
 /**
  * The Plans card (C2–C6, C10): the plan, a rule, its phase bar and phases,
- * then a rule and its handoff note, then a rule and its verification report.
- * When the shown plan cannot be read, `error` leads `last`, the reading kept;
- * `isNoteStale` says the note's last reread failed.
+ * its auto run (R1, R3–R7), then a rule and its handoff note, then a rule and
+ * its verification report with the choices a run took. When the shown plan
+ * cannot be read, `error` leads `last`, the reading kept; `isNoteStale` says
+ * the note's last reread failed.
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -430,9 +497,11 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
     if (shown) rows.push([dim('The last reading:')]);
   }
   if (shown) rows.push(...planRows(shown, path, report !== null, width));
+  if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   if (note) rows.push(...noteRows(note, width));
-  if (report) rows.push(...reportRows(report, reportPath, path, width));
+  if (report) rows.push(...reportRows(report, reportPath, path, choices, width));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, width);
+  if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
 }
@@ -482,4 +551,70 @@ export function repoCard({ repo, failed, state }, width) {
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);
+}
+
+// ---- The auto run's question (R2) ----
+
+/** What is still to build and the sessions it takes: "Phases 3-4, then Verify · 2 sessions". */
+export function leftWords(plan) {
+  const left = (plan.phases ?? []).filter(phase => !phase.done).map(phase => phase.n);
+  const phases = left.length > 0 ? `${phasesText(left)}, then Verify` : plan.phases?.length > 0 ? 'Verify' : '';
+  return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
+}
+
+const START_WORDS = [
+  'It builds phase by phase, hands off to fresh sessions, then verifies. It never pushes or merges.',
+  'Where a choice is yours it takes the recommended option and goes on; the report lists each one and what it affected.',
+  'Your uncommitted changes are left alone.',
+];
+const CLEARED_WORDS = 'This conversation is cleared first; /resume brings it back.';
+const HERE_WORDS = 'The stopped session is still open. Go on here keeps its conversation; Fresh session clears it and works from the note, the commits and the changes.';
+
+// Why a stopped run goes on in a fresh session only.
+function freshWords({ kind, sessions }) {
+  if (kind === 'cap') return `The run reached its ${sessions} sessions. Going on allows ${MORE_SESSIONS} more, each one fresh.`;
+  if (kind === 'context') return "The stopped session's context is full: only a fresh one can go on.";
+  if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
+  if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
+  return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
+}
+
+const WAITING_MODES = ['default', 'acceptEdits'];
+
+/**
+ * The question's rows under its heading, the buttons last: what would be
+ * built, where and in which mode; what a run does, or why it is refused; for a
+ * stopped run, how it goes on and the choices so far. `ask` is CockpitAsk.
+ */
+export function askRows(ask, width) {
+  const rows = [[], [run(ask.title, { bold: true })]];
+  if (ask.left !== null) rows.push([run(ask.left, tone('blue'))]);
+  const where = [];
+  if (ask.branch !== null) where.push([run('▸ ', tone('green')), run(cutText(withoutControls(ask.branch), width - 2), tone('cyan'))]);
+  else if (ask.revision !== null) where.push([dim('◇ detached '), run(`@${ask.revision.slice(0, 7)}`, tone('cyan'))]);
+  if (ask.changes !== null) where.push([ask.changes === 0 ? run('✓ no changes', tone('green')) : run(`● ${counted(ask.changes, 'uncommitted change')}`, tone('yellow'))]);
+  if (where.length > 0) rows.push(...wrapParts(where, width));
+  if (ask.mode !== null) rows.push([run('◇ ', tone('magenta')), run(`${ask.mode} mode`)]);
+  rows.push([]);
+  const add = (text, look) => rows.push(...wrap(text, width).map(one => [run(one, look)]));
+  const done = () => rows.map(row => runsCut(row.map(clean), width));
+  if (ask.refused !== null) {
+    add(`× ${ask.refused}`, tone('red'));
+    return done();
+  }
+
+  const isFirst = ask.ways === null;
+  for (const text of isFirst ? [...START_WORDS, CLEARED_WORDS] : ask.ways.here ? [HERE_WORDS] : [freshWords(ask), CLEARED_WORDS]) add(text);
+  if (ask.choices.length > 0) {
+    rows.push([], [run(`${choiceWords(ask.choices.length)} made for you so far`, loud('yellow'))], ...ask.choices.map(one => [run(`  ${one.n} ${one.name}`)]));
+  }
+  if (ask.mode === 'bypassPermissions') {
+    rows.push([]);
+    add('▲ In this mode no prompt stops a push or a deletion: only its rules do.', tone('yellow'));
+  } else if (WAITING_MODES.includes(ask.mode)) {
+    rows.push([]);
+    add('▲ In this mode it waits for you at each permission prompt.', tone('yellow'));
+  }
+  rows.push([], ...buttonRows(isFirst ? ['Start', 'Cancel'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session', 'Cancel'], width));
+  return done();
 }

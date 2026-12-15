@@ -153,6 +153,22 @@ export function cellWidth(text) {
   return cells;
 }
 
+/**
+ * Text from files, git and the account with escape sequences, control
+ * characters and bidi controls taken out, so none reaches the terminal (D9).
+ */
+export function withoutControls(value) {
+  if (typeof value === 'string') {
+    return value
+      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, '')
+      .replace(/[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, '');
+  }
+  if (Array.isArray(value)) return value.map(withoutControls);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withoutControls(inner)]));
+  return value;
+}
+
 /** The cells a row of runs takes. */
 export function runsWidth(runs) {
   return runs.reduce((sum, run) => sum + cellWidth(run.text), 0);

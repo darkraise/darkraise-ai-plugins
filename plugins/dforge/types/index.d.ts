@@ -25,10 +25,25 @@ export type CockpitView = 'cards' | 'settings' | 'reset' | 'run'
 export type CockpitAsk = {
   plan: string
   title: string
+  /** The phases still to build and the sessions they take; null when the plan cannot be read. */
+  left: string | null
+  branch: string | null
+  /** The commit, for a checkout on no branch. */
+  revision: string | null
+  /** How many files have uncommitted changes; null when the checkout does not say. */
+  changes: number | null
+  mode: string | null
   refused: string | null
   /** How a stopped run can go on; null when the question is a first start. */
   ways: { here: boolean; fresh: true } | null
+  /** Why that run stopped, how many sessions it had, and the choices it took. */
+  kind: CockpitRunStop | null
+  sessions: number
+  choices: CockpitChoice[]
 }
+
+/** A choice an auto run took for the owner, as the plan's Log names it. */
+export type CockpitChoice = { n: number; name: string }
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
@@ -49,6 +64,7 @@ export type CockpitShown = {
   /** The plan's path from the repository root, with forward slashes. */
   path: string
   plan: Plan | null
+  choices: CockpitChoice[]
   /** Why the plan could not be read; its last reading stays in `plan`. */
   error: string | null
   note: Handoff | null
@@ -158,6 +174,15 @@ export type CockpitRun = {
   nudged: boolean
 }
 
+/** The repository's auto run as the pane draws it. */
+export type CockpitShownRun = {
+  run: CockpitRun
+  /** Another session builds it now. */
+  isElsewhere: boolean
+  /** This session builds or built it, and its turn still runs. */
+  isTurnRunning: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     dforge: {
@@ -175,7 +200,8 @@ declare module 'claude-code' {
       minute: number
       theme: string | null
       handoff: CockpitHandoff
-      ask: CockpitAsk | null
+      ask: Shaped<CockpitAsk | null>
+      run: CockpitShownRun | null
     }
   }
 }

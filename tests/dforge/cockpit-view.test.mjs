@@ -8,21 +8,23 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
-import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
-import { parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
+import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
+  askRows,
   contextCard,
   dueLines,
+  leftWords,
   noPlansCard,
   plansCard,
   repoCard,
   switcherText,
   tokenParts,
-  withoutControls,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -62,7 +64,12 @@ const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : '
 // the cut run's colour, runsCut dims it.
 function merged(pairs) {
   const out = [];
-  for (const [text, look] of pairs) {
+  for (const pair of pairs) {
+    if (!Array.isArray(pair)) {
+      out.push({ button: pair.button });
+      continue;
+    }
+    const [text, look] = pair;
     for (const char of text) {
       const cls = char === '…' ? '…' : look;
       const last = out[out.length - 1];
@@ -72,7 +79,7 @@ function merged(pairs) {
   }
   return out;
 }
-const drawn = runs => merged(runs.map(run => [run.text, classOf(run)]));
+const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run)));
 
 function assertCard(card, mock, label) {
   assert.equal(card.title, mock.title, `${label}: title`);
@@ -241,6 +248,110 @@ test('C11: plans left in docs/plans are named', () => {
   assertState('C11', width => ({ cards: [noPlansCard({ oldPlans: 3 }, width)] }));
 });
 
+// ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
+
+const LOG = names => `\n${names.map((name, i) => `- 2026-12-12 · phase ${i + 1} · Owner choice ${i + 1} (${name}): Which? — because it reads; not the other; affects asked 1`).join('\n')}\n`;
+const NAMES = ['Quote every field', 'UTF-8 with a BOM', 'Dates as text', 'One file per export', 'Semicolon for German Excel'];
+const chosen = n => choicesOf(D1 + LOG(Array.from({ length: n }, (_, i) => NAMES[i] ?? `Choice ${i + 1}`)));
+const sessions = n => Array.from({ length: n }, (_, i) => ({ id: `s${i}` }));
+const RECORD = { plan: PATH, owner: 's1', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: sessions(2), phasesDone: 2, head: null, ownerFiles: [], retries: 0, nudged: false };
+const REASON = 'Phase 3 needs the staging S3 key, the queue address and the account that owns both, none of which is in this checkout or in the environment this session was started with, and the tests cannot stand in for them';
+const running = (over = {}, seen = {}) => ({ record: { ...RECORD, ...over }, isElsewhere: false, isTurnRunning: false, canGoOn: true, ...seen });
+const VERIFIED = { note: null, report: FAILED_GATE, reportPath: VERIFY_PATH };
+
+for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
+  ['R1', 'offered, half built', 'offer', 0],
+  ['R1b', 'offered on a fresh plan', 'offer', 0, D1u, { note: null }],
+  ['R1c', 'offered with only Verify left', 'offer', 0, D3a, { note: null }],
+  ['R3', 'running', running()],
+  ['R3b', 'running, the worst case', running({ planned: 12, cap: 15, sessions: sessions(14) }), 11],
+  ['R3c', 'running, Plans collapsed', running(), 1, D1, { isCollapsed: true }],
+  ['R4', 'waiting on the owner', running({ state: 'waiting', waitingFor: 'permission prompt' })],
+  ['R5', 'stopped by the session', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' })],
+  ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
+  ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
+  ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
+  ['R6', 'finished, with choices', running({ state: 'finished', sessions: sessions(3) }), 2, D3a, VERIFIED],
+  ['R6b', 'finished, with many', running({ state: 'finished', sessions: sessions(14) }), 5, D3a, VERIFIED],
+  ['R7', 'a run in another session', running({}, { isElsewhere: true })],
+]) {
+  test(`${key}: ${what}`, () => {
+    assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, run, choices: chosen(choices), now: NOW, ...over })] }));
+    const status = MOCK[key]['56'].find(one => one.kind === 'status');
+    // The longest reason is cut by each in its own words.
+    if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW), status.text);
+  });
+}
+
+test('a collapsed Plans carries every state of the run, beside its title at any width', () => {
+  const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1) }).headline);
+  assert.equal(head({ state: 'waiting' }), '▲ auto run waits for you');
+  assert.equal(head({ state: 'stopped', kind: 'owner' }), '■ auto run stopped');
+  assert.equal(head({ state: 'finished' }), '✓ auto run finished');
+  assert.equal(head({ planned: 12, sessions: sessions(14) }), '● auto run · session 14');
+  assert.equal(head({}, { isElsewhere: true }), 'auto run elsewhere');
+  for (const state of ['running', 'waiting', 'stopped', 'finished']) assert.ok(cellWidth(`▸  ◆ Plans  ${head({ state, planned: 12, sessions: sessions(14) })}`) <= 36, state);
+  assert.equal(text(plans(D1, 52, { run: 'offer', isCollapsed: true }).headline), '2 of 4 phases · approved 2026-12-10', 'an offer is no news');
+});
+
+test('the run is drawn where the plan itself cannot be, and where no terminal can go on with it', () => {
+  const stopped = running({ state: 'stopped', kind: 'closed' }, { canGoOn: false });
+  const buttons = card => card.rows.flat().flatMap(one => one.button ?? []);
+  assert.deepEqual(buttons(plans(D1, 52, { run: stopped })), ['Dismiss']);
+  const unread = plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1), run: running() }, 52);
+  assert.deepEqual(buttons(unread), ['Stop']);
+  assert.deepEqual(buttons(plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1), run: 'offer' }, 52)), []);
+});
+
+test('the choices stay under the report once the run is dismissed', () => {
+  assert.ok(plans(D3a, 52, { ...VERIFIED, choices: chosen(1) }).rows.map(text).includes('▲ 1 choice made for you'));
+});
+
+const ASK = { plan: PATH, title: 'Export orders to CSV', left: leftWords(parsePlan(D1)), branch: 'feat/export-csv', revision: 'a1b2c3d4e5f60718', changes: 4, mode: 'auto', refused: null, ways: null, kind: null, sessions: 0, choices: [] };
+const GO_ON = { ...ASK, ways: { here: false, fresh: true }, kind: 'closed', sessions: 2, choices: chosen(2) };
+const LONG_PLAN = parsePlan(
+  THIRTY.replace(/ \(done\)/g, '').replace(/Session 1: .*/, [...Array.from({ length: 11 }, (_, i) => `Session ${i + 1}: phases ${i * 3 + 1}-${Math.min(30, i * 3 + 3)}`), 'Session 12: Verify'].join(' · ')),
+);
+for (const [key, ask] of [
+  ['R2', ASK],
+  ['R2b', { ...ASK, title: 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier', left: leftWords(LONG_PLAN), branch: 'feature/a-very-long-branch-name-for-the-importer-rework', changes: 132, mode: 'bypassPermissions' }],
+  ['R2c', { ...ASK, changes: 0, mode: 'default' }],
+  ['R2d', { ...ASK, mode: 'plan', refused: 'Plan mode cannot build. Change it with shift+tab, then ask again.' }],
+  ['R2e', { ...GO_ON, ways: { here: true, fresh: true }, kind: 'session' }],
+  ['R2f', GO_ON],
+  ['R2g', { ...GO_ON, kind: 'cap', sessions: 6 }],
+]) {
+  test(`${key}: the auto run's question`, () => {
+    for (const outer of [56, 40]) {
+      const [, ...rows] = MOCK[key][String(outer)][0].rows;
+      assert.deepEqual(askRows(ask, outer).map(drawn), rows.map(merged), `${key}@${outer}`);
+    }
+  });
+}
+
+test('the question says why only a fresh session can go on', () => {
+  const say = kind => askRows({ ...GO_ON, kind }, 200)[6].map(one => one.text).join('');
+  assert.equal(say('context'), "The stopped session's context is full: only a fresh one can go on.");
+  assert.equal(say('progress'), 'The last session handed off with nothing new built. A fresh one tries again from its note.');
+  assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
+  for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
+});
+
+test('the question leaves out what the checkout or the host does not say', () => {
+  const rows = over => askRows({ ...ASK, ...over }, 56).map(row => row.map(one => one.text).join(''));
+  assert.deepEqual(rows({ branch: null, revision: null, changes: null, mode: null, left: null }).slice(0, 4), ['', 'Export orders to CSV', '', 'It builds phase by phase, hands off to fresh sessions,']);
+  assert.ok(rows({ branch: null }).includes('◇ detached @a1b2c3d  ● 4 uncommitted changes'));
+  assert.ok(rows({ changes: 1 }).includes('▸ feat/export-csv  ● 1 uncommitted change'));
+  assert.ok(rows({ mode: 'acceptEdits' }).some(row => row.startsWith('▲ In this mode it waits for you')));
+});
+
+test('leftWords: the phases still to build, Verify, and the sessions they take', () => {
+  assert.equal(leftWords(parsePlan(D1)), 'Phases 3-4, then Verify · 2 sessions');
+  assert.equal(leftWords(parsePlan(D3a)), 'Verify · 1 session');
+  assert.equal(leftWords(parsePlan(D1.replace('Column mapping (done)', 'Column mapping').replace('Streaming writer', 'Streaming writer (done)'))), 'Phases 2, 4, then Verify · 3 sessions');
+  assert.equal(leftWords({ ...parsePlan(D5), approved: '2026-12-10' }), '2 sessions');
+});
+
 test('dueLines: after the current phase, at the end of an unmarked one, before Verify; none once reported or unapproved', () => {
   assert.deepEqual(due(D1), ['Hand off after phase 3.', 'Commit, then run dforge:handoff.']);
   assert.deepEqual(due(D1u), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);
@@ -388,6 +499,8 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   const bad = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
   assert.doesNotMatch(text(plansCard({ plan, path: PATH, note: { ...NOTE, next: `go${evil}` }, error: null, last: null }, 52)), bad);
   const who = accountFrom({ oauthAccount: { emailAddress: `x${evil}@y.z`, planDisplayName: `Max${evil}` } }, '', HOME);
+  assert.doesNotMatch(text(plans(D1, 52, { run: running({ state: 'stopped', kind: 'session', reason: `no${evil}` }), choices: [{ n: 1, name: `a${evil}` }], report: FAILED_GATE, reportPath: VERIFY_PATH })), bad);
+  assert.doesNotMatch(text({ headline: [], rows: askRows({ ...GO_ON, title: `t${evil}`, branch: `b${evil}`, choices: [{ n: 1, name: `a${evil}` }] }, 56) }), bad);
   assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: REMOTE_ON, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
   const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
   assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);

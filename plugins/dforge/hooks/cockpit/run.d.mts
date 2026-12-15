@@ -19,6 +19,7 @@ export type Step = { act: 'finish' | 'relay' | 'retry' | 'nudge' } | Stop
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
 
 export const STALE_MS: number
+export const MORE_SESSIONS: number
 export const RETRY: string
 export const NUDGE: string
 export function plannedSessions(plan: Plan): number
