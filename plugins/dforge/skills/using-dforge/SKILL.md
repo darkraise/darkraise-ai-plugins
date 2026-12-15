@@ -43,7 +43,8 @@ Nothing checks these while you build; the Verify step does.
   Run the long suites once, in Verify, unless the plan asks for more.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
-  a design decision is the owner's: stop and ask.
+  a design decision is the owner's: stop and ask (in an auto run, as
+  dforge:handoff's auto-run.md says).
 - **Commit each phase** with a normal commit message, and in the same commit
   end the phase's heading in the plan with `(done)`.
 - **Hand off instead of filling the context.** At the end of a phase, when the

@@ -1,0 +1,56 @@
+# In an auto run
+
+The owner started this plan as an auto run: a chain of fresh sessions with
+nobody at the prompt. Your prompt says so; without it none of this applies.
+Build under dforge:using-dforge as always, and hand off at the plan's session
+breaks or past the handoff budget. These rules come on top.
+
+## How a session ends
+
+The last line of your last message is one of these two, alone on its line:
+
+- `Handoff ready: <path to the note>` after dforge:handoff. A fresh session is
+  started for you.
+- `Auto run stopped: <reason>`: one sentence that says what the owner has to
+  do or settle.
+
+Write the note before either line, and leave no agent or shell running. After
+the last phase, hand off; the next session runs dforge:verifying, and its
+report ends the run.
+
+## What to stop for
+
+Ask nothing: a question waits for someone who is away. Stop only for:
+
+- a push, a merge or a release. Never push, merge or release in a run;
+- what you cannot undo, or what reaches outside the repository: deleting data,
+  paid spending, sending anything;
+- what only the owner has: a key, an account, a device;
+- commits or uncommitted work that the note, the plan's Log and your prompt do
+  not account for (the note itself aside);
+- a phase that has to change a file listed as the owner's (below).
+
+## A choice that is the owner's
+
+Where you would stop and ask in an attended session, take the option you would
+recommend and go on. Write it in the plan's `## Log` when you take it:
+
+```
+- <date> · phase <n> · Owner choice <k> (<the option, at most six words>): <the question> — because <reason>; not <the others>; affects <asked items, phases, files>
+```
+
+- Leave the plan's asked items, decisions and acceptance lines as they were
+  approved; this line says where the work departs from them.
+- A later phase that builds on a choice adds itself to that line.
+- An asked item that a choice leaves met only in part is a `gap` row that names the choice.
+- A session that ends the run, finished or stopped, opens its last message
+  with the choices so far, as the report's table gives them, or says there
+  were none.
+
+## Uncommitted changes
+
+When your prompt names files as the owner's, list them in the plan's `## Log`
+as `Owner's files: <paths>` and leave them alone: commit only the files your
+phases change. When it says the last session ended early, the commits after
+the head it names and every other uncommitted change are that session's work:
+read them against the plan, then finish or redo the phase in hand.

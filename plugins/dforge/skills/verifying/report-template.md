@@ -2,6 +2,14 @@
 
 **Plan:** <path> · **Head:** <sha> · **Date:** <date>
 
+## Choices made for the owner
+
+<after an auto run only, else leave this section out; "None" when the plan's Log has no `Owner choice` line>
+
+| # | Choice | The question, and why this option | Not taken | What it affected | To change it |
+|---|---|---|---|---|---|
+| 1 | <the option, as the Log names it> | <question>: <reason> | <the others> | <asked items, phases, files> | <what it takes> |
+
 ## Asked items
 
 | # | Asked | Result | Evidence or what is missing |
