@@ -78,5 +78,7 @@ Once the report is written, delete the plan's handoff note: the report says
 everything it did. A clean report, every asked row done and checked, no gate
 failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
-plan was built in a worktree, ask then how its branch lands: dforge:planning's
-worktree.md, "Close it".
+plan was built in a worktree, ask then how its branch lands. On their answer,
+read dforge:planning's worktree.md and take the steps of "Close it" yourself,
+`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
+plan's ignored files.

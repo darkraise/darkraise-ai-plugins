@@ -21,10 +21,10 @@ that the phases are independent, and say which in the Log.
 
 `<plan name>` is the plan's file name without `.md`, the date included.
 
-1. When `git check-ignore .claude/worktrees/x` knows no rule, add
-   `.claude/worktrees/` to the file `git rev-parse --git-path info/exclude`
-   names: the agents' worktrees go there. Mark each phase building and commit
-   the marks when Git tracks the plan. `HEAD` is then `<sha>`.
+1. When `git check-ignore .claude/worktrees/x` knows no rule, write `*` to
+   `.claude/worktrees/.gitignore`, which hides itself too: the agents' worktrees
+   go there. Mark each phase building and commit the marks when Git tracks the
+   plan. `HEAD` is then `<sha>`.
 2. Dispatch one `general-purpose` agent a phase, in one message, in the
    background, with `isolation: "worktree"`; name no model unless the plan
    does. Each prompt says:
