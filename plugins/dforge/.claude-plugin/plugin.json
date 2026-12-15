@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "dforge",
   "description": "Plan, mock up, build and verify: a short decisive plan reviewed through every lens by one reviewer and a judge, UI mockups approved before the build, the build under a short rules block and handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap.",
-  "version": "6.2.0",
+  "version": "6.3.0",
   "author": {
     "name": "Darkraise"
   },
