@@ -36,7 +36,8 @@ export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
-export function cannotRun(plan: { isTerminal: boolean; approved: string | null; hasReport: boolean }): string | null
+export function cannotBuild(plan: { isClosed: boolean }): string | null
+export function cannotRun(plan: { isTerminal: boolean; path: string; approved: string | null; isClosed: boolean; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]

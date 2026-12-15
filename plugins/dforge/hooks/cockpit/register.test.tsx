@@ -1,8 +1,8 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-cockpit-look.mockgen
-// writes it): every card, header and settings row of C1–C11 and T1–T4 at 56 and 40.
+// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-flow.mockgen writes
+// it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
 
@@ -34,6 +34,8 @@ type World = {
   failVcs: boolean
   stored: Record<string, unknown>
   sessionId: string
+  /** When the session began. */
+  startedAt: number
   sessionRoot: string
   isPlaced: boolean
   isPaneUp: boolean
@@ -151,6 +153,12 @@ const REPORT_TEXT = `# Verification: Export orders to CSV
 const FINISHED_REPORT = REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |')
 const FAILED_GATE = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | fail |')
 const BUILT = (text: string): string => text.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)')
+const CLOSED = (text: string, line: string): string => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Closed:** ${line}`)
+const HALF_BUILT = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from 1a2b3c4)')
+const ON_CI = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | on CI |')
+const PARALLEL = PLAN_TEXT.replace('# Export orders to CSV', '# Export orders in three formats')
+  .replace(/## Phases[\s\S]*?## Sessions/, `## Phases\n\n${['Order row type (done)', 'CSV writer (done)', 'Excel writer (building from 1a2b3c4)', 'JSON writer (building from 1a2b3c4)', 'Download menu'].map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n\n## Sessions`)
+  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: phase 5 · Session 4: Verify')
 const UNMARKED = PLAN_TEXT.replace(/ \(done\)/g, '')
 const OTHER = (title: string) => `# ${title}\n\n**Asked:** 1. One thing.\n**Approved:** 2026-12-01\n\n## Phases\n\n### Phase 1: Only (done)\n### Phase 2: Last\n`
 const OLDER = '# Migrate the importer\n\n**Asked:** 1. Move it. 2. Keep the old route.\n**Panel:** <filled after the panel>\n**Approved:** <filled at approval>\n\n## Milestone 1: Queue\n'
@@ -217,6 +225,7 @@ function world(on: any, given: Given = {}): World {
     failVcs: false,
     stored: {},
     sessionId: 's1',
+    startedAt: NOW - 3_600_000,
     sessionRoot: '/repo',
     isPlaced: true,
     isPaneUp: false,
@@ -290,7 +299,7 @@ function world(on: any, given: Given = {}): World {
     if (w.failUsage) throw new Error('no usage')
     const context: any = { window: w.window, ...(w.tokens === undefined ? {} : { tokens: w.tokens }) }
     if (e?.breakdown) context.breakdown = { categories: [], isAutoCompactEnabled: w.compactAt !== undefined, autoCompactThreshold: w.compactAt }
-    return { value: { startedAt: NOW - 3_600_000, context, rateLimits: w.limits } }
+    return { value: { startedAt: w.startedAt, context, rateLimits: w.limits } }
   })
   on('session.repo', () => {
     w.calls.push('session.repo')
@@ -355,6 +364,7 @@ function world(on: any, given: Given = {}): World {
   })
   on('state.get', { plugin: 'engine', key: 'mode' }, () => ({ value: { value: w.mode, version: 1 } }))
   on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
+  on('classic.Stop', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
   on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
   // /clear as the engine runs it: a new session id, and a session.end of the one left.
@@ -766,10 +776,10 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'C8', cards => [cards[5]])
   })
 
-  test(`C9 on ${surface}: collapsed cards keep their title and headline; a finished plan has ✓`, async ($, on) => {
-    const w = world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: FINISHED_REPORT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  test(`C9 on ${surface}: collapsed cards keep their title and headline`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
     w.stored.collapsed = ['account', 'repo']
-    w.stored.plans = { '/repo': D1 }
+    w.stored.plans = { '/repo': SECOND }
     await start($, surface)
     await expectState($, surface, 'C9')
   })
@@ -808,6 +818,50 @@ for (const surface of SURFACES) {
     })
     await start($, surface)
     await expectState($, surface, 'C11')
+  })
+}
+
+// ---- P1, P2, P4, P5, V1: plans open, closed and building. P3 is drawn once the mod reads worktrees. ----
+
+const DAY = 86_400_000
+/** Closed plans beside the ones a test is about: C1 closed last, then C2. */
+const closedPlans = (...dates: string[]) =>
+  Object.fromEntries(dates.map((date, i) => [`${FOLDER}/closed-${i + 1}.md`, { text: OTHER(`Closed ${i + 1}`).replace('**Approved:** 2026-12-01', `**Approved:** 2026-12-01\n**Closed:** ${date} — done`), mtimeMs: NOW - 99_000 }]))
+
+for (const surface of SURFACES) {
+  test(`P1 on ${surface}: finished phases dim, two building in parallel, three closed plans behind c`, async ($, on) => {
+    world(on, { files: { [`${FOLDER}/2026-12-14-export-formats.md`]: PARALLEL, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, ...closedPlans('2026-12-01', '2026-12-02', '2026-12-03') } })
+    await start($, surface)
+    await expectState($, surface, 'P1')
+  })
+
+  test(`P2 on ${surface}: a phase building since before this session`, async ($, on) => {
+    world(on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
+    await sessionStart($, { ...START, surface })
+    await expectState($, surface, 'P2')
+  })
+
+  test(`P4 on ${surface}: a closed plan with its report, then one given up`, async ($, on) => {
+    const others = { [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, [`${FOLDER}/third.md`]: OTHER('Third') }
+    const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE, ...others, ...closedPlans('2026-12-01', '2026-12-02') } })
+    await start($, surface)
+    await expectState($, surface, 'P4', undefined, pane => pane.press({ key: 'plans-swap' }))
+    w.files = { ...w.files, [`/repo/${D1}`]: { text: CLOSED(PLAN_TEXT, '2026-12-15 — superseded by the importer rework and never built past phase 2'), mtimeMs: NOW }, ...Object.fromEntries(Object.entries(closedPlans('2026-12-16', '2026-12-17')).map(([path, file]) => [`/repo/${path}`, { ...file, mtimeMs: NOW }])) }
+    delete w.files[`/repo/${REPORT}`]
+    await w.clock.advance(1000)
+    await expectState($, surface, 'P4b')
+  })
+
+  test(`P5 on ${surface}: every plan closed`, async ($, on) => {
+    world(on, { files: closedPlans('2026-12-01', '2026-12-02', '2026-12-03') })
+    await start($, surface)
+    await expectState($, surface, 'P5')
+  })
+
+  test(`V1 on ${surface}: a report with a gate left to CI`, async ($, on) => {
+    world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: ON_CI } })
+    await start($, surface)
+    await expectState($, surface, 'V1')
   })
 }
 
@@ -1405,6 +1459,83 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan A')
   expect(await place(pane)).toBe('plan 1 of 1')
+})
+
+const shownTitle = async (pane: any) => (await rowText(pane, 'plans'))[0]
+
+test('UX-1, UX-2, UX-3: c swaps to the closed plans, the last one closed first, and back to the open plan shown before', async ($, on) => {
+  const w = world(on, {
+    files: {
+      [`${FOLDER}/a.md`]: { text: OTHER('Plan A'), mtimeMs: NOW - 1000 },
+      [`${FOLDER}/b.md`]: { text: OTHER('Plan B'), mtimeMs: NOW - 2000 },
+      ...closedPlans('2026-12-01', '2026-12-03'),
+      // Closed by its report alone, on the day that was written.
+      [`${FOLDER}/r.md`]: { text: OTHER('Reported'), mtimeMs: NOW - 9 * DAY },
+      [`${FOLDER}/r.verify.md`]: { text: FINISHED_REPORT, mtimeMs: NOW - 13 * DAY },
+    },
+  })
+  const pane = await opened($)
+  expect(await place(pane)).toBe('1 of 2')
+  await pane.press({ key: 'plan-next' })
+  const seen: (string | undefined)[] = []
+  await pane.press({ key: 'plans-swap' })
+  for (let i = 0; i < 4; i += 1) {
+    seen.push(`${await place(pane)}: ${await shownTitle(pane)}`)
+    await pane.press({ key: 'plan-next' })
+  }
+  expect(seen).toEqual(['closed 1 of 3: Closed 2', 'closed 2 of 3: Reported', 'closed 3 of 3: Closed 1', 'closed 1 of 3: Closed 2'])
+  expect(w.stored.plans).toEqual({ '/repo': `${FOLDER}/b.md` })
+  expect(await label(pane, 'plans-swap')).toBe('Open plans: 2')
+  await pane.press({ key: 'plans-swap' })
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['2 of 2', 'Plan B', 'Closed plans: 3'])
+})
+
+test('UX-1, UX-2: one closed plan has no arrows; with Plans folded there is no c, and hidden the header counts the open plans', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01') } })
+  const pane = await opened($)
+  await pane.press({ key: 'plans-swap' })
+  expect([await place(pane), await pane.find({ key: 'plan-next' })]).toEqual(['closed 1 of 1', undefined])
+  await pane.press({ key: 'plans-title' })
+  expect(await pane.find({ key: 'plans-swap' })).toBeUndefined()
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'card-plans' })
+  await pane.press({ key: 'settings-back' })
+  expect([await place(pane), await pane.find({ key: 'plans-swap' }), w.stored.hidden]).toEqual(['plan 1 of 1', undefined, ['plans']])
+})
+
+test('UX-2: the last closed plan opened again brings the open ones back', async ($, on) => {
+  const w = world(on, { files: closedPlans('2026-12-01') })
+  const pane = await opened($)
+  expect(await place(pane)).toBe('no open plan')
+  await pane.press({ key: 'plans-swap' })
+  expect(await label(pane, 'plans-swap')).toBe('Open plans: 0')
+  w.files[`/repo/${FOLDER}/closed-1.md`] = { text: OTHER('Closed 1'), mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['plan 1 of 1', 'Closed 1', undefined])
+  // Closed later, it leaves the open ones: the pane does not follow it.
+  w.files[`/repo/${FOLDER}/closed-1.md`] = { text: CLOSED(PLAN_TEXT, '2026-12-15'), mtimeMs: NOW + 2 }
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('no open plan')
+})
+
+test('UX-4: when the shown plan is closed the next open one takes its place', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  w.stored.plans = { '/repo': D1 }
+  const pane = await opened($)
+  expect(await shownTitle(pane)).toBe('Export orders to CSV')
+  w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — given up'), mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
+})
+
+test('C6: a closed plan that cannot be read keeps its place among the closed ones', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01', '2026-12-03') } })
+  const pane = await opened($)
+  await pane.press({ key: 'plans-swap' })
+  w.files[`/repo/${FOLDER}/closed-2.md`] = { text: 'x', mtimeMs: NOW + 1 }
+  w.failRead.add(`/repo/${FOLDER}/closed-2.md`)
+  await w.clock.advance(1000)
+  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['closed 1 of 2', 'stale · could not read'])
 })
 
 test('UX-4: Refresh toasts at once, then names the cards that changed', async ($, on) => {
@@ -2121,6 +2252,53 @@ test('run: a hand-off starts the next session once, and none while a background 
   expect(w.line).toBe('dforge auto run · session 2 of 3')
 })
 
+const SHELL = { id: 'b1', type: 'shell', status: 'running', description: 'npm test', command: 'npm test' }
+/** One main turn that ends in `answer` with `tasks` still running in the background. */
+async function turnWith($: any, w: World, tasks: unknown[], answer: string, reason = 'answer') {
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: tasks } as any)
+  await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+
+test('D9: a turn that ends on a running shell is not judged; the turn its end starts is', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  await w.clock.advance(19 * 60_000)
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'Done.')
+  await w.clock.advance(18 * 60_000)
+  expect(w.prompts.length).toBe(1)
+  await w.clock.advance(4 * 60_000)
+  expect([w.prompts.length, prompts(w).at(-1)?.startsWith('This is an auto run')]).toEqual([2, true])
+})
+
+test('D9: a turn that failed or was cut short is judged at once, and nothing running holds nothing', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [], 'Done.')
+  expect(w.prompts.length).toBe(2)
+  await turnWith($, w, [SHELL], '', 'aborted')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'interrupted'])
+})
+
+test("D9: what changes while a stopped run's shell still works is the session's, not the owner's", async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([record(w).isTurnOn, record(w).leftFiles]).toEqual([true, undefined])
+  w.status = { changes: [{ path: 'report.xml', state: 'untracked' }], unpublished: 0 }
+  await turn($, w, 'The gate passed.')
+  expect([record(w).isTurnOn, record(w).leftFiles, record(w).ownerFiles]).toEqual([undefined, ['report.xml'], []])
+})
+
 test('run: the report finishes it, with the choices counted and a notification', async ($, on) => {
   const w = await started($, on)
   await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
@@ -2346,6 +2524,64 @@ test('/dforge:cockpit run starts a half-built plan from its note', async ($, on)
   await pane.press({ key: 'run-start' })
   await w.clock.advance(SETTLE)
   expect([prompts(w), record(w).planned, record(w).phasesDone]).toEqual([[NEXT_PROMPT], 2, 2])
+})
+
+test('D5: a plan with a phase marked building gets no first run, from the pane, the command or the question, whoever marked it', async ($, on) => {
+  const why = 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.'
+  const w = await runSession($, on, { files: { [D1]: HALF_BUILT } })
+  expect(await answered($, 'run')).toBe(why)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts, w.clears, record(w)]).toEqual([[`Auto run not started: ${why}`], 0, null])
+  // An attended session may take it up.
+  await picks($, w, 'New session')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+})
+
+test('UX-5: the words of a half-built plan go once its file changes, and Auto run comes back when nothing is marked', async ($, on) => {
+  const w = world(on, { files: { [D1]: HALF_BUILT }, startedAt: NOW })
+  w.engine = $
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  const left = async () => (await rowText(pane, 'plans')).some(row => row.includes('was building before this session'))
+  const offers = async () => (await itemRowsOf(pane, 'plans-row-')).flat().some(one => !Array.isArray(one) && one.button === 'Auto run')
+  expect([await left(), await offers()]).toEqual([true, false])
+  // A run on record says what it is doing, or why it stopped.
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } }
+  await w.clock.advance(1000)
+  expect(await left()).toBe(false)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  expect(await left()).toBe(true)
+  w.files[`/repo/${D1}`] = { text: `${HALF_BUILT}- 2026-12-15: taken up\n`, mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await left(), await offers()]).toEqual([false, false])
+  w.files[`/repo/${D1}`] = { text: PLAN_TEXT, mtimeMs: NOW + 2 }
+  await w.clock.advance(1000)
+  expect([await left(), await offers()]).toEqual([false, true])
+})
+
+test('D2: a closed plan gets no run and no new session', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up') } })
+  expect(await answered($, 'run')).toBe('No open plan.')
+  for (const label of ['Auto run', 'New session']) {
+    await picks($, w, label)
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: It is closed.`, 0])
+  }
+})
+
+test('D2, UX-4: the plan of a run stays among the open ones until the run is dismissed', async ($, on) => {
+  const w = await withRun($, on, { state: 'finished' }, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: FINISHED_REPORT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  w.stored.plans = { '/repo': D1 }
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  await pane.press({ key: 'pane-refresh' })
+  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['2 of 2', 'Export orders to CSV', undefined])
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
 })
 
 test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', async ($, on) => {

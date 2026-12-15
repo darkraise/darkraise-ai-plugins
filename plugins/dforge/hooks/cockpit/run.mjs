@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, currentPhase, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, currentPhase, phaseWords, planName, sessionOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -223,11 +223,24 @@ export function missedPick(input, result) {
   return null;
 }
 
-/** Why a plan cannot be built by an auto run, in the command's words (UX-1); null when it can. */
-export function cannotRun({ isTerminal, approved, hasReport }) {
+/** Why no session can build a plan, however it is started; null when one can. */
+export const cannotBuild = ({ isClosed }) => (isClosed ? 'It is closed.' : null);
+
+/**
+ * Why a first auto run cannot start on a plan, in the command's words (UX-1);
+ * null when it can. `building` is the phases marked so: a run would take the
+ * half-built files for the owner's (D5).
+ */
+export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building }) {
   if (!isTerminal) return 'Only in the terminal.';
+  const why = cannotBuild({ isClosed });
+  if (why !== null) return why;
   if (approved === null) return 'Not approved.';
-  return hasReport ? 'It has a report.' : null;
+  if (hasReport) return 'It has a report.';
+  if (building.length === 0) return null;
+  const words = phaseWords(building);
+  const [are, them] = building.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${words[0].toUpperCase()}${words.slice(1)} ${are} half built: finish ${them}, or say Continue ${planName(path)}.`;
 }
 
 const MODES = { plan: 'Plan mode cannot build.', dontAsk: 'dontAsk mode denies what needs a prompt.' };

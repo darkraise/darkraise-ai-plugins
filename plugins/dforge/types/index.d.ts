@@ -6,16 +6,21 @@ export type Plan = {
   asks: number
   panel: { confirmed: number; refuted: number } | 'done' | null
   approved: string | null
-  phases: { n: number; name: string; done: boolean }[] | null
+  /** The line that closes the plan; null while it is open. */
+  closed: { date: string | null; why: string } | null
+  /** The folder it is built in, from the main checkout; null when that is the checkout itself. */
+  worktree: string | null
+  /** `building`: the commit the phase's work started from, or true when its mark names none. */
+  phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
-  sessions: { k: number; phases: number[] | 'verify' }[]
+  sessions: { k: number; phases: number[] | 'verify'; parallel: boolean }[]
   problems: string[]
 }
 
 export type Handoff = { n: number | null; date: string | null; next: string | null; done: number; notVerified: number; gaps: number }
 
 export type Report =
-  | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number } }
+  | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
   | { error: string }
 
 /** The cards, the settings, the settings' Reset question, or the auto run's question. */
@@ -63,6 +68,8 @@ export type CockpitOptions = {
 export type CockpitShown = {
   /** The plan's path from the repository root, with forward slashes. */
   path: string
+  /** When the plan's file was last written. */
+  mtimeMs: number
   plan: Plan | null
   choices: CockpitChoice[]
   /** Why the plan could not be read; its last reading stays in `plan`. */
@@ -75,10 +82,10 @@ export type CockpitShown = {
 }
 
 export type CockpitSnapshot = {
-  /** The plans in docs/dforge/plans, in the switcher's order. */
+  /** The open plans in docs/dforge/plans, in the switcher's order. */
   plans: string[]
-  /** The plans whose report has no not-verified or gap row: the switcher marks them ✓. */
-  finished: string[]
+  /** The closed ones, the last one closed first. */
+  closed: string[]
   shown: CockpitShown | null
   /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
   oldPlans: number
@@ -90,6 +97,8 @@ export type CockpitContext = {
   tokens?: number
   window: number
   compactAt: number | null
+  /** When the session began; `/clear` starts it over. */
+  startedAt?: number
   /** The last read failed: the figures are the ones before, drawn stale. */
   isStale?: boolean
 }
@@ -194,6 +203,7 @@ declare module 'claude-code' {
     dforge: {
       view: CockpitView
       plan: string | null
+      closed: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>
       context: CockpitContext | null

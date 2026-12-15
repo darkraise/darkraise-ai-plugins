@@ -45,7 +45,7 @@ the planning and handoff skills write to, and draws four cards in this order:
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
 Each kind of row has its own icon and colour, dark or light by the session's
@@ -53,8 +53,11 @@ theme; a usage bar warms from green to red, a progress bar goes from blue to
 green, and every state also has its own glyph or word. The pane never holds the
 session: it reads after a turn has ended and beside the model's requests.
 
-With several plans, `[` and `]` step through them, plans with a handoff note
-first. A card's title folds it; `s` opens the settings, `r` reads again. The
+With several plans, `[` and `]` step through the open ones, plans with a handoff
+note first. A plan is closed by its `**Closed:**` line, or by a report with every
+asked item done and checked and every gate passed; `c` swaps to the closed plans,
+the last one closed first, and back. The plan of an auto run stays among the open
+ones until you dismiss the run. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when
 the pane opens at start (Always, With a plan, Never), and show the plans
 folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
@@ -65,7 +68,7 @@ hands off at its next phase end: half by default, 20% to 90% in steps of 5%
 (`-` and `+` in the settings), held one step under the compaction point. The
 cockpit tells the model, with the pane open or closed: a note when the budget
 is not half, and one reminder when the context passes it while a plan is in
-flight (approved, no report, and a phase done or a handoff note). What it told
+flight (approved, not closed, no report, and a phase marked or a handoff note). What it told
 lasts with the conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
@@ -81,7 +84,9 @@ the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
 plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
-uncommitted changes.
+uncommitted changes. A plan with a phase marked building gets no first run: the
+card says so when that was before this session, and `Continue <plan>` takes the
+phase up.
 
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
@@ -101,7 +106,9 @@ more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it. Folding the card keeps the three keys.
+(Dismiss) forgets it. Folding the card keeps the three keys. A session that ends
+its turn on a command still running in the background is waited for, 20 minutes
+at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
 the desktop app and Codex have none. One run at a time in a repository.

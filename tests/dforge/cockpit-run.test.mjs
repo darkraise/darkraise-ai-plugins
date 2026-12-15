@@ -10,6 +10,7 @@ import {
   RETRY,
   STALE_MS,
   advance,
+  cannotBuild,
   cannotRun,
   decide,
   freshPrompt,
@@ -210,14 +211,23 @@ test('a run in a repository with no commit names no head', () => {
 });
 
 test('D2, UX-1: what cannot run, and the two modes that refuse it', () => {
-  const fine = { isTerminal: true, approved: '2026-12-10', hasReport: false };
+  const fine = { isTerminal: true, path: PLAN, approved: '2026-12-10', isClosed: false, hasReport: false, building: [] };
   assert.equal(cannotRun(fine), null);
   assert.equal(cannotRun({ ...fine, isTerminal: false }), 'Only in the terminal.');
   assert.equal(cannotRun({ ...fine, approved: null }), 'Not approved.');
   assert.equal(cannotRun({ ...fine, hasReport: true }), 'It has a report.');
+  assert.equal(cannotRun({ ...fine, isClosed: true, hasReport: true }), 'It is closed.');
   assert.equal(modeRefusal('plan'), 'Plan mode cannot build. Change it with shift+tab, then ask again.');
   assert.equal(modeRefusal('dontAsk'), 'dontAsk mode denies what needs a prompt. Change it with shift+tab, then ask again.');
   for (const mode of ['default', 'acceptEdits', 'auto', 'bypassPermissions', undefined]) assert.equal(modeRefusal(mode), null);
+});
+
+test('D5: no first run on a plan left half built, nor on a closed one; a new session is refused only for the closed one', () => {
+  const fine = { isTerminal: true, path: PLAN, approved: '2026-12-10', isClosed: false, hasReport: false, building: [] };
+  assert.equal(cannotRun({ ...fine, building: [3] }), 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.');
+  assert.equal(cannotRun({ ...fine, building: [2, 3, 4] }), 'Phases 2-4 are half built: finish them, or say Continue 2026-12-10-export-csv.');
+  assert.equal(cannotBuild({ ...fine, building: [3] }), null);
+  assert.equal(cannotBuild({ ...fine, isClosed: true }), 'It is closed.');
 });
 
 test("D13: the owner's files leave out the plan and its own files, which every session writes", () => {
