@@ -20,5 +20,4 @@ export function accountColor(key: string): string
 export function billingLabel(billing: string | null | undefined): string | null
 export function modelName(id: string, isShort?: boolean): string
 export function deviceName(surface: string): string
-export function remoteRuns(clients: readonly RemoteClient[], setting: string | null): Run[]
 export function accountFrom(claudeJson: unknown, configDir: string, home: string): Account

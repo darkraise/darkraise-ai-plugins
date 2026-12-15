@@ -1,0 +1,47 @@
+import type { CockpitRun, CockpitRunStop } from '../../types'
+import type { Plan } from './model.mjs'
+
+export type Run = CockpitRun
+/** What a main turn that ended left behind. */
+export type Seen = {
+  reason: string
+  answer: string
+  hasReport: boolean
+  limit: { kind: string; resetsAt: number | null } | null
+  isContextFull: boolean
+  /** The note was written since the session began. */
+  isNoteFresh: boolean
+  phasesDone: number
+  head: string | null
+}
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true }
+export type Step = { act: 'finish' | 'relay' | 'retry' | 'nudge' } | Stop
+export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
+
+export const STALE_MS: number
+export const MORE_SESSIONS: number
+export const RETRY: string
+export const NUDGE: string
+export function plannedSessions(plan: Plan): number
+export function newRun(input: { plan: string; owner: string; now: number; planned: number; phasesDone: number; head: string | null; ownerFiles: string[] }): Run
+export function runFrom(value: unknown, now: number): Run | null
+export function isTurnElsewhere(run: Run, now: number): boolean
+export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[]): { kind: string; resetsAt: number | null } | null
+export function decide(run: Run, seen: Seen): Step
+export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
+export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
+export function freshPrompt(run: Run, note: string | null): string
+export function herePrompt(run: Run, edits?: readonly string[]): string
+export function withOwnerEdits(run: Run, now: readonly string[]): Run
+export function newSessionPrompt(plan: string): string
+export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string } | null
+export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
+export function cannotRun(plan: { isTerminal: boolean; approved: string | null; hasReport: boolean }): string | null
+export function modeRefusal(mode: string | undefined): string | null
+export function holdsPlan(path: string, plan: string): boolean
+export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
+export function stopWords(run: Run, now: number): string
+export function waitWords(run: Run): string
+export function sessionWords(run: Run): string
+export function choiceWords(n: number): string
+export function statusText(run: Run, choices: number, now: number): string

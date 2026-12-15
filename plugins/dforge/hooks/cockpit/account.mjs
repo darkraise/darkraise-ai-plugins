@@ -43,17 +43,6 @@ export function deviceName(surface) {
   return surface === 'mobile' ? 'phone' : surface === 'desktop' ? 'desktop app' : surface === 'vscode' ? 'VS Code' : surface;
 }
 
-/** Remote Control as the HUD can see it: the devices attached, or the startup setting. */
-export function remoteRuns(clients, setting) {
-  if (clients.length > 0) {
-    const names = [...new Set(clients.map(one => deviceName(one.surface)))];
-    const what = clients.length === 1 ? names[0] : names.length === 1 ? `${clients.length} ${names[0]}s` : `${clients.length} devices`;
-    return [{ text: '● ', color: 'green', bold: true }, { text: 'connected' }, { text: ' · ', dim: true }, { text: what, color: 'green' }];
-  }
-  if (setting === 'true') return [{ text: '○ ', color: 'green' }, { text: 'on', color: 'green' }, { text: ' · no device yet', dim: true }];
-  return [{ text: '○ not connected', dim: true }];
-}
-
 /**
  * The account from its .claude.json (CLAUDE_CONFIG_DIR's, else the home one),
  * every missing string null; `claudeJson` is null when no file was read.

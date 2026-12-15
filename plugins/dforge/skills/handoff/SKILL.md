@@ -76,12 +76,15 @@ A session that starts from a note:
 
 1. Read the note, then the plan; read only the files the next phase touches.
 2. Check the note against the repository: `git status`, and `git log` from
-   the note's head. A commit the note does not know of, or uncommitted work,
-   is told to the owner before you build on it.
+   the note's head. A commit the note does not know of, or uncommitted work
+   (the note itself aside), is told to the owner before you build on it.
 3. Run the note's quickest check (a build, a targeted test) to see the head
    is as described.
 4. Build from the note's `## Next` under the rules in dforge:using-dforge,
    and hand off again at the next break.
+
+A session whose prompt says it is an auto run also follows
+[auto-run.md](auto-run.md), both ways.
 
 When the last phase is built, the session that built it, or a fresh one from
 its note, runs dforge:verifying. Delete the note when the owner accepts the

@@ -22,7 +22,7 @@ coding-agent skills for two design systems.
 
 | Plugin | What it does | Claude Code | Codex |
 | --- | --- | :---: | :---: |
-| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills and agents, no scripts, plus a read-only cockpit pane on Claude Code. | ✓ | ✓ (no cockpit) |
+| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills and agents, no scripts, plus a cockpit pane on Claude Code that can run a plan from session to session on its own. | ✓ | ✓ (no cockpit) |
 | [dagents](plugins/dagents/README.md) | The subagent-driven dforge 4.x workflow, continued: each scored task runs on an implementer agent on a model ladder with a judge review (inline execution on request), and external Antigravity and Codex executors, with the same cockpit on Claude Code. | ✓ | ✓ (no cockpit) |
 | [dflow](plugins/dflow/README.md) | Plans, builds, reviews and ships behind a task gate that only a passing command opens, with a board, living docs checked mechanically, UI proof and a HUD. | ✓ | |
 | [darkraise-ui](plugins/darkraise-ui/README.md) | Teaches agents to write idiomatic darkraise-ui code. | ✓ | ✓ |
@@ -136,12 +136,13 @@ two-line band above the prompt.
 
 See [dagents' README](plugins/dagents/README.md) for its settings.
 
-dforge has a cockpit of its own, smaller and read-only: a pane with cards for
+dforge has a cockpit of its own, smaller: a pane with cards for
 the account, the context against a handoff budget it also tells the model, the
 plan in hand with its phases and handoff note, the verification report and the
-repository.
+repository. It only reads, except for an auto run you start, which builds an
+approved plan from one fresh session to the next.
 `/dforge:cockpit` opens it; [dforge's README](plugins/dforge/README.md#cockpit)
-has the cards and the settings.
+has the cards, the settings and the auto run.
 
 ## Upgrading
 
