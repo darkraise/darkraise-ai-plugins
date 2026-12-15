@@ -280,6 +280,16 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
   }
 });
 
+test('a stale headline fits beside its title, the least of it dropped', () => {
+  const stale = (width, tokens, window = M) => contextCard({ context: { tokens, window, compactAt: null, isStale: true }, budget: 40, effective: 40, due: null }, width);
+  assert.equal(text(stale(52, 450_000).headline), 'stale · 45% of 1M · past budget');
+  assert.equal(text(stale(36, 450_000).headline), 'stale · 45% of 1M');
+  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · 60% of 200k');
+  const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
+  assert.ok(cellWidth(`▾ Plans ${text(card.headline)}`) <= 36, text(card.headline));
+  assert.match(text(card.headline), /^stale · all 11 built$/);
+});
+
 test('Account draws at any width the pane allows, a spend limit included', () => {
   for (const width of [10, 12, 20]) {
     for (const kind of ['spend_limit', 'five_hour']) account(width, { limits: [{ kind, percent: 64, resetsAt: NOW + 1000 }] });

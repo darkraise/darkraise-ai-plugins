@@ -149,8 +149,15 @@ export function wrapRuns(runs, width) {
   return rows;
 }
 
-// The headline of a card that could not be refreshed: its reading is the last one (D6).
-const staleHead = headline => [run('stale', LOUD), ...(headline === '' ? [] : Array.isArray(headline) ? [dim(SEPARATOR), ...headline] : [dim(`${SEPARATOR}${headline}`)])];
+// The headline of a card that could not be refreshed (D6): "stale", then as
+// many of its parts as fit beside the title.
+function staleHead(key, headline, width, look = { dim: true }) {
+  const room = width - cellWidth(`▾ ${TITLES[key]} `);
+  const parts = ['stale', ...headline.split(SEPARATOR).filter(Boolean)];
+  while (parts.length > 1 && cellWidth(parts.join(SEPARATOR)) > room) parts.pop();
+  const rest = parts.slice(1).join(SEPARATOR);
+  return [run('stale', LOUD), ...(rest === '' ? [] : [dim(SEPARATOR), run(rest, look)])];
+}
 
 const cutText = (text, width) => runsCut([{ text }], width).map(one => one.text).join('');
 
@@ -207,7 +214,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     }
   }
   const headline = account.plan ?? billingLabel(account.billing) ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
-  return card('account', account.isStale ? staleHead(headline) : headline, rows, width, color);
+  return card('account', account.isStale ? staleHead('account', headline, width) : headline, rows, width, color);
 }
 
 // ---- Context ----
@@ -260,8 +267,8 @@ export function contextCard({ context, budget, effective, due }, width) {
   if (budget !== effective) rows.push([dim(`${budget}% held at ${effective}%: compaction first`)]);
   else if (typeof context.compactAt === 'number' && context.compactAt <= line) rows.push([dim(`compaction first, at ${Math.round((context.compactAt / window) * 100)}%`)]);
   const headline = `${Math.round((tokens / window) * 100)}% of ${windowLabel(window)}${isPast ? ' · past budget' : ''}`;
-  const head = isPast ? [run(headline, LOUD)] : headline;
-  return card('context', context.isStale ? staleHead(head) : head, rows, width, isPast ? 'yellow' : 'cyan');
+  const look = isPast ? LOUD : { dim: true };
+  return card('context', context.isStale ? staleHead('context', headline, width, look) : [run(headline, look)], rows, width, isPast ? 'yellow' : 'cyan');
 }
 
 // ---- Plans ----
@@ -356,7 +363,7 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false }
   }
   if (shown) rows.push(...planRows(shown, path, width));
   if (note) rows.push(...noteRows(note, width));
-  const headline = error ? [run('stale', LOUD), run(' · could not read', RED)] : isNoteStale ? staleHead(plansHeadline(shown, width)) : plansHeadline(shown, width);
+  const headline = error ? [run('stale', LOUD), run(' · could not read', RED)] : isNoteStale ? staleHead('plans', plansHeadline(shown, width), width) : plansHeadline(shown, width);
   return card('plans', headline, rows, width);
 }
 

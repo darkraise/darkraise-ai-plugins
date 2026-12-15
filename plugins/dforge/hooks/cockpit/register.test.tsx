@@ -244,9 +244,10 @@ function world(on: any, given: Given = {}): World {
   on('vcs.detect', async (_: unknown, e: any) => {
     w.calls.push('vcs.detect')
     w.vcsPaths.push(norm(e.path))
+    const answer = w.detect
     if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
-    return w.detect
+    return answer
   })
   on('vcs.status', () => {
     w.calls.push('vcs.status')
@@ -906,6 +907,8 @@ test('Account: Refresh takes a model chosen since, and keeps the last step\'s ef
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'max' })
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'account'))[1]).toBe('  Opus 5.5 · max effort')
+  // The session spells the same model with its window: nothing changed.
+  expect(w.toasts.at(-1)).toBe('Reread: no change')
   w.model = 'claude-sonnet-5-5'
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'account'))[1]).toBe('  Sonnet 5.5 · high effort')
@@ -970,6 +973,30 @@ test('a root moved to a folder with no plan drops the old plan, and one within t
   await w.clock.advance(1000)
   expect(await headline(pane, 'plans')).toBe('none')
   expect(await headline(pane, 'repo')).toBe('none')
+})
+
+test('a repository answer about a root the session has left is dropped', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const detects = w.vcsPaths.length
+  let release = () => {}
+  w.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const refreshed = pane.press({ key: 'pane-refresh' })
+  for (let i = 0; i < 200 && w.vcsPaths.length === detects; i += 1) await pane.find({ key: 'header' })
+  expect(w.vcsPaths.at(-1)).toBe('/repo')
+  moved(w, '/wt')
+  w.detect = detect({ root: '/wt', branch: 'moved' })
+  const ticked = w.clock.advance(1000)
+  for (let i = 0; i < 200 && (await rowText(pane, 'plans'))[0] !== 'Moved plan'; i += 1);
+  w.hold = null
+  release()
+  await refreshed
+  await ticked
+  expect(await pane.find({ key: 'repo' })).toBe(undefined)
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch moved · /)
 })
 
 test('UX-10: with the pane closed the reminder names the plans of the root the session moved to', async ($, on) => {

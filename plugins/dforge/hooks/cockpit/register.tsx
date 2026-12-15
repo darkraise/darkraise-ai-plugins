@@ -283,7 +283,7 @@ async function readEngine($: any): Promise<void> {
   }
   const before = await read($, engineAtom)
   const isHeld = before?.model != null && (model === null || modelName(model) === modelName(before.model))
-  const value = { model: model ?? before?.model ?? null, effort: isHeld ? (before.effort ?? effort) : effort }
+  const value = isHeld ? { model: before.model, effort: before.effort ?? effort } : { model, effort }
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
 }
 
