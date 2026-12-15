@@ -4,7 +4,7 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitingOf } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitingOf, wakeAt, wakeText } from './agents.mjs'
 import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { inkOn, paint, paletteFor } from './palette.mjs'
@@ -20,8 +20,10 @@ import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
-// it writes no file and runs no process. It acts only for an auto run the
-// owner started: it clears the conversation and submits the next prompt.
+// it writes no file and runs no process. It acts in three cases only: for an
+// auto run the owner started it clears the conversation and submits the next
+// prompt; it wakes an idle session that waits for work, before its prompt
+// cache expires; and it holds a shell in the foreground to two minutes.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -40,6 +42,8 @@ const WRITE_TRIES = 8
 const FULL = 0.95
 // Work a turn left in the background starts the next one as it ends. A server never does: the run waits this long for it.
 const WORK_MS = 20 * 60_000
+// How long a command of the main agent may hold the session in the foreground.
+const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
 // The desktop's card fill, a faint gray that lifts a card off the pane.
 const FILL = '#8080800f'
@@ -486,7 +490,8 @@ async function tell($: any, text: string): Promise<boolean> {
  * At a main-loop step, placed or not: one usage call and one store read. The
  * note says a budget that differs from the last one noted (none counts as
  * half); the reminder is a latch, told once above the budget while a plan is
- * in flight, re-armed at or under it. A refused append is tried again.
+ * in flight, re-armed at or under it. A refused append is tried again. A
+ * wake-up leaves the reminder to the next turn: nobody is there to hand off.
  */
 async function decideAtStep($: any): Promise<void> {
   const budget = optionsFrom({ budget: await $.store.get('budget') }).budget
@@ -502,7 +507,7 @@ async function decideAtStep($: any): Promise<void> {
     const line = (effective * context.window) / 100
     if (context.tokens <= line) {
       told = false
-    } else if (!told) {
+    } else if (!told && !isWakeTurn) {
       const titles = await plansInFlight($)
       if (titles.length > 0 && (await tell($, budgetReminder(context.tokens, line, titles)))) told = true
     }
@@ -542,6 +547,15 @@ const openCalls = new Map<string, Work>()
 const beganAt = new Map<string, number>()
 /** The work the last main turn left running in the background, agents included, until the next one's first request (D9). */
 let left: Work[] = []
+// A person is at this session, in a terminal or on the desktop.
+let isInteractive = false
+/** The timer that looks at the prompt cache of a session that waits, and how often it was woken since its owner last wrote. */
+let cacheTimer: { cancel: () => void } | null = null
+let wakes = 0
+/** The turn in hand, or the one about to start, is a wake-up. */
+let isWakeTurn = false
+/** When the last turn ended that was no wake-up. */
+let idleSince = 0
 
 async function changeAgents($: any, change: (agents: CockpitAgents) => CockpitAgents): Promise<void> {
   await update($, agentsAtom, kept => change(agentsFrom(kept)), { lasts: 'transcript' })
@@ -589,18 +603,79 @@ async function heardRun<T extends object>($: any, kind: string, e: ToolRun, run:
   }
 }
 
+/** The background work but the agents, which the mod counts by itself. */
+const otherWork = () => left.filter(one => one.kind !== 'subagent')
+
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
-  const work = left.filter(one => one.kind !== 'subagent')
-  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: work, running }, await $.clock.now())
+  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, await $.clock.now())
   if (!same(await read($, waitingAtom), value)) await update($, waitingAtom, () => value)
 }
 
-/** The conversation is left: nothing of it is waited for. */
+/** The conversation is left: nothing of it is waited for, and its cache is kept no longer. */
 function forgetWork(): void {
   left = []
   openCalls.clear()
   beganAt.clear()
+  cacheTimer?.cancel()
+  wakes = 0
+  isWakeTurn = false
+}
+
+// ---- The prompt cache of a session that waits (D6) ----
+
+function lookIn($: any, ms: number): void {
+  cacheTimer?.cancel()
+  cacheTimer = $.clock.after(ms, () => void keepCache($).catch(() => undefined))
+}
+
+/**
+ * Wakes the idle session when its prompt cache is about to expire and work is
+ * still left, or sets the timer for when it will be. An auto run looks after
+ * its own session. With an agent in the background the engine says `busy`: it
+ * is the main turn and an open prompt that count.
+ */
+async function keepCache($: any): Promise<void> {
+  if (!isInteractive || isTurnLive || held !== null) return
+  await dropEnded($).catch(() => undefined)
+  const agents = agentTotals(await agentsNow($)).running.map(one => ({ kind: 'agent', name: one.type, since: one.startedAt }))
+  const work: Work[] = [...agents, ...otherWork()]
+  const { promptCache } = await $.session.usage()
+  const { state } = await $.session.info()
+  const now = await $.clock.now()
+  const at = wakeAt({ work, cache: promptCache, count: wakes }, now)
+  // A turn may have begun meanwhile; its end looks again.
+  if (at === null || isTurnLive) return
+  if (at > now) return lookIn($, at - now)
+  if ((state ?? doing).status === 'waiting') return lookIn($, MINUTE_MS)
+
+  isWakeTurn = true
+  wakes += 1
+  const sent = await $.prompt.submit({ text: wakeText(work, now - idleSince) }).catch(() => null)
+  if (sent === null || sent.drop !== undefined) {
+    isWakeTurn = false
+    wakes -= 1
+  }
+}
+
+// ---- A shell in the foreground (D7) ----
+
+/** Off once the host killed a command at its limit where it was to move it to the background. */
+let canMove = true
+// Where the engine refuses a call whose input a hook changed after its review: the model has to send it itself.
+const REVIEWED_MODES = ['auto', 'plan']
+const HELD = `dforge: a command in the foreground is held to 2 minutes, so that it does not block the session. Send it again with a timeout of ${HOLD_MS} at most: one that runs longer is moved to the background, goes on there, and you are told when it ends. Or run it in the background from the start.`
+
+type ShellCall = { agentId?: string; timeout?: number; run_in_background?: boolean }
+
+/** A shell call of the main agent that asks for more goes out with two minutes; the host then moves it to the background. */
+async function holdShell($: any, e: ShellCall, next: (e: any) => Promise<any>): Promise<any> {
+  const isLong = e.agentId === undefined && !e.run_in_background && e.timeout !== undefined && e.timeout > HOLD_MS
+  if (!isLong || !isInteractive || !canMove || (await $.env.get('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'))) return next(e)
+  if (REVIEWED_MODES.includes((await permissionMode($)) ?? '')) return { deny: HELD }
+  const ran = await next({ ...e, timeout: HOLD_MS })
+  if (ran.isError && /^Command timed out after /m.test(ran.text ?? '')) canMove = false
+  return ran
 }
 
 /** A main-loop step: the model and effort its request goes out with, then the budget (UX-10). */
@@ -1779,7 +1854,8 @@ async function drawAsk($: any, table: any, columns: number) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    isTerminal = e.surface === 'terminal' && e.isInteractive
+    isInteractive = e.isInteractive
+    isTerminal = e.surface === 'terminal' && isInteractive
     // A record that names this session as its builder is a process that died and was resumed, or a reload.
     letGo($)
     wish = null
@@ -1828,6 +1904,9 @@ export const register: Register = on => {
         ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : 0 }
       }
       hasWaited = false
+      if (!isWakeTurn) idleSince = await $.clock.now()
+      isWakeTurn = false
+      if (e.reason === 'answer' && left.length > 0) later($, () => keepCache($))
       if (wish !== null || ended !== null) wake($)
       const usage = await read($, usageAtom)
       // An interrupted or failed turn is no reply: the limits are still unknown.
@@ -1856,6 +1935,7 @@ export const register: Register = on => {
       ended = null
       left = []
       retryTimer?.cancel()
+      cacheTimer?.cancel()
     }
     // Beside the request, not ahead of it: what is said here rides the next one anyway.
     const deciding = e.agentId === undefined ? stepped($, e).catch(() => undefined) : undefined
@@ -1885,6 +1965,10 @@ export const register: Register = on => {
   on('tool.run', { tool: 'Bash' }, ($, e, next) => heardRun($, 'shell', e, () => next(e)))
   on('tool.run', { tool: 'PowerShell' }, ($, e, next) => heardRun($, 'shell', e, () => next(e)))
   on('tool.run', { tool: 'Agent' }, ($, e, next) => heardRun($, 'agent', e, () => next(e)))
+
+  // Before its permission is asked for: once it runs, the engine lets no hook change it.
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
 
   // A compaction of the main conversation that stands (not a precompute, not
   // a skip) forgets the note.
@@ -1946,7 +2030,10 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) hasOwnerTyped = true
+    if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) {
+      hasOwnerTyped = true
+      wakes = 0
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 

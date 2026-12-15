@@ -117,8 +117,12 @@ export type CockpitAgents = {
   running: { id: string; type: string; description: string; startedAt: number; input: number; output: number; isWorkflow?: true }[]
 }
 
-/** What the session waits for: how many of each kind, and the three that wait longest. A command's text is drawn and never stored. */
-export type CockpitWaiting = { counts: [kind: string, n: number][]; shown: { kind: string; name: string; age: string }[] }
+/**
+ * What the session waits for: how many of each kind, and the three that wait
+ * longest; `kept`: how often it was woken to keep its prompt cache. A
+ * command's text is drawn and never stored.
+ */
+export type CockpitWaiting = { counts: [kind: string, n: number][]; kept: number; shown: { kind: string; name: string; age: string }[] }
 
 export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
 

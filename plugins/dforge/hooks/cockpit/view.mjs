@@ -2,6 +2,7 @@
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, deviceName, modelName } from './account.mjs';
+import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, planName, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
@@ -367,16 +368,19 @@ export function agentsCard({ totals, earlier, now }, width) {
 /**
  * What the session waits for (W1–W3), under the header at the pane's whole
  * width: one thing by its name, several counted and then each with its own
- * time. `waiting` is waitingOf's; none when nothing is waited for.
+ * time, and last how often the session was woken to keep its prompt cache
+ * (W4, W5). `waiting` is waitingOf's; none when nothing is waited for.
  */
 export function waitingRows(waiting, width) {
   if (waiting === null) return [];
-  const { counts, shown } = waiting;
+  const { counts, shown, kept } = waiting;
   const total = counts.reduce((sum, [, n]) => sum + n, 0);
   const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
   const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
   if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
   if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
+  if (kept >= MOST_WAKES) rows.push([run('  '), run('▲ ', loud('yellow')), run(`cache kept warm · ${kept} of ${MOST_WAKES}, no more`, tone('yellow'))]);
+  else if (kept > 0) rows.push([run('  '), run('◈ ', tone('green')), run(`cache kept warm · ${kept} of ${MOST_WAKES}`, tone('green'))]);
   return rows.map(row => runsCut(row.map(clean), width));
 }
 

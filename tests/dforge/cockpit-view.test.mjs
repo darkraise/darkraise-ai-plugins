@@ -448,6 +448,11 @@ test('W3: waiting for nine things, three drawn, over an hour', () => {
   assertWaiting('W3', { counts: [['agent', 4], ['shell', 5]], shown });
 });
 
+test('W4, W5: how often the session was woken to keep its cache, and that the third was the last', () => {
+  assertWaiting('W4', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 62 * 60)], kept: 1 });
+  assertWaiting('W5', { counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 160 * 60), wait('shell', 'npm run dev', 132 * 60)], kept: 3 });
+});
+
 test('the waiting rows: none when nothing is waited for, and no wider than the pane', () => {
   assert.deepEqual(waitingRows(null, 56), []);
   for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
