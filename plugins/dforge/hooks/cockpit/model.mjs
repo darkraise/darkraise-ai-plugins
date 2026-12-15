@@ -1,7 +1,10 @@
 // What the cockpit reads from a dforge plan, its handoff note and its
 // verification report. Pure: no engine, no files; the mod hands it text.
 
-const lines = text => text.replace(/\r\n?/g, '\n').split('\n');
+// A byte-order mark, which some Windows editors write, is not part of the first line.
+const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+// An item starts its line with -, * or 1.; an indented one belongs to the item above it.
+const item = line => /^(?:[-*]|\d+\.)\s+(.*)$/.exec(line)?.[1];
 const isPlaceholder = value => value === '' || /^<[^>]*>$/.test(value);
 
 // The value after a `**Field:**` line's label, or null when the line is missing.
@@ -130,11 +133,11 @@ export function sessionOf(sessions, current) {
   return found ? { k: found.k, of: sessions.length, phases: found.phases } : null;
 }
 
-// The items under a heading: lines that start with -, * or 1.; a lone None,
-// Nothing or n/a stands for no items.
+// The items under a heading; a lone item that starts None, Nothing or n/a
+// ("None known.") stands for no items.
 function countItems(rows, heading) {
-  const items = (section(rows, heading) ?? []).map(line => /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line)?.[1]).filter(item => item !== undefined);
-  return items.length === 1 && /^(none|nothing|n\/a)\.?$/i.test(items[0].trim()) ? 0 : items.length;
+  const items = (section(rows, heading) ?? []).map(item).filter(one => one !== undefined);
+  return items.length === 1 && /^(none|nothing|n\/a)(?![\w/])/i.test(items[0].trim()) ? 0 : items.length;
 }
 
 /** The Handoff card's reading of `<plan>.handoff.md`; null for an empty file. */
@@ -143,7 +146,7 @@ export function parseHandoff(text) {
   const rows = lines(text);
   const title = rows.find(line => line.startsWith('# ')) ?? '';
   const head = /handoff\s+(\d+)\s*[—–-]+\s*(\S+)/i.exec(title);
-  const next = (section(rows, 'Next') ?? []).map(line => /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line)?.[1]).find(item => item !== undefined);
+  const next = (section(rows, 'Next') ?? []).map(item).find(one => one !== undefined);
   return {
     n: head ? Number(head[1]) : null,
     date: head ? head[2] : null,
@@ -212,11 +215,11 @@ export function isFinished(report) {
 }
 
 /**
- * The switcher's order: plans with a handoff note (newest note first), then
- * plans with no report or an unfinished one (newest first), then finished ones.
+ * The switcher's order (UX-3): plans with a handoff note (newest note first),
+ * then plans with no report (newest first), then the rest.
  */
 export function planOrder(plans) {
-  const rank = plan => (plan.noteMtimeMs !== undefined ? 0 : plan.report?.finished ? 2 : 1);
+  const rank = plan => (plan.noteMtimeMs !== undefined ? 0 : plan.report == null ? 1 : 2);
   const time = plan => plan.noteMtimeMs ?? plan.mtimeMs;
   return [...plans].sort((a, b) => rank(a) - rank(b) || time(b) - time(a)).map(plan => plan.path);
 }

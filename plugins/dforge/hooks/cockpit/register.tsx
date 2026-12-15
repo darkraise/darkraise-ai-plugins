@@ -43,13 +43,15 @@ const CLOSED: CockpitField = { isOpen: false, draft: '', refused: null }
 const fieldAtom = atom({ plugin: 'dforge', key: 'field' } as const, CLOSED)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump the tag when the snapshot's fields change: a reload keeps the old value.
-const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-1' })
+const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const limitsAtom = atom({ plugin: 'dforge', key: 'limits' } as const, [] as CockpitLimit[])
 const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULTS } as CockpitOptions)
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
+// Whether the pane was placed at the last tick: a pane placed late is read as on open.
+let wasPlaced = false
 let root = ''
 // What the folder looked like at the last reading, so an unchanged one is not reread.
 let signature = ''
@@ -101,30 +103,36 @@ async function listFolder($: any, folder: string): Promise<Listing> {
   return { folder, files }
 }
 
-async function plansIn($: any, listing: Listing): Promise<{ names: string[]; heads: Record<string, string> }> {
+async function plansIn($: any, listing: Listing): Promise<{ names: string[]; heads: Record<string, string>; failed: Set<string> }> {
   const heads: Record<string, string> = {}
+  const failed = new Set<string>()
   for (const file of listing.files.filter(one => one.name.endsWith('.md'))) {
-    heads[file.name] = await textOf($, `${under(listing.folder)}/${file.name}`, file.mtimeMs).catch(() => '')
+    heads[file.name] = await textOf($, `${under(listing.folder)}/${file.name}`, file.mtimeMs).catch(() => {
+      failed.add(file.name)
+      return ''
+    })
   }
-  return { names: Object.keys(heads).filter(name => isPlan(name, heads[name] ?? '')), heads }
+  return { names: Object.keys(heads).filter(name => isPlan(name, heads[name] ?? '')), heads, failed }
 }
 
 /** Reads the plans folder and the shown plan's files into the snapshot. */
 async function readFiles($: any, isForced = false): Promise<void> {
   if (root === '') root = await findRoot($)
-  const folders = await storedMap($, 'folders')
-  const set = folders[root]
+  // A stored folder that fails its check reads as auto (D8).
+  const stored = (await storedMap($, 'folders'))[root]
+  const set = typeof stored === 'string' ? (cleanFolder(stored) ?? undefined) : undefined
   const candidates = set ? [set] : AUTO
   const before = await read($, snapshotAtom)
-  let found: { listing: Listing; names: string[]; heads: Record<string, string> } | null = null
+  let found: { listing: Listing; names: string[]; heads: Record<string, string>; failed: Set<string> } | null = null
   let isUnreadable = false
 
   for (const folder of candidates) {
     try {
       const listing = await listFolder($, folder)
-      const { names, heads } = await plansIn($, listing)
-      if (names.length > 0 || set) {
-        found = { listing, names, heads }
+      const { names, heads, failed } = await plansIn($, listing)
+      const wasShownHere = before?.shown != null && before.folders[0] === folder && failed.has(before.shown.path.split('/').pop()!)
+      if (names.length > 0 || set || wasShownHere) {
+        found = { listing, names, heads, failed }
         break
       }
     } catch {
@@ -140,14 +148,18 @@ async function readFiles($: any, isForced = false): Promise<void> {
       return
     }
     signature = ''
-    await update($, snapshotAtom, () => ({ folders: set ? [set] : AUTO, isSet: Boolean(set), plans: [], shown: null, readAt: now, isStale: false }))
+    await update($, snapshotAtom, () => ({ folders: set ? [set] : AUTO, isSet: Boolean(set), plans: [], finished: [], shown: null, readAt: now, isStale: false }))
     return
   }
 
-  const { listing, names, heads } = found
+  const { listing, names, heads, failed } = found
   const sign = JSON.stringify(listing.files)
   const chosen = await read($, planAtom)
-  if (!isForced && sign === signature && before !== null && !before.isStale && before.shown?.path === chosen) return
+  // An unchanged folder is not reread; the header still shows this listing's time (UX-4).
+  if (!isForced && sign === signature && before !== null && !before.isStale && before.shown?.path === (chosen ?? before.shown?.path)) {
+    if (before.readAt !== now) await update($, snapshotAtom, () => ({ ...before, readAt: now }))
+    return
+  }
   signature = sign
 
   const byName = new Map(listing.files.map(one => [one.name, one]))
@@ -158,11 +170,17 @@ async function readFiles($: any, isForced = false): Promise<void> {
     return { path: `${listing.folder}/${name}`, mtimeMs: byName.get(name)!.mtimeMs, ...(note ? { noteMtimeMs: note.mtimeMs } : {}), report }
   })
   const plans = planOrder(entries)
+  // The shown plan, listed but no longer readable, keeps its place: it is drawn stale (S8).
+  const lost = before?.shown?.path
+  if (lost !== undefined && before!.folders[0] === listing.folder && failed.has(lost.split('/').pop()!) && !plans.includes(lost)) {
+    plans.splice(Math.min(Math.max(0, before!.plans.indexOf(lost)), plans.length), 0, lost)
+  }
+  const finished = entries.filter(one => one.report?.finished).map(one => one.path)
   const started = (await storedMap($, 'plans'))[root]
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   // A folder the person set that holds no plan (S1b).
   if (path === undefined) {
-    await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans: [], shown: null, readAt: now, isStale: false }))
+    await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans: [], finished: [], shown: null, readAt: now, isStale: false }))
     return
   }
   const name = path.split('/').pop()!
@@ -184,7 +202,7 @@ async function readFiles($: any, isForced = false): Promise<void> {
     shown = { path, plan: last?.plan ?? null, error: 'could not be read', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
   }
 
-  await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans, shown, readAt: shown.error === null ? now : (before?.readAt ?? now), isStale: shown.error !== null }))
+  await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans, finished, shown, readAt: shown.error === null ? now : (before?.readAt ?? now), isStale: shown.error !== null }))
 }
 
 async function readContext($: any, withBreakdown = false): Promise<void> {
@@ -209,10 +227,6 @@ async function isPlaced($: any): Promise<boolean> {
   return (await $.ui.panes()).some((pane: any) => pane.id === PANE && pane.isPlaced)
 }
 
-async function isOpen($: any): Promise<boolean> {
-  return (await $.ui.panes()).some((pane: any) => pane.id === PANE)
-}
-
 // A session switch (/clear, /resume) empties the mod's state without a
 // session.start: everything is read again when the session id changes.
 async function checkSession($: any): Promise<boolean> {
@@ -227,10 +241,15 @@ async function checkSession($: any): Promise<boolean> {
 }
 
 async function tick($: any): Promise<void> {
-  if (!(await isPlaced($))) return
-  const isNew = await checkSession($)
-  await readFiles($, isNew)
-  if (isNew) await readContext($, true)
+  if (!(await isPlaced($))) {
+    wasPlaced = false
+    return
+  }
+  // A new session, or a pane that was waiting and is now placed, is read in full.
+  const isFresh = (await checkSession($)) || !wasPlaced
+  wasPlaced = true
+  await readFiles($, isFresh)
+  if (isFresh) await readContext($, true)
 }
 
 async function refreshNow($: any): Promise<string> {
@@ -245,6 +264,7 @@ async function refreshNow($: any): Promise<string> {
 async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; reason?: string }> {
   const opened = await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, ...(isAsked ? { focus: true } : {}) })
   if (opened.isPlaced) {
+    wasPlaced = true
     await checkSession($)
     await readFiles($, true)
     await readContext($, true)
@@ -306,11 +326,12 @@ async function setFolder($: any, folder: string | null): Promise<void> {
   await readFiles($, true)
 }
 
-// Enter in the folder field: a folder that exists is saved, nothing typed is auto, anything else is refused (UX-7).
+// Enter in the folder field: a folder that can be listed is saved, nothing typed is auto, anything else,
+// a file included, is refused (UX-7).
 async function submitFolder($: any, text: string): Promise<void> {
   const folder = cleanFolder(text)
   if (root === '') root = await findRoot($)
-  if (folder !== null && !(await $.fs.exists(under(folder)).catch(() => false))) {
+  if (folder !== null && !(await $.fs.list(under(folder)).then(() => true, () => false))) {
     await update($, fieldAtom, () => ({ isOpen: true, draft: text, refused: folder }))
     return
   }
@@ -516,6 +537,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     sessionId = ''
+    wasPlaced = false
     await checkSession($)
     // A session starts on the cards, whatever view the last one left.
     await showView($, 'cards')
@@ -549,13 +571,14 @@ export const register: Register = on => {
     const args = (e.args ?? '').trim()
     if (args === 'settings') {
       await showView($, 'settings')
-      if (await isOpen($)) return { text: 'Cockpit opened.' }
+      // A pane waiting for room is not open to the person: asking places it.
+      if (await isPlaced($)) return { text: 'Cockpit opened.' }
       const opened = await openPane($, true)
       return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
     }
     if (args !== '') return { text: 'Usage: /dforge:cockpit [settings]' }
 
-    if (await isOpen($)) {
+    if (await isPlaced($)) {
       await $.ui.close({ id: PANE })
       return { text: 'Cockpit closed.' }
     }
@@ -588,6 +611,7 @@ export const register: Register = on => {
     const shown = snapshot?.shown ?? null
     const count = snapshot?.plans.length ?? 0
     const at = shown === null ? 0 : Math.max(0, snapshot!.plans.indexOf(shown.path))
+    const isShownFinished = shown !== null && (snapshot!.finished ?? []).includes(shown.path)
     const readAt = snapshot === null ? '' : snapshot.isStale ? 'stale' : clockText(snapshot.readAt, isNarrow)
     const readable = shown?.plan && shown.error === null ? shown.plan : null
     const context = await read($, contextAtom)
@@ -620,7 +644,7 @@ export const register: Register = on => {
             </Box>
             {count > 1 && <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => step($, -1)} />}
             <Box key="header-switcher">
-              <Text dimColor>{count > 1 ? ` ${switcherText(at, count)} ` : switcherText(at, count)}</Text>
+              <Text dimColor>{count > 1 ? ` ${switcherText(at, count, isShownFinished)} ` : switcherText(at, count, isShownFinished)}</Text>
             </Box>
             {count > 1 && <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => step($, 1)} />}
           </Box>

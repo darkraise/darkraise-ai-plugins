@@ -54,6 +54,8 @@ export type CockpitSnapshot = {
   isSet: boolean
   /** The plans, in the switcher's order. */
   plans: string[]
+  /** The plans whose report has no not-verified or gap row: the switcher marks them ✓. */
+  finished: string[]
   shown: CockpitShown | null
   /** When the files were last read, ms since the epoch. */
   readAt: number
