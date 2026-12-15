@@ -9,7 +9,7 @@ import { inkOn, paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, choicesOf, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { Plan, PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -1006,6 +1006,15 @@ async function ownerFilesAt($: any, at: string, plan: string): Promise<string[] 
   }
 }
 
+/** Keeps what is uncommitted as the run's stopped session leaves off, once: what comes after is the owner's (D13). */
+async function keepLeft($: any, at: string, owner: string): Promise<void> {
+  const isDue = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner && run.leftFiles === undefined
+  const run = await readRun($, at)
+  if (!isDue(run)) return
+  const leftFiles = await ownerFilesAt($, at, run.plan)
+  if (leftFiles !== null) await changeRun($, at, now => (isDue(now) ? { ...now, leftFiles } : undefined))
+}
+
 /** The line under the prompt, in the run's own session. */
 async function showRun($: any, run: CockpitRun): Promise<string> {
   const plan = held === null ? null : await planAt($, held.root, run.plan)
@@ -1081,6 +1090,7 @@ async function beat($: any): Promise<void> {
   })
   if (held === null || held.owner !== owner) return
   if (run === null || run.owner !== owner) return letGo($)
+  if (!isBusy()) await keepLeft($, at, owner)
   const text = await showRun($, run)
   if (run.state === 'stopped' && run.kind === 'limit' && typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()) && !isResetTold) {
     isResetTold = true
@@ -1095,6 +1105,7 @@ async function stopHeld($: any, why: Stop, base: { phasesDone?: number; head?: s
   const { root: at, owner } = held
   isResetTold = false
   const run = await changeRun($, at, (now, time) => (isLive(now) && now.owner === owner ? advance(now, why, time, base) : undefined))
+  await keepLeft($, at, owner)
   if (run !== null && run.kind === why.kind) await tellOwner($, await showRun($, run))
 }
 
@@ -1109,6 +1120,7 @@ async function leaveRun($: any, kind: 'cleared' | 'closed'): Promise<void> {
       if (isLive(now)) return advance(now, { act: 'stop', kind }, time)
       return now.isTurnOn === true ? turnOver(now) : undefined
     })
+    await keepLeft($, at, owner)
   } finally {
     letGo($)
   }
@@ -1215,7 +1227,10 @@ async function judge($: any, end: { reason: string; answer: string }): Promise<v
   const failed = end.reason === 'answer' ? {} : { ending: { reason: end.reason, text: String(withoutControls(end.answer)).slice(0, ENDING_TEXT), limits: limitsFrom(figures).map(({ kind, percent }) => ({ kind, percent })) } }
   const keepSpent = () => changeRun($, at, now => (now !== null && now.owner === owner ? { ...turnOver(withSpent(now, spent)), ...failed } : undefined))
   // A stopped run stays stopped, unless its last turn brought the report.
-  if (run.state === 'stopped' && !seen.hasReport) return void (await keepSpent())
+  if (run.state === 'stopped' && !seen.hasReport) {
+    await keepSpent()
+    return keepLeft($, at, owner)
+  }
   const step = decide(hasOwnerTyped ? { ...run, nudged: false } : run, seen)
   hasOwnerTyped = false
   const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'cap')
@@ -1267,6 +1282,7 @@ async function nextSession($: any, at: string, from: CockpitRun, note: string | 
     return isLive(now) ? join(now, time, session) : (undone ?? turnOver(now))
   })
   if (!isLive(run) || run.owner !== session) {
+    await keepLeft($, at, left)
     letGo($)
     await showRunRow($)
     return true
@@ -1280,6 +1296,7 @@ async function nextSession($: any, at: string, from: CockpitRun, note: string | 
 const NOT_CLEARED = 'the conversation could not be cleared.'
 const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once that ends.'
 const notStarted = ($: any, why: string) => $.ui.toast(`Auto run not started: ${why}`)
+const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
 const UNREAD = 'the question was not in the words the cockpit reads.'
 const MISSED = {
   auto: `Auto run not started: ${UNREAD} Start it with /dforge:cockpit run.`,
@@ -1306,13 +1323,16 @@ async function grant($: any, due: Wish): Promise<void> {
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return void notStarted($, mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return void notStarted($, TURN_ELSEWHERE)
+  const changes = await ownerFilesAt($, at, before.plan)
+  if (changes === null) return void notStarted($, NO_CHANGES)
+  const going = withOwnerEdits(before, changes)
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
-    const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'here' }, time) : undefined))
+    const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance({ ...now, ownerFiles: going.ownerFiles }, { act: 'here' }, time) : undefined))
     if (!isLive(run)) return
     isResetTold = false
     await showRun($, run)
-    return drive($, herePrompt(before))
+    return drive($, herePrompt(before, going.ownerFiles.slice(before.ownerFiles.length)))
   }
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
@@ -1323,7 +1343,7 @@ async function grant($: any, due: Wish): Promise<void> {
     return hasClaimed ? { ...before, state: 'running', owner: current, stampedAt: time } : undefined
   })
   if (!hasClaimed) return void notStarted($, 'it is no longer stopped.')
-  const isOn = await nextSession($, at, before, plan?.note ?? null, (_, time, session) => advance(before, { act: 'fresh' }, time, { session }), before)
+  const isOn = await nextSession($, at, going, plan?.note ?? null, (_, time, session) => advance(going, { act: 'fresh' }, time, { session }), before)
   if (isOn) return
   await changeRun($, at, now => (now?.owner === current ? before : undefined))
   if (held !== null) await showRun($, before)
@@ -1350,7 +1370,7 @@ async function startRun($: any, at: string, path: string): Promise<void> {
   const why = (await refusalOf($, at, path, plan)) ?? modeRefusal(await permissionMode($))
   if (plan === null || why !== null) return void notStarted($, why ?? '')
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
-  if (ownerFiles === null) return void notStarted($, 'the uncommitted changes cannot be read, and a run has to know which are yours.')
+  if (ownerFiles === null) return void notStarted($, NO_CHANGES)
   const planned = plannedSessions(plan.plan)
   const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
   // Claimed before the clear: two sessions that start at once make one run.
@@ -1469,6 +1489,7 @@ async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
   retryTimer?.cancel()
   waitTimer?.cancel()
   retryTimer = waitTimer = null
+  if (!isBusy()) await keepLeft($, at, run.owner)
   await showRun($, run)
   return isTurnLive ? 'Auto run stopped. This session still finishes its turn.' : 'Auto run stopped.'
 }
