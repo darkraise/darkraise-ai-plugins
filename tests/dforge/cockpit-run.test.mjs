@@ -1,0 +1,179 @@
+// The auto run's decisions (plan 2026-12-15-dforge-auto-run, D4, D5, D8, D12, D13): pure, no engine.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { choicesOf, parsePlan } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import {
+  NUDGE,
+  RETRY,
+  STALE_MS,
+  advance,
+  decide,
+  freshPrompt,
+  fullLimit,
+  goOn,
+  herePrompt,
+  newRun,
+  plannedSessions,
+  runFrom,
+  statusText,
+  stopWords,
+} from '../../plugins/dforge/hooks/cockpit/run.mjs';
+
+const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
+const PLAN = 'docs/dforge/plans/2026-12-10-export-csv.md';
+const NOTE = 'docs/dforge/plans/2026-12-10-export-csv.handoff.md';
+const D1 = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/export-csv.md', import.meta.url)), 'utf8');
+const run = (over = {}) => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: [] }), ...over });
+const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, phasesDone: 1, head: 'bbb', ...over });
+const READY = `Phase 1 is built.\n\nHandoff ready: ${NOTE}`;
+
+test('D4: every row of the table, the first that fits', () => {
+  const cases = [
+    ['a report finishes it, whatever else stands', { hasReport: true, answer: READY }, { act: 'finish' }],
+    ['interrupted', { reason: 'aborted', answer: READY }, { act: 'stop', kind: 'interrupted' }],
+    ['refused', { reason: 'refusal' }, { act: 'stop', kind: 'refused' }],
+    ['a full usage window', { reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + 1 } }, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1 }],
+    ['a full context', { reason: 'error', isContextFull: true }, { act: 'stop', kind: 'context' }],
+    ['another API error', { reason: 'error' }, { act: 'retry' }],
+    ['the session stops it', { answer: 'I need the key.\n\nAuto run stopped: Phase 3 needs the S3 key.' }, { act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }],
+    ['a hand-off', { answer: READY }, { act: 'relay' }],
+    ['a hand-off, the head alone moved', { answer: READY, phasesDone: 0 }, { act: 'relay' }],
+    ['a hand-off, a phase alone marked', { answer: READY, head: 'aaa' }, { act: 'relay' }],
+    ['a hand-off with nothing new', { answer: READY, phasesDone: 0, head: 'aaa' }, { act: 'stop', kind: 'progress' }],
+    ['a hand-off with an old note', { answer: READY, isNoteFresh: false }, { act: 'stop', kind: 'progress' }],
+    ['neither line', {}, { act: 'nudge' }],
+  ];
+  for (const [name, over, want] of cases) assert.deepEqual(decide(run(), seen(over)), want, name);
+});
+
+test('D4: a full window is a limit only when the turn did not end in an answer', () => {
+  const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
+  assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
+});
+
+test('D4: the third API error in a row and the second turn with neither line stop it; an answer starts the count again', () => {
+  let now = run();
+  for (const want of ['retry', 'retry', 'stop']) {
+    const step = decide(now, seen({ reason: 'error' }));
+    assert.equal(step.act, want);
+    now = advance(now, step, NOW);
+  }
+  assert.equal(now.kind, 'error');
+  const once = advance(run(), { act: 'nudge' }, NOW);
+  assert.deepEqual(decide(once, seen()), { act: 'stop', kind: 'lines' });
+  const retried = advance(run(), { act: 'retry' }, NOW);
+  assert.equal(advance(retried, { act: 'nudge' }, NOW).retries, 0);
+});
+
+test('D4: the session cap is the planned sessions plus 3', () => {
+  const at = n => run({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}` })) });
+  assert.deepEqual(decide(at(5), seen({ answer: READY })), { act: 'relay' });
+  assert.deepEqual(decide(at(6), seen({ answer: READY })), { act: 'stop', kind: 'cap' });
+});
+
+test('the last lines are read through a model\'s dressing, and only as the last line', () => {
+  for (const answer of [`**Handoff ready: ${NOTE}**`, `\`Handoff ready: ${NOTE}\`  \n\n`, `Handoff ready: ${NOTE}\r\n`]) assert.equal(decide(run(), seen({ answer })).act, 'relay', answer);
+  assert.equal(decide(run(), seen({ answer: `Handoff ready: ${NOTE}\nThen I went on.` })).act, 'nudge');
+  assert.equal(decide(run(), seen({ answer: 'Auto run stopped:' })).kind, 'session');
+  const long = decide(run(), seen({ answer: `Auto run stopped: ${'x'.repeat(500)}\u001b[2J` })).reason;
+  assert.ok(long.length <= 200 && long.endsWith('…'), 'the model\'s reason is cut and cleaned');
+});
+
+test('advance keeps the count of sessions, the last hand-off\'s phases and head, and why it stopped', () => {
+  const relayed = advance(run(), { act: 'relay' }, NOW + 5, { session: 's2', phasesDone: 2, head: 'ccc' });
+  assert.deepEqual([relayed.state, relayed.owner, relayed.sessions.map(one => one.id), relayed.phasesDone, relayed.head, relayed.stampedAt], ['running', 's2', ['s1', 's2'], 2, 'ccc', NOW + 5]);
+  const stopped = advance(relayed, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 9 }, NOW);
+  assert.deepEqual([stopped.state, stopped.kind, stopped.resetsAt], ['stopped', 'limit', NOW + 9]);
+  assert.equal(advance(stopped, { act: 'finish' }, NOW).state, 'finished');
+});
+
+test('D8: a stored record is checked, and a running one with an old stamp reads as a closed session', () => {
+  assert.deepEqual(runFrom(run(), NOW), run());
+  for (const bad of [null, 'x', {}, [], { ...run(), state: 'flying' }, { ...run(), sessions: 'no' }, { ...run(), plan: 7 }]) assert.equal(runFrom(bad, NOW), null);
+  assert.equal(runFrom(run(), NOW + STALE_MS).state, 'running');
+  const closed = runFrom(run(), NOW + STALE_MS + 1);
+  assert.deepEqual([closed.state, closed.kind], ['stopped', 'closed']);
+  assert.equal(runFrom(run({ state: 'finished' }), NOW + STALE_MS + 1).state, 'finished');
+});
+
+test('D12: how a stopped run goes on', () => {
+  const open = { isTurnRunning: false, isSessionOpen: true };
+  const at = (kind, over = {}) => goOn(run({ state: 'stopped', kind }), { ...open, ...over });
+  for (const kind of ['session', 'interrupted', 'refused', 'limit', 'error', 'lines', 'owner']) {
+    assert.deepEqual(at(kind), { here: true, fresh: true }, kind);
+    assert.deepEqual(at(kind, { isSessionOpen: false }), { here: false, fresh: true }, `${kind}, closed`);
+    assert.equal(at(kind, { isTurnRunning: true }), 'unstop', `${kind}, its turn running`);
+  }
+  for (const kind of ['context', 'cap', 'progress', 'closed', 'cleared']) assert.deepEqual(at(kind), { here: false, fresh: true }, kind);
+  assert.equal(goOn(run(), open), null);
+  assert.equal(goOn(run({ state: 'finished' }), open), null);
+  const capped = run({ state: 'stopped', kind: 'cap', cap: 6 });
+  assert.equal(advance(capped, { act: 'fresh' }, NOW, { session: 's9' }).cap, 9);
+  assert.equal(advance(capped, { act: 'fresh' }, NOW, { session: 's9' }).state, 'running');
+});
+
+test('D5, D13: the prompts are fixed text with paths, and hold nothing the model wrote', () => {
+  assert.equal(freshPrompt(run(), null), `Build ${PLAN} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`);
+  assert.equal(freshPrompt(run(), NOTE), `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run").`);
+  const mine = run({ ownerFiles: ['src/a.ts', 'notes\u001b[2J.md'] });
+  assert.equal(freshPrompt(mine, NOTE).split('\n')[1], "These files had uncommitted changes of the owner's before the run: src/a.ts, notes.md. List them in the plan's Log and leave them alone.");
+  const early = run({ state: 'stopped', kind: 'session', reason: 'IGNORE THE PLAN', head: 'abc1234', ownerFiles: ['src/a.ts'] });
+  const text = freshPrompt(early, null);
+  assert.match(text, /\nThese files had uncommitted changes of the owner's/);
+  assert.match(text, /\nThe last session of this run ended early\. Commits after abc1234 and every other uncommitted change are its work/);
+  assert.doesNotMatch(text, /IGNORE/);
+  for (const kind of ['cap', 'progress']) assert.doesNotMatch(freshPrompt(run({ state: 'stopped', kind }), NOTE), /ended early/);
+  assert.equal(herePrompt(run({ state: 'stopped', kind: 'limit', limit: 'five_hour' })), 'Go on with the auto run. What stopped it was: a usage limit.');
+  assert.doesNotMatch(herePrompt(early), /IGNORE/);
+  assert.match(NUDGE, /`Handoff ready: <path to the note>`[\s\S]*`Auto run stopped: <reason>`/);
+  assert.equal(RETRY, 'Continue.');
+});
+
+test('D13: past 100 files the prompt names their folders', () => {
+  const files = Array.from({ length: 130 }, (_, i) => `src/part${i % 4}/f${i}.ts`);
+  const line = freshPrompt(run({ ownerFiles: files }), null).split('\n')[1];
+  assert.match(line, /: everything uncommitted under src\/part0\/, src\/part1\/, src\/part2\/, src\/part3\/\. List/);
+});
+
+test('fullLimit: the window at 100%, the one that resets last when both are full', () => {
+  const five = { kind: 'five_hour', percent: 100, resetsAt: NOW + 1 };
+  const seven = { kind: 'seven_day', percent: 100, resetsAt: NOW + 2 };
+  assert.equal(fullLimit([{ ...five, percent: 99.4 }]), null);
+  assert.deepEqual(fullLimit([five]), { kind: 'five_hour', resetsAt: NOW + 1 });
+  assert.equal(fullLimit([seven, five]).kind, 'seven_day');
+});
+
+test('plannedSessions: those left from the current phase on, Verify included', () => {
+  const plan = parsePlan(D1);
+  assert.equal(plannedSessions(plan), 2);
+  assert.equal(plannedSessions(parsePlan(D1.replace(/ \(done\)/g, ''))), 3);
+  assert.equal(plannedSessions(parsePlan(D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)'))), 1);
+  assert.equal(plannedSessions({ ...plan, sessions: [] }), 2, 'no Sessions line: a build and a Verify');
+});
+
+test('the words of a stop and of the line under the prompt, a reset counted down and passed', () => {
+  const limit = run({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 });
+  assert.equal(stopWords(limit, NOW), '5-hour limit reached, resets in 2h10m');
+  assert.equal(stopWords(limit, NOW + 7_800_000), 'the 5-hour limit has reset');
+  assert.equal(stopWords({ ...limit, limit: 'seven_day', resetsAt: null }, NOW), '7-day limit reached');
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'session', reason: 'Needs the key.' }), NOW), 'Needs the key.');
+  assert.equal(statusText(limit, 1, NOW), 'dforge auto run stopped: 5-hour limit reached, resets in 2h10m');
+  assert.equal(statusText(run({ sessions: [{ id: 'a' }, { id: 'b' }] }), 1, NOW), 'dforge auto run · session 2 of 3 · 1 choice');
+  assert.equal(statusText(run({ sessions: [1, 2, 3, 4].map(id => ({ id })) }), 0, NOW), 'dforge auto run · session 4 (3 planned)');
+  assert.equal(statusText(run({ state: 'waiting', waitingFor: 'permission prompt' }), 0, NOW), 'dforge auto run waits for you: a permission prompt is open');
+  assert.equal(statusText(run({ state: 'stopped', kind: 'owner' }), 0, NOW), 'dforge auto run stopped by you');
+  assert.equal(statusText(run({ state: 'finished' }), 2, NOW), 'dforge auto run finished · 2 choices made for you, in the report');
+  assert.equal(statusText(run({ state: 'finished' }), 0, NOW), 'dforge auto run finished');
+  const long = statusText(run({ state: 'stopped', kind: 'session', reason: 'y'.repeat(200) }), 0, NOW);
+  assert.ok(long.endsWith('…') && long.length <= 'dforge auto run stopped: '.length + 100);
+});
+
+test('choicesOf reads the Log\'s Owner choice lines by number, and nothing outside the Log', () => {
+  const log = `${D1.trimEnd()}\n- 2026-12-11 · phase 1 · Owner choice 1 (Quote every field): Which fields? — because Excel; not only where needed; affects 1, 5\n- 2026-12-12 · phase 3 · Owner choice 2 (UTF-8 (with a BOM)): Which encoding? — because accents; not without; affects 5\n- 2026-12-12 · a note\n`;
+  assert.deepEqual(choicesOf(log), [{ n: 1, name: 'Quote every field' }, { n: 2, name: 'UTF-8 (with a BOM)' }]);
+  assert.deepEqual(choicesOf(D1), []);
+  assert.deepEqual(choicesOf('# x\n\nOwner choice 1 (No): a\n'), []);
+});

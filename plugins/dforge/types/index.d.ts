@@ -117,6 +117,38 @@ export type CockpitRepo = {
  */
 export type CockpitHandoff = { told: boolean; noted: number | null }
 
+/** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'owner'
+
+/** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
+export type CockpitRun = {
+  /** The plan's path from the repository root. */
+  plan: string
+  /** The session that builds now, or built last. */
+  owner: string
+  /** When that session last said it is there. */
+  stampedAt: number
+  state: 'running' | 'waiting' | 'stopped' | 'finished'
+  /** What a waiting run waits for, in the engine's words. */
+  waitingFor?: string
+  kind?: CockpitRunStop
+  /** The session's own reason, cut and cleaned: shown, never put in a prompt. */
+  reason?: string
+  /** The full usage window, and its reset. */
+  limit?: string
+  resetsAt?: number | null
+  planned: number
+  cap: number
+  sessions: { id: string; tokens?: number; usd?: number }[]
+  /** The phases marked done and the head at the last hand-off, or at the start. */
+  phasesDone: number
+  head: string | null
+  /** The files with uncommitted changes before the run: the owner's. */
+  ownerFiles: string[]
+  retries: number
+  nudged: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     dforge: {
