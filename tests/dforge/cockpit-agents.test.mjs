@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitAge, waitingOf } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitAge, waitingOf, wakeAt, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -67,7 +67,7 @@ test('the kept count is checked as it is read back: the transcript can be edited
 
 test('waitAge: to the nearest five seconds under an hour, then in minutes', () => {
   assert.deepEqual([-5, 0, 43, 200, 362, 365, 3490].map(one => waitAge(one * SEC)), ['0s', '0s', '45s', '3m20s', '6m00s', '6m05s', '58m10s']);
-  assert.deepEqual([3599, 72 * 60 + 59, 25 * 3600].map(one => waitAge(one * SEC)), ['1h0m', '1h12m', '1d1h']);
+  assert.deepEqual([3599, 72 * 60 + 59, 25 * 3600].map(one => waitAge(one * SEC)), ['1h00m', '1h12m', '1d1h']);
 });
 
 const NOW = 100 * MIN;
@@ -76,7 +76,7 @@ const waiting = over => waitingOf({ isTurnLive: false, isAsking: false, open: []
 
 test('between turns the session waits for what runs in the background, the oldest first, three by name', () => {
   assert.equal(waiting({}), null);
-  assert.deepEqual(waiting({ left: [shell('npm test', 200 * SEC)] }), { counts: [['shell', 1]], shown: [{ kind: 'shell', name: 'npm test', age: '3m20s' }] });
+  assert.deepEqual(waiting({ left: [shell('npm test', 200 * SEC)] }), { counts: [['shell', 1]], kept: 0, shown: [{ kind: 'shell', name: 'npm test', age: '3m20s' }] });
   const running = [['Build 3', 365], ['Build 4', 360]].map(([description, ago]) => ({ id: description, type: 't', description, startedAt: NOW - ago * SEC }));
   const both = waiting({ left: [shell('npm run build', 45 * SEC), { kind: 'workflow', name: 'review', since: NOW - MIN }], running });
   assert.deepEqual(both.counts, [['agent', 2], ['shell', 1], ['workflow', 1]]);
@@ -87,7 +87,7 @@ test('in a turn it waits only for a call open in the foreground for ten seconds,
   const left = [shell('server', MIN)];
   assert.equal(waiting({ isTurnLive: true, left }), null);
   assert.equal(waiting({ isTurnLive: true, open: [shell('npm test', 9 * SEC)] }), null);
-  assert.deepEqual(waiting({ isTurnLive: true, left, open: [shell('npm test', 10 * SEC), shell('ls', SEC)] }), { counts: [['shell', 1]], shown: [{ kind: 'shell', name: 'npm test', age: '10s' }] });
+  assert.deepEqual(waiting({ isTurnLive: true, left, open: [shell('npm test', 10 * SEC), shell('ls', SEC)] }), { counts: [['shell', 1]], kept: 0, shown: [{ kind: 'shell', name: 'npm test', age: '10s' }] });
   assert.equal(waiting({ isAsking: true, left }), null);
   assert.equal(waiting({ isTurnLive: true, isAsking: true, open: [shell('npm test', MIN)] }), null);
 });
@@ -96,4 +96,46 @@ test('a name is one short line: a script of many lines does not join its words, 
   const [one] = waiting({ left: [shell(`cd a &&\n\tnpm test\u001b[31m ${'x'.repeat(5000)}`, MIN)] }).shown;
   assert.match(one.name, /^cd a && npm test x+$/);
   assert.ok(one.name.length <= 200);
+});
+
+// ---- The wake-up that keeps the prompt cache (D6) ----
+
+const HOUR = 60 * MIN;
+const one = (kind, name = 'x') => ({ kind, name, since: 0 });
+
+test('wakeAt: ten minutes before a one-hour cache expires, then at once, and never once it did', () => {
+  const at = (now, over = {}) => wakeAt({ work: [one('shell')], cache: { ttl: '1h', expiresAt: HOUR }, count: 0, ...over }, now);
+  assert.equal(at(0), 50 * MIN);
+  assert.equal(at(50 * MIN - 1), 50 * MIN);
+  assert.equal(at(50 * MIN), 50 * MIN);
+  assert.equal(at(59 * MIN), 59 * MIN);
+  assert.equal(at(HOUR), null);
+  assert.equal(at(3 * HOUR), null);
+  // A request since moved it.
+  assert.equal(at(50 * MIN, { cache: { ttl: '1h', expiresAt: 2 * HOUR } }), 110 * MIN);
+});
+
+test('wakeAt: never with nothing left to wait for, after three, or for a cache of five minutes, none, or one not reported', () => {
+  const at = over => wakeAt({ work: [one('agent')], cache: { ttl: '1h', expiresAt: HOUR }, count: 2, ...over }, 0);
+  assert.equal(at({}), 50 * MIN);
+  assert.equal(at({ count: 3 }), null);
+  assert.equal(at({ work: [] }), null);
+  for (const cache of [{ ttl: '5m', expiresAt: 5 * MIN }, { ttl: '1h' }, undefined, null]) assert.equal(at({ cache }), null);
+});
+
+test('wakeText: the minutes and the counts are the real ones, and no command or name is in it', () => {
+  const work = [one('shell', 'deploy --token s3cret'), one('agent', 'Build phase 3'), one('shell', 'npm test'), one('monitor', 'logs')];
+  assert.equal(
+    wakeText(work, 100 * MIN + 20 * SEC),
+    'dforge: still waiting after 100 minutes (1 agent, 2 shells, 1 monitor). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.',
+  );
+  // The turn ends some seconds after the request that the cache counts from.
+  assert.match(wakeText([one('agent')], 50 * MIN - 20 * SEC), /^dforge: still waiting after 50 minutes \(1 agent\)\. /);
+});
+
+test('the wake-ups show with what is waited for between turns, and not in a turn', () => {
+  assert.equal(waiting({ left: [one('shell')], kept: 2 }).kept, 2);
+  assert.equal(waiting({ left: [one('shell')] }).kept, 0);
+  assert.equal(waiting({ isTurnLive: true, open: [one('shell')], kept: 2 }).kept, 0);
+  assert.equal(waiting({ kept: 2 }), null);
 });

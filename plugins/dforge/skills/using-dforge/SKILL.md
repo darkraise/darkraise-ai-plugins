@@ -63,7 +63,15 @@ Nothing checks these while you build; the Verify step does.
   install, a CI run) starts in the background, and you go on with work that
   does not touch the files it reads. Never poll or sleep: the host wakes you
   when it ends. Where the host does not, and in a subagent, which nothing
-  wakes, run it in the foreground with a time limit.
+  wakes, run it in the foreground with a time limit. And in every session, not
+  only in a build, a command in the background has an end. One that can hang (a
+  CI watch, a deploy, anything that waits for something else) carries a limit of
+  45 minutes in the command itself, since the tool's own does not hold there:
+  `timeout 45m gh run watch …`, in PowerShell a job and
+  `Wait-Job -Timeout 2700`. When it runs out, look, and start it again twice at
+  most, then tell the owner what hangs. A long job that a limit would throw away
+  gets none, and neither does a server. The reason: on Claude Code an hour's
+  silence costs the session its prompt cache.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
