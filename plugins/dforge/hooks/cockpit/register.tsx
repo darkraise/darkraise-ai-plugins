@@ -199,7 +199,7 @@ async function readFiles($: any, isForced = false): Promise<void> {
     shown = { path, plan, error: null, note, report, reportPath: reportName === null ? null : `${listing.folder}/${reportName}` }
   } catch {
     const last = before?.shown?.path === path ? (before?.shown ?? null) : null
-    shown = { path, plan: last?.plan ?? null, error: 'could not be read', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
+    shown = { path, plan: last?.plan ?? null, error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
   }
 
   await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans, finished, shown, readAt: shown.error === null ? now : (before?.readAt ?? now), isStale: shown.error !== null }))
@@ -623,7 +623,7 @@ export const register: Register = on => {
           : shown === null
             ? emptyPlanCard({ folders: snapshot.folders, isSet: snapshot.isSet }, width)
             : shown.error !== null || shown.plan === null
-              ? unreadPlanCard({ path: shown.path, why: shown.error ?? 'could not be read', readAt: clockText(snapshot.readAt) }, width)
+              ? unreadPlanCard({ path: shown.path, why: shown.error ?? 'unreadable', readAt: clockText(snapshot.readAt) }, width)
               : planCard({ plan: shown.plan, path: shown.path }, width),
       phases: readable ? phasesCard({ plan: readable }, width) : null,
       handoff: readable ? handoffCard({ plan: readable, note: shown!.note, notePath: shown!.path.replace(/\.md$/, '.handoff.md'), context }, width) : null,

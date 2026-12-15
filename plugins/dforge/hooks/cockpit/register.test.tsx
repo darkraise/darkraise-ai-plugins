@@ -426,7 +426,7 @@ for (const surface of SURFACES) {
     await w.clock.advance(1000)
     expect((await pane.find({ key: 'header-read' }))?.text).toBe('stale')
     expect(await headline(pane, 'plan')).toBe('could not read')
-    expect(await rows(pane, 'plan')).toEqual([`✗ ${D1}: could not be…`, `Showing the reading from ${clockText(NOW)}.`])
+    expect(await rows(pane, 'plan')).toEqual([`✗ ${D1}: unreadable`, `Showing the reading from ${clockText(NOW)}.`])
     await framed(pane, surface)
   })
 

@@ -158,6 +158,9 @@ test('S8: an unreadable plan keeps its last reading, marked', () => {
   const shown = unreadPlanCard({ path: 'docs/plans/2026-12-10-export-csv.md', why: 'not found', readAt: '12:04:31' }, WIDE);
   assert.equal(text(shown.headline), 'could not read');
   assert.deepEqual(rows(shown), ['✗ docs/plans/2026-12-10-export-csv.md: not found', 'Showing the reading from 12:04:31.']);
+  // A path too long for the row gives way to the reason, which stays whole.
+  const narrow = unreadPlanCard({ path: 'docs/plans/2026-12-10-export-csv.md', why: 'unreadable', readAt: '12:04' }, NARROW);
+  assert.deepEqual(rows(narrow), ['✗ …/2026-12-10-export-c…: unreadable', 'Showing the reading from 12:04.']);
 });
 
 test('S9: the worst case at 40 columns', () => {
