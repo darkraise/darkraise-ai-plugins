@@ -1,14 +1,15 @@
 # Plan panel: the lenses
 
-Each lens reviewer reads the plan and the code it names, through its one lens,
-and edits nothing. Write each finding as:
+The reviewer reads the plan and the code it names through each lens its
+dispatch names, one after another, and edits nothing. Write each finding as:
 
 ```
-F<n> [Blocker|High|Medium|Low] <plan line or section>: <what is wrong> — <what goes wrong if it ships this way> — evidence: <quote from the plan or the code, with its path>
+F<n> [Blocker|High|Medium|Low] [<lens>] <plan line or section>: <what is wrong> — <what goes wrong if it ships this way> — evidence: <quote from the plan or the code, with its path>
 ```
 
-Report only what you can show. Grade by what it breaks, not by how small the
-fix is. End with one line: what you did not check.
+A defect that several lenses see is one finding, under the lens it breaks
+most. Report only what you can show. Grade by what it breaks, not by how small
+the fix is. End with one line per lens: what you did not check.
 
 ## requirements
 
@@ -55,4 +56,6 @@ the plan line and the code it cites and try to refute it. Rule `confirmed`
 when it holds (say if the severity should change) or `refuted` with the
 reason when you can show it is wrong. When you cannot tell, confirm. Merge
 duplicates: refute the later one as a duplicate. Reply one line per finding:
-`F<n> confirmed|refuted — <reason>`.
+`F<n> confirmed|refuted — <reason>`. End with the lenses that need a further
+round, each with why (the review missed what the plan risks there), or
+"none".
