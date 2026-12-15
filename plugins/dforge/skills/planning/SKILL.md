@@ -25,15 +25,16 @@ tools, not guesses. The plan's first section says what you found.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and the
-  short check that ends it.
+  check that ends it, of a minute at most.
 - **Sessions.** Group the phases into sessions, each small enough to read,
   build and check in a fresh context with room to spare; Verify is often a
   session of its own. A session ends with a handoff note (dforge:handoff).
 - **Acceptance.** One line per asked item: how the finished result will show it
   is met, as a test, a command, a flow driven in the running app, or a demo
   for the owner. Mark UI lines `UI`.
-- **Gates.** The long checks Verify runs once: the full suite, end-to-end,
-  performance; each with a time budget.
+- **Gates.** The long checks Verify runs once, each with a time budget: those
+  that the files the work changes and the project's rules call for, not every
+  suite there is. One that CI runs on the push is listed as `on CI`.
 
 When the work has a user interface, run dforge:ui now: the mockups belong to
 the plan.

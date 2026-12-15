@@ -11,6 +11,9 @@ const PLUGIN = fileURLToPath(new URL('../../plugins/dforge/', import.meta.url));
 const SKILLS = ['using-dforge', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
+// The reference files dforge-flow added are short as well (D18b).
+const SHORT_REFERENCES = ['handoff/reconcile.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
+const REFERENCE_LIMIT = 3000;
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -40,6 +43,13 @@ test('the plugin ships the six skills, each small and named in its frontmatter',
     const fields = frontmatter(text);
     assert.equal(fields.name, name);
     assert.ok(fields.description.startsWith('Use when') || fields.description.startsWith('Use before'), `${name}: the description says when to use it`);
+  }
+});
+
+test('the new reference files stay short', () => {
+  for (const name of SHORT_REFERENCES.filter(one => fs.existsSync(path.join(PLUGIN, 'skills', one)))) {
+    const size = Buffer.byteLength(read(`skills/${name}`));
+    assert.ok(size <= REFERENCE_LIMIT, `${name}: ${size} bytes, over ${REFERENCE_LIMIT}`);
   }
 });
 
@@ -136,9 +146,56 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
 });
 
-// ---- The auto run ----
-
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
+
+// ---- Checks and gates ----
+
+test('D8: a phase check is short, covers what changed, and is not run twice for nothing', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /at most about a minute and runs only what the change can reach/);
+  assert.match(rules, /A longer one belongs to the plan's Gates/);
+  assert.match(rules, /next phase starts once the check has passed and the phase is committed/);
+  assert.match(rules, /not run again until something it covers changes/);
+  assert.match(rules, /After a fix, run the failing test first, then the check once/);
+});
+
+test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /can pass a minute \(a gate, an install, a CI run\) starts in the background/);
+  assert.match(rules, /does not touch the files it reads/);
+  assert.match(rules, /Never poll or sleep/);
+  assert.match(rules, /in a subagent, which nothing wakes, run it in the foreground with a time limit/);
+});
+
+test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /\*\*Gates\.\*\*[^*]*the files the work changes[^*]*the project's rules/);
+  assert.match(planning, /\*\*Gates\.\*\*[^*]*`on CI`/);
+  const template = flatText('skills/planning/plan-template.md');
+  assert.match(template, /On CI: /);
+  assert.match(template, /failures known before the work, by name/);
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /is not run here as well/);
+  assert.match(verifying, /`on CI` until its run is read/);
+  assert.match(flatText('skills/verifying/report-template.md'), /pass, known failures only \/ fail [^|]*\/ on CI/);
+});
+
+test('D11: the long gates run beside the review, a timed one alone and last, and only reached ones again', () => {
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /long gates first, in the background/);
+  assert.match(verifying, /measures time runs alone, last/);
+  assert.match(verifying, /only the gates those fixes can reach/);
+});
+
+test('D12: known failures are listed by name, others run once at the base, and a suite this machine cannot pass is CI\'s', () => {
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /by name, in the project's rules or the plan's Gates/);
+  assert.match(verifying, /`pass, known failures only`/);
+  assert.match(verifying, /not on that list once at the base/);
+  assert.match(verifying, /cannot pass on this machine at all is not a local gate/);
+});
+
+// ---- The auto run ----
 
 test('an approved plan asks once how to build it, in the words the cockpit hears', () => {
   const skill = flatText('skills/planning/SKILL.md');

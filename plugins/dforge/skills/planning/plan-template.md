@@ -44,6 +44,8 @@ Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends w
 ## Gates
 
 - <name>: `<command>` — budget <seconds> s
+- On CI: <what the push runs, which is not run here as well>
+- Known: <the failures known before the work, by name, or where the project's rules list them>
 
 ## UI
 

@@ -38,9 +38,18 @@ Nothing checks these while you build; the Verify step does.
   the way.
 - **The project's rules.** Follow its `CLAUDE.md`, `AGENTS.md` and the docs the
   plan names.
-- **Short checks during the build.** Each phase ends with the check the plan
-  gives it: a build, a targeted test, a screenshot of the screen it changed.
-  Run the long suites once, in Verify, unless the plan asks for more.
+- **Short checks, each once.** Each phase ends with the check the plan gives
+  it: a build, a targeted test, a screenshot of the screen it changed. It takes
+  at most about a minute and runs only what the change can reach. A longer one
+  belongs to the plan's Gates, which Verify runs once. The next phase starts
+  once the check has passed and the phase is committed. A check that passed is
+  not run again until something it covers changes. After a fix, run the failing
+  test first, then the check once.
+- **Nobody waits for a long command.** One that can pass a minute (a gate, an
+  install, a CI run) starts in the background, and you go on with work that
+  does not touch the files it reads. Never poll or sleep: the host wakes you
+  when it ends. Where the host does not, and in a subagent, which nothing
+  wakes, run it in the foreground with a time limit.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
