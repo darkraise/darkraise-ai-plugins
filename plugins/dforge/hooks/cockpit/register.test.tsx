@@ -2937,6 +2937,25 @@ test("go on: what the owner changes after the stop is named as theirs, to a fres
   expect(record(w).ownerFiles).toEqual(['src/a.ts', 'config/key.ts', 'src/mine.ts'])
 })
 
+test("go on: a file the owner committed since the stop is theirs no longer, here and in a fresh session", async ($, on) => {
+  const w = await started($, on, { status: changed('src/a.ts') })
+  await turn($, w, 'Auto run stopped: Phase 1 must change src/a.ts, which is yours.')
+  w.status = changed('config/key.ts')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(`Go on with the auto run. What stopped it was: something the session left to the owner, who has seen it.\n${owners('config/key.ts')}`)
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['config/key.ts'] })
+
+  await turn($, w, 'Auto run stopped: Phase 1 must change config/key.ts, which is yours.')
+  w.status = changed()
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).not.toContain('uncommitted changes of the owner')
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: [] })
+})
+
 test("go on: the owner's changes after a clear and after a stop between two turns are theirs too", async ($, on) => {
   const w = await started($, on, { status: changed('src/half.ts') })
   w.stored.runs = { '/repo': { ...record(w), ownerFiles: [] } }

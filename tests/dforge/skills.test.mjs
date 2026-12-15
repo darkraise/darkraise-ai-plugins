@@ -451,3 +451,7 @@ test('A2: the cockpit command and the hooks description name no log', () => {
   const hooks = JSON.parse(read('hooks/hooks.json')).description;
   for (const [name, text] of [['commands/cockpit.md', command], ['hooks.json', hooks]]) assert.doesNotMatch(text, /\blog\b/i, `${name}: ${text}`);
 });
+
+test("a file of the owner's that is committed since no longer stops a run", () => {
+  assert.match(flatText('skills/handoff/auto-run.md'), /A file on an older such line that your prompt does not name and `git status` shows clean is theirs no longer/);
+});

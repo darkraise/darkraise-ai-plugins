@@ -156,12 +156,16 @@ const ownersLine = files => `These files have uncommitted changes of the owner's
 /**
  * A stopped run that goes on: what is uncommitted `now` and was not when its
  * session stopped is the owner's as well (D13). A file that session left half
- * done stays its own, and so does all of it when no list was kept.
+ * done stays its own, and so does all of it when no list was kept. A file of
+ * the owner's with nothing uncommitted any more is free for the run to change.
  */
 export function withOwnerEdits(run, now) {
-  if (run.leftFiles === undefined) return run;
+  // Git names an untracked folder, or the files in it: either way it is the same change.
+  const isHeld = path => now.some(one => one === path || (one.endsWith('/') && path.startsWith(one)) || (path.endsWith('/') && one.startsWith(path)));
+  const still = run.ownerFiles.filter(isHeld);
+  if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
   const known = new Set([...run.leftFiles, ...run.ownerFiles]);
-  return { ...run, ownerFiles: [...run.ownerFiles, ...now.filter(path => !known.has(path))] };
+  return { ...run, ownerFiles: [...still, ...now.filter(path => !known.has(path))] };
 }
 
 // Stops that came after a hand-off: its note is current, and nothing is left half done.

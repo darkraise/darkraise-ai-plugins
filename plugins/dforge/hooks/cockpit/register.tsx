@@ -1545,7 +1545,7 @@ async function grant($: any, due: Wish): Promise<void> {
     if (!isLive(run)) return
     isResetTold = false
     await showRun($, run)
-    return drive($, herePrompt(before, going.ownerFiles.slice(before.ownerFiles.length)))
+    return drive($, herePrompt(before, going.ownerFiles.filter(path => !before.ownerFiles.includes(path))))
   }
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
