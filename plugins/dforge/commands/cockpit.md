@@ -1,5 +1,5 @@
 ---
-description: Show the plan in hand, its phases, handoff note, verification, log and context in a pane
+description: Show the account, the context against the handoff budget, the plan in hand with its phases and handoff note, its verification and the repository in a pane
 argument-hint: [settings]
 disable-model-invocation: true
 ---

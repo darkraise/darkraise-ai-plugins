@@ -7,7 +7,7 @@ description: Use before building anything that is more than a small, obvious cha
 
 One document per piece of work, sized to it: a feature gets a page, a
 product a few pages. Write it with [plan-template.md](plan-template.md) into
-the project's plans folder (`docs/plans/` unless the project has one).
+`docs/dforge/plans/` under the repository root, the folder the cockpit reads.
 
 ## 1. Read first
 

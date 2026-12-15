@@ -22,29 +22,40 @@ one session filling its context.
 
 ## Cockpit
 
-On Claude Code, dforge has a read-only pane over the plan in hand.
+On Claude Code, dforge has a read-only pane over the work in hand.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
 
-It reads the plans folder under the repository root (`docs/plans`,
-`docs/dforge/plans` or `plans`, or the folder you set) and draws six cards:
+It reads the plans in `docs/dforge/plans` under the repository root, the folder
+the planning and handoff skills write to, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
-| Plan | The title, the path, the asks, the panel's result and the approval date. |
-| Phases | Each phase as done ✓, current ▸ or to come ·, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one. |
-| Handoff | The plan's handoff note: its next step and its counts. Past the handoff line, the phase to hand off at. |
+| Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
+| Context | The context against the handoff budget (┃) and the compaction point (◆); past the budget with a plan in flight, the phase to hand off at. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note. |
 | Verify | The report `<plan>.verify.md`: the asked items by result, and the gates. |
-| Log | The plan's last three decisions. |
-| Context | The context against the handoff line at half the window, the compaction point, and the usage limits. |
+| Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
 With several plans, `[` and `]` step through them, plans with a handoff note
 first. A card's title folds it; `s` opens the settings, `r` reads again. The
-settings choose the cards shown, the usage limits, when it opens at start
-(Always, With a plan, Never) and the plans folder. The pane lists and reads
-files and asks the session for its usage: it writes no file and runs no
-process. Codex loads the skills alone.
+settings choose the cards shown, the usage limits, the handoff budget and when
+the pane opens at start (Always, With a plan, Never), and show the plans
+folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
+counted but not shown: `git mv` them to `docs/dforge/plans`.
+
+The handoff budget is the share of the context window past which a session
+hands off at its next phase end: half by default, 20% to 90% in steps of 5%
+(`-` and `+` in the settings), held one step under the compaction point. The
+cockpit tells the model, with the pane open or closed: a note when the budget
+is not half, and one reminder when the context passes it while a plan is in
+flight (approved, no report, and a phase done or a handoff note). What it told
+lasts with the conversation, so a resume does not repeat it.
+
+The pane lists and reads files and asks the session for its usage and the
+repository's status: it writes no file and runs no process. Codex loads the
+skills alone.
 
 ## Install
 

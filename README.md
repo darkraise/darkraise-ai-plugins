@@ -136,9 +136,10 @@ two-line band above the prompt.
 
 See [dagents' README](plugins/dagents/README.md) for its settings.
 
-dforge has a cockpit of its own, smaller and read-only: a pane over the plan in
-hand, with cards for the plan, its phases, the handoff note, the verification
-report, the plan's log and the context against the handoff line.
+dforge has a cockpit of its own, smaller and read-only: a pane with cards for
+the account, the context against a handoff budget it also tells the model, the
+plan in hand with its phases and handoff note, the verification report and the
+repository.
 `/dforge:cockpit` opens it; [dforge's README](plugins/dforge/README.md#cockpit)
 has the cards and the settings.
 
