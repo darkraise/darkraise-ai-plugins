@@ -449,6 +449,13 @@ async function countTokens($: any, usage: TurnUsage): Promise<void> {
   )
 }
 
+/** A main-loop step: the model and effort its request goes out with, then the budget (UX-10). */
+async function stepped($: any, e: { model: string; effort?: unknown }): Promise<void> {
+  const value = { model: e.model, effort: typeof e.effort === 'string' ? e.effort : null }
+  if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
+  await decideAtStep($)
+}
+
 /** A compaction that stands makes the model forget the note: it is said again when not half. */
 async function forgetNote($: any): Promise<void> {
   const before = handoffFrom(await read($, handoffAtom))
@@ -457,13 +464,13 @@ async function forgetNote($: any): Promise<void> {
 
 /** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
-  await readFiles($, true).catch(() => undefined)
-  await readContext($, true).catch(() => undefined)
-  await readAccount($).catch(() => undefined)
-  await readEngine($).catch(() => undefined)
-  await readRemote($).catch(() => undefined)
-  await readRepo($).catch(() => undefined)
-  await redrawMinute($)
+  const reading = [readFiles($, true), readContext($, true), readAccount($), readEngine($), readRemote($), readRepo($), redrawMinute($)]
+  await Promise.all(reading.map(one => one.catch(() => undefined)))
+}
+
+/** Work a hook starts and does not wait for: the session goes on, the reading follows (D7). */
+function later($: any, work: () => Promise<unknown>): void {
+  $.clock.after(0, () => void work().catch(() => undefined))
 }
 
 async function isPlaced($: any): Promise<boolean> {
@@ -525,7 +532,7 @@ async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; 
   if (opened.isPlaced) {
     wasPlaced = true
     await checkSession($)
-    await readAll($)
+    later($, () => readAll($))
   }
   return opened
 }
@@ -819,10 +826,10 @@ export const register: Register = on => {
       const usage = await read($, usageAtom)
       // An interrupted or failed turn is no reply: the limits are still unknown.
       if (!usage.hasReply && e.reason === 'answer') await update($, usageAtom, () => ({ ...usage, hasReply: true }))
-      if (await isPlaced($)) {
-        await readContext($, true).catch(() => undefined)
-        await readRepo($).catch(() => undefined)
-      }
+      later($, async () => {
+        if (!(await isPlaced($))) return
+        await Promise.all([readContext($, true).catch(() => undefined), readRepo($).catch(() => undefined)])
+      })
     }
     return completed
   })
@@ -831,13 +838,10 @@ export const register: Register = on => {
   // not, the context and the budget the model is told of (UX-10). Every loop's
   // requests, a subagent's too, count into the tokens.
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined) {
-      const effort = typeof e.effort === 'string' ? e.effort : null
-      const value = { model: e.model, effort }
-      if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
-      await decideAtStep($).catch(() => undefined)
-    }
+    // Beside the request, not ahead of it: what is said here rides the next one anyway.
+    const deciding = e.agentId === undefined ? stepped($, e).catch(() => undefined) : undefined
     const answered = yield* next(e)
+    await deciding
     if (answered.usage) await countTokens($, answered.usage).catch(() => undefined)
     return answered
   })
@@ -912,32 +916,40 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e) as any
     const table = { ...elements, isDesktop: e.surface === 'desktop' }
     const { Box, Button, Text } = table
-    if ((await read($, viewAtom)) !== 'cards') return drawSettings($, table, columns)
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
-    const snapshot = await read($, snapshotAtom)
-    const options = await read($, optionsAtom)
+    // Asked for at once: each read is a trip to the engine (D8).
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent] = await Promise.all([
+      read($, viewAtom),
+      read($, snapshotAtom),
+      read($, optionsAtom),
+      read($, contextAtom),
+      read($, accountAtom),
+      read($, usageAtom),
+      read($, repoAtom),
+      read($, engineAtom),
+      read($, remoteAtom),
+      read($, minuteAtom),
+      read($, tokensAtom),
+    ])
+    if (view !== 'cards') return drawSettings($, table, columns)
     const shown = snapshot?.shown ?? null
     const count = snapshot?.plans.length ?? 0
     const at = shown === null ? 0 : Math.max(0, snapshot!.plans.indexOf(shown.path))
     const isShownFinished = shown !== null && (snapshot!.finished ?? []).includes(shown.path)
     const readable = shown?.plan && shown.error === null ? shown.plan : null
-    const context = await read($, contextAtom)
     const effective = effectiveBudget(options.budget, compactPct(context))
     const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null)
-    const account = await read($, accountAtom)
-    const usage = await read($, usageAtom)
-    const repo = await read($, repoAtom)
 
     const built: Record<CardKey, Card | null> = {
       account:
         account === null
           ? null
           : accountCard(
-              { account, engine: await read($, engineAtom), remote: await read($, remoteAtom), limits: usage.limits, hasReply: usage.hasReply, now: await read($, minuteAtom), showLimits: options.limits },
+              { account, engine, remote, limits: usage.limits, hasReply: usage.hasReply, now: minute, showLimits: options.limits },
               width,
             ),
-      context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null, spent: tokensFrom(await read($, tokensAtom)) }, width),
+      context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null, spent: tokensFrom(spent) }, width),
       plans:
         snapshot === null
           ? null
