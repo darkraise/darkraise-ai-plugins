@@ -12,6 +12,7 @@ coming out. The build between them is yours, under a short set of rules.
 
 | Step | When | Skill |
 |---|---|---|
+| First, talk it through | what to build is not settled yet | dforge:brainstorming |
 | Plan | anything that is more than a small, obvious change | dforge:planning |
 | UI mockup | the work has a user interface | dforge:ui |
 | Build | the plan is approved | the rules below |
