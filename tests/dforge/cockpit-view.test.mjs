@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
-// plugins/dforge/hooks/cockpit/mockups-3.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-15-dforge-cockpit-3.mockgen/mockgen.py --fixture <it>`
+// plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
+// `python docs/dforge/plans/2026-12-15-dforge-cockpit-look.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { PALETTES, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
@@ -20,10 +21,10 @@ import {
   plansCard,
   repoCard,
   switcherText,
-  tokensText,
+  tokenParts,
   withoutControls,
   wrap,
-  wrapRuns,
+  wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
@@ -51,11 +52,10 @@ test('wrap keeps whole words and never returns an empty row', () => {
 
 // ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
 
-const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups-3.fixture.mjs');
+const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs');
 const SIZES = [[56, 52], [40, 36]];
-// The mockups' classes for the colours a run names; the account colour of ~/.claude is "p".
-const LOOK = { yellow: 'y', warning: 'y', cyan: 'c', green: 'g', success: 'g', red: 'r', error: 'r', magenta: 'm', blue: 'b', gray: 'gr', '#ff8700': 'o', '#ffaf5f': 'p' };
-const classOf = run => [run.dim ? 'd' : run.color ? (LOOK[run.color] ?? run.color) : '', run.bold ? 'bold' : ''].filter(Boolean).join(' ');
+// A run's look as the mockups name it: its colour or "d" for dim, "bold".
+const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : ''].filter(Boolean).join(' ');
 
 // Cells of one class joined into one run, so where a run splits does not count.
 // The ellipsis of a cut row compares by its glyph alone: the mockups draw it in
@@ -76,7 +76,8 @@ const drawn = runs => merged(runs.map(run => [run.text, classOf(run)]));
 
 function assertCard(card, mock, label) {
   assert.equal(card.title, mock.title, `${label}: title`);
-  assert.equal(LOOK[card.color] ?? card.color, mock.color, `${label} ${mock.title}: frame colour`);
+  assert.equal(card.color, mock.color, `${label} ${mock.title}: frame colour`);
+  assert.equal(card.icon, mock.icon, `${label} ${mock.title}: icon`);
   assert.deepEqual(drawn(card.headline), merged(mock.head), `${label} ${mock.title}: headline`);
   if (!mock.collapsed) assert.deepEqual(card.rows.map(drawn), mock.rows.map(merged), `${label} ${mock.title}: rows`);
   for (const row of card.rows) assert.ok(cellWidth(row.map(run => run.text).join('')) <= Number(label.split('@')[1]) - 4, `${label}: a row too wide`);
@@ -266,9 +267,9 @@ test('the context bar marks the handoff, and the auto-compaction point only when
   assert.equal(bar(930_000).indexOf('◆'), 42);
 });
 
-test('the context bar takes the usage ramp over the handoff budget', () => {
+test('the context bar warms from green to red up to the handoff budget', () => {
   const color = tokens => contextCard({ context: { tokens, window: M, compactAt: null }, budget: 40, effective: 40, due: null }, 52).rows.at(0).at(-1).color;
-  assert.deepEqual([190_000, 210_000, 310_000, 370_000, 900_000].map(color), ['success', 'warning', '#ff8700', 'error', 'error']);
+  assert.deepEqual([10_000, 200_000, 300_000, 390_000, 900_000].map(color), ['heat-0', 'heat-4', 'heat-6', 'heat-8', 'heat-8']);
 });
 
 test('an auto-compaction point in the handoff\'s own cell is drawn in the next one', () => {
@@ -280,12 +281,14 @@ test('an auto-compaction point in the handoff\'s own cell is drawn in the next o
 });
 
 test('the tokens in and out: exact under a thousand, the cached share never rounded up, none before a request', () => {
-  assert.equal(tokensText(SPENT), 'in 4.2M (96% cached) · out 58k');
-  assert.equal(tokensText({ input: 1000, cached: 999, output: 12 }), 'in 1k (99% cached) · out 12');
-  assert.equal(tokensText({ input: 0, cached: 0, output: 0 }), null);
-  assert.equal(tokensText(null), null);
+  const words = tokens => tokenParts(tokens).map(text);
+  assert.deepEqual(words(SPENT), ['↓ 4.2M in', '◈ 96% cached', '↑ 58k out']);
+  assert.deepEqual(words({ input: 1000, cached: 999, output: 12 }), ['↓ 1k in', '◈ 99% cached', '↑ 12 out']);
+  assert.deepEqual(words({ input: 0, cached: 0, output: 5 }), ['↓ 0 in', '↑ 5 out']);
+  assert.deepEqual(words({ input: 0, cached: 0, output: 0 }), []);
+  assert.deepEqual(words(null), []);
   const fresh = contextCard({ context: { window: M }, budget: 50, effective: 50, due: null, spent: SPENT }, 52);
-  assert.deepEqual(fresh.rows.map(text), ['Shown after the first reply.', 'in 4.2M (96% cached) · out 58k'], 'kept after a compaction');
+  assert.deepEqual(fresh.rows.map(text), ['Shown after the first reply.', '↓ 4.2M in  ◈ 96% cached  ↑ 58k out'], 'kept after a compaction');
 });
 
 test('more gates than a row holds wrap, every dot and the count kept', () => {
@@ -293,9 +296,9 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
     for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
       const card = plans(D3a, width, { report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' });
       const rows = rowTexts(card);
-      const gates = rows.slice(rows.findIndex(row => row.startsWith('Gates ')));
+      const gates = rows.slice(rows.findIndex(row => row.startsWith('■ gates ')));
       assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
-      assert.equal([...gates.join('')].filter(ch => ch === '✗').length, fail);
+      assert.equal([...gates.join('')].filter(ch => ch === '×').length, fail);
       assert.ok(gates.at(-1).endsWith(`${pass} of ${pass + fail} pass`), gates.at(-1));
       assert.ok(gates.every(row => cellWidth(row) <= width && !row.includes('…')));
     }
@@ -304,13 +307,14 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
 
 test('the verification report is the last part of Plans, under its rule; none before one is written', () => {
   const shown = over => rowTexts(plans(D3a, 52, { note: NOTE, ...over }));
-  assert.ok(!shown({}).some(row => row.startsWith('verification')));
+  assert.ok(!shown({}).some(row => row.includes('verification')));
   const rows = shown({ report: FAILED_GATE, reportPath: VERIFY_PATH });
-  assert.ok(rows.indexOf('verification report') > rows.findIndex(row => row.startsWith('handoff note')));
-  assert.equal(rows[rows.indexOf('verification report') - 1], '─'.repeat(52));
+  assert.ok(rows.indexOf('✓ verification report') > rows.findIndex(row => row.startsWith('→ handoff note')));
+  assert.equal(rows[rows.indexOf('✓ verification report') - 1], '─'.repeat(52));
   const broken = plans(D3a, 52, { report: { error: 'No "## Asked items" table' }, reportPath: VERIFY_PATH });
-  assert.equal(text(broken.headline), 'report unreadable · approved 2026-12-10');
-  assert.deepEqual(rowTexts(broken).slice(-2), ['…/2026-12-10-export-csv.verify.md', '✗ No "## Asked items" table']);
+  assert.equal(text(broken.headline), 'report unreadable');
+  assert.ok(shown({ report: FAILED_GATE, reportPath: 'docs/dforge/plans/other.md' }).includes('…/other.md'), 'a report under another name is named');
+  assert.deepEqual(rowTexts(broken).slice(-2), ['✓ verification report', '× No "## Asked items" table']);
 });
 
 test('every bar of the cockpit is the one small bar: ▰▱ and a percent, after a label but for Context', () => {
@@ -323,10 +327,10 @@ test('every bar of the cockpit is the one small bar: ▰▱ and a percent, after
 test('a stale headline fits beside its title, the least of it dropped', () => {
   const stale = (width, tokens, window = M) => contextCard({ context: { tokens, window, compactAt: null, isStale: true }, budget: 40, effective: 40, due: null }, width);
   assert.equal(text(stale(52, 450_000).headline), 'stale · 45% of 1M · past budget');
-  assert.equal(text(stale(36, 450_000).headline), 'stale · 45% of 1M');
-  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · 60% of 200k');
+  assert.equal(text(stale(36, 450_000).headline), 'stale · 45%');
+  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · 60%');
   const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
-  assert.ok(cellWidth(`▾ Plans ${text(card.headline)}`) <= 36, text(card.headline));
+  assert.ok(cellWidth(`▾  ◆ Plans  ${text(card.headline)}`) <= 36, text(card.headline));
   assert.match(text(card.headline), /^stale · all 11 built$/);
 });
 
@@ -342,11 +346,31 @@ test('the budget held at 20% when compaction comes first says so', () => {
   assert.equal(card.rows[0].find(run => run.text === '┃') !== undefined, true);
 });
 
-test('wrapRuns splits a row at its " · " separators, keeping the separator\'s look', () => {
-  const runs = [{ text: 'one two' }, { text: ' · ', dim: true }, { text: 'three', color: 'green' }, { text: ' · ', dim: true }, { text: 'four' }];
-  assert.deepEqual(wrapRuns(runs, 40), [runs]);
-  assert.deepEqual(wrapRuns(runs, 15), [[runs[0], runs[1], runs[2]], [runs[4]]]);
-  assert.deepEqual(wrapRuns(runs, 5), [[runs[0]], [runs[2]], [runs[4]]]);
+test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts none', () => {
+  const [a, b, c] = ['one two', 'three', 'four'].map(word => [{ text: word }]);
+  const rows = width => wrapParts([a, b, c], width).map(text);
+  assert.deepEqual(rows(40), ['one two  three  four']);
+  assert.deepEqual(rows(14), ['one two  three', 'four']);
+  assert.deepEqual(rows(13), ['one two', 'three  four']);
+  assert.deepEqual(rows(5), ['one two', 'three', 'four']);
+});
+
+test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
+  // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
+  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
+  const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
+  const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
+  assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
+  for (const glyph of inFont) assert.equal(cellWidth(glyph), 1, glyph);
+});
+
+test('every colour the cards name is in both palettes, as a hex colour', () => {
+  for (const palette of [PALETTES.dark, PALETTES.light]) for (const color of Object.values(palette)) assert.match(color, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(Object.keys(PALETTES.dark), Object.keys(PALETTES.light));
+  const named = new Set(Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.color, ...[one.head ?? [], ...(one.rows ?? [])].flat().flatMap(cell => (Array.isArray(cell) ? cell[1].split(' ') : []))]));
+  for (const name of named) if (name && !/^(d|bold|#.*|on:.*)$/.test(name)) assert.ok(name in PALETTES.dark, name);
+  assert.equal(paletteFor('light-daltonized'), PALETTES.light);
+  for (const theme of ['dark', 'auto', null]) assert.equal(paletteFor(theme), PALETTES.dark);
 });
 
 test('withoutControls strips escape sequences, control characters and bidi overrides', () => {

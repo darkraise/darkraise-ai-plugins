@@ -1,9 +1,10 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-cockpit-3.mockgen
+// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-cockpit-look.mockgen
 // writes it): every card, header and settings row of C1–C11 and T1–T4 at 56 and 40.
-import MOCK from './mockups-3.fixture.mjs'
+import MOCK from './mockups.fixture.mjs'
+import { PALETTES, paint } from './palette.mjs'
 
 // The engine beneath the cockpit. Paths are compared without a drive letter
 // and with forward slashes: on Windows the kit hands hooks `C:\repo\…`, and
@@ -26,6 +27,7 @@ type World = {
   model: string | null
   settings: Record<string, unknown>
   remoteControl?: string
+  theme: string
   repo: unknown
   detect: unknown
   status: unknown
@@ -186,6 +188,7 @@ function world(on: any, given: Given = {}): World {
     model: 'claude-opus-5-5[1m]',
     settings: { effortLevel: 'high' },
     remoteControl: 'true',
+    theme: 'dark',
     repo: SESSION_REPO,
     detect: detect(),
     status: DIRTY,
@@ -245,7 +248,7 @@ function world(on: any, given: Given = {}): World {
     return { value: w.model }
   })
   on('settings.read', () => ({ value: w.settings }))
-  on('config.list', () => ({ value: w.remoteControl === undefined ? [] : [{ key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
+  on('config.list', () => ({ value: w.remoteControl === undefined ? [] : [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
   on('session.usage', (_: unknown, e: any) => {
     w.calls.push(e?.breakdown ? 'usage breakdown' : 'usage')
     if (w.failUsage) throw new Error('no usage')
@@ -366,12 +369,16 @@ const WIDTHS = [56, 40] as const
 
 // ---- Reading the drawn tree as runs, in the mockups' classes ----
 
-// The mockups' classes for the colours a run names; the account colour of ~/.claude is "p".
-const LOOK: Record<string, string> = { yellow: 'y', warning: 'y', cyan: 'c', green: 'g', success: 'g', red: 'r', error: 'r', magenta: 'm', blue: 'b', gray: 'gr', '#ff8700': 'o', '#ffaf5f': 'p', permission: 'a' }
-type Style = { color?: string; dim?: boolean; bold?: boolean }
+// A run's look as the mockups name it, its colours as the dark palette paints them.
+const real = (look: string) =>
+  look
+    .split(' ')
+    .map(one => (one === 'd' || one === 'bold' ? one : one.startsWith('on:') ? `on:${paint(PALETTES.dark, one.slice(3))}` : paint(PALETTES.dark, one)))
+    .join(' ')
+type Style = { color?: string; dim?: boolean; bold?: boolean; on?: string }
 type Cell = [string, string]
 type Item = Cell | { button: string; runs: Cell[] | null }
-const classOf = (style: Style) => [style.dim ? 'd' : style.color ? (LOOK[style.color] ?? style.color) : '', style.bold ? 'bold' : ''].filter(Boolean).join(' ')
+const classOf = (style: Style) => [style.dim ? 'd' : (style.color ?? ''), style.bold ? 'bold' : '', style.on ? `on:${style.on}` : ''].filter(Boolean).join(' ')
 
 function childrenOf(node: any): unknown[] {
   const kids = node.children ?? node.props?.children
@@ -381,7 +388,7 @@ function childrenOf(node: any): unknown[] {
 function styleOf(node: any, style: Style): Style {
   if (node.type !== 'Text') return style
   const props = node.props ?? {}
-  return { color: props.color ?? style.color, dim: props.dimColor ?? style.dim, bold: props.bold ?? style.bold }
+  return { color: props.color ?? style.color, dim: props.dimColor ?? style.dim, bold: props.bold ?? style.bold, on: props.backgroundColor ?? style.on }
 }
 
 /** Every string a node draws, with the class its Texts give it. */
@@ -463,22 +470,23 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string)
   const box = await pane.find({ key })
   expect({ where, card: mock.title, drawn: box !== undefined }).toEqual({ where, card: mock.title, drawn: true })
   const color = box.props.borderColor as string
-  expect({ where, card: mock.title, frame: box.props.borderStyle, color: LOOK[color] ?? color, fill: box.props.backgroundColor }).toEqual({
+  expect({ where, card: mock.title, frame: box.props.borderStyle, color, fill: box.props.backgroundColor }).toEqual({
     where,
     card: mock.title,
     frame: 'round',
-    color: mock.color,
+    color: paint(PALETTES.dark, mock.color),
     fill: surface === 'desktop' ? FILL : undefined,
   })
   const found = await pane.find({ key: `${key}-headline` })
-  expect({ where, card: mock.title, title: await label(pane, `${key}-title`), headline: merged(found === undefined ? [] : runsIn(found)) }).toEqual({
+  expect({ where, card: mock.title, title: await label(pane, `${key}-title`), chip: runsIn((await pane.find({ key: `${key}-title` })) ?? {}), headline: merged(found === undefined ? [] : runsIn(found)) }).toEqual({
     where,
     card: mock.title,
     title: `${mock.collapsed ? '▸' : '▾'} ${mock.title}`,
-    headline: merged(mock.head),
+    chip: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [` ${mock.icon} ${mock.title} `, `${PALETTES.dark.ink} bold on:${paint(PALETTES.dark, mock.color)}`]],
+    headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await rowsOf(pane, key)).map(merged)
-  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map(merged) })
+  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: Cell[]) => merged(row.map(([text, look]): Cell => [text, real(look)]))) })
 }
 
 /** The header against the mockup's: the place, and the arrows with more than one plan. */
@@ -713,7 +721,7 @@ async function expectSettings(pane: any, surface: Surface, key: string, columns:
   const mock = MOCK[key]![String(columns)]!.find((one: any) => one.kind === 'settings')
   const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
   const want = mock.rows.map((row: any[]) =>
-    words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), item[1]] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), one[1]]) }))),
+    words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
   )
   const got: unknown[] = []
   for (let i = 0; ; i += 1) {
@@ -786,6 +794,16 @@ test('cards order: Account, Context, Plans, Repo; a hidden one is skipped', asyn
   expect(await order()).toEqual(['context', 'plans', 'repo'])
 })
 
+test('the palette follows the theme /config names, light or dark', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const frame = async () => (await pane.find({ key: 'repo' }))?.props.borderColor
+  expect(await frame()).toBe(PALETTES.dark.blue)
+  w.theme = 'light'
+  await pane.press({ key: 'pane-refresh' })
+  expect(await frame()).toBe(PALETTES.light.blue)
+})
+
 test('A2: no Log card, toggle or wording', async ($, on) => {
   world(on)
   const pane = await opened($)
@@ -833,7 +851,7 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   Object.assign(w.stored, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M · ┃ handoff 500k · 120k left')
+  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
   expect(await label(pane, 'repo-title')).toBe('▸ Repo')
   expect(await label(pane, 'plans-title')).toBe('▾ Plans')
   expect((await rowText(pane, 'account')).some(row => row.startsWith('5h'))).toBe(true)
@@ -857,7 +875,7 @@ test('control characters from a plan, a note, the account and git are stripped',
   expect(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(drawn)).toBe(false)
   expect((await rowText(pane, 'plans'))[0]).toBe('Export orders')
   expect(await headline(pane, 'account')).toBe('Max')
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch main · /)
+  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ main  /)
 })
 
 test('UX-10: control characters in a plan title never reach the model', async ($, on) => {
@@ -869,14 +887,14 @@ test('UX-10: control characters in a plan title never reach the model', async ($
 test('a report that cannot be parsed says so in Plans', async ($, on) => {
   world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: '# Verification: Export orders to CSV\n\nNo table yet.\n' } })
   const pane = await opened($)
-  expect(await headline(pane, 'plans')).toBe('report unreadable · approved 2026-12-10')
-  expect((await rowText(pane, 'plans')).at(-1)).toBe('✗ No "## Asked items" table')
+  expect(await headline(pane, 'plans')).toBe('report unreadable')
+  expect((await rowText(pane, 'plans')).at(-1)).toBe('× No "## Asked items" table')
 })
 
 test('a report under another name is found by its heading and Plan line', async ($, on) => {
   world(on, { files: { [D1]: BUILT(PLAN_TEXT), [`${FOLDER}/2026-12-14-report.md`]: REPORT_TEXT } })
   const pane = await opened($)
-  expect(await headline(pane, 'plans')).toBe('4 of 6 checked · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('4 of 6 checked')
   expect(await rowText(pane, 'plans')).toContain('…/2026-12-14-report.md')
 })
 
@@ -886,7 +904,7 @@ test('a folder that can no longer be read keeps the last reading, stale', async 
   w.failList.add(`/repo/${FOLDER}`)
   await w.clock.advance(1000)
   expect(await headline(pane, 'plans')).toBe('stale · could not read')
-  expect((await rowText(pane, 'plans'))[0]).toBe('✗ …/2026-12-10-export-csv.md: not found')
+  expect((await rowText(pane, 'plans'))[0]).toBe('× …/2026-12-10-export-csv.md: not found')
   expect((await rowText(pane, 'plans'))[2]).toBe('Export orders to CSV')
 })
 
@@ -895,40 +913,40 @@ test('a folder that can no longer be read keeps the last reading, stale', async 
 test('Account: the model and effort follow each main-loop step, not a subagent', async ($, on) => {
   world(on)
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[1]).toBe('  Opus 5.5 · high effort')
+  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ high effort')
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
-  expect((await rowText(pane, 'account'))[1]).toBe('  Opus 5.5 · high effort')
+  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ high effort')
   await stepTurn($, STEP)
-  expect((await rowText(pane, 'account'))[1]).toBe('  Fable 5.2 · max effort')
+  expect((await rowText(pane, 'account'))[1]).toBe('λ Fable 5.2  ▲ max effort')
 })
 
 test('Account: Remote Control follows attach and detach', async ($, on) => {
   world(on, { remoteControl: 'false' })
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[2]).toBe('  Remote ○ not connected')
+  expect((await rowText(pane, 'account'))[2]).toBe('◎ remote not connected  ⌂ ~/.claude')
   await $.session.attach({ surface: 'mobile', clientId: 'mobile:1' })
-  expect((await rowText(pane, 'account'))[2]).toBe('  Remote ● connected · phone')
+  expect((await rowText(pane, 'account'))[2]).toBe('◉ remote connected phone  ⌂ ~/.claude')
   await $.session.detach({ surface: 'mobile', clientId: 'mobile:1', reason: 'detach' })
-  expect((await rowText(pane, 'account'))[2]).toBe('  Remote ○ not connected')
+  expect((await rowText(pane, 'account'))[2]).toBe('◎ remote not connected  ⌂ ~/.claude')
 })
 
 test('Account: the limits read "after the first reply" until a turn ends, then "no usage limits"', async ($, on) => {
   world(on, { limits: [] })
   const pane = await opened($)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
   await turnEnd($, TURN)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ no usage limits on this account')
 })
 
 test('Account: an interrupted or failed turn is not a reply', async ($, on) => {
   world(on, { limits: [] })
   const pane = await opened($)
   await turnEnd($, { ...TURN, isAborted: true, reason: 'aborted' })
-  expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
   await turnEnd($, { ...TURN, reason: 'error' })
-  expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
   await turnEnd($, TURN)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ no usage limits on this account')
 })
 
 test('Account: Refresh takes a model chosen since, and keeps the last step\'s effort while the model holds', async ($, on) => {
@@ -936,12 +954,12 @@ test('Account: Refresh takes a model chosen since, and keeps the last step\'s ef
   const pane = await opened($)
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'max' })
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[1]).toBe('  Opus 5.5 · max effort')
+  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ max effort')
   // The session spells the same model with its window: nothing changed.
   expect(w.toasts.at(-1)).toBe('Reread: no change')
   w.model = 'claude-sonnet-5-5'
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[1]).toBe('  Sonnet 5.5 · high effort')
+  expect((await rowText(pane, 'account'))[1]).toBe('λ Sonnet 5.5  ▲ high effort')
 })
 
 test('D6: an account, a context or a note that cannot be reread keeps its reading, stale', async ($, on) => {
@@ -959,7 +977,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   expect(await rowText(pane, 'account')).toEqual(account)
   expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
   expect(await rowText(pane, 'context')).toEqual(context)
-  expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases')
   expect(await rowText(pane, 'plans')).toEqual(plans)
   w.failRead.clear()
   w.failUsage = false
@@ -987,7 +1005,7 @@ test('a root moved within the session (/cd, a worktree) is followed within a sec
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Moved plan')
   expect(w.vcsPaths.at(-1)).toBe('/wt')
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch moved · /)
+  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ moved  /)
 })
 
 test('a root moved to a folder with no plan drops the old plan, and one within the repository changes nothing', async ($, on) => {
@@ -1026,7 +1044,7 @@ test('a repository answer about a root the session has left is dropped', async (
   await ticked
   expect(await pane.find({ key: 'repo' })).toBe(undefined)
   await w.clock.advance(1000)
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch moved · /)
+  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ moved  /)
 })
 
 test('UX-10: with the pane closed the reminder names the plans of the root the session moved to', async ($, on) => {
@@ -1112,7 +1130,7 @@ test('D7: a turn\'s end and a session\'s start answer while the repository is st
   await Promise.all([started, ended, reading])
   await w.clock.advance(0)
   expect({ hasStarted, asked, hasEnded }).toEqual({ hasStarted: true, asked: 1, hasEnded: true })
-  expect((await rowText(pane, 'repo'))[0]).toBe('acme/orders')
+  expect((await rowText(pane, 'repo'))[0]).toBe('⬢ acme/orders')
 })
 
 test('D8: a request does not wait for what the cockpit does beside it', async ($, on) => {
@@ -1167,12 +1185,12 @@ test('UX-9: while placed, the folder each second, the repository every 5 s and a
   expect(count(/^process |^write /)).toBe(0)
 })
 
-test('UX-9: "resets in" and the elapsed marks are redrawn each minute', async ($, on) => {
+test('UX-9: the time to a reset and the elapsed marks are redrawn each minute', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
-  expect(await rowText(pane, 'account')).toContain('    resets in 2h45m · on pace')
+  expect(await rowText(pane, 'account')).toContain('    ◷ 2h45m  on pace')
   await w.clock.advance(60_000)
-  expect(await rowText(pane, 'account')).toContain('    resets in 2h44m · on pace')
+  expect(await rowText(pane, 'account')).toContain('    ◷ 2h44m  on pace')
 })
 
 test('UX-9: a change shows within a second, and the context is read at a turn end', async ($, on) => {
@@ -1261,10 +1279,10 @@ test('UX-1: /dforge:cockpit settings opens the pane on settings, or switches an 
   await sessionStart($, START)
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
   await pane.press({ key: 'settings-back' })
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
   expect(w.isPaneUp).toBe(true)
 })
 
@@ -1352,7 +1370,7 @@ test('UX-5: Usage limits takes the limit rows out of Account', async ($, on) => 
   expect(w.stored.limits).toBe(false)
   expect(await label(pane, 'option-limits')).toBe('· shown in Account')
   await pane.press({ key: 'settings-back' })
-  expect(await rowText(pane, 'account')).toEqual(['● dev@example.com', '  Opus 5.5 · high effort', '  Remote ○ on · no device yet', '  config ~/.claude'])
+  expect(await rowText(pane, 'account')).toEqual(['◉ dev@example.com', 'λ Opus 5.5  ▲ high effort', '◎ remote on no device yet  ⌂ ~/.claude'])
 })
 
 test('UX-6: Open at start is stored, and the next session follows it', async ($, on) => {
@@ -1396,7 +1414,7 @@ test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves C
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('45%')
   expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('450k of 1M')
   await pane.press({ key: 'settings-back' })
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M · ┃ handoff 450k · 70k left')
+  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 450k  70k left')
   expect((await rowText(pane, 'context'))[0]?.indexOf('┃')).toBe(Math.floor((45 * 46) / 100))
   await pane.press({ key: 'pane-settings' })
   for (let i = 0; i < 10; i += 1) await pane.press({ key: 'budget-raise' })
@@ -1426,7 +1444,7 @@ test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores 
   await pane.press({ key: 'options-reset' })
   expect((await pane.find({ key: 'reset-keep' }))?.props.hotkey).toBe('k')
   await pane.press({ key: 'reset-keep' })
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
+  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
   expect(w.stored.budget).toBe(30)
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
@@ -1435,7 +1453,7 @@ test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores 
   expect(await label(pane, 'open-always')).toBe('(•) Always')
   await pane.press({ key: 'settings-back' })
   expect(await pane.find({ key: 'repo' })).toBeDefined()
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M · ┃ handoff 500k · 120k left')
+  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
 })
 
 test('settings hold after a reload: a new session reads them back', async ($, on) => {
@@ -1448,7 +1466,7 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   await pane.unmount()
   const again = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect(await again.find({ key: 'repo' })).toBeUndefined()
-  expect((await rowText(again, 'context'))[1]).toBe('380k / 1M · ┃ handoff 450k · 70k left')
+  expect((await rowText(again, 'context'))[1]).toBe('380k / 1M  ┃ handoff 450k  70k left')
 })
 
 test('the cockpit writes no file and runs no process', async ($, on) => {
@@ -1640,7 +1658,7 @@ test('UX-10: a budget stored by another session is used at the next step', async
   w.stored.budget = 40
   await mainStep($)
   expect(w.said()).toEqual([noted(40, '400k')])
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M · ┃ handoff 400k · 20k left')
+  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 400k  20k left')
 })
 
 test('tokens: every request counts, a subagent\'s too, cached input apart, and the counts last with the transcript', async ($, on) => {
@@ -1649,13 +1667,13 @@ test('tokens: every request counts, a subagent\'s too, cached input apart, and t
   expect((await rowText(pane, 'context')).length).toBe(2)
   w.usage = { input_tokens: 100, cache_read_input_tokens: 6000, cache_creation_input_tokens: 1900, output_tokens: 250 }
   await mainStep($)
-  expect((await rowText(pane, 'context')).at(-1)).toBe('in 8k (75% cached) · out 250')
+  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 8k in  ◈ 75% cached  ↑ 250 out')
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await Promise.all([stepTurn($, { ...STEP, agentId: 'agent-2' }), stepTurn($, { ...STEP, agentId: 'agent-3' })])
-  expect((await rowText(pane, 'context')).at(-1)).toBe('in 32k (75% cached) · out 1k')
+  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
   w.usage = null
   await mainStep($)
-  expect((await rowText(pane, 'context')).at(-1)).toBe('in 32k (75% cached) · out 1k')
+  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
   expect(w.tokenSets.length).toBeGreaterThanOrEqual(4)
   for (const one of w.tokenSets) expect(one.lasts).toBe('transcript')
 })

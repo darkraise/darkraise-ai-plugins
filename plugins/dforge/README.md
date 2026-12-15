@@ -37,6 +37,11 @@ the planning and handoff skills write to, and draws four cards in this order:
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
+Each kind of row has its own icon and colour, dark or light by the session's
+theme; a usage bar warms from green to red, a progress bar goes from blue to
+green, and every state also has its own glyph or word. The pane never holds the
+session: it reads after a turn has ended and beside the model's requests.
+
 With several plans, `[` and `]` step through them, plans with a handoff note
 first. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when

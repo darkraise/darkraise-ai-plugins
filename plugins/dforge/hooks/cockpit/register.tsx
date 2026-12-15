@@ -5,6 +5,7 @@ import type { CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, Coc
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
 import { kTokens } from './meter.mjs'
+import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
@@ -17,7 +18,7 @@ import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansC
 // engine; it writes no file and runs no process.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
-type Card = { key: string; title: string; color: string; headline: Run[]; rows: Run[][] }
+type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
@@ -28,7 +29,7 @@ const MINUTE_MS = 60_000
 const OLD_FOLDER = 'docs/plans'
 // The desktop's card fill, a faint gray that lifts a card off the pane.
 const FILL = '#8080800f'
-const ACCENT = 'permission'
+const ACCENT = 'magenta'
 
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
@@ -42,6 +43,8 @@ const tokensAtom = atom({ plugin: 'dforge', key: 'tokens' } as const, { input: 0
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
 const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
+// The theme `/config` names, for the palette.
+const themeAtom = atom({ plugin: 'dforge', key: 'theme' } as const, null as string | null)
 const repoAtom = atom({ plugin: 'dforge', key: 'repo' } as const, null as CockpitRepo | null)
 // The time the limit rows are drawn at, moved on each minute (UX-9).
 const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
@@ -293,10 +296,14 @@ async function readEngine($: any): Promise<void> {
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
 }
 
-// The /config row "Enable Remote Control for all sessions".
+// The /config rows "Enable Remote Control for all sessions" and "Theme".
 async function readRemote($: any): Promise<void> {
   try {
-    const row = (await $.config.list()).find((one: any) => one.key === 'remoteControl')
+    const rows = await $.config.list()
+    const row = rows.find((one: any) => one.key === 'remoteControl')
+    const theme = rows.find((one: any) => one.key === 'theme')?.value
+    const named = typeof theme === 'string' ? theme : null
+    if ((await read($, themeAtom)) !== named) await update($, themeAtom, () => named)
     const remote = await read($, remoteAtom)
     const value = { ...remote, setting: row === undefined ? null : String(row.value) }
     if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
@@ -612,10 +619,20 @@ function compactPct(context: CockpitContext | null): number | null {
 function drawRuns(table: any, key: string, runs: Run[]) {
   const { Text } = table
   return runs.map((one, index) => (
-    <Text key={`${key}-${index}`} color={one.color} bold={one.bold} dimColor={one.dim}>
+    <Text key={`${key}-${index}`} color={paint(table.palette, one.color)} bold={one.bold} dimColor={one.dim}>
       {one.text}
     </Text>
   ))
+}
+
+// A filled chip: dark text on a colour, for a title.
+function drawChip(table: any, color: string, text: string) {
+  const { Text } = table
+  return (
+    <Text color={table.palette.ink} backgroundColor={paint(table.palette, color)} bold>
+      {` ${text} `}
+    </Text>
+  )
 }
 
 // A rounded frame in the card's colour: its title button and headline on the
@@ -624,12 +641,11 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => 
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
   return (
-    <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={card.color} backgroundColor={table.isDesktop ? FILL : undefined} paddingX={1}>
+    <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={paint(table.palette, card.color)} backgroundColor={table.isDesktop ? FILL : undefined} paddingX={1}>
       <Box key={`${card.key}-head`} flexDirection="row" justifyContent="space-between">
         <Button key={`${card.key}-title`} label={label} plain hover={{ bold: true }} onPress={onToggle}>
-          <Text color={card.color} bold>
-            {label}
-          </Text>
+          <Text color={paint(table.palette, card.color)}>{isCollapsed ? '▸ ' : '▾ '}</Text>
+          {drawChip(table, card.color, `${card.icon} ${card.title}`)}
         </Button>
         <Box key={`${card.key}-headline`}>
           <Text wrap="truncate-end">{drawRuns(table, `${card.key}-headline`, card.headline)}</Text>
@@ -662,9 +678,7 @@ async function drawSettings($: any, table: any, columns: number) {
   const blank = () => row(<Text> </Text>)
   row([
     <Box key="settings-title" flexGrow={1}>
-      <Text color={ACCENT} bold>
-        dforge · settings
-      </Text>
+      {drawChip(table, ACCENT, 'dforge · settings')}
     </Box>,
     <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />,
   ])
@@ -674,7 +688,9 @@ async function drawSettings($: any, table: any, columns: number) {
     row(
       [
         <Button key="reset-confirm" label="Reset options" onPress={() => resetOptions($)}>
-          <Text color="red">Reset options</Text>
+          <Text color={table.palette.red} bold>
+            Reset options
+          </Text>
         </Button>,
         <Button
           key="reset-keep"
@@ -694,12 +710,14 @@ async function drawSettings($: any, table: any, columns: number) {
   const indent = isNarrow ? 2 : 15
   const heading = (key: string, text: string) => (
     <Box key={key} width={isNarrow ? undefined : indent}>
-      <Text bold>{text}</Text>
+      <Text color={table.palette.cyan} bold>
+        {text}
+      </Text>
     </Box>
   )
   const toggle = (key: string, isOn: boolean, text: string, onPress: () => unknown) => (
     <Button key={key} label={`${isOn ? '✓' : '·'} ${text}`} plain onPress={onPress}>
-      <Text color={isOn ? 'green' : undefined} dimColor={!isOn}>
+      <Text color={isOn ? table.palette.green : undefined} bold={isOn} dimColor={!isOn}>
         {isOn ? '✓ ' : '· '}
       </Text>
       <Text dimColor={!isOn}>{text}</Text>
@@ -710,7 +728,7 @@ async function drawSettings($: any, table: any, columns: number) {
     const isOn = options.openAtStart === value
     return (
       <Button key={`open-${value}`} label={`${isOn ? on : off} ${OPEN_LABELS[value]}`} plain onPress={() => setOption($, 'openAtStart', value)}>
-        <Text color={isOn ? ACCENT : undefined} dimColor={!isOn}>{`${isOn ? on : off} `}</Text>
+        <Text color={isOn ? paint(table.palette, ACCENT) : undefined} bold={isOn} dimColor={!isOn}>{`${isOn ? on : off} `}</Text>
         <Text>{OPEN_LABELS[value]}</Text>
       </Button>
     )
@@ -719,7 +737,7 @@ async function drawSettings($: any, table: any, columns: number) {
   const budget = [
     <Button key="budget-lower" label="lower" hotkey="-" onPress={() => stepBudgetBy($, -BUDGET.step, 'budget-lower')} />,
     <Box key="budget-value">
-      <Text bold>{` ${options.budget}% `}</Text>
+      <Text color={table.palette.yellow} bold>{` ${options.budget}% `}</Text>
     </Box>,
     <Button key="budget-raise" label="raise" hotkey="+" onPress={() => stepBudgetBy($, BUDGET.step, 'budget-raise')} />,
   ]
@@ -745,7 +763,11 @@ async function drawSettings($: any, table: any, columns: number) {
   }
 
   blank()
-  row(<Text bold>Cards shown</Text>)
+  row(
+    <Text color={table.palette.cyan} bold>
+      Cards shown
+    </Text>,
+  )
   const perRow = isNarrow ? 2 : 3
   for (let i = 0; i < CARDS.length; i += perRow) {
     row(
@@ -914,12 +936,10 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const columns = e.props.bodyColumns
     const elements = $.ui.resolve(e) as any
-    const table = { ...elements, isDesktop: e.surface === 'desktop' }
-    const { Box, Button, Text } = table
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -931,7 +951,10 @@ export const register: Register = on => {
       read($, remoteAtom),
       read($, minuteAtom),
       read($, tokensAtom),
+      read($, themeAtom),
     ])
+    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
+    const { Box, Button, Text } = table
     if (view !== 'cards') return drawSettings($, table, columns)
     const shown = snapshot?.shown ?? null
     const count = snapshot?.plans.length ?? 0
@@ -967,15 +990,21 @@ export const register: Register = on => {
         <Box key="header" flexDirection="row" justifyContent="space-between">
           <Box key="header-left" flexDirection="row">
             <Box key="header-name">
-              <Text color={ACCENT} bold>
-                {'dforge '}
-              </Text>
+              {drawChip(table, ACCENT, 'dforge')}
             </Box>
-            {count > 1 && <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => step($, -1)} />}
+            {count > 1 && (
+              <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => step($, -1)}>
+                <Text color={paint(table.palette, ACCENT)}>◂</Text>
+              </Button>
+            )}
             <Box key="header-switcher">
-              <Text dimColor>{count > 1 ? ` ${switcherText(at, count, isShownFinished)} ` : switcherText(at, count, isShownFinished)}</Text>
+              <Text>{` ${switcherText(at, count, isShownFinished)}${count > 1 ? ' ' : ''}`}</Text>
             </Box>
-            {count > 1 && <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => step($, 1)} />}
+            {count > 1 && (
+              <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => step($, 1)}>
+                <Text color={paint(table.palette, ACCENT)}>▸</Text>
+              </Button>
+            )}
           </Box>
           <Box key="header-right" flexDirection="row" columnGap={1}>
             <Button key="pane-settings" label={isNarrow ? 's' : 'Settings'} hotkey="s" plain onPress={() => showView($, 'settings')} />
