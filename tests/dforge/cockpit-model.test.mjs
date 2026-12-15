@@ -17,7 +17,7 @@ import {
   reportSummary,
   sessionOf,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { DEFAULTS, cleanFolder, escapeStep, optionsFrom, toggleCard } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { DEFAULTS, ESCAPE_FOCUS, cleanFolder, escapeStep, optionsFrom, toggleCard } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
 const crlf = text => text.replace(/\n/g, '\r\n');
@@ -277,4 +277,11 @@ test('settings: Escape steps back one level, and leaves the cards view alone', (
   assert.equal(escapeStep('reset', false), 'settings');
   assert.equal(escapeStep('settings', false), 'cards');
   assert.equal(escapeStep('cards', false), null);
+});
+
+test('settings: after each Escape step the focus lands on the control that led into what was left, one the pane draws', () => {
+  assert.deepEqual({ ...ESCAPE_FOCUS }, { 'close-field': 'folder-change', settings: 'options-reset', cards: 'pane-settings' });
+  const pane = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
+  for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"`));
+  assert.match(pane, /ESCAPE_FOCUS\[step\]/);
 });
