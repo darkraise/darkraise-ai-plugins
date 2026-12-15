@@ -49,11 +49,11 @@ const card = (key, headline, rows, width, look = {}) => ({
   rows: rows.map(row => runsCut(row, width)),
 });
 
-/** The header's left text: the plan switcher's place. */
-export function switcherText(index, count) {
+/** The header's left text: the plan switcher's place, ✓ when the shown plan's report is finished (UX-3). */
+export function switcherText(index, count, isFinished = false) {
   if (count === 0) return 'no plan';
-  if (count === 1) return 'plan 1 of 1';
-  return `${index + 1} of ${count}`;
+  const place = count === 1 ? 'plan 1 of 1' : `${index + 1} of ${count}`;
+  return isFinished ? `${place} ✓` : place;
 }
 
 /** The Plan card with no plan in the folder (S1, S1b). */

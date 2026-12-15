@@ -168,6 +168,25 @@ test('a section whose only item is None, Nothing or n/a counts 0; numbered and s
   assert.equal(parseHandoff(''), null);
 });
 
+test('only items at the start of a line count: sub-items under an item are part of it', () => {
+  const note = ['# X handoff 3 — 2026-12-02', '## Done and checked', '- Phase 1: the tests cover:', '  - a', '  - b', '- Phase 2: done.', '## Next', '  - a sub-item', '1. Verify'].join('\n');
+  assert.equal(parseHandoff(note).done, 2);
+  assert.equal(parseHandoff(note).next, 'Verify');
+});
+
+test('a lone item that starts None, Nothing or n/a counts 0, a word that only begins so still counts', () => {
+  const note = gaps => ['# X handoff 1 — 2026-12-01', '## Gaps against the ask', `- ${gaps}`].join('\n');
+  assert.equal(parseHandoff(note('None known. Asked 1 and 2 are built; Verify decides.')).gaps, 0);
+  assert.equal(parseHandoff(note('Nothing left.')).gaps, 0);
+  assert.equal(parseHandoff(note('Nonetheless the export is slow.')).gaps, 1);
+});
+
+test('a file that starts with a byte-order mark reads as one without', () => {
+  assert.equal(parsePlan('\uFEFF# Export orders\n\n**Asked:** 1. a 2. b\n').title, 'Export orders');
+  assert.equal(parseHandoff('\uFEFF# X handoff 2 — 2026-12-02\n').n, 2);
+  assert.equal(isPlan('x.md', '\uFEFF**Asked:** 1. a'), true);
+});
+
 test('findReport prefers <plan>.verify.md, then a # Verification: file naming the plan', () => {
   const name = '2026-12-10-export-csv.md';
   assert.equal(findReport(name, ['2026-12-10-export-csv.verify.md', name], {}), '2026-12-10-export-csv.verify.md');
@@ -204,8 +223,9 @@ test('planOrder: plans with a note first (newest note first), then those with no
     { path: 'c.md', mtimeMs: 90, report: { finished: true } },
     { path: 'd.md', mtimeMs: 5, noteMtimeMs: 70 },
     { path: 'e.md', mtimeMs: 60 },
+    { path: 'f.md', mtimeMs: 99, report: { finished: false } },
   ]);
-  assert.deepEqual(order, ['d.md', 'b.md', 'e.md', 'a.md', 'c.md']);
+  assert.deepEqual(order, ['d.md', 'b.md', 'e.md', 'a.md', 'f.md', 'c.md']);
 });
 
 // The maintainers' own plans are kept out of git: read them when they are here.

@@ -10,7 +10,7 @@ export const NARROW: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
-export function switcherText(index: number, count: number): string
+export function switcherText(index: number, count: number, isFinished?: boolean): string
 export function emptyPlanCard(input: { folders: string[]; isSet: boolean }, width: number): Card
 export function planCard(input: { plan: Plan; path: string }, width: number): Card
 export function unreadPlanCard(input: { path: string; why: string; readAt: string }, width: number): Card

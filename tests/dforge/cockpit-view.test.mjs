@@ -181,6 +181,8 @@ test('S9: the worst case at 40 columns', () => {
   const context = contextCard({ context: { tokens: 380_000, window: 1_000_000 }, limits: LIMITS, showLimits: true }, NARROW);
   assert.deepEqual(rows(context).slice(1), ['380k of 1M · line 500k (50%)', '120k to the line', '5h limit 22% · weekly 41%']);
   assert.equal(switcherText(1, 3), '2 of 3');
+  assert.equal(switcherText(1, 3, true), '2 of 3 ✓');
+  assert.equal(switcherText(0, 1, true), 'plan 1 of 1 ✓');
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
