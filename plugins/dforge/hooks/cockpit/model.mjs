@@ -98,13 +98,7 @@ function parseSessions(rows) {
   });
 }
 
-function parseLog(rows) {
-  const body = section(rows, 'Log');
-  if (body === null) return null;
-  return body.map(line => line.trim()).filter(line => line !== '' && !isPlaceholder(line)).map(line => line.replace(/^[-*]\s+/, ''));
-}
-
-/** Everything the Plan, Phases and Log cards read from a plan. */
+/** Everything the Plans card reads from a plan. */
 export function parsePlan(text) {
   const rows = lines(text);
   const title = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
@@ -118,7 +112,6 @@ export function parsePlan(text) {
     phases,
     marked: phases !== null && phases.some(phase => phase.done),
     sessions: parseSessions(rows),
-    log: parseLog(rows),
     problems,
   };
 }

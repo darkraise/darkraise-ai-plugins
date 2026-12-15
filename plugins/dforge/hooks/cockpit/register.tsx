@@ -1,30 +1,20 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { CockpitContext, CockpitField, CockpitLimit, CockpitOptions, CockpitShown, CockpitSnapshot, CockpitView } from '../../types'
-import { findReport, isFinished, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
+import type { CockpitContext, CockpitEngine, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitUsage, CockpitView } from '../../types'
+import { accountFrom } from './account.mjs'
+import type { Account } from './account.mjs'
+import { kTokens } from './meter.mjs'
+import { PLANS_FOLDER, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { PlanEntry } from './model.mjs'
-import { DEFAULTS, ESCAPE_FOCUS, OPEN_AT_START, cleanFolder, escapeStep, optionsFrom, toggleCard } from './settings.mjs'
-import {
-  CARDS,
-  NARROW,
-  TITLES,
-  clockText,
-  contextCardV1 as contextCard,
-  emptyPlanCard,
-  handoffCard,
-  logCard,
-  phasesCard,
-  planCard,
-  switcherText,
-  unreadPlanCard,
-  verifyCardV1 as verifyCard,
-  wrap,
-} from './view.mjs'
+import { repoFrom } from './repo.mjs'
+import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
+import type { CardKey } from './settings.mjs'
+import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, verifyCard, windowLabel, wrap } from './view.mjs'
 
-// The cockpit: a read-only pane over the plan in hand. It lists and reads the
-// plans folder and asks the session for its usage; it writes no file and runs
-// no process.
+// The cockpit: a read-only pane over the account, the context, the plan in
+// hand, its verification and the repository. It reads files and asks the
+// engine; it writes no file and runs no process.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
 type Card = { key: string; title: string; color: string; headline: Run[]; rows: Run[][] }
@@ -33,20 +23,26 @@ const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
 const COLUMNS = 56
 const POLL_MS = 1000
-const AUTO = ['docs/plans', 'docs/dforge/plans', 'plans']
+const REPO_MS = 5000
+const MINUTE_MS = 60_000
+const OLD_FOLDER = 'docs/plans'
 // The desktop's card fill, a faint gray that lifts a card off the pane.
 const FILL = '#8080800f'
 const ACCENT = 'permission'
 
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
-const CLOSED: CockpitField = { isOpen: false, draft: '', refused: null }
-const fieldAtom = atom({ plugin: 'dforge', key: 'field' } as const, CLOSED)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
-// Bump the tag when the snapshot's fields change: a reload keeps the old value.
-const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-2' })
+// Bump a tag when its value's fields change: a reload keeps the old value.
+const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-3' })
+const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
-const limitsAtom = atom({ plugin: 'dforge', key: 'limits' } as const, [] as CockpitLimit[])
-const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULTS } as CockpitOptions)
+const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
+const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
+const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
+const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
+const repoAtom = atom({ plugin: 'dforge', key: 'repo' } as const, null as CockpitRepo | null)
+// The time the limit rows are drawn at, moved on each minute (UX-9).
+const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -55,17 +51,21 @@ let wasPlaced = false
 let root = ''
 // What the folder looked like at the last reading, so an unchanged one is not reread.
 let signature = ''
+let lastRepoAt = 0
+let lastMinute = -1
+// The repository read in flight: one at a time, a second caller waits for it.
+let repoRead: Promise<void> | null = null
 // Each file's text by path, kept while its mtime holds.
 const texts = new Map<string, { mtimeMs: number; text: string }>()
 
 const slash = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
-const isAbsolute = (path: string) => /^([A-Za-z]:)?\//.test(slash(path))
-const under = (folder: string) => (isAbsolute(folder) ? slash(folder) : `${root}/${slash(folder)}`)
+// An atom is written only when its value changed, so an unchanged reading draws nothing.
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 async function loadOptions($: any): Promise<CockpitOptions> {
   const stored: Record<string, unknown> = {}
-  for (const key of ['cards', 'limits', 'openAtStart', 'collapsed']) stored[key] = await $.store.get(key)
-  const options = optionsFrom(stored)
+  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget']) stored[key] = await $.store.get(key)
+  const options = optionsFrom(stored) as CockpitOptions
   await update($, optionsAtom, () => options)
   return options
 }
@@ -98,7 +98,7 @@ async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
 type Listing = { folder: string; files: { name: string; mtimeMs: number }[] }
 
 async function listFolder($: any, folder: string): Promise<Listing> {
-  const entries = await $.fs.list(under(folder))
+  const entries = await $.fs.list(`${root}/${folder}`)
   const files = entries.filter((one: any) => one.kind === 'file').map((one: any) => ({ name: one.name, mtimeMs: one.mtimeMs }))
   return { folder, files }
 }
@@ -107,7 +107,7 @@ async function plansIn($: any, listing: Listing): Promise<{ names: string[]; hea
   const heads: Record<string, string> = {}
   const failed = new Set<string>()
   for (const file of listing.files.filter(one => one.name.endsWith('.md'))) {
-    heads[file.name] = await textOf($, `${under(listing.folder)}/${file.name}`, file.mtimeMs).catch(() => {
+    heads[file.name] = await textOf($, `${root}/${listing.folder}/${file.name}`, file.mtimeMs).catch(() => {
       failed.add(file.name)
       return ''
     })
@@ -115,51 +115,40 @@ async function plansIn($: any, listing: Listing): Promise<{ names: string[]; hea
   return { names: Object.keys(heads).filter(name => isPlan(name, heads[name] ?? '')), heads, failed }
 }
 
-/** Reads the plans folder and the shown plan's files into the snapshot. */
+// The plans left in dforge 6.0's folder, which dforge no longer reads (C11).
+async function countOldPlans($: any): Promise<number> {
+  try {
+    return (await plansIn($, await listFolder($, OLD_FOLDER))).names.length
+  } catch {
+    return 0
+  }
+}
+
+const EMPTY = (oldPlans: number): CockpitSnapshot => ({ plans: [], finished: [], shown: null, oldPlans, isStale: false })
+
+/** Reads the plans folder, docs/dforge/plans under the repository root, and the shown plan's files. */
 async function readFiles($: any, isForced = false): Promise<void> {
   if (root === '') root = await findRoot($)
-  // A stored folder that fails its check reads as auto (D8).
-  const stored = (await storedMap($, 'folders'))[root]
-  const set = typeof stored === 'string' ? (cleanFolder(stored) ?? undefined) : undefined
-  const candidates = set ? [set] : AUTO
   const before = await read($, snapshotAtom)
-  let found: { listing: Listing; names: string[]; heads: Record<string, string>; failed: Set<string> } | null = null
-  let isUnreadable = false
-
-  for (const folder of candidates) {
-    try {
-      const listing = await listFolder($, folder)
-      const { names, heads, failed } = await plansIn($, listing)
-      const wasShownHere = before?.shown != null && before.folders[0] === folder && failed.has(before.shown.path.split('/').pop()!)
-      if (names.length > 0 || set || wasShownHere) {
-        found = { listing, names, heads, failed }
-        break
-      }
-    } catch {
-      if (set || before?.folders[0] === folder) isUnreadable = true
-    }
-  }
-
-  const now = await $.clock.now()
-  if (found === null) {
+  let listing: Listing
+  try {
+    listing = await listFolder($, PLANS_FOLDER)
+  } catch {
     // A folder that held the shown plan and can no longer be read keeps its last reading.
-    if (isUnreadable && before?.shown) {
-      await update($, snapshotAtom, () => ({ ...before, isStale: true, shown: { ...before.shown!, error: 'not found' } }))
+    if (before?.shown) {
+      const value = { ...before, isStale: true, shown: { ...before.shown, error: 'not found' } }
+      if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
       return
     }
     signature = ''
-    await update($, snapshotAtom, () => ({ folders: set ? [set] : AUTO, isSet: Boolean(set), plans: [], finished: [], shown: null, readAt: now, isStale: false }))
+    const value = EMPTY(await countOldPlans($))
+    if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
     return
   }
-
-  const { listing, names, heads, failed } = found
+  const { names, heads, failed } = await plansIn($, listing)
   const sign = JSON.stringify(listing.files)
   const chosen = await read($, planAtom)
-  // An unchanged folder is not reread; the header still shows this listing's time (UX-4).
-  if (!isForced && sign === signature && before !== null && !before.isStale && before.shown?.path === (chosen ?? before.shown?.path)) {
-    if (before.readAt !== now) await update($, snapshotAtom, () => ({ ...before, readAt: now }))
-    return
-  }
+  if (!isForced && sign === signature && before !== null && !before.isStale && before.shown?.path === (chosen ?? before.shown?.path)) return
   signature = sign
 
   const byName = new Map(listing.files.map(one => [one.name, one]))
@@ -167,24 +156,24 @@ async function readFiles($: any, isForced = false): Promise<void> {
     const note = byName.get(name.replace(/\.md$/, '.handoff.md'))
     const reportName = findReport(name, [...byName.keys()], heads)
     const report = reportName === null ? null : { finished: isFinished(parseReport(heads[reportName] ?? '')) }
-    return { path: `${listing.folder}/${name}`, mtimeMs: byName.get(name)!.mtimeMs, ...(note ? { noteMtimeMs: note.mtimeMs } : {}), report }
+    return { path: `${PLANS_FOLDER}/${name}`, mtimeMs: byName.get(name)!.mtimeMs, ...(note ? { noteMtimeMs: note.mtimeMs } : {}), report }
   })
   const plans = planOrder(entries)
-  // The shown plan, listed but no longer readable, keeps its place: it is drawn stale (S8).
+  // The shown plan, listed but no longer readable, keeps its place: it is drawn stale (C6).
   const lost = before?.shown?.path
-  if (lost !== undefined && before!.folders[0] === listing.folder && failed.has(lost.split('/').pop()!) && !plans.includes(lost)) {
+  if (lost !== undefined && failed.has(lost.split('/').pop()!) && !plans.includes(lost)) {
     plans.splice(Math.min(Math.max(0, before!.plans.indexOf(lost)), plans.length), 0, lost)
   }
   const finished = entries.filter(one => one.report?.finished).map(one => one.path)
   const started = (await storedMap($, 'plans'))[root]
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
-  // A folder the person set that holds no plan (S1b).
   if (path === undefined) {
-    await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans: [], finished: [], shown: null, readAt: now, isStale: false }))
+    const value = EMPTY(await countOldPlans($))
+    if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
     return
   }
   const name = path.split('/').pop()!
-  const folderPath = under(listing.folder)
+  const folderPath = `${root}/${PLANS_FOLDER}`
   let shown: CockpitShown
 
   try {
@@ -196,13 +185,14 @@ async function readFiles($: any, isForced = false): Promise<void> {
     if (reportName !== null) {
       report = await textOf($, `${folderPath}/${reportName}`, byName.get(reportName)!.mtimeMs).then(parseReport, () => ({ error: 'could not read' }))
     }
-    shown = { path, plan, error: null, note, report, reportPath: reportName === null ? null : `${listing.folder}/${reportName}` }
+    shown = { path, plan, error: null, note, report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
   } catch {
     const last = before?.shown?.path === path ? (before?.shown ?? null) : null
     shown = { path, plan: last?.plan ?? null, error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
   }
 
-  await update($, snapshotAtom, () => ({ folders: [listing.folder], isSet: Boolean(set), plans, finished, shown, readAt: shown.error === null ? now : (before?.readAt ?? now), isStale: shown.error !== null }))
+  const value = { plans, finished, shown, oldPlans: 0, isStale: shown.error !== null }
+  if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
 }
 
 async function readContext($: any, withBreakdown = false): Promise<void> {
@@ -214,13 +204,113 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
       const detail = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
       if (detail !== undefined) compactAt = detail.isAutoCompactEnabled ? (detail.autoCompactThreshold ?? null) : null
     } catch {
-      // No breakdown on this host: the meter shows the line alone.
+      // No breakdown on this host: the meter shows the budget alone.
     }
   }
   const context: CockpitContext = { ...(typeof figures.context.tokens === 'number' ? { tokens: figures.context.tokens } : {}), window: figures.context.window, compactAt }
-  if (JSON.stringify(before) !== JSON.stringify(context)) await update($, contextAtom, () => context)
-  const limits: CockpitLimit[] = (figures.rateLimits ?? []).map((one: any) => ({ kind: one.kind, percent: one.percentUsed }))
-  if (JSON.stringify(await read($, limitsAtom)) !== JSON.stringify(limits)) await update($, limitsAtom, () => limits)
+  if (!same(before, context)) await update($, contextAtom, () => context)
+  const limits = (figures.rateLimits ?? []).map((one: any) => {
+    const resetsAt = typeof one.resetsAt === 'string' ? Date.parse(one.resetsAt) : NaN
+    return { kind: one.kind, percent: one.percentUsed, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null }
+  })
+  const usage = await read($, usageAtom)
+  const next: CockpitUsage = { limits, hasReply: usage.hasReply || limits.length > 0 }
+  if (!same(usage, next)) await update($, usageAtom, () => next)
+}
+
+// The account file of CLAUDE_CONFIG_DIR, else of home: once a session.
+async function readAccount($: any): Promise<void> {
+  const home = slash(String((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''))
+  const configDir = String((await $.env.get('CLAUDE_CONFIG_DIR')) || '')
+  let file: unknown = null
+  try {
+    file = JSON.parse(await $.fs.read(`${slash(configDir) || home}/.claude.json`))
+  } catch {
+    // No file read: the card is gray, with no limit rows (C7).
+  }
+  const value = accountFrom(file, configDir, home)
+  if (!same(await read($, accountAtom), value)) await update($, accountAtom, () => value)
+}
+
+// Until the first request goes out: the session's model and the effort setting.
+async function readEngine($: any): Promise<void> {
+  let model: string | null = null
+  let effort: string | null = null
+  try {
+    model = (await $.session.model()) || null
+  } catch {
+    // The first request names it.
+  }
+  try {
+    const level = ((await $.settings.read()) as { effortLevel?: unknown }).effortLevel
+    effort = typeof level === 'string' ? level : null
+  } catch {
+    // The first request names it.
+  }
+  const before = await read($, engineAtom)
+  const value = { model: before?.model ?? model, effort: before?.effort ?? effort }
+  if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
+}
+
+// The /config row "Enable Remote Control for all sessions".
+async function readRemote($: any): Promise<void> {
+  try {
+    const row = (await $.config.list()).find((one: any) => one.key === 'remoteControl')
+    const remote = await read($, remoteAtom)
+    const value = { ...remote, setting: row === undefined ? null : String(row.value) }
+    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+  } catch {
+    // Attach and detach still keep the clients.
+  }
+}
+
+const isUnknown = (answer: any) => answer !== null && typeof answer === 'object' && typeof answer.unknown === 'string'
+
+// The repository as the engine reads it: no process. A failed read keeps the last reading, stale.
+function readRepo($: any): Promise<void> {
+  if (repoRead !== null) return repoRead
+  repoRead = (async () => {
+    lastRepoAt = await $.clock.now()
+    if (root === '') root = await findRoot($)
+    const before = await read($, repoAtom)
+    let session = null
+    try {
+      session = await $.session.repo()
+    } catch {
+      // The name falls back to the origin or the root folder.
+    }
+    try {
+      const detect = await $.vcs.detect({ path: root })
+      const status = detect === null || isUnknown(detect) ? detect : await $.vcs.status({ path: root })
+      const value = { ...repoFrom(session, detect, status), failed: false }
+      if (!same(await read($, repoAtom), value)) await update($, repoAtom, () => value)
+    } catch {
+      const kept = before !== null && before.state === null && before.repo !== null
+      const value = kept ? { ...before, failed: true } : { ...repoFrom(session, undefined, undefined), failed: false }
+      if (!same(await read($, repoAtom), value)) await update($, repoAtom, () => value)
+    }
+  })().finally(() => {
+    repoRead = null
+  })
+  return repoRead
+}
+
+async function redrawMinute($: any): Promise<void> {
+  const now = await $.clock.now()
+  lastMinute = Math.floor(now / MINUTE_MS)
+  const value = now
+  if (!same(await read($, minuteAtom), value)) await update($, minuteAtom, () => value)
+}
+
+/** Every reading at once: on open, on a session switch, and on Refresh. */
+async function readAll($: any): Promise<void> {
+  await readFiles($, true).catch(() => undefined)
+  await readContext($, true).catch(() => undefined)
+  await readAccount($).catch(() => undefined)
+  await readEngine($).catch(() => undefined)
+  await readRemote($).catch(() => undefined)
+  await readRepo($).catch(() => undefined)
+  await redrawMinute($)
 }
 
 async function isPlaced($: any): Promise<boolean> {
@@ -235,6 +325,7 @@ async function checkSession($: any): Promise<boolean> {
   sessionId = id
   signature = ''
   root = ''
+  lastRepoAt = 0
   texts.clear()
   await loadOptions($)
   return true
@@ -248,17 +339,33 @@ async function tick($: any): Promise<void> {
   // A new session, or a pane that was waiting and is now placed, is read in full.
   const isFresh = (await checkSession($)) || !wasPlaced
   wasPlaced = true
-  await readFiles($, isFresh)
-  if (isFresh) await readContext($, true)
+  if (isFresh) return readAll($)
+  await readFiles($).catch(() => undefined)
+  const now = await $.clock.now()
+  if (now - lastRepoAt >= REPO_MS) await readRepo($).catch(() => undefined)
+  if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
+}
+
+// What each card draws from, to name the cards a Refresh changed.
+async function readings($: any): Promise<Record<CardKey, string>> {
+  const snapshot = await read($, snapshotAtom)
+  const { report = null, reportPath = null, ...plan } = snapshot?.shown ?? {}
+  return {
+    account: JSON.stringify([await read($, accountAtom), await read($, engineAtom), await read($, remoteAtom), await read($, usageAtom)]),
+    context: JSON.stringify(await read($, contextAtom)),
+    plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, plan]),
+    verify: JSON.stringify([report, reportPath]),
+    repo: JSON.stringify(await read($, repoAtom)),
+  }
 }
 
 async function refreshNow($: any): Promise<string> {
-  const before = JSON.stringify((await read($, snapshotAtom))?.shown ?? null)
-  await readFiles($, true)
-  await readContext($, true)
-  const after = (await read($, snapshotAtom))?.shown ?? null
-  if (JSON.stringify(after) === before) return 'Reread: no change'
-  return `Reread: ${after === null ? 'no plan' : after.path.split('/').pop()} changed`
+  await $.ui.toast('Rereading…')
+  const before = await readings($)
+  await readAll($)
+  const after = await readings($)
+  const changed = CARDS.filter(key => before[key] !== after[key]).map(key => TITLES[key])
+  return changed.length === 0 ? 'Reread: no change' : `Reread: ${changed.join(', ')} changed`
 }
 
 async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; reason?: string }> {
@@ -266,8 +373,7 @@ async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; 
   if (opened.isPlaced) {
     wasPlaced = true
     await checkSession($)
-    await readFiles($, true)
-    await readContext($, true)
+    await readAll($)
   }
   return opened
 }
@@ -282,16 +388,16 @@ async function step($: any, by: 1 | -1): Promise<void> {
   await readFiles($, true)
 }
 
-async function toggleCollapsed($: any, key: string): Promise<void> {
+async function toggleCollapsed($: any, key: CardKey): Promise<void> {
   const options = await read($, optionsAtom)
-  const collapsed = options.collapsed.includes(key) ? options.collapsed.filter(one => one !== key) : [...options.collapsed, key]
-  await $.store.set('collapsed', collapsed)
-  await update($, optionsAtom, now => ({ ...now, collapsed }))
+  const collapsed = options.collapsed.includes(key) ? options.collapsed.filter(one => one !== key) : CARDS.filter(one => one === key || options.collapsed.includes(one))
+  await setOption($, 'collapsed', collapsed)
 }
 
-const OPTION_KEYS = ['cards', 'limits', 'openAtStart', 'collapsed'] as const
+// Reset deletes the new keys and the old ones (D8).
+const OPTION_KEYS = ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'cards', 'folders'] as const
 const OPEN_LABELS: Record<string, string> = { never: 'Never', 'with-plan': 'With a plan', always: 'Always' }
-const RESET_QUESTION = "Reset every option, and this repository's plans folder, to the defaults?"
+const RESET_QUESTION = 'Reset every option to the defaults? The handoff budget goes back to 50%.'
 
 async function setOption<K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> {
   await $.store.set(key, value)
@@ -299,50 +405,45 @@ async function setOption<K extends keyof CockpitOptions>($: any, key: K, value: 
 }
 
 async function showView($: any, view: CockpitView): Promise<void> {
-  await update($, fieldAtom, () => CLOSED)
   await update($, viewAtom, () => view)
 }
+
+const focus = ($: any, key: string) => $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 
 // Back to the cards, the focus on the button that left them (UX-4).
 async function backToCards($: any): Promise<void> {
   await showView($, 'cards')
-  await $.ui.focus({ requestId: PANE, key: 'pane-settings' }).catch(() => undefined)
+  await focus($, 'pane-settings')
 }
 
-async function toggleCardShown($: any, key: string): Promise<void> {
-  const cards = toggleCard((await read($, optionsAtom)).cards, key)
-  if (cards === null) {
+async function toggleCardShown($: any, key: CardKey): Promise<void> {
+  const { hidden } = await read($, optionsAtom)
+  const next = hidden.includes(key) ? hidden.filter(one => one !== key) : CARDS.filter(one => one === key || hidden.includes(one))
+  if (next.length === CARDS.length) {
     await $.ui.toast('Keep one card shown')
     return
   }
-  await setOption($, 'cards', cards)
+  await setOption($, 'hidden', next)
 }
 
-async function setFolder($: any, folder: string | null): Promise<void> {
-  if (root === '') root = await findRoot($)
-  const { [root]: _, ...others } = await storedMap($, 'folders')
-  await $.store.set('folders', folder === null ? others : { ...others, [root]: folder })
-  await update($, fieldAtom, () => CLOSED)
-  await readFiles($, true)
-}
-
-// Enter in the folder field: a folder that can be listed is saved, nothing typed is auto, anything else,
-// a file included, is refused (UX-7).
-async function submitFolder($: any, text: string): Promise<void> {
-  const folder = cleanFolder(text)
-  if (root === '') root = await findRoot($)
-  if (folder !== null && !(await $.fs.list(under(folder)).then(() => true, () => false))) {
-    await update($, fieldAtom, () => ({ isOpen: true, draft: text, refused: folder }))
-    return
-  }
-  await setFolder($, folder)
+// The budget steps by 5%; at an end it stays and a toast says why. The focus stays on the button (UX-7).
+async function stepBudgetBy($: any, by: number, key: string): Promise<void> {
+  const next = stepBudget((await read($, optionsAtom)).budget, by)
+  if ('refused' in next) await $.ui.toast(next.refused)
+  else await setOption($, 'budget', next.budget)
+  await focus($, key)
 }
 
 async function resetOptions($: any): Promise<void> {
   for (const key of OPTION_KEYS) await $.store.delete(key)
-  await update($, optionsAtom, () => ({ ...DEFAULTS, cards: [...DEFAULTS.cards], collapsed: [] }))
+  await update($, optionsAtom, () => ({ ...DEFAULT_OPTIONS, hidden: [], collapsed: [] }))
   await showView($, 'settings')
-  await setFolder($, null)
+  await focus($, 'options-reset')
+}
+
+/** The compaction point in percent of the window, when known. */
+function compactPct(context: CockpitContext | null): number | null {
+  return context !== null && typeof context.compactAt === 'number' && context.compactAt < context.window ? Math.round((context.compactAt / context.window) * 100) : null
 }
 
 function drawRuns(table: any, key: string, runs: Run[]) {
@@ -381,41 +482,50 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => 
   )
 }
 
-// The settings view (S10–S12, S14): the cockpit's own options, each stored at once.
+// The settings view (T1–T4): the cockpit's own options, each stored at once.
+// Every row is one Box keyed settings-row-<n>, in the order the mockups draw.
 async function drawSettings($: any, table: any, columns: number) {
-  const { Box, Button, Input, Text } = table
+  const { Box, Button, Text } = table
   const isNarrow = columns < NARROW
   const options = await read($, optionsAtom)
-  const field = await read($, fieldAtom)
-  const snapshot = await read($, snapshotAtom)
-  const header = (
-    <Box key="settings-header" flexDirection="row" justifyContent="space-between">
-      <Box key="settings-title">
-        <Text color={ACCENT} bold>
-          dforge · settings
-        </Text>
-      </Box>
-      <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />
-    </Box>
-  )
+  const rows: unknown[] = []
+  const row = (children: unknown, props: Record<string, unknown> = {}) => {
+    rows.push(
+      <Box key={`settings-row-${rows.length}`} flexDirection="row" {...props}>
+        {children}
+      </Box>,
+    )
+  }
+  const blank = () => row(<Text> </Text>)
+  row([
+    <Box key="settings-title" flexGrow={1}>
+      <Text color={ACCENT} bold>
+        dforge · settings
+      </Text>
+    </Box>,
+    <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />,
+  ])
 
   if ((await read($, viewAtom)) === 'reset') {
-    return (
-      <Box flexDirection="column">
-        {header}
-        {wrap(RESET_QUESTION, columns - 4).map((row, index) => (
-          <Box key={`reset-row-${index}`}>
-            <Text>{row}</Text>
-          </Box>
-        ))}
-        <Box key="reset-buttons" flexDirection="row" columnGap={2}>
-          <Button key="reset-confirm" label="Reset options" onPress={() => resetOptions($)}>
-            <Text color="red">Reset options</Text>
-          </Button>
-          <Button key="reset-keep" label="Keep them" hotkey="k" onPress={() => showView($, 'settings')} />
-        </Box>
-      </Box>
+    for (const text of wrap(RESET_QUESTION, columns)) row(<Text>{text}</Text>)
+    row(
+      [
+        <Button key="reset-confirm" label="Reset options" onPress={() => resetOptions($)}>
+          <Text color="red">Reset options</Text>
+        </Button>,
+        <Button
+          key="reset-keep"
+          label="Keep them"
+          hotkey="k"
+          onPress={async () => {
+            await showView($, 'settings')
+            await focus($, 'options-reset')
+          }}
+        />,
+      ],
+      { columnGap: 2 },
     )
+    return <Box flexDirection="column">{rows}</Box>
   }
 
   const indent = isNarrow ? 2 : 15
@@ -432,105 +542,95 @@ async function drawSettings($: any, table: any, columns: number) {
       <Text dimColor={!isOn}>{text}</Text>
     </Button>
   )
-  const perRow = isNarrow ? 2 : 3
-  const cardRows: string[][] = []
-  for (let i = 0; i < CARDS.length; i += perRow) cardRows.push(CARDS.slice(i, i + perRow))
   const [on, off] = table.isDesktop ? ['◉', '○'] : ['(•)', '( )']
   const radios = OPEN_AT_START.map(value => {
     const isOn = options.openAtStart === value
     return (
-      <Button key={`open-${value}`} label={`${isOn ? on : off} ${OPEN_LABELS[value]}`} plain onPress={() => setOption($, 'openAtStart', value as CockpitOptions['openAtStart'])}>
+      <Button key={`open-${value}`} label={`${isOn ? on : off} ${OPEN_LABELS[value]}`} plain onPress={() => setOption($, 'openAtStart', value)}>
         <Text color={isOn ? ACCENT : undefined} dimColor={!isOn}>{`${isOn ? on : off} `}</Text>
         <Text>{OPEN_LABELS[value]}</Text>
       </Button>
     )
   })
-  const limits = toggle('option-limits', options.limits, 'shown in Context', () => setOption($, 'limits', !options.limits))
-
-  const isSet = snapshot?.isSet ?? false
-  const folderText = isSet ? snapshot!.folders[0]! : snapshot !== null && snapshot.plans.length > 0 ? `auto: ${snapshot.folders[0]}` : 'auto: no plan found'
-  const folderControls = field.isOpen
-    ? [
-        <Input key="folder-input" value={field.draft} autoFocus submitLabel="save" onSubmit={(text: string) => submitFolder($, text)} />,
-        <Button key="folder-cancel" label="Cancel" plain dimColor onPress={() => update($, fieldAtom, () => CLOSED)} />,
-      ]
-    : [
-        <Box key="folder-value">
-          <Text>{folderText}</Text>
+  const limits = toggle('option-limits', options.limits, 'shown in Account', () => setOption($, 'limits', !options.limits))
+  const budget = [
+    <Button key="budget-lower" label="lower" hotkey="-" onPress={() => stepBudgetBy($, -BUDGET.step, 'budget-lower')} />,
+    <Box key="budget-value">
+      <Text bold>{` ${options.budget}% `}</Text>
+    </Box>,
+    <Button key="budget-raise" label="raise" hotkey="+" onPress={() => stepBudgetBy($, BUDGET.step, 'budget-raise')} />,
+  ]
+  // The budget in tokens on this session's window, the compaction point, and the hold under it (UX-7).
+  const context = await read($, contextAtom)
+  const compact = compactPct(context)
+  const effective = effectiveBudget(options.budget, compact)
+  const tail =
+    context === null
+      ? null
+      : [`${kTokens((effective * context.window) / 100)} of ${windowLabel(context.window)}`, compact === null ? '' : `compaction ${compact}%`, effective === options.budget ? '' : `held at ${effective}%`]
+          .filter(Boolean)
+          .join(' · ')
+  const tailRow = () => {
+    if (tail !== null) {
+      row(
+        <Box key="budget-tokens">
+          <Text dimColor>{tail}</Text>
         </Box>,
-        <Button key="folder-change" label="Change" plain onPress={() => update($, fieldAtom, () => ({ isOpen: true, draft: isSet ? folderText : '', refused: null }))} />,
-        ...(isSet ? [<Button key="folder-auto" label="Auto" plain dimColor onPress={() => setFolder($, null)} />] : []),
-      ]
-  const hint = field.isOpen ? (
-    <Box key="folder-hint" paddingLeft={indent}>
-      {field.refused === null ? (
-        <Text dimColor>Enter saves · relative to the repository root</Text>
-      ) : (
-        <Text color="red">{`✗ ${field.refused}: no such folder`}</Text>
-      )}
-    </Box>
-  ) : null
+        { paddingLeft: indent },
+      )
+    }
+  }
 
-  return (
-    <Box flexDirection="column">
-      {header}
-      <Box key="settings-gap">
-        <Text> </Text>
-      </Box>
-      {heading('settings-cards-label', 'Cards shown')}
-      {cardRows.map((keys, index) => (
-        <Box key={`settings-cards-${index}`} flexDirection="row" paddingLeft={2}>
-          {keys.map(key => (
-            <Box key={`card-${key}-cell`} width={12}>
-              {toggle(`card-${key}`, options.cards.includes(key), TITLES[key]!, () => toggleCardShown($, key))}
-            </Box>
-          ))}
+  blank()
+  row(<Text bold>Cards shown</Text>)
+  const perRow = isNarrow ? 2 : 3
+  for (let i = 0; i < CARDS.length; i += perRow) {
+    row(
+      CARDS.slice(i, i + perRow).map(key => (
+        <Box key={`card-${key}-cell`} width={12}>
+          {toggle(`card-${key}`, !options.hidden.includes(key), TITLES[key]!, () => toggleCardShown($, key))}
         </Box>
-      ))}
-      {isNarrow
-        ? [
-            heading('settings-limits-label', 'Usage limits'),
-            <Box key="settings-limits" paddingLeft={2}>
-              {limits}
-            </Box>,
-            heading('settings-open-label', 'Open at start'),
-            ...radios.map((radio, index) => (
-              <Box key={`settings-open-${index}`} paddingLeft={2}>
-                {radio}
-              </Box>
-            )),
-            heading('settings-folder-label', 'Plans folder'),
-            <Box key="settings-folder" flexDirection="row" paddingLeft={2} columnGap={2}>
-              {folderControls}
-            </Box>,
-          ]
-        : [
-            <Box key="settings-limits" flexDirection="row">
-              {heading('settings-limits-label', 'Usage limits')}
-              {limits}
-            </Box>,
-            <Box key="settings-open" flexDirection="row">
-              {heading('settings-open-label', 'Open at start')}
-              <Box key="settings-open-choices" flexDirection="row" columnGap={2}>
-                {radios}
-              </Box>
-            </Box>,
-            <Box key="settings-folder" flexDirection="row">
-              {heading('settings-folder-label', 'Plans folder')}
-              <Box key="settings-folder-controls" flexDirection="row" columnGap={2}>
-                {folderControls}
-              </Box>
-            </Box>,
-          ]}
-      {hint}
-      <Box key="settings-gap-end">
-        <Text> </Text>
-      </Box>
-      <Box key="settings-reset" flexDirection="row" justifyContent="flex-end">
-        <Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => showView($, 'reset')} />
-      </Box>
-    </Box>
-  )
+      )),
+      { paddingLeft: 2 },
+    )
+  }
+  if (isNarrow) {
+    row(heading('settings-limits-label', 'Usage limits'))
+    row(limits, { paddingLeft: 2 })
+    row(heading('settings-budget-label', 'Handoff budget'))
+    row(budget, { paddingLeft: 2 })
+    tailRow()
+    row(heading('settings-open-label', 'Open at start'))
+    for (const radio of radios) row(radio, { paddingLeft: 2 })
+    row(heading('settings-folder-label', 'Plans folder'))
+    row(
+      <Box key="folder-value">
+        <Text>{PLANS_FOLDER}</Text>
+        <Text dimColor> (fixed)</Text>
+      </Box>,
+      { paddingLeft: 2 },
+    )
+  } else {
+    row([heading('settings-limits-label', 'Usage limits'), limits])
+    row([heading('settings-budget-label', 'Handoff budget'), ...budget])
+    tailRow()
+    row([
+      heading('settings-open-label', 'Open at start'),
+      <Box key="settings-open-choices" flexDirection="row" columnGap={2}>
+        {radios}
+      </Box>,
+    ])
+    row([
+      heading('settings-folder-label', 'Plans folder'),
+      <Box key="folder-value">
+        <Text>{PLANS_FOLDER}</Text>
+        <Text dimColor> · fixed by dforge</Text>
+      </Box>,
+    ])
+  }
+  blank()
+  row(<Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => showView($, 'reset')} />, { justifyContent: 'flex-end' })
+  return <Box flexDirection="column">{rows}</Box>
 }
 
 export const register: Register = on => {
@@ -556,16 +656,47 @@ export const register: Register = on => {
     return started
   })
 
+  // A main-loop turn's end: a reply was had, and while placed the context and the repository are read.
   on('turn.complete', async ($, e, next) => {
     const completed = await next(e)
-    if (e.agentId === undefined && (await isPlaced($))) await readContext($, true).catch(() => undefined)
+    if (e.agentId === undefined) {
+      const usage = await read($, usageAtom)
+      if (!usage.hasReply) await update($, usageAtom, () => ({ ...usage, hasReply: true }))
+      if (await isPlaced($)) {
+        await readContext($, true).catch(() => undefined)
+        await readRepo($).catch(() => undefined)
+      }
+    }
     return completed
   })
 
+  // The model and effort the main loop's requests go out with, and while placed the context.
   on('turn.step', async function* ($, e, next) {
-    if (e.agentId === undefined && (await isPlaced($))) await readContext($).catch(() => undefined)
+    if (e.agentId === undefined) {
+      const effort = typeof e.effort === 'string' ? e.effort : null
+      const value = { model: e.model, effort }
+      if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
+      if (await isPlaced($)) await readContext($).catch(() => undefined)
+    }
     return yield* next(e)
   })
+
+  // Remote Control clients joining and leaving; the terminal raises neither.
+  on('session.attach', async ($, e, next) => {
+    const joined = await next(e)
+    const remote = await read($, remoteAtom)
+    const value = { ...remote, clients: [...remote.clients.filter(one => one.id !== e.clientId), { id: e.clientId, surface: e.surface }] }
+    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+    return joined
+  }).catch(($, e, next) => next(e))
+
+  on('session.detach', async ($, e, next) => {
+    const left = await next(e)
+    const remote = await read($, remoteAtom)
+    const value = { ...remote, clients: remote.clients.filter(one => one.id !== e.clientId) }
+    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+    return left
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const args = (e.args ?? '').trim()
@@ -588,17 +719,22 @@ export const register: Register = on => {
     return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
   }).catch(($, e, next) => next(e))
 
-  // Escape steps back: out of the folder field, out of the Reset question, out of the settings.
+  // Escape steps back: out of the Reset question, out of the settings.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    const step = escapeStep(await read($, viewAtom), (await read($, fieldAtom)).isOpen)
-    if (step === null) return next(e)
-    if (step === 'close-field') await update($, fieldAtom, () => CLOSED)
-    else if (step === 'settings') await showView($, 'settings')
-    else await showView($, 'cards')
+    const back = escapeStep(await read($, viewAtom))
+    if (back === null) return next(e)
+    await showView($, back)
     // Escape hands the keys back to the prompt even when taken: an open asked
-    // from this hook takes them again, then the ring lands where the step left (UX-4).
+    // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
-    await $.ui.focus({ requestId: PANE, key: ESCAPE_FOCUS[step] }).catch(() => undefined)
+    await focus($, ESCAPE_FOCUS[back])
+    return {}
+  })
+
+  // "=" raises the budget too, for keyboards where "+" needs Shift (UX-7).
+  on('ui.key', { component: 'Pane', requestId: PANE, key: '=' }, async ($, e, next) => {
+    if ((await read($, viewAtom)) !== 'settings') return next(e)
+    await stepBudgetBy($, BUDGET.step, 'budget-raise')
     return {}
   })
 
@@ -616,26 +752,35 @@ export const register: Register = on => {
     const count = snapshot?.plans.length ?? 0
     const at = shown === null ? 0 : Math.max(0, snapshot!.plans.indexOf(shown.path))
     const isShownFinished = shown !== null && (snapshot!.finished ?? []).includes(shown.path)
-    const readAt = snapshot === null ? '' : snapshot.isStale ? 'stale' : clockText(snapshot.readAt, isNarrow)
     const readable = shown?.plan && shown.error === null ? shown.plan : null
     const context = await read($, contextAtom)
+    const effective = effectiveBudget(options.budget, compactPct(context))
+    const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null)
+    const account = await read($, accountAtom)
+    const usage = await read($, usageAtom)
+    const repo = await read($, repoAtom)
 
-    const built: Record<string, Card | null> = {
-      plan:
+    const built: Record<CardKey, Card | null> = {
+      account:
+        account === null
+          ? null
+          : accountCard(
+              { account, engine: await read($, engineAtom), remote: await read($, remoteAtom), limits: usage.limits, hasReply: usage.hasReply, now: await read($, minuteAtom), showLimits: options.limits },
+              width,
+            ),
+      context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null }, width),
+      plans:
         snapshot === null
           ? null
           : shown === null
-            ? emptyPlanCard({ folders: snapshot.folders, isSet: snapshot.isSet }, width)
-            : shown.error !== null || shown.plan === null
-              ? unreadPlanCard({ path: shown.path, why: shown.error ?? 'unreadable', readAt: clockText(snapshot.readAt) }, width)
-              : planCard({ plan: shown.plan, path: shown.path }, width),
-      phases: readable ? phasesCard({ plan: readable }, width) : null,
-      handoff: readable ? handoffCard({ plan: readable, note: shown!.note, notePath: shown!.path.replace(/\.md$/, '.handoff.md'), context }, width) : null,
+            ? noPlansCard({ oldPlans: snapshot.oldPlans }, width)
+            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan }, width),
       verify: readable ? verifyCard({ report: shown!.report, reportPath: shown!.reportPath }, width) : null,
-      log: readable ? logCard({ plan: readable }, width) : null,
-      context: contextCard({ context, limits: await read($, limitsAtom), showLimits: options.limits }, width),
+      repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state }, width),
     }
-    const cards = options.cards.map(key => built[key]).filter((card): card is Card => card !== null && card !== undefined)
+    const cards = CARDS.filter(key => !options.hidden.includes(key))
+      .map(key => built[key])
+      .filter((card): card is Card => card !== null)
 
     return (
       <Box flexDirection="column">
@@ -653,14 +798,11 @@ export const register: Register = on => {
             {count > 1 && <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => step($, 1)} />}
           </Box>
           <Box key="header-right" flexDirection="row" columnGap={1}>
-            <Box key="header-read">
-              <Text dimColor>{readAt}</Text>
-            </Box>
             <Button key="pane-settings" label={isNarrow ? 's' : 'Settings'} hotkey="s" plain onPress={() => showView($, 'settings')} />
             <Button key="pane-refresh" label={isNarrow ? 'r' : 'Refresh'} hotkey="r" plain onPress={async () => $.ui.toast(await refreshNow($))} />
           </Box>
         </Box>
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key), () => toggleCollapsed($, card.key)))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey)))}
       </Box>
     )
   })
