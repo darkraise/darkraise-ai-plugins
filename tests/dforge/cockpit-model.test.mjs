@@ -402,7 +402,7 @@ test('isInFlight: approved, not closed, no report, and a phase marked or a hando
 });
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
-  assert.deepEqual(CARDS, ['account', 'context', 'plans', 'repo']);
+  assert.deepEqual(CARDS, ['account', 'context', 'agents', 'plans', 'repo']);
   assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50 });
   assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };

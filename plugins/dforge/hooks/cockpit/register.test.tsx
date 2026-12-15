@@ -83,6 +83,13 @@ type World = {
   missedWrites: number
   /** What the start question's dialog resolves to. */
   dialog: unknown
+  /** The agents as the engine lists them, and how often it was asked. */
+  agents: { id: string; type?: string; description?: string; status: string; startTime?: number }[]
+  listed: number
+  /** Every write of the agents' count, with how long it lasts. */
+  agentSets: { value: any; lasts: unknown }[]
+  /** Resolves a foreground call the test holds open, by its command or description. */
+  finish: Record<string, (result?: unknown) => void>
   /** The test's engine, for the events the kit does not raise by itself. */
   engine: any
 }
@@ -255,6 +262,10 @@ function world(on: any, given: Given = {}): World {
     versions: {},
     missedWrites: 0,
     dialog: undefined,
+    agents: [],
+    listed: 0,
+    agentSets: [],
+    finish: {},
     engine: null,
     ...given,
     files,
@@ -276,6 +287,21 @@ function world(on: any, given: Given = {}): World {
     w.tokenSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
+  on('state.set', { plugin: 'dforge', key: 'agents' }, (_: unknown, e: any, next: any) => {
+    w.agentSets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('agent.list', () => {
+    w.listed += 1
+    return { value: w.agents }
+  })
+  on('agent.spawn', (_: unknown, e: any) => (e.prompt === 'refused' ? { deny: 'no' } : { model: 'm', agentId: e.resume?.agentId ?? e.prompt }))
+  // A command in the background answers at once; any other is open until the test ends it.
+  for (const tool of ['Bash', 'PowerShell', 'Agent']) {
+    on('tool.run', { tool }, (_: unknown, e: any) =>
+      e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result }))),
+    )
+  }
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -537,7 +563,7 @@ function words(items: Item[]): unknown[] {
   )
 }
 
-const KEYS: Record<string, string> = { Account: 'account', Context: 'context', Plans: 'plans', Repo: 'repo' }
+const KEYS: Record<string, string> = { Account: 'account', Context: 'context', Agents: 'agents', Plans: 'plans', Repo: 'repo' }
 const CARD_KEYS = Object.values(KEYS)
 
 async function rowsOf(pane: any, key: string): Promise<Cell[][]> {
@@ -625,6 +651,11 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
     const header = mock.find((one: any) => one.kind === 'header')
     if (header !== undefined) await expectHeader(pane, header, where)
     for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where)
+    const waiting = mock.find((one: any) => one.kind === 'waiting')
+    if (waiting !== undefined) {
+      const rows = (await itemRowsOf(pane, 'waiting-')).map(mergedItems)
+      expect({ where, rows }).toEqual({ where, rows: waiting.rows.map((row: Cell[]) => merged(row.map(([text, look]): Cell => [text, real(look)]))) })
+    }
     await expectNoClock(pane, where)
     await pane.unmount()
   }
@@ -865,6 +896,81 @@ for (const surface of SURFACES) {
   })
 }
 
+// ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
+
+const SPAWN = { tool_use_id: 'u1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as const
+/** An agent starts, its id the prompt it was given. */
+const spawns = ($: any, w: World, id: string, description: string, subagentType: string = 'Explore', over: Record<string, unknown> = {}) => {
+  w.agents = [...w.agents.filter(one => one.id !== id), { id, type: subagentType, description, status: 'running', startTime: w.clock.now() }]
+  return $.agent.spawn({ ...SPAWN, prompt: id, description, subagentType, ...over })
+}
+/** One request of the agent `id`, its input all but a twentieth from the cache. */
+async function uses($: any, w: World, id: string, input: number, output: number) {
+  w.usage = { input_tokens: 0, cache_read_input_tokens: input * 0.955, cache_creation_input_tokens: input * 0.045, output_tokens: output }
+  await stepTurn($, { ...STEP, agentId: id })
+  w.usage = null
+}
+/** The agent `id` ends, as the engine tells it. */
+async function ends($: any, w: World, id: string, reason = 'answer') {
+  w.agents = w.agents.map(one => (one.id === id ? { ...one, status: 'completed' } : one))
+  await turnEnd($, { ...TURN, agentId: id, reason, isAborted: reason === 'aborted' })
+}
+const background = (id: string, command: string) => ({ id, type: 'shell', status: 'running', description: command, command })
+/** A main turn that leaves `tasks` running. */
+async function leaves($: any, w: World, tasks: unknown[]) {
+  await stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: tasks } as any)
+  await turnEnd($, TURN)
+}
+
+for (const surface of SURFACES) {
+  test(`G1, G3 on ${surface}: two agents running beside five that ended, then all seven ended, then folded`, async ($, on) => {
+    const w = world(on, { startedAt: NOW - 3_600_000 })
+    await start($, surface)
+    for (const [id, type, input, output] of [['a', 'general-purpose', 1_300_000, 20_000], ['b', 'general-purpose', 500_000, 11_000], ['c', 'general-purpose', 500_000, 10_000], ['d', 'Explore', 400_000, 5_000], ['e', 'Explore', 240_000, 4_000]] as const) {
+      await spawns($, w, id, 'Past', type)
+      await uses($, w, id, input, output)
+      await ends($, w, id)
+    }
+    await spawns($, w, 'f', 'Review the plan through every lens', 'judge-fable')
+    await uses($, w, 'f', 1_200_000, 18_000)
+    await w.clock.advance(120_000)
+    await spawns($, w, 'g', 'Build phase 3', 'general-purpose')
+    await w.clock.advance(60_000)
+    await expectState($, surface, 'G1')
+    await ends($, w, 'f')
+    await ends($, w, 'g', 'aborted')
+    w.agents = []
+    await expectState($, surface, 'G3', cards => cards.slice(0, 1))
+    w.stored.collapsed = ['agents']
+    await start($, surface)
+    await expectState($, surface, 'G3', cards => cards.slice(1))
+  })
+
+  test(`W1 on ${surface}: waiting for a shell in the background, with every card folded`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    w.stored.collapsed = [...CARD_KEYS]
+    await start($, surface)
+    await leaves($, w, [background('b1', 'node scripts/test-all.mjs')])
+    await w.clock.advance(200_000)
+    await expectState($, surface, 'W1')
+  })
+
+  test(`W2 on ${surface}: waiting for two agents and a shell`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    await start($, surface)
+    await spawns($, w, 'a', 'Build phase 3')
+    await w.clock.advance(5000)
+    await spawns($, w, 'b', 'Build phase 4')
+    await w.clock.advance(315_000)
+    await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true } as any)
+    await w.clock.advance(5000)
+    await leaves($, w, [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }, background('b1', 'npm run build')])
+    await w.clock.advance(40_000)
+    await expectState($, surface, 'W2')
+  })
+}
+
 // ---- T1, T3, T4: the settings view against the mockups ----
 
 /** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
@@ -927,17 +1033,19 @@ for (const surface of SURFACES) {
 
 // ---- The cards ----
 
-test('cards order: Account, Context, Plans, Repo; a hidden one is skipped', async ($, on) => {
+test('cards order: Account, Context, Agents, Plans, Repo; a hidden one is skipped', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const order = async () => (await pane.findAll({ type: 'Box' })).map((one: any) => one.key).filter((key: string | undefined) => key !== undefined && CARD_KEYS.includes(key))
   expect(await order()).toEqual(['account', 'context', 'plans', 'repo'])
+  await spawns($, w, 'a', 'Look')
+  expect(await order()).toEqual(['account', 'context', 'agents', 'plans', 'repo'])
   await pane.press({ key: 'pane-settings' })
   expect(await pane.find({ key: 'card-verify' })).toBeUndefined()
   await pane.press({ key: 'card-account' })
   expect(w.stored.hidden).toEqual(['account'])
   await pane.press({ key: 'settings-back' })
-  expect(await order()).toEqual(['context', 'plans', 'repo'])
+  expect(await order()).toEqual(['context', 'agents', 'plans', 'repo'])
 })
 
 test('the palette follows the theme /config names, light or dark', async ($, on) => {
@@ -996,6 +1104,7 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const w = world(on)
   Object.assign(w.stored, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
   expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
   expect(await label(pane, 'repo-title')).toBe('▸ Repo')
@@ -1576,11 +1685,11 @@ test('UX-5: a card toggle hides the card at once, and the last one stays', async
   await pane.press({ key: 'card-plans' })
   expect(w.stored.hidden).toEqual(['plans'])
   expect(await label(pane, 'card-plans')).toBe('· Plans')
-  for (const key of ['account', 'context']) await pane.press({ key: `card-${key}` })
-  expect(w.stored.hidden).toEqual(['account', 'context', 'plans'])
+  for (const key of ['account', 'context', 'agents']) await pane.press({ key: `card-${key}` })
+  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'card-repo' })
   expect(w.toasts.at(-1)).toBe('Keep one card shown')
-  expect(w.stored.hidden).toEqual(['account', 'context', 'plans'])
+  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'settings-back' })
   expect(await pane.find({ key: 'repo' })).toBeDefined()
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
@@ -1899,6 +2008,125 @@ test('tokens: every request counts, a subagent\'s too, cached input apart, and t
   expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
   expect(w.tokenSets.length).toBeGreaterThanOrEqual(4)
   for (const one of w.tokenSets) expect(one.lasts).toBe('transcript')
+})
+
+// ---- The agents' count and the waiting rows ----
+
+const waitText = async (pane: any) => ((await itemRowsOf(pane, 'waiting-')) as Cell[][]).map(row => row.map(([text]) => text).join(''))
+
+test('agents: none is drawn before one starts, a refused one is none, and the count lasts with the transcript', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'refused', 'No')
+  // The engine's own fork: its tokens count once an agent brings the card.
+  await uses($, w, 'fork', 1000, 10)
+  expect(await pane.find({ key: 'agents' })).toBeUndefined()
+  await spawns($, w, 'a', 'Look')
+  await uses($, w, 'a', 5000, 50)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).slice(-3).map(one => one.replace(/ +/g, ' '))]).toEqual(['1 running · 1 in all', ['Explore ×1 5k in · 50 out', 'other 1k in · 10 out', '↓ 6k in ◈ 95% cached ↑ 60 out']])
+  for (const one of w.agentSets) expect(one.lasts).toBe('transcript')
+})
+
+test("agents: one that ended unheard leaves at the next tick, and one woken with no spawn counts by its type", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
+  await w.clock.advance(5000)
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  w.agents = [{ ...w.agents[0]!, status: 'killed' }]
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'agents')).toBe('1 finished')
+  // With none running the engine is not asked.
+  const asked = w.listed
+  await w.clock.advance(5000)
+  expect(w.listed).toBe(asked)
+  w.agents = [{ ...w.agents[0]!, status: 'running' }]
+  await uses($, w, 'a', 5000, 50)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).at(-2)?.replace(/ +/g, ' ')]).toEqual(['1 running · 1 in all', 'Explore ×1 5k in · 50 out'])
+  // A request that ends after its agent did is still of its type, and starts nothing.
+  await ends($, w, 'a')
+  await uses($, w, 'a', 1000, 10)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).length]).toEqual(['1 finished', 2])
+})
+
+test("agents: a resumed one runs again and is one agent, and a workflow's is counted and not drawn", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
+  await ends($, w, 'a')
+  await spawns($, w, 'a', 'Look', 'Explore', { resume: { agentId: 'a' } })
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  await ends($, w, 'a')
+  await spawns($, w, 'w', 'tiny', 'workflow-subagent', { workflow: { runId: 'wf_1', agentIndex: 1 } })
+  w.agents = []
+  await w.clock.advance(2000)
+  expect(await headline(pane, 'agents')).toBe('2 finished')
+})
+
+test('waiting: a background shell shows between turns with a time that moves, and goes when its end starts a turn', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await stepTurn($, STEP)
+  await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'b1', run_in_background: true } as any)
+  await w.clock.advance(30_000)
+  expect(await waitText(pane)).toEqual([])
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [background('b1', 'npm test')] } as any)
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 30s · shell: npm test'])
+  await w.clock.advance(10_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 40s · shell: npm test'])
+  await mainStep($)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+  // Cut short before it says what is left: what ran before may be over.
+  await turnEnd($, { ...TURN, reason: 'aborted', isAborted: true })
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test('waiting: a call in the foreground shows after ten seconds, a subagent\'s never, and none while the owner is asked', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await mainStep($)
+  const call = $.tool.run({ tool: 'PowerShell', tool_use_id: 'u1', command: 'npm test' } as any)
+  const theirs = $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'theirs', agentId: 'a' } as any)
+  await w.clock.advance(9000)
+  expect(await waitText(pane)).toEqual([])
+  await w.clock.advance(2000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: npm test'])
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+  await says($, w, 'busy')
+  const agent = $.tool.run({ tool: 'Agent', tool_use_id: 'u3', description: 'Review', prompt: 'x' } as any)
+  await w.clock.advance(10_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 20s · 1 agent, 1 shell', expect.stringMatching(/^ {2}shell npm test +20s$/), expect.stringMatching(/^ {2}agent Review +10s$/)])
+  w.finish['npm test']!()
+  w.finish.theirs!()
+  w.finish.Review!()
+  await Promise.all([call, theirs, agent])
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test("waiting: a cleared conversation waits for nothing of the last one's", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
+  expect((await waitText(pane)).length).toBe(1)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test("waiting: a command's text is never stored", async ($, on) => {
+  const w = world(on)
+  await opened($)
+  await leaves($, w, [background('b1', 'deploy --token s3cret')])
+  await w.clock.advance(5000)
+  expect(JSON.stringify([w.stored, w.agentSets, w.tokenSets])).not.toContain('s3cret')
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
@@ -2270,6 +2498,18 @@ test('D9: a turn that ends on a running shell is not judged; the turn its end st
   expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
   await turn($, w, READY, 'answer', () => builds(w))
   expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test("run: the record keeps each session's agents, and the card adds the earlier sessions in one row", async ($, on) => {
+  const w = await started($, on)
+  await spawns($, w, 'a', 'Look')
+  await uses($, w, 'a', 5000, 50)
+  await ends($, w, 'a')
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect(record(w).sessions.map((one: any) => one.agents)).toEqual([{ count: 1, input: 5000, output: 50 }, undefined])
+  await spawns($, w, 'b', 'Look again')
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  expect((await rowText(pane, 'agents')).at(-1)).toBe('earlier in this run: 1 agent · 5k in · 50 out')
 })
 
 test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {

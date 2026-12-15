@@ -39,14 +39,22 @@ settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
 
 It reads the plans in `docs/dforge/plans` under the repository root, the folder
-the planning and handoff skills write to, and draws four cards in this order:
+the planning and handoff skills write to, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
+
+While the session waits, a row under the header says for what and for how long:
+for a shell, an agent or other work in the background once the turn is over, or
+in a turn for a command or an agent that has run in the foreground for ten
+seconds. With several, the three that wait longest get a row each. It shows with
+every card folded, and not while Claude Code asks you something. The command's
+text is drawn and never stored.
 
 Each kind of row has its own icon and colour, dark or light by the session's
 theme; a usage bar warms from green to red, a progress bar goes from blue to

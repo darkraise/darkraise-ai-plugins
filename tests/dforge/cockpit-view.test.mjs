@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-15-dforge-flow.mockgen/mockgen.py --fixture-plans <it>`
+// `python docs/dforge/plans/2026-12-15-dforge-flow.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountColor, accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, inkOn, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
@@ -16,6 +17,7 @@ import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
+  agentsCard,
   askFocus,
   askRows,
   contextCard,
@@ -27,6 +29,7 @@ import {
   repoCard,
   switcherText,
   tokenParts,
+  waitingRows,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -305,6 +308,83 @@ test('V1: a gate left to CI is neither passed nor failed', () => {
   assertState('V1', width => ({ cards: [plans(D3a, width, { report: ON_CI, reportPath: VERIFY_PATH })] }));
 });
 
+// ---- G1–G3: the Agents card; W1–W3: what the session waits for ----
+
+const MIN = 60_000;
+const K = 1000;
+/** A count with `types` as [type, count, input, output] and `running` as [description, type, minutes, input, output]. */
+const counted = (types, running, cached) => {
+  const agents = { types: types.map(([type, count, input, output]) => ({ type, count, input, cached: input * cached, output })), running: [] };
+  const started = running.map(([description, type, minutes, input, output], i) => ({ id: `a${i}`, type, description, startedAt: NOW - minutes * MIN, input, output }));
+  return agentTotals({ ...agents, running: started });
+};
+const RUNNING = [['Review the plan through every lens', 'judge-fable', 3, 1.2 * M, 18 * K], ['Build phase 3', 'general-purpose', 1, 0, 0]];
+const TYPES = [['Explore', 2, 640 * K, 9 * K], ['general-purpose', 4, 2.3 * M, 41 * K], ['judge-fable', 1, 1.2 * M, 18 * K]];
+const agents = (totals, width, earlier = null) => agentsCard({ totals, earlier, now: NOW }, width);
+
+test('G1: two agents running, one before its first answer; the totals by type, then for all', () => {
+  assertState('G1', width => ({ cards: [agents(counted(TYPES, RUNNING, 0.955), width)] }));
+});
+
+test('G2: four of nine running agents, five of eight types, and the sessions before in one row', () => {
+  const build = n => [`Build phase ${n}`, 'general-purpose', n, 3.4 * M, 52 * K];
+  const long = ['Compare every state of the importer with its mockup at both widths', 'a-very-long-agent-type-name', 72, 48.2 * M, 1.1 * M];
+  const types = [['general-purpose', 22, 61.5 * M, 1.4 * M], ['a-very-long-agent-type-name', 6, 50.1 * M, 1.2 * M], ['judge-opus', 4, 9.8 * M, 88 * K], ['Explore', 3, 2.2 * M, 31 * K], ['judge-fable', 2, 1.9 * M, 24 * K], ['x', 2, 300 * K, 20 * K], ['y', 1, 100 * K, 10 * K], ['z', 1, 50 * K, 5 * K]];
+  const totals = counted(types, [long, ...[2, 3, 4, 5, 6, 7, 8, 9].map(build)], 0.965);
+  assertState('G2', width => ({ cards: [agents(totals, width, { count: 63, input: 212 * M, output: 4.9 * M })] }));
+});
+
+test('G3: every agent finished, open and folded', () => {
+  assertState('G3', width => {
+    const card = agents(counted(TYPES, [], 0.955), width);
+    return { cards: [card, card] };
+  });
+});
+
+test('the Agents card: under a minute, a description left out, one type left over, and tokens that are no agent\'s', () => {
+  let count = addAgent(NO_AGENTS, { id: 'a', type: 'Explore', description: '', startedAt: NOW - 59_000 });
+  count = addUse(count, 'fork', { input: 900, cached: 0, output: 12 });
+  assert.deepEqual(agents(agentTotals(count), 52).rows.map(text), [
+    `● Explore${' '.repeat(40)}<1m`,
+    '  Explore · starting',
+    '─'.repeat(52),
+    `other${' '.repeat(32)}900 in · 12 out`,
+    `Explore${' '.repeat(29)}×1  0 in · 0 out`,
+    '↓ 900 in  ◈ 0% cached  ↑ 12 out',
+  ]);
+  const six = agentTotals({ types: 'abcdef'.split('').map(type => ({ type, count: 1, input: 1, cached: 0, output: 1 })), running: [] });
+  assert.equal(text(agents(six, 52).rows[5]), '+1 more type');
+  for (const width of [10, 12, 20]) for (const row of agents(counted(TYPES, RUNNING, 0.5), width).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
+});
+
+/** The waiting rows of a state against its mockup, at the pane's whole width. */
+function assertWaiting(key, waiting) {
+  for (const [outer] of SIZES) {
+    const mock = MOCK[key][String(outer)].find(one => one.kind === 'waiting');
+    assert.deepEqual(waitingRows(waiting, outer).map(drawn), mock.rows.map(merged), `${key}@${outer}`);
+  }
+}
+const wait = (kind, name, seconds) => ({ kind, name, age: waitAge(seconds * K) });
+
+test('W1: waiting for one shell', () => {
+  assertWaiting('W1', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 200)] });
+});
+
+test('W2: waiting for two agents and a shell, each with its own time', () => {
+  assertWaiting('W2', { counts: [['agent', 2], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 365), wait('agent', 'Build phase 4', 360), wait('shell', 'npm run build', 45)] });
+});
+
+test('W3: waiting for nine things, three drawn, over an hour', () => {
+  const command = 'docker compose -f docker-compose.integration.yml up --build --abort-on-container-exit';
+  const shown = [wait('shell', command, 72 * 60), wait('agent', 'Compare every state of the importer with its mockup at both widths', 3490), wait('agent', 'Build phase 2', 575)];
+  assertWaiting('W3', { counts: [['agent', 4], ['shell', 5]], shown });
+});
+
+test('the waiting rows: none when nothing is waited for, and no wider than the pane', () => {
+  assert.deepEqual(waitingRows(null, 56), []);
+  for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
+});
+
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
 
 const LOG = names => `\n${names.map((name, i) => `- 2026-12-12 · phase ${i + 1} · Owner choice ${i + 1} (${name}): Which? — because it reads; not the other; affects asked 1`).join('\n')}\n`;
@@ -535,7 +615,7 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
 
 test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
   // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
+  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
   const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
   const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
   assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
@@ -582,6 +662,6 @@ test('D6: a chip can be read on every colour it is drawn in, the eight of the ac
   const accounts = [...new Set(Array.from({ length: 200 }, (_, n) => accountColor(`account-${n}`)))];
   assert.equal(accounts.length, 8);
   for (const palette of [PALETTES.dark, PALETTES.light]) {
-    for (const color of ['magenta', 'cyan', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
+    for (const color of ['magenta', 'cyan', 'green', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
   }
 });
