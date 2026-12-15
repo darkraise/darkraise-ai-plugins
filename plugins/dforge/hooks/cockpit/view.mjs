@@ -84,10 +84,10 @@ export function planCard({ plan, path }, width) {
   return card('plan', plan.approved === null ? 'not approved' : `approved ${plan.approved}`, rows, width);
 }
 
-/** The Plan card when the shown plan could not be read (S8). */
+/** The Plan card when the shown plan could not be read (S8): the path gives way, the reason stays whole. */
 export function unreadPlanCard({ path, why, readAt }, width) {
   return card('plan', 'could not read', [
-    [run('✗ ', { color: 'red' }), run(`${path}: ${why}`)],
+    [run('✗ ', { color: 'red' }), run(`${shortPath(path, Math.max(1, width - cellWidth(`✗ : ${why}`)))}: ${why}`)],
     [dim(`Showing the reading from ${readAt}.`)],
   ], width);
 }
