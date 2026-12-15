@@ -1,5 +1,5 @@
 import type { CockpitRun, CockpitRunStop } from '../../types'
-import type { Plan } from './model.mjs'
+import type { Plan, Stands } from './model.mjs'
 
 export type Run = CockpitRun
 /** What a main turn that ended left behind. */
@@ -11,6 +11,8 @@ export type Seen = {
   isContextFull: boolean
   /** The note was written since the session began. */
   isNoteFresh: boolean
+  /** The session stands in another checkout than the run's. */
+  isMoved: boolean
   phasesDone: number
   head: string | null
 }
@@ -34,10 +36,13 @@ export function freshPrompt(run: Run, note: string | null): string
 export function herePrompt(run: Run, edits?: readonly string[]): string
 export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function newSessionPrompt(plan: string): string
-export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string } | null
+export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
-export function cannotBuild(plan: { isClosed: boolean }): string | null
-export function cannotRun(plan: { isTerminal: boolean; path: string; approved: string | null; isClosed: boolean; hasReport: boolean; building: readonly number[] }): string | null
+/** A plan's path, and where it is built as its Worktree line says. */
+type Place = { path: string; stands: Stands; worktree: string | null }
+export function standsWords(plan: Place): string | null
+export function cannotBuild(plan: Place & { isClosed: boolean }): string | null
+export function cannotRun(plan: Place & { isTerminal: boolean; approved: string | null; isClosed: boolean; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]

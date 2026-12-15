@@ -84,6 +84,12 @@ description, no clause left out:
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 
+Beside it ask, header `Where`, `Where should <the plan's path> be built?`:
+`This checkout`, or `New worktree`, recommended when the checkout has
+uncommitted changes or another plan is being built. Leave it out in a linked
+worktree or outside Git. For a worktree take the steps of
+[worktree.md](worktree.md) first.
+
 Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`. The text says nothing of the handoff limit: every session
 finds it by itself.

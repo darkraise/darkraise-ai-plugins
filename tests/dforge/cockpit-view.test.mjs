@@ -286,6 +286,12 @@ test('P3, P3b: a plan built in a worktree shows where, or that it is gone, and n
   assertState('P3b', width => ({ cards: [plans(text, width, { stands: 'gone' })] }));
 });
 
+test('P3: a worktree whose path does not fit beside the words has a row of its own', () => {
+  const folder = '.claude/worktrees/2026-12-15-dforge-flow';
+  const rows = plans(D1.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${folder}`), 52, { stands: 'elsewhere' }).rows.map(row => row.map(one => one.text).join(''));
+  assert.ok(rows.includes('⌂ built in a worktree') && rows.includes(`  ${folder}`), rows.join('\n'));
+});
+
 test('P4, P4b: a closed plan says when and why, with its report and without one', () => {
   assertState('P4', width => ({
     header: place(0, 2, 3, true),

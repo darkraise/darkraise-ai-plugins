@@ -2,7 +2,7 @@ import type { CockpitAsk, CockpitWaiting } from '../../types'
 import type { Account, RemoteClient } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { TrackMark } from './meter.mjs'
-import type { Choice, Current, Handoff, Phase, Plan, Report } from './model.mjs'
+import type { Choice, Current, Handoff, Phase, Plan, Report, Stands } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
 import type { Run as RunRecord } from './run.mjs'
 
@@ -42,7 +42,7 @@ export function dueLines(plan: Plan, report: Report | null): [string, string] | 
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: 'here' | 'elsewhere' | 'gone'; swap?: Swap | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; swap?: Swap | null }, width: number): Card
 export function noOpenPlansCard(input: { closed: number }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string

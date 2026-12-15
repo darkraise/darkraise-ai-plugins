@@ -392,7 +392,8 @@ function elsewhereRows(plan, path, stands, width) {
     return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${plan.worktree}`)], ...say];
   }
   const where = [run('⌂ ', tone('blue')), run('built in a worktree', tone('blue'))];
-  const rows = width >= NARROW - 4 ? [[...where, run(': ', tone('blue')), run(plan.worktree)]] : [where, [run(`  ${plan.worktree}`)]];
+  const inline = [...where, run(': ', tone('blue')), run(plan.worktree)];
+  const rows = runsWidth(inline) <= width ? [inline] : [where, [run(`  ${plan.worktree}`)]];
   return [...rows, ...wrap("Its phases show in that checkout's cockpit.", width - 2).map(text => [dim(`  ${text}`)])];
 }
 

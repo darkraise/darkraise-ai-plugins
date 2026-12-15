@@ -95,6 +95,8 @@ export function decide(run, seen) {
   const line = lastLine(seen.answer);
   const stopped = /^Auto run stopped:\s*(.*)$/.exec(line);
   if (stopped) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stopped[1]) || 'it gave no reason', REASON) };
+  // The next session, or a nudged one, would build in a checkout that is not the run's (D16).
+  if (seen.isMoved) return { act: 'stop', kind: 'moved' };
   if (/^Handoff ready:/.test(line)) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
@@ -131,7 +133,7 @@ export function advance(run, step, now, at = {}) {
   return without({ ...stamped, ...RUNNING });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit', 'moved'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -187,16 +189,23 @@ export function freshPrompt(run, note) {
 export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
 
 const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new' };
+const PLACES = { 'This checkout': false, 'New worktree': true };
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
-const pickOf = label => PICKS[String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim()];
+const labelOf = label => String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim();
+const pickOf = label => PICKS[labelOf(label)];
 
 const buildQuestion = input => input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
+// Whether the second question, where to build, was answered with a worktree (D16): false when it was not asked, undefined for words of the owner's own.
+function isWorktreePicked(input, result) {
+  const asked = input.questions.find(one => one.header === 'Where');
+  return asked === undefined ? false : PLACES[labelOf(result.answers[asked.question])];
+}
 // An answer the dialog gave itself, or one that only opens a follow-up, is no pick.
 const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs === undefined && !result.followUp;
 
 /**
  * What the owner picked in the start question (D14): an auto run or a new
- * session, and the plan; null for this session, for any other question, for
+ * session, the plan, and whether in a new worktree; null for this session, for any other question, for
  * words of their own, and for an answer the dialog gave itself.
  */
 export function startPick(input, result) {
@@ -205,8 +214,9 @@ export function startPick(input, result) {
   const path = /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
   const name = path === undefined ? undefined : /^(?:.*\/)?docs\/dforge\/plans\/([^/]+\.md)$/.exec(path)?.[1];
   const pick = pickOf(result.answers[asked.question]);
-  if (name === undefined || pick === undefined || pick === 'here') return null;
-  return { pick, plan: `${PLANS_FOLDER}/${name}` };
+  const isWorktree = isWorktreePicked(input, result);
+  if (name === undefined || pick === undefined || pick === 'here' || isWorktree === undefined) return null;
+  return { pick, plan: `${PLANS_FOLDER}/${name}`, isWorktree };
 }
 
 /**
@@ -223,17 +233,23 @@ export function missedPick(input, result) {
   return null;
 }
 
-/** Why no session can build a plan, however it is started; null when one can. */
-export const cannotBuild = ({ isClosed }) => (isClosed ? 'It is closed.' : null);
+/** What a plan built in a worktree answers to a start from another checkout (UX-8); null for one built here. */
+export function standsWords({ stands, worktree, path }) {
+  if (stands === 'gone') return `Its worktree is gone: say Continue ${planName(path)}.`;
+  return stands === 'elsewhere' ? `Built in ${worktree}: start it there.` : null;
+}
+
+/** Why no session can build a plan here, however it is started; null when one can. */
+export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : standsWords(plan));
 
 /**
  * Why a first auto run cannot start on a plan, in the command's words (UX-1);
  * null when it can. `building` is the phases marked so: a run would take the
  * half-built files for the owner's (D5).
  */
-export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building }) {
+export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building, stands, worktree }) {
   if (!isTerminal) return 'Only in the terminal.';
-  const why = cannotBuild({ isClosed });
+  const why = cannotBuild({ isClosed, stands, worktree, path });
   if (why !== null) return why;
   if (approved === null) return 'Not approved.';
   if (hasReport) return 'It has a report.';
@@ -286,6 +302,7 @@ const STOPS = {
   closed: 'its session closed',
   cleared: 'its conversation was cleared',
   cockpit: 'the cockpit could not start its next step',
+  moved: "its session left the run's checkout",
   owner: 'by you',
 };
 

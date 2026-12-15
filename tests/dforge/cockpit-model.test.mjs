@@ -20,6 +20,8 @@ import {
   planOrder,
   reportSummary,
   sessionOf,
+  standsIn,
+  worktreeFolder,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { repoFrom, repoName } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
@@ -152,6 +154,21 @@ test('a Worktree line gives the folder under the main checkout', () => {
   assert.equal(at('**Worktree:** .claude/worktrees/export-csv'), '.claude/worktrees/export-csv');
   assert.equal(at('**Worktree:** `.claude\\worktrees\\export-csv\\`'), '.claude/worktrees/export-csv');
   assert.equal(at('**Worktree:** <path>'), null);
+});
+
+test('D16: a plan stands here, elsewhere, or its worktree is gone', () => {
+  const plan = { worktree: '.claude/worktrees/export-csv' };
+  const folder = '/repo/.claude/worktrees/export-csv';
+  assert.equal(worktreeFolder(plan, '/repo'), folder);
+  assert.equal(worktreeFolder({ worktree: './.claude/worktrees/export-csv' }, '/repo/'), folder);
+  assert.equal(standsIn({ worktree: null }, '/repo', '/repo', false), 'here', 'no line: built in place, in any checkout');
+  assert.equal(standsIn(plan, folder, '/repo', true), 'here', 'the session is in the worktree');
+  assert.equal(standsIn(plan, '/repo', '/repo', true), 'elsewhere', 'from the main checkout');
+  assert.equal(standsIn(plan, '/repo/.claude/worktrees/other', '/repo', true), 'elsewhere', "from another plan's worktree");
+  assert.equal(standsIn(plan, `${folder}-2`, '/repo', true), 'elsewhere', 'a folder whose name starts the same');
+  assert.equal(standsIn(plan, '/repo', '/repo', false), 'gone');
+  assert.equal(standsIn(plan, 'D:\\Work\\repo\\.claude\\worktrees\\export-csv', 'd:/work/repo', true), 'here', 'Windows spells one folder in several ways');
+  assert.equal(standsIn(plan, '/Repo/.claude/worktrees/export-csv', '/repo', true), 'elsewhere', 'elsewhere case counts');
 });
 
 const phasesOf = (...headings) => parsePlan(`# T\n\n## Phases\n\n${headings.map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n`);

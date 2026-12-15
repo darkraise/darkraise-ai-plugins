@@ -26,6 +26,9 @@ export function parsePlan(text: string): Plan
 export function buildingPhases(phases: Phase[] | null): number[]
 export function currentPhases(phases: Phase[] | null): number[]
 export function currentPhase(phases: Phase[] | null): Current
+export type Stands = 'here' | 'elsewhere' | 'gone'
+export function worktreeFolder(plan: { worktree: string }, mainRoot: string): string
+export function standsIn(plan: { worktree: string | null }, root: string, mainRoot: string, isThere: boolean): Stands
 export function phaseWords(numbers: readonly number[]): string
 export function planName(path: string): string
 export function sessionOf(sessions: Session[], current: Current): (Session & { of: number }) | null
