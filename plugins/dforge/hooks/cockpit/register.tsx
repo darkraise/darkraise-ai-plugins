@@ -1,19 +1,21 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitingOf } from './agents.mjs'
+import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { inkOn, paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, buildingPhases, choicesOf, closedOrder, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { ClosedEntry, Plan, PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, askFocus, askRows, contextCard, dueLines, leftWords, noOpenPlansCard, noPlansCard, plansCard, repoCard, runButtons, switcherText, windowLabel, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noOpenPlansCard, noPlansCard, plansCard, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -54,6 +56,9 @@ const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as 
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
 // What the session's requests took in and put out, kept with the transcript as the handoff state is.
 const tokensAtom = atom({ plugin: 'dforge', key: 'tokens' } as const, { input: 0, cached: 0, output: 0 } as CockpitTokens)
+// The conversation's agents, kept beside its tokens; what the session waits for, drawn and never stored.
+const agentsAtom = atom({ plugin: 'dforge', key: 'agents' } as const, NO_AGENTS as CockpitAgents)
+const waitingAtom = atom({ plugin: 'dforge', key: 'waiting' } as const, null as CockpitWaiting | null)
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
 const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
@@ -490,9 +495,12 @@ function tokensFrom(value: unknown): CockpitTokens {
   return { input: count(kept.input), cached: count(kept.cached), output: count(kept.output) }
 }
 
-/** Adds one request's tokens, the main loop's or a subagent's: cached and cache-written input count as input. */
+/** Cached and cache-written input count as input. */
+const inputOf = (usage: TurnUsage) => usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+
+/** Adds one request's tokens, the main loop's or a subagent's. */
 async function countTokens($: any, usage: TurnUsage): Promise<void> {
-  const input = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+  const input = inputOf(usage)
   await update(
     $,
     tokensAtom,
@@ -502,6 +510,75 @@ async function countTokens($: any, usage: TurnUsage): Promise<void> {
     },
     { lasts: 'transcript' },
   )
+}
+
+// ---- The agents' count (D19) and what the session waits for (D20) ----
+
+/** The main turn's calls that run in the foreground now, by the call's id. */
+const openCalls = new Map<string, Work>()
+/** When each piece of background work began, by the engine's id for it: from the call that started it, else from when it was first heard of. */
+const beganAt = new Map<string, number>()
+/** The work the last main turn left running in the background, agents included, until the next one's first request (D9). */
+let left: Work[] = []
+
+async function changeAgents($: any, change: (agents: CockpitAgents) => CockpitAgents): Promise<void> {
+  await update($, agentsAtom, kept => change(agentsFrom(kept)), { lasts: 'transcript' })
+}
+
+const agentsNow = async ($: any): Promise<CockpitAgents> => agentsFrom(await read($, agentsAtom))
+
+/** One request of an agent. One no spawn was heard of, woken by a message or by its own agents, is looked up: the engine's own forks are in no list. */
+async function countAgent($: any, id: string, usage: TurnUsage): Promise<void> {
+  const use = { input: inputOf(usage), cached: usage.cache_read_input_tokens, output: usage.output_tokens }
+  let type: string | undefined
+  if (!(await agentsNow($)).running.some(one => one.id === id)) {
+    const agent = (await $.agent.list().catch(() => [])).find((one: any) => one.id === id)
+    type = agent?.type
+    if (agent?.status === 'running') {
+      const startedAt = await $.clock.now()
+      await changeAgents($, agents => addAgent(agents, { id, type: agent.type, description: agent.description, startedAt, isResumed: true }))
+    }
+  }
+  await changeAgents($, agents => addUse(agents, id, use, type))
+}
+
+/** Each second while placed and an agent runs: one that ended unheard leaves. */
+async function dropEnded($: any): Promise<void> {
+  const agents = await agentsNow($)
+  if (agentTotals(agents).running.length === 0) return
+  const askedAt = await $.clock.now()
+  const list = await $.agent.list()
+  if (keepRunning(agents, list, askedAt) !== agents) await changeAgents($, now => keepRunning(now, list, askedAt))
+}
+
+type ToolRun = { tool_use_id: string; agentId?: string; command?: string; description?: string }
+
+/** A call that runs: open until it answers, unless a subagent's; one that went to the background names its work. */
+async function heardRun<T extends object>($: any, kind: string, e: ToolRun, run: () => Promise<T>): Promise<T> {
+  const since = await $.clock.now()
+  if (e.agentId === undefined) openCalls.set(e.tool_use_id, { kind, name: e.command ?? e.description ?? '', since })
+  try {
+    const ran = await run()
+    const id = (ran as { result?: { backgroundTaskId?: unknown } }).result?.backgroundTaskId
+    if (typeof id === 'string') beganAt.set(id, since)
+    return ran
+  } finally {
+    openCalls.delete(e.tool_use_id)
+  }
+}
+
+async function showWaiting($: any): Promise<void> {
+  const { running } = agentTotals(await agentsNow($))
+  const work = left.filter(one => one.kind !== 'subagent')
+  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: work, running }, await $.clock.now())
+  if (!same(await read($, waitingAtom), value)) await update($, waitingAtom, () => value)
+}
+
+/** The conversation is left: nothing of it is waited for. */
+function forgetWork(): void {
+  left = []
+  openCalls.clear()
+  beganAt.clear()
 }
 
 /** A main-loop step: the model and effort its request goes out with, then the budget (UX-10). */
@@ -555,6 +632,8 @@ async function tick($: any): Promise<void> {
   // A new session, or a pane that was waiting and is now placed, is read in full.
   const isFresh = (await checkSession($)) || !wasPlaced
   wasPlaced = true
+  await dropEnded($).catch(() => undefined)
+  await showWaiting($).catch(() => undefined)
   if (isFresh) return readAll($)
   await readFiles($).catch(() => undefined)
   // Another session may have started, moved or ended the repository's run.
@@ -570,6 +649,7 @@ async function readings($: any): Promise<Record<CardKey, string>> {
   return {
     account: JSON.stringify([await read($, accountAtom), await read($, engineAtom), await read($, remoteAtom), await read($, usageAtom)]),
     context: JSON.stringify(await read($, contextAtom)),
+    agents: JSON.stringify(await read($, agentsAtom)),
     plans: JSON.stringify([snapshot?.plans, snapshot?.closed, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown]),
     repo: JSON.stringify(await read($, repoAtom)),
   }
@@ -936,8 +1016,6 @@ let held: Held | null = null
 let wish: Wish | null = null
 /** How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn. */
 let ended: { reason: string; answer: string; dueAt: number } | null = null
-/** Work runs on in the background as the main turn ends, a shell's too. */
-let hasWorkLeft = false
 let isTurnLive = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
 let hasWaited = false
@@ -1102,7 +1180,7 @@ async function showRunRow($: any): Promise<void> {
   const isOurs = isHeld(run, at)
   // A start or a Go on names this session before it holds the run.
   const isElsewhere = isLive(run) && !isOurs && run.owner !== (await $.session.id())
-  const value = run === null ? null : { run, isElsewhere, isTurnRunning: isOurs && isTurnLive }
+  const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive }
   if (!same(await read($, runAtom), value)) await update($, runAtom, () => value)
 }
 
@@ -1272,17 +1350,24 @@ async function act($: any): Promise<void> {
   }
 }
 
+type Spent = Pick<CockpitRun['sessions'][number], 'tokens' | 'usd' | 'agents'>
+
 /** What the session has used: the record keeps it for each session of a run. */
-async function spentNow($: any, figures: any): Promise<{ tokens?: number; usd?: number }> {
+async function spentNow($: any, figures: any): Promise<Spent> {
   const { input, output } = tokensFrom(await read($, tokensAtom))
   const usd = figures?.cost?.usd
-  return { ...(input + output > 0 ? { tokens: input + output } : {}), ...(typeof usd === 'number' ? { usd } : {}) }
+  const { count, total } = agentTotals(await agentsNow($))
+  return {
+    ...(input + output > 0 ? { tokens: input + output } : {}),
+    ...(typeof usd === 'number' ? { usd } : {}),
+    ...(count > 0 ? { agents: { count, input: total.input, output: total.output } } : {}),
+  }
 }
 
 /** How much of a failed turn's words its ending keeps. */
 const ENDING_TEXT = 200
 
-const withSpent = (run: CockpitRun, spent: { tokens?: number; usd?: number }): CockpitRun => ({
+const withSpent = (run: CockpitRun, spent: Spent): CockpitRun => ({
   ...run,
   sessions: run.sessions.map((one, index) => (index === run.sessions.length - 1 ? { ...one, ...spent } : one)),
 })
@@ -1638,6 +1723,7 @@ export const register: Register = on => {
     letGo($)
     wish = null
     isTurnLive = false
+    forgetWork()
     later($, async () => {
       if (Object.keys(recordsFrom(await $.store.get('runs'))).length === 0) return
       const id = await $.session.id()
@@ -1671,8 +1757,8 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const completed = await next(e)
     if (e.agentId === undefined) {
-      const dueAt = hasWorkLeft ? (await $.clock.now()) + WORK_MS : 0
-      hasWorkLeft = false
+      const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
+      openCalls.clear()
       isTurnLive = false
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (held !== null) {
@@ -1689,6 +1775,9 @@ export const register: Register = on => {
         if (!(await isPlaced($))) return
         await Promise.all([readContext($, true).catch(() => undefined), readRepo($).catch(() => undefined)])
       })
+    } else {
+      const { agentId } = e
+      if ((await agentsNow($)).running.some(one => one.id === agentId)) await changeAgents($, agents => endAgent(agents, agentId))
     }
     return completed
   })
@@ -1704,7 +1793,7 @@ export const register: Register = on => {
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
       ended = null
-      hasWorkLeft = false
+      left = []
       retryTimer?.cancel()
     }
     // Beside the request, not ahead of it: what is said here rides the next one anyway.
@@ -1712,9 +1801,29 @@ export const register: Register = on => {
     const answered = yield* next(e)
     await deciding
     await taking
-    if (answered.usage) await countTokens($, answered.usage).catch(() => undefined)
+    if (answered.usage) {
+      await countTokens($, answered.usage).catch(() => undefined)
+      if (e.agentId !== undefined) await countAgent($, e.agentId, answered.usage).catch(() => undefined)
+    }
     return answered
   })
+
+  // An agent that starts, or one that is resumed. A workflow's are raised here too, and in no list.
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    const { agentId } = spawned
+    if (agentId !== undefined) {
+      const startedAt = await $.clock.now()
+      const agent = { id: agentId, type: e.subagentType, description: e.description, startedAt, isResumed: e.resume !== undefined, isWorkflow: e.workflow !== undefined }
+      await changeAgents($, agents => addAgent(agents, agent)).catch(() => undefined)
+    }
+    return spawned
+  })
+
+  // A command or an agent runs, its permission given: the main turn's is open until it answers.
+  on('tool.run', { tool: 'Bash' }, ($, e, next) => heardRun($, 'shell', e, () => next(e)))
+  on('tool.run', { tool: 'PowerShell' }, ($, e, next) => heardRun($, 'shell', e, () => next(e)))
+  on('tool.run', { tool: 'Agent' }, ($, e, next) => heardRun($, 'agent', e, () => next(e)))
 
   // A compaction of the main conversation that stands (not a precompute, not
   // a skip) forgets the note.
@@ -1745,7 +1854,12 @@ export const register: Register = on => {
 
   // Just before a main turn's turn.complete, the engine says what it leaves running (D9).
   on('classic.Stop', async ($, e, next) => {
-    hasWorkLeft = (e.background_tasks ?? []).length > 0
+    const tasks = e.background_tasks ?? []
+    const now = await $.clock.now()
+    const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
+    beganAt.clear()
+    for (const [id, since] of began) beganAt.set(id, since)
+    left = tasks.map(one => ({ kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1765,6 +1879,7 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    forgetWork()
     if (!isOwnClear) await leaveRun($, e.reason === 'clear' || e.reason === 'resume' ? 'cleared' : 'closed').catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1851,7 +1966,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, shownRun] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, shownRun, agents, waiting] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -1865,6 +1980,8 @@ export const register: Register = on => {
       read($, tokensAtom),
       read($, themeAtom),
       read($, runAtom),
+      agentsNow($),
+      read($, waitingAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -1879,6 +1996,8 @@ export const register: Register = on => {
     const isRunning = shown !== null && shownRun?.run.plan === shown.path && isLive(shownRun.run)
     const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null || isRunning)
 
+    const totals = agentTotals(agents)
+
     const built: Record<CardKey, Card | null> = {
       account:
         account === null
@@ -1888,6 +2007,7 @@ export const register: Register = on => {
               width,
             ),
       context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null, spent: tokensFrom(spent) }, width),
+      agents: totals.count === 0 ? null : agentsCard({ totals, earlier: shownRun?.isHere ? earlierAgents(shownRun.run) : null, now: minute }, width),
       plans:
         snapshot === null
           ? null
@@ -1946,6 +2066,7 @@ export const register: Register = on => {
             <Button key="pane-refresh" label={isNarrow ? 'r' : 'Refresh'} hotkey="r" plain onPress={async () => $.ui.toast(await refreshNow($))} />
           </Box>
         </Box>
+        {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), label => pressRun($, label)))}
       </Box>
     )

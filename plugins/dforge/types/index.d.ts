@@ -52,7 +52,7 @@ export type CockpitChoice = { n: number; name: string }
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
-export type CockpitCard = 'account' | 'context' | 'plans' | 'repo'
+export type CockpitCard = 'account' | 'context' | 'agents' | 'plans' | 'repo'
 
 export type CockpitOptions = {
   /** The cards not shown: a card added later shows. */
@@ -105,6 +105,16 @@ export type CockpitContext = {
 
 /** The session's tokens so far, subagents included: `input` counts the cached ones, `cached` the part the prompt cache served. */
 export type CockpitTokens = { input: number; cached: number; output: number }
+
+/** The conversation's agents so far: the totals by type, kept with the transcript, and an entry only for each one that runs. */
+export type CockpitAgents = {
+  types: { type: string; count: number; input: number; cached: number; output: number }[]
+  /** `input` and `output`: of this run of it. `isWorkflow`: a workflow's script started it. */
+  running: { id: string; type: string; description: string; startedAt: number; input: number; output: number; isWorkflow?: true }[]
+}
+
+/** What the session waits for: how many of each kind, and the three that wait longest. A command's text is drawn and never stored. */
+export type CockpitWaiting = { counts: [kind: string, n: number][]; shown: { kind: string; name: string; age: string }[] }
 
 export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
 
@@ -177,7 +187,7 @@ export type CockpitRun = {
   isTurnOn?: true
   planned: number
   cap: number
-  sessions: { id: string; startedAt?: number; tokens?: number; usd?: number }[]
+  sessions: { id: string; startedAt?: number; tokens?: number; usd?: number; agents?: { count: number; input: number; output: number } }[]
   /** The phases marked done and the head at the last hand-off, or at the start. */
   phasesDone: number
   head: string | null
@@ -194,6 +204,8 @@ export type CockpitShownRun = {
   run: CockpitRun
   /** Another session builds it now. */
   isElsewhere: boolean
+  /** This session is the one it builds in, or built in last. */
+  isHere: boolean
   /** This session builds or built it, and its turn still runs. */
   isTurnRunning: boolean
 }
@@ -209,6 +221,8 @@ declare module 'claude-code' {
       context: CockpitContext | null
       usage: CockpitUsage
       tokens: CockpitTokens
+      agents: CockpitAgents
+      waiting: CockpitWaiting | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
       remote: CockpitRemote

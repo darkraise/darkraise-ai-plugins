@@ -44,5 +44,6 @@ export function ownerFilesOf(changes: readonly { path: string }[] | undefined, p
 export function stopWords(run: Run, now: number): string
 export function waitWords(run: Run): string
 export function sessionWords(run: Run): string
+export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number): string

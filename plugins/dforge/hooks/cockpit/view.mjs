@@ -1,4 +1,4 @@
-// The cockpit's cards and the auto run's question as rows of runs, each cut to
+// The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, deviceName, modelName } from './account.mjs';
@@ -7,10 +7,10 @@ import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, 
 import { CHANGE_STATES } from './repo.mjs';
 import { MORE_SESSIONS, choiceWords, plannedSessions, sessionWords, stopWords, waitWords } from './run.mjs';
 
-export const TITLES = { account: 'Account', context: 'Context', plans: 'Plans', repo: 'Repo' };
-export const COLORS = { account: 'gray', context: 'cyan', plans: 'magenta', repo: 'blue' };
+export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
+export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
 /** Each card's icon; Context's fills as the context does. Every glyph of the pane is in Cascadia Mono, one cell wide. */
-export const ICONS = { account: '◉', context: '○◔◑◕●', plans: '◆', repo: '⬢' };
+export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 
@@ -235,7 +235,8 @@ function contextMeter({ tokens, window, compactAt }, effective, width) {
   return meterRow('', tokens / window, 'heat', width, marks, line);
 }
 
-const tokenCount = n => (n < 1000 ? String(n) : kTokens(n));
+// A hundred million and more without its decimal.
+const tokenCount = n => (n < 1000 ? String(n) : n >= 99_950_000 ? `${Math.round(n / 1_000_000)}M` : kTokens(n));
 
 /** The session's tokens in, the share of them the prompt cache served, and out, as parts of a row; none before a request was counted. */
 export function tokenParts(tokens) {
@@ -288,6 +289,75 @@ export function contextCard({ context, budget, effective, due, spent = null }, w
   const headline = `${isPast && width < NARROW - 4 ? percent : `${percent} of ${windowLabel(window)}`}${isPast ? ' · past budget' : ''}`;
   const icon = ICONS.context[Math.min(4, Math.round(share * 4))];
   return card('context', context.isStale ? staleHead('context', headline, width, loud(color)) : [run(headline, loud(color))], rows, width, color, icon);
+}
+
+// ---- Agents ----
+
+const RUNNING_SHOWN = 4;
+const TYPES_SHOWN = 5;
+
+// A name at the left, cut for what stands at the right end of the row.
+function spread(left, right, width) {
+  const cut = runsCut(left.map(clean), Math.max(0, width - runsWidth(right) - 1));
+  return [...cut, run(' '.repeat(Math.max(0, width - runsWidth(cut) - runsWidth(right)))), ...right];
+}
+
+/** Parts on as many rows as they need, " · " between those that share one. */
+function joinParts(parts, width) {
+  const rows = [];
+  for (const part of parts) {
+    const last = rows[rows.length - 1];
+    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
+    else rows.push([...part]);
+  }
+  return rows;
+}
+
+/**
+ * The Agents card (G1–G3): the agents that run, four at most, then under a
+ * rule the tokens by type, five at most, then for all. `totals` is
+ * agentTotals'; `earlier` what the sessions before this one of an auto run had.
+ */
+export function agentsCard({ totals, earlier, now }, width) {
+  const { count, types, total, running } = totals;
+  const inOut = ({ input, output }) => `${tokenCount(input)} in · ${tokenCount(output)} out`;
+  const rows = [];
+  for (const one of running.slice(0, RUNNING_SHOWN)) {
+    rows.push(spread([run('● ', loud('green')), run(one.description || one.type)], [dim(duration(now - one.startedAt) || '<1m')], width));
+    rows.push([dim(`  ${one.type} · ${one.input + one.output > 0 ? inOut(one) : 'starting'}`)]);
+  }
+  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more running`)]);
+  if (running.length > 0) rows.push(rule('green', width));
+  for (const one of types.slice(0, TYPES_SHOWN)) {
+    const times = one.count > 0 ? [dim(`×${one.count}  `)] : [];
+    rows.push(spread([run(one.type)], [...times, run(`${tokenCount(one.input)} in`), dim(SEPARATOR), run(`${tokenCount(one.output)} out`)], width));
+  }
+  const more = types.length - TYPES_SHOWN;
+  if (more > 0) rows.push([dim(`+${more} more ${more === 1 ? 'type' : 'types'}`)]);
+  const inAll = tokenParts(total);
+  if (inAll.length > 0) rows.push(...wrapParts(inAll, width));
+  if (earlier !== null) {
+    const lead = width >= NARROW - 4 ? 'earlier in this run: ' : 'earlier: ';
+    rows.push(...joinParts([[dim(`${lead}${counted(earlier.count, 'agent')}`)], [dim(`${tokenCount(earlier.input)} in`)], [dim(`${tokenCount(earlier.output)} out`)]], width));
+  }
+  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(`${SEPARATOR}${count} in all`)] : [run(`${count} finished`, loud('green'))];
+  return card('agents', headline, rows, width);
+}
+
+/**
+ * What the session waits for (W1–W3), under the header at the pane's whole
+ * width: one thing by its name, several counted and then each with its own
+ * time. `waiting` is waitingOf's; none when nothing is waited for.
+ */
+export function waitingRows(waiting, width) {
+  if (waiting === null) return [];
+  const { counts, shown } = waiting;
+  const total = counts.reduce((sum, [, n]) => sum + n, 0);
+  const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
+  const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
+  if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
+  if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
+  return rows.map(row => runsCut(row.map(clean), width));
 }
 
 // ---- Plans ----
@@ -470,13 +540,7 @@ function runRows(autoRun, plan, choices, now, width) {
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 
-  const rows = [];
-  for (const part of parts) {
-    const last = rows[rows.length - 1];
-    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
-    else rows.push([...part]);
-  }
-  return [...rows, ...reasonRows, ...buttons];
+  return [...joinParts(parts, width), ...reasonRows, ...buttons];
 }
 
 // What a collapsed card says of the run in place of its own headline.

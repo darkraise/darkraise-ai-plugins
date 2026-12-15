@@ -13,6 +13,7 @@ import {
   cannotBuild,
   cannotRun,
   decide,
+  earlierAgents,
   freshPrompt,
   fullLimit,
   goOn,
@@ -302,4 +303,13 @@ test("D13: what is uncommitted since a run stopped is the owner's; what the stop
   for (const act of ['fresh', 'here', 'unstop']) assert.equal('leftFiles' in advance(stopped, { act }, NOW, { session: 's2' }), false, act);
   const line = "\nThese files have uncommitted changes of the owner's, made outside the run: src/mine.ts. List them in the plan's Log and leave them alone.";
   assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}${line}`);
+});
+
+test("D19: the agents of a run's earlier sessions, this one left out, and none when they had none", () => {
+  const agents = (count, input, output) => ({ agents: { count, input, output } });
+  const of = (...sessions) => earlierAgents(run({ sessions: sessions.map((one, i) => ({ id: `s${i}`, ...one })) }));
+  assert.equal(of(agents(3, 30, 3)), null);
+  assert.deepEqual(of(agents(3, 30, 3), {}, agents(2, 20, 2), agents(9, 90, 9)), { count: 5, input: 50, output: 5 });
+  assert.equal(of({ tokens: 10 }, {}), null);
+  assert.equal(of({ agents: { count: 'x' } }, {}), null);
 });
