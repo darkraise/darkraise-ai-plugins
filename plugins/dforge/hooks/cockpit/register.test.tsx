@@ -35,9 +35,14 @@ type World = {
   isPlaced: boolean
   isPaneUp: boolean
   calls: string[]
+  /** The folder each `vcs.detect` asked of. */
+  vcsPaths: string[]
   toasts: string[]
   failList: Set<string>
   failRead: Set<string>
+  failUsage: boolean
+  /** While set, `vcs.detect` answers only once it resolves. */
+  hold: Promise<void> | null
   clock: { advance: (ms: number) => Promise<void> }
   /** What the mod told the model: the text of each row it appended, oldest first. */
   said: () => string[]
@@ -184,9 +189,12 @@ function world(on: any, given: Given = {}): World {
     isPlaced: true,
     isPaneUp: false,
     calls: [],
+    vcsPaths: [],
     toasts: [],
     failList: new Set(),
     failRead: new Set(),
+    failUsage: false,
+    hold: null,
     sets: [],
     denyAppend: false,
     skipCompact: false,
@@ -224,6 +232,7 @@ function world(on: any, given: Given = {}): World {
   on('config.list', () => ({ value: w.remoteControl === undefined ? [] : [{ key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
   on('session.usage', (_: unknown, e: any) => {
     w.calls.push(e?.breakdown ? 'usage breakdown' : 'usage')
+    if (w.failUsage) throw new Error('no usage')
     const context: any = { window: w.window, ...(w.tokens === undefined ? {} : { tokens: w.tokens }) }
     if (e?.breakdown) context.breakdown = { categories: [], isAutoCompactEnabled: w.compactAt !== undefined, autoCompactThreshold: w.compactAt }
     return { value: { startedAt: NOW - 3_600_000, context, rateLimits: w.limits } }
@@ -232,8 +241,10 @@ function world(on: any, given: Given = {}): World {
     w.calls.push('session.repo')
     return { value: w.repo }
   })
-  on('vcs.detect', () => {
+  on('vcs.detect', async (_: unknown, e: any) => {
     w.calls.push('vcs.detect')
+    w.vcsPaths.push(norm(e.path))
+    if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
     return w.detect
   })
@@ -819,6 +830,12 @@ test('control characters from a plan, a note, the account and git are stripped',
   expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch main · /)
 })
 
+test('UX-10: control characters in a plan title never reach the model', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000, files: { [D1]: PLAN_TEXT.replace('# Export orders to CSV', '# Export\u001b[2J\u202E orders to CSV') } })
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
 test('a report that cannot be parsed reads could not read, not not run', async ($, on) => {
   world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: '# Verification: Export orders to CSV\n\nNo table yet.\n' } })
   const pane = await opened($)
@@ -872,7 +889,137 @@ test('Account: the limits read "after the first reply" until a turn ends, then "
   expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
 })
 
+test('Account: an interrupted or failed turn is not a reply', async ($, on) => {
+  world(on, { limits: [] })
+  const pane = await opened($)
+  await $.turn.complete({ ...TURN, isAborted: true, reason: 'aborted' })
+  expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
+  await $.turn.complete({ ...TURN, reason: 'error' })
+  expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
+  await $.turn.complete(TURN)
+  expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
+})
+
+test('Account: Refresh takes a model chosen since, and keeps the last step\'s effort while the model holds', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'max' })
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'account'))[1]).toBe('  Opus 5.5 · max effort')
+  w.model = 'claude-sonnet-5-5'
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'account'))[1]).toBe('  Sonnet 5.5 · high effort')
+})
+
+test('D6: an account, a context or a note that cannot be reread keeps its reading, stale', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const pane = await opened($)
+  const account = await rowText(pane, 'account')
+  const context = await rowText(pane, 'context')
+  const plans = await rowText(pane, 'plans')
+  w.failRead.add(ACCOUNT_FILE)
+  w.failUsage = true
+  w.failRead.add(`/repo/${NOTE}`)
+  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 1 }
+  await pane.press({ key: 'pane-refresh' })
+  expect(await headline(pane, 'account')).toBe('stale · Claude Max')
+  expect(await rowText(pane, 'account')).toEqual(account)
+  expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
+  expect(await rowText(pane, 'context')).toEqual(context)
+  expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases · approved 2026-12-10')
+  expect(await rowText(pane, 'plans')).toEqual(plans)
+  w.failRead.clear()
+  w.failUsage = false
+  await pane.press({ key: 'pane-refresh' })
+  expect(await headline(pane, 'account')).toBe('Claude Max')
+  expect(await headline(pane, 'context')).toBe('38% of 1M')
+  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+})
+
 // ---- UX-9: the readings ----
+
+const moved = (w: World, to: string) => {
+  w.dirs.add(to).add(`${to}/.git`)
+  w.files[`${to}/${FOLDER}/2026-12-11-moved.md`] = { text: OTHER('Moved plan'), mtimeMs: NOW }
+  for (const dir of ['docs', 'docs/dforge', FOLDER]) w.dirs.add(`${to}/${dir}`)
+  w.sessionRoot = to
+}
+
+test('a root moved within the session (/cd, a worktree) is followed within a second, plans and repository', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to CSV')
+  moved(w, '/wt')
+  w.detect = detect({ root: '/wt', branch: 'moved' })
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'plans'))[0]).toBe('Moved plan')
+  expect(w.vcsPaths.at(-1)).toBe('/wt')
+  expect((await rowText(pane, 'repo'))[1]).toMatch(/^branch moved · /)
+})
+
+test('a root moved to a folder with no plan drops the old plan, and one within the repository changes nothing', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  w.dirs.add('/repo/packages')
+  w.sessionRoot = '/repo/packages'
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to CSV')
+  w.dirs.add('/empty')
+  w.sessionRoot = '/empty'
+  w.detect = null
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'plans')).toBe('none')
+  expect(await headline(pane, 'repo')).toBe('none')
+})
+
+test('UX-10: with the pane closed the reminder names the plans of the root the session moved to', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000 })
+  await mainStep($)
+  moved(w, '/wt')
+  w.tokens = 300_000
+  await mainStep($)
+  w.tokens = 560_000
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', 'Moved plan')])
+})
+
+test('UX-9: a plan file is read again only when its mtime changes, in the pane and at a step', async ($, on) => {
+  const w = world(on, { tokens: 560_000, files: { [D1]: UNMARKED } })
+  const reads = () => w.calls.filter(call => call === `read /repo/${D1}`).length
+  await opened($)
+  expect(reads()).toBe(1)
+  await w.clock.advance(3000)
+  await mainStep($)
+  await mainStep($)
+  expect(reads()).toBe(1)
+  w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect(reads()).toBe(2)
+})
+
+test('UX-9: a second repository read waits for the one in flight', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const count = (name: string) => w.calls.filter(call => call === name).length
+  const detects = count('vcs.detect')
+  const breakdowns = count('usage breakdown')
+  let release = () => {}
+  w.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const refreshed = pane.press({ key: 'pane-refresh' })
+  for (let i = 0; i < 200 && count('vcs.detect') === detects; i += 1) await pane.find({ key: 'header' })
+  const completed = $.turn.complete(TURN)
+  for (let i = 0; i < 200 && count('usage breakdown') < breakdowns + 2; i += 1) await pane.find({ key: 'header' })
+  for (let i = 0; i < 20; i += 1) await pane.find({ key: 'header' })
+  expect(count('usage breakdown')).toBe(breakdowns + 2)
+  expect(count('vcs.detect')).toBe(detects + 1)
+  w.hold = null
+  release()
+  await refreshed
+  await completed
+  expect(count('vcs.detect')).toBe(detects + 1)
+})
 
 test('UX-9: while placed, the folder each second, the repository every 5 s and at a turn end, the account once', async ($, on) => {
   const w = world(on)
@@ -1129,6 +1276,13 @@ test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves C
   for (let i = 0; i < 10; i += 1) await pane.press({ key: 'budget-raise' })
   expect(w.stored.budget).toBe(90)
   expect(w.toasts.at(-1)).toBe('90% is the most')
+})
+
+test('UX-7: budget presses that overlap each count', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await Promise.all([1, 2, 3].map(() => pane.press({ key: 'budget-lower' })))
+  expect(w.stored.budget).toBe(35)
 })
 
 test('UX-7: a budget at or past compaction is held one step under it, and the settings say so', async ($, on) => {

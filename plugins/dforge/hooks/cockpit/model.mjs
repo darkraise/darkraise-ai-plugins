@@ -130,10 +130,11 @@ export function sessionOf(sessions, current) {
 }
 
 // The items under a heading; a lone item that starts None, Nothing or n/a
-// ("None known.") stands for no items.
+// stands for no items, and beside others one that says only so ("None known. …").
 function countItems(rows, heading) {
   const items = (section(rows, heading) ?? []).map(item).filter(one => one !== undefined);
-  return items.length === 1 && /^(none|nothing|n\/a)(?![\w/])/i.test(items[0].trim()) ? 0 : items.length;
+  const none = items.length === 1 ? /^(none|nothing|n\/a)(?![\w/])/i : /^((none|nothing)( known)?|n\/a)\s*([.,:;—–-]|$)/i;
+  return items.filter(one => !none.test(one.trim())).length;
 }
 
 /** The Handoff card's reading of `<plan>.handoff.md`; null for an empty file. */

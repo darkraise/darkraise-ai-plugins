@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitUsage, CockpitView } from '../../types'
-import { accountFrom } from './account.mjs'
+import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
 import { kTokens } from './meter.mjs'
 import { PLANS_FOLDER, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
@@ -52,6 +52,10 @@ let sessionId = ''
 // Whether the pane was placed at the last tick: a pane placed late is read as on open.
 let wasPlaced = false
 let root = ''
+// The session's root that `root` was found from: /cd and a worktree move it.
+let rootStart = ''
+// The budget presses, one after another, so overlapping ones each count.
+let budgetPress: Promise<void> = Promise.resolve()
 // What the folder looked like at the last reading, so an unchanged one is not reread.
 let signature = ''
 let lastRepoAt = 0
@@ -80,14 +84,31 @@ async function storedMap($: any, key: string): Promise<Record<string, string>> {
 
 // The repository root: the nearest folder at or above the session's root that
 // holds .git, else the session's root.
-async function findRoot($: any): Promise<string> {
-  const start = slash(await $.session.root())
+async function findRoot($: any, start: string): Promise<string> {
   for (let dir = start; ; ) {
     if (await $.fs.exists(`${dir}/.git`).catch(() => false)) return dir
     const parent = dir.replace(/\/[^/]*$/, '')
     if (parent === dir || parent === '' || /^[A-Za-z]:$/.test(dir)) return start
     dir = parent
   }
+}
+
+/** The repository root now. When the session moved to another, the old one's readings are dropped. */
+async function currentRoot($: any): Promise<string> {
+  const start = slash(await $.session.root())
+  if (root !== '' && start === rootStart) return root
+  const found = await findRoot($, start)
+  const left = root
+  root = found
+  rootStart = start
+  if (left !== '' && left !== found) {
+    signature = ''
+    lastRepoAt = 0
+    texts.clear()
+    await update($, snapshotAtom, () => null)
+    await update($, repoAtom, () => null)
+  }
+  return root
 }
 
 async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
@@ -100,17 +121,17 @@ async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
 
 type Listing = { folder: string; files: { name: string; mtimeMs: number }[] }
 
-async function listFolder($: any, folder: string): Promise<Listing> {
-  const entries = await $.fs.list(`${root}/${folder}`)
+async function listFolder($: any, at: string, folder: string): Promise<Listing> {
+  const entries = await $.fs.list(`${at}/${folder}`)
   const files = entries.filter((one: any) => one.kind === 'file').map((one: any) => ({ name: one.name, mtimeMs: one.mtimeMs }))
-  return { folder, files }
+  return { folder: `${at}/${folder}`, files }
 }
 
 async function plansIn($: any, listing: Listing): Promise<{ names: string[]; heads: Record<string, string>; failed: Set<string> }> {
   const heads: Record<string, string> = {}
   const failed = new Set<string>()
   for (const file of listing.files.filter(one => one.name.endsWith('.md'))) {
-    heads[file.name] = await textOf($, `${root}/${listing.folder}/${file.name}`, file.mtimeMs).catch(() => {
+    heads[file.name] = await textOf($, `${listing.folder}/${file.name}`, file.mtimeMs).catch(() => {
       failed.add(file.name)
       return ''
     })
@@ -119,9 +140,9 @@ async function plansIn($: any, listing: Listing): Promise<{ names: string[]; hea
 }
 
 // The plans left in dforge 6.0's folder, which dforge no longer reads (C11).
-async function countOldPlans($: any): Promise<number> {
+async function countOldPlans($: any, at: string): Promise<number> {
   try {
-    return (await plansIn($, await listFolder($, OLD_FOLDER))).names.length
+    return (await plansIn($, await listFolder($, at, OLD_FOLDER))).names.length
   } catch {
     return 0
   }
@@ -131,21 +152,23 @@ const EMPTY = (oldPlans: number): CockpitSnapshot => ({ plans: [], finished: [],
 
 /** Reads the plans folder, docs/dforge/plans under the repository root, and the shown plan's files. */
 async function readFiles($: any, isForced = false): Promise<void> {
-  if (root === '') root = await findRoot($)
+  const at = await currentRoot($)
+  // A reading of a root the session has left since is dropped.
+  const keep = async (value: CockpitSnapshot) => {
+    if (root === at && !same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+  }
   const before = await read($, snapshotAtom)
   let listing: Listing
   try {
-    listing = await listFolder($, PLANS_FOLDER)
+    listing = await listFolder($, at, PLANS_FOLDER)
   } catch {
     // A folder that held the shown plan and can no longer be read keeps its last reading.
     if (before?.shown) {
-      const value = { ...before, isStale: true, shown: { ...before.shown, error: 'not found' } }
-      if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+      await keep({ ...before, isStale: true, shown: { ...before.shown, error: 'not found' } })
       return
     }
     signature = ''
-    const value = EMPTY(await countOldPlans($))
-    if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+    await keep(EMPTY(await countOldPlans($, at)))
     return
   }
   const { names, heads, failed } = await plansIn($, listing)
@@ -168,39 +191,45 @@ async function readFiles($: any, isForced = false): Promise<void> {
     plans.splice(Math.min(Math.max(0, before!.plans.indexOf(lost)), plans.length), 0, lost)
   }
   const finished = entries.filter(one => one.report?.finished).map(one => one.path)
-  const started = (await storedMap($, 'plans'))[root]
+  const started = (await storedMap($, 'plans'))[at]
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   if (path === undefined) {
-    const value = EMPTY(await countOldPlans($))
-    if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+    await keep(EMPTY(await countOldPlans($, at)))
     return
   }
   const name = path.split('/').pop()!
-  const folderPath = `${root}/${PLANS_FOLDER}`
+  const folderPath = listing.folder
+  const last = before?.shown?.path === path ? before.shown : null
   let shown: CockpitShown
 
   try {
     const plan = parsePlan(await textOf($, `${folderPath}/${name}`, byName.get(name)!.mtimeMs))
     const noteName = name.replace(/\.md$/, '.handoff.md')
-    const note = byName.has(noteName) ? parseHandoff(await textOf($, `${folderPath}/${noteName}`, byName.get(noteName)!.mtimeMs).catch(() => '')) : null
+    // A note that cannot be read again keeps its last reading, stale.
+    const noteText = byName.has(noteName) ? await textOf($, `${folderPath}/${noteName}`, byName.get(noteName)!.mtimeMs).catch(() => null) : ''
+    const note = noteText === null ? (last?.note ?? null) : parseHandoff(noteText)
     const reportName = findReport(name, [...byName.keys()], heads)
     let report = null
     if (reportName !== null) {
       report = await textOf($, `${folderPath}/${reportName}`, byName.get(reportName)!.mtimeMs).then(parseReport, () => ({ error: 'could not read' }))
     }
-    shown = { path, plan, error: null, note, report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
+    shown = { path, plan, error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
   } catch {
-    const last = before?.shown?.path === path ? (before?.shown ?? null) : null
     shown = { path, plan: last?.plan ?? null, error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
   }
 
-  const value = { plans, finished, shown, oldPlans: 0, isStale: shown.error !== null }
-  if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+  await keep({ plans, finished, shown, oldPlans: 0, isStale: shown.error !== null || shown.isNoteStale === true })
 }
 
 async function readContext($: any, withBreakdown = false): Promise<void> {
-  const figures = await $.session.usage()
   const before = await read($, contextAtom)
+  let figures: any
+  try {
+    figures = await $.session.usage()
+  } catch (error) {
+    if (before !== null && !before.isStale) await update($, contextAtom, () => ({ ...before, isStale: true }))
+    throw error
+  }
   let compactAt = before?.compactAt ?? null
   if (withBreakdown) {
     try {
@@ -225,17 +254,19 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
 async function readAccount($: any): Promise<void> {
   const home = slash(String((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''))
   const configDir = String((await $.env.get('CLAUDE_CONFIG_DIR')) || '')
+  const before = await read($, accountAtom)
   let file: unknown = null
   try {
     file = JSON.parse(await $.fs.read(`${slash(configDir) || home}/.claude.json`))
   } catch {
-    // No file read: the card is gray, with no limit rows (C7).
+    // Never read: the card is gray, with no limit rows (C7). Read before: that reading stays, stale.
   }
-  const value = accountFrom(file, configDir, home)
+  const value = file === null && before?.isRead ? { ...before, isStale: true } : accountFrom(file, configDir, home)
   if (!same(await read($, accountAtom), value)) await update($, accountAtom, () => value)
 }
 
-// Until the first request goes out: the session's model and the effort setting.
+// The session's model, and the effort the last step sent while that model
+// holds, else the effort setting.
 async function readEngine($: any): Promise<void> {
   let model: string | null = null
   let effort: string | null = null
@@ -251,7 +282,8 @@ async function readEngine($: any): Promise<void> {
     // The first request names it.
   }
   const before = await read($, engineAtom)
-  const value = { model: before?.model ?? model, effort: before?.effort ?? effort }
+  const isHeld = before?.model != null && (model === null || modelName(model) === modelName(before.model))
+  const value = { model: model ?? before?.model ?? null, effort: isHeld ? (before.effort ?? effort) : effort }
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
 }
 
@@ -274,7 +306,11 @@ function readRepo($: any): Promise<void> {
   if (repoRead !== null) return repoRead
   repoRead = (async () => {
     lastRepoAt = await $.clock.now()
-    if (root === '') root = await findRoot($)
+    const at = await currentRoot($)
+    // An answer about a root the session has left since is dropped.
+    const keep = async (value: CockpitRepo) => {
+      if (root === at && !same(await read($, repoAtom), value)) await update($, repoAtom, () => value)
+    }
     const before = await read($, repoAtom)
     let session = null
     try {
@@ -283,14 +319,12 @@ function readRepo($: any): Promise<void> {
       // The name falls back to the origin or the root folder.
     }
     try {
-      const detect = await $.vcs.detect({ path: root })
-      const status = detect === null || isUnknown(detect) ? detect : await $.vcs.status({ path: root })
-      const value = { ...repoFrom(session, detect, status), failed: false }
-      if (!same(await read($, repoAtom), value)) await update($, repoAtom, () => value)
+      const detect = await $.vcs.detect({ path: at })
+      const status = detect === null || isUnknown(detect) ? detect : await $.vcs.status({ path: at })
+      await keep({ ...repoFrom(session, detect, status), failed: false })
     } catch {
       const kept = before !== null && before.state === null && before.repo !== null
-      const value = kept ? { ...before, failed: true } : { ...repoFrom(session, undefined, undefined), failed: false }
-      if (!same(await read($, repoAtom), value)) await update($, repoAtom, () => value)
+      await keep(kept ? { ...before, failed: true } : { ...repoFrom(session, undefined, undefined), failed: false })
     }
   })().finally(() => {
     repoRead = null
@@ -327,10 +361,9 @@ function budgetReminder(tokens: number, line: number, titles: string[]): string 
 
 /** The titles of the plans in flight, in the switcher's order: approved, no report, a phase done or a note. */
 async function plansInFlight($: any): Promise<string[]> {
-  if (root === '') root = await findRoot($)
   let listing: Listing
   try {
-    listing = await listFolder($, PLANS_FOLDER)
+    listing = await listFolder($, await currentRoot($), PLANS_FOLDER)
   } catch {
     return []
   }
@@ -416,6 +449,7 @@ async function checkSession($: any): Promise<boolean> {
   sessionId = id
   signature = ''
   root = ''
+  rootStart = ''
   lastRepoAt = 0
   texts.clear()
   await loadOptions($)
@@ -518,11 +552,15 @@ async function toggleCardShown($: any, key: CardKey): Promise<void> {
 }
 
 // The budget steps by 5%; at an end it stays and a toast says why. The focus stays on the button (UX-7).
-async function stepBudgetBy($: any, by: number, key: string): Promise<void> {
-  const next = stepBudget((await read($, optionsAtom)).budget, by)
-  if ('refused' in next) await $.ui.toast(next.refused)
-  else await setOption($, 'budget', next.budget)
-  await focus($, key)
+function stepBudgetBy($: any, by: number, key: string): Promise<void> {
+  const press = async () => {
+    const next = stepBudget((await read($, optionsAtom)).budget, by)
+    if ('refused' in next) await $.ui.toast(next.refused)
+    else await setOption($, 'budget', next.budget)
+    await focus($, key)
+  }
+  budgetPress = budgetPress.then(press, press)
+  return budgetPress
 }
 
 async function resetOptions($: any): Promise<void> {
@@ -747,12 +785,13 @@ export const register: Register = on => {
     return started
   })
 
-  // A main-loop turn's end: a reply was had, and while placed the context and the repository are read.
+  // A main-loop turn's end: an answered one is a reply, and while placed the context and the repository are read.
   on('turn.complete', async ($, e, next) => {
     const completed = await next(e)
     if (e.agentId === undefined) {
       const usage = await read($, usageAtom)
-      if (!usage.hasReply) await update($, usageAtom, () => ({ ...usage, hasReply: true }))
+      // An interrupted or failed turn is no reply: the limits are still unknown.
+      if (!usage.hasReply && e.reason === 'answer') await update($, usageAtom, () => ({ ...usage, hasReply: true }))
       if (await isPlaced($)) {
         await readContext($, true).catch(() => undefined)
         await readRepo($).catch(() => undefined)
@@ -874,7 +913,7 @@ export const register: Register = on => {
           ? null
           : shown === null
             ? noPlansCard({ oldPlans: snapshot.oldPlans }, width)
-            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan }, width),
+            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan, isNoteStale: shown.isNoteStale }, width),
       verify: readable ? verifyCard({ report: shown!.report, reportPath: shown!.reportPath }, width) : null,
       repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state }, width),
     }

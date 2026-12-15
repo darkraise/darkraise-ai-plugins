@@ -245,6 +245,45 @@ test('dueLines: after the current phase, at the end of an unmarked one, before V
   assert.deepEqual(due(D3a), ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.']);
   assert.equal(due(D3a, parseReport(REPORT_TEXT)), null);
   assert.equal(due(D5), null);
+  // Approved with no phases: in flight by its note, so due at the end of the phase in hand.
+  assert.deepEqual(dueLines({ ...parsePlan(D5), approved: '2026-12-10' }, null), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);
+});
+
+const rowTexts = card => card.rows.map(text);
+
+test('a budget of 20% with compaction at or under it says compaction comes first', () => {
+  const card = (compactAt, budget = 20) => contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget, effective: effectiveBudget(budget, compactAt / 10_000), due: null }, 52);
+  assert.equal(rowTexts(card(180_000)).at(-1), 'compaction first, at 18%');
+  assert.equal(rowTexts(card(200_000)).at(-1), 'compaction first, at 20%');
+  assert.equal(rowTexts(card(650_000, 50)).at(-1), '100k / 1M · budget 500k · 400k left');
+});
+
+test('a compaction point in the budget\'s own cell is drawn in the next one', () => {
+  for (const [width, compactAt] of [[52, 755_000], [36, 760_000]]) {
+    const meter = text(contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget: 75, effective: 75, due: null }, width).rows[0]);
+    assert.equal(cellWidth(meter), width);
+    assert.equal(meter.indexOf('◆'), meter.indexOf('┃') + 1);
+  }
+});
+
+test('more gates than a row holds wrap, every dot and the count kept', () => {
+  for (const width of [52, 36]) {
+    for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
+      const card = verifyCard({ report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' }, width);
+      const rows = rowTexts(card);
+      const gates = rows.slice(rows.findIndex(row => row.startsWith('Gates ')));
+      assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
+      assert.equal([...gates.join('')].filter(ch => ch === '✗').length, fail);
+      assert.ok(gates.at(-1).endsWith(`${pass} of ${pass + fail} pass`), gates.at(-1));
+      assert.ok(gates.every(row => cellWidth(row) <= width && !row.includes('…')));
+    }
+  }
+});
+
+test('Account draws at any width the pane allows, a spend limit included', () => {
+  for (const width of [10, 12, 20]) {
+    for (const kind of ['spend_limit', 'five_hour']) account(width, { limits: [{ kind, percent: 64, resetsAt: NOW + 1000 }] });
+  }
 });
 
 test('the budget held at 20% when compaction comes first says so', () => {
