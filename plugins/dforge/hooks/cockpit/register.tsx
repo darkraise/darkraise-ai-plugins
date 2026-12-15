@@ -1015,6 +1015,26 @@ async function keepLeft($: any, at: string, owner: string): Promise<void> {
   if (leftFiles !== null) await changeRun($, at, now => (isDue(now) ? { ...now, leftFiles } : undefined))
 }
 
+/**
+ * A prompt typed into a stopped run's session starts a turn: what the owner
+ * changed up to now is theirs, what the turn changes is the session's, and its
+ * end keeps a new list.
+ */
+async function takeEdits($: any): Promise<void> {
+  if (held === null) return
+  const { root: at, owner } = held
+  const isDue = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner && run.leftFiles !== undefined
+  const run = await readRun($, at)
+  if (!isDue(run)) return
+  const changes = await ownerFilesAt($, at, run.plan)
+  if (changes === null) return
+  await changeRun($, at, now => {
+    if (!isDue(now)) return undefined
+    const { leftFiles: _, ...rest } = withOwnerEdits(now, changes)
+    return rest
+  })
+}
+
 /** The line under the prompt, in the run's own session. */
 async function showRun($: any, run: CockpitRun): Promise<string> {
   const plan = held === null ? null : await planAt($, held.root, run.plan)
@@ -1602,7 +1622,10 @@ export const register: Register = on => {
   // not, the context and the budget the model is told of (UX-10). Every loop's
   // requests, a subagent's too, count into the tokens.
   on('turn.step', async function* ($, e, next) {
+    let taking: Promise<void> | undefined
     if (e.agentId === undefined) {
+      // The turn's first request: its tools wait for the answer, and so for this.
+      if (!isTurnLive) taking = takeEdits($).catch(() => undefined)
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
       ended = null
@@ -1612,6 +1635,7 @@ export const register: Register = on => {
     const deciding = e.agentId === undefined ? stepped($, e).catch(() => undefined) : undefined
     const answered = yield* next(e)
     await deciding
+    await taking
     if (answered.usage) await countTokens($, answered.usage).catch(() => undefined)
     return answered
   })
