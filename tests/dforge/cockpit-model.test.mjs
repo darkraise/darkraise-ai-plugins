@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { accountFrom, accountKey } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import {
   currentPhase,
   findReport,
   isFinished,
+  isInFlight,
   isPlan,
   parseHandoff,
   parsePlan,
@@ -17,7 +19,20 @@ import {
   reportSummary,
   sessionOf,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { DEFAULTS, ESCAPE_FOCUS, cleanFolder, escapeStep, optionsFrom, toggleCard } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { repoFrom, repoName } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import {
+  CARD_ORDER,
+  DEFAULTS,
+  DEFAULT_OPTIONS,
+  ESCAPE_FOCUS,
+  cleanFolder,
+  effectiveBudget,
+  escapeStep,
+  optionsFrom,
+  readOptions,
+  stepBudget,
+  toggleCard,
+} from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
 const crlf = text => text.replace(/\n/g, '\r\n');
@@ -284,4 +299,111 @@ test('settings: after each Escape step the focus lands on the control that led i
   const pane = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
   for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"`));
   assert.match(pane, /ESCAPE_FOCUS\[step\]/);
+});
+
+// ---- Version 2 ----
+
+test('isInFlight: approved, no report, and a phase marked done or a handoff note', () => {
+  const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
+  const report = parseReport(fixture('export-csv.verify.md'));
+  const unapproved = parsePlan(D1.replace('**Approved:** 2026-12-10', '**Approved:** <filled at approval>'));
+  assert.equal(isInFlight(parsePlan(D1), null, false), true);
+  assert.equal(isInFlight(parsePlan(D1), null, true), true);
+  assert.equal(isInFlight(parsePlan(D1u), null, false), false);
+  assert.equal(isInFlight(parsePlan(D1u), null, true), true);
+  assert.equal(isInFlight(unapproved, null, true), false);
+  assert.equal(isInFlight(parsePlan(D3a), null, false), true);
+  assert.equal(isInFlight(parsePlan(D3a), report, false), false);
+  assert.equal(isInFlight(parsePlan(D3a), { error: 'No "## Asked items" table' }, true), false);
+  assert.equal(isInFlight(parsePlan(fixture('not-approved.md')), null, true), false);
+});
+
+test('options 2: the cards in their fixed order, the defaults, and every old key ignored', () => {
+  assert.deepEqual(CARD_ORDER, ['account', 'context', 'plans', 'verify', 'repo']);
+  assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50 });
+  assert.deepEqual(readOptions({}), DEFAULT_OPTIONS);
+  const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
+  assert.deepEqual(readOptions(old), { ...DEFAULT_OPTIONS, limits: false, openAtStart: 'never', collapsed: ['context'] });
+});
+
+test('options 2: bad values read as their defaults', () => {
+  const bad = { hidden: 'repo', limits: 'yes', openAtStart: 'sometimes', collapsed: [1, 'nope'], budget: '40' };
+  assert.deepEqual(readOptions(bad), DEFAULT_OPTIONS);
+  assert.deepEqual(readOptions({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
+  assert.deepEqual(readOptions({ hidden: [...CARD_ORDER] }).hidden, [], 'every card hidden shows them all');
+  for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(readOptions({ budget }).budget, 50, String(budget));
+  for (const budget of [20, 35, 90]) assert.equal(readOptions({ budget }).budget, budget);
+});
+
+test('stepBudget: 5% steps from 20 to 90, refused at either end', () => {
+  assert.deepEqual(stepBudget(50, -5), { budget: 45 });
+  assert.deepEqual(stepBudget(50, 5), { budget: 55 });
+  assert.deepEqual(stepBudget(25, -5), { budget: 20 });
+  assert.deepEqual(stepBudget(20, -5), { refused: '20% is the least' });
+  assert.deepEqual(stepBudget(85, 5), { budget: 90 });
+  assert.deepEqual(stepBudget(90, 5), { refused: '90% is the most' });
+});
+
+test('effectiveBudget: the setting, held one step under compaction, never under 20%', () => {
+  assert.equal(effectiveBudget(50, null), 50);
+  assert.equal(effectiveBudget(90, undefined), 90);
+  assert.equal(effectiveBudget(50, 65), 50);
+  assert.equal(effectiveBudget(70, 65), 60);
+  assert.equal(effectiveBudget(90, 80), 75);
+  assert.equal(effectiveBudget(80, 80), 75, 'a budget at compaction is held under it');
+  assert.equal(effectiveBudget(75, 80), 75);
+  assert.equal(effectiveBudget(90, 83.4), 80);
+  assert.equal(effectiveBudget(50, 25), 20, 'compaction at 25% holds it at the least');
+  assert.equal(effectiveBudget(50, 10), 20);
+  assert.equal(effectiveBudget(20, 100), 20);
+});
+
+test('accountFrom: a login, no login, no file, and a long email', () => {
+  const home = 'C:\\Users\\dev';
+  const full = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', home);
+  assert.equal(full.email, 'dev@example.com');
+  assert.equal(full.plan, 'Claude Max');
+  assert.equal(full.billing, 'stripe_subscription');
+  assert.equal(full.hasLogin, true);
+  assert.equal(full.isRead, true);
+  assert.equal(full.key, '~/.claude');
+  assert.equal(full.color, '#ffaf5f');
+  const none = accountFrom({ numStartups: 1 }, 'D:/work/.claude-api', home);
+  assert.deepEqual([none.email, none.plan, none.hasLogin, none.isRead, none.key], [null, null, false, true, 'D:/work/.claude-api']);
+  const unread = accountFrom(null, '', home);
+  assert.deepEqual([unread.email, unread.plan, unread.hasLogin, unread.isRead, unread.key], [null, null, false, false, '~/.claude']);
+  const long = 'a.very.long.address.for.the.worst.case@example-company.com';
+  assert.equal(accountFrom({ oauthAccount: { emailAddress: long, planDisplayName: '' } }, '', home).email, long);
+  assert.equal(accountFrom({ oauthAccount: { emailAddress: long, planDisplayName: '' } }, '', home).plan, null);
+  assert.equal(accountKey('C:\\Users\\dev\\.claude-work\\', home), '~/.claude-work');
+});
+
+const REPO = { root: 'C:/src/orders', remote: 'git@github.com:acme/orders.git', internal: false, name: null };
+const WORKING = { vcs: 'git', root: 'C:/src/orders', mainRoot: null, revision: 'a1b2c3d4e5f6', branch: 'main', defaultBranch: 'main', remote: null };
+
+test('repoFrom: a reading of every Repo state', () => {
+  assert.deepEqual(repoFrom(null, null, null), { repo: null, state: 'none' });
+  assert.deepEqual(repoFrom(REPO, null, null), { repo: null, state: 'none' });
+  assert.deepEqual(repoFrom(REPO, undefined, undefined), { repo: { name: 'acme/orders' }, state: 'reading' });
+  assert.deepEqual(repoFrom(REPO, WORKING, undefined), { repo: { name: 'acme/orders' }, state: 'reading' });
+  assert.deepEqual(repoFrom(REPO, { unknown: 'untrusted' }, { unknown: 'untrusted' }), { repo: { name: 'acme/orders' }, state: 'untrusted' });
+  assert.deepEqual(repoFrom(REPO, WORKING, { unknown: 'untrusted' }), { repo: { name: 'acme/orders' }, state: 'untrusted' });
+  const status = {
+    changes: ['modified', 'modified', 'added', 'deleted', 'untracked', 'conflict'].map((state, i) => ({ path: `f${i}`, state })),
+    unpublished: 2,
+  };
+  assert.deepEqual(repoFrom(REPO, WORKING, status), {
+    repo: { name: 'acme/orders', branch: 'main', revision: 'a1b2c3d4e5f6', unpublished: 2, counts: { conflict: 1, modified: 2, added: 1, deleted: 1, untracked: 1 } },
+    state: null,
+  });
+  const detached = repoFrom(REPO, { ...WORKING, branch: null }, { changes: [], unpublished: 0 }).repo;
+  assert.equal(detached.branch, null);
+  assert.equal(detached.revision, 'a1b2c3d4e5f6');
+});
+
+test('repoFrom: the name is the engine\'s, else owner/name from the origin, else the root folder', () => {
+  assert.equal(repoFrom({ ...REPO, internal: true, name: 'acme/shop' }, undefined, undefined).repo.name, 'acme/shop');
+  assert.equal(repoFrom({ ...REPO, remote: null }, undefined, undefined).repo.name, 'orders');
+  assert.equal(repoFrom(null, WORKING, { changes: [], unpublished: 0 }).repo.name, 'orders', 'detect alone still names it');
+  assert.equal(repoName('https://host/group/sub/repo.git/', 'C:/x'), 'sub/repo');
 });

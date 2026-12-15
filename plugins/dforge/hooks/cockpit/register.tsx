@@ -10,7 +10,7 @@ import {
   NARROW,
   TITLES,
   clockText,
-  contextCard,
+  contextCardV1 as contextCard,
   emptyPlanCard,
   handoffCard,
   logCard,
@@ -18,7 +18,7 @@ import {
   planCard,
   switcherText,
   unreadPlanCard,
-  verifyCard,
+  verifyCardV1 as verifyCard,
   wrap,
 } from './view.mjs'
 
