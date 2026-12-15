@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 import { accountFrom, accountKey } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import {
+  closedOrder,
   currentPhase,
+  currentPhases,
   findReport,
-  isFinished,
+  isClosed,
   isInFlight,
   isPlan,
   parseHandoff,
@@ -55,17 +57,19 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
     assert.deepEqual(plan.panel, { confirmed: 3, refuted: 1 });
     assert.equal(plan.approved, '2026-12-10');
     assert.deepEqual(plan.phases, [
-      { n: 1, name: 'Parse the order query', done: true },
-      { n: 2, name: 'Column mapping', done: true },
-      { n: 3, name: 'Streaming writer', done: false },
-      { n: 4, name: 'Download button', done: false },
+      { n: 1, name: 'Parse the order query', done: true, building: null },
+      { n: 2, name: 'Column mapping', done: true, building: null },
+      { n: 3, name: 'Streaming writer', done: false, building: null },
+      { n: 4, name: 'Download button', done: false, building: null },
     ]);
     assert.equal(plan.marked, true);
     assert.deepEqual(plan.sessions, [
-      { k: 1, phases: [1, 2] },
-      { k: 2, phases: [3, 4] },
-      { k: 3, phases: 'verify' },
+      { k: 1, phases: [1, 2], parallel: false },
+      { k: 2, phases: [3, 4], parallel: false },
+      { k: 3, phases: 'verify', parallel: false },
     ]);
+    assert.equal(plan.closed, null);
+    assert.equal(plan.worktree, null);
     assert.equal('log' in plan, false);
     assert.deepEqual(plan.problems, []);
   }
@@ -119,18 +123,72 @@ test('currentPhase is the first phase not done, or built when every one is', () 
 
 test('sessionOf finds the session that holds the current phase, or the Verify session once built', () => {
   const plan = parsePlan(D1);
-  assert.deepEqual(sessionOf(plan.sessions, 3), { k: 2, of: 3, phases: [3, 4] });
-  assert.deepEqual(sessionOf(plan.sessions, 1), { k: 1, of: 3, phases: [1, 2] });
-  assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 3, of: 3, phases: 'verify' });
+  assert.deepEqual(sessionOf(plan.sessions, 3), { k: 2, of: 3, phases: [3, 4], parallel: false });
+  assert.deepEqual(sessionOf(plan.sessions, 1), { k: 1, of: 3, phases: [1, 2], parallel: false });
+  assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 3, of: 3, phases: 'verify', parallel: false });
   assert.equal(sessionOf(plan.sessions, null), null);
   assert.equal(sessionOf([], 3), null);
   const rework = parsePlan(fixture('importer-rework.md'));
-  assert.deepEqual(sessionOf(rework.sessions, 6), { k: 3, of: 5, phases: [5, 6, 7] });
+  assert.deepEqual(sessionOf(rework.sessions, 6), { k: 3, of: 5, phases: [5, 6, 7], parallel: false });
   assert.deepEqual(parsePlan('# T\n## Sessions\n\nSession 1: phase 1 · Session 2: phases 2, 3 · Session 3: Verify\n').sessions, [
-    { k: 1, phases: [1] },
-    { k: 2, phases: [2, 3] },
-    { k: 3, phases: 'verify' },
+    { k: 1, phases: [1], parallel: false },
+    { k: 2, phases: [2, 3], parallel: false },
+    { k: 3, phases: 'verify', parallel: false },
   ]);
+});
+
+const closedBy = line => parsePlan(`# T\n\n**Asked:** 1. One\n**Approved:** 2026-12-01\n${line}\n`).closed;
+
+test('a Closed line gives its date and why; the template\'s placeholder and an empty one close nothing', () => {
+  assert.deepEqual(closedBy('**Closed:** 2026-12-14 — accepted with 1 gap'), { date: '2026-12-14', why: 'accepted with 1 gap' });
+  assert.deepEqual(closedBy('**Closed:** 2026-12-14 - given up'), { date: '2026-12-14', why: 'given up' });
+  assert.deepEqual(closedBy('**Closed:** 2026-12-14'), { date: '2026-12-14', why: '' });
+  assert.deepEqual(closedBy('**Closed:** given up by the owner'), { date: null, why: 'given up by the owner' });
+  for (const line of ['**Closed:** <filled when the owner accepts the report>', '**Closed:**', '']) assert.equal(closedBy(line), null, line);
+});
+
+test('a Worktree line gives the folder under the main checkout', () => {
+  const at = line => parsePlan(`# T\n**Asked:** 1. One\n${line}\n`).worktree;
+  assert.equal(at('**Worktree:** .claude/worktrees/export-csv'), '.claude/worktrees/export-csv');
+  assert.equal(at('**Worktree:** `.claude\\worktrees\\export-csv\\`'), '.claude/worktrees/export-csv');
+  assert.equal(at('**Worktree:** <path>'), null);
+});
+
+const phasesOf = (...headings) => parsePlan(`# T\n\n## Phases\n\n${headings.map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n`);
+
+test('a phase marked building says from which commit, and its mark is no part of its name', () => {
+  const plan = phasesOf('A (done)', 'B (building from 1a2b3c4)', 'C (building)', 'D (building from main)', 'E (building from 1a2b3c4) (done)', 'F (a building)');
+  assert.deepEqual(plan.phases, [
+    { n: 1, name: 'A', done: true, building: null },
+    { n: 2, name: 'B', done: false, building: '1a2b3c4' },
+    { n: 3, name: 'C', done: false, building: true },
+    { n: 4, name: 'D', done: false, building: true },
+    { n: 5, name: 'E', done: true, building: null },
+    { n: 6, name: 'F (a building)', done: false, building: null },
+  ]);
+  assert.equal(phasesOf('A (building from 1a2b3c4)', 'B').marked, true, 'the first phase in hand is progress too');
+});
+
+test('currentPhases: every phase marked building, else the first not done', () => {
+  const of = (...headings) => currentPhases(phasesOf(...headings).phases);
+  assert.deepEqual(of('A (done)', 'B (building from 1a2b3c4)', 'C (building from 1a2b3c4)', 'D'), [2, 3]);
+  assert.deepEqual(of('A (done)', 'B', 'C (building from 1a2b3c4)'), [3]);
+  assert.deepEqual(of('A (done)', 'B', 'C'), [2]);
+  assert.deepEqual(of('A (done)', 'B (done)'), []);
+  assert.deepEqual(of('A', 'B'), []);
+  assert.deepEqual(currentPhases(null), []);
+  assert.equal(currentPhase(phasesOf('A (done)', 'B', 'C (building from 1a2b3c4)').phases), 3);
+  assert.equal(currentPhase(phasesOf('A (building from 1a2b3c4)', 'B').phases), 1);
+});
+
+test('a session of parallel phases is told from one that builds them in order', () => {
+  const { sessions } = parsePlan('# T\n## Sessions\n\nSession 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: Verify — each ends with a handoff note\n');
+  assert.deepEqual(sessions, [
+    { k: 1, phases: [1], parallel: false },
+    { k: 2, phases: [2, 3, 4], parallel: true },
+    { k: 3, phases: 'verify', parallel: false },
+  ]);
+  assert.deepEqual(sessionOf(sessions, 3), { k: 2, of: 3, phases: [2, 3, 4], parallel: true });
 });
 
 test('the 92-character title and the CRLF importer plan read whole', () => {
@@ -234,25 +292,60 @@ test('parseReport counts the asked rows by result and the gates by pass', () => 
     assert.equal(report.rows.length, 6);
     assert.deepEqual(report.rows[4], { n: 5, asked: 'Excel opens the file', result: 'not verified' });
     assert.deepEqual(report.rows[5], { n: 6, asked: 'Export over 1M rows', result: 'gap' });
-    assert.deepEqual(report.gates, { pass: 3, fail: 0 });
-    assert.deepEqual(reportSummary(report), { done: 4, notVerified: 1, gap: 1, total: 6, gatesPass: 3, gatesTotal: 3, finished: false });
-    assert.equal(isFinished(report), false);
+    assert.deepEqual(report.gates, { pass: 3, fail: 0, ci: 0 });
+    assert.deepEqual(reportSummary(report), { done: 4, notVerified: 1, gap: 1, total: 6, gatesPass: 3, gatesOnCi: 0, gatesTotal: 3, finished: false });
   }
-  const clean = parseReport(fixture('export-csv.verify.md').replace(/not verified/, 'done and checked').replace(/\| gap \|/, '| done and checked |').replace('| pass | 12 s', '| fail | 12 s'));
-  assert.deepEqual(clean.gates, { pass: 2, fail: 1 });
-  assert.equal(isFinished(clean), true);
   assert.deepEqual(parseReport('# Verification: x\n\nno table'), { error: 'No "## Asked items" table' });
-  assert.equal(isFinished({ error: 'x' }), false);
+});
+
+const gates = (...rows) => ['# Verification: x', '', '## Asked items', '', '| # | Asked | Result | Evidence |', '|---|---|---|---|', '| 1 | One | done and checked | a |', '', '## Gates', '', '| Gate | Command | Result | Time |', '|---|---|---|---|', ...rows].join('\n');
+
+test('gates: known failures only is a pass, one left to CI is neither, and a row that says none is no gate', () => {
+  const of = (...results) => parseReport(gates(...results.map((one, i) => `| G${i} | \`x\` | ${one} | 1 s |`))).gates;
+  assert.deepEqual(of('pass', 'pass, known failures only', 'pass: 198', '**pass**'), { pass: 4, fail: 0, ci: 0 });
+  assert.deepEqual(of('on CI', '`on CI`', 'On CI: run 12'), { pass: 0, fail: 0, ci: 3 });
+  assert.deepEqual(of('fail (also at base: yes)', 'not run to the end', ''), { pass: 0, fail: 3, ci: 0 });
+  assert.deepEqual(of('none', 'n/a'), { pass: 0, fail: 0, ci: 0 });
+  assert.deepEqual(parseReport(gates('| None | | | |')).gates, { pass: 0, fail: 0, ci: 0 });
+  assert.deepEqual(parseReport(gates('| Nonesuch suite | `x` | fail | |')).gates, { pass: 0, fail: 1, ci: 0 });
+});
+
+test('isClosed: by its line, whatever the report says, or by a report that is clean', () => {
+  const open = parsePlan(D3a);
+  const closed = parsePlan(D3a.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Closed:** 2026-12-14 — accepted with 1 gap'));
+  const withGap = parseReport(fixture('export-csv.verify.md'));
+  const clean = (...rows) => parseReport(gates(...rows));
+  assert.equal(isClosed(open, null), false);
+  assert.equal(isClosed(closed, null), true);
+  assert.equal(isClosed(closed, withGap), true);
+  assert.equal(isClosed(open, withGap), false);
+  assert.equal(isClosed(open, clean('| G | x | pass, known failures only | |')), true);
+  assert.equal(isClosed(open, clean()), true, 'a plan with no gates');
+  assert.equal(isClosed(open, clean('| G | x | fail | |')), false);
+  assert.equal(isClosed(open, clean('| G | x | pass | |', '| H | x | on CI | |')), false);
+  assert.equal(isClosed(open, { error: 'x' }), false);
+  assert.equal(isClosed(open, parseReport('# Verification: x\n\n## Asked items\n')), false, 'a report of nothing closes nothing');
+});
+
+test('closedOrder: by the day closed, newest first, then by the time of the file that closed it', () => {
+  const at = (day, hour) => Date.parse(`${day}T${hour}:00:00Z`);
+  const order = closedOrder([
+    { path: 'a.md', closedOn: '2026-12-10', closedAt: at('2026-12-15', '12') },
+    { path: 'b.md', closedOn: '2026-12-14', closedAt: at('2026-12-14', '09') },
+    { path: 'c.md', closedOn: null, closedAt: at('2026-12-14', '15') },
+    { path: 'd.md', closedOn: null, closedAt: at('2026-12-01', '15') },
+  ]);
+  assert.deepEqual(order, ['c.md', 'b.md', 'a.md', 'd.md']);
 });
 
 test('planOrder: plans with a note first (newest note first), then those with no report, then the rest', () => {
   const order = planOrder([
     { path: 'a.md', mtimeMs: 50 },
     { path: 'b.md', mtimeMs: 10, noteMtimeMs: 20 },
-    { path: 'c.md', mtimeMs: 90, report: { finished: true } },
+    { path: 'c.md', mtimeMs: 90, report: {} },
     { path: 'd.md', mtimeMs: 5, noteMtimeMs: 70 },
     { path: 'e.md', mtimeMs: 60 },
-    { path: 'f.md', mtimeMs: 99, report: { finished: false } },
+    { path: 'f.md', mtimeMs: 99, report: {} },
   ]);
   assert.deepEqual(order, ['d.md', 'b.md', 'e.md', 'a.md', 'f.md', 'c.md']);
 });
@@ -291,7 +384,7 @@ test('settings: after each Escape step the focus lands on the control that led i
   assert.match(pane, /ESCAPE_FOCUS\[view\]/);
 });
 
-test('isInFlight: approved, no report, and a phase marked done or a handoff note', () => {
+test('isInFlight: approved, not closed, no report, and a phase marked or a handoff note', () => {
   const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
   const report = parseReport(fixture('export-csv.verify.md'));
   const unapproved = parsePlan(D1.replace('**Approved:** 2026-12-10', '**Approved:** <filled at approval>'));
@@ -304,6 +397,8 @@ test('isInFlight: approved, no report, and a phase marked done or a handoff note
   assert.equal(isInFlight(parsePlan(D3a), report, false), false);
   assert.equal(isInFlight(parsePlan(D3a), { error: 'No "## Asked items" table' }, true), false);
   assert.equal(isInFlight(parsePlan(fixture('not-approved.md')), null, true), false);
+  assert.equal(isInFlight(parsePlan(D1u.replace('Parse the order query', 'Parse the order query (building from 1a2b3c4)')), null, false), true);
+  assert.equal(isInFlight(parsePlan(D1.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Closed:** 2026-12-14 — given up')), null, true), false);
 });
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
