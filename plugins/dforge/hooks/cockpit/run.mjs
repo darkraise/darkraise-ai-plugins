@@ -79,6 +79,9 @@ function lastLine(answer) {
   return (rows[rows.length - 1] ?? '').replace(/^[`*_]+|[`*_]+$/g, '').trim();
 }
 
+// The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
+const MOVED = { act: 'stop', kind: 'moved' };
+
 /**
  * What follows a main turn that ended, the session idle (D4): the first rule
  * that fits. `seen` is the turn's ending and what stands beside the plan.
@@ -90,13 +93,13 @@ export function decide(run, seen) {
   if (seen.reason !== 'answer') {
     if (seen.limit !== null) return { act: 'stop', kind: 'limit', limit: seen.limit.kind, resetsAt: seen.limit.resetsAt };
     if (seen.isContextFull) return { act: 'stop', kind: 'context' };
+    if (seen.isMoved) return MOVED;
     return run.retries >= 2 ? { act: 'stop', kind: 'error' } : { act: 'retry' };
   }
   const line = lastLine(seen.answer);
   const stopped = /^Auto run stopped:\s*(.*)$/.exec(line);
   if (stopped) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stopped[1]) || 'it gave no reason', REASON) };
-  // The next session, or a nudged one, would build in a checkout that is not the run's (D16).
-  if (seen.isMoved) return { act: 'stop', kind: 'moved' };
+  if (seen.isMoved) return MOVED;
   if (/^Handoff ready:/.test(line)) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };

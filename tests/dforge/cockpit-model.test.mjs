@@ -345,7 +345,7 @@ test('isClosed: by its line, whatever the report says, or by a report that is cl
 });
 
 test('closedOrder: by the day closed, newest first, then by the time of the file that closed it', () => {
-  const at = (day, hour) => Date.parse(`${day}T${hour}:00:00Z`);
+  const at = (day, hour) => Date.parse(`${day}T${hour}:00:00`);
   const order = closedOrder([
     { path: 'a.md', closedOn: '2026-12-10', closedAt: at('2026-12-15', '12') },
     { path: 'b.md', closedOn: '2026-12-14', closedAt: at('2026-12-14', '09') },
@@ -353,6 +353,28 @@ test('closedOrder: by the day closed, newest first, then by the time of the file
     { path: 'd.md', closedOn: null, closedAt: at('2026-12-01', '15') },
   ]);
   assert.deepEqual(order, ['c.md', 'b.md', 'a.md', 'd.md']);
+});
+
+test("closedOrder: a report closes its plan on the owner's day, as a Closed line does, not on that of UTC", t => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = 'Asia/Ho_Chi_Minh';
+  const order = closedOrder([
+    { path: 'by-line.md', closedOn: '2026-12-15', closedAt: Date.parse('2026-12-15T01:00:00+07:00') },
+    { path: 'by-report.md', closedOn: null, closedAt: Date.parse('2026-12-15T05:00:00+07:00') },
+  ]);
+  assert.deepEqual(order, ['by-report.md', 'by-line.md']);
+});
+
+test("parsePlan: a plan's own fields stand above its first section; the same words in its body are text", () => {
+  const body = '\n## Design decisions\n\nThe lines read:\n**Worktree:** .claude/worktrees/x\n**Closed:** 2026-12-14 — accepted\n';
+  const plan = parsePlan(`# T\n\n**Asked:** 1. One\n**Approved:** 2026-12-01\n${body}`);
+  assert.deepEqual([plan.worktree, plan.closed], [null, null]);
+  const own = parsePlan(`# T\n\n**Asked:** 1. One\n**Approved:** 2026-12-01\n**Closed:** 2026-12-13 — given up\n**Worktree:** .claude/worktrees/own\n${body}`);
+  assert.deepEqual([own.worktree, own.closed], ['.claude/worktrees/own', { date: '2026-12-13', why: 'given up' }]);
 });
 
 test('planOrder: plans with a note first (newest note first), then those with no report, then the rest', () => {
