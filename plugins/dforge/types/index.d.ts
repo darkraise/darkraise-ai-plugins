@@ -18,8 +18,32 @@ export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number } }
   | { error: string }
 
-/** The cards, the settings, or the settings' Reset question. */
-export type CockpitView = 'cards' | 'settings' | 'reset'
+/** The cards, the settings, the settings' Reset question, or the auto run's question. */
+export type CockpitView = 'cards' | 'settings' | 'reset' | 'run'
+
+/** The auto run's question: start on a plan, or go on with a stopped run, or why neither can be. */
+export type CockpitAsk = {
+  plan: string
+  title: string
+  /** The phases still to build and the sessions they take; null when the plan cannot be read. */
+  left: string | null
+  branch: string | null
+  /** The commit, for a checkout on no branch. */
+  revision: string | null
+  /** How many files have uncommitted changes; null when the checkout does not say. */
+  changes: number | null
+  mode: string | null
+  refused: string | null
+  /** How a stopped run can go on; null when the question is a first start. */
+  ways: { here: boolean; fresh: true } | null
+  /** Why that run stopped, how many sessions it had, and the choices it took. */
+  kind: CockpitRunStop | null
+  sessions: number
+  choices: CockpitChoice[]
+}
+
+/** A choice an auto run took for the owner, as the plan's Log names it. */
+export type CockpitChoice = { n: number; name: string }
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
@@ -40,6 +64,7 @@ export type CockpitShown = {
   /** The plan's path from the repository root, with forward slashes. */
   path: string
   plan: Plan | null
+  choices: CockpitChoice[]
   /** Why the plan could not be read; its last reading stays in `plan`. */
   error: string | null
   note: Handoff | null
@@ -117,6 +142,53 @@ export type CockpitRepo = {
  */
 export type CockpitHandoff = { told: boolean; noted: number | null }
 
+/** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'owner'
+
+/** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
+export type CockpitRun = {
+  /** The plan's path from the repository root. */
+  plan: string
+  /** The session that builds now, or built last. */
+  owner: string
+  /** When that session last said it is there. */
+  stampedAt: number
+  state: 'running' | 'waiting' | 'stopped' | 'finished'
+  /** What a waiting run waits for, in the engine's words. */
+  waitingFor?: string
+  kind?: CockpitRunStop
+  /** The session's own reason, cut and cleaned: shown, never put in a prompt. */
+  reason?: string
+  /** The full usage window, and its reset. */
+  limit?: string
+  resetsAt?: number | null
+  /** How the last turn that was no answer ended, as it came: what a real usage limit looks like is not known yet (D7). */
+  ending?: { reason: string; text: string; limits: { kind: string; percent: number }[] }
+  /** Stopped with a turn still running in its session, which stamps it until that turn ends. */
+  isTurnOn?: true
+  planned: number
+  cap: number
+  sessions: { id: string; startedAt?: number; tokens?: number; usd?: number }[]
+  /** The phases marked done and the head at the last hand-off, or at the start. */
+  phasesDone: number
+  head: string | null
+  /** What was uncommitted when a stopped run's session last worked: anything since is the owner's. */
+  leftFiles?: string[]
+  /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
+  ownerFiles: string[]
+  retries: number
+  nudged: boolean
+}
+
+/** The repository's auto run as the pane draws it. */
+export type CockpitShownRun = {
+  run: CockpitRun
+  /** Another session builds it now. */
+  isElsewhere: boolean
+  /** This session builds or built it, and its turn still runs. */
+  isTurnRunning: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     dforge: {
@@ -132,7 +204,10 @@ declare module 'claude-code' {
       remote: CockpitRemote
       repo: CockpitRepo | null
       minute: number
+      theme: string | null
       handoff: CockpitHandoff
+      ask: Shaped<CockpitAsk | null>
+      run: CockpitShownRun | null
     }
   }
 }

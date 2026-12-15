@@ -47,7 +47,9 @@ flow you cannot drive goes on the owner's demo list with exact steps.
 
 Write the report next to the plan as `<plan>.verify.md`
 (`2026-05-02-export.md` gets `2026-05-02-export.verify.md`), with
-[report-template.md](report-template.md).
+[report-template.md](report-template.md). After an auto run it opens with the
+`## Choices made for the owner` table, one row per `Owner choice` line of the
+plan's Log, its effects checked against the diff; so does your last message.
 Every asked item gets exactly one row:
 
 - **Done and checked:** the evidence (test name, command and its result,

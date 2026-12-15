@@ -1,10 +1,13 @@
+import type { CockpitAsk } from '../../types'
 import type { Account, RemoteClient } from './account.mjs'
 import type { TrackMark } from './meter.mjs'
-import type { Current, Handoff, Phase, Plan, Report } from './model.mjs'
+import type { Choice, Current, Handoff, Phase, Plan, Report } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
+import type { Run as RunRecord } from './run.mjs'
 
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
-export type Card = { key: string; title: string; color: string; headline: Run[]; rows: Run[][] }
+/** Some cells of a row; with `button`, the button of that label, drawn in their place. */
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
+export type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | null }
 export type Remote = { clients: readonly RemoteClient[]; setting: string | null }
@@ -12,24 +15,31 @@ export type Remote = { clients: readonly RemoteClient[]; setting: string | null 
 export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
 
+/** The auto run as Plans shows it: one the plan can have, or the plan's own. */
+export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean }
+
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
+export const ICONS: Record<string, string>
 export const NARROW: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
 export function switcherText(index: number, count: number, isFinished?: boolean): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
-export function withoutControls<T>(value: T): T
-export function wrapRuns(runs: Run[], width: number): Run[][]
+export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
   input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: Remote | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
 ): Card
-export function meterRow(label: string, share: number, color: string, width: number, marks?: TrackMark[], markColors?: Record<string, string>): Run[]
-export function tokensText(tokens: TokenCounts | null): string | null
+export function meterRow(label: string, share: number, ramp: 'heat' | 'flow', width: number, marks?: TrackMark[], full?: number): Run[]
+export function tokenParts(tokens: TokenCounts | null): Run[][]
 export function dueLines(plan: Plan, report: Report | null): [string, string] | null
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean }, width: number): Card
+export function runButtons(run: AutoRun): string[]
+export function leftWords(plan: Plan): string
+export function askFocus(ask: CockpitAsk): string
+export function askRows(ask: CockpitAsk, width: number): Run[][]
 export function noPlansCard(input: { oldPlans: number }, width: number): Card
 export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card

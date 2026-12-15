@@ -4,7 +4,8 @@ Plan, mock up, build and verify. dforge puts the effort at the two ends of a
 piece of work: a good plan going in, a verified result coming out. The build
 between them is the session's, under a short set of rules. No scripts and no
 ledgers: the skills are plain Markdown and work in any agent that reads skills.
-On Claude Code a read-only [cockpit](#cockpit) shows the plan in hand.
+On Claude Code a [cockpit](#cockpit) shows the plan in hand, and can run it
+from session to session on its own.
 
 ## The four steps
 
@@ -22,7 +23,8 @@ one session filling its context.
 
 ## Cockpit
 
-On Claude Code, dforge has a read-only pane over the work in hand.
+On Claude Code, dforge has a pane over the work in hand. It only reads, except
+for an [auto run](#auto-run) you start.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -34,8 +36,13 @@ the planning and handoff skills write to, and draws four cards in this order:
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
+
+Each kind of row has its own icon and colour, dark or light by the session's
+theme; a usage bar warms from green to red, a progress bar goes from blue to
+green, and every state also has its own glyph or word. The pane never holds the
+session: it reads after a turn has ended and beside the model's requests.
 
 With several plans, `[` and `]` step through them, plans with a handoff note
 first. A card's title folds it; `s` opens the settings, `r` reads again. The
@@ -56,6 +63,45 @@ The pane lists and reads files and asks the session for its usage and the
 repository's status: it writes no file and runs no process. Codex loads the
 skills alone.
 
+### Auto run
+
+An auto run builds an approved plan over as many fresh sessions as it takes.
+Each session works by the same rules as an attended one, hands off with a note
+at the plan's session break or at the handoff budget, and the cockpit clears
+the conversation and starts the next; the last one verifies and writes the
+report. Start it from the question dforge:planning asks once you approve a
+plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
+last two ask first, and name the plan, the branch, the permission mode and your
+uncommitted changes.
+
+A run never pushes, merges or releases. It leaves alone the files you had
+changed before it, and those with uncommitted changes you make while it is
+stopped, but for a file its last session left half done. It asks nothing: where a choice is yours it takes the option
+it would recommend, writes it in the plan's log, and the report opens with
+every choice, why, and what it affected. It works in your permission mode, so
+in a mode that asks, it waits for you at each prompt. `default` and
+`acceptEdits` ask even when a session reads dforge's own skill files, unless a
+rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
+`bypassPermissions` only its rules stop a push.
+
+The Plans card and a line under the prompt say what it is doing; a notification
+says when it stops, finishes, or has waited on you for a minute. It stops when
+a session needs something only you have, when you interrupt it, clear the
+conversation or close the terminal, at a usage limit, and at three sessions
+more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
+session and lets the turn in hand end; the command waits for that turn, the key
+does not. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
+the same conversation when it is still open or in a fresh one, and `d`
+(Dismiss) forgets it. Folding the card keeps the three keys.
+
+It needs the Claude Code terminal, with the process open and the machine awake:
+the desktop app and Codex have none. One run at a time in a repository.
+
+The cockpit does only this for a run: it clears the conversation, submits one
+fixed prompt a session, and keeps a small record of the run in the plugin's own
+storage. It writes no project file, runs no process, and never changes your
+permission mode or answers a prompt for you.
+
 ## Install
 
 ```
@@ -74,7 +120,8 @@ registers, feature workspaces and worktree management, settings, `doctor`,
 `migrate`, the Codex and Antigravity session tooling, and 21 skills. A 5.x
 `.dforge/` folder is left alone and ignored; delete it when you like. Old plans
 still read as plans: give their asks and acceptance to `dforge:verifying`.
-dforge 6.1 adds a new, read-only [cockpit](#cockpit), with none of 5.x's
-machinery behind it.
+dforge 6.1 adds a new [cockpit](#cockpit), and a later release an
+[auto run](#auto-run) that relays between sessions, with none of 5.x's
+machinery behind them.
 
 For a lighter workflow with a CLI and a HUD, see dflow in this marketplace.

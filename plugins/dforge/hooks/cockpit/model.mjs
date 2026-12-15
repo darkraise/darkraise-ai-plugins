@@ -231,3 +231,13 @@ export function isInFlight(plan, report, hasNote) {
   if (plan.approved === null || report !== null) return false;
   return hasNote || (plan.phases ?? []).some(phase => phase.done);
 }
+
+/** The choices an auto run took for the owner, from the plan's Log: each one's number and the option's name. */
+export function choicesOf(text) {
+  const byNumber = new Map();
+  for (const line of section(lines(text), 'Log') ?? []) {
+    const match = /\bOwner choice (\d+) \((.*?)\):/.exec(line);
+    if (match) byNumber.set(Number(match[1]), match[2].trim());
+  }
+  return [...byNumber].map(([n, name]) => ({ n, name })).sort((a, b) => a.n - b.n);
+}

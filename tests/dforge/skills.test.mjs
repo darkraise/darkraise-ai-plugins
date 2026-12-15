@@ -136,6 +136,47 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
 });
 
+// ---- The auto run ----
+
+const flatText = rel => read(rel).replace(/\s+/g, ' ');
+
+test('an approved plan asks once how to build it, in the words the cockpit hears', () => {
+  const skill = flatText('skills/planning/SKILL.md');
+  for (const part of ['header `Build`', '`Auto run`', '`This session`', '`New session`', "the plan's path"]) assert.ok(skill.includes(part), part);
+  assert.match(skill, /Without the cockpit's line, leave `Auto run` out/);
+  assert.match(skill, /says nothing of the handoff limit/);
+  assert.match(skill, /each with the whole text below as its description/);
+  const auto = /- `Auto run`: (.*?) - `This session`/.exec(skill)[1];
+  assert.match(auto, /waits at each prompt the permission mode raises/);
+  assert.match(auto, /under `bypassPermissions` only its rules stop a push or a deletion/);
+});
+
+test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
+  const rules = flatText('skills/handoff/auto-run.md');
+  assert.ok(rules.includes('`Handoff ready: <path to the note>`'));
+  assert.ok(rules.includes('`Auto run stopped: <reason>`'));
+  assert.match(rules, /Write the note before either line/);
+  assert.match(rules, /Never push, merge or release/);
+  assert.match(rules, /leave no agent or shell running/);
+  assert.match(rules, /commit only the files your phases change/);
+  const skill = flatText('skills/handoff/SKILL.md');
+  assert.ok(skill.includes('[auto-run.md](auto-run.md)'));
+  assert.ok(skill.includes('the note itself aside'));
+});
+
+test('a choice taken for the owner is logged, reviewed and reported with what it affected', () => {
+  const rules = flatText('skills/handoff/auto-run.md');
+  assert.ok(rules.includes('Owner choice <k> (<the option, at most six words>): <the question> — because <reason>; not <the others>; affects <asked items, phases, files>'));
+  assert.match(rules, /adds itself to that line/);
+  assert.match(rules, /a `gap` row that names the choice/);
+  const report = read('skills/verifying/report-template.md');
+  assert.ok(report.indexOf('## Choices made for the owner') > 0 && report.indexOf('## Choices made for the owner') < report.indexOf('## Asked items'), 'the choices open the report');
+  assert.match(flatText('skills/verifying/SKILL.md'), /Choices made for the owner/);
+  const reviewer = flatText('skills/verifying/reviewer.md');
+  assert.match(reviewer, /`Owner choice` line is not a finding/);
+  assert.match(reviewer, /no line logs is a finding/);
+});
+
 test('the cockpit reads what the skills write: a built phase is marked (done), the report is <plan>.verify.md', () => {
   assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Commit each phase\*\*[^\n]*\n?[^\n]*`\(done\)`/);
   assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>\n]*`\(done\)`[^>\n]*>/);

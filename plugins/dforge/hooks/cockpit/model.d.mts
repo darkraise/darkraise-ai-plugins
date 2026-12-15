@@ -28,3 +28,5 @@ export function isFinished(report: Report | null): boolean
 export function planOrder(plans: PlanEntry[]): string[]
 export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean): boolean
 export const PLANS_FOLDER: string
+export type Choice = { n: number; name: string }
+export function choicesOf(text: string): Choice[]
