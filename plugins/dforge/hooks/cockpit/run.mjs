@@ -64,6 +64,9 @@ export function runFrom(value, now) {
   return isLive && now - value.stampedAt > STALE_MS ? { ...value, state: 'stopped', kind: 'closed' } : value;
 }
 
+/** Whether a stopped run's last turn still runs in the session that holds it, by what that session last said. */
+export const isTurnElsewhere = (run, now) => run.state === 'stopped' && run.isTurnOn === true && now - run.stampedAt <= STALE_MS;
+
 /** The usage window that is full, the one that resets last when several are; null when none is. */
 export function fullLimit(limits) {
   const full = limits.filter(one => one.percent >= 100).sort((a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0));
@@ -101,7 +104,7 @@ export function decide(run, seen) {
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, retries: 0, nudged: false };
 const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
@@ -174,19 +177,37 @@ const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new'
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
 const pickOf = label => PICKS[String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim()];
 
+const buildQuestion = input => input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
+// An answer the dialog gave itself, or one that only opens a follow-up, is no pick.
+const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs === undefined && !result.followUp;
+
 /**
  * What the owner picked in the start question (D14): an auto run or a new
  * session, and the plan; null for this session, for any other question, for
  * words of their own, and for an answer the dialog gave itself.
  */
 export function startPick(input, result) {
-  const asked = input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
-  if (asked === undefined || !result?.answers || result.afkTimeoutMs !== undefined || result.followUp) return null;
+  const asked = buildQuestion(input);
+  if (asked === undefined || !isAnswered(result)) return null;
   const path = /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
   const name = path === undefined ? undefined : /^(?:.*\/)?docs\/dforge\/plans\/([^/]+\.md)$/.exec(path)?.[1];
   const pick = pickOf(result.answers[asked.question]);
   if (name === undefined || pick === undefined || pick === 'here') return null;
   return { pick, plan: `${PLANS_FOLDER}/${name}` };
+}
+
+/**
+ * The pick in a question about building a plan that startPick could not read,
+ * its words or options not the skill's: the model has ended its turn on it, so
+ * the owner is told. Null when there is none.
+ */
+export function missedPick(input, result) {
+  if (!isAnswered(result) || startPick(input, result) !== null) return null;
+  for (const one of input?.questions ?? []) {
+    const pick = pickOf(result.answers[one.question]);
+    if ((pick === 'auto' || pick === 'new') && (one.header === 'Build' || String(one.question).includes(PLANS_FOLDER))) return pick;
+  }
+  return null;
 }
 
 /** Why a plan cannot be built by an auto run, in the command's words (UX-1); null when it can. */
@@ -201,10 +222,13 @@ const MODES = { plan: 'Plan mode cannot build.', dontAsk: 'dontAsk mode denies w
 /** Why the permission mode refuses a run (D10); null when it does not. */
 export const modeRefusal = mode => (Object.hasOwn(MODES, mode ?? '') ? `${MODES[mode]} Change it with shift+tab, then ask again.` : null);
 
+/** Whether a changed path is a folder the plan is in: git names an untracked folder, not what it holds. */
+export const holdsPlan = (path, plan) => plan.startsWith(`${path.replace(/\/$/, '')}/`);
+
 /** The files with uncommitted changes, the plan and its own files aside: the sessions write those (D13). */
 export function ownerFilesOf(changes, plan) {
   const stem = plan.replace(/\.md$/, '.');
-  return (changes ?? []).map(one => one.path).filter(path => !path.startsWith(stem) && !plan.startsWith(`${path.replace(/\/$/, '')}/`));
+  return (changes ?? []).map(one => one.path).filter(path => path !== plan && !path.startsWith(stem));
 }
 
 const KINDS = {

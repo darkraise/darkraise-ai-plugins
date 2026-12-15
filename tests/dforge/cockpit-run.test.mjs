@@ -16,6 +16,9 @@ import {
   fullLimit,
   goOn,
   herePrompt,
+  holdsPlan,
+  isTurnElsewhere,
+  missedPick,
   modeRefusal,
   newRun,
   newSessionPrompt,
@@ -219,7 +222,8 @@ test('D2, UX-1: what cannot run, and the two modes that refuse it', () => {
 test("D13: the owner's files leave out the plan and its own files, which every session writes", () => {
   const of = (...paths) => ownerFilesOf(paths.map(path => ({ path, state: 'modified' })), PLAN);
   assert.deepEqual(of('src/a.ts', PLAN, NOTE, PLAN.replace('.md', '.verify.md'), 'docs/dforge/plans/2026-12-01-other.md'), ['src/a.ts', 'docs/dforge/plans/2026-12-01-other.md']);
-  assert.deepEqual(of('docs/', 'docs/dforge/plans', 'src/'), ['src/'], 'an untracked folder that holds the plan');
+  for (const path of ['docs/', 'docs/dforge', 'docs/dforge/plans/']) assert.equal(holdsPlan(path, PLAN), true, path);
+  for (const path of ['doc', 'src/', PLAN, 'docs/dforge/plans/2026-12-01-other.md']) assert.equal(holdsPlan(path, PLAN), false, path);
   assert.deepEqual(ownerFilesOf(undefined, PLAN), []);
 });
 
@@ -249,4 +253,32 @@ test('D14: the question is heard through what a model adds to it, and its path s
     assert.equal(startPick(bad, answer('Auto run', {}, bad)), null, path);
   }
   assert.equal(newSessionPrompt(PLAN), `Build ${PLAN} (dforge:using-dforge).`);
+});
+
+test('D14: a Build question answered with a pick, in words the cockpit does not read, is told apart from no pick', () => {
+  const drifted = [
+    ask({ question: `How should ${PLAN} be built? It has 3 sessions.` }),
+    ask({ question: `How should the plan **${PLAN}** be built?` }),
+    ask({ options: [...LABELS, 'Later'].map(label => ({ label })) }),
+    ask({ header: 'Build it' }),
+  ];
+  for (const input of drifted) {
+    assert.equal(startPick(input, answer('Auto run', {}, input)), null);
+    assert.equal(missedPick(input, answer('Auto run (Recommended)', {}, input)), 'auto');
+    assert.equal(missedPick(input, answer('New session', {}, input)), 'new');
+    assert.equal(missedPick(input, answer('This session', {}, input)), null);
+    assert.equal(missedPick(input, answer('Auto run', { afkTimeoutMs: 60_000 }, input)), null);
+  }
+  assert.equal(missedPick(ask(), answer('Auto run')), null, 'the cockpit heard it');
+  const other = ask({ header: 'Deploy', question: 'How should it be deployed?' });
+  assert.equal(missedPick(other, answer('Auto run', {}, other)), null);
+  assert.equal(missedPick(ask(), undefined), null);
+});
+
+test("D12: a stopped run whose turn still runs is another session's until that turn ends, or its stamp is old", () => {
+  const stopped = advance(run(), { act: 'stop', kind: 'owner', isTurnOn: true }, NOW);
+  assert.equal(isTurnElsewhere(stopped, NOW + 60_000), true);
+  assert.equal(isTurnElsewhere(stopped, NOW + STALE_MS + 1), false);
+  assert.equal(isTurnElsewhere(advance(run(), { act: 'stop', kind: 'owner' }, NOW), NOW), false);
+  assert.equal(isTurnElsewhere(advance(stopped, { act: 'unstop' }, NOW), NOW), false);
 });

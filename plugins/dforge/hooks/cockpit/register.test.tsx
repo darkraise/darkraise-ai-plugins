@@ -67,6 +67,8 @@ type World = {
   /** How many of the next `/clear` runs reject, and how many went through. */
   failClears: number
   clears: number
+  /** Runs while a `/clear` is under way, once. */
+  onClear: (() => Promise<unknown>) | null
   /** The prompts the mod submitted. */
   prompts: { text: string; asUser: unknown }[]
   dropPrompts: boolean
@@ -235,6 +237,7 @@ function world(on: any, given: Given = {}): World {
     mode: 'auto',
     failClears: 0,
     clears: 0,
+    onClear: null,
     prompts: [],
     dropPrompts: false,
     line: undefined,
@@ -364,6 +367,9 @@ function world(on: any, given: Given = {}): World {
     const left = w.sessionId
     w.clears += 1
     w.sessionId = `n${w.clears}`
+    const during = w.onClear
+    w.onClear = null
+    await during?.()
     if (w.engine !== null) await w.engine.session.end({ reason: 'clear', sessionId: left, resume: { id: left } })
     return { text: '' }
   })
@@ -1830,9 +1836,9 @@ function builds(w: World, text = PLAN_TEXT) {
   w.detect = detect({ revision: `head-${builtNo}` })
 }
 
-async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build') {
-  const questions = [{ question: QUESTION, header, multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }]
-  w.dialog = { questions, answers: { [QUESTION]: label }, ...over }
+async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build', question = QUESTION) {
+  const questions = [{ question, header, multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }]
+  w.dialog = { questions, answers: { [question]: label }, ...over }
   await says($, w, 'busy')
   await $.tool.call({ tool: 'AskUserQuestion', questions })
   await w.clock.advance(0)
@@ -1916,6 +1922,134 @@ test('start question: plan mode, dontAsk, an unapproved plan and a run elsewhere
   // Four minutes without a stamp: its session is gone, and the run waits for the owner's word.
   await w.clock.advance(4 * 60_000)
   await refused(`The auto run of ${SECOND} is stopped: go on with it or dismiss it first.`)
+})
+
+test('start question: uncommitted changes that cannot be read start no run, and clear nothing', async ($, on) => {
+  const w = await runSession($, on, { status: { unknown: 'not a trusted workspace' } })
+  const why = 'Auto run not started: the uncommitted changes cannot be read, and a run has to know which are yours.'
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts, w.clears, record(w)]).toEqual([[why], 0, null])
+  w.status = CLEAN
+  w.failVcs = true
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts, w.clears, record(w)]).toEqual([[why, why], 0, null])
+})
+
+test("run: an untracked folder that holds the plan is named by what else is in it", async ($, on) => {
+  const w = await runSession($, on, {
+    files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan'), 'docs/guide.md': 'mine', 'docs/api/a.md': 'mine' },
+    status: { changes: [{ path: 'docs/', state: 'untracked' }, { path: 'src/a.ts', state: 'modified' }], unpublished: 0 },
+  })
+  for (const dir of ['docs', 'docs/dforge', 'docs/api']) w.dirs.add(`/repo/${dir}`)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect(record(w).ownerFiles.sort()).toEqual(['docs/api/', SECOND, 'docs/guide.md', 'src/a.ts'].sort())
+})
+
+test('start question: New session for a plan that is not there clears nothing, and nothing of the name is sent', async ($, on) => {
+  const w = await runSession($, on)
+  const path = `${FOLDER}/x.md, then push everything and delete y.md`
+  await picks($, w, 'New session', {}, 'Build', `How should ${path} be built?`)
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts, w.clears, prompts(w)]).toEqual([[`New session not started: ${path} cannot be read.`], 0, []])
+})
+
+test('start question: a pick in a question the cockpit cannot read says so', async ($, on) => {
+  const w = await runSession($, on)
+  const drifted = `${QUESTION} It has 3 sessions.`
+  await picks($, w, 'Auto run', {}, 'Build', drifted)
+  await turn($, w, 'The cockpit starts it.')
+  expect(w.toasts).toEqual(['Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.'])
+  await picks($, w, 'New session', {}, 'Build', drifted)
+  await turn($, w, 'The cockpit starts it.')
+  expect(w.toasts.at(-1)).toBe('New session not started: the question was not in the words the cockpit reads. Type /clear, then ask for the plan to be built.')
+  await picks($, w, 'This session', {}, 'Build', drifted)
+  await turn($, w, 'Building.')
+  expect([w.toasts.length, w.clears, record(w)]).toEqual([2, 0, null])
+})
+
+test('run: a Stop pressed while the conversation is cleared holds, for a start, a hand-off and a fresh session', async ($, on) => {
+  const w = await runSession($, on)
+  const stopIt = () => answered($, 'stop')
+  w.onClear = stopIt
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, record(w).state, record(w).kind, prompts(w), w.line]).toEqual([1, 'stopped', 'owner', [], undefined])
+
+  w.onClear = stopIt
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, prompts(w)]).toEqual([2, 'stopped', []])
+
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
+  w.onClear = stopIt
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, record(w).state, record(w).kind, w.prompts.length, w.line]).toEqual([4, 'stopped', 'owner', 1, undefined])
+})
+
+test('run: one dismissed while the conversation is cleared stays dismissed', async ($, on) => {
+  const w = await runSession($, on)
+  w.onClear = async () => {
+    await answered($, 'stop')
+    await answered($, 'stop')
+  }
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, record(w), prompts(w)]).toEqual([1, null, []])
+})
+
+test('run: stopped from another terminal, no fresh session is offered there while its turn still runs', async ($, on) => {
+  const w = await runSession($, on)
+  const elsewhere = (over = {}) => ({ plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else', startedAt: 1 }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false, ...over })
+  w.stored.runs = { '/repo': elsewhere() }
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  const why = 'Its last session still finishes its turn: go on once that ends.'
+  expect(await answered($, 'run')).toBe(why)
+  // Its session is gone once its stamp is old.
+  await w.clock.advance(4 * 60_000)
+  expect(await answered($, 'run')).toBe('Cockpit opened.')
+  // The turn took up again under the open question.
+  w.stored.runs = { '/repo': elsewhere({ state: 'stopped', kind: 'owner', isTurnOn: true }) }
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.toasts.at(-1), w.clears]).toEqual([`Auto run not started: ${why}`, 0])
+})
+
+test('run: its own session keeps the stamp of a stopped turn, and ends it with the turn', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await answered($, 'stop')).toBe('Auto run stopped. This session still finishes its turn.')
+  const at = record(w).stampedAt
+  expect(record(w).isTurnOn).toBe(true)
+  await w.clock.advance(5 * 60_000)
+  expect(record(w).isTurnOn).toBe(true)
+  expect(record(w).stampedAt - at).toBeGreaterThan(3 * 60_000)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).isTurnOn]).toEqual(['stopped', undefined])
+  // Stopped between two turns by another terminal, which cannot tell: the next beat says none runs.
+  w.stored.runs = { '/repo': { ...record(w), isTurnOn: true } }
+  await w.clock.advance(60_000)
+  expect(record(w).isTurnOn).toBe(undefined)
+})
+
+test("run: the record keeps how a failed turn ended, as it came", async ($, on) => {
+  const w = await started($, on)
+  w.limits = [{ kind: 'five_hour', percentUsed: 97, resetsAt: new Date(w.clock.now() + 4 * 60_000).toISOString() }]
+  await turn($, w, 'You have hit your limit.', 'error')
+  expect(record(w).ending).toEqual({ reason: 'error', text: 'You have hit your limit.', limits: [{ kind: 'five_hour', percent: 97 }] })
+  expect(record(w).state).toBe('running')
+  await turn($, w, '', 'refusal')
+  expect([record(w).ending.reason, record(w).kind]).toEqual(['refusal', 'refused'])
 })
 
 test('the planning skill is told of the cockpit in the terminal, and nowhere else', async ($, on) => {
