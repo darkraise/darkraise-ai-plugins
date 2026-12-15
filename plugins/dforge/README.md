@@ -40,6 +40,15 @@ in the main checkout only says where, in its `**Worktree:**` line. Once you
 accept the report you choose a merge, a pull request or leaving the branch, and
 the worktree goes after you have seen which ignored files go with it.
 
+Phases are built in order unless the plan says otherwise. When two or three share
+no file and need nothing from each other, planning may propose to build them at
+once, and you approve that with the plan: its Sessions line then reads `phases
+2-4 in parallel`. The session starts one agent a phase, each in a worktree of
+its own on a `dforge-phase/` branch, merges them one by one, checks the merged
+code after each and once more at the end, and removes the worktrees. Where the
+host has no such agents, or there is any doubt, it builds them in order. Agents
+use the session's own model, unless the plan names another.
+
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except

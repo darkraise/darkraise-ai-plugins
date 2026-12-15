@@ -30,6 +30,8 @@ tools, not guesses. The plan's first section says what you found.
 - **Sessions.** Group the phases into sessions, each small enough to read,
   build and check in a fresh context with room to spare; Verify is often a
   session of its own. A session ends with a handoff note (dforge:handoff).
+  Propose `phases 2-4 in parallel` for a session only where
+  dforge:using-dforge's parallel.md, "When", allows it.
 - **Acceptance.** One line per asked item: how the finished result will show it
   is met, as a test, a command, a flow driven in the running app, or a demo
   for the owner. Mark UI lines `UI`.
