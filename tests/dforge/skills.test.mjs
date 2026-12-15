@@ -94,6 +94,16 @@ test('the planning skill names each lens panel.md defines, and the panel has a j
   for (const lens of lenses) assert.ok(skill.includes(`\`${lens}\``), `planning names the ${lens} lens`);
 });
 
+test('the panel is one reviewer over every lens, and a further round only for a lens the judge names', () => {
+  const skill = read('skills/planning/SKILL.md');
+  assert.match(skill, /Dispatch one reviewer\s+\(`dforge:judge-fable`\)/);
+  assert.doesNotMatch(skill, /one reviewer per lens/);
+  assert.match(skill, /A further round/);
+  const panel = read('skills/planning/panel.md');
+  assert.match(panel, /\[<lens>\]/);
+  assert.match(panel, /lenses that need a further\s+round/);
+});
+
 test('the plan template carries what the four steps read', () => {
   const template = read('skills/planning/plan-template.md');
   for (const part of ['**Asked:**', '**Panel:**', '**Approved:**', '## Design decisions', '## Decisions for the owner', '## Phases', '## Sessions', '## Acceptance', '## Gates', '## UI', '## Log']) {

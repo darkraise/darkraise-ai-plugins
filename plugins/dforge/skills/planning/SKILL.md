@@ -1,6 +1,6 @@
 ---
 name: planning
-description: Use before building anything that is more than a small, obvious change - reads the code, writes one short decisive plan with numbered asks, design decisions and how each ask will be checked, runs a panel of lens reviewers and a judge, and gets one approval.
+description: Use before building anything that is more than a small, obvious change - reads the code, writes one short decisive plan with numbered asks, design decisions and how each ask will be checked, runs one reviewer through every lens and a judge, and gets one approval.
 ---
 
 # Planning
@@ -40,15 +40,19 @@ the plan.
 
 ## 3. The panel
 
-Review the plan before the owner sees it. Dispatch one reviewer per lens, all
-in one message, each with the plan's path and its heading in
-[panel.md](panel.md): `requirements`, `design`, `feasibility`, `verification`,
-plus `risk` when the work touches security, data, money or a migration, and
-`ui` when it has a user interface. Use `dforge:judge-fable` for the lenses.
+Review the plan before the owner sees it. Dispatch one reviewer
+(`dforge:judge-fable`) with the plan's path and [panel.md](panel.md), naming
+the lenses it reads the plan through, one after another: `requirements`,
+`design`, `feasibility`, `verification`, plus `risk` when the work touches
+security, data, money or a migration, and `ui` when it has a user interface.
 
 Then one judge (`dforge:judge-opus`) reads every finding against the plan and
 the code, merges duplicates, and rules each confirmed or refuted with a
-reason. It raises no finding of its own.
+reason. It raises no finding of its own, and names any lens the review left
+too thin for what the plan risks.
+
+A further round is the exception, not the rule: one reviewer for the lenses
+the judge named, or for a fix that reshaped the plan, with only those lenses.
 
 Fix the plan for each confirmed finding. When a fix changes more than a few
 lines, send the judge the changed lines once more. Add one line under the
