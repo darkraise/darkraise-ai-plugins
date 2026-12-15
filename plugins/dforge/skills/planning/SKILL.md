@@ -64,8 +64,30 @@ refuted`.
 Give the owner the plan's path and a short summary: the asks, the main
 decisions, the questions for them, the confirmed findings and what you did
 about them. Ask the questions in the same message. Approval covers the whole
-plan; record it as `**Approved:** <date>`. Then build under the rules in
-dforge:using-dforge.
+plan; record it as `**Approved:** <date>`.
+
+## 5. How to build it
+
+Once the plan is approved, ask one question before any build work, in the
+host's question dialog: header `Build`, the question `How should <the plan's
+path> be built?`, and these options, in these words:
+
+- `Auto run`: fresh sessions one after another to the verification report,
+  with no more questions. It never pushes or merges, takes the recommended
+  option on a choice that is the owner's and reports it, and clears this
+  conversation first.
+- `This session`: build here, with the owner.
+- `New session`: build with the owner in a clean conversation.
+
+Put the recommended one first: `Auto run` for a plan of more than one session,
+else `This session`. The text says nothing of the handoff limit: every session
+finds it by itself.
+
+The cockpit carries out `Auto run` and `New session`, and says so in a line
+under this skill: after either answer, end the turn. Without the cockpit's
+line, leave `Auto run` out, and on `New session` give the owner `Build <the
+plan's path> (dforge:using-dforge).` to start it with. On `This session`, and
+where nothing can be asked, build under the rules in dforge:using-dforge.
 
 ## Red flags
 
