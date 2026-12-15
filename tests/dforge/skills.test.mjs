@@ -121,6 +121,14 @@ test('the verification report gives every asked item one of the three rows the s
   }
 });
 
+test('Verify fixes Medium and above and lists Low findings, with Fable as reviewer when the plan had the risk lens', () => {
+  const skill = read('skills/verifying/SKILL.md').replace(/\s+/g, ' ');
+  assert.ok(skill.includes('Fix each confirmed Blocker, High and Medium finding'));
+  assert.ok(skill.includes('List each confirmed Low finding in the report and leave it'));
+  assert.ok(skill.includes("`dforge:judge-fable` when the plan's panel read it through the `risk` lens"));
+  assert.ok(read('skills/verifying/report-template.md').includes('**Low, listed and not fixed:**'));
+});
+
 test('a long build hands off between fresh sessions and resumes from the note', () => {
   const handoff = read('skills/handoff/SKILL.md');
   for (const part of ['## When to hand off', '## Write the note', '## Resume', '.handoff.md']) assert.ok(handoff.includes(part), part);

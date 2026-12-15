@@ -13,7 +13,7 @@ On Claude Code a read-only [cockpit](#cockpit) shows the plan in hand.
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a short check; acceptance per ask; the long gates. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
 | Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks during the build, decisions noted in the plan's log. |
-| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge; the full suite and other gates once; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
+| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the full suite and other gates once; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending at a phase boundary with
@@ -28,14 +28,13 @@ settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
 
 It reads the plans in `docs/dforge/plans` under the repository root, the folder
-the planning and handoff skills write to, and draws five cards in this order:
+the planning and handoff skills write to, and draws four cards in this order:
 
 | Card | What it shows |
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
-| Context | The context against the handoff budget (┃) and the compaction point (◆); past the budget with a plan in flight, the phase to hand off at. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note. |
-| Verify | The report `<plan>.verify.md`: the asked items by result, and the gates. |
+| Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
 With several plans, `[` and `]` step through them, plans with a handoff note

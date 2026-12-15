@@ -25,10 +25,13 @@ function section(rows, heading) {
   return rows.slice(at + 1, end < 0 ? rows.length : end);
 }
 
+// What tells a plan or a report apart is in its first lines: only this much of a file is split.
+const HEAD = 4000;
+
 /** Whether a file is a dforge plan: Markdown, not a note, report or mockup, with an Asked line near its top. */
 export function isPlan(name, head) {
   if (!name.endsWith('.md') || /\.(handoff|verify|mockups)\.md$/.test(name)) return false;
-  return lines(head).slice(0, 20).some(line => line.startsWith('**Asked:**'));
+  return lines(head.slice(0, HEAD)).slice(0, 20).some(line => line.startsWith('**Asked:**'));
 }
 
 // Asks are numbered 1., 2., … in the owner's words: counting them in sequence
@@ -163,9 +166,8 @@ export function findReport(planName, entries, heads) {
   if (entries.includes(own)) return own;
   return entries.find(name => {
     const head = heads[name];
-    if (name === planName || !name.endsWith('.md') || head === undefined) return false;
-    const rows = lines(head);
-    return rows[0]?.startsWith('# Verification:') && rows.some(line => line.startsWith('**Plan:**') && line.includes(planName));
+    if (name === planName || !name.endsWith('.md') || !/^\uFEFF?# Verification:/.test(head ?? '')) return false;
+    return lines(head.slice(0, HEAD)).some(line => line.startsWith('**Plan:**') && line.includes(planName));
   }) ?? null;
 }
 
