@@ -30,6 +30,11 @@ export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { se
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
 export function freshPrompt(run: Run, note: string | null): string
 export function herePrompt(run: Run): string
+export function newSessionPrompt(plan: string): string
+export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string } | null
+export function cannotRun(plan: { isTerminal: boolean; approved: string | null; hasReport: boolean }): string | null
+export function modeRefusal(mode: string | undefined): string | null
+export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
 export function stopWords(run: Run, now: number): string
 export function waitWords(run: Run): string
 export function sessionWords(run: Run): string

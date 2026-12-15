@@ -10,14 +10,19 @@ import {
   RETRY,
   STALE_MS,
   advance,
+  cannotRun,
   decide,
   freshPrompt,
   fullLimit,
   goOn,
   herePrompt,
+  modeRefusal,
   newRun,
+  newSessionPrompt,
+  ownerFilesOf,
   plannedSessions,
   runFrom,
+  startPick,
   statusText,
   stopWords,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -176,4 +181,72 @@ test('choicesOf reads the Log\'s Owner choice lines by number, and nothing outsi
   assert.deepEqual(choicesOf(log), [{ n: 1, name: 'Quote every field' }, { n: 2, name: 'UTF-8 (with a BOM)' }]);
   assert.deepEqual(choicesOf(D1), []);
   assert.deepEqual(choicesOf('# x\n\nOwner choice 1 (No): a\n'), []);
+});
+
+test('a stop that came after a hand-off moves the base on, so the next session is told of its own commits alone', () => {
+  const capped = advance(run(), { act: 'stop', kind: 'cap' }, NOW, { phasesDone: 2, head: 'ccc' });
+  assert.deepEqual([capped.state, capped.phasesDone, capped.head], ['stopped', 2, 'ccc']);
+  const fresh = advance(capped, { act: 'fresh' }, NOW + 7, { session: 's9' });
+  assert.deepEqual([fresh.head, fresh.sessions.at(-1)], ['ccc', { id: 's9', startedAt: NOW + 7 }]);
+  const early = advance(run(), { act: 'stop', kind: 'owner' }, NOW);
+  assert.deepEqual([early.phasesDone, early.head], [0, 'aaa']);
+});
+
+test('a step the cockpit could not take: only a fresh session goes on, and it is told what may be half done', () => {
+  const stopped = advance(run(), { act: 'stop', kind: 'cockpit' }, NOW);
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
+  assert.equal(stopWords(stopped, NOW), 'the cockpit could not start its next step');
+  assert.match(freshPrompt(stopped, NOTE), /Commits after aaa and every other/);
+});
+
+test('a run in a repository with no commit names no head', () => {
+  const text = freshPrompt(run({ state: 'stopped', kind: 'owner', head: null }), null);
+  assert.match(text, /ended early\. Every commit and every other uncommitted change are its work/);
+  assert.doesNotMatch(text, /null/);
+});
+
+test('D2, UX-1: what cannot run, and the two modes that refuse it', () => {
+  const fine = { isTerminal: true, approved: '2026-12-10', hasReport: false };
+  assert.equal(cannotRun(fine), null);
+  assert.equal(cannotRun({ ...fine, isTerminal: false }), 'Only in the terminal.');
+  assert.equal(cannotRun({ ...fine, approved: null }), 'Not approved.');
+  assert.equal(cannotRun({ ...fine, hasReport: true }), 'It has a report.');
+  assert.equal(modeRefusal('plan'), 'Plan mode cannot build. Change it with shift+tab, then ask again.');
+  assert.equal(modeRefusal('dontAsk'), 'dontAsk mode denies what needs a prompt. Change it with shift+tab, then ask again.');
+  for (const mode of ['default', 'acceptEdits', 'auto', 'bypassPermissions', undefined]) assert.equal(modeRefusal(mode), null);
+});
+
+test("D13: the owner's files leave out the plan and its own files, which every session writes", () => {
+  const of = (...paths) => ownerFilesOf(paths.map(path => ({ path, state: 'modified' })), PLAN);
+  assert.deepEqual(of('src/a.ts', PLAN, NOTE, PLAN.replace('.md', '.verify.md'), 'docs/dforge/plans/2026-12-01-other.md'), ['src/a.ts', 'docs/dforge/plans/2026-12-01-other.md']);
+  assert.deepEqual(of('docs/', 'docs/dforge/plans', 'src/'), ['src/'], 'an untracked folder that holds the plan');
+  assert.deepEqual(ownerFilesOf(undefined, PLAN), []);
+});
+
+const LABELS = ['Auto run', 'This session', 'New session'];
+const ask = (over = {}) => ({ questions: [{ header: 'Build', question: `How should ${PLAN} be built?`, options: LABELS.map(label => ({ label, description: 'x' })), ...over }] });
+const answer = (text, over = {}, input = ask()) => ({ questions: input.questions, answers: { [input.questions[0].question]: text }, ...over });
+
+test('D14: the start question is told by its header, its plan and its labels, and its answer read from the dialog', () => {
+  assert.deepEqual(startPick(ask(), answer('Auto run')), { pick: 'auto', plan: PLAN });
+  assert.deepEqual(startPick(ask(), answer('New session')), { pick: 'new', plan: PLAN });
+  assert.equal(startPick(ask(), answer('This session')), null);
+  assert.equal(startPick(ask(), answer('auto run, but only phase 3')), null, 'typed by hand');
+  assert.equal(startPick(ask(), answer('Auto run', { afkTimeoutMs: 60_000 })), null, 'the dialog answered itself');
+  assert.equal(startPick(ask(), answer('Auto run', { followUp: true })), null);
+  assert.equal(startPick(ask(), undefined), null);
+  const other = ask({ header: 'Deploy' });
+  assert.equal(startPick(other, answer('Auto run', {}, other)), null, 'another question');
+  const twisted = ask({ options: [{ label: 'Auto run' }, { label: 'Delete everything' }] });
+  assert.equal(startPick(twisted, answer('Auto run', {}, twisted)), null, 'other labels');
+});
+
+test('D14: the question is heard through what a model adds to it, and its path stays in the plans folder', () => {
+  const marked = ask({ question: `How should \`D:\\repo\\${PLAN.replaceAll('/', '\\')}\` be built?`, options: ['Auto run (Recommended)', 'This session', 'New session'].map(label => ({ label })) });
+  assert.deepEqual(startPick(marked, answer('Auto run (Recommended)', {}, marked)), { pick: 'auto', plan: PLAN });
+  for (const path of ['docs/dforge/plans/../../secrets.md', '/etc/passwd', 'docs/other/x.md']) {
+    const bad = ask({ question: `How should ${path} be built?` });
+    assert.equal(startPick(bad, answer('Auto run', {}, bad)), null, path);
+  }
+  assert.equal(newSessionPrompt(PLAN), `Build ${PLAN} (dforge:using-dforge).`);
 });

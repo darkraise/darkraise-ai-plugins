@@ -18,8 +18,17 @@ export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number } }
   | { error: string }
 
-/** The cards, the settings, or the settings' Reset question. */
-export type CockpitView = 'cards' | 'settings' | 'reset'
+/** The cards, the settings, the settings' Reset question, or the auto run's question. */
+export type CockpitView = 'cards' | 'settings' | 'reset' | 'run'
+
+/** The auto run's question: start on a plan, or go on with a stopped run, or why neither can be. */
+export type CockpitAsk = {
+  plan: string
+  title: string
+  refused: string | null
+  /** How a stopped run can go on; null when the question is a first start. */
+  ways: { here: boolean; fresh: true } | null
+}
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
@@ -118,7 +127,7 @@ export type CockpitRepo = {
 export type CockpitHandoff = { told: boolean; noted: number | null }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'owner'
 
 /** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
@@ -139,7 +148,7 @@ export type CockpitRun = {
   resetsAt?: number | null
   planned: number
   cap: number
-  sessions: { id: string; tokens?: number; usd?: number }[]
+  sessions: { id: string; startedAt?: number; tokens?: number; usd?: number }[]
   /** The phases marked done and the head at the last hand-off, or at the start. */
   phasesDone: number
   head: string | null
@@ -166,6 +175,7 @@ declare module 'claude-code' {
       minute: number
       theme: string | null
       handoff: CockpitHandoff
+      ask: CockpitAsk | null
     }
   }
 }

@@ -1,6 +1,6 @@
 ---
-description: Show the account, the context against the handoff budget, the plan in hand with its phases and handoff note, its verification and the repository in a pane
-argument-hint: [settings]
+description: Show the account, the context against the handoff budget, the plan in hand with its phases and handoff note, its verification and the repository in a pane, and start or stop an auto run of the plan
+argument-hint: [settings | run | stop]
 disable-model-invocation: true
 ---
 
