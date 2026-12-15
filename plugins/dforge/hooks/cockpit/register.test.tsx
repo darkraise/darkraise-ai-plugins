@@ -2470,6 +2470,31 @@ test("go on: the owner's changes after a clear and after a stop between two turn
   expect(prompts(w).at(-1)).toContain(owners('src/mine.ts', 'src/later.ts'))
 })
 
+test("go on: a prompt typed into the stopped session: its edits are the session's, the owner's before it stay theirs", async ($, on) => {
+  const w = await started($, on, { status: changed() })
+  await turn($, w, 'Auto run stopped: Needs the key.')
+  w.status = changed('config/key.ts')
+  await turn($, w, 'The phase is nearly done.', 'answer', () => {
+    w.status = changed('config/key.ts', 'src/session.ts')
+  })
+  w.status = changed('config/key.ts', 'src/session.ts', 'src/mine.ts')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles).toEqual(['config/key.ts', 'src/mine.ts'])
+  expect(prompts(w).at(-1)).toContain(owners('config/key.ts', 'src/mine.ts'))
+})
+
+test('go on: the stop taken back in a turn the owner typed keeps their edits', async ($, on) => {
+  const w = await started($, on, { status: changed() })
+  await turn($, w, 'Auto run stopped: Needs the key.')
+  w.status = changed('config/key.ts')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await answered($, 'run')).toBe('The auto run goes on.')
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['config/key.ts'] })
+})
+
 test('go on: uncommitted changes that cannot be read start nothing', async ($, on) => {
   const w = await started($, on)
   await turn($, w, 'Auto run stopped: Needs the key.')

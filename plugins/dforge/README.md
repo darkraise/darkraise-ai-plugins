@@ -75,8 +75,8 @@ last two ask first, and name the plan, the branch, the permission mode and your
 uncommitted changes.
 
 A run never pushes, merges or releases. It leaves alone the files you had
-changed before it, and those you change while it is stopped, but for a file its
-last session left half done. It asks nothing: where a choice is yours it takes the option
+changed before it, and those with uncommitted changes you make while it is
+stopped, but for a file its last session left half done. It asks nothing: where a choice is yours it takes the option
 it would recommend, writes it in the plan's log, and the report opens with
 every choice, why, and what it affected. It works in your permission mode, so
 in a mode that asks, it waits for you at each prompt. `default` and
