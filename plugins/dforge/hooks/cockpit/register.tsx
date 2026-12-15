@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { CockpitContext, CockpitEngine, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitUsage, CockpitView } from '../../types'
+import type { CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitUsage, CockpitView } from '../../types'
 import { accountFrom } from './account.mjs'
 import type { Account } from './account.mjs'
 import { kTokens } from './meter.mjs'
@@ -10,7 +10,7 @@ import type { PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, verifyCard, windowLabel, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, verifyCard, windowLabel, withoutControls, wrap } from './view.mjs'
 
 // The cockpit: a read-only pane over the account, the context, the plan in
 // hand, its verification and the repository. It reads files and asks the
@@ -43,6 +43,9 @@ const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients:
 const repoAtom = atom({ plugin: 'dforge', key: 'repo' } as const, null as CockpitRepo | null)
 // The time the limit rows are drawn at, moved on each minute (UX-9).
 const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
+// What the model was told of the budget (UX-10). Every write keeps it with the
+// transcript, so a resume brings it back and /clear starts without it.
+const handoffAtom = atom({ plugin: 'dforge', key: 'handoff' } as const, { told: false, noted: null } as CockpitHandoff)
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -303,6 +306,94 @@ async function redrawMinute($: any): Promise<void> {
 }
 
 /** Every reading at once: on open, on a session switch, and on Refresh. */
+// ---- UX-10: the budget reaches the model, decided at main-loop steps ----
+
+/** The kept state as read back: the transcript file can be edited, so each field is checked. */
+function handoffFrom(value: unknown): CockpitHandoff {
+  const kept = (value ?? {}) as Partial<CockpitHandoff>
+  const noted = kept.noted
+  return { told: kept.told === true, noted: typeof noted === 'number' && optionsFrom({ budget: noted }).budget === noted ? noted : null }
+}
+
+function budgetNote(effective: number, window: number): string {
+  if (effective === BUDGET.half) return 'dforge: the handoff budget is back to half the window.'
+  return `dforge: the handoff budget is ${effective}% of the context window (${kTokens((effective * window) / 100)}); hand off at a phase end past it.`
+}
+
+function budgetReminder(tokens: number, line: number, titles: string[]): string {
+  const plan = titles.length === 1 ? titles[0] : titles.length === 2 ? `${titles[0]} or ${titles[1]}` : `one of ${titles.length} plans in flight`
+  return `dforge: the context is past the handoff budget (${kTokens(tokens)} of ${kTokens(line)}). If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop.`
+}
+
+/** The titles of the plans in flight, in the switcher's order: approved, no report, a phase done or a note. */
+async function plansInFlight($: any): Promise<string[]> {
+  if (root === '') root = await findRoot($)
+  let listing: Listing
+  try {
+    listing = await listFolder($, PLANS_FOLDER)
+  } catch {
+    return []
+  }
+  const { names, heads } = await plansIn($, listing)
+  const byName = new Map(listing.files.map(one => [one.name, one]))
+  const titles = new Map<string, string>()
+  const entries: PlanEntry[] = []
+  for (const name of names) {
+    const note = byName.get(name.replace(/\.md$/, '.handoff.md'))
+    const reportName = findReport(name, [...byName.keys()], heads)
+    const plan = parsePlan(heads[name] ?? '')
+    if (!isInFlight(plan, reportName === null ? null : parseReport(heads[reportName] ?? ''), note !== undefined)) continue
+    const path = `${PLANS_FOLDER}/${name}`
+    titles.set(path, String(withoutControls(plan.title)))
+    entries.push({ path, mtimeMs: byName.get(name)!.mtimeMs, ...(note ? { noteMtimeMs: note.mtimeMs } : {}), report: null })
+  }
+  return planOrder(entries).map(path => titles.get(path)!)
+}
+
+/** Appends one row for the model; false when the session refused it. */
+async function tell($: any, text: string): Promise<boolean> {
+  try {
+    const answer = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+    return !(answer !== null && typeof answer === 'object' && 'deny' in answer)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * At a main-loop step, placed or not: one usage call and one store read. The
+ * note says a budget that differs from the last one noted (none counts as
+ * half); the reminder is a latch, told once above the budget while a plan is
+ * in flight, re-armed at or under it. A refused append is tried again.
+ */
+async function decideAtStep($: any): Promise<void> {
+  const budget = optionsFrom({ budget: await $.store.get('budget') }).budget
+  if ((await read($, optionsAtom)).budget !== budget) await update($, optionsAtom, now => ({ ...now, budget }))
+  await readContext($)
+  const context = await read($, contextAtom)
+  if (context === null) return
+  const effective = effectiveBudget(budget, compactPct(context))
+  const before = handoffFrom(await read($, handoffAtom))
+  let { told, noted } = before
+  if (effective !== (noted ?? BUDGET.half) && (await tell($, budgetNote(effective, context.window)))) noted = effective
+  if (typeof context.tokens === 'number') {
+    const line = (effective * context.window) / 100
+    if (context.tokens <= line) {
+      told = false
+    } else if (!told) {
+      const titles = await plansInFlight($)
+      if (titles.length > 0 && (await tell($, budgetReminder(context.tokens, line, titles)))) told = true
+    }
+  }
+  if (told !== before.told || noted !== before.noted) await update($, handoffAtom, () => ({ told, noted }), { lasts: 'transcript' })
+}
+
+/** A compaction that stands makes the model forget the note: it is said again when not half. */
+async function forgetNote($: any): Promise<void> {
+  const before = handoffFrom(await read($, handoffAtom))
+  if (before.noted !== null) await update($, handoffAtom, () => ({ ...before, noted: null }), { lasts: 'transcript' })
+}
+
 async function readAll($: any): Promise<void> {
   await readFiles($, true).catch(() => undefined)
   await readContext($, true).catch(() => undefined)
@@ -670,16 +761,25 @@ export const register: Register = on => {
     return completed
   })
 
-  // The model and effort the main loop's requests go out with, and while placed the context.
+  // The model and effort the main loop's requests go out with, and, placed or
+  // not, the context and the budget the model is told of (UX-10).
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
       const effort = typeof e.effort === 'string' ? e.effort : null
       const value = { model: e.model, effort }
       if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
-      if (await isPlaced($)) await readContext($).catch(() => undefined)
+      await decideAtStep($).catch(() => undefined)
     }
     return yield* next(e)
   })
+
+  // A compaction of the main conversation that stands (not a precompute, not
+  // a skip) forgets the note.
+  on('session.compact', async ($, e, next) => {
+    const compacted = await next(e)
+    if (e.agentId === undefined && e.trigger !== 'precompute' && compacted.messages !== undefined) await forgetNote($).catch(() => undefined)
+    return compacted
+  }).catch(($, e, next) => next(e))
 
   // Remote Control clients joining and leaving; the terminal raises neither.
   on('session.attach', async ($, e, next) => {

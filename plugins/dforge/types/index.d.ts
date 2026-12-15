@@ -101,6 +101,13 @@ export type CockpitRepo = {
   failed: boolean
 }
 
+/**
+ * What the model was told of the handoff budget (UX-10), kept with the
+ * transcript: whether the reminder was told since the context was last at or
+ * under the budget, and the budget last noted (null: none, read as half).
+ */
+export type CockpitHandoff = { told: boolean; noted: number | null }
+
 declare module 'claude-code' {
   interface PluginState {
     dforge: {
@@ -115,6 +122,7 @@ declare module 'claude-code' {
       remote: CockpitRemote
       repo: CockpitRepo | null
       minute: number
+      handoff: CockpitHandoff
     }
   }
 }
