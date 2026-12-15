@@ -26,9 +26,8 @@ Ask how to go on.
 3. **Parallel phases.** `git worktree list` and `git branch --list
    "dforge-phase/<plan name>/*"` show what their agents left; `<plan name>` is
    the plan's file name without `.md`. Uncommitted work there is committed on
-   its own branch as it stands. Then merge and check each branch as
-   dforge:using-dforge's parallel.md says, or finish its phase in this checkout.
-   Remove nothing that holds work.
+   its own branch as it stands. Merge none of them yet. Remove nothing that holds
+   work.
 4. **Processes.** The dead session may have left some running: a dev server, a
    test run. Name each to the owner with its command line, and stop one only
    on their word: nothing ties a process to the session that started it, and
@@ -38,4 +37,6 @@ Ask how to go on.
    file cut off in the middle shows there.
 6. **Log.** Write one line in the plan's Log: what you found and what you kept.
 
-Then finish the phase. Its mark stays as it is until `(done)` takes its place.
+Then finish the phase. Of parallel phases, merge and check each branch as
+dforge:using-dforge's parallel.md says, or finish its phase in this checkout. A
+mark stays as it is until `(done)` takes its place.
