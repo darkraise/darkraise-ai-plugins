@@ -302,7 +302,8 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   assert.match(closing, /On their word/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<name>`\)/);
   assert.match(closing, /before the branch is pushed/);
-  assert.match(closing, /one by one/);
+  assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
+  assert.match(closing, /one by one: `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the install made/);
   assert.match(closing, /Never force a removal/);
 });
 

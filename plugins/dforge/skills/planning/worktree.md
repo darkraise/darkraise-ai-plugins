@@ -33,15 +33,16 @@ leaving the branch. Until it is merged the main checkout's copy keeps its line.
 2. `ExitWorktree` with `keep`. The rest is done from the main checkout.
 3. Move its copies of the plan's files aside, those alone that the branch brings
    (`git diff --name-only HEAD...dforge/<name>`), then `git merge dforge/<name>`.
-   Delete the copies once it has succeeded. On a conflict `git merge --abort`,
-   put the copies back, name the files to the owner and stop. The plan's files
-   the branch did not bring, all of them when Git ignores the plans folder, are
-   copied from the worktree over the old ones.
-4. Name to the owner, one by one, the other files that only the worktree holds:
-   `git ls-files --others`, run there, less what the install made. They go with
-   it. On their word, `git worktree remove <folder>` and `git branch -d
-   dforge/<name>`. Never force a removal Git refuses unless they know what it
-   takes.
+   Delete the copies once it has succeeded. When it does not succeed, `git merge
+   --abort` if one is in progress, put the copies back, name the files that stood
+   in its way to the owner and stop. The plan's files the branch did not bring,
+   all of them when Git ignores the plans folder, are copied from the worktree
+   over the old ones.
+4. Name to the owner the other files that only the worktree holds, one by one:
+   `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each
+   folder the install made. They go with it. On their word, `git worktree remove
+   <folder>` and `git branch -d dforge/<name>`. Never force a removal Git refuses
+   unless they know what it takes.
 
 For a pull request take step 1 before the branch is pushed, and the others once
 it is merged, with `git pull` in place of the merge.
