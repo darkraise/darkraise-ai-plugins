@@ -5,11 +5,11 @@ import type { CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, Cockpit
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
-import { paint, paletteFor } from './palette.mjs'
+import { inkOn, paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, choicesOf, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { Plan, PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn, herePrompt, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -658,7 +658,7 @@ function drawRuns(table: any, key: string, runs: Run[]) {
 function drawChip(table: any, color: string, text: string) {
   const { Text } = table
   return (
-    <Text color={table.palette.ink} backgroundColor={paint(table.palette, color)} bold>
+    <Text color={inkOn(table.palette, color)} backgroundColor={paint(table.palette, color)} bold>
       {` ${text} `}
     </Text>
   )
@@ -978,9 +978,32 @@ async function headAt($: any, at: string, last: string | null): Promise<string |
   return typeof copy?.revision === 'string' ? copy.revision : last
 }
 
-async function ownerFilesAt($: any, at: string, plan: string): Promise<string[]> {
-  const status = await $.vcs.status({ path: at }).catch(() => null)
-  return ownerFilesOf(status?.changes, plan)
+/** What else is in an untracked folder that holds the plan: its files, and the folders beside the plan's own. */
+async function besidePlan($: any, at: string, folder: string, plan: string): Promise<string[]> {
+  const base = folder.replace(/\/$/, '')
+  const paths: string[] = []
+  for (const one of await $.fs.list(`${at}/${base}`)) {
+    const path = `${base}/${one.name}`
+    if (one.kind !== 'dir') paths.push(path)
+    else if (holdsPlan(path, plan)) paths.push(...(await besidePlan($, at, path, plan)))
+    else paths.push(`${path}/`)
+  }
+  return paths
+}
+
+/** The owner's uncommitted files (D13); null when they cannot be read. */
+async function ownerFilesAt($: any, at: string, plan: string): Promise<string[] | null> {
+  try {
+    const { changes } = await $.vcs.status({ path: at })
+    if (!Array.isArray(changes)) return null
+    const paths = await Promise.all(changes.map(async (one: { path: string }) => (holdsPlan(one.path, plan) ? besidePlan($, at, one.path, plan) : [one.path])))
+    return ownerFilesOf(
+      paths.flat().map(path => ({ path })),
+      plan,
+    )
+  } catch {
+    return null
+  }
 }
 
 /** The line under the prompt, in the run's own session. */
@@ -1037,11 +1060,22 @@ function follow($: any, at: string, owner: string): void {
   runTimer = $.clock.every(MINUTE_MS, () => void beat($).catch(() => undefined))
 }
 
+/** A stopped run whose last turn has ended. */
+function turnOver(run: CockpitRun): CockpitRun {
+  const { isTurnOn: _, ...rest } = run
+  return rest
+}
+
 /** Each minute while a run is followed: its stamp (D8), its line, and a limit's reset. */
 async function beat($: any): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
-  const run = await changeRun($, at, (now, time) => (isLive(now) && now.owner === owner ? { ...now, stampedAt: time } : undefined))
+  const run = await changeRun($, at, (now, time) => {
+    if (now === null || now.owner !== owner) return undefined
+    if (!isLive(now) && now.isTurnOn !== true) return undefined
+    // Another terminal that stops the run cannot tell whether a turn runs here.
+    return isLive(now) || isTurnLive || ended !== null || doing.status !== 'idle' ? { ...now, stampedAt: time } : turnOver(now)
+  })
   if (held === null || held.owner !== owner) return
   if (run === null || run.owner !== owner) return letGo($)
   const text = await showRun($, run)
@@ -1067,7 +1101,11 @@ async function leaveRun($: any, kind: 'cleared' | 'closed'): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
   try {
-    await changeRun($, at, (now, time) => (isLive(now) && now.owner === owner ? advance(now, { act: 'stop', kind }, time) : undefined))
+    await changeRun($, at, (now, time) => {
+      if (now === null || now.owner !== owner) return undefined
+      if (isLive(now)) return advance(now, { act: 'stop', kind }, time)
+      return now.isTurnOn === true ? turnOver(now) : undefined
+    })
   } finally {
     letGo($)
   }
@@ -1098,6 +1136,8 @@ async function submit($: any, text: string): Promise<boolean> {
 
 /** The next prompt of the run this process holds, or its stop. */
 async function drive($: any, text: string): Promise<void> {
+  // Stop, pressed at any moment before this one, holds.
+  if (held === null || !isLive(await readRun($, held.root))) return
   if (!(await submit($, text))) await stopHeld($, { act: 'stop', kind: 'cockpit' })
 }
 
@@ -1137,6 +1177,9 @@ async function spentNow($: any, figures: any): Promise<{ tokens?: number; usd?: 
   return { ...(input + output > 0 ? { tokens: input + output } : {}), ...(typeof usd === 'number' ? { usd } : {}) }
 }
 
+/** How much of a failed turn's words its ending keeps. */
+const ENDING_TEXT = 200
+
 const withSpent = (run: CockpitRun, spent: { tokens?: number; usd?: number }): CockpitRun => ({
   ...run,
   sessions: run.sessions.map((one, index) => (index === run.sessions.length - 1 ? { ...one, ...spent } : one)),
@@ -1162,7 +1205,9 @@ async function judge($: any, end: { reason: string; answer: string }): Promise<v
     head: await headAt($, at, run.head),
   }
   const spent = await spentNow($, figures)
-  const keepSpent = () => changeRun($, at, now => (now !== null && now.owner === owner ? withSpent(now, spent) : undefined))
+  // A turn that ended in no answer leaves its ending as it came (D7).
+  const failed = end.reason === 'answer' ? {} : { ending: { reason: end.reason, text: String(withoutControls(end.answer)).slice(0, ENDING_TEXT), limits: limitsFrom(figures).map(({ kind, percent }) => ({ kind, percent })) } }
+  const keepSpent = () => changeRun($, at, now => (now !== null && now.owner === owner ? { ...turnOver(withSpent(now, spent)), ...failed } : undefined))
   // A stopped run stays stopped, unless its last turn brought the report.
   if (run.state === 'stopped' && !seen.hasReport) return void (await keepSpent())
   const step = decide(hasOwnerTyped ? { ...run, nudged: false } : run, seen)
@@ -1177,7 +1222,7 @@ async function judge($: any, end: { reason: string; answer: string }): Promise<v
   // Stop, pressed since the record was read, holds.
   const next = await changeRun($, at, (now, time) => {
     if (now === null || now.owner !== owner || (now.state === 'stopped' && step.act !== 'finish')) return undefined
-    const { waitingFor, ...rest } = withSpent(now, spent)
+    const { waitingFor, ...rest } = { ...withSpent(now, spent), ...failed }
     const running: CockpitRun = { ...rest, state: 'running' }
     return step.act === 'relay' ? { ...running, ...base, stampedAt: time } : advance(running, step, time)
   })
@@ -1189,7 +1234,7 @@ async function judge($: any, end: { reason: string; answer: string }): Promise<v
     retryTimer = $.clock.after(MINUTE_MS, () => void retry($, owner).catch(() => undefined))
   }
   if (step.act === 'relay') {
-    const isOn = await nextSession($, at, next, plan?.note ?? null, (now, time, session) => (now === null ? undefined : advance(now, step, time, { session, ...base })))
+    const isOn = await nextSession($, at, next, plan?.note ?? null, (now, time, session) => advance(now, step, time, { session, ...base }))
     if (!isOn) await stopHeld($, { act: 'stop', kind: 'cockpit' })
   }
 }
@@ -1197,38 +1242,49 @@ async function judge($: any, end: { reason: string; answer: string }): Promise<v
 /** A minute after an API error, unless something else ran or the run was stopped meanwhile. */
 async function retry($: any, owner: string): Promise<void> {
   retryTimer = null
-  if (held === null || held.owner !== owner || isTurnLive) return
-  const run = await readRun($, held.root)
-  if (isLive(run) && run.owner === owner) await drive($, RETRY)
+  if (held !== null && held.owner === owner && !isTurnLive) await drive($, RETRY)
 }
 
 /**
  * Clears the conversation and starts the run's next session in it: `join`
- * writes the new session into the record, `from` is the record the prompt is
- * made of. False when the conversation could not be cleared.
+ * writes the new session into the record this one holds, `from` is the record
+ * the prompt is made of. False when the conversation could not be cleared.
  */
-async function nextSession($: any, at: string, from: CockpitRun, note: string | null, join: (run: CockpitRun | null, now: number, session: string) => CockpitRun | undefined): Promise<boolean> {
+async function nextSession($: any, at: string, from: CockpitRun, note: string | null, join: (run: CockpitRun, now: number, session: string) => CockpitRun): Promise<boolean> {
+  const left = await $.session.id()
   const session = await clearConversation($)
   if (session === null) return false
-  const run = await changeRun($, at, (now, time) => join(now, time, session))
-  follow($, at, session)
-  if (run === null) {
+  // Stopped or dismissed while the conversation was cleared, the run stays so and nothing starts in this one.
+  const run = await changeRun($, at, (now, time) => {
+    if (now === null || now.owner !== left) return undefined
+    return isLive(now) ? join(now, time, session) : turnOver(now)
+  })
+  if (!isLive(run) || run.owner !== session) {
     letGo($)
+    await showRunRow($)
     return true
   }
+  follow($, at, session)
   await showRun($, run)
-  // Stop, pressed while the conversation was cleared, holds.
-  if (run.state !== 'stopped') await drive($, freshPrompt(from, note))
+  await drive($, freshPrompt(from, note))
   return true
 }
 
 const NOT_CLEARED = 'the conversation could not be cleared.'
+const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once that ends.'
 const notStarted = ($: any, why: string) => $.ui.toast(`Auto run not started: ${why}`)
+const UNREAD = 'the question was not in the words the cockpit reads.'
+const MISSED = {
+  auto: `Auto run not started: ${UNREAD} Start it with /dforge:cockpit run.`,
+  new: `New session not started: ${UNREAD} Type /clear, then ask for the plan to be built.`,
+}
 
 /** The owner's word, carried out: a first start, Go on in its two forms, or the attended new session (D12, D14). */
 async function grant($: any, due: Wish): Promise<void> {
   ended = null
   if (due.kind === 'new') {
+    // The path is the model's words until a plan is found at it (D5).
+    if ((await planAt($, await currentRoot($), due.plan)) === null) return void $.ui.toast(`New session not started: ${withoutControls(due.plan)} cannot be read.`)
     const session = await clearConversation($)
     if (session === null) return void $.ui.toast(`New session not started: ${NOT_CLEARED}`)
     await leaveRun($, 'cleared')
@@ -1242,6 +1298,7 @@ async function grant($: any, due: Wish): Promise<void> {
   if (before === null || before.state !== 'stopped') return void notStarted($, 'it is no longer stopped.')
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return void notStarted($, mode)
+  if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return void notStarted($, TURN_ELSEWHERE)
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'here' }, time) : undefined))
@@ -1255,13 +1312,13 @@ async function grant($: any, due: Wish): Promise<void> {
   const plan = await planAt($, at, before.plan)
   let hasClaimed = false
   await changeRun($, at, (now, time) => {
-    hasClaimed = now?.state === 'stopped' && now.owner === before.owner
+    hasClaimed = now?.state === 'stopped' && now.owner === before.owner && (isHeld(now, at) || !isTurnElsewhere(now, time))
     return hasClaimed ? { ...before, state: 'running', owner: current, stampedAt: time } : undefined
   })
   if (!hasClaimed) return void notStarted($, 'it is no longer stopped.')
   const isOn = await nextSession($, at, before, plan?.note ?? null, (_, time, session) => advance(before, { act: 'fresh' }, time, { session }))
   if (isOn) return
-  await changeRun($, at, () => before)
+  await changeRun($, at, now => (now?.owner === current ? before : undefined))
   if (held !== null) await showRun($, before)
   await notStarted($, NOT_CLEARED)
 }
@@ -1286,6 +1343,7 @@ async function startRun($: any, at: string, path: string): Promise<void> {
   const why = (await refusalOf($, at, path, plan)) ?? modeRefusal(await permissionMode($))
   if (plan === null || why !== null) return void notStarted($, why ?? '')
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
+  if (ownerFiles === null) return void notStarted($, 'the uncommitted changes cannot be read, and a run has to know which are yours.')
   const planned = plannedSessions(plan.plan)
   const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
   // Claimed before the clear: two sessions that start at once make one run.
@@ -1351,6 +1409,7 @@ async function askRun($: any): Promise<string> {
   let ask: CockpitAsk
   if (run?.state === 'stopped') {
     if (!isTerminal) return 'Only in the terminal.'
+    if (!isHeld(run, at) && isTurnElsewhere(run, await $.clock.now())) return TURN_ELSEWHERE
     const ways = goOn(run, { isTurnRunning: isTurnLive, isSessionOpen: isHeld(run, at) })
     if (ways === 'unstop') {
       const on = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'unstop' }, time) : undefined))
@@ -1383,10 +1442,12 @@ async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
   const at = held?.root ?? (await currentRoot($))
   wish = null
   let hasRun = false
+  let isTurnOn = false
   const run = await changeRun($, at, (now, time) => {
     hasRun = now !== null
+    isTurnOn = !isHeld(now, at) || isTurnLive
     if (now === null || (only !== undefined && (only === 'stop') !== isLive(now))) return undefined
-    return isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : null
+    return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
   })
   if (!hasRun) return 'No auto run here.'
   if (run === null) {
@@ -1463,7 +1524,11 @@ export const register: Register = on => {
     later($, async () => {
       if (Object.keys(recordsFrom(await $.store.get('runs'))).length === 0) return
       const id = await $.session.id()
-      await changeRun($, await currentRoot($), (run, now) => (isLive(run) && run.owner === id ? advance(run, { act: 'stop', kind: 'closed' }, now) : undefined))
+      await changeRun($, await currentRoot($), (run, now) => {
+        if (run === null || run.owner !== id) return undefined
+        if (isLive(run)) return advance(run, { act: 'stop', kind: 'closed' }, now)
+        return run.isTurnOn === true ? turnOver(run) : undefined
+      })
     })
     sessionId = ''
     wasPlaced = false
@@ -1581,6 +1646,8 @@ export const register: Register = on => {
     if (isTerminal && e.agentId === undefined && called.deny === undefined && !called.isError) {
       const picked = startPick(e, called.result)
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true }
+      const missed = missedPick(e, called.result)
+      if (missed !== null) await $.ui.toast(MISSED[missed])
     }
     return called
   })

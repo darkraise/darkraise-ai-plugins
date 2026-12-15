@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { accountColor, accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { PALETTES, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
+import { PALETTES, inkOn, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
@@ -512,4 +512,17 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: REMOTE_ON, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
   const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
   assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
+});
+
+test('D6: a chip can be read on every colour it is drawn in, the eight of the accounts too, dark and light', () => {
+  const light = hex => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(one => (one <= 0.03928 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  const accounts = [...new Set(Array.from({ length: 200 }, (_, n) => accountColor(`account-${n}`)))];
+  assert.equal(accounts.length, 8);
+  for (const palette of [PALETTES.dark, PALETTES.light]) {
+    for (const color of ['magenta', 'cyan', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
+  }
 });

@@ -162,6 +162,10 @@ export type CockpitRun = {
   /** The full usage window, and its reset. */
   limit?: string
   resetsAt?: number | null
+  /** How the last turn that was no answer ended, as it came: what a real usage limit looks like is not known yet (D7). */
+  ending?: { reason: string; text: string; limits: { kind: string; percent: number }[] }
+  /** Stopped with a turn still running in its session, which stamps it until that turn ends. */
+  isTurnOn?: true
   planned: number
   cap: number
   sessions: { id: string; startedAt?: number; tokens?: number; usd?: number }[]

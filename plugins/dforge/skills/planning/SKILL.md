@@ -73,9 +73,11 @@ host's question dialog: header `Build`, the question `How should <the plan's
 path> be built?`, and these options, in these words:
 
 - `Auto run`: fresh sessions one after another to the verification report,
-  with no more questions. It never pushes or merges, takes the recommended
-  option on a choice that is the owner's and reports it, and clears this
-  conversation first.
+  with no more questions. Its rules are never to push or merge, and to take
+  the recommended option on a choice that is the owner's and report it. It
+  waits at each prompt the permission mode raises, and under
+  `bypassPermissions` only its rules stop a push or a deletion. This
+  conversation is cleared first.
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 

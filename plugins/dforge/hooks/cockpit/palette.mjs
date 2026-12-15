@@ -36,5 +36,8 @@ export const PALETTES = Object.freeze({ dark: paletteOf(DARK), light: paletteOf(
 /** The palette for the session's theme, as `/config` names it; dark for one that does not say light. */
 export const paletteFor = theme => (/^light/.test(theme ?? '') ? PALETTES.light : PALETTES.dark);
 
+/** The ink that reads on a chip of this colour. The account's own colour is a light tone on every theme. */
+export const inkOn = (palette, color) => (Object.hasOwn(palette, color) ? palette.ink : DARK.ink);
+
 /** A colour the view named, as the surface draws it. */
 export const paint = (palette, color) => (color === undefined ? undefined : (palette[color] ?? color));
