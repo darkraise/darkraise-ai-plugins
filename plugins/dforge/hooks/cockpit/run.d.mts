@@ -31,7 +31,8 @@ export function decide(run: Run, seen: Seen): Step
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
 export function freshPrompt(run: Run, note: string | null): string
-export function herePrompt(run: Run): string
+export function herePrompt(run: Run, edits?: readonly string[]): string
+export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null

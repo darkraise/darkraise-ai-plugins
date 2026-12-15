@@ -172,7 +172,9 @@ export type CockpitRun = {
   /** The phases marked done and the head at the last hand-off, or at the start. */
   phasesDone: number
   head: string | null
-  /** The files with uncommitted changes before the run: the owner's. */
+  /** What was uncommitted when a stopped run's session last worked: anything since is the owner's. */
+  leftFiles?: string[]
+  /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
   ownerFiles: string[]
   retries: number
   nudged: boolean

@@ -104,7 +104,7 @@ export function decide(run, seen) {
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
 const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
@@ -149,6 +149,19 @@ function filesText(files) {
   return `everything uncommitted under ${folders.slice(0, FILES).join(', ')}${more > 0 ? ` and ${more} more folders` : ''}`;
 }
 
+const ownersLine = files => `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.`;
+
+/**
+ * A stopped run that goes on: what is uncommitted `now` and was not when its
+ * session stopped is the owner's as well (D13). A file that session left half
+ * done stays its own, and so does all of it when no list was kept.
+ */
+export function withOwnerEdits(run, now) {
+  if (run.leftFiles === undefined) return run;
+  const known = new Set([...run.leftFiles, ...run.ownerFiles]);
+  return { ...run, ownerFiles: [...run.ownerFiles, ...now.filter(path => !known.has(path))] };
+}
+
 // Stops that came after a hand-off: its note is current, and nothing is left half done.
 const HANDED_OFF = ['cap', 'progress'];
 
@@ -160,7 +173,7 @@ export function freshPrompt(run, note) {
       : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`,
   ];
   if (run.ownerFiles.length > 0) {
-    rows.push(`These files had uncommitted changes of the owner's before the run: ${filesText(run.ownerFiles)}. List them in the plan's Log and leave them alone.`);
+    rows.push(ownersLine(run.ownerFiles));
   }
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
     rows.push(
@@ -241,9 +254,10 @@ const KINDS = {
   owner: 'the owner',
 };
 
-/** The prompt that goes on in the stopped session. */
-export function herePrompt(run) {
-  return `Go on with the auto run. What stopped it was: ${KINDS[run.kind] ?? 'unknown'}.`;
+/** The prompt that goes on in the stopped session; `edits` is what the owner changed since. */
+export function herePrompt(run, edits = []) {
+  const line = `Go on with the auto run. What stopped it was: ${KINDS[run.kind] ?? 'unknown'}.`;
+  return edits.length === 0 ? line : `${line}\n${ownersLine(edits)}`;
 }
 
 const LIMITS = { five_hour: '5-hour limit', seven_day: '7-day limit' };

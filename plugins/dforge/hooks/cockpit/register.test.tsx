@@ -1792,7 +1792,7 @@ test('UX-10: a resume brings told and noted back, and every write of them lasts 
 
 const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
 const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run").`
-const OWNERS = "These files had uncommitted changes of the owner's before the run: src/a.ts. List them in the plan's Log and leave them alone."
+const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
 const READY = `Built.\n\nHandoff ready: ${NOTE}`
 const LABELS = ['Auto run', 'This session', 'New session']
 const QUESTION = `How should ${D1} be built?`
@@ -2417,6 +2417,70 @@ test("go on: a fresh session after a stop before any hand-off still names the ow
   )
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])
+})
+
+const changed = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
+const owners = (...paths: string[]) => `These files have uncommitted changes of the owner's, made outside the run: ${paths.join(', ')}. List them in the plan's Log and leave them alone.`
+
+test("go on: what the owner changes after the stop is named as theirs, to a fresh session and here", async ($, on) => {
+  const w = await started($, on, { status: changed('src/a.ts') })
+  await turn($, w, 'Auto run stopped: Needs the key.', 'answer', () => {
+    w.status = changed('src/a.ts', 'src/half.ts')
+  })
+  w.status = changed('src/a.ts', 'src/half.ts', 'config/key.ts')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(`Go on with the auto run. What stopped it was: something the session left to the owner, who has seen it.\n${owners('config/key.ts')}`)
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['src/a.ts', 'config/key.ts'] })
+  expect('leftFiles' in record(w)).toBe(false)
+
+  // Stopped while its turn runs: the files count once that turn has ended.
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop')
+  w.status = changed('src/a.ts', 'src/half.ts', 'config/key.ts', 'src/more.ts')
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  w.status = changed('src/a.ts', 'src/half.ts', 'config/key.ts', 'src/more.ts', 'src/mine.ts')
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain(owners('src/a.ts', 'config/key.ts', 'src/mine.ts'))
+  expect(record(w).ownerFiles).toEqual(['src/a.ts', 'config/key.ts', 'src/mine.ts'])
+})
+
+test("go on: the owner's changes after a clear and after a stop between two turns are theirs too", async ($, on) => {
+  const w = await started($, on, { status: changed('src/half.ts') })
+  w.stored.runs = { '/repo': { ...record(w), ownerFiles: [] } }
+  await $.session.end({ reason: 'clear', sessionId: 'n1', resume: { id: 'n1' } } as any)
+  w.status = changed('src/half.ts', 'src/mine.ts')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain(owners('src/mine.ts'))
+
+  await turn($, w, '', 'error')
+  await answered($, 'stop')
+  w.status = changed('src/half.ts', 'src/mine.ts', 'src/later.ts')
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain(owners('src/mine.ts', 'src/later.ts'))
+})
+
+test('go on: uncommitted changes that cannot be read start nothing', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Auto run stopped: Needs the key.')
+  w.status = { unknown: 'git failed' }
+  const pane = await asked($, w)
+  for (const key of ['run-fresh', 'run-here']) {
+    await answered($, 'run')
+    await pane.press({ key })
+    await w.clock.advance(SETTLE)
+    expect([w.toasts.at(-1), w.clears, w.prompts.length, record(w).state]).toEqual(['Auto run not started: the uncommitted changes cannot be read, and a run has to know which are yours.', 1, 1, 'stopped'])
+  }
 })
 
 test('go on: at the session cap only a fresh session can, and the cap moves on by 3', async ($, on) => {
