@@ -51,6 +51,8 @@ type World = {
   usage: Record<string, number> | null
   /** Every write of the token counts, with how long it lasts. */
   tokenSets: { value: unknown; lasts: unknown }[]
+  /** How many rows the mod had appended as each request went out. */
+  saidAtRequest: number[]
   /** Every write of the handoff state, with how long it lasts. */
   sets: { value: unknown; lasts: unknown }[]
   /** The session refuses the mod's appends. */
@@ -203,6 +205,7 @@ function world(on: any, given: Given = {}): World {
     sets: [],
     usage: null,
     tokenSets: [],
+    saidAtRequest: [],
     denyAppend: false,
     skipCompact: false,
     ...given,
@@ -210,6 +213,7 @@ function world(on: any, given: Given = {}): World {
     clock: mock.clock(on, { now: NOW }),
   } as World
   if (!('tokens' in given)) w.tokens = 380_000
+  clock = w.clock
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
   mock.env(on, w.env)
@@ -229,6 +233,7 @@ function world(on: any, given: Given = {}): World {
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
   on('turn.step', async function* (_: unknown, e: any) {
+    w.saidAtRequest.push(w.said().length)
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage }
   })
   on('session.attach', (_: unknown, e: any) => ({ clientId: e.clientId }))
@@ -336,6 +341,16 @@ async function stepTurn($: any, input: Record<string, unknown>) {
   const stream = $.turn.step(input)
   for await (const _ of stream);
   return stream.result
+}
+// The hooks start their readings from a timer and do not wait (D7): the clock lets them run.
+let clock: World['clock']
+async function sessionStart($: any, input: Record<string, unknown>) {
+  await $.session.start(input)
+  await clock.advance(0)
+}
+async function turnEnd($: any, input: Record<string, unknown>) {
+  await $.turn.complete(input)
+  await clock.advance(0)
 }
 const run = (args = ''): CommandRunInput => ({ command: 'dforge:cockpit', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
 const PANE = (columns = 56) =>
@@ -479,7 +494,7 @@ async function expectNoClock(pane: any, where: string) {
 }
 
 async function opened($: any, surface: Surface = 'terminal', columns = 56) {
-  await $.session.start({ ...START, surface })
+  await sessionStart($, { ...START, surface })
   return $.ui.mount({ ...PANE(columns), surface })
 }
 
@@ -501,7 +516,7 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
   }
 }
 
-const start = async ($: any, surface: Surface) => $.session.start({ ...START, surface })
+const start = async ($: any, surface: Surface) => sessionStart($, { ...START, surface })
 
 // ---- C1–C11: the cards view against the mockups ----
 
@@ -600,7 +615,7 @@ for (const surface of SURFACES) {
     })
     await start($, surface)
     await $.session.attach({ surface: 'mobile', clientId: 'mobile:1' })
-    await $.turn.complete(TURN)
+    await turnEnd($, TURN)
     await expectState($, surface, 'C7', cards => [cards[1]])
   })
 
@@ -901,18 +916,18 @@ test('Account: the limits read "after the first reply" until a turn ends, then "
   world(on, { limits: [] })
   const pane = await opened($)
   expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
 })
 
 test('Account: an interrupted or failed turn is not a reply', async ($, on) => {
   world(on, { limits: [] })
   const pane = await opened($)
-  await $.turn.complete({ ...TURN, isAborted: true, reason: 'aborted' })
+  await turnEnd($, { ...TURN, isAborted: true, reason: 'aborted' })
   expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
-  await $.turn.complete({ ...TURN, reason: 'error' })
+  await turnEnd($, { ...TURN, reason: 'error' })
   expect((await rowText(pane, 'account')).at(-1)).toBe('  limits after the first reply')
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect((await rowText(pane, 'account')).at(-1)).toBe('  no usage limits on this account')
 })
 
@@ -1071,6 +1086,43 @@ test('P2: a repository that is slow to read is read less often, 20 times what it
   expect(reads()).toBe(4)
 })
 
+test('D7: a turn\'s end and a session\'s start answer while the repository is still being read', async ($, on) => {
+  const w = world(on)
+  let release = () => {}
+  w.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  const isDone = async (work: Promise<unknown>) => {
+    let done = false
+    void work.then(() => (done = true))
+    for (let i = 0; i < 200 && !done; i += 1) await pane.find({ key: 'header' })
+    return done
+  }
+  const started = $.session.start(START)
+  const hasStarted = await isDone(started)
+  const reading = w.clock.advance(0)
+  for (let i = 0; i < 200 && w.vcsPaths.length === 0; i += 1) await pane.find({ key: 'header' })
+  const ended = $.turn.complete(TURN)
+  const hasEnded = await isDone(ended)
+  // Asked while the read was held; let everything go before judging, so a failure leaves nothing behind.
+  const asked = w.vcsPaths.length
+  w.hold = null
+  release()
+  await Promise.all([started, ended, reading])
+  await w.clock.advance(0)
+  expect({ hasStarted, asked, hasEnded }).toEqual({ hasStarted: true, asked: 1, hasEnded: true })
+  expect((await rowText(pane, 'repo'))[0]).toBe('acme/orders')
+})
+
+test('D8: a request does not wait for what the cockpit does beside it', async ($, on) => {
+  const w = world(on, { tokens: 560_000 })
+  await sessionStart($, START)
+  await mainStep($)
+  expect(w.saidAtRequest).toEqual([0])
+  expect(w.said().length).toBe(1)
+})
+
 test('UX-9: a second repository read waits for the one in flight', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
@@ -1083,7 +1135,7 @@ test('UX-9: a second repository read waits for the one in flight', async ($, on)
   })
   const refreshed = pane.press({ key: 'pane-refresh' })
   for (let i = 0; i < 200 && count('vcs.detect') === detects; i += 1) await pane.find({ key: 'header' })
-  const completed = $.turn.complete(TURN)
+  const completed = turnEnd($, TURN)
   for (let i = 0; i < 200 && count('usage breakdown') < breakdowns + 2; i += 1) await pane.find({ key: 'header' })
   for (let i = 0; i < 20; i += 1) await pane.find({ key: 'header' })
   expect(count('usage breakdown')).toBe(breakdowns + 2)
@@ -1108,7 +1160,7 @@ test('UX-9: while placed, the folder each second, the repository every 5 s and a
   expect(count(/^vcs\.status$/)).toBe(1)
   await w.clock.advance(1000)
   expect(count(/^vcs\.status$/)).toBe(2)
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect(count(/^vcs\.status$/)).toBe(3)
   await w.clock.advance(10_000)
   expect(count(/\.claude\.json$/)).toBe(1)
@@ -1130,24 +1182,24 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   await w.clock.advance(1000)
   expect(await headline(pane, 'plans')).toBe('3 of 4 phases · approved 2026-12-10')
   w.tokens = 420_000
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
 test('UX-9: while the pane is closed only a main-loop step reads, the context alone', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
-  await $.session.start(START)
+  await sessionStart($, START)
   await w.clock.advance(6000)
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await stepTurn($, STEP)
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage'])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
   const w = world(on, { isPlaced: false })
-  await $.session.start(START)
+  await sessionStart($, START)
   expect(w.calls.filter(call => /^(list|read) |^usage|^vcs\./.test(call))).toEqual([])
   w.isPlaced = true
   await w.clock.advance(1000)
@@ -1174,7 +1226,7 @@ test('the repository is read one call at a time and never by a process', async (
   const pane = await opened($)
   await pane.press({ key: 'pane-refresh' })
   await w.clock.advance(5000)
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   const vcs = w.calls.filter(call => /^vcs\./.test(call))
   for (let i = 0; i < vcs.length; i += 2) expect([vcs[i], vcs[i + 1]]).toEqual(['vcs.detect', 'vcs.status'])
   expect(w.calls.filter(call => call.startsWith('process '))).toEqual([])
@@ -1185,7 +1237,7 @@ test('the repository is read one call at a time and never by a process', async (
 test('UX-1: the command opens with focus, closes, answers its usage, and says when it waits', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
-  await $.session.start(START)
+  await sessionStart($, START)
   expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
@@ -1196,7 +1248,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
 
 test('UX-1: a pane opened at start and still waiting for room is not closed by the command', async ($, on) => {
   const w = world(on, { isPlaced: false })
-  await $.session.start(START)
+  await sessionStart($, START)
   expect(w.calls).toContain('open dforge-cockpit')
   expect((await $.command.run(run())).text).toBe('Cockpit waiting: the terminal is too narrow')
   expect(w.calls.some(call => call.startsWith('close '))).toBe(false)
@@ -1206,7 +1258,7 @@ test('UX-1: a pane opened at start and still waiting for room is not closed by t
 test('UX-1: /dforge:cockpit settings opens the pane on settings, or switches an open one', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
-  await $.session.start(START)
+  await sessionStart($, START)
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect((await pane.find({ key: 'settings-title' }))?.text).toBe('dforge · settings')
@@ -1313,14 +1365,14 @@ test('UX-6: Open at start is stored, and the next session follows it', async ($,
   w.calls.length = 0
   w.isPaneUp = false
   w.sessionId = 's2'
-  await $.session.start(START)
+  await sessionStart($, START)
   expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
 })
 
 test('open at start: With a plan reads the folder once and opens only when a plan is there', async ($, on) => {
   const w = world(on, { files: {} })
   w.stored.openAtStart = 'with-plan'
-  await $.session.start(START)
+  await sessionStart($, START)
   expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
   const listed = w.calls.filter(call => call.startsWith('list ')).length
   await w.clock.advance(5000)
@@ -1330,7 +1382,7 @@ test('open at start: With a plan reads the folder once and opens only when a pla
 test('open at start: With a plan opens when the folder holds one', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'with-plan'
-  await $.session.start(START)
+  await sessionStart($, START)
   expect(w.calls).toContain('open dforge-cockpit')
 })
 
@@ -1392,7 +1444,7 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   await pane.press({ key: 'card-repo' })
   await pane.press({ key: 'budget-lower' })
   w.sessionId = 's2'
-  await $.session.start(START)
+  await sessionStart($, START)
   await pane.unmount()
   const again = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect(await again.find({ key: 'repo' })).toBeUndefined()
@@ -1409,7 +1461,7 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
   await pane.press({ key: 'settings-back' })
   await w.clock.advance(65_000)
   await stepTurn($, STEP)
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   await $.command.run(run())
   expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
 })
@@ -1428,7 +1480,7 @@ const mainStep = ($: any) => stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` 
 async function closedSession($: any, on: any, given: Given = {}) {
   const w = world(on, given)
   w.stored.openAtStart = 'never'
-  await $.session.start(START)
+  await sessionStart($, START)
   return w
 }
 
@@ -1456,7 +1508,7 @@ test('UX-10: a crossing in a turn\'s last reply reminds at the next turn\'s firs
   await mainStep($)
   expect(w.said()).toEqual([])
   w.tokens = 560_000
-  await $.turn.complete(TURN)
+  await turnEnd($, TURN)
   expect(w.said()).toEqual([])
   await mainStep($)
   expect(w.said()).toEqual([remind('560k', '500k', CSV)])
@@ -1614,7 +1666,7 @@ test('UX-10: a resume brings told and noted back, and every write of them lasts 
   await mainStep($)
   expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
   w.sessionId = 's2'
-  await $.session.start(START)
+  await sessionStart($, START)
   await mainStep($)
   expect(w.said().length).toBe(2)
   w.tokens = 300_000
