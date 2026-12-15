@@ -127,13 +127,16 @@ export function parsePlan(text) {
   const title = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
   const phases = parsePhases(rows);
   const problems = phases === null ? ['No "## Phases" heading: phases not shown.'] : [];
+  // A plan's fields stand above its first section; the same words further down are its text.
+  const body = rows.findIndex(line => /^## /.test(line));
+  const top = body < 0 ? rows : rows.slice(0, body);
   return {
     title,
     asks: countAsks(rows),
-    panel: parsePanel(field(rows, 'Panel')),
-    approved: parseApproved(field(rows, 'Approved')),
-    closed: parseClosed(field(rows, 'Closed')),
-    worktree: parseWorktree(field(rows, 'Worktree')),
+    panel: parsePanel(field(top, 'Panel')),
+    approved: parseApproved(field(top, 'Approved')),
+    closed: parseClosed(field(top, 'Closed')),
+    worktree: parseWorktree(field(top, 'Worktree')),
     phases,
     marked: isMarked(phases),
     sessions: parseSessions(rows),
@@ -297,7 +300,10 @@ export function isClosed(plan, report) {
  * or that of the report that closed it, then by when the file that says so was written.
  */
 export function closedOrder(plans) {
-  const day = plan => plan.closedOn ?? new Date(plan.closedAt).toISOString().slice(0, 10);
+  // The Closed line has the owner's day, so a report's is read on the same clock.
+  const two = n => String(n).padStart(2, '0');
+  const dayOf = date => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  const day = plan => plan.closedOn ?? dayOf(new Date(plan.closedAt));
   return [...plans].sort((a, b) => day(b).localeCompare(day(a)) || b.closedAt - a.closedAt).map(plan => plan.path);
 }
 
