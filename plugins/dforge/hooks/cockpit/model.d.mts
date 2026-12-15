@@ -27,3 +27,5 @@ export function parseReport(text: string): Report
 export function reportSummary(report: Exclude<Report, { error: string }>): ReportSummary
 export function isFinished(report: Report | null): boolean
 export function planOrder(plans: PlanEntry[]): string[]
+export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean): boolean
+export const PLANS_FOLDER: string

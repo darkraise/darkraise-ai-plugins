@@ -1,6 +1,9 @@
 // What the cockpit reads from a dforge plan, its handoff note and its
 // verification report. Pure: no engine, no files; the mod hands it text.
 
+/** Where dforge keeps its plans, under the repository root: fixed by the plugin. */
+export const PLANS_FOLDER = 'docs/dforge/plans';
+
 // A byte-order mark, which some Windows editors write, is not part of the first line.
 const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
 // An item starts its line with -, * or 1.; an indented one belongs to the item above it.
@@ -222,4 +225,13 @@ export function planOrder(plans) {
   const rank = plan => (plan.noteMtimeMs !== undefined ? 0 : plan.report == null ? 1 : 2);
   const time = plan => plan.noteMtimeMs ?? plan.mtimeMs;
   return [...plans].sort((a, b) => rank(a) - rank(b) || time(b) - time(a)).map(plan => plan.path);
+}
+
+/**
+ * Whether a plan is being built or verified: approved, with no report yet, and
+ * a phase marked done or a handoff note beside it.
+ */
+export function isInFlight(plan, report, hasNote) {
+  if (plan.approved === null || report !== null) return false;
+  return hasNote || (plan.phases ?? []).some(phase => phase.done);
 }
