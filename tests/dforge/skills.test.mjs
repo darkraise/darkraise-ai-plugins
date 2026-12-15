@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/dforge/', import.meta.url));
-const SKILLS = ['using-dforge', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
+const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files dforge-flow added are short as well (D18b).
@@ -35,7 +35,7 @@ const own = () => execFileSync('git', ['ls-files', '--cached', '--others', '--ex
 // Commands the cockpit mod answers, which a text may name beside the skills and agents.
 const COMMANDS = ['cockpit'];
 
-test('the plugin ships the six skills, each small and named in its frontmatter', () => {
+test('the plugin ships the seven skills, each small and named in its frontmatter', () => {
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'skills')).sort(), [...SKILLS].sort());
   for (const name of SKILLS) {
     const text = read(`skills/${name}/SKILL.md`);
@@ -147,6 +147,33 @@ test('a long build hands off between fresh sessions and resumes from the note', 
 });
 
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
+
+// ---- Brainstorming ----
+
+test('D14: brainstorming is one short file of five steps that ends in chat and writes no document', () => {
+  assert.deepEqual(files(path.join(PLUGIN, 'skills/brainstorming')).map(file => path.basename(file)), ['SKILL.md']);
+  const text = read('skills/brainstorming/SKILL.md');
+  assert.match(frontmatter(text).description, /^Use when the owner has an idea, a concern or a question about what to build, before the asks are settled - /);
+  assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
+  const flat = text.replace(/\s+/g, ' ');
+  assert.match(flat, /Ask only for decisions/);
+  assert.match(flat, /Say so when an idea is weak/);
+  assert.match(flat, /does not depend on another open one, together, numbered, each with your recommended answer/);
+  assert.match(flat, /always with the smallest one that gives the value/);
+  assert.match(flat, /throwaway try/);
+  assert.match(flat, /the asks, numbered, in the owner's words/);
+  assert.match(flat, /not worth building/);
+  assert.match(flat, /not permission to build/);
+  assert.match(flat, /Write no document/);
+  assert.match(text, /^## Red flags$/m);
+});
+
+test('D15: the router and planning name brainstorming', () => {
+  assert.match(read('skills/using-dforge/SKILL.md'), /^\|[^\n]*\| dforge:brainstorming \|$/m);
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
+  assert.match(planning, /start from its list/);
+});
 
 // ---- Checks and gates ----
 

@@ -17,7 +17,8 @@ tools, not guesses. The plan's first section says what you found.
 
 ## 2. Write the plan
 
-- **Asked.** The owner's items, numbered, in their words. Nothing in the plan
+- **Asked.** The owner's items, numbered, in their words. What is not settled
+  yet goes to dforge:brainstorming first; after it, start from its list. Nothing in the plan
   that no item asks for; no item without a phase that delivers it.
 - **Design decisions.** Each with your recommendation and its reason. Name the
   honest constraints (what the tools or APIs cannot do) here, not after the

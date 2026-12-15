@@ -11,15 +11,24 @@ from session to session on its own.
 
 | Step | Skill | What happens |
 |---|---|---|
-| Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a short check; acceptance per ask; the long gates. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
+| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends in chat with the numbered asks, or with "not worth building"; it writes no document. |
+| Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
-| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks during the build, decisions noted in the plan's log. |
-| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the full suite and other gates once; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
+| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log. |
+| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending at a phase boundary with
 a handoff note next to the plan, and the next resuming from it, rather than
-one session filling its context.
+one session filling its context. A plan has at most one note, and none once its
+report is written.
+
+A phase's heading says `(building from <commit>)` while it is built and `(done)`
+after. When a crash or a closed terminal ends a session in between, say
+`Continue <the plan's path>`: the next one finds the commits, the uncommitted
+files and the processes that were left, tells you, and finishes the phase. A plan
+is closed by a clean report, or by you: accept the report or give the plan up,
+and the session writes a `**Closed:**` line in it.
 
 ## Cockpit
 
