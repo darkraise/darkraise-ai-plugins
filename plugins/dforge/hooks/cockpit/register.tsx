@@ -632,11 +632,13 @@ function lookIn($: any, ms: number): void {
 /**
  * Wakes the idle session when its prompt cache is about to expire and work is
  * still left, or sets the timer for when it will be. An auto run looks after
- * its own session. With an agent in the background the engine says `busy`: it
- * is the main turn and an open prompt that count.
+ * its own session until it is over, which is known only when the wake-up is
+ * due: the run is judged after the turn that set the timer. With an agent in
+ * the background the engine says `busy`: it is the main turn and an open
+ * prompt that count.
  */
 async function keepCache($: any): Promise<void> {
-  if (!isInteractive || isTurnLive || held !== null) return
+  if (!isInteractive || isTurnLive) return
   await dropEnded($).catch(() => undefined)
   const agents = agentTotals(await agentsNow($)).running.map(one => ({ kind: 'agent', name: one.type, since: one.startedAt }))
   const work: Work[] = [...agents, ...otherWork()]
@@ -647,7 +649,9 @@ async function keepCache($: any): Promise<void> {
   // A turn may have begun meanwhile; its end looks again.
   if (at === null || isTurnLive) return
   if (at > now) return lookIn($, at - now)
-  if ((state ?? doing).status === 'waiting') return lookIn($, MINUTE_MS)
+  const isRunning = held !== null && isLive(await readRun($, held.root))
+  if (isRunning || (state ?? doing).status === 'waiting') return lookIn($, MINUTE_MS)
+  if (isTurnLive) return
 
   isWakeTurn = true
   wakes += 1
