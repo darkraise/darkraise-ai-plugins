@@ -28,6 +28,8 @@
 
 <reviewers and judge; confirmed findings and their fixes; refuted findings in one line each>
 
+**Low, listed and not fixed:** <each with its file and line, or none>
+
 ## Not in scope, noticed
 
 <adjacent problems found and left alone>

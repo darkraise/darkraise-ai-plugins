@@ -14,7 +14,7 @@ export function escapeStep(view) {
 }
 
 /** The cards, in their fixed order. */
-export const CARDS = Object.freeze(['account', 'context', 'plans', 'verify', 'repo']);
+export const CARDS = Object.freeze(['account', 'context', 'plans', 'repo']);
 /** The handoff budget, in percent of the context window. */
 export const BUDGET = Object.freeze({ least: 20, most: 90, step: 5, half: 50 });
 export const DEFAULT_OPTIONS = Object.freeze({ hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: BUDGET.half });

@@ -23,7 +23,7 @@ export type CockpitView = 'cards' | 'settings' | 'reset'
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
-export type CockpitCard = 'account' | 'context' | 'plans' | 'verify' | 'repo'
+export type CockpitCard = 'account' | 'context' | 'plans' | 'repo'
 
 export type CockpitOptions = {
   /** The cards not shown: a card added later shows. */
@@ -68,6 +68,9 @@ export type CockpitContext = {
   /** The last read failed: the figures are the ones before, drawn stale. */
   isStale?: boolean
 }
+
+/** The session's tokens so far, subagents included: `input` counts the cached ones, `cached` the part the prompt cache served. */
+export type CockpitTokens = { input: number; cached: number; output: number }
 
 export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
 
@@ -123,6 +126,7 @@ declare module 'claude-code' {
       options: Shaped<CockpitOptions>
       context: CockpitContext | null
       usage: CockpitUsage
+      tokens: CockpitTokens
       account: CockpitAccount | null
       engine: CockpitEngine | null
       remote: CockpitRemote

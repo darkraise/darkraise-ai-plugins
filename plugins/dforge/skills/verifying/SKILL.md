@@ -13,14 +13,20 @@ the code compiles. Do all four parts, in order.
 Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
 <file>`; the base is where the plan's work started). Size the review to it:
 
-- up to about 3,000 changed lines: one reviewer (`dforge:judge-opus`);
+- up to about 3,000 changed lines: one reviewer;
 - larger: split by area, one reviewer per part of at most about 3,000 lines,
   all dispatched in one message.
 
+The reviewer is `dforge:judge-opus`, or `dforge:judge-fable` when the plan's
+panel read it through the `risk` lens.
+
 Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff
 file and its part. Then one judge (`dforge:judge-opus`) rules every finding
-confirmed or refuted, as the plan panel's judge does. Fix each confirmed
-finding, commit, and send the fix's diff to the judge once to confirm it.
+confirmed or refuted, as the plan panel's judge does, and corrects its
+severity where the reviewer graded it wrong. Fix each confirmed Blocker, High
+and Medium finding, commit, and send the fix's diff to the judge once to
+confirm it. List each confirmed Low finding in the report and leave it, unless
+the owner asks for it.
 
 ## 2. Gates
 
@@ -53,6 +59,6 @@ Every asked item gets exactly one row:
 Hold every row against the item's words, not against the plan's phases: a
 phase can be finished while its item is still only half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
-demo list, the gates, and the findings fixed and refuted. Do not call the work
+demo list, the gates, and the findings fixed, listed and refuted. Do not call the work
 done while a "not verified" or "gap" row stands that the owner has not
 accepted.

@@ -1,4 +1,5 @@
 import type { Account, RemoteClient } from './account.mjs'
+import type { TrackMark } from './meter.mjs'
 import type { Current, Handoff, Phase, Plan, Report } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
 
@@ -7,6 +8,8 @@ export type Card = { key: string; title: string; color: string; headline: Run[];
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | null }
 export type Remote = { clients: readonly RemoteClient[]; setting: string | null }
+/** The session's tokens so far: `cached` is the part of `input` the prompt cache served. */
+export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
 
 export const TITLES: Record<string, string>
@@ -23,11 +26,10 @@ export function accountCard(
   input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: Remote | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
 ): Card
-export function budgetMeterRuns(context: { tokens: number; window: number; compactAt?: number | null }, effective: number, width: number): Run[]
+export function meterRow(label: string, share: number, color: string, width: number, marks?: TrackMark[], markColors?: Record<string, string>): Run[]
+export function tokensText(tokens: TokenCounts | null): string | null
 export function dueLines(plan: Plan, report: Report | null): [string, string] | null
-export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null }, width: number): Card
-export function phaseBar(phases: Phase[], current: Current, width: number): Run[]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean }, width: number): Card
+export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null }, width: number): Card
 export function noPlansCard(input: { oldPlans: number }, width: number): Card
-export function verifyCard(input: { report: Report | null; reportPath: string | null }, width: number): Card
 export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card
