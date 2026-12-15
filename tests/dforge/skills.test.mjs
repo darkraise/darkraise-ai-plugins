@@ -8,9 +8,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/dforge/', import.meta.url));
-const SKILLS = ['using-dforge', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
+const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
+// The reference files dforge-flow added are short as well (D18b).
+const SHORT_REFERENCES = ['handoff/reconcile.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
+const REFERENCE_LIMIT = 3000;
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -32,7 +35,7 @@ const own = () => execFileSync('git', ['ls-files', '--cached', '--others', '--ex
 // Commands the cockpit mod answers, which a text may name beside the skills and agents.
 const COMMANDS = ['cockpit'];
 
-test('the plugin ships the six skills, each small and named in its frontmatter', () => {
+test('the plugin ships the seven skills, each small and named in its frontmatter', () => {
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'skills')).sort(), [...SKILLS].sort());
   for (const name of SKILLS) {
     const text = read(`skills/${name}/SKILL.md`);
@@ -40,6 +43,13 @@ test('the plugin ships the six skills, each small and named in its frontmatter',
     const fields = frontmatter(text);
     assert.equal(fields.name, name);
     assert.ok(fields.description.startsWith('Use when') || fields.description.startsWith('Use before'), `${name}: the description says when to use it`);
+  }
+});
+
+test('the new reference files stay short', () => {
+  for (const name of SHORT_REFERENCES) {
+    const size = Buffer.byteLength(read(`skills/${name}`));
+    assert.ok(size <= REFERENCE_LIMIT, `${name}: ${size} bytes, over ${REFERENCE_LIMIT}`);
   }
 });
 
@@ -136,9 +146,247 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
 });
 
-// ---- The auto run ----
-
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
+
+// ---- Brainstorming ----
+
+test('D14: brainstorming is one short file of five steps that ends in chat and writes no document', () => {
+  assert.deepEqual(files(path.join(PLUGIN, 'skills/brainstorming')).map(file => path.basename(file)), ['SKILL.md']);
+  const text = read('skills/brainstorming/SKILL.md');
+  assert.match(frontmatter(text).description, /^Use when the owner has an idea, a concern or a question about what to build, before the asks are settled - /);
+  assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
+  const flat = text.replace(/\s+/g, ' ');
+  assert.match(flat, /Ask only for decisions/);
+  assert.match(flat, /Say so when an idea is weak/);
+  assert.match(flat, /does not depend on another open one, together, numbered, each with your recommended answer/);
+  assert.match(flat, /always with the smallest one that gives the value/);
+  assert.match(flat, /throwaway try/);
+  assert.match(flat, /the asks, numbered, in the owner's words/);
+  assert.match(flat, /not worth building/);
+  assert.match(flat, /not permission to build/);
+  assert.match(flat, /Write no document/);
+  assert.match(text, /^## Red flags$/m);
+});
+
+test('D15: the router and planning name brainstorming', () => {
+  assert.match(read('skills/using-dforge/SKILL.md'), /^\|[^\n]*\| dforge:brainstorming \|$/m);
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
+  assert.match(planning, /start from its list/);
+});
+
+// ---- Checks and gates ----
+
+test('D8: a phase check is short, covers what changed, and is not run twice for nothing', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /at most about a minute and runs only what the change can reach/);
+  assert.match(rules, /A longer one belongs to the plan's Gates/);
+  assert.match(rules, /next phase starts once the check has passed and the phase is committed/);
+  assert.match(rules, /not run again until something it covers changes/);
+  assert.match(rules, /After a fix, run the failing test first, then the check once/);
+});
+
+test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /can pass a minute \(a gate, an install, a CI run\) starts in the background/);
+  assert.match(rules, /does not touch the files it reads/);
+  assert.match(rules, /Never poll or sleep/);
+  assert.match(rules, /in a subagent, which nothing wakes, run it in the foreground with a time limit/);
+});
+
+test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /\*\*Gates\.\*\*[^*]*the files the work changes[^*]*the project's rules/);
+  assert.match(planning, /\*\*Gates\.\*\*[^*]*`on CI`/);
+  const template = flatText('skills/planning/plan-template.md');
+  assert.match(template, /On CI: /);
+  assert.match(template, /failures known before the work, by name/);
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /is not run here as well/);
+  assert.match(verifying, /`on CI` until its run is read/);
+  assert.match(flatText('skills/verifying/report-template.md'), /pass, known failures only \/ fail [^|]*\/ on CI/);
+});
+
+test('D11: the long gates run beside the review, a timed one alone and last, and only reached ones again', () => {
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /long gates first, in the background/);
+  assert.match(verifying, /measures time runs alone, last/);
+  assert.match(verifying, /only the gates those fixes can reach/);
+});
+
+test('D12: known failures are listed by name, others run once at the base, and a suite this machine cannot pass is CI\'s', () => {
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /by name, in the project's rules or the plan's Gates/);
+  assert.match(verifying, /`pass, known failures only`/);
+  assert.match(verifying, /not on that list once at the base/);
+  assert.match(verifying, /cannot pass on this machine at all is not a local gate/);
+});
+
+// ---- Closing, one note, reconciling ----
+
+test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {
+  const template = read('skills/planning/plan-template.md');
+  assert.match(template, /\*\*Approved:\*\* <[^>\n]*>\n\*\*Closed:\*\* <[^>\n]*>\n/);
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`\*\*Closed:\*\* <date> — <why>` under `\*\*Approved:\*\*`/);
+  assert.match(rules, /accepts the report or gives the plan up/);
+  const verifying = flatText('skills/verifying/SKILL.md');
+  assert.match(verifying, /every asked row done and checked, no gate failed or still `on CI`, closes the plan by itself/);
+});
+
+test('A6: a plan has at most one note, and none once its report is written', () => {
+  const handoff = flatText('skills/handoff/SKILL.md');
+  assert.match(handoff, /At most one note per plan/);
+  assert.match(handoff, /dforge:verifying deletes the note once the report is written/);
+  assert.match(handoff, /Closing a plan deletes any note still there/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /delete its handoff note/);
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /The session that writes the report ends the run by that alone: it needs neither a note nor one of these lines/);
+});
+
+test('D3: a phase is marked when its work starts, from which commit, and whose files were open then', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`\(building from <sha7>\)`/);
+  assert.match(rules, /not committed by itself/);
+  assert.match(rules, /`Owner's files: <paths>`/);
+  assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>]*\(building from [^>]*>/);
+});
+
+test('D6: an interrupted build is taken up by reconcile.md, its steps in order', () => {
+  const skill = flatText('skills/handoff/SKILL.md');
+  assert.ok(skill.includes('[reconcile.md](reconcile.md)'));
+  assert.match(skill, /marked `\(building from …\)` that this session did not start/);
+  assert.match(skill, /description: .*interrupted/);
+  assert.ok(flatText('skills/handoff/auto-run.md').includes('[reconcile.md](reconcile.md)'));
+  const text = flatText('skills/handoff/reconcile.md');
+  const steps = ['**Git.**', '**Work.**', '**Processes.**', '**Check.**', '**Log.**'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /git rev-parse --git-path index\.lock/);
+  assert.match(text, /only when no git process runs/);
+  assert.match(text, /Throw away or redo nothing uncommitted without their word/);
+  assert.match(text, /stop one only on their word/);
+  assert.match(text, /An auto run stops none/);
+  assert.match(text, /before anything is built on the work/);
+});
+
+test('D9: a turn of an auto run may end on a command that still runs', () => {
+  assert.match(flatText('skills/handoff/auto-run.md'), /A turn may also end with neither line while a long command/);
+});
+
+// ---- Worktrees ----
+
+test('D16: planning asks where to build beside how, in the words the cockpit hears, and links the steps', () => {
+  const skill = flatText('skills/planning/SKILL.md');
+  for (const part of ['header `Where`', "`Where should <the plan's path> be built?`", '`This checkout`', '`New worktree`', '[worktree.md](worktree.md)']) assert.ok(skill.includes(part), part);
+  assert.match(skill, /recommended when the checkout has uncommitted changes or another plan is being built/);
+  assert.match(skill, /in a linked worktree or outside Git/);
+});
+
+test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the move', () => {
+  const text = flatText('skills/planning/worktree.md');
+  const steps = ['git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<name>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /named `<name>\.\*`, with the dot/);
+  assert.match(text, /always relative to the main checkout/);
+  assert.match(text, /finished before the turn ends/);
+  assert.match(text, /Commit nothing on the owner's branch/);
+  assert.match(text, /Build <the plan's path> \(dforge:using-dforge\)\./);
+});
+
+test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /a merge, a pull request, or leaving the branch/);
+  const steps = ['Take the Worktree line out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
+  assert.match(closing, /On their word/);
+  assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<name>`\)/);
+  assert.match(closing, /before the branch is pushed/);
+  assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
+  assert.match(closing, /one by one: `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the install made/);
+  assert.match(closing, /Never force a removal/);
+});
+
+test('D16: the session itself lands an accepted worktree by the steps, and hands the owner no bare merge', () => {
+  for (const skill of ['using-dforge', 'verifying']) {
+    const text = flatText(`skills/${skill}/SKILL.md`);
+    assert.match(text, /read dforge:planning's worktree\.md and take the steps of "Close it" yourself, `ExitWorktree` among them/, skill);
+    assert.match(text, /a bare `git merge` and `git worktree remove` lose the plan's ignored files/, skill);
+  }
+});
+
+test("D16, D17: the worktrees' folder hides itself from git, with no write into .git that a host would ask about", () => {
+  for (const path of ['skills/planning/worktree.md', 'skills/using-dforge/parallel.md']) {
+    const text = flatText(path);
+    assert.match(text, /write `\*` to `\.claude\/worktrees\/\.gitignore`/, path);
+    assert.doesNotMatch(text, /info\/exclude/, path);
+  }
+});
+
+test('D16: a plan is built only where it lives, and a lost worktree is the owner\'s to settle', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /\*\*Build a plan where it lives\.\*\*/);
+  assert.match(rules, /first line of `git worktree list`/);
+  assert.match(rules, /say where it lives/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /`\*\*Worktree:\*\*` line/);
+  const reconcile = flatText('skills/handoff/reconcile.md');
+  assert.match(reconcile, /no `\.git` in it/);
+  assert.match(reconcile, /infer nothing/);
+  assert.match(reconcile, /the live plan and its Log went with the folder/);
+});
+
+// ---- Parallel phases ----
+
+test('D17: planning proposes a parallel group in the words the cockpit reads, and parallel.md says when', () => {
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /\*\*Sessions\.\*\*[^*]*`phases 2-4 in parallel`[^*]*parallel\.md/);
+  const when = flatText('skills/using-dforge/parallel.md').split('## Build it')[0];
+  for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
+  assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
+  assert.match(when, /the session that builds does not weigh their size again/);
+});
+
+test('D17: the rules for the build send a parallel group to parallel.md', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`in parallel`[^*]*\[parallel\.md\]\(parallel\.md\)/);
+});
+
+test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {
+  const text = read('skills/using-dforge/parallel.md').split('## Build it')[1];
+  assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
+  const steps = text.replace(/\s+/g, ' ');
+  const order = ['commit the marks', 'in one message', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove', 'goes back to its agent once', 'After the last merge'].map(step => steps.indexOf(step));
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), String(order));
+  assert.match(steps, /one `general-purpose` agent a phase/);
+  assert.match(steps, /`isolation: "worktree"`/);
+  assert.match(steps, /name no model/);
+  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<plan name>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
+  assert.match(steps, /`<plan name>` is the plan's file name without `\.md`/);
+  assert.ok(steps.indexOf('.claude/worktrees/.gitignore') > 0 && steps.indexOf('.claude/worktrees/.gitignore') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
+  assert.match(steps, /git merge --abort/);
+  assert.match(steps, /the `worktree-agent-…` one the host made/);
+  assert.match(steps, /Hand off only after the whole group/);
+});
+
+test('D6: what a dead session left of parallel phases is kept, merged or finished here', () => {
+  const text = flatText('skills/handoff/reconcile.md');
+  const steps = ['**Git.**', '**Work.**', '**Parallel phases.**', '**Processes.**'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /`git merge --abort` for a `dforge-phase\/…` branch alone/);
+  assert.match(text, /in each worktree of the plan's phases/);
+  assert.match(text, /committed on its own branch as it stands/);
+  assert.match(text, /Remove nothing that holds work/);
+  assert.match(text, /`<plan name>` is the plan's file name without `\.md`/);
+  assert.match(text, /dforge:using-dforge's parallel\.md/);
+});
+
+test('D17: merging a phase\'s own branch is no merge an auto run stops for', () => {
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /`dforge-phase\/…` branch[^.]*is part of the build/);
+  assert.match(run, /while a long command or a phase's agent runs/);
+});
+
+// ---- The auto run ----
 
 test('an approved plan asks once how to build it, in the words the cockpit hears', () => {
   const skill = flatText('skills/planning/SKILL.md');
@@ -202,4 +450,8 @@ test('A2: the cockpit command and the hooks description name no log', () => {
   const command = frontmatter(read('commands/cockpit.md')).description;
   const hooks = JSON.parse(read('hooks/hooks.json')).description;
   for (const [name, text] of [['commands/cockpit.md', command], ['hooks.json', hooks]]) assert.doesNotMatch(text, /\blog\b/i, `${name}: ${text}`);
+});
+
+test("a file of the owner's that is committed since no longer stops a run", () => {
+  assert.match(flatText('skills/handoff/auto-run.md'), /A file on an older such line that your prompt does not name and `git status` shows clean is theirs no longer/);
 });

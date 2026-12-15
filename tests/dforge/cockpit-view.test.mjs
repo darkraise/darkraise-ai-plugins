@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-15-dforge-cockpit-look.mockgen/mockgen.py --fixture <it>`
+// `python docs/dforge/plans/2026-12-15-dforge-flow.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountColor, accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, inkOn, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
@@ -16,16 +17,19 @@ import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
+  agentsCard,
   askFocus,
   askRows,
   contextCard,
   dueLines,
   leftWords,
+  noOpenPlansCard,
   noPlansCard,
   plansCard,
   repoCard,
   switcherText,
   tokenParts,
+  waitingRows,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -39,12 +43,19 @@ const D5 = fixture('not-approved.md');
 const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
 const text = runs => runs.map(one => one.text).join('');
 
-test('the switcher names the place, and ✓ after a finished plan', () => {
-  assert.equal(switcherText(0, 0), 'no plan');
-  assert.equal(switcherText(0, 1), 'plan 1 of 1');
-  assert.equal(switcherText(1, 3), '2 of 3');
-  assert.equal(switcherText(1, 3, true), '2 of 3 ✓');
-  assert.equal(switcherText(0, 1, true), 'plan 1 of 1 ✓');
+test('the switcher names the place among the open plans, or among the closed ones', () => {
+  const at = (index, open, closed = 0, isClosed = false) => switcherText({ index, open, closed, isClosed });
+  assert.equal(at(0, 0), 'no plan');
+  assert.equal(at(0, 0, 3), 'no open plan');
+  assert.equal(at(0, 1, 3), 'plan 1 of 1');
+  assert.equal(at(1, 3, 4), '2 of 3');
+  assert.equal(at(1, 3, 4, true), 'closed 2 of 4');
+  assert.equal(at(0, 0, 1, true), 'closed 1 of 1');
+  // Beside the buttons of a narrow pane "closed 1 of 3" takes the last cell: ten or more are written shorter.
+  const narrow = closed => switcherText({ index: 8, open: 2, closed, isClosed: true, isNarrow: true });
+  assert.equal(narrow(9), 'closed 9 of 9');
+  assert.equal(narrow(14), 'closed 9/14');
+  assert.ok(cellWidth(switcherText({ index: 98, open: 2, closed: 99, isClosed: true, isNarrow: true })) <= 'closed 1 of 3'.length);
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -105,6 +116,7 @@ function assertState(key, make) {
   }
 }
 
+const place = (index, open, closed = 0, isClosed = false) => switcherText({ index, open, closed, isClosed });
 const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
@@ -136,14 +148,14 @@ const due = (text, report = null) => dueLines(parsePlan(text), report);
 
 test('C1: no plan, before the first reply', () => {
   assertState('C1', width => ({
-    header: switcherText(0, 0),
+    header: place(0, 0),
     cards: [account(width, { limits: [], hasReply: false }), contextCard({ context: null, budget: 50, effective: 50, due: null }, width), noPlansCard({ oldPlans: 0 }, width), repo(width, CLEAN)],
   }));
 });
 
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
-    header: switcherText(0, 2),
+    header: place(0, 2),
     cards: [account(width), context(380_000, width, { spent: SPENT }), plans(D1, width, { note: NOTE }), repo(width)],
   }));
 });
@@ -189,7 +201,7 @@ test('C5: an unmarked plan, and an older one with no phases, not approved', () =
 
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
-    header: switcherText(0, 2),
+    header: place(0, 2),
     cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
   }));
 });
@@ -221,8 +233,8 @@ test('C8: clean, a detached head with a conflict, a failed read kept, reading, n
   }));
 });
 
-test('C9: collapsed cards keep their title and headline; a finished plan has ✓ after its place', () => {
-  assertState('C9', width => ({ header: switcherText(1, 2, true), cards: [account(width), context(380_000, width), repo(width)] }));
+test('C9: collapsed cards keep their title and headline', () => {
+  assertState('C9', width => ({ header: place(1, 2), cards: [account(width), context(380_000, width), repo(width)] }));
 });
 
 const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
@@ -232,7 +244,7 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
-    header: switcherText(1, 3),
+    header: place(1, 3),
     cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md' }), repo(width, LONG_BRANCH)],
   }));
 });
@@ -247,6 +259,136 @@ test('C10b: many phases', () => {
 
 test('C11: plans left in docs/plans are named', () => {
   assertState('C11', width => ({ cards: [noPlansCard({ oldPlans: 3 }, width)] }));
+});
+
+// ---- Plans open, closed and building (P1-P5, V1) ----
+
+const closedAs = (text, line) => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Closed:** ${line}`);
+const PARALLEL = D1.replace('# Export orders to CSV', '# Export orders in three formats')
+  .replace(/## Phases[\s\S]*?## Sessions/, () => `## Phases\n\n${['Order row type (done)', 'CSV writer (done)', 'Excel writer (building from 1a2b3c4)', 'JSON writer (building from 1a2b3c4)', 'Download menu'].map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n\n## Sessions`)
+  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: phase 5 · Session 4: Verify');
+const HALF = D1.replace('Streaming writer', 'Streaming writer (building from 1a2b3c4)');
+const ON_CI = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
+
+test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
+  assertState('P1', width => ({ header: place(0, 2, 3), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md', swap: { to: 'closed', count: 3 } })] }));
+});
+
+test('P2: a phase left half built says so and how to take it up', () => {
+  assertState('P2', width => ({ cards: [plans(HALF, width, { note: NOTE, isLeft: true })] }));
+  const rows = plans(PARALLEL, 52, { isLeft: true }).rows.map(text);
+  assert.ok(rows.includes('▲ phases 3-4 were building before this session'));
+});
+
+test('P3, P3b: a plan built in a worktree shows where, or that it is gone, and none of its phases', () => {
+  const text = D1.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Worktree:** .claude/worktrees/export-csv');
+  assertState('P3', width => ({ cards: [plans(text, width, { stands: 'elsewhere' })] }));
+  assertState('P3b', width => ({ cards: [plans(text, width, { stands: 'gone' })] }));
+});
+
+test('P3: a worktree whose path does not fit beside the words has a row of its own', () => {
+  const folder = '.claude/worktrees/2026-12-15-dforge-flow';
+  const rows = plans(D1.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${folder}`), 52, { stands: 'elsewhere' }).rows.map(row => row.map(one => one.text).join(''));
+  assert.ok(rows.includes('⌂ built in a worktree') && rows.includes(`  ${folder}`), rows.join('\n'));
+});
+
+test('P4, P4b: a closed plan says when and why, with its report and without one', () => {
+  assertState('P4', width => ({
+    header: place(0, 2, 3, true),
+    cards: [plans(closedAs(D3a, '2026-12-14 — accepted with 1 gap'), width, { report: FAILED_GATE, reportPath: VERIFY_PATH, swap: { to: 'open', count: 2 } })],
+  }));
+  assertState('P4b', width => ({
+    header: place(2, 2, 3, true),
+    cards: [plans(closedAs(D1, '2026-12-15 — superseded by the importer rework and never built past phase 2'), width, { swap: { to: 'open', count: 2 } })],
+  }));
+  const row = line => plans(closedAs(D1, line), 52).rows.map(text).find(one => one.startsWith('✓ closed'));
+  assert.equal(row('2026-12-15'), '✓ closed 2026-12-15');
+  assert.equal(row('given up by the owner'), '✓ closed · given up by the owner');
+});
+
+test('P5: every plan closed', () => {
+  assertState('P5', width => ({ header: place(0, 0, 3), cards: [noOpenPlansCard({ closed: 3 }, width)] }));
+});
+
+test('V1: a gate left to CI is neither passed nor failed', () => {
+  assertState('V1', width => ({ cards: [plans(D3a, width, { report: ON_CI, reportPath: VERIFY_PATH })] }));
+});
+
+// ---- G1–G3: the Agents card; W1–W3: what the session waits for ----
+
+const MIN = 60_000;
+const K = 1000;
+/** A count with `types` as [type, count, input, output] and `running` as [description, type, minutes, input, output]. */
+const counted = (types, running, cached) => {
+  const agents = { types: types.map(([type, count, input, output]) => ({ type, count, input, cached: input * cached, output })), running: [] };
+  const started = running.map(([description, type, minutes, input, output], i) => ({ id: `a${i}`, type, description, startedAt: NOW - minutes * MIN, input, output }));
+  return agentTotals({ ...agents, running: started });
+};
+const RUNNING = [['Review the plan through every lens', 'judge-fable', 3, 1.2 * M, 18 * K], ['Build phase 3', 'general-purpose', 1, 0, 0]];
+const TYPES = [['Explore', 2, 640 * K, 9 * K], ['general-purpose', 4, 2.3 * M, 41 * K], ['judge-fable', 1, 1.2 * M, 18 * K]];
+const agents = (totals, width, earlier = null) => agentsCard({ totals, earlier, now: NOW }, width);
+
+test('G1: two agents running, one before its first answer; the totals by type, then for all', () => {
+  assertState('G1', width => ({ cards: [agents(counted(TYPES, RUNNING, 0.955), width)] }));
+});
+
+test('G2: four of nine running agents, five of eight types, and the sessions before in one row', () => {
+  const build = n => [`Build phase ${n}`, 'general-purpose', n, 3.4 * M, 52 * K];
+  const long = ['Compare every state of the importer with its mockup at both widths', 'a-very-long-agent-type-name', 72, 48.2 * M, 1.1 * M];
+  const types = [['general-purpose', 22, 61.5 * M, 1.4 * M], ['a-very-long-agent-type-name', 6, 50.1 * M, 1.2 * M], ['judge-opus', 4, 9.8 * M, 88 * K], ['Explore', 3, 2.2 * M, 31 * K], ['judge-fable', 2, 1.9 * M, 24 * K], ['x', 2, 300 * K, 20 * K], ['y', 1, 100 * K, 10 * K], ['z', 1, 50 * K, 5 * K]];
+  const totals = counted(types, [long, ...[2, 3, 4, 5, 6, 7, 8, 9].map(build)], 0.965);
+  assertState('G2', width => ({ cards: [agents(totals, width, { count: 63, input: 212 * M, output: 4.9 * M })] }));
+});
+
+test('G3: every agent finished, open and folded', () => {
+  assertState('G3', width => {
+    const card = agents(counted(TYPES, [], 0.955), width);
+    return { cards: [card, card] };
+  });
+});
+
+test('the Agents card: under a minute, a description left out, one type left over, and tokens that are no agent\'s', () => {
+  let count = addAgent(NO_AGENTS, { id: 'a', type: 'Explore', description: '', startedAt: NOW - 59_000 });
+  count = addUse(count, 'fork', { input: 900, cached: 0, output: 12 });
+  assert.deepEqual(agents(agentTotals(count), 52).rows.map(text), [
+    `● Explore${' '.repeat(40)}<1m`,
+    '  Explore · starting',
+    '─'.repeat(52),
+    `other${' '.repeat(32)}900 in · 12 out`,
+    `Explore${' '.repeat(29)}×1  0 in · 0 out`,
+    '↓ 900 in  ◈ 0% cached  ↑ 12 out',
+  ]);
+  const six = agentTotals({ types: 'abcdef'.split('').map(type => ({ type, count: 1, input: 1, cached: 0, output: 1 })), running: [] });
+  assert.equal(text(agents(six, 52).rows[5]), '+1 more type');
+  for (const width of [10, 12, 20]) for (const row of agents(counted(TYPES, RUNNING, 0.5), width).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
+});
+
+/** The waiting rows of a state against its mockup, at the pane's whole width. */
+function assertWaiting(key, waiting) {
+  for (const [outer] of SIZES) {
+    const mock = MOCK[key][String(outer)].find(one => one.kind === 'waiting');
+    assert.deepEqual(waitingRows(waiting, outer).map(drawn), mock.rows.map(merged), `${key}@${outer}`);
+  }
+}
+const wait = (kind, name, seconds) => ({ kind, name, age: waitAge(seconds * K) });
+
+test('W1: waiting for one shell', () => {
+  assertWaiting('W1', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 200)] });
+});
+
+test('W2: waiting for two agents and a shell, each with its own time', () => {
+  assertWaiting('W2', { counts: [['agent', 2], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 365), wait('agent', 'Build phase 4', 360), wait('shell', 'npm run build', 45)] });
+});
+
+test('W3: waiting for nine things, three drawn, over an hour', () => {
+  const command = 'docker compose -f docker-compose.integration.yml up --build --abort-on-container-exit';
+  const shown = [wait('shell', command, 72 * 60), wait('agent', 'Compare every state of the importer with its mockup at both widths', 3490), wait('agent', 'Build phase 2', 575)];
+  assertWaiting('W3', { counts: [['agent', 4], ['shell', 5]], shown });
+});
+
+test('the waiting rows: none when nothing is waited for, and no wider than the pane', () => {
+  assert.deepEqual(waitingRows(null, 56), []);
+  for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
 });
 
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
@@ -366,6 +508,9 @@ test('dueLines: after the current phase, at the end of an unmarked one, before V
   assert.deepEqual(due(D3a), ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.']);
   assert.equal(due(D3a, parseReport(REPORT_TEXT)), null);
   assert.equal(due(D5), null);
+  assert.equal(due(closedAs(D1, '2026-12-14 — given up')), null);
+  assert.deepEqual(due(PARALLEL), ['Hand off after phases 2-4.', 'Commit, then run dforge:handoff.']);
+  assert.deepEqual(due(HALF), ['Hand off after phase 3.', 'Commit, then run dforge:handoff.']);
   // Approved with no phases: in flight by its note, so due at the end of the phase in hand.
   assert.deepEqual(dueLines({ ...parsePlan(D5), approved: '2026-12-10' }, null), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);
 });
@@ -413,7 +558,7 @@ test('the tokens in and out: exact under a thousand, the cached share never roun
 test('more gates than a row holds wrap, every dot and the count kept', () => {
   for (const width of [52, 36]) {
     for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
-      const card = plans(D3a, width, { report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' });
+      const card = plans(D3a, width, { report: { rows: [], gates: { pass, fail, ci: 0 } }, reportPath: 'docs/dforge/plans/x.verify.md' });
       const rows = rowTexts(card);
       const gates = rows.slice(rows.findIndex(row => row.startsWith('■ gates ')));
       assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
@@ -476,7 +621,7 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
 
 test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
   // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
+  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
   const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
   const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
   assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
@@ -523,6 +668,6 @@ test('D6: a chip can be read on every colour it is drawn in, the eight of the ac
   const accounts = [...new Set(Array.from({ length: 200 }, (_, n) => accountColor(`account-${n}`)))];
   assert.equal(accounts.length, 8);
   for (const palette of [PALETTES.dark, PALETTES.light]) {
-    for (const color of ['magenta', 'cyan', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
+    for (const color of ['magenta', 'cyan', 'green', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
   }
 });

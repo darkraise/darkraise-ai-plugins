@@ -1,16 +1,16 @@
-// The cockpit's cards and the auto run's question as rows of runs, each cut to
+// The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, deviceName, modelName } from './account.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, currentPhase, reportSummary, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, planName, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
 import { MORE_SESSIONS, choiceWords, plannedSessions, sessionWords, stopWords, waitWords } from './run.mjs';
 
-export const TITLES = { account: 'Account', context: 'Context', plans: 'Plans', repo: 'Repo' };
-export const COLORS = { account: 'gray', context: 'cyan', plans: 'magenta', repo: 'blue' };
+export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
+export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
 /** Each card's icon; Context's fills as the context does. Every glyph of the pane is in Cascadia Mono, one cell wide. */
-export const ICONS = { account: '◉', context: '○◔◑◕●', plans: '◆', repo: '⬢' };
+export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 
@@ -50,11 +50,15 @@ export function windowLabel(tokens) {
   return tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : kTokens(tokens);
 }
 
-/** The header's left text: the plan switcher's place, ✓ when the shown plan's report is finished (UX-3). */
-export function switcherText(index, count, isFinished = false) {
-  if (count === 0) return 'no plan';
-  const place = count === 1 ? 'plan 1 of 1' : `${index + 1} of ${count}`;
-  return isFinished ? `${place} ✓` : place;
+/**
+ * The header's left text: the shown plan's place among the `open` plans, or
+ * with `isClosed` among the `closed` ones, which a narrow pane has no room to
+ * write out from ten on.
+ */
+export function switcherText({ index, open, closed, isClosed, isNarrow = false }) {
+  if (isClosed) return `closed ${index + 1}${isNarrow && closed > 9 ? '/' : ' of '}${closed}`;
+  if (open === 0) return closed === 0 ? 'no plan' : 'no open plan';
+  return open === 1 ? 'plan 1 of 1' : `${index + 1} of ${open}`;
 }
 
 function panelPart(panel) {
@@ -63,13 +67,7 @@ function panelPart(panel) {
   return [run('◇ ', tone('magenta')), run('panel '), run(`${panel.confirmed} fixed`, tone('green')), dim(' · '), run(`${panel.refuted} refuted`, tone('gray'))];
 }
 
-function phasesText(phases) {
-  if (phases === 'verify') return 'Verify';
-  const sorted = [...phases].sort((a, b) => a - b);
-  const isRun = sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1);
-  if (sorted.length === 1) return `phase ${sorted[0]}`;
-  return isRun ? `phases ${sorted[0]}-${sorted[sorted.length - 1]}` : `phases ${sorted.join(', ')}`;
-}
+const sessionWhat = ({ phases, parallel }) => (phases === 'verify' ? 'Verify' : `${phaseWords(phases)}${parallel ? ' in parallel' : ''}`);
 
 /** The phases shown: at most 7, the current one with 3 before and 3 after. */
 export function phaseWindow(phases, current) {
@@ -237,7 +235,8 @@ function contextMeter({ tokens, window, compactAt }, effective, width) {
   return meterRow('', tokens / window, 'heat', width, marks, line);
 }
 
-const tokenCount = n => (n < 1000 ? String(n) : kTokens(n));
+// A hundred million and more without its decimal.
+const tokenCount = n => (n < 1000 ? String(n) : n >= 99_950_000 ? `${Math.round(n / 1_000_000)}M` : kTokens(n));
 
 /** The session's tokens in, the share of them the prompt cache served, and out, as parts of a row; none before a request was counted. */
 export function tokenParts(tokens) {
@@ -249,10 +248,13 @@ export function tokenParts(tokens) {
 
 /** What the session should do past the budget with this plan in hand; null when nothing is due. */
 export function dueLines(plan, report) {
-  if (plan.approved === null || report !== null) return null;
+  if (plan.approved === null || plan.closed !== null || report !== null) return null;
   const current = currentPhase(plan.phases);
   if (current === 'built') return ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.'];
-  return [typeof current === 'number' ? `Hand off after phase ${current}.` : 'Hand off at the end of this phase.', 'Commit, then run dforge:handoff.'];
+  // Phases built in parallel are handed off as one (D18).
+  const session = sessionOf(plan.sessions, current);
+  const phases = session?.parallel ? session.phases : [current];
+  return [current === null ? 'Hand off at the end of this phase.' : `Hand off after ${phaseWords(phases)}.`, 'Commit, then run dforge:handoff.'];
 }
 
 /**
@@ -289,6 +291,75 @@ export function contextCard({ context, budget, effective, due, spent = null }, w
   return card('context', context.isStale ? staleHead('context', headline, width, loud(color)) : [run(headline, loud(color))], rows, width, color, icon);
 }
 
+// ---- Agents ----
+
+const RUNNING_SHOWN = 4;
+const TYPES_SHOWN = 5;
+
+// A name at the left, cut for what stands at the right end of the row.
+function spread(left, right, width) {
+  const cut = runsCut(left.map(clean), Math.max(0, width - runsWidth(right) - 1));
+  return [...cut, run(' '.repeat(Math.max(0, width - runsWidth(cut) - runsWidth(right)))), ...right];
+}
+
+/** Parts on as many rows as they need, " · " between those that share one. */
+function joinParts(parts, width) {
+  const rows = [];
+  for (const part of parts) {
+    const last = rows[rows.length - 1];
+    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
+    else rows.push([...part]);
+  }
+  return rows;
+}
+
+/**
+ * The Agents card (G1–G3): the agents that run, four at most, then under a
+ * rule the tokens by type, five at most, then for all. `totals` is
+ * agentTotals'; `earlier` what the sessions before this one of an auto run had.
+ */
+export function agentsCard({ totals, earlier, now }, width) {
+  const { count, types, total, running } = totals;
+  const inOut = ({ input, output }) => `${tokenCount(input)} in · ${tokenCount(output)} out`;
+  const rows = [];
+  for (const one of running.slice(0, RUNNING_SHOWN)) {
+    rows.push(spread([run('● ', loud('green')), run(one.description || one.type)], [dim(duration(now - one.startedAt) || '<1m')], width));
+    rows.push([dim(`  ${one.type} · ${one.input + one.output > 0 ? inOut(one) : 'starting'}`)]);
+  }
+  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more running`)]);
+  if (running.length > 0) rows.push(rule('green', width));
+  for (const one of types.slice(0, TYPES_SHOWN)) {
+    const times = one.count > 0 ? [dim(`×${one.count}  `)] : [];
+    rows.push(spread([run(one.type)], [...times, run(`${tokenCount(one.input)} in`), dim(SEPARATOR), run(`${tokenCount(one.output)} out`)], width));
+  }
+  const more = types.length - TYPES_SHOWN;
+  if (more > 0) rows.push([dim(`+${more} more ${more === 1 ? 'type' : 'types'}`)]);
+  const inAll = tokenParts(total);
+  if (inAll.length > 0) rows.push(...wrapParts(inAll, width));
+  if (earlier !== null) {
+    const lead = width >= NARROW - 4 ? 'earlier in this run: ' : 'earlier: ';
+    rows.push(...joinParts([[dim(`${lead}${counted(earlier.count, 'agent')}`)], [dim(`${tokenCount(earlier.input)} in`)], [dim(`${tokenCount(earlier.output)} out`)]], width));
+  }
+  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(`${SEPARATOR}${count} in all`)] : [run(`${count} finished`, loud('green'))];
+  return card('agents', headline, rows, width);
+}
+
+/**
+ * What the session waits for (W1–W3), under the header at the pane's whole
+ * width: one thing by its name, several counted and then each with its own
+ * time. `waiting` is waitingOf's; none when nothing is waited for.
+ */
+export function waitingRows(waiting, width) {
+  if (waiting === null) return [];
+  const { counts, shown } = waiting;
+  const total = counts.reduce((sum, [, n]) => sum + n, 0);
+  const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
+  const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
+  if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
+  if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
+  return rows.map(row => runsCut(row.map(clean), width));
+}
+
 // ---- Plans ----
 
 // A count done of a total, as the one bar.
@@ -298,30 +369,59 @@ const rule = (color, width) => [run('─'.repeat(width), tone(`${color}-rule`))]
 function sessionRow(plan, current, isReported) {
   const { sessions } = plan;
   const row = (lead, rest) => [run('◷ ', tone('blue')), run(lead, tone('blue')), dim(rest)];
-  if (!plan.marked) return sessions.length > 0 ? row('Sessions', `: ${sessions.map(one => `${one.k}: ${phasesText(one.phases)}`).join(' · ')}`) : null;
+  if (!plan.marked) return sessions.length > 0 ? row('Sessions', `: ${sessions.map(one => `${one.k}: ${sessionWhat(one)}`).join(' · ')}`) : null;
   const session = sessionOf(sessions, current);
   if (current === 'built') {
     return [run('✓ ', loud('green')), run('All phases built', tone('green')), ...(isReported ? [] : [dim(` · next: Verify${session ? ` (session ${session.k})` : ''}`)])];
   }
   if (session === null) return null;
   const isVerifyNext = sessions.find(one => one.k === session.k + 1)?.phases === 'verify';
-  return row(`Session ${session.k} of ${session.of}`, `: ${phasesText(session.phases)}${isVerifyNext ? ', then Verify' : ''}`);
+  return row(`Session ${session.k} of ${session.of}`, `: ${sessionWhat(session)}${isVerifyNext ? ', then Verify' : ''}`);
+}
+
+// Why a plan is closed, under its asks.
+function closedRows({ date, why }, width) {
+  const words = [date === null ? 'closed' : `closed ${date}`, why].filter(Boolean).join(SEPARATOR);
+  return wrap(words, width - 2).map((text, index) => [run(index === 0 ? '✓ ' : '  ', loud('green')), run(text, index === 0 ? tone('green') : {})]);
+}
+
+// A plan built in a worktree: where, or that the folder is gone and how to settle it. Its phases here are a copy's.
+function elsewhereRows(plan, path, stands, width) {
+  if (stands === 'gone') {
+    const say = wrap(`Say: Continue ${planName(path)}`, width - 2).map(text => [run(`  ${text}`)]);
+    return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${plan.worktree}`)], ...say];
+  }
+  const where = [run('⌂ ', tone('blue')), run('built in a worktree', tone('blue'))];
+  const inline = [...where, run(': ', tone('blue')), run(plan.worktree)];
+  const rows = runsWidth(inline) <= width ? [inline] : [where, [run(`  ${plan.worktree}`)]];
+  return [...rows, ...wrap("Its phases show in that checkout's cockpit.", width - 2).map(text => [dim(`  ${text}`)])];
+}
+
+// Phases marked building that no session of now marked: what a crash leaves (D5).
+function leftRows(plan, path, width) {
+  const building = buildingPhases(plan.phases);
+  const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
+  return [[run(`▲ ${words}`, loud('yellow'))], ...wrap(`Not in another terminal? Say: Continue ${planName(path)}`, width - 2).map(text => [run(`  ${text}`)])];
 }
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
-function planRows(plan, path, isReported, width) {
+function planRows(plan, path, { isReported, isLeft, stands }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(shortPath(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
-  rows.push(...plan.problems.map(problem => [run('× ', loud('red')), run(problem)]), rule('magenta', width));
+  rows.push(...plan.problems.map(problem => [run('× ', loud('red')), run(problem)]));
+  if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
+  rows.push(rule('magenta', width));
+  if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width)];
   if (plan.phases === null || plan.phases.length === 0) return [...rows, [dim('The plan has no phases to show.')]];
   const current = currentPhase(plan.phases);
   if (plan.marked) {
     rows.push(progressRow(plan.phases.filter(phase => phase.done).length, plan.phases.length, width));
+    const inHand = currentPhases(plan.phases);
     const { shown, before, after } = phaseWindow(plan.phases, current);
     for (const phase of shown) {
-      if (phase.done) rows.push([run('✓ ', loud('green')), run(`${phase.n} `, tone('green')), run(phase.name)]);
-      else if (phase.n === current) rows.push([run(`▸ ${phase.n} ${phase.name}`, loud('yellow'))]);
-      else rows.push([dim(`○ ${phase.n} ${phase.name}`)]);
+      if (phase.done) rows.push([run('✓ ', loud('green')), dim(`${phase.n} ${phase.name}`)]);
+      else if (inHand.includes(phase.n)) rows.push([run(`▸ ${phase.n} ${phase.name}`, loud('yellow'))]);
+      else rows.push([dim('○ '), run(`${phase.n} ${phase.name}`)]);
     }
     if (before > 0 || after > 0) rows.push([dim(`  ${[before > 0 ? `+${before} before` : '', after > 0 ? `+${after} after` : ''].filter(Boolean).join(' · ')}`)]);
   } else {
@@ -331,18 +431,21 @@ function planRows(plan, path, isReported, width) {
   }
   const session = sessionRow(plan, current, isReported);
   if (session !== null) rows.push(session);
+  if (isLeft) rows.push(...leftRows(plan, path, width));
   return rows;
 }
 
 // The card's headline: what matters first, in its colour, then the approval.
-function plansHeadline(plan, report, width) {
+function plansHeadline(plan, report, stands, width) {
   if (report && 'error' in report) return [run('report unreadable', loud('red'))];
   if (report) {
     const summary = reportSummary(report);
     return [run(`${summary.done} of ${summary.total} checked`, loud(summary.finished ? 'green' : 'yellow'))];
   }
+  if (plan.closed !== null) return [run('closed', loud('green'))];
   const isWide = width >= NARROW - 4;
   const approved = plan.approved === null ? run('not approved', loud('yellow')) : dim(isWide ? `approved ${plan.approved}` : 'approved');
+  if (stands !== 'here') return [stands === 'gone' ? run('worktree gone', loud('yellow')) : run('in a worktree', loud('blue')), dim(SEPARATOR), approved];
   if (plan.phases === null || plan.phases.length === 0) return [approved];
   const total = plan.phases.length;
   const done = plan.phases.filter(phase => phase.done).length;
@@ -366,10 +469,11 @@ function noteRows(note, width) {
 }
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
-// dots wrap under each other and the count stays whole.
-function gateRows({ gatesPass, gatesTotal }, width) {
+// dots wrap under each other and the count stays whole. One left to CI is a ring.
+function gateRows({ gatesPass, gatesOnCi, gatesTotal }, width) {
   const indent = 8;
-  const dots = Array.from({ length: gatesTotal }, (_, i) => (i < gatesPass ? run('●', tone('green')) : run('×', loud('red'))));
+  const isKnown = i => i < gatesTotal - gatesOnCi;
+  const dots = Array.from({ length: gatesTotal }, (_, i) => (i < gatesPass ? run('●', tone('green')) : isKnown(i) ? run('×', loud('red')) : dim('○')));
   const rows = [[run('■ ', tone('blue')), run('gates ')]];
   let isFirst = true;
   let used = indent;
@@ -383,7 +487,7 @@ function gateRows({ gatesPass, gatesTotal }, width) {
     used += isFirst ? 1 : 2;
     isFirst = false;
   }
-  const count = `${gatesPass} of ${gatesTotal} pass`;
+  const count = `${gatesPass} of ${gatesTotal} pass${gatesOnCi > 0 ? `, ${gatesOnCi} on CI` : ''}`;
   if (used + 2 + cellWidth(count) > width) rows.push([run(' '.repeat(indent)), dim(count)]);
   else rows[rows.length - 1].push(dim(`  ${count}`));
   return rows;
@@ -437,13 +541,7 @@ function runRows(autoRun, plan, choices, now, width) {
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 
-  const rows = [];
-  for (const part of parts) {
-    const last = rows[rows.length - 1];
-    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
-    else rows.push([...part]);
-  }
-  return [...rows, ...reasonRows, ...buttons];
+  return [...joinParts(parts, width), ...reasonRows, ...buttons];
 }
 
 // What a collapsed card says of the run in place of its own headline.
@@ -481,14 +579,20 @@ function reportRows(report, reportPath, path, choices, width) {
   return [...rows, ...choiceRows(choices)];
 }
 
+// The button to the open plans or the closed ones, with how many there are (UX-2).
+const swapRow = ({ to, count }) => [button(`${to === 'open' ? 'Open' : 'Closed'} plans: ${count}`)];
+
 /**
  * The Plans card (C2–C6, C10): the plan, a rule, its phase bar and phases,
  * its auto run (R1, R3–R7), then a rule and its handoff note, then a rule and
- * its verification report with the choices a run took. When the shown plan
- * cannot be read, `error` leads `last`, the reading kept; `isNoteStale` says
- * the note's last reread failed.
+ * its verification report with the choices a run took (V1), and last the
+ * button to the other list of plans, `swap`. When the shown plan cannot be
+ * read, `error` leads `last`, the reading kept; `isNoteStale` says the note's
+ * last reread failed. `isLeft`: its phases marked building were so before this
+ * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built in
+ * a worktree (P3, P3b).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', swap = null }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -496,11 +600,12 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
     rows.push([run('× ', loud('red')), run(`${cutText(besidePlan(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, report !== null, width));
+  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   if (note) rows.push(...noteRows(note, width));
   if (report) rows.push(...reportRows(report, reportPath, path, choices, width));
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, width);
+  if (swap !== null) rows.push(swapRow(swap));
+  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
@@ -514,6 +619,11 @@ export function noPlansCard({ oldPlans }, width) {
     rows.push(...wrap(`▲ ${what} not read: dforge reads ${PLANS_FOLDER} only.`, width).map(text => [run(text, tone('yellow'))]));
   } else rows.push(...wrap('dforge:planning writes one there.', width).map(text => [dim(text)]));
   return card('plans', 'none', rows, width);
+}
+
+/** The Plans card when every plan is closed (P5). */
+export function noOpenPlansCard({ closed }, width) {
+  return card('plans', 'none open', [[run('○ ', tone('magenta')), run('No open plan.')], swapRow({ to: 'closed', count: closed })], width);
 }
 
 // ---- Repo ----
@@ -558,7 +668,7 @@ export function repoCard({ repo, failed, state }, width) {
 /** What is still to build and the sessions it takes: "Phases 3-4, then Verify · 2 sessions". */
 export function leftWords(plan) {
   const left = (plan.phases ?? []).filter(phase => !phase.done).map(phase => phase.n);
-  const phases = left.length > 0 ? `${phasesText(left)}, then Verify` : plan.phases?.length > 0 ? 'Verify' : '';
+  const phases = left.length > 0 ? `${phaseWords(left)}, then Verify` : plan.phases?.length > 0 ? 'Verify' : '';
   return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
 }
 

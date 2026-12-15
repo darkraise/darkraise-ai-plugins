@@ -12,14 +12,16 @@ coming out. The build between them is yours, under a short set of rules.
 
 | Step | When | Skill |
 |---|---|---|
+| First, talk it through | what to build is not settled yet | dforge:brainstorming |
 | Plan | anything that is more than a small, obvious change | dforge:planning |
 | UI mockup | the work has a user interface | dforge:ui |
 | Build | the plan is approved | the rules below |
 | Verify | every phase is built | dforge:verifying |
 
 Also: dforge:debugging for a bug, a failing test or a surprise;
-dforge:handoff when a session ends before the work is done, and when a
-session starts from a handoff note.
+dforge:handoff when a session ends before the work is done, when one starts
+from a handoff note, and when one takes up a phase that another left half
+built.
 
 A small, obvious change (a couple of files, no open decision, no risk) needs no
 plan: build it under the rules, then run the project's tests and check the
@@ -29,6 +31,17 @@ result yourself.
 
 Nothing checks these while you build; the Verify step does.
 
+- **Build a plan where it lives.** Its `**Worktree:**` line names a folder under
+  the main checkout, the first line of `git worktree list`. When that is not
+  the checkout you stand in, do not build here: say where it lives. Only an
+  agent given one phase builds it in its own worktree.
+- **Mark the phase you start.** End its heading in the plan with
+  `(building from <sha7>)`, the commit its work starts from. The mark is not
+  committed by itself. Uncommitted changes in the checkout at that moment are
+  the owner's: name them in the plan's Log as `Owner's files: <paths>`.
+- **Phases in parallel.** When the plan's Sessions line has a group `in parallel`,
+  build it as [parallel.md](parallel.md) says: an agent a phase, each in its
+  own worktree, merged here. Read it before you start the first of them.
 - **Test first where a test is cheap.** Write it, see it fail for the reason you
   expect, then make it pass.
 - **The general behaviour.** Never hard-code a value or branch on a test's input
@@ -38,20 +51,39 @@ Nothing checks these while you build; the Verify step does.
   the way.
 - **The project's rules.** Follow its `CLAUDE.md`, `AGENTS.md` and the docs the
   plan names.
-- **Short checks during the build.** Each phase ends with the check the plan
-  gives it: a build, a targeted test, a screenshot of the screen it changed.
-  Run the long suites once, in Verify, unless the plan asks for more.
+- **Short checks, each once.** Each phase ends with the check the plan gives
+  it: a build, a targeted test, a screenshot of the screen it changed. It takes
+  at most about a minute and runs only what the change can reach. A longer one
+  belongs to the plan's Gates, which Verify runs once. The next phase starts
+  once the check has passed and the phase is committed. A check that passed is
+  not run again until something it covers changes. After a fix, run the failing
+  test first, then the check once.
+- **Nobody waits for a long command.** One that can pass a minute (a gate, an
+  install, a CI run) starts in the background, and you go on with work that
+  does not touch the files it reads. Never poll or sleep: the host wakes you
+  when it ends. Where the host does not, and in a subagent, which nothing
+  wakes, run it in the foreground with a time limit.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
 - **Commit each phase** with a normal commit message, and in the same commit
-  end the phase's heading in the plan with `(done)`.
+  put `(done)` in the place of the mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
   stop. The next fresh session resumes from the note; do not lean on the
   host's compaction to carry a long build.
+
+## Closing a plan
+
+When the owner accepts the report or gives the plan up, write
+`**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
+handoff note if there is one. Only the owner closes a plan; one whose report is
+clean is closed without the line. To land a plan built in a worktree, read
+dforge:planning's worktree.md and take the steps of "Close it" yourself,
+`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
+plan's ignored files.
 
 ## Questions
 

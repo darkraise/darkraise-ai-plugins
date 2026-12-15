@@ -174,7 +174,7 @@ function coreJobs(plugin, limits) {
 }
 // A converted suite runs once in process; with DR_SPAWNED_PASS=1 (the Linux
 // shards of a full run) it runs again with DR_RUN_SPAWNED=1, its calls then
-// spawning the real wrappers.
+// spawning the real wrappers. The slice is no shard of a full run: it has one pass.
 function pluginNodeJobs(plugin) {
   const dir = resolve(root, `tests/${plugin}`);
   const onDisk = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.test.mjs')).map(name => `tests/${plugin}/${name}`) : [];
@@ -188,7 +188,7 @@ function pluginNodeJobs(plugin) {
     for (const problem of problems) console.error(`test-all: ${problem}`);
     process.exit(1);
   }
-  const spawnedPass = process.env.DR_SPAWNED_PASS === '1';
+  const spawnedPass = process.env.DR_SPAWNED_PASS === '1' && !options.slice;
   return listed.flatMap(path => [
     [process.execPath, ['--test', path], pluginNodeSuites[path]],
     ...(spawnedPass ? [[process.execPath, ['--test', path], pluginNodeSuites[path], { DR_RUN_SPAWNED: '1' }]] : []),

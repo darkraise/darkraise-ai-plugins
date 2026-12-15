@@ -326,6 +326,15 @@ test('--slice lists exactly the slice, and runs alone', async () => {
   }
 });
 
+test("--slice runs each suite once: the spawned pass is the full run's Linux shards'", () => {
+  const under = DR_SPAWNED_PASS => {
+    const r = spawnSync(process.execPath, ['scripts/test-all.mjs', '--slice', '--list'], { cwd: root, encoding: 'utf8', env: { ...process.env, DR_SPAWNED_PASS } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  assert.equal(under('1'), under(''));
+});
+
 // A scratch tree with FILES whose map lists LISTED (path → limit) and weighs
 // WEIGHTED (path → seconds); returns a --list of it under ENV.
 function nodeSuiteScratch(t, files, listed, weighted, ...args) {

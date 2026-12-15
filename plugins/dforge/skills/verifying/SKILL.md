@@ -6,7 +6,8 @@ description: Use when every phase of a plan is built, before calling the work do
 # Verifying
 
 The work is done when the result is checked against what was asked, not when
-the code compiles. Do all four parts, in order.
+the code compiles. Do all four parts. Start the long gates first, in the
+background; the review and the UI go on beside them.
 
 ## 1. Review
 
@@ -30,10 +31,18 @@ the owner asks for it.
 
 ## 2. Gates
 
-Run each gate the plan names, once, at the head, within its budget: the full
-test suite, end-to-end, performance. Compare a failure with the base before
-you call it yours (run the same command at the base). Fix what the work
-broke; report what was already failing.
+Run each gate the plan names once, within its budget.
+
+- A fix waits until the gates that read its files have ended. After the fixes,
+  run again only the gates those fixes can reach.
+- A gate that measures time runs alone, last.
+- A gate CI runs on the push is not run here as well: its row says `on CI`
+  until its run is read. A suite that cannot pass on this machine at all is not
+  a local gate either: CI is its run.
+- Failures known before the work are listed by name, in the project's rules or
+  the plan's Gates. A gate with no others is `pass, known failures only`. Run
+  any failure not on that list once at the base before you call it yours. Fix
+  what the work broke; report what was already failing.
 
 ## 3. UI
 
@@ -61,6 +70,15 @@ Every asked item gets exactly one row:
 Hold every row against the item's words, not against the plan's phases: a
 phase can be finished while its item is still only half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
-demo list, the gates, and the findings fixed, listed and refuted. Do not call the work
-done while a "not verified" or "gap" row stands that the owner has not
+demo list, the gates, and the findings fixed, listed and refuted. Do not call
+the work done while a "not verified" or "gap" row stands that the owner has not
 accepted.
+
+Once the report is written, delete the plan's handoff note: the report says
+everything it did. A clean report, every asked row done and checked, no gate
+failed or still `on CI`, closes the plan by itself. Any other waits for the
+owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
+plan was built in a worktree, ask then how its branch lands. On their answer,
+read dforge:planning's worktree.md and take the steps of "Close it" yourself,
+`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
+plan's ignored files.

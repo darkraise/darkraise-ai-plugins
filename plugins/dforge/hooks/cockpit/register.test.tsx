@@ -1,8 +1,8 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-cockpit-look.mockgen
-// writes it): every card, header and settings row of C1–C11 and T1–T4 at 56 and 40.
+// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-flow.mockgen writes
+// it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
 
@@ -34,6 +34,8 @@ type World = {
   failVcs: boolean
   stored: Record<string, unknown>
   sessionId: string
+  /** When the session began. */
+  startedAt: number
   sessionRoot: string
   isPlaced: boolean
   isPaneUp: boolean
@@ -81,6 +83,14 @@ type World = {
   missedWrites: number
   /** What the start question's dialog resolves to. */
   dialog: unknown
+  /** The agents as the engine lists them, and how often it was asked. */
+  agents: { id: string; type?: string; description?: string; status: string; startTime?: number }[]
+  listed: number
+  /** Every write of the agents' count, with how long it lasts. */
+  agentSets: { value: any; lasts: unknown }[]
+  waitingSets: { value: any; lasts: unknown }[]
+  /** Resolves a foreground call the test holds open, by its command or description. */
+  finish: Record<string, (result?: unknown) => void>
   /** The test's engine, for the events the kit does not raise by itself. */
   engine: any
 }
@@ -151,6 +161,12 @@ const REPORT_TEXT = `# Verification: Export orders to CSV
 const FINISHED_REPORT = REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |')
 const FAILED_GATE = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | fail |')
 const BUILT = (text: string): string => text.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)')
+const CLOSED = (text: string, line: string): string => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Closed:** ${line}`)
+const HALF_BUILT = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from 1a2b3c4)')
+const ON_CI = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | on CI |')
+const PARALLEL = PLAN_TEXT.replace('# Export orders to CSV', '# Export orders in three formats')
+  .replace(/## Phases[\s\S]*?## Sessions/, `## Phases\n\n${['Order row type (done)', 'CSV writer (done)', 'Excel writer (building from 1a2b3c4)', 'JSON writer (building from 1a2b3c4)', 'Download menu'].map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n\n## Sessions`)
+  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: phase 5 · Session 4: Verify')
 const UNMARKED = PLAN_TEXT.replace(/ \(done\)/g, '')
 const OTHER = (title: string) => `# ${title}\n\n**Asked:** 1. One thing.\n**Approved:** 2026-12-01\n\n## Phases\n\n### Phase 1: Only (done)\n### Phase 2: Last\n`
 const OLDER = '# Migrate the importer\n\n**Asked:** 1. Move it. 2. Keep the old route.\n**Panel:** <filled after the panel>\n**Approved:** <filled at approval>\n\n## Milestone 1: Queue\n'
@@ -217,6 +233,7 @@ function world(on: any, given: Given = {}): World {
     failVcs: false,
     stored: {},
     sessionId: 's1',
+    startedAt: NOW - 3_600_000,
     sessionRoot: '/repo',
     isPlaced: true,
     isPaneUp: false,
@@ -246,6 +263,11 @@ function world(on: any, given: Given = {}): World {
     versions: {},
     missedWrites: 0,
     dialog: undefined,
+    agents: [],
+    listed: 0,
+    agentSets: [],
+    waitingSets: [],
+    finish: {},
     engine: null,
     ...given,
     files,
@@ -267,6 +289,25 @@ function world(on: any, given: Given = {}): World {
     w.tokenSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
+  on('state.set', { plugin: 'dforge', key: 'agents' }, (_: unknown, e: any, next: any) => {
+    w.agentSets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('state.set', { plugin: 'dforge', key: 'waiting' }, (_: unknown, e: any, next: any) => {
+    w.waitingSets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('agent.list', () => {
+    w.listed += 1
+    return { value: w.agents }
+  })
+  on('agent.spawn', (_: unknown, e: any) => (e.prompt === 'refused' ? { deny: 'no' } : { model: 'm', agentId: e.resume?.agentId ?? e.prompt }))
+  // A command in the background answers at once; any other is open until the test ends it.
+  for (const tool of ['Bash', 'PowerShell', 'Agent']) {
+    on('tool.run', { tool }, (_: unknown, e: any) =>
+      e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result }))),
+    )
+  }
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -290,7 +331,7 @@ function world(on: any, given: Given = {}): World {
     if (w.failUsage) throw new Error('no usage')
     const context: any = { window: w.window, ...(w.tokens === undefined ? {} : { tokens: w.tokens }) }
     if (e?.breakdown) context.breakdown = { categories: [], isAutoCompactEnabled: w.compactAt !== undefined, autoCompactThreshold: w.compactAt }
-    return { value: { startedAt: NOW - 3_600_000, context, rateLimits: w.limits } }
+    return { value: { startedAt: w.startedAt, context, rateLimits: w.limits } }
   })
   on('session.repo', () => {
     w.calls.push('session.repo')
@@ -355,6 +396,7 @@ function world(on: any, given: Given = {}): World {
   })
   on('state.get', { plugin: 'engine', key: 'mode' }, () => ({ value: { value: w.mode, version: 1 } }))
   on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
+  on('classic.Stop', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
   on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
   // /clear as the engine runs it: a new session id, and a session.end of the one left.
@@ -527,7 +569,7 @@ function words(items: Item[]): unknown[] {
   )
 }
 
-const KEYS: Record<string, string> = { Account: 'account', Context: 'context', Plans: 'plans', Repo: 'repo' }
+const KEYS: Record<string, string> = { Account: 'account', Context: 'context', Agents: 'agents', Plans: 'plans', Repo: 'repo' }
 const CARD_KEYS = Object.values(KEYS)
 
 async function rowsOf(pane: any, key: string): Promise<Cell[][]> {
@@ -615,6 +657,11 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
     const header = mock.find((one: any) => one.kind === 'header')
     if (header !== undefined) await expectHeader(pane, header, where)
     for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where)
+    const waiting = mock.find((one: any) => one.kind === 'waiting')
+    if (waiting !== undefined) {
+      const rows = (await itemRowsOf(pane, 'waiting-')).map(mergedItems)
+      expect({ where, rows }).toEqual({ where, rows: waiting.rows.map((row: Cell[]) => merged(row.map(([text, look]): Cell => [text, real(look)]))) })
+    }
     await expectNoClock(pane, where)
     await pane.unmount()
   }
@@ -766,10 +813,10 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'C8', cards => [cards[5]])
   })
 
-  test(`C9 on ${surface}: collapsed cards keep their title and headline; a finished plan has ✓`, async ($, on) => {
-    const w = world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: FINISHED_REPORT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  test(`C9 on ${surface}: collapsed cards keep their title and headline`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
     w.stored.collapsed = ['account', 'repo']
-    w.stored.plans = { '/repo': D1 }
+    w.stored.plans = { '/repo': SECOND }
     await start($, surface)
     await expectState($, surface, 'C9')
   })
@@ -808,6 +855,125 @@ for (const surface of SURFACES) {
     })
     await start($, surface)
     await expectState($, surface, 'C11')
+  })
+}
+
+// ---- P1, P2, P4, P5, V1: plans open, closed and building. P3 is drawn once the mod reads worktrees. ----
+
+const DAY = 86_400_000
+/** Closed plans beside the ones a test is about: C1 closed last, then C2. */
+const closedPlans = (...dates: string[]) =>
+  Object.fromEntries(dates.map((date, i) => [`${FOLDER}/closed-${i + 1}.md`, { text: OTHER(`Closed ${i + 1}`).replace('**Approved:** 2026-12-01', `**Approved:** 2026-12-01\n**Closed:** ${date} — done`), mtimeMs: NOW - 99_000 }]))
+
+for (const surface of SURFACES) {
+  test(`P1 on ${surface}: finished phases dim, two building in parallel, three closed plans behind c`, async ($, on) => {
+    world(on, { files: { [`${FOLDER}/2026-12-14-export-formats.md`]: PARALLEL, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, ...closedPlans('2026-12-01', '2026-12-02', '2026-12-03') } })
+    await start($, surface)
+    await expectState($, surface, 'P1')
+  })
+
+  test(`P2 on ${surface}: a phase building since before this session`, async ($, on) => {
+    world(on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
+    await sessionStart($, { ...START, surface })
+    await expectState($, surface, 'P2')
+  })
+
+  test(`P4 on ${surface}: a closed plan with its report, then one given up`, async ($, on) => {
+    const others = { [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, [`${FOLDER}/third.md`]: OTHER('Third') }
+    const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE, ...others, ...closedPlans('2026-12-01', '2026-12-02') } })
+    await start($, surface)
+    await expectState($, surface, 'P4', undefined, pane => pane.press({ key: 'plans-swap' }))
+    w.files = { ...w.files, [`/repo/${D1}`]: { text: CLOSED(PLAN_TEXT, '2026-12-15 — superseded by the importer rework and never built past phase 2'), mtimeMs: NOW }, ...Object.fromEntries(Object.entries(closedPlans('2026-12-16', '2026-12-17')).map(([path, file]) => [`/repo/${path}`, { ...file, mtimeMs: NOW }])) }
+    delete w.files[`/repo/${REPORT}`]
+    await w.clock.advance(1000)
+    await expectState($, surface, 'P4b')
+  })
+
+  test(`P5 on ${surface}: every plan closed`, async ($, on) => {
+    world(on, { files: closedPlans('2026-12-01', '2026-12-02', '2026-12-03') })
+    await start($, surface)
+    await expectState($, surface, 'P5')
+  })
+
+  test(`V1 on ${surface}: a report with a gate left to CI`, async ($, on) => {
+    world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: ON_CI } })
+    await start($, surface)
+    await expectState($, surface, 'V1')
+  })
+}
+
+// ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
+
+const SPAWN = { tool_use_id: 'u1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as const
+/** An agent starts, its id the prompt it was given. */
+const spawns = ($: any, w: World, id: string, description: string, subagentType: string = 'Explore', over: Record<string, unknown> = {}) => {
+  w.agents = [...w.agents.filter(one => one.id !== id), { id, type: subagentType, description, status: 'running', startTime: w.clock.now() }]
+  return $.agent.spawn({ ...SPAWN, prompt: id, description, subagentType, ...over })
+}
+/** One request of the agent `id`, its input all but a twentieth from the cache. */
+async function uses($: any, w: World, id: string, input: number, output: number) {
+  w.usage = { input_tokens: 0, cache_read_input_tokens: input * 0.955, cache_creation_input_tokens: input * 0.045, output_tokens: output }
+  await stepTurn($, { ...STEP, agentId: id })
+  w.usage = null
+}
+/** The agent `id` ends, as the engine tells it. */
+async function ends($: any, w: World, id: string, reason = 'answer') {
+  w.agents = w.agents.map(one => (one.id === id ? { ...one, status: 'completed' } : one))
+  await turnEnd($, { ...TURN, agentId: id, reason, isAborted: reason === 'aborted' })
+}
+const background = (id: string, command: string) => ({ id, type: 'shell', status: 'running', description: command, command })
+/** A main turn that leaves `tasks` running. */
+async function leaves($: any, w: World, tasks: unknown[]) {
+  await stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: tasks } as any)
+  await turnEnd($, TURN)
+}
+
+for (const surface of SURFACES) {
+  test(`G1, G3 on ${surface}: two agents running beside five that ended, then all seven ended, then folded`, async ($, on) => {
+    const w = world(on, { startedAt: NOW - 3_600_000 })
+    await start($, surface)
+    for (const [id, type, input, output] of [['a', 'general-purpose', 1_300_000, 20_000], ['b', 'general-purpose', 500_000, 11_000], ['c', 'general-purpose', 500_000, 10_000], ['d', 'Explore', 400_000, 5_000], ['e', 'Explore', 240_000, 4_000]] as const) {
+      await spawns($, w, id, 'Past', type)
+      await uses($, w, id, input, output)
+      await ends($, w, id)
+    }
+    await spawns($, w, 'f', 'Review the plan through every lens', 'judge-fable')
+    await uses($, w, 'f', 1_200_000, 18_000)
+    await w.clock.advance(120_000)
+    await spawns($, w, 'g', 'Build phase 3', 'general-purpose')
+    await w.clock.advance(60_000)
+    await expectState($, surface, 'G1')
+    await ends($, w, 'f')
+    await ends($, w, 'g', 'aborted')
+    w.agents = []
+    await expectState($, surface, 'G3', cards => cards.slice(0, 1))
+    w.stored.collapsed = ['agents']
+    await start($, surface)
+    await expectState($, surface, 'G3', cards => cards.slice(1))
+  })
+
+  test(`W1 on ${surface}: waiting for a shell in the background, with every card folded`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    w.stored.collapsed = [...CARD_KEYS]
+    await start($, surface)
+    await leaves($, w, [background('b1', 'node scripts/test-all.mjs')])
+    await w.clock.advance(200_000)
+    await expectState($, surface, 'W1')
+  })
+
+  test(`W2 on ${surface}: waiting for two agents and a shell`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    await start($, surface)
+    await spawns($, w, 'a', 'Build phase 3')
+    await w.clock.advance(5000)
+    await spawns($, w, 'b', 'Build phase 4')
+    await w.clock.advance(315_000)
+    await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true } as any)
+    await w.clock.advance(5000)
+    await leaves($, w, [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }, background('b1', 'npm run build')])
+    await w.clock.advance(40_000)
+    await expectState($, surface, 'W2')
   })
 }
 
@@ -873,17 +1039,19 @@ for (const surface of SURFACES) {
 
 // ---- The cards ----
 
-test('cards order: Account, Context, Plans, Repo; a hidden one is skipped', async ($, on) => {
+test('cards order: Account, Context, Agents, Plans, Repo; a hidden one is skipped', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const order = async () => (await pane.findAll({ type: 'Box' })).map((one: any) => one.key).filter((key: string | undefined) => key !== undefined && CARD_KEYS.includes(key))
   expect(await order()).toEqual(['account', 'context', 'plans', 'repo'])
+  await spawns($, w, 'a', 'Look')
+  expect(await order()).toEqual(['account', 'context', 'agents', 'plans', 'repo'])
   await pane.press({ key: 'pane-settings' })
   expect(await pane.find({ key: 'card-verify' })).toBeUndefined()
   await pane.press({ key: 'card-account' })
   expect(w.stored.hidden).toEqual(['account'])
   await pane.press({ key: 'settings-back' })
-  expect(await order()).toEqual(['context', 'plans', 'repo'])
+  expect(await order()).toEqual(['context', 'agents', 'plans', 'repo'])
 })
 
 test('the palette follows the theme /config names, light or dark', async ($, on) => {
@@ -942,6 +1110,7 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const w = world(on)
   Object.assign(w.stored, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
   expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
   expect(await label(pane, 'repo-title')).toBe('▸ Repo')
@@ -1407,6 +1576,83 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
   expect(await place(pane)).toBe('plan 1 of 1')
 })
 
+const shownTitle = async (pane: any) => (await rowText(pane, 'plans'))[0]
+
+test('UX-1, UX-2, UX-3: c swaps to the closed plans, the last one closed first, and back to the open plan shown before', async ($, on) => {
+  const w = world(on, {
+    files: {
+      [`${FOLDER}/a.md`]: { text: OTHER('Plan A'), mtimeMs: NOW - 1000 },
+      [`${FOLDER}/b.md`]: { text: OTHER('Plan B'), mtimeMs: NOW - 2000 },
+      ...closedPlans('2026-12-01', '2026-12-03'),
+      // Closed by its report alone, on the day that was written.
+      [`${FOLDER}/r.md`]: { text: OTHER('Reported'), mtimeMs: NOW - 9 * DAY },
+      [`${FOLDER}/r.verify.md`]: { text: FINISHED_REPORT, mtimeMs: NOW - 13 * DAY },
+    },
+  })
+  const pane = await opened($)
+  expect(await place(pane)).toBe('1 of 2')
+  await pane.press({ key: 'plan-next' })
+  const seen: (string | undefined)[] = []
+  await pane.press({ key: 'plans-swap' })
+  for (let i = 0; i < 4; i += 1) {
+    seen.push(`${await place(pane)}: ${await shownTitle(pane)}`)
+    await pane.press({ key: 'plan-next' })
+  }
+  expect(seen).toEqual(['closed 1 of 3: Closed 2', 'closed 2 of 3: Reported', 'closed 3 of 3: Closed 1', 'closed 1 of 3: Closed 2'])
+  expect(w.stored.plans).toEqual({ '/repo': `${FOLDER}/b.md` })
+  expect(await label(pane, 'plans-swap')).toBe('Open plans: 2')
+  await pane.press({ key: 'plans-swap' })
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['2 of 2', 'Plan B', 'Closed plans: 3'])
+})
+
+test('UX-1, UX-2: one closed plan has no arrows; with Plans folded there is no c, and hidden the header counts the open plans', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01') } })
+  const pane = await opened($)
+  await pane.press({ key: 'plans-swap' })
+  expect([await place(pane), await pane.find({ key: 'plan-next' })]).toEqual(['closed 1 of 1', undefined])
+  await pane.press({ key: 'plans-title' })
+  expect(await pane.find({ key: 'plans-swap' })).toBeUndefined()
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'card-plans' })
+  await pane.press({ key: 'settings-back' })
+  expect([await place(pane), await pane.find({ key: 'plans-swap' }), w.stored.hidden]).toEqual(['plan 1 of 1', undefined, ['plans']])
+})
+
+test('UX-2: the last closed plan opened again brings the open ones back', async ($, on) => {
+  const w = world(on, { files: closedPlans('2026-12-01') })
+  const pane = await opened($)
+  expect(await place(pane)).toBe('no open plan')
+  await pane.press({ key: 'plans-swap' })
+  expect(await label(pane, 'plans-swap')).toBe('Open plans: 0')
+  w.files[`/repo/${FOLDER}/closed-1.md`] = { text: OTHER('Closed 1'), mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['plan 1 of 1', 'Closed 1', undefined])
+  // Closed later, it leaves the open ones: the pane does not follow it.
+  w.files[`/repo/${FOLDER}/closed-1.md`] = { text: CLOSED(PLAN_TEXT, '2026-12-15'), mtimeMs: NOW + 2 }
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('no open plan')
+})
+
+test('UX-4: when the shown plan is closed the next open one takes its place', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  w.stored.plans = { '/repo': D1 }
+  const pane = await opened($)
+  expect(await shownTitle(pane)).toBe('Export orders to CSV')
+  w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — given up'), mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
+})
+
+test('C6: a closed plan that cannot be read keeps its place among the closed ones', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01', '2026-12-03') } })
+  const pane = await opened($)
+  await pane.press({ key: 'plans-swap' })
+  w.files[`/repo/${FOLDER}/closed-2.md`] = { text: 'x', mtimeMs: NOW + 1 }
+  w.failRead.add(`/repo/${FOLDER}/closed-2.md`)
+  await w.clock.advance(1000)
+  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['closed 1 of 2', 'stale · could not read'])
+})
+
 test('UX-4: Refresh toasts at once, then names the cards that changed', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
@@ -1445,11 +1691,11 @@ test('UX-5: a card toggle hides the card at once, and the last one stays', async
   await pane.press({ key: 'card-plans' })
   expect(w.stored.hidden).toEqual(['plans'])
   expect(await label(pane, 'card-plans')).toBe('· Plans')
-  for (const key of ['account', 'context']) await pane.press({ key: `card-${key}` })
-  expect(w.stored.hidden).toEqual(['account', 'context', 'plans'])
+  for (const key of ['account', 'context', 'agents']) await pane.press({ key: `card-${key}` })
+  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'card-repo' })
   expect(w.toasts.at(-1)).toBe('Keep one card shown')
-  expect(w.stored.hidden).toEqual(['account', 'context', 'plans'])
+  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'settings-back' })
   expect(await pane.find({ key: 'repo' })).toBeDefined()
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
@@ -1768,6 +2014,129 @@ test('tokens: every request counts, a subagent\'s too, cached input apart, and t
   expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
   expect(w.tokenSets.length).toBeGreaterThanOrEqual(4)
   for (const one of w.tokenSets) expect(one.lasts).toBe('transcript')
+})
+
+// ---- The agents' count and the waiting rows ----
+
+const waitText = async (pane: any) => ((await itemRowsOf(pane, 'waiting-')) as Cell[][]).map(row => row.map(([text]) => text).join(''))
+
+test('agents: none is drawn before one starts, a refused one is none, and the count lasts with the transcript', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'refused', 'No')
+  // The engine's own fork: its tokens count once an agent brings the card.
+  await uses($, w, 'fork', 1000, 10)
+  expect(await pane.find({ key: 'agents' })).toBeUndefined()
+  await spawns($, w, 'a', 'Look')
+  await uses($, w, 'a', 5000, 50)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).slice(-3).map(one => one.replace(/ +/g, ' '))]).toEqual(['1 running · 1 in all', ['Explore ×1 5k in · 50 out', 'other 1k in · 10 out', '↓ 6k in ◈ 95% cached ↑ 60 out']])
+  for (const one of w.agentSets) expect(one.lasts).toBe('transcript')
+})
+
+test("agents: one that ended unheard leaves at the next tick, and one woken with no spawn counts by its type", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
+  await w.clock.advance(5000)
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  w.agents = [{ ...w.agents[0]!, status: 'killed' }]
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'agents')).toBe('1 finished')
+  // With none running the engine is not asked.
+  const asked = w.listed
+  await w.clock.advance(5000)
+  expect(w.listed).toBe(asked)
+  w.agents = [{ ...w.agents[0]!, status: 'running' }]
+  await uses($, w, 'a', 5000, 50)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).at(-2)?.replace(/ +/g, ' ')]).toEqual(['1 running · 1 in all', 'Explore ×1 5k in · 50 out'])
+  // A request that ends after its agent did is still of its type, and starts nothing.
+  await ends($, w, 'a')
+  await uses($, w, 'a', 1000, 10)
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).length]).toEqual(['1 finished', 2])
+})
+
+test("agents: a resumed one runs again and is one agent, and a workflow's is counted and not drawn", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await spawns($, w, 'a', 'Look')
+  await ends($, w, 'a')
+  await spawns($, w, 'a', 'Look', 'Explore', { resume: { agentId: 'a' } })
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  await ends($, w, 'a')
+  await spawns($, w, 'w', 'tiny', 'workflow-subagent', { workflow: { runId: 'wf_1', agentIndex: 1 } })
+  w.agents = []
+  await w.clock.advance(2000)
+  expect(await headline(pane, 'agents')).toBe('2 finished')
+})
+
+test('waiting: a background shell shows between turns with a time that moves, and goes when its end starts a turn', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await stepTurn($, STEP)
+  await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'b1', run_in_background: true } as any)
+  await w.clock.advance(30_000)
+  expect(await waitText(pane)).toEqual([])
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [background('b1', 'npm test')] } as any)
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 30s · shell: npm test'])
+  await w.clock.advance(10_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 40s · shell: npm test'])
+  await mainStep($)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+  // Cut short before it says what is left: what ran before may be over.
+  await turnEnd($, { ...TURN, reason: 'aborted', isAborted: true })
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test('waiting: a call in the foreground shows after ten seconds, a subagent\'s never, and none while the owner is asked', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await mainStep($)
+  const call = $.tool.run({ tool: 'PowerShell', tool_use_id: 'u1', command: 'npm test' } as any)
+  const theirs = $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'theirs', agentId: 'a' } as any)
+  await w.clock.advance(9000)
+  expect(await waitText(pane)).toEqual([])
+  await w.clock.advance(2000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: npm test'])
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+  await says($, w, 'busy')
+  const agent = $.tool.run({ tool: 'Agent', tool_use_id: 'u3', description: 'Review', prompt: 'x' } as any)
+  await w.clock.advance(10_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 20s · 1 agent, 1 shell', expect.stringMatching(/^ {2}shell npm test +20s$/), expect.stringMatching(/^ {2}agent Review +10s$/)])
+  w.finish['npm test']!()
+  w.finish.theirs!()
+  w.finish.Review!()
+  await Promise.all([call, theirs, agent])
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test("waiting: a cleared conversation waits for nothing of the last one's", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
+  expect((await waitText(pane)).length).toBe(1)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test("waiting: a command's text is never stored", async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await leaves($, w, [background('b1', 'deploy --token s3cret')])
+  await w.clock.advance(5000)
+  expect((await waitText(pane)).join('')).toContain('deploy --token s3cret')
+  expect(JSON.stringify([w.stored, w.agentSets, w.tokenSets])).not.toContain('s3cret')
+  // The one value that holds it is the session's own: no write of it lasts.
+  expect(JSON.stringify(w.waitingSets)).toContain('s3cret')
+  for (const one of w.waitingSets) expect(one.lasts).toBe(undefined)
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
@@ -2121,6 +2490,65 @@ test('run: a hand-off starts the next session once, and none while a background 
   expect(w.line).toBe('dforge auto run · session 2 of 3')
 })
 
+const SHELL = { id: 'b1', type: 'shell', status: 'running', description: 'npm test', command: 'npm test' }
+/** One main turn that ends in `answer` with `tasks` still running in the background. */
+async function turnWith($: any, w: World, tasks: unknown[], answer: string, reason = 'answer') {
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: tasks } as any)
+  await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+
+test('D9: a turn that ends on a running shell is not judged; the turn its end starts is', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  await w.clock.advance(19 * 60_000)
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test("run: the record keeps each session's agents, and the card adds the earlier sessions in one row", async ($, on) => {
+  const w = await started($, on)
+  await spawns($, w, 'a', 'Look')
+  await uses($, w, 'a', 5000, 50)
+  await ends($, w, 'a')
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect(record(w).sessions.map((one: any) => one.agents)).toEqual([{ count: 1, input: 5000, output: 50 }, undefined])
+  await spawns($, w, 'b', 'Look again')
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  expect((await rowText(pane, 'agents')).at(-1)).toBe('earlier in this run: 1 agent · 5k in · 50 out')
+})
+
+test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'Done.')
+  await w.clock.advance(18 * 60_000)
+  expect(w.prompts.length).toBe(1)
+  await w.clock.advance(4 * 60_000)
+  expect([w.prompts.length, prompts(w).at(-1)?.startsWith('This is an auto run')]).toEqual([2, true])
+})
+
+test('D9: a turn that failed or was cut short is judged at once, and nothing running holds nothing', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [], 'Done.')
+  expect(w.prompts.length).toBe(2)
+  await turnWith($, w, [SHELL], '', 'aborted')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'interrupted'])
+})
+
+test("D9: what changes while a stopped run's shell still works is the session's, not the owner's", async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([record(w).isTurnOn, record(w).leftFiles]).toEqual([true, undefined])
+  w.status = { changes: [{ path: 'report.xml', state: 'untracked' }], unpublished: 0 }
+  await turn($, w, 'The gate passed.')
+  expect([record(w).isTurnOn, record(w).leftFiles, record(w).ownerFiles]).toEqual([undefined, ['report.xml'], []])
+})
+
 test('run: the report finishes it, with the choices counted and a notification', async ($, on) => {
   const w = await started($, on)
   await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
@@ -2348,6 +2776,64 @@ test('/dforge:cockpit run starts a half-built plan from its note', async ($, on)
   expect([prompts(w), record(w).planned, record(w).phasesDone]).toEqual([[NEXT_PROMPT], 2, 2])
 })
 
+test('D5: a plan with a phase marked building gets no first run, from the pane, the command or the question, whoever marked it', async ($, on) => {
+  const why = 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.'
+  const w = await runSession($, on, { files: { [D1]: HALF_BUILT } })
+  expect(await answered($, 'run')).toBe(why)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts, w.clears, record(w)]).toEqual([[`Auto run not started: ${why}`], 0, null])
+  // An attended session may take it up.
+  await picks($, w, 'New session')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+})
+
+test('UX-5: the words of a half-built plan go once its file changes, and Auto run comes back when nothing is marked', async ($, on) => {
+  const w = world(on, { files: { [D1]: HALF_BUILT }, startedAt: NOW })
+  w.engine = $
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  const left = async () => (await rowText(pane, 'plans')).some(row => row.includes('was building before this session'))
+  const offers = async () => (await itemRowsOf(pane, 'plans-row-')).flat().some(one => !Array.isArray(one) && one.button === 'Auto run')
+  expect([await left(), await offers()]).toEqual([true, false])
+  // A run on record says what it is doing, or why it stopped.
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } }
+  await w.clock.advance(1000)
+  expect(await left()).toBe(false)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  expect(await left()).toBe(true)
+  w.files[`/repo/${D1}`] = { text: `${HALF_BUILT}- 2026-12-15: taken up\n`, mtimeMs: NOW + 1 }
+  await w.clock.advance(1000)
+  expect([await left(), await offers()]).toEqual([false, false])
+  w.files[`/repo/${D1}`] = { text: PLAN_TEXT, mtimeMs: NOW + 2 }
+  await w.clock.advance(1000)
+  expect([await left(), await offers()]).toEqual([false, true])
+})
+
+test('D2: a closed plan gets no run and no new session', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up') } })
+  expect(await answered($, 'run')).toBe('No open plan.')
+  for (const label of ['Auto run', 'New session']) {
+    await picks($, w, label)
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: It is closed.`, 0])
+  }
+})
+
+test('D2, UX-4: the plan of a run stays among the open ones until the run is dismissed', async ($, on) => {
+  const w = await withRun($, on, { state: 'finished' }, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: FINISHED_REPORT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  w.stored.plans = { '/repo': D1 }
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  await pane.press({ key: 'pane-refresh' })
+  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['2 of 2', 'Export orders to CSV', undefined])
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(1000)
+  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
+})
+
 test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', async ($, on) => {
   const w = await runSession($, on, { files: {} })
   expect(await answered($, 'run')).toBe('No dforge plan in docs/dforge/plans.')
@@ -2413,7 +2899,7 @@ test("go on: a fresh session after a stop before any hand-off still names the ow
   await w.clock.advance(SETTLE)
   expect(w.clears).toBe(2)
   expect(prompts(w).at(-1)).toBe(
-    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
   )
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])
@@ -2449,6 +2935,25 @@ test("go on: what the owner changes after the stop is named as theirs, to a fres
   await w.clock.advance(SETTLE)
   expect(prompts(w).at(-1)).toContain(owners('src/a.ts', 'config/key.ts', 'src/mine.ts'))
   expect(record(w).ownerFiles).toEqual(['src/a.ts', 'config/key.ts', 'src/mine.ts'])
+})
+
+test("go on: a file the owner committed since the stop is theirs no longer, here and in a fresh session", async ($, on) => {
+  const w = await started($, on, { status: changed('src/a.ts') })
+  await turn($, w, 'Auto run stopped: Phase 1 must change src/a.ts, which is yours.')
+  w.status = changed('config/key.ts')
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(`Go on with the auto run. What stopped it was: something the session left to the owner, who has seen it.\n${owners('config/key.ts')}`)
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['config/key.ts'] })
+
+  await turn($, w, 'Auto run stopped: Phase 1 must change config/key.ts, which is yours.')
+  w.status = changed()
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).not.toContain('uncommitted changes of the owner')
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: [] })
 })
 
 test("go on: the owner's changes after a clear and after a stop between two turns are theirs too", async ($, on) => {
@@ -2724,4 +3229,237 @@ test('the time to a limit\'s reset is drawn again each minute in the row', async
   expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h10m')
   await w.clock.advance(60_000)
   expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h9m')
+})
+
+// ---- D16: a plan built in a worktree of its own ----
+
+const BUILT_IN = '.claude/worktrees/export-csv'
+const WORKTREE = `/repo/${BUILT_IN}`
+const IN_WORKTREE = (text: string): string => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${BUILT_IN}`)
+const START_THERE = `Built in ${BUILT_IN}: start it there.`
+const GONE = 'Its worktree is gone: say Continue 2026-12-10-export-csv.'
+const recordAt = (w: World, at: string): any => (w.stored.runs as any)?.[at] ?? null
+
+/** The session makes the plan's worktree: the Worktree line in both copies of the plan, the live one there. */
+function makesWorktree(w: World, text = UNMARKED, live = text) {
+  builtNo += 1
+  for (const dir of ['', '/.git', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${WORKTREE}${dir}`)
+  w.files[`/repo/${D1}`] = { text: IN_WORKTREE(text), mtimeMs: NOW + builtNo }
+  w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(live), mtimeMs: NOW + builtNo }
+}
+function stands(w: World, at: string) {
+  w.sessionRoot = at
+  w.detect = at === WORKTREE ? detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }) : detect({ mainRoot: '/repo' })
+}
+const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
+const WHERE = `Where should ${D1} be built?`
+async function picksWhere($: any, w: World, label: string, where: string) {
+  const questions = [
+    { question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) },
+    { question: WHERE, header: 'Where', multiSelect: false, options: ['This checkout', 'New worktree'].map(one => ({ label: one, description: 'x' })) },
+  ]
+  w.dialog = { questions, answers: { [QUESTION]: label, [WHERE]: where } }
+  await says($, w, 'busy')
+  await $.tool.call({ tool: 'AskUserQuestion', questions })
+  await w.clock.advance(0)
+}
+/** A run in the worktree, its first session at work. */
+async function startedThere($: any, on: any) {
+  const w = await runSession($, on)
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await turn($, w, 'The worktree is made.')
+  return w
+}
+
+for (const surface of SURFACES) {
+  test(`P3, P3b on ${surface}: a plan built in a worktree, then the worktree gone, with no word in the plans folder`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT }, startedAt: NOW + 1_000_000 })
+    makesWorktree(w, HALF_BUILT)
+    await sessionStart($, { ...START, surface })
+    await expectState($, surface, 'P3')
+    losesWorktree(w)
+    await w.clock.advance(1000)
+    await expectState($, surface, 'P3b')
+  })
+}
+
+test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; a closed plan misses no worktree', async ($, on) => {
+  const w = world(on)
+  makesWorktree(w, UNMARKED, PLAN_TEXT)
+  stands(w, WORKTREE)
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect((await itemRowsOf(pane, 'plans-row-')).flat()).toContainEqual({ button: 'Auto run', runs: null })
+  losesWorktree(w)
+  stands(w, '/repo')
+  w.files[`/repo/${D1}`] = { text: CLOSED(IN_WORKTREE(PLAN_TEXT), '2026-12-14 — given up'), mtimeMs: NOW + 99 }
+  await w.clock.advance(1000)
+  await pane.press({ key: 'plans-swap' })
+  expect(await headline(pane, 'plans')).toBe('closed')
+  expect((await rowText(pane, 'plans')).some(row => row.includes('worktree is gone'))).toBe(false)
+})
+
+test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-off, and the model is not reminded of it', async ($, on) => {
+  const w = world(on, { tokens: 560_000 })
+  makesWorktree(w, PLAN_TEXT)
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else' }, [WORKTREE]: { ...RUN, owner: 'else' } }
+  await sessionStart($, START)
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(one => !Array.isArray(one))).toEqual([])
+  expect((await rowText(pane, 'plans')).some(row => row.includes('auto run'))).toBe(false)
+  expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  stands(w, WORKTREE)
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('D16: New worktree with Auto run starts in the worktree the session moved to, and leaves the main checkout alone', async ($, on) => {
+  const w = await startedThere($, on)
+  expect(w.toasts).toEqual([])
+  expect([w.clears, prompts(w)]).toEqual([1, [START_PROMPT]])
+  expect(recordAt(w, WORKTREE)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3 })
+  expect(record(w)).toBe(null)
+  // Its hand-off stays there.
+  await turn($, w, READY, 'answer', () => {
+    w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+  })
+  expect([prompts(w).at(-1), recordAt(w, WORKTREE).owner]).toEqual([NEXT_PROMPT, 'n2'])
+})
+
+test('D16: New worktree with New session builds there; picked and not made, nothing starts', async ($, on) => {
+  const w = await runSession($, on)
+  for (const label of ['Auto run', 'New session']) {
+    await picksWhere($, w, label, 'New worktree')
+    await turn($, w, 'It could not be made.')
+    expect([w.toasts.at(-1), w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([`${label} not started: the worktree was not made.`, 0, [], {}])
+  }
+  await picksWhere($, w, 'New session', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await turn($, w, 'The worktree is made.')
+  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+})
+
+test('D16: This checkout starts here; an answer of the owner\'s own for where starts nothing and says so', async ($, on) => {
+  const w = await runSession($, on)
+  await picksWhere($, w, 'Auto run', 'in ../orders-2, please')
+  await turn($, w, 'Done.')
+  expect([w.clears, w.toasts.at(-1)]).toEqual([0, 'Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.'])
+  await picksWhere($, w, 'Auto run', 'This checkout')
+  await turn($, w, 'Done.')
+  expect([w.clears, record(w).state]).toEqual([1, 'running'])
+})
+
+test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the command and the question', async ($, on) => {
+  const w = await runSession($, on)
+  makesWorktree(w)
+  for (const why of [START_THERE, GONE]) {
+    expect(await answered($, 'run')).toBe(why)
+    for (const label of ['Auto run', 'New session']) {
+      await picks($, w, label)
+      await turn($, w, 'The cockpit starts it.')
+      expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: ${why}`, 0])
+    }
+    losesWorktree(w)
+  }
+})
+
+test('UX-8: a stopped run of this checkout whose plan moved to a worktree is not gone on with here', async ($, on) => {
+  const w = await runSession($, on)
+  w.stored.runs = { '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  const pane = await asked($, w)
+  makesWorktree(w)
+  expect(await answered($, 'run')).toBe(START_THERE)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.toasts.at(-1), w.clears, record(w).state]).toEqual([`Auto run not started: ${START_THERE}`, 0, 'stopped'])
+})
+
+test("D16: a run finished here does not hold back one in a worktree, and each checkout keeps its own", async ($, on) => {
+  const w = await started($, on, { files: { [D1]: UNMARKED, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  await turn($, w, 'Verified.', 'answer', () => (w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW }))
+  expect(record(w).state).toBe('finished')
+  delete w.files[`/repo/${REPORT}`]
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  // There the plan has no run yet, whatever this session still holds.
+  await $.command.run(run())
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))).toEqual(['Auto run'])
+  await turn($, w, 'The worktree is made.')
+  expect([record(w).state, record(w).owner]).toEqual(['finished', 'n1'])
+  expect(recordAt(w, WORKTREE)).toMatchObject({ state: 'running', owner: 'n2' })
+  expect(w.line).toBe('dforge auto run · session 1 of 3')
+})
+
+test("D16: a session that left the run's checkout stops the run; only a fresh session, from that checkout, goes on", async ($, on) => {
+  const w = await startedThere($, on)
+  await turn($, w, READY, 'answer', () => {
+    w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+    stands(w, '/repo')
+  })
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual([1, 'stopped', 'moved'])
+  expect(w.line).toBe("dforge auto run stopped: its session left the run's checkout")
+  // Here the words are about this checkout's plan, and nothing is started.
+  expect(await answered($, 'run')).toBe(START_THERE)
+  expect(record(w)).toBe(null)
+  stands(w, WORKTREE)
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).owner]).toEqual([2, 'running', 'n2'])
+  expect(prompts(w).at(-1)).toContain(NEXT_PROMPT)
+})
+
+test("D16: Go on, pressed and then the session gone from the run's checkout, starts nothing and says why", async ($, on) => {
+  const w = await startedThere($, on)
+  await turn($, w, 'Auto run stopped: Needs the key.')
+  const pane = await asked($, w)
+  stands(w, '/repo')
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(w.toasts.at(-1)).toBe("Auto run not started: its session left the run's checkout.")
+  expect([w.clears, w.prompts.length, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual([1, 1, 'stopped', 'moved'])
+})
+
+test('D16: while this session builds in a worktree no other run starts from it', async ($, on) => {
+  const w = await startedThere($, on)
+  stands(w, '/repo')
+  w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW }
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts.at(-1), w.clears, record(w)]).toEqual(['Auto run not started: The auto run is on: session 1 of 3.', 1, null])
+})
+
+test('D16: from another checkout the stop command still reaches the run this session builds, and forgets it', async ($, on) => {
+  const w = await startedThere($, on)
+  stands(w, '/repo')
+  // A stopped run of this checkout is not offered while this session builds another.
+  w.stored.runs = { ...(w.stored.runs as any), '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  expect(await answered($, 'run')).toBe('The auto run is on: session 1 of 3.')
+  w.stored.runs = { [WORKTREE]: recordAt(w, WORKTREE) }
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual(['stopped', 'owner'])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect([recordAt(w, WORKTREE), w.line]).toEqual([null, undefined])
+})
+
+test('D16: a checkout the engine cannot describe is no lost worktree', async ($, on) => {
+  const w = world(on)
+  makesWorktree(w, PLAN_TEXT)
+  stands(w, WORKTREE)
+  w.failVcs = true
+  await sessionStart($, START)
+  expect(await headline(await paneOf($), 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
 })

@@ -1,0 +1,121 @@
+// The conversation's agents as the mod counts them from the engine's events
+// (D19), and what the session waits for (D20). Pure.
+import { duration, withoutControls } from './meter.mjs';
+
+const SECOND = 1000;
+const HOUR = 3_600_000;
+// How long a call in the foreground is open before the session is waiting for it.
+const OPEN_MS = 10 * SECOND;
+const NAMED = 3;
+const NAME = 200;
+/** Where the tokens go that no agent the conversation started used: the engine's own forks (compaction, memory). */
+const OTHER = 'other';
+
+/** No agent yet: `types` holds the totals by type, `running` an entry for each agent that runs now and no other. */
+export const NO_AGENTS = Object.freeze({ types: Object.freeze([]), running: Object.freeze([]) });
+
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const amount = value => (Number.isFinite(value) && value > 0 ? value : 0);
+const listOf = value => (Array.isArray(value) ? value.filter(isRecord) : []);
+
+/** The kept count as read back: the transcript file can be edited, so each field is checked. */
+export function agentsFrom(value) {
+  const kept = isRecord(value) ? value : {};
+  return {
+    types: listOf(kept.types)
+      .filter(one => typeof one.type === 'string')
+      .map(one => ({ type: one.type, count: amount(one.count), input: amount(one.input), cached: amount(one.cached), output: amount(one.output) })),
+    running: listOf(kept.running)
+      .filter(one => typeof one.id === 'string' && typeof one.type === 'string')
+      .map(one => ({ id: one.id, type: one.type, description: String(one.description ?? ''), startedAt: amount(one.startedAt), input: amount(one.input), output: amount(one.output), ...(one.isWorkflow === true ? { isWorkflow: true } : {}) })),
+  };
+}
+
+// The totals with those of `type` changed, a type not seen before added.
+function withType(types, type, change) {
+  const none = { type, count: 0, input: 0, cached: 0, output: 0 };
+  return types.some(one => one.type === type) ? types.map(one => (one.type === type ? change(one) : one)) : [...types, change(none)];
+}
+
+/** An agent that starts, or one that was counted before and runs again. */
+export function addAgent(agents, { id, type, description, startedAt, isResumed = false, isWorkflow = false }) {
+  if (agents.running.some(one => one.id === id)) return agents;
+  return {
+    types: withType(agents.types, type, one => ({ ...one, count: isResumed ? Math.max(1, one.count) : one.count + 1 })),
+    running: [...agents.running, { id, type, description, startedAt, input: 0, output: 0, ...(isWorkflow ? { isWorkflow } : {}) }],
+  };
+}
+
+/** One request's tokens, to the agent `id` and its type; `type` is that of an agent that does not run. */
+export function addUse(agents, id, { input, cached, output }, type = OTHER) {
+  const agent = agents.running.find(one => one.id === id);
+  return {
+    types: withType(agents.types, agent?.type ?? type, one => ({ ...one, input: one.input + input, cached: one.cached + cached, output: one.output + output })),
+    running: agents.running.map(one => (one === agent ? { ...one, input: one.input + input, output: one.output + output } : one)),
+  };
+}
+
+const keep = (agents, isKept) => {
+  const running = agents.running.filter(isKept);
+  return running.length === agents.running.length ? agents : { ...agents, running };
+};
+
+/** An agent's end: its tokens stay in the totals. */
+export const endAgent = (agents, id) => keep(agents, one => one.id !== id);
+
+const OVER = ['completed', 'failed', 'killed', 'idle'];
+
+/**
+ * Drops the agents that ended without a word, by the engine's own `list` as it
+ * was asked for at `askedAt`: one that started since may not be in it, and a
+ * workflow's agents never are.
+ */
+export function keepRunning(agents, list, askedAt) {
+  const status = new Map(list.map(one => [one.id, one.status]));
+  return keep(agents, one => one.isWorkflow === true || one.startedAt >= askedAt || (status.has(one.id) && !OVER.includes(status.get(one.id))));
+}
+
+/** What the card draws: the agents started, the totals by type, the most input first, and for all, and the running ones but a workflow's. */
+export function agentTotals({ types, running }) {
+  const sum = key => types.reduce((total, one) => total + one[key], 0);
+  return {
+    count: sum('count'),
+    types: [...types].sort((a, b) => b.input - a.input),
+    total: { input: sum('input'), cached: sum('cached'), output: sum('output') },
+    running: running.filter(one => one.isWorkflow !== true),
+  };
+}
+
+// ---- What the session waits for ----
+
+/** "45s", "3m20s", each to the nearest five seconds; from an hour on "1h12m". */
+export function waitAge(ms) {
+  const seconds = Math.round(Math.max(0, ms) / SECOND / 5) * 5;
+  if (seconds * SECOND >= HOUR) return duration(Math.max(HOUR, ms));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+// A command may be a script: one line of it, without its control characters.
+const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
+
+const KINDS = ['agent', 'shell'];
+const rank = kind => (KINDS.includes(kind) ? KINDS.indexOf(kind) : KINDS.length);
+
+/**
+ * What the session waits for, or null: in a turn, the calls of it `open` in
+ * the foreground for ten seconds; between turns, the work `left` in the
+ * background and the `running` agents. A question to the owner is no wait. The
+ * answer changes only when what is drawn of it does.
+ */
+export function waitingOf({ isTurnLive, isAsking, open, left, running }, now) {
+  if (isAsking) return null;
+  const agents = running.map(one => ({ kind: 'agent', name: one.description || one.type, since: one.startedAt }));
+  const waits = isTurnLive ? open.filter(one => now - one.since >= OPEN_MS) : [...agents, ...left];
+  if (waits.length === 0) return null;
+  const counts = new Map();
+  for (const { kind } of waits) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return {
+    counts: [...counts].sort(([a], [b]) => rank(a) - rank(b)),
+    shown: [...waits].sort((a, b) => a.since - b.since).slice(0, NAMED).map(one => ({ kind: one.kind, name: nameOf(one.name), age: waitAge(now - one.since) })),
+  };
+}
