@@ -39,6 +39,14 @@ type World = {
   failList: Set<string>
   failRead: Set<string>
   clock: { advance: (ms: number) => Promise<void> }
+  /** What the mod told the model: the text of each row it appended, oldest first. */
+  said: () => string[]
+  /** Every write of the handoff state, with how long it lasts. */
+  sets: { value: unknown; lasts: unknown }[]
+  /** The session refuses the mod's appends. */
+  denyAppend: boolean
+  /** A hook beneath skips every compaction. */
+  skipCompact: boolean
 }
 
 const PLAN_TEXT = `# Export orders to CSV
@@ -179,6 +187,9 @@ function world(on: any, given: Given = {}): World {
     toasts: [],
     failList: new Set(),
     failRead: new Set(),
+    sets: [],
+    denyAppend: false,
+    skipCompact: false,
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
@@ -187,6 +198,15 @@ function world(on: any, given: Given = {}): World {
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
   mock.env(on, w.env)
+  const session = mock.session(on)
+  w.said = () => session.appended().filter((row: any) => row.origin.kind === 'plugin').map((row: any) => row.message.content.map((block: any) => block.text).join(''))
+  on('session.append', { door: 'note' }, (_: unknown, e: any, next: any) => (w.denyAppend ? { deny: 'refused by the test' } : next(e)))
+  on('state.set', { plugin: 'dforge', key: 'handoff' }, (_: unknown, e: any, next: any) => {
+    w.sets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  // A compaction leaves a summary; a precompute's is kept for the next one.
+  on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
   on('turn.step', async function* (_: unknown, e: any) {
@@ -893,14 +913,15 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
-test('UX-9: nothing is read while the pane is closed', async ($, on) => {
+test('UX-9: while the pane is closed only a main-loop step reads, the context alone', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
   await $.session.start(START)
   await w.clock.advance(6000)
+  await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await stepTurn($, STEP)
   await $.turn.complete(TURN)
-  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual([])
+  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage'])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
@@ -1163,4 +1184,199 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
   await $.turn.complete(TURN)
   await $.command.run(run())
   expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+})
+
+// ---- UX-10: the budget reaches the model ----
+
+const remind = (tokens: string, budget: string, plan: string) =>
+  `dforge: the context is past the handoff budget (${tokens} of ${budget}). If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop.`
+const noted = (percent: number, tokens: string) => `dforge: the handoff budget is ${percent}% of the context window (${tokens}); hand off at a phase end past it.`
+const HALF = 'dforge: the handoff budget is back to half the window.'
+const CSV = 'Export orders to CSV'
+// Each step a turn of its own, as the main loop numbers them.
+let stepNo = 0
+const mainStep = ($: any) => stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
+
+async function closedSession($: any, on: any, given: Given = {}) {
+  const w = world(on, given)
+  w.stored.openAtStart = 'never'
+  await $.session.start(START)
+  return w
+}
+
+test('UX-10: one reminder above the budget with the pane closed, and none again until a reading at or under it', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 560_000 })
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  const lists = w.calls.filter(call => call.startsWith('list ')).length
+  w.tokens = 600_000
+  await mainStep($)
+  expect(w.said().length).toBe(1)
+  // Told: the folder is not listed again.
+  expect(w.calls.filter(call => call.startsWith('list ')).length).toBe(lists)
+  w.tokens = 500_000
+  await mainStep($)
+  expect(w.said().length).toBe(1)
+  w.tokens = 510_000
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('510k', '500k', CSV)])
+  expect(w.calls.filter(call => /^vcs\.|^session\.repo|^write |^process /.test(call))).toEqual([])
+})
+
+test('UX-10: a crossing in a turn\'s last reply reminds at the next turn\'s first step', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 400_000 })
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  w.tokens = 560_000
+  await $.turn.complete(TURN)
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('UX-10: with no token reading (a fresh or compacted context) nothing, until a reading', async ($, on) => {
+  const w = await closedSession($, on, { tokens: undefined })
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  w.tokens = 560_000
+  await mainStep($)
+  expect(w.said().length).toBe(1)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'a', toolUses: [] }] } as any)
+  w.tokens = undefined
+  await mainStep($)
+  w.tokens = 300_000
+  await mainStep($)
+  expect(w.said().length).toBe(1)
+  w.tokens = 560_000
+  await mainStep($)
+  expect(w.said().length).toBe(2)
+})
+
+test('UX-10: the reminder names one plan, two, or a count past two', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000 })
+  const again = async () => {
+    w.tokens = 300_000
+    await mainStep($)
+    w.tokens = 560_000
+    await mainStep($)
+  }
+  await mainStep($)
+  w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }
+  await again()
+  w.files[`/repo/${FOLDER}/2026-11-20-third.md`] = { text: OTHER('Third plan'), mtimeMs: NOW - 99_000 }
+  await again()
+  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', `${CSV} or Other plan`), remind('560k', '500k', 'one of 3 plans in flight')])
+})
+
+test('UX-10: a subagent\'s step decides nothing', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000 })
+  await stepTurn($, { ...STEP, agentId: 'agent-1' })
+  expect(w.said()).toEqual([])
+  expect(w.calls.filter(call => call === 'usage')).toEqual([])
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('UX-10: none with no plan in flight, an unapproved plan or a report; one when a plan comes into flight', async ($, on) => {
+  const w = await closedSession($, on, {
+    tokens: 560_000,
+    files: {
+      [D1]: UNMARKED,
+      [`${FOLDER}/2026-11-02-importer.md`]: { text: OLDER.replace('## Milestone 1: Queue', '## Phases\n\n### Phase 1: Queue (done)'), mtimeMs: NOW - 99_000 },
+      [`${FOLDER}/2026-12-05-done.md`]: { text: OTHER('Done plan'), mtimeMs: NOW - 80_000 },
+      [`${FOLDER}/2026-12-05-done.verify.md`]: { text: FINISHED_REPORT.replace('2026-12-10-export-csv.md', '2026-12-05-done.md'), mtimeMs: NOW - 70_000 },
+    },
+  })
+  await mainStep($)
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW }
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('UX-10: a budget lowered under the context reminds at the next step; one raised above it re-arms', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  for (let i = 0; i < 3; i += 1) await pane.press({ key: 'budget-lower' })
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV)])
+  await pane.press({ key: 'budget-raise' })
+  await mainStep($)
+  await pane.press({ key: 'budget-lower' })
+  await mainStep($)
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV), noted(40, '400k'), noted(35, '350k'), remind('380k', '350k', CSV)])
+})
+
+test('UX-10: a refused append is told again at the next step', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000 })
+  w.stored.budget = 40
+  w.denyAppend = true
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  w.denyAppend = false
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+})
+
+test('UX-10: the note, none at 50%, one with the last value after presses, back to half, and again after a compaction', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  const compact = (input: Record<string, unknown>) => $.session.compact({ messages: [{ role: 'user', text: 'a', toolUses: [] }], ...input } as any)
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  for (let i = 0; i < 3; i += 1) await pane.press({ key: 'budget-lower' })
+  await pane.press({ key: 'budget-raise' })
+  await mainStep($)
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k')])
+  await pane.press({ key: 'budget-raise' })
+  await pane.press({ key: 'budget-raise' })
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k'), HALF])
+  await pane.press({ key: 'budget-lower' })
+  await pane.press({ key: 'budget-lower' })
+  await mainStep($)
+  expect(w.said().length).toBe(3)
+  // A precompute, a skipped compaction and a subagent's compaction forget nothing.
+  await compact({ trigger: 'precompute' })
+  w.skipCompact = true
+  await compact({ trigger: 'manual' }).catch(() => undefined)
+  w.skipCompact = false
+  await compact({ trigger: 'auto', agentId: 'agent-1' })
+  await mainStep($)
+  expect(w.said().length).toBe(3)
+  await compact({ trigger: 'auto' })
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k'), HALF, noted(40, '400k'), noted(40, '400k')])
+})
+
+test('UX-10: a budget stored by another session is used at the next step', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  w.stored.budget = 40
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k')])
+  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M · budget 400k · 20k left')
+})
+
+test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
+  const w = await closedSession($, on, { tokens: 560_000 })
+  w.stored.budget = 40
+  await mainStep($)
+  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+  w.sessionId = 's2'
+  await $.session.start(START)
+  await mainStep($)
+  expect(w.said().length).toBe(2)
+  w.tokens = 300_000
+  await mainStep($)
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'a', toolUses: [] }] } as any)
+  await mainStep($)
+  expect(w.said().length).toBe(3)
+  expect(w.sets.length).toBeGreaterThanOrEqual(3)
+  for (const one of w.sets) expect(one.lasts).toBe('transcript')
 })
