@@ -8,7 +8,6 @@ export type Plan = {
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
-  log: string[] | null
   problems: string[]
 }
 export type Current = number | 'built' | null

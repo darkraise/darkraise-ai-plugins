@@ -21,17 +21,13 @@ import {
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { repoFrom, repoName } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
-  CARD_ORDER,
-  DEFAULTS,
+  CARDS,
   DEFAULT_OPTIONS,
   ESCAPE_FOCUS,
-  cleanFolder,
   effectiveBudget,
   escapeStep,
   optionsFrom,
-  readOptions,
   stepBudget,
-  toggleCard,
 } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
@@ -51,7 +47,7 @@ test('isPlan: a Markdown file with an Asked line in its first 20 lines, not a no
   assert.equal(isPlan('crlf.md', crlf(D1)), true);
 });
 
-test('parsePlan reads the title, asks, panel, approval, phases, sessions and log of D1', () => {
+test('parsePlan reads the title, asks, panel, approval, phases and sessions of D1, and no log', () => {
   for (const text of [D1, crlf(D1)]) {
     const plan = parsePlan(text);
     assert.equal(plan.title, 'Export orders to CSV');
@@ -70,8 +66,7 @@ test('parsePlan reads the title, asks, panel, approval, phases, sessions and log
       { k: 2, phases: [3, 4] },
       { k: 3, phases: 'verify' },
     ]);
-    assert.equal(plan.log.length, 5);
-    assert.equal(plan.log[4], '2026-12-12 phase 3: the writer flushes every 1000 rows — memory stays flat on the 2M-row sample');
+    assert.equal('log' in plan, false);
     assert.deepEqual(plan.problems, []);
   }
 });
@@ -98,17 +93,13 @@ test('an approval with words after its date reads as the date', () => {
   assert.equal(parsePlan('# T\n**Approved:** yes, by the owner\n').approved, 'yes, by the owner');
 });
 
-test('a plan with no Phases heading has no phases and says so; its Log may be empty or missing', () => {
+test('a plan with no Phases heading has no phases and says so', () => {
   const older = parsePlan(fixture('older-format.md'));
   assert.equal(older.title, 'Plan: migrate the importer to the queue');
   assert.equal(older.phases, null);
   assert.equal(older.marked, false);
   assert.deepEqual(older.problems, ['No "## Phases" heading: phases not shown.']);
-  assert.equal(older.log, null);
   assert.deepEqual(older.sessions, []);
-
-  const draft = parsePlan(fixture('not-approved.md'));
-  assert.deepEqual(draft.log, []);
 });
 
 test('an unmarked plan is not marked, and has no current phase', () => {
@@ -148,7 +139,6 @@ test('the 92-character title and the CRLF importer plan read whole', () => {
   assert.equal(plan.phases.length, 11);
   assert.equal(plan.phases[3].name, 'Retry policy for the remote store that handles every transient failure');
   assert.deepEqual(plan.panel, { confirmed: 6, refuted: 2 });
-  assert.deepEqual(plan.log, []);
 });
 
 test('parseHandoff reads the note number, date, next step and the item counts', () => {
@@ -250,7 +240,6 @@ test('the real in-out plan reads as the mockups say', { skip: !fs.existsSync(loc
   assert.equal(plan.title, 'Plan: IN and OUT verification for dforge and dflow');
   assert.equal(plan.approved, '2026-12-14');
   assert.equal(plan.phases, null);
-  assert.equal(plan.log, null);
 });
 const own = fileURLToPath(new URL('../../docs/dforge/plans/2026-12-15-dforge-cockpit.md', import.meta.url));
 test('the cockpit plan itself reads', { skip: !fs.existsSync(own) && 'local plans not present' }, () => {
@@ -264,44 +253,18 @@ test('the cockpit plan itself reads', { skip: !fs.existsSync(own) && 'local plan
   assert.equal(plan.sessions.length, 3);
 });
 
-test('settings: a stored value that fails its check reads as the default', () => {
-  assert.deepEqual(optionsFrom({}), { cards: ['plan', 'phases', 'handoff', 'verify', 'log', 'context'], limits: true, openAtStart: 'always', collapsed: [] });
-  assert.deepEqual(optionsFrom({ cards: 'plan', limits: 'yes', openAtStart: 'sometimes', collapsed: 7 }), optionsFrom({}));
-  assert.deepEqual(optionsFrom({ cards: [], collapsed: ['nope'] }).cards, DEFAULTS.cards);
-  assert.deepEqual(optionsFrom({ cards: ['log', 'plan', 'nope'], limits: false, openAtStart: 'with-plan', collapsed: ['log'] }), { cards: ['plan', 'log'], limits: false, openAtStart: 'with-plan', collapsed: ['log'] });
-});
-
-test('settings: a card toggles in its fixed place, and the last shown one stays', () => {
-  assert.deepEqual(toggleCard(DEFAULTS.cards, 'log'), ['plan', 'phases', 'handoff', 'verify', 'context']);
-  assert.deepEqual(toggleCard(['plan', 'context'], 'log'), ['plan', 'log', 'context']);
-  assert.equal(toggleCard(['verify'], 'verify'), null);
-  assert.deepEqual(toggleCard(['verify'], 'plan'), ['plan', 'verify']);
-});
-
-test('settings: a typed folder keeps its words, with forward slashes and no trailing one', () => {
-  assert.equal(cleanFolder('  docs/specs/plans/ '), 'docs/specs/plans');
-  assert.equal(cleanFolder('..\\shared\\plans\\'), '../shared/plans');
-  assert.equal(cleanFolder('/srv/plans'), '/srv/plans');
-  assert.equal(cleanFolder('C:\\work\\plans'), 'C:/work/plans');
-  assert.equal(cleanFolder('   '), null);
-  assert.equal(cleanFolder('/'), '/');
-});
-
 test('settings: Escape steps back one level, and leaves the cards view alone', () => {
-  assert.equal(escapeStep('settings', true), 'close-field');
-  assert.equal(escapeStep('reset', false), 'settings');
-  assert.equal(escapeStep('settings', false), 'cards');
-  assert.equal(escapeStep('cards', false), null);
+  assert.equal(escapeStep('reset'), 'settings');
+  assert.equal(escapeStep('settings'), 'cards');
+  assert.equal(escapeStep('cards'), null);
 });
 
 test('settings: after each Escape step the focus lands on the control that led into what was left, one the pane draws', () => {
-  assert.deepEqual({ ...ESCAPE_FOCUS }, { 'close-field': 'folder-change', settings: 'options-reset', cards: 'pane-settings' });
+  assert.deepEqual({ ...ESCAPE_FOCUS }, { settings: 'options-reset', cards: 'pane-settings' });
   const pane = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
   for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"`));
-  assert.match(pane, /ESCAPE_FOCUS\[step\]/);
+  assert.match(pane, /ESCAPE_FOCUS\[back\]/);
 });
-
-// ---- Version 2 ----
 
 test('isInFlight: approved, no report, and a phase marked done or a handoff note', () => {
   const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
@@ -318,21 +281,21 @@ test('isInFlight: approved, no report, and a phase marked done or a handoff note
   assert.equal(isInFlight(parsePlan(fixture('not-approved.md')), null, true), false);
 });
 
-test('options 2: the cards in their fixed order, the defaults, and every old key ignored', () => {
-  assert.deepEqual(CARD_ORDER, ['account', 'context', 'plans', 'verify', 'repo']);
+test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
+  assert.deepEqual(CARDS, ['account', 'context', 'plans', 'verify', 'repo']);
   assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50 });
-  assert.deepEqual(readOptions({}), DEFAULT_OPTIONS);
+  assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
-  assert.deepEqual(readOptions(old), { ...DEFAULT_OPTIONS, limits: false, openAtStart: 'never', collapsed: ['context'] });
+  assert.deepEqual(optionsFrom(old), { ...DEFAULT_OPTIONS, limits: false, openAtStart: 'never', collapsed: ['context'] });
 });
 
-test('options 2: bad values read as their defaults', () => {
+test('options: bad values read as their defaults', () => {
   const bad = { hidden: 'repo', limits: 'yes', openAtStart: 'sometimes', collapsed: [1, 'nope'], budget: '40' };
-  assert.deepEqual(readOptions(bad), DEFAULT_OPTIONS);
-  assert.deepEqual(readOptions({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
-  assert.deepEqual(readOptions({ hidden: [...CARD_ORDER] }).hidden, [], 'every card hidden shows them all');
-  for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(readOptions({ budget }).budget, 50, String(budget));
-  for (const budget of [20, 35, 90]) assert.equal(readOptions({ budget }).budget, budget);
+  assert.deepEqual(optionsFrom(bad), DEFAULT_OPTIONS);
+  assert.deepEqual(optionsFrom({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
+  assert.deepEqual(optionsFrom({ hidden: [...CARDS] }).hidden, [], 'every card hidden shows them all');
+  for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(optionsFrom({ budget }).budget, 50, String(budget));
+  for (const budget of [20, 35, 90]) assert.equal(optionsFrom({ budget }).budget, budget);
 });
 
 test('stepBudget: 5% steps from 20 to 90, refused at either end', () => {

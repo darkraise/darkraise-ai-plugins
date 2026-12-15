@@ -9,7 +9,6 @@ export type Plan = {
   phases: { n: number; name: string; done: boolean }[] | null
   marked: boolean
   sessions: { k: number; phases: number[] | 'verify' }[]
-  log: string[] | null
   problems: string[]
 }
 
@@ -22,18 +21,19 @@ export type Report =
 /** The cards, the settings, or the settings' Reset question. */
 export type CockpitView = 'cards' | 'settings' | 'reset'
 
-/** The plans folder field of the settings: open or not, what it holds, and a folder it refused. */
-export type CockpitField = { isOpen: boolean; draft: string; refused: string | null }
-
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
+export type CockpitCard = 'account' | 'context' | 'plans' | 'verify' | 'repo'
+
 export type CockpitOptions = {
-  /** The cards shown, in the fixed order. */
-  cards: string[]
-  /** Whether the Context card shows the usage limits. */
+  /** The cards not shown: a card added later shows. */
+  hidden: CockpitCard[]
+  /** Whether the Account card shows the usage limits. */
   limits: boolean
   openAtStart: OpenAtStart
-  collapsed: string[]
+  collapsed: CockpitCard[]
+  /** The handoff budget, percent of the context window: 20–90 in steps of 5. */
+  budget: number
 }
 
 export type CockpitShown = {
@@ -48,17 +48,13 @@ export type CockpitShown = {
 }
 
 export type CockpitSnapshot = {
-  /** The plans folder from the repository root, or the folders tried when none holds a plan. */
-  folders: string[]
-  /** Whether the folder is the person's setting. */
-  isSet: boolean
-  /** The plans, in the switcher's order. */
+  /** The plans in docs/dforge/plans, in the switcher's order. */
   plans: string[]
   /** The plans whose report has no not-verified or gap row: the switcher marks them ✓. */
   finished: string[]
   shown: CockpitShown | null
-  /** When the files were last read, ms since the epoch. */
-  readAt: number
+  /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
+  oldPlans: number
   /** The folder or the shown plan could not be read: the reading is the last one. */
   isStale: boolean
 }
@@ -69,18 +65,56 @@ export type CockpitContext = {
   compactAt: number | null
 }
 
-export type CockpitLimit = { kind: string; percent: number }
+export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
+
+/** The rate limits, and whether a reply came this session (before one, none are known). */
+export type CockpitUsage = { limits: CockpitLimit[]; hasReply: boolean }
+
+/** The account file's reading (hooks/cockpit/account.mjs's accountFrom). */
+export type CockpitAccount = {
+  isRead: boolean
+  hasLogin: boolean
+  email: string | null
+  plan: string | null
+  name: string | null
+  organization: string | null
+  role: string | null
+  billing: string | null
+  key: string
+  color: string
+}
+
+export type CockpitEngine = { model: string | null; effort: string | null }
+
+export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
+
+export type CockpitRepo = {
+  repo: {
+    name: string
+    branch?: string | null
+    revision?: string | null
+    unpublished?: number
+    counts?: Record<'conflict' | 'modified' | 'added' | 'deleted' | 'untracked', number>
+  } | null
+  state: 'reading' | 'none' | 'untrusted' | null
+  /** The last read failed: the reading is the one before, drawn stale. */
+  failed: boolean
+}
 
 declare module 'claude-code' {
   interface PluginState {
     dforge: {
       view: CockpitView
-      field: CockpitField
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
+      options: Shaped<CockpitOptions>
       context: CockpitContext | null
-      limits: CockpitLimit[]
-      options: CockpitOptions
+      usage: CockpitUsage
+      account: CockpitAccount | null
+      engine: CockpitEngine | null
+      remote: CockpitRemote
+      repo: CockpitRepo | null
+      minute: number
     }
   }
 }
