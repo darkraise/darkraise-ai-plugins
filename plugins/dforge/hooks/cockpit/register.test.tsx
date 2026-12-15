@@ -6,8 +6,9 @@ import { expect, mock, test } from 'claude-code/testing'
 import MOCK from './mockups-2.fixture.mjs'
 
 // The engine beneath the cockpit. Paths are compared without a drive letter
-// and with forward slashes: on Windows the kit hands hooks `C:\repo\…`.
-const norm = (path: string) => path.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '').replace(/\/+$/, '')
+// and with forward slashes: on Windows the kit hands hooks `C:\repo\…`, and
+// elsewhere a Windows folder (C7's) comes under the working one, `/cwd/D:/work/…`.
+const norm = (path: string) => path.replace(/\\/g, '/').replace(/^(.*\/)?[A-Za-z]:(?=\/|$)/, '').replace(/\/+$/, '')
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0)
 const FOLDER = 'docs/dforge/plans'
 const FILL = '#8080800f'
