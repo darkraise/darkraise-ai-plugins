@@ -164,6 +164,7 @@ declare module 'claude-code' {
       remote: CockpitRemote
       repo: CockpitRepo | null
       minute: number
+      theme: string | null
       handoff: CockpitHandoff
     }
   }
