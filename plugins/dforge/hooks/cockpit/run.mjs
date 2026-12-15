@@ -1,13 +1,13 @@
 // What an auto run does next, and the words it says it with. Pure: the mod
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
-import { duration } from './meter.mjs';
+import { duration, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, currentPhase, sessionOf } from './model.mjs';
-import { withoutControls } from './view.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
-const MORE_SESSIONS = 3;
+/** How far the session cap lies past the plan, and how far each Go on at the cap moves it. */
+export const MORE_SESSIONS = 3;
 const STATES = ['running', 'waiting', 'stopped', 'finished'];
 const REASON = 200;
 const STATUS_REASON = 100;

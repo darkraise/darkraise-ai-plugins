@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView } from '../../types'
+import type { CockpitAsk, CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { kTokens } from './meter.mjs'
+import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, choicesOf, findReport, isFinished, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
 import type { Plan, PlanEntry } from './model.mjs'
@@ -13,14 +13,15 @@ import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn,
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, windowLabel, withoutControls, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, repoCard, runButtons, switcherText, windowLabel, wrap } from './view.mjs'
+import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
 // it writes no file and runs no process. It acts only for an auto run the
 // owner started: it clears the conversation and submits the next prompt.
 
-type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
+type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
@@ -43,7 +44,7 @@ const ACCENT = 'magenta'
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump a tag when its value's fields change: a reload keeps the old value.
-const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-3' })
+const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-4' })
 const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
@@ -62,7 +63,9 @@ const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
 const handoffAtom = atom({ plugin: 'dforge', key: 'handoff' } as const, { told: false, noted: null } as CockpitHandoff)
 
 // What the auto run's question is about.
-const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null)
+const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-2' })
+// The repository's auto run, for Plans: this session's or another's.
+const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null)
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -224,7 +227,8 @@ async function readFiles($: any, isForced = false): Promise<void> {
   let shown: CockpitShown
 
   try {
-    const plan = parsePlan(await textOf($, `${folderPath}/${name}`, byName.get(name)!.mtimeMs))
+    const planText = await textOf($, `${folderPath}/${name}`, byName.get(name)!.mtimeMs)
+    const plan = parsePlan(planText)
     const noteName = name.replace(/\.md$/, '.handoff.md')
     // A note that cannot be read again keeps its last reading, stale.
     const noteText = byName.has(noteName) ? await textOf($, `${folderPath}/${noteName}`, byName.get(noteName)!.mtimeMs).catch(() => null) : ''
@@ -234,9 +238,9 @@ async function readFiles($: any, isForced = false): Promise<void> {
     if (reportName !== null) {
       report = await textOf($, `${folderPath}/${reportName}`, byName.get(reportName)!.mtimeMs).then(parseReport, () => ({ error: 'could not read' }))
     }
-    shown = { path, plan, error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
+    shown = { path, plan, choices: choicesOf(planText), error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
   } catch {
-    shown = { path, plan: last?.plan ?? null, error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
+    shown = { path, plan: last?.plan ?? null, choices: last?.choices ?? [], error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
   }
 
   await keep({ plans, finished, shown, oldPlans: 0, isStale: shown.error !== null || shown.isNoteStale === true })
@@ -494,7 +498,7 @@ async function forgetNote($: any): Promise<void> {
 
 /** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
-  const reading = [readFiles($, true), readContext($, true), readAccount($), readEngine($), readRemote($), readRepo($), redrawMinute($)]
+  const reading = [readFiles($, true), readContext($, true), readAccount($), readEngine($), readRemote($), readRepo($), redrawMinute($), showRunRow($)]
   await Promise.all(reading.map(one => one.catch(() => undefined)))
 }
 
@@ -532,6 +536,8 @@ async function tick($: any): Promise<void> {
   wasPlaced = true
   if (isFresh) return readAll($)
   await readFiles($).catch(() => undefined)
+  // Another session may have started, moved or ended the repository's run.
+  await showRunRow($).catch(() => undefined)
   const now = await $.clock.now()
   if (now - lastRepoAt >= Math.max(REPO_MS, 20 * lastRepoMs)) await readRepo($).catch(() => undefined)
   if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
@@ -599,10 +605,10 @@ async function showView($: any, view: CockpitView): Promise<void> {
 
 const focus = ($: any, key: string) => $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 
-// Back to the cards, the focus on the button that left them (UX-4).
-async function backToCards($: any): Promise<void> {
+// Back to the cards, the focus on the button that left them (UX-3, UX-4).
+async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
   await showView($, 'cards')
-  await focus($, 'pane-settings')
+  await focus($, ESCAPE_FOCUS[from])
 }
 
 async function toggleCardShown($: any, key: CardKey): Promise<void> {
@@ -658,9 +664,42 @@ function drawChip(table: any, color: string, text: string) {
   )
 }
 
+// The auto run's buttons, in Plans and in its question, by the label the view gives them.
+const RUN_BUTTONS: Record<string, { key: string; hotkey?: string }> = {
+  'Auto run': { key: 'run-ask', hotkey: 'a' },
+  'Go on': { key: 'run-ask', hotkey: 'a' },
+  Stop: { key: 'run-stop', hotkey: 'x' },
+  Dismiss: { key: 'run-dismiss', hotkey: 'd' },
+  Start: { key: 'run-start' },
+  'Go on here': { key: 'run-here' },
+  'Fresh session': { key: 'run-fresh' },
+  Cancel: { key: 'run-cancel' },
+}
+
+// One row of the view, already cut to its width: its words, and its buttons among them.
+function drawRow(table: any, key: string, row: Run[], onPress: (label: string) => unknown) {
+  const { Box, Button, Text } = table
+  if (!row.some(one => one.button !== undefined)) {
+    return (
+      <Box key={key}>
+        <Text wrap="truncate-end">{row.length === 0 ? ' ' : drawRuns(table, key, row)}</Text>
+      </Box>
+    )
+  }
+  return (
+    <Box key={key} flexDirection="row">
+      {row.map((one, index) => {
+        const label = one.button
+        if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
+        return <Button key={RUN_BUTTONS[label]!.key} label={label} hotkey={RUN_BUTTONS[label]!.hotkey} onPress={() => onPress(label)} />
+      })}
+    </Box>
+  )
+}
+
 // A rounded frame in the card's colour: its title button and headline on the
 // first row, its rows below, each already cut to the frame by the view.
-function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown) {
+function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown, onPress: (label: string) => unknown) {
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
   return (
@@ -675,11 +714,7 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => 
         </Box>
       </Box>
       {!isCollapsed &&
-        card.rows.map((row, index) => (
-          <Box key={`${card.key}-row-${index}`}>
-            <Text wrap="truncate-end">{drawRuns(table, `${card.key}-row-${index}`, row)}</Text>
-          </Box>
-        ))}
+        card.rows.map((row, index) => drawRow(table, `${card.key}-row-${index}`, row, onPress))}
     </Box>
   )
 }
@@ -703,7 +738,7 @@ async function drawSettings($: any, table: any, columns: number) {
     <Box key="settings-title" flexGrow={1}>
       {drawChip(table, ACCENT, 'dforge · settings')}
     </Box>,
-    <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />,
+    <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($, 'settings')} />,
   ])
 
   if ((await read($, viewAtom)) === 'reset') {
@@ -953,7 +988,28 @@ async function showRun($: any, run: CockpitRun): Promise<string> {
   const text = statusText(run, plan === null ? 0 : choicesOf(plan.text).length, await $.clock.now())
   // The engine draws the plugin's name ahead of the line.
   if (held !== null) $.ui.status(text.replace(/^dforge /, ''))
+  await showRunRow($)
   return text
+}
+
+/** The run's row in Plans, from the record: each second while placed, and at once when this session moves it. */
+async function showRunRow($: any): Promise<void> {
+  const at = held?.root ?? (root || (await currentRoot($)))
+  const run = await readRun($, at)
+  const isOurs = isHeld(run, at)
+  // A start or a Go on names this session before it holds the run.
+  const isElsewhere = isLive(run) && !isOurs && run.owner !== (await $.session.id())
+  const value = run === null ? null : { run, isElsewhere, isTurnRunning: isOurs && isTurnLive }
+  if (!same(await read($, runAtom), value)) await update($, runAtom, () => value)
+}
+
+/** What Plans says of an auto run: the one of this plan, or that it can have one (UX-8). */
+function autoRunOf(shownRun: CockpitShownRun | null, shown: CockpitShown): AutoRun | null {
+  if (shownRun !== null && shownRun.run.plan === shown.path) {
+    return { record: shownRun.run, isElsewhere: shownRun.isElsewhere, isTurnRunning: shownRun.isTurnRunning, canGoOn: isTerminal }
+  }
+  if (shown.plan === null || shown.error !== null || (shownRun !== null && shownRun.run.state !== 'finished')) return null
+  return cannotRun({ isTerminal, approved: shown.plan.approved, hasReport: shown.report !== null }) === null ? 'offer' : null
 }
 
 /** A native notification, or a toast where no channel sends one (D9). */
@@ -1266,22 +1322,41 @@ async function heardState($: any): Promise<void> {
   }
 }
 
-/** `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
+const OPENED = 'Cockpit opened.'
+
+/** The question about a plan: a first start, or how the stopped `run` goes on. */
+async function askAbout($: any, at: string, path: string, plan: PlanAt | null, run: CockpitRun | null, ways: CockpitAsk['ways']): Promise<CockpitAsk> {
+  const [copy, status, mode] = await Promise.all([$.vcs.detect({ path: at }).catch(() => null), $.vcs.status({ path: at }).catch(() => null), permissionMode($)])
+  return {
+    plan: path,
+    title: plan?.plan.title ?? path,
+    left: plan === null ? null : leftWords(plan.plan),
+    branch: copy?.branch ?? null,
+    revision: copy?.revision ?? null,
+    changes: Array.isArray(status?.changes) ? status.changes.length : null,
+    mode: mode ?? null,
+    refused: modeRefusal(mode),
+    ways,
+    kind: run?.kind ?? null,
+    sessions: run?.sessions.length ?? 0,
+    choices: run === null || plan === null ? [] : choicesOf(plan.text),
+  }
+}
+
+/** Auto run, Go on and `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
 async function askRun($: any): Promise<string> {
   const at = held?.root ?? (await currentRoot($))
   const run = await readRun($, at)
   let ask: CockpitAsk
   if (run?.state === 'stopped') {
     if (!isTerminal) return 'Only in the terminal.'
-    const isOpen = isHeld(run, at)
-    const ways = goOn(run, { isTurnRunning: isTurnLive, isSessionOpen: isOpen })
+    const ways = goOn(run, { isTurnRunning: isTurnLive, isSessionOpen: isHeld(run, at) })
     if (ways === 'unstop') {
       const on = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'unstop' }, time) : undefined))
       if (on !== null) await showRun($, on)
       return 'The auto run goes on.'
     }
-    const plan = await planAt($, at, run.plan)
-    ask = { plan: run.plan, title: plan?.plan.title ?? run.plan, refused: modeRefusal(await permissionMode($)), ways }
+    ask = await askAbout($, at, run.plan, await planAt($, at, run.plan), run, ways)
   } else {
     await readFiles($, true)
     const path = (await read($, snapshotAtom))?.shown?.path
@@ -1289,31 +1364,40 @@ async function askRun($: any): Promise<string> {
     const plan = await planAt($, at, path)
     const why = await refusalOf($, at, path, plan)
     if (why !== null) return why
-    ask = { plan: path, title: plan!.plan.title, refused: modeRefusal(await permissionMode($)), ways: null }
+    ask = await askAbout($, at, path, plan, null, null)
   }
   await update($, askAtom, () => ask)
   await showView($, 'run')
   const opened = await openPane($, true)
   // Never on the button that starts something, but for the stopped session's own Go on (UX-1, UX-5).
   await focus($, ask.refused !== null ? 'run-back' : ask.ways?.here ? 'run-here' : 'run-cancel')
-  return opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
+  return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 
-/** `/dforge:cockpit stop` (UX-4, UX-9): no further session starts, and a run that is over is forgotten. */
-async function stopRun($: any): Promise<string> {
+/**
+ * `/dforge:cockpit stop` (UX-4, UX-9): no further session starts, and a run
+ * that is over is forgotten. A button does only what it says, `only`: the run
+ * may have moved since it was drawn.
+ */
+async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
   const at = held?.root ?? (await currentRoot($))
   wish = null
   let hasRun = false
   const run = await changeRun($, at, (now, time) => {
     hasRun = now !== null
-    return now === null ? undefined : isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : null
+    if (now === null || (only !== undefined && (only === 'stop') !== isLive(now))) return undefined
+    return isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : null
   })
   if (!hasRun) return 'No auto run here.'
   if (run === null) {
     letGo($)
+    await showRunRow($)
     return 'Auto run dismissed.'
   }
-  if (!isHeld(run, at)) return 'Auto run stopped.'
+  if (!isHeld(run, at)) {
+    await showRunRow($)
+    return 'Auto run stopped.'
+  }
   retryTimer?.cancel()
   waitTimer?.cancel()
   retryTimer = waitTimer = null
@@ -1329,32 +1413,41 @@ async function wishFor($: any, due: Wish): Promise<void> {
   wake($)
 }
 
-// The auto run's question: what it is about, and its buttons.
-async function drawAsk($: any, table: any) {
-  const { Box, Button, Text } = table
+/** A press on one of the run's buttons, in Plans or in its question. */
+async function pressRun($: any, label: string): Promise<void> {
+  if (label === 'Stop') return void (await stopRun($, 'stop'))
+  if (label === 'Dismiss') return void (await stopRun($, 'dismiss'))
+  if (label === 'Cancel') return backToCards($, 'run')
+  if (label === 'Go on here') return wishFor($, { kind: 'here' })
+  if (label === 'Fresh session') return wishFor($, { kind: 'fresh' })
+  if (label === 'Start') {
+    const ask = await read($, askAtom)
+    return ask === null ? undefined : wishFor($, { kind: 'start', plan: ask.plan, isPicked: false })
+  }
+  const said = await askRun($)
+  if (said !== OPENED) await $.ui.toast(said)
+}
+
+/** The button of the run that `hotkey` presses while Plans is collapsed and draws none (R3c); undefined when it is no key of the run's now. */
+async function foldedButton($: any, hotkey: string): Promise<string | undefined> {
+  const [view, options, snapshot, shownRun] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, snapshotAtom), read($, runAtom)])
+  if (view !== 'cards' || options.hidden.includes('plans') || !options.collapsed.includes('plans') || !snapshot?.shown) return undefined
+  const run = autoRunOf(shownRun, snapshot.shown)
+  return run === null ? undefined : runButtons(run).find(one => RUN_BUTTONS[one]!.hotkey === hotkey)
+}
+
+// The auto run's question (R2): the view's rows under the heading.
+async function drawAsk($: any, table: any, columns: number) {
+  const { Box, Button } = table
   const ask = await read($, askAtom)
   if (ask === null) return <Box />
-  const { ways } = ask
   return (
     <Box flexDirection="column">
-      <Box key="run-head" flexDirection="row" justifyContent="space-between">
-        <Box key="run-title">{drawChip(table, ACCENT, ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
-        <Button key="run-back" label="Back" hotkey="b" plain onPress={() => backToCards($)} />
+      <Box key="run-row-0" flexDirection="row" justifyContent="space-between">
+        <Box key="run-title">{drawChip(table, ACCENT, ask.ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
+        <Button key="run-back" label="Back" hotkey="b" plain onPress={() => backToCards($, 'run')} />
       </Box>
-      <Text wrap="truncate-end">{String(withoutControls(ask.title))}</Text>
-      {ask.refused !== null && (
-        <Box key="run-refused">
-          <Text color={table.palette.red}>{ask.refused}</Text>
-        </Box>
-      )}
-      {ask.refused === null && (
-        <Box key="run-buttons" flexDirection="row" columnGap={2}>
-          {ways === null && <Button key="run-start" label="Start" onPress={() => wishFor($, { kind: 'start', plan: ask.plan, isPicked: false })} />}
-          {ways !== null && ways.here && <Button key="run-here" label="Go on here" onPress={() => wishFor($, { kind: 'here' })} />}
-          {ways !== null && <Button key="run-fresh" label="Fresh session" onPress={() => wishFor($, { kind: 'fresh' })} />}
-          <Button key="run-cancel" label="Cancel" onPress={() => backToCards($)} />
-        </Box>
-      )}
+      {askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label)))}
     </Box>
   )
 }
@@ -1503,9 +1596,9 @@ export const register: Register = on => {
     if (args === 'settings') {
       await showView($, 'settings')
       // A pane waiting for room is not open to the person: asking places it.
-      if (await isPlaced($)) return { text: 'Cockpit opened.' }
+      if (await isPlaced($)) return { text: OPENED }
       const opened = await openPane($, true)
-      return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+      return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
     }
     if (args === 'run') return { text: await askRun($) }
     if (args === 'stop') return { text: await stopRun($) }
@@ -1518,18 +1611,19 @@ export const register: Register = on => {
 
     await showView($, 'cards')
     const opened = await openPane($, true)
-    return { text: opened.isPlaced ? 'Cockpit opened.' : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+    return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
   }).catch(($, e, next) => next(e))
 
-  // Escape steps back: out of the Reset question, out of the settings.
+  // Escape steps back: out of the Reset question, the settings, the auto run's question.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    const back = escapeStep(await read($, viewAtom))
-    if (back === null) return next(e)
+    const view = await read($, viewAtom)
+    const back = escapeStep(view)
+    if (view === 'cards' || back === null) return next(e)
     await showView($, back)
     // Escape hands the keys back to the prompt even when taken: an open asked
     // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
-    await focus($, ESCAPE_FOCUS[back])
+    await focus($, ESCAPE_FOCUS[view])
     return {}
   })
 
@@ -1540,13 +1634,23 @@ export const register: Register = on => {
     return {}
   })
 
+  // The run's keys hold while Plans is collapsed; open, its buttons have them
+  // (R3c). A key waits 50 ms for its hook and then goes to the prompt as well:
+  // the press is done after it was taken.
+  on('ui.key', { component: 'Pane', requestId: PANE, key: ['a', 'x', 'd'] }, async ($, e, next) => {
+    const label = await foldedButton($, e.key)
+    if (label === undefined) return next(e)
+    later($, () => pressRun($, label))
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const columns = e.props.bodyColumns
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, shownRun] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -1559,10 +1663,11 @@ export const register: Register = on => {
       read($, minuteAtom),
       read($, tokensAtom),
       read($, themeAtom),
+      read($, runAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
-    if (view === 'run') return drawAsk($, table)
+    if (view === 'run') return drawAsk($, table, columns)
     if (view !== 'cards') return drawSettings($, table, columns)
     const shown = snapshot?.shown ?? null
     const count = snapshot?.plans.length ?? 0
@@ -1570,7 +1675,9 @@ export const register: Register = on => {
     const isShownFinished = shown !== null && (snapshot!.finished ?? []).includes(shown.path)
     const readable = shown?.plan && shown.error === null ? shown.plan : null
     const effective = effectiveBudget(options.budget, compactPct(context))
-    const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null)
+    // A run's plan is in flight from its first session (D6).
+    const isRunning = shown !== null && shownRun?.run.plan === shown.path && isLive(shownRun.run)
+    const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null || isRunning)
 
     const built: Record<CardKey, Card | null> = {
       account:
@@ -1586,7 +1693,23 @@ export const register: Register = on => {
           ? null
           : shown === null
             ? noPlansCard({ oldPlans: snapshot.oldPlans }, width)
-            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan, isNoteStale: shown.isNoteStale, report: shown.report, reportPath: shown.reportPath }, width),
+            : plansCard(
+                {
+                  plan: shown.error === null ? shown.plan : null,
+                  path: shown.path,
+                  note: shown.note,
+                  error: shown.error,
+                  last: shown.plan,
+                  isNoteStale: shown.isNoteStale,
+                  report: shown.report,
+                  reportPath: shown.reportPath,
+                  run: autoRunOf(shownRun, shown),
+                  choices: shown.choices,
+                  now: minute,
+                  isCollapsed: options.collapsed.includes('plans'),
+                },
+                width,
+              ),
       repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state }, width),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))
@@ -1619,7 +1742,7 @@ export const register: Register = on => {
             <Button key="pane-refresh" label={isNarrow ? 'r' : 'Refresh'} hotkey="r" plain onPress={async () => $.ui.toast(await refreshNow($))} />
           </Box>
         </Box>
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey)))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), label => pressRun($, label)))}
       </Box>
     )
   })

@@ -532,6 +532,20 @@ async function rowsOf(pane: any, key: string): Promise<Cell[][]> {
     out.push(runsIn(row))
   }
 }
+/** The rows a pane draws under keys of one prefix, their buttons kept. */
+async function itemRowsOf(pane: any, prefix: string): Promise<Item[][]> {
+  const out: Item[][] = []
+  for (let i = 0; ; i += 1) {
+    const row = await pane.find({ key: `${prefix}${i}` })
+    if (row === undefined) return out
+    out.push(itemsIn(row))
+  }
+}
+// merged(), the row split at its buttons.
+function mergedItems(items: Item[]): Item[] {
+  const at = items.findIndex(item => !Array.isArray(item))
+  return at < 0 ? merged(items as Cell[]) : [...merged(items.slice(0, at) as Cell[]), items[at]!, ...mergedItems(items.slice(at + 1))]
+}
 const rowText = async (pane: any, key: string) => (await rowsOf(pane, key)).map(row => row.map(([text]) => text).join(''))
 const headline = async (pane: any, key: string) => {
   const found = await pane.find({ key: `${key}-headline` })
@@ -561,8 +575,8 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string)
     chip: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [` ${mock.icon} ${mock.title} `, `${PALETTES.dark.ink} bold on:${paint(PALETTES.dark, mock.color)}`]],
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
-  const rows = (await rowsOf(pane, key)).map(merged)
-  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: Cell[]) => merged(row.map(([text, look]): Cell => [text, real(look)]))) })
+  const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems)
+  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: null })))) })
 }
 
 /** The header against the mockup's: the place, and the arrows with more than one plan. */
@@ -600,7 +614,8 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
   }
 }
 
-const start = async ($: any, surface: Surface) => sessionStart($, { ...START, surface })
+// The states of C1–C11 were drawn before the auto run: no one is at the prompt here, so Plans offers none.
+const start = async ($: any, surface: Surface) => sessionStart($, { ...START, surface, isInteractive: false })
 
 // ---- C1–C11: the cards view against the mockups ----
 
@@ -792,19 +807,14 @@ for (const surface of SURFACES) {
 
 // ---- T1, T3, T4: the settings view against the mockups ----
 
-/** The settings rows against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
-async function expectSettings(pane: any, surface: Surface, key: string, columns: number) {
-  const mock = MOCK[key]![String(columns)]!.find((one: any) => one.kind === 'settings')
+/** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
+async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
+  const mock = MOCK[key]![String(columns)]!.find((one: any) => one.kind === kind)
   const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
   const want = mock.rows.map((row: any[]) =>
     words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
   )
-  const got: unknown[] = []
-  for (let i = 0; ; i += 1) {
-    const row = await pane.find({ key: `settings-row-${i}` })
-    if (row === undefined) break
-    got.push(words(itemsIn(row)))
-  }
+  const got = (await itemRowsOf(pane, kind === 'settings' ? 'settings-row-' : 'run-row-')).map(words)
   const where = `${key}@${columns} ${surface}`
   expect({ where, rows: got }).toEqual({ where, rows: want })
   for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
@@ -2179,7 +2189,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   w.mode = 'plan'
   const pane = await asked($, w)
   expect(await pane.find({ key: 'run-start' })).toBe(undefined)
-  expect((await pane.find({ key: 'run-refused' })).text).toContain('Plan mode cannot build.')
+  expect((await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join(''))).toContain('× Plan mode cannot build. Change it with shift+tab, then')
   w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW }
   expect(await answered($, 'run')).toBe('It has a report.')
   await sessionStart($, { ...START, surface: 'desktop' })
@@ -2289,4 +2299,175 @@ test('the cockpit writes no file and runs no process in a run either', async ($,
   await turn($, w, READY, 'answer', () => builds(w))
   await turn($, w, 'Auto run stopped: x')
   expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+})
+
+// ---- The auto run in the pane: R1–R7 against the mockups, at 56 and 40 ----
+
+const REASON = 'Phase 3 needs the staging S3 key, the queue address and the account that owns both, none of which is in this checkout or in the environment this session was started with, and the tests cannot stand in for them'
+const CHOICES = ['Quote every field', 'UTF-8 with a BOM', 'Dates as text', 'One file per export', 'Semicolon for German Excel']
+const withChoices = (text: string, n: number) =>
+  `${text}${Array.from({ length: n }, (_, i) => `- 2026-12-12 · phase 1 · Owner choice ${i + 1} (${CHOICES[i] ?? `Choice ${i + 1}`}): Which? — because it reads; not the other; affects asked 1`).join('\n')}\n`
+const MIDWAY = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }
+const RUN = { plan: D1, owner: 's1', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: [{ id: 's0' }, { id: 's1' }], phasesDone: 2, head: null, ownerFiles: [], retries: 0, nudged: false }
+
+const paneOf = ($: any) => $.ui.mount({ ...PANE(), surface: 'terminal' })
+
+/** A pane open in a session that can run, with the record as another process of this repository left it. */
+async function withRun($: any, on: any, over: Record<string, unknown> | null, given: Given = {}) {
+  const w = world(on, { files: MIDWAY, ...given })
+  w.engine = $
+  await sessionStart($, START)
+  if (over !== null) w.stored.runs = { '/repo': { ...RUN, ...over } }
+  await w.clock.advance(1000)
+  return w
+}
+
+for (const [key, what, over, files] of [
+  ['R1', 'offered, half built', null, MIDWAY],
+  ['R1b', 'offered on a fresh plan', null, { [D1]: UNMARKED }],
+  ['R1c', 'offered with only Verify left', null, { [D1]: BUILT(PLAN_TEXT) }],
+  ['R3', 'running', {}, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
+  ['R3b', 'running, the worst case', { planned: 12, cap: 15, sessions: Array.from({ length: 14 }, (_, i) => ({ id: `s${i}` })) }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 11) }],
+  ['R4', 'waiting on the owner', { state: 'waiting', waitingFor: 'permission prompt' }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
+  ['R5', 'stopped by the session', { state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
+  ['R5a', 'stopped, the longest reason', { state: 'stopped', kind: 'session', reason: REASON }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 11) }],
+  ['R5b', 'stopped at a usage limit', { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
+  ['R6', 'finished, with choices', { state: 'finished', sessions: [{ id: 'a' }, { id: 'b' }, { id: 's1' }] }, { [D1]: withChoices(BUILT(PLAN_TEXT), 2), [REPORT]: FAILED_GATE }],
+  ['R6b', 'finished, with many', { state: 'finished', sessions: Array.from({ length: 14 }, (_, i) => ({ id: `s${i}` })) }, { [D1]: withChoices(BUILT(PLAN_TEXT), 5), [REPORT]: FAILED_GATE }],
+  ['R7', 'a run in another session', { owner: 'else' }, MIDWAY],
+] as [string, string, Record<string, unknown> | null, Record<string, string>][]) {
+  test(`${key}: ${what}`, async ($, on) => {
+    await withRun($, on, over, { files })
+    await expectState($, 'terminal', key)
+  })
+}
+
+// The kit raises no ui.key: the keys of a collapsed Plans, and Escape, are driven in a real session.
+test('R3c: with Plans collapsed the headline carries the run', async ($, on) => {
+  const w = await withRun($, on, {}, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
+  let pane = await paneOf($)
+  await pane.press({ key: 'plans-title' })
+  await pane.unmount()
+  await expectState($, 'terminal', 'R3c')
+  pane = await paneOf($)
+  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'plans')).toBe('■ auto run stopped')
+})
+
+test("R5c: Stop holds at once and says the turn goes on; Go on takes it back with no question; the turn's end drops the words", async ($, on) => {
+  const w = await started($, on, { files: { [D1]: withChoices(UNMARKED, 1) } })
+  builds(w, withChoices(PLAN_TEXT, 1))
+  await $.command.run(run())
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(1000)
+  let pane = await paneOf($)
+  await pane.press({ key: 'run-stop' })
+  await pane.unmount()
+  await expectState($, 'terminal', 'R5c')
+  pane = await paneOf($)
+  await pane.press({ key: 'run-ask' })
+  expect([record(w).state, await pane.find({ key: 'run-title' }), w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3 · 1 choice'])
+  await pane.press({ key: 'run-stop' })
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await w.clock.advance(1000)
+  const rows = await rowText(pane, 'plans')
+  expect(rows).toContain('■ auto run stopped by you · 1 choice')
+  expect(rows).not.toContain('  this session still finishes its turn')
+})
+
+for (const [key, what, given, over] of [
+  ['R2', 'a first start', {}, null],
+  ['R2c', 'in a mode that asks, the checkout clean', { mode: 'default', status: CLEAN }, null],
+  ['R2d', 'refused in plan mode', { mode: 'plan' }, null],
+  ['R2f', 'Go on, the stopped session closed', {}, { state: 'stopped', kind: 'closed', owner: 'gone' }],
+  ['R2g', 'Go on, at the session cap', {}, { state: 'stopped', kind: 'cap', sessions: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}` })) }],
+] as [string, string, Given, Record<string, unknown> | null][]) {
+  test(`${key}: the question, ${what}`, async ($, on) => {
+    const w = await withRun($, on, over, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 2) }, ...given })
+    for (const columns of WIDTHS) {
+      const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
+      await pane.press({ key: 'run-ask' })
+      await w.clock.advance(0)
+      expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe(key === 'R2d' ? 'focus run-back' : 'focus run-cancel')
+      await expectSettings(pane, 'terminal', key, columns, 'question')
+      await pane.press({ key: 'run-back' })
+      expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe('focus run-ask')
+      await pane.unmount()
+    }
+    expect([w.clears, w.prompts]).toEqual([0, []])
+  })
+}
+
+test('R2e: the question, Go on with the stopped session still open, the focus on Go on here', async ($, on) => {
+  const w = await started($, on, { status: DIRTY, files: { [D1]: withChoices(UNMARKED, 2) } })
+  await turn($, w, 'Auto run stopped: Needs the key.', 'answer', () => builds(w, withChoices(PLAN_TEXT, 2)))
+  await $.command.run(run())
+  await w.clock.advance(1000)
+  for (const columns of WIDTHS) {
+    const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
+    await pane.press({ key: 'run-ask' })
+    expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe('focus run-here')
+    await expectSettings(pane, 'terminal', 'R2e', columns, 'question')
+    await pane.press({ key: 'run-cancel' })
+    await pane.unmount()
+  }
+})
+
+test('UX-8: the row is on the run\'s own plan, and no other plan offers a run until it is over', async ($, on) => {
+  const files = { ...MIDWAY, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }
+  const w = await withRun($, on, {}, { files })
+  const pane = await paneOf($)
+  const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
+  expect(await buttons()).toEqual(['Stop'])
+  await pane.press({ key: 'plan-next' })
+  expect(await buttons()).toEqual([])
+  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  await w.clock.advance(1000)
+  expect(await buttons()).toEqual([])
+  w.stored.runs = { '/repo': { ...RUN, state: 'finished' } }
+  await w.clock.advance(1000)
+  expect(await buttons()).toEqual(['Auto run'])
+})
+
+test('UX-9: Dismiss forgets the run, and a button does only what it says when the run moved under it', async ($, on) => {
+  const w = await withRun($, on, { state: 'stopped', kind: 'owner' })
+  const pane = await paneOf($)
+  // Another session went on with it since the row was drawn.
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else' } }
+  await pane.press({ key: 'run-dismiss' })
+  expect(record(w)).toMatchObject({ owner: 'else', state: 'running' })
+  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  await w.clock.advance(1000)
+  await pane.press({ key: 'run-dismiss' })
+  expect(record(w)).toBe(null)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat()).toContainEqual({ button: 'Auto run', runs: null })
+})
+
+test('the desktop offers no run, and shows a stopped one it cannot go on with', async ($, on) => {
+  const w = world(on, { files: MIDWAY })
+  const pane = await opened($, 'desktop')
+  const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
+  expect(await buttons()).toEqual([])
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } }
+  await w.clock.advance(1000)
+  expect(await buttons()).toEqual(['Dismiss'])
+})
+
+test("a run's plan is due a hand-off past the budget from its first session, in the pane too", async ($, on) => {
+  const w = await withRun($, on, null, { files: { [D1]: UNMARKED }, tokens: 560_000 })
+  const pane = await paneOf($)
+  expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else' } }
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'context'))[0]).toBe('▲ Hand off at the end of this phase.')
+})
+
+test('the time to a limit\'s reset is drawn again each minute in the row', async ($, on) => {
+  const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })
+  const pane = await paneOf($)
+  expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h10m')
+  await w.clock.advance(60_000)
+  expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h9m')
 })

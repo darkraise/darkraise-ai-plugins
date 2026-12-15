@@ -19,3 +19,4 @@ export function cellWidth(text: string): number
 export function runsWidth(runs: readonly { text: string }[]): number
 export function runsCut<R extends Run>(runs: readonly R[], width: number): (R | Run)[]
 export function isAtLeast(base: string | undefined, least: string): boolean
+export function withoutControls<T>(value: T): T
