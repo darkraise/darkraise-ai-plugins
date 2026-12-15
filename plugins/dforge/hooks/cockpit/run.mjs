@@ -177,7 +177,7 @@ export function freshPrompt(run, note) {
   }
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
     rows.push(
-      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
     );
   }
   return rows.join('\n');

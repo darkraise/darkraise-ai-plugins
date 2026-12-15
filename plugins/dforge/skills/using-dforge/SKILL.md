@@ -18,8 +18,9 @@ coming out. The build between them is yours, under a short set of rules.
 | Verify | every phase is built | dforge:verifying |
 
 Also: dforge:debugging for a bug, a failing test or a surprise;
-dforge:handoff when a session ends before the work is done, and when a
-session starts from a handoff note.
+dforge:handoff when a session ends before the work is done, when one starts
+from a handoff note, and when one takes up a phase that another left half
+built.
 
 A small, obvious change (a couple of files, no open decision, no risk) needs no
 plan: build it under the rules, then run the project's tests and check the
@@ -29,6 +30,10 @@ result yourself.
 
 Nothing checks these while you build; the Verify step does.
 
+- **Mark the phase you start.** End its heading in the plan with
+  `(building from <sha7>)`, the commit its work starts from. The mark is not
+  committed by itself. Uncommitted changes in the checkout at that moment are
+  the owner's: name them in the plan's Log as `Owner's files: <paths>`.
 - **Test first where a test is cheap.** Write it, see it fail for the reason you
   expect, then make it pass.
 - **The general behaviour.** Never hard-code a value or branch on a test's input
@@ -55,12 +60,19 @@ Nothing checks these while you build; the Verify step does.
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
 - **Commit each phase** with a normal commit message, and in the same commit
-  end the phase's heading in the plan with `(done)`.
+  put `(done)` in the place of the mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
   stop. The next fresh session resumes from the note; do not lean on the
   host's compaction to carry a long build.
+
+## Closing a plan
+
+When the owner accepts the report or gives the plan up, write
+`**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
+handoff note if there is one. Only the owner closes a plan; one whose report is
+clean is closed without the line.
 
 ## Questions
 

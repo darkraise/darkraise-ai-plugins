@@ -1,0 +1,27 @@
+# Taking up an interrupted build
+
+A crash, a closed terminal or a killed process can end a session in the middle
+of a phase. The plan's mark, the commits and the files then say what the note
+could not. Take these steps in order, and build nothing before the fourth.
+
+1. **Git.** Look for a merge, rebase or cherry-pick in progress (`git status`)
+   and for a lock (the file `git rev-parse --git-path index.lock` names). A
+   lock goes only when no git process runs. An operation in progress is the
+   owner's to settle: say what it is and ask; an auto run stops for it.
+2. **Work.** The phase's own work is the commits since the commit its
+   `(building from …)` mark names, and the uncommitted files less those on the
+   Log's `Owner's files` lines. Read it against the plan. Name the owner's
+   files too, and leave them as they are. With the owner there, tell them of
+   the uncommitted work before you build on it. Throw away or redo nothing
+   uncommitted without their word. In an auto run,
+   [auto-run.md](auto-run.md) says what is whose.
+3. **Processes.** The dead session may have left some running: a dev server, a
+   test run. Name each to the owner with its command line, and stop one only
+   on their word: nothing ties a process to the session that started it, and
+   it may be another plan's. An auto run stops none. It names them in the Log,
+   uses another port, and stops the run when one still blocks the phase.
+4. **Check.** Run the phase's check before anything is built on the work. A
+   file cut off in the middle shows there.
+5. **Log.** Write one line in the plan's Log: what you found and what you kept.
+
+Then finish the phase. Its mark stays as it is until `(done)` takes its place.
