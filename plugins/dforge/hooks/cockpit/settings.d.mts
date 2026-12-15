@@ -1,6 +1,6 @@
 import type { CockpitView, OpenAtStart } from '../../types'
 
-export type CardKey = 'account' | 'context' | 'plans' | 'verify' | 'repo'
+export type CardKey = 'account' | 'context' | 'plans' | 'repo'
 export type Options = { hidden: CardKey[]; limits: boolean; openAtStart: OpenAtStart; collapsed: CardKey[]; budget: number }
 
 export const OPEN_AT_START: OpenAtStart[]

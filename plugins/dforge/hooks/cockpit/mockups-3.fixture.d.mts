@@ -1,4 +1,4 @@
-// Types for mockups-2.fixture.mjs, which mockgen.py --fixture writes: per state, per width, what it draws.
+// Types for mockups-3.fixture.mjs, which mockgen.py --fixture writes: per state, per width, what it draws.
 type Cell = [string, string]
 type Item = Cell | { button: string; runs: Cell[] | null }
 export type MockRecord =
