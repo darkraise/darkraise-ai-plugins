@@ -33,8 +33,9 @@ Nothing checks these while you build; the Verify step does.
 
 - **Build a plan where it lives.** Its `**Worktree:**` line names a folder under
   the main checkout, the first line of `git worktree list`. When that is not
-  the checkout you stand in, do not build here: say where it lives. Only an
-  agent given one phase builds it in its own worktree.
+  the checkout you stand in, do not build here: say where it lives, or follow
+  dforge:handoff's reconcile.md when that folder is gone. Only an agent given
+  one phase builds it in its own worktree.
 - **Mark the phase you start.** End its heading in the plan with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
   committed by itself. Uncommitted changes in the checkout at that moment are
