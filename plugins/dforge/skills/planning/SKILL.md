@@ -70,7 +70,8 @@ plan; record it as `**Approved:** <date>`.
 
 Once the plan is approved, ask one question before any build work, in the
 host's question dialog: header `Build`, the question `How should <the plan's
-path> be built?`, and these options, in these words:
+path> be built?`, and these options, each with the whole text below as its
+description, no clause left out:
 
 - `Auto run`: fresh sessions one after another to the verification report,
   with no more questions. Its rules are never to push or merge, and to take

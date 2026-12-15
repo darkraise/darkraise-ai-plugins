@@ -2042,6 +2042,39 @@ test('run: its own session keeps the stamp of a stopped turn, and ends it with t
   expect(record(w).isTurnOn).toBe(undefined)
 })
 
+test('run: the retry of a run another session took up since sends nothing', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, '', 'error')
+  // Past the run's own beat, short of the retry.
+  await w.clock.advance(59_500)
+  expect(w.prompts.length).toBe(1)
+  w.stored.runs = { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } }
+  await w.clock.advance(2000)
+  expect([record(w).owner, record(w).state, w.prompts.length]).toEqual(['else', 'running', 1])
+})
+
+test('run: a Stop while only a background agent works says that the session is not done', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await turnEnd($, { ...TURN, answer: 'The agent works on.' })
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect(record(w).isTurnOn).toBe(true)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).isTurnOn]).toEqual(['stopped', undefined])
+})
+
+test('run: a Stop while a fresh session is cleared for keeps why the run stopped before', async ($, on) => {
+  const w = await runSession($, on)
+  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: 1, state: 'stopped', kind: 'cap', planned: 3, cap: 6, sessions: [{ id: 'else', startedAt: 1 }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  const pane = await asked($, w)
+  w.onClear = () => answered($, 'stop')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, record(w).kind, prompts(w)]).toEqual([1, 'stopped', 'cap', []])
+})
+
 test("run: the record keeps how a failed turn ended, as it came", async ($, on) => {
   const w = await started($, on)
   w.limits = [{ kind: 'five_hour', percentUsed: 97, resetsAt: new Date(w.clock.now() + 4 * 60_000).toISOString() }]

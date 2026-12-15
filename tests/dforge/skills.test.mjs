@@ -145,6 +145,7 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
   for (const part of ['header `Build`', '`Auto run`', '`This session`', '`New session`', "the plan's path"]) assert.ok(skill.includes(part), part);
   assert.match(skill, /Without the cockpit's line, leave `Auto run` out/);
   assert.match(skill, /says nothing of the handoff limit/);
+  assert.match(skill, /each with the whole text below as its description/);
   const auto = /- `Auto run`: (.*?) - `This session`/.exec(skill)[1];
   assert.match(auto, /waits at each prompt the permission mode raises/);
   assert.match(auto, /under `bypassPermissions` only its rules stop a push or a deletion/);

@@ -1060,6 +1060,9 @@ function follow($: any, at: string, owner: string): void {
   runTimer = $.clock.every(MINUTE_MS, () => void beat($).catch(() => undefined))
 }
 
+/** Whether a turn, an agent of it, or what follows from it still works here. */
+const isBusy = () => isTurnLive || ended !== null || doing.status !== 'idle'
+
 /** A stopped run whose last turn has ended. */
 function turnOver(run: CockpitRun): CockpitRun {
   const { isTurnOn: _, ...rest } = run
@@ -1074,7 +1077,7 @@ async function beat($: any): Promise<void> {
     if (now === null || now.owner !== owner) return undefined
     if (!isLive(now) && now.isTurnOn !== true) return undefined
     // Another terminal that stops the run cannot tell whether a turn runs here.
-    return isLive(now) || isTurnLive || ended !== null || doing.status !== 'idle' ? { ...now, stampedAt: time } : turnOver(now)
+    return isLive(now) || isBusy() ? { ...now, stampedAt: time } : turnOver(now)
   })
   if (held === null || held.owner !== owner) return
   if (run === null || run.owner !== owner) return letGo($)
@@ -1136,8 +1139,11 @@ async function submit($: any, text: string): Promise<boolean> {
 
 /** The next prompt of the run this process holds, or its stop. */
 async function drive($: any, text: string): Promise<void> {
-  // Stop, pressed at any moment before this one, holds.
-  if (held === null || !isLive(await readRun($, held.root))) return
+  if (held === null) return
+  const { root: at, owner } = held
+  const run = await readRun($, at)
+  // Stop, pressed at any moment before this one, holds; so does another session that took the run up since.
+  if (!isLive(run) || run.owner !== owner) return
   if (!(await submit($, text))) await stopHeld($, { act: 'stop', kind: 'cockpit' })
 }
 
@@ -1248,16 +1254,17 @@ async function retry($: any, owner: string): Promise<void> {
 /**
  * Clears the conversation and starts the run's next session in it: `join`
  * writes the new session into the record this one holds, `from` is the record
- * the prompt is made of. False when the conversation could not be cleared.
+ * the prompt is made of, and `undone` what a stop meanwhile leaves in place of
+ * its own. False when the conversation could not be cleared.
  */
-async function nextSession($: any, at: string, from: CockpitRun, note: string | null, join: (run: CockpitRun, now: number, session: string) => CockpitRun): Promise<boolean> {
+async function nextSession($: any, at: string, from: CockpitRun, note: string | null, join: (run: CockpitRun, now: number, session: string) => CockpitRun, undone?: CockpitRun): Promise<boolean> {
   const left = await $.session.id()
   const session = await clearConversation($)
   if (session === null) return false
   // Stopped or dismissed while the conversation was cleared, the run stays so and nothing starts in this one.
   const run = await changeRun($, at, (now, time) => {
     if (now === null || now.owner !== left) return undefined
-    return isLive(now) ? join(now, time, session) : turnOver(now)
+    return isLive(now) ? join(now, time, session) : (undone ?? turnOver(now))
   })
   if (!isLive(run) || run.owner !== session) {
     letGo($)
@@ -1316,7 +1323,7 @@ async function grant($: any, due: Wish): Promise<void> {
     return hasClaimed ? { ...before, state: 'running', owner: current, stampedAt: time } : undefined
   })
   if (!hasClaimed) return void notStarted($, 'it is no longer stopped.')
-  const isOn = await nextSession($, at, before, plan?.note ?? null, (_, time, session) => advance(before, { act: 'fresh' }, time, { session }))
+  const isOn = await nextSession($, at, before, plan?.note ?? null, (_, time, session) => advance(before, { act: 'fresh' }, time, { session }), before)
   if (isOn) return
   await changeRun($, at, now => (now?.owner === current ? before : undefined))
   if (held !== null) await showRun($, before)
@@ -1445,7 +1452,7 @@ async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
   let isTurnOn = false
   const run = await changeRun($, at, (now, time) => {
     hasRun = now !== null
-    isTurnOn = !isHeld(now, at) || isTurnLive
+    isTurnOn = !isHeld(now, at) || isBusy()
     if (now === null || (only !== undefined && (only === 'stop') !== isLive(now))) return undefined
     return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
   })
