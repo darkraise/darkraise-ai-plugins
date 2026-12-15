@@ -340,11 +340,22 @@ test("D12: a stopped run whose turn still runs is another session's until that t
 test("D13: what is uncommitted since a run stopped is the owner's; what the stopped session left is not", () => {
   const stopped = run({ state: 'stopped', kind: 'session', ownerFiles: ['notes.md'], leftFiles: ['notes.md', 'src/half.ts'] });
   assert.deepEqual(withOwnerEdits(stopped, ['notes.md', 'src/half.ts', 'src/mine.ts']).ownerFiles, ['notes.md', 'src/mine.ts']);
-  assert.deepEqual(withOwnerEdits(stopped, []).ownerFiles, ['notes.md']);
-  assert.deepEqual(withOwnerEdits(run({ ownerFiles: ['notes.md'] }), ['src/x.ts']).ownerFiles, ['notes.md'], 'a killed terminal left no list');
+  assert.deepEqual(withOwnerEdits(run({ ownerFiles: ['notes.md'] }), ['notes.md', 'src/x.ts']).ownerFiles, ['notes.md'], 'a killed terminal left no list');
   for (const act of ['fresh', 'here', 'unstop']) assert.equal('leftFiles' in advance(stopped, { act }, NOW, { session: 's2' }), false, act);
   const line = "\nThese files have uncommitted changes of the owner's, made outside the run: src/mine.ts. List them in the plan's Log and leave them alone.";
   assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}${line}`);
+});
+
+test("a file of the owner's that is committed or put away since is theirs no longer", () => {
+  const after = (ownerFiles, now, over = {}) => withOwnerEdits(run({ state: 'stopped', kind: 'session', ownerFiles, leftFiles: ownerFiles, ...over }), now).ownerFiles;
+  assert.deepEqual(after(['README.md', 'notes.md'], ['notes.md']), ['notes.md']);
+  assert.deepEqual(after(['README.md'], []), []);
+  assert.deepEqual(after(['README.md'], ['src/x.ts'], { leftFiles: undefined }), [], 'after a killed terminal too');
+  // Git names an untracked folder, or what is in it once a part is tracked.
+  assert.deepEqual(after(['docs/'], ['docs/a.md'], { leftFiles: undefined }), ['docs/']);
+  assert.deepEqual(after(['docs/a.md'], ['docs/'], { leftFiles: undefined }), ['docs/a.md']);
+  assert.deepEqual(after(['docs/'], ['docs.md'], { leftFiles: undefined }), []);
+  assert.doesNotMatch(freshPrompt(withOwnerEdits(run({ state: 'stopped', kind: 'session', ownerFiles: ['README.md'], leftFiles: ['README.md'] }), []), null), /README/);
 });
 
 test("D19: the agents of a run's earlier sessions, this one left out, and none when they had none", () => {

@@ -56,7 +56,9 @@ recommend and go on. Write it in the plan's `## Log` when you take it:
 
 When your prompt names files as the owner's, list them in the plan's `## Log`
 as `Owner's files: <paths>` and leave them alone: commit only the files your
-phases change. When it says the last session ended early, the commits after
-the head it names and every other uncommitted change are that session's work:
-take them up as [reconcile.md](reconcile.md) says, then finish or redo the
-phase in hand.
+phases change. A file on an older such line that your prompt does not name and
+`git status` shows clean is theirs no longer: the owner has committed it or put
+it away, and a phase may change it. When it says the last session ended early,
+the commits after the head it names and every other uncommitted change are that
+session's work: take them up as [reconcile.md](reconcile.md) says, then finish
+or redo the phase in hand.
