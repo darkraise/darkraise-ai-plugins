@@ -1,0 +1,99 @@
+// The cockpit's own count of a conversation's agents (D19) and what the
+// session waits for (D20), as the mod feeds them from the engine's events.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitAge, waitingOf } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+
+const use = (input, cached, output) => ({ input, cached, output });
+const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
+const SEC = 1000;
+const MIN = 60 * SEC;
+
+test('an agent counts once, its requests by its type, and they stay when it ends', () => {
+  let agents = spawn(spawn(NO_AGENTS, 'a'), 'b', { type: 'general-purpose', startedAt: 2000 });
+  agents = addUse(addUse(addUse(agents, 'a', use(100, 80, 5)), 'a', use(200, 190, 7)), 'b', use(50, 0, 1));
+  assert.deepEqual(agents.running.map(one => [one.id, one.input, one.output]), [['a', 300, 12], ['b', 50, 1]]);
+  agents = endAgent(agents, 'a');
+  const totals = agentTotals(agents);
+  assert.equal(totals.count, 2);
+  assert.deepEqual(totals.total, use(350, 270, 13));
+  assert.deepEqual(totals.types.map(one => [one.type, one.count, one.input]), [['Explore', 1, 300], ['general-purpose', 1, 50]]);
+  assert.deepEqual(totals.running.map(one => one.id), ['b']);
+  assert.equal(endAgent(agents, 'gone'), agents);
+  assert.deepEqual(NO_AGENTS, { types: [], running: [] });
+});
+
+test('a resumed agent runs again and is not counted again', () => {
+  let agents = endAgent(addUse(spawn(NO_AGENTS, 'a'), 'a', use(100, 0, 5)), 'a');
+  agents = addUse(spawn(agents, 'a', { isResumed: true, startedAt: 9000 }), 'a', use(40, 0, 2));
+  assert.deepEqual(agents.running.map(one => [one.startedAt, one.input]), [[9000, 40]]);
+  assert.deepEqual([agentTotals(agents).count, agentTotals(agents).total.input], [1, 140]);
+  // One that was started before this conversation's count began is still an agent of it.
+  assert.equal(agentTotals(spawn(NO_AGENTS, 'a', { isResumed: true })).count, 1);
+  // Heard twice, it runs once.
+  assert.equal(spawn(agents, 'a'), agents);
+});
+
+test("a request of an agent that does not run goes to the type given, else to other, which is no agent", () => {
+  const agents = addUse(addUse(NO_AGENTS, 'x', use(10, 0, 1)), 'y', use(20, 0, 2), 'Explore');
+  const totals = agentTotals(agents);
+  assert.deepEqual(totals.types.map(one => [one.type, one.count, one.input]), [['Explore', 0, 20], ['other', 0, 10]]);
+  assert.equal(totals.count, 0);
+});
+
+test("a workflow's agents are in the totals and not among the running ones", () => {
+  const agents = addUse(spawn(NO_AGENTS, 'w', { type: 'workflow-subagent', isWorkflow: true }), 'w', use(10, 0, 1));
+  const totals = agentTotals(agents);
+  assert.deepEqual([totals.count, totals.running.length, totals.types[0].type], [1, 0, 'workflow-subagent']);
+  // The engine's list never names one: that says nothing of it.
+  assert.equal(keepRunning(agents, [], 5000), agents);
+});
+
+test('the engine\'s list drops an agent that ended unheard, and none that started since it was asked', () => {
+  const agents = ['run', 'killed', 'gone', 'rest'].reduce((all, id) => spawn(all, id), spawn(NO_AGENTS, 'new', { startedAt: 8000 }));
+  const list = [{ id: 'run', status: 'running' }, { id: 'killed', status: 'killed' }, { id: 'rest', status: 'idle' }];
+  assert.deepEqual(keepRunning(agents, list, 5000).running.map(one => one.id), ['new', 'run']);
+  const same = spawn(NO_AGENTS, 'run');
+  assert.equal(keepRunning(same, list, 5000), same);
+});
+
+test('the kept count is checked as it is read back: the transcript can be edited', () => {
+  for (const bad of [null, undefined, 7, [], { types: 'x', running: {} }, { types: [null, { type: 3 }], running: [{ id: 1 }] }]) assert.deepEqual(agentsFrom(bad), NO_AGENTS);
+  const agents = addUse(spawn(NO_AGENTS, 'a'), 'a', use(5, 1, 1));
+  assert.deepEqual(agentsFrom(JSON.parse(JSON.stringify(agents))), agents);
+  assert.deepEqual(agentsFrom({ types: [{ type: 'A', count: -1, input: 'x', cached: NaN, output: 3 }], running: [] }).types, [{ type: 'A', count: 0, input: 0, cached: 0, output: 3 }]);
+});
+
+test('waitAge: to the nearest five seconds under an hour, then in minutes', () => {
+  assert.deepEqual([-5, 0, 43, 200, 362, 365, 3490].map(one => waitAge(one * SEC)), ['0s', '0s', '45s', '3m20s', '6m00s', '6m05s', '58m10s']);
+  assert.deepEqual([3599, 72 * 60 + 59, 25 * 3600].map(one => waitAge(one * SEC)), ['1h0m', '1h12m', '1d1h']);
+});
+
+const NOW = 100 * MIN;
+const shell = (name, ago) => ({ kind: 'shell', name, since: NOW - ago });
+const waiting = over => waitingOf({ isTurnLive: false, isAsking: false, open: [], left: [], running: [], ...over }, NOW);
+
+test('between turns the session waits for what runs in the background, the oldest first, three by name', () => {
+  assert.equal(waiting({}), null);
+  assert.deepEqual(waiting({ left: [shell('npm test', 200 * SEC)] }), { counts: [['shell', 1]], shown: [{ kind: 'shell', name: 'npm test', age: '3m20s' }] });
+  const running = [['Build 3', 365], ['Build 4', 360]].map(([description, ago]) => ({ id: description, type: 't', description, startedAt: NOW - ago * SEC }));
+  const both = waiting({ left: [shell('npm run build', 45 * SEC), { kind: 'workflow', name: 'review', since: NOW - MIN }], running });
+  assert.deepEqual(both.counts, [['agent', 2], ['shell', 1], ['workflow', 1]]);
+  assert.deepEqual(both.shown.map(one => [one.kind, one.name, one.age]), [['agent', 'Build 3', '6m05s'], ['agent', 'Build 4', '6m00s'], ['workflow', 'review', '1m00s']]);
+});
+
+test('in a turn it waits only for a call open in the foreground for ten seconds, and never while the owner is asked', () => {
+  const left = [shell('server', MIN)];
+  assert.equal(waiting({ isTurnLive: true, left }), null);
+  assert.equal(waiting({ isTurnLive: true, open: [shell('npm test', 9 * SEC)] }), null);
+  assert.deepEqual(waiting({ isTurnLive: true, left, open: [shell('npm test', 10 * SEC), shell('ls', SEC)] }), { counts: [['shell', 1]], shown: [{ kind: 'shell', name: 'npm test', age: '10s' }] });
+  assert.equal(waiting({ isAsking: true, left }), null);
+  assert.equal(waiting({ isTurnLive: true, isAsking: true, open: [shell('npm test', MIN)] }), null);
+});
+
+test('a name is one short line: a script of many lines does not join its words, nor is it kept whole', () => {
+  const [one] = waiting({ left: [shell(`cd a &&\n\tnpm test\u001b[31m ${'x'.repeat(5000)}`, MIN)] }).shown;
+  assert.match(one.name, /^cd a && npm test x+$/);
+  assert.ok(one.name.length <= 200);
+});

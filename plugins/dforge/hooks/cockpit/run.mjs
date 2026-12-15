@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, currentPhase, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, currentPhase, phaseWords, planName, sessionOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -95,6 +95,8 @@ export function decide(run, seen) {
   const line = lastLine(seen.answer);
   const stopped = /^Auto run stopped:\s*(.*)$/.exec(line);
   if (stopped) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stopped[1]) || 'it gave no reason', REASON) };
+  // The next session, or a nudged one, would build in a checkout that is not the run's (D16).
+  if (seen.isMoved) return { act: 'stop', kind: 'moved' };
   if (/^Handoff ready:/.test(line)) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
@@ -131,7 +133,7 @@ export function advance(run, step, now, at = {}) {
   return without({ ...stamped, ...RUNNING });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit', 'moved'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -154,12 +156,16 @@ const ownersLine = files => `These files have uncommitted changes of the owner's
 /**
  * A stopped run that goes on: what is uncommitted `now` and was not when its
  * session stopped is the owner's as well (D13). A file that session left half
- * done stays its own, and so does all of it when no list was kept.
+ * done stays its own, and so does all of it when no list was kept. A file of
+ * the owner's with nothing uncommitted any more is free for the run to change.
  */
 export function withOwnerEdits(run, now) {
-  if (run.leftFiles === undefined) return run;
+  // Git names an untracked folder, or the files in it: either way it is the same change.
+  const isHeld = path => now.some(one => one === path || (one.endsWith('/') && path.startsWith(one)) || (path.endsWith('/') && one.startsWith(path)));
+  const still = run.ownerFiles.filter(isHeld);
+  if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
   const known = new Set([...run.leftFiles, ...run.ownerFiles]);
-  return { ...run, ownerFiles: [...run.ownerFiles, ...now.filter(path => !known.has(path))] };
+  return { ...run, ownerFiles: [...still, ...now.filter(path => !known.has(path))] };
 }
 
 // Stops that came after a hand-off: its note is current, and nothing is left half done.
@@ -177,7 +183,7 @@ export function freshPrompt(run, note) {
   }
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
     rows.push(
-      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: read them against the plan, then finish or redo the phase in hand.`,
+      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
     );
   }
   return rows.join('\n');
@@ -187,16 +193,23 @@ export function freshPrompt(run, note) {
 export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
 
 const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new' };
+const PLACES = { 'This checkout': false, 'New worktree': true };
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
-const pickOf = label => PICKS[String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim()];
+const labelOf = label => String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim();
+const pickOf = label => PICKS[labelOf(label)];
 
 const buildQuestion = input => input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
+// Whether the second question, where to build, was answered with a worktree (D16): false when it was not asked, undefined for words of the owner's own.
+function isWorktreePicked(input, result) {
+  const asked = input.questions.find(one => one.header === 'Where');
+  return asked === undefined ? false : PLACES[labelOf(result.answers[asked.question])];
+}
 // An answer the dialog gave itself, or one that only opens a follow-up, is no pick.
 const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs === undefined && !result.followUp;
 
 /**
  * What the owner picked in the start question (D14): an auto run or a new
- * session, and the plan; null for this session, for any other question, for
+ * session, the plan, and whether in a new worktree; null for this session, for any other question, for
  * words of their own, and for an answer the dialog gave itself.
  */
 export function startPick(input, result) {
@@ -205,8 +218,9 @@ export function startPick(input, result) {
   const path = /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
   const name = path === undefined ? undefined : /^(?:.*\/)?docs\/dforge\/plans\/([^/]+\.md)$/.exec(path)?.[1];
   const pick = pickOf(result.answers[asked.question]);
-  if (name === undefined || pick === undefined || pick === 'here') return null;
-  return { pick, plan: `${PLANS_FOLDER}/${name}` };
+  const isWorktree = isWorktreePicked(input, result);
+  if (name === undefined || pick === undefined || pick === 'here' || isWorktree === undefined) return null;
+  return { pick, plan: `${PLANS_FOLDER}/${name}`, isWorktree };
 }
 
 /**
@@ -223,11 +237,30 @@ export function missedPick(input, result) {
   return null;
 }
 
-/** Why a plan cannot be built by an auto run, in the command's words (UX-1); null when it can. */
-export function cannotRun({ isTerminal, approved, hasReport }) {
+/** What a plan built in a worktree answers to a start from another checkout (UX-8); null for one built here. */
+export function standsWords({ stands, worktree, path }) {
+  if (stands === 'gone') return `Its worktree is gone: say Continue ${planName(path)}.`;
+  return stands === 'elsewhere' ? `Built in ${worktree}: start it there.` : null;
+}
+
+/** Why no session can build a plan here, however it is started; null when one can. */
+export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : standsWords(plan));
+
+/**
+ * Why a first auto run cannot start on a plan, in the command's words (UX-1);
+ * null when it can. `building` is the phases marked so: a run would take the
+ * half-built files for the owner's (D5).
+ */
+export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building, stands, worktree }) {
   if (!isTerminal) return 'Only in the terminal.';
+  const why = cannotBuild({ isClosed, stands, worktree, path });
+  if (why !== null) return why;
   if (approved === null) return 'Not approved.';
-  return hasReport ? 'It has a report.' : null;
+  if (hasReport) return 'It has a report.';
+  if (building.length === 0) return null;
+  const words = phaseWords(building);
+  const [are, them] = building.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${words[0].toUpperCase()}${words.slice(1)} ${are} half built: finish ${them}, or say Continue ${planName(path)}.`;
 }
 
 const MODES = { plan: 'Plan mode cannot build.', dontAsk: 'dontAsk mode denies what needs a prompt.' };
@@ -273,6 +306,7 @@ const STOPS = {
   closed: 'its session closed',
   cleared: 'its conversation was cleared',
   cockpit: 'the cockpit could not start its next step',
+  moved: "its session left the run's checkout",
   owner: 'by you',
 };
 
@@ -293,6 +327,14 @@ export const waitWords = run => WAITS[run.waitingFor] ?? 'a dialog is open';
 export function sessionWords(run) {
   const n = run.sessions.length;
   return n <= run.planned ? `session ${n} of ${run.planned}` : `session ${n} (${run.planned} planned)`;
+}
+
+/** What the agents of a run's sessions before its last one came to; null when there were none. */
+export function earlierAgents(run) {
+  const past = run.sessions.slice(0, -1).map(one => one.agents).filter(one => ['count', 'input', 'output'].every(key => Number.isFinite(one?.[key])));
+  if (past.length === 0) return null;
+  const sum = key => past.reduce((total, one) => total + one[key], 0);
+  return { count: sum('count'), input: sum('input'), output: sum('output') };
 }
 
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;

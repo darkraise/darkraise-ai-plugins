@@ -22,7 +22,7 @@
 
 | Gate | Command | Result | Time |
 |---|---|---|---|
-| <name> | `<command>` | pass / fail (also at base: yes/no) | <s> |
+| <name> | `<command>` | pass / pass, known failures only / fail (also at base: yes/no) / on CI | <s> |
 
 ## UI
 

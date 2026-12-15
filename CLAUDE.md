@@ -16,12 +16,24 @@ A plugin marketplace for Claude Code and Codex. The marketplace ID is `darkraise
 
 ## Validation
 
-Run `node scripts/validate-repository.mjs`, the maintained test suites
-(`node scripts/test-all.mjs` and `node scripts/test-all.mjs --plugin
-dagents`), and `claude plugin validate` on the marketplace and every Claude
-plugin, and `claude plugin test` on `plugins/dagents`, `plugins/dflow` and
-`plugins/dforge` (dforge 6 is skills plus the cockpit mod: its node checks are
-`tests/dforge/*.test.mjs`).
+Run what the change can reach; CI runs the rest.
+
+- Always: `node scripts/validate-repository.mjs`, and `claude plugin validate`
+  on the marketplace and the changed plugins.
+- For a changed plugin: its own node tests (`tests/<plugin>/`; dforge's also
+  `tests/test-shards.test.mjs`) and `claude plugin test plugins/<plugin>`
+  where it has one (`dagents`, `dflow`, `dforge`).
+- For a change in `scripts/` or `.github/`: their own tests in `tests/`.
+- Everything else is CI's: a suite of an untouched plugin is not run locally.
+
+On Windows, leave `claude plugin test` of `dflow` and `dagents` and
+`node scripts/test-all.mjs` to CI: there they fail for the machine's own
+reasons (2026-12-15: 32, 452 and 9 failures, the same without the change). The
+nine of `test-all.mjs` are the seven `A10: validate-repository …` tests of
+`tests/review-3c81c7d6-fixes.acceptance.test.mjs`, `A25` of
+`tests/dagents-split.acceptance.test.mjs` and the one test of
+`tests/guard-isolation.test.mjs`.
+
 Bound test and CLI execution and clean up all processes started by the
 validation run.
 
@@ -29,7 +41,8 @@ A push runs the slice: the Linux suites and the Windows portability slice.
 A task that ends in a push is done only when every job of the run for the
 pushed commit is green (`gh run list --commit <sha>`, then
 `gh run view <id>`). Local passes do not stand in for it; a failed or
-still-running run means the task is not done. A dagents job skipped by its
+still-running run means the task is not done. Wait for the run in the
+background (`gh run watch <id> --exit-status`). A dagents job skipped by its
 path filter counts as green. Also read the latest full run on `main`
 (`gh run list --workflow validate.yml --branch main --json
 displayTitle,conclusion,headSha,createdAt,url`, titles ending `(full)`):

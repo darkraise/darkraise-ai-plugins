@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Use when a session ends before the plan is done (its sessions are planned, the context is filling, the owner stops) or when starting from a handoff note - writes the plan's handoff note for the next fresh session, or resumes from one.
+description: Use when a session ends before the plan is done (its sessions are planned, the context is filling, the owner stops) when starting from a handoff note, or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
 ---
 
 # Handoff and resume
@@ -23,7 +23,7 @@ Commit the phase first, so the note points at a clean head.
 
 ## Write the note
 
-One note per plan, so several pieces of work can be in flight: next to the
+At most one note per plan, so several pieces of work can be in flight: next to the
 plan, named after it (`docs/dforge/plans/2026-05-02-export.md` hands off in
 `docs/dforge/plans/2026-05-02-export.handoff.md`). Work with no plan uses
 `HANDOFF.md` at the project root. Rewrite the whole note each time: it holds
@@ -75,17 +75,27 @@ Then stop, and give the owner the line that starts the next session:
 A session that starts from a note:
 
 1. Read the note, then the plan; read only the files the next phase touches.
+   When the plan's `**Worktree:**` line names another checkout than this one, it
+   resumes there: say so and stop. When that folder is gone,
+   [reconcile.md](reconcile.md) says what to do.
 2. Check the note against the repository: `git status`, and `git log` from
    the note's head. A commit the note does not know of, or uncommitted work
-   (the note itself aside), is told to the owner before you build on it.
+   (the note itself aside), is told to the owner before you build on it:
+   take it up as [reconcile.md](reconcile.md) says.
 3. Run the note's quickest check (a build, a targeted test) to see the head
    is as described.
 4. Build from the note's `## Next` under the rules in dforge:using-dforge,
    and hand off again at the next break.
 
+With no note, or whatever the note says, a plan with a phase marked
+`(building from …)` that this session did not start was interrupted: follow
+[reconcile.md](reconcile.md) first.
+
 A session whose prompt says it is an auto run also follows
 [auto-run.md](auto-run.md), both ways.
 
 When the last phase is built, the session that built it, or a fresh one from
-its note, runs dforge:verifying. Delete the note when the owner accepts the
-report.
+its note, runs dforge:verifying. The report says everything the note did, so
+dforge:verifying deletes the note once the report is written; if the report
+leaves work for another session, that session's handoff writes a new one.
+Closing a plan deletes any note still there.

@@ -17,7 +17,8 @@ tools, not guesses. The plan's first section says what you found.
 
 ## 2. Write the plan
 
-- **Asked.** The owner's items, numbered, in their words. Nothing in the plan
+- **Asked.** The owner's items, numbered, in their words. What is not settled
+  yet goes to dforge:brainstorming first; after it, start from its list. Nothing in the plan
   that no item asks for; no item without a phase that delivers it.
 - **Design decisions.** Each with your recommendation and its reason. Name the
   honest constraints (what the tools or APIs cannot do) here, not after the
@@ -25,15 +26,18 @@ tools, not guesses. The plan's first section says what you found.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and the
-  short check that ends it.
+  check that ends it, of a minute at most.
 - **Sessions.** Group the phases into sessions, each small enough to read,
   build and check in a fresh context with room to spare; Verify is often a
   session of its own. A session ends with a handoff note (dforge:handoff).
+  Propose `phases 2-4 in parallel` for a session only where
+  dforge:using-dforge's parallel.md, "When", allows it.
 - **Acceptance.** One line per asked item: how the finished result will show it
   is met, as a test, a command, a flow driven in the running app, or a demo
   for the owner. Mark UI lines `UI`.
-- **Gates.** The long checks Verify runs once: the full suite, end-to-end,
-  performance; each with a time budget.
+- **Gates.** The long checks Verify runs once, each with a time budget: those
+  that the files the work changes and the project's rules call for, not every
+  suite there is. One that CI runs on the push is listed as `on CI`.
 
 When the work has a user interface, run dforge:ui now: the mockups belong to
 the plan.
@@ -81,6 +85,12 @@ description, no clause left out:
   conversation is cleared first.
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
+
+Beside it ask, header `Where`, `Where should <the plan's path> be built?`:
+`This checkout`, or `New worktree`, recommended when the checkout has
+uncommitted changes or another plan is being built. Leave it out in a linked
+worktree or outside Git. For a worktree take the steps of
+[worktree.md](worktree.md) first.
 
 Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`. The text says nothing of the handoff limit: every session

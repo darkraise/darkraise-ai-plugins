@@ -11,15 +11,43 @@ from session to session on its own.
 
 | Step | Skill | What happens |
 |---|---|---|
-| Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a short check; acceptance per ask; the long gates. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
+| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends in chat with the numbered asks, or with "not worth building"; it writes no document. |
+| Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
-| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks during the build, decisions noted in the plan's log. |
-| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the full suite and other gates once; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
+| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log. |
+| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending at a phase boundary with
 a handoff note next to the plan, and the next resuming from it, rather than
-one session filling its context.
+one session filling its context. A plan has at most one note, and none once its
+report is written.
+
+A phase's heading says `(building from <commit>)` while it is built and `(done)`
+after. When a crash or a closed terminal ends a session in between, say
+`Continue <the plan's path>`: the next one finds the commits, the uncommitted
+files and the processes that were left, tells you, and finishes the phase. A plan
+is closed by a clean report, or by you: accept the report or give the plan up,
+and the session writes a `**Closed:**` line in it.
+
+A plan can be built in a Git worktree of its own, so that your checkout stays
+yours: the question that asks how to build it also asks where, and recommends
+`New worktree` when you have uncommitted changes or another plan is being built.
+The session makes `.claude/worktrees/<plan name>` on the branch
+`dforge/<plan name>`, installs the project there and moves into it; your
+uncommitted changes stay behind. The plan lives there from then on, and the copy
+in the main checkout only says where, in its `**Worktree:**` line. Once you
+accept the report you choose a merge, a pull request or leaving the branch, and
+the worktree goes after you have seen which ignored files go with it.
+
+Phases are built in order unless the plan says otherwise. When two or three share
+no file and need nothing from each other, planning may propose to build them at
+once, and you approve that with the plan: its Sessions line then reads `phases
+2-4 in parallel`. The session starts one agent a phase, each in a worktree of
+its own on a `dforge-phase/` branch, merges them one by one, checks the merged
+code after each and once more at the end, and removes the worktrees. Where the
+host has no such agents, or there is any doubt, it builds them in order. Agents
+use the session's own model, unless the plan names another.
 
 ## Cockpit
 
@@ -30,22 +58,35 @@ settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
 
 It reads the plans in `docs/dforge/plans` under the repository root, the folder
-the planning and handoff skills write to, and draws four cards in this order:
+the planning and handoff skills write to, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, and the session that holds the current one; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates. |
+| Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
+
+While the session waits, a row under the header says for what and for how long:
+for a shell, an agent or other work in the background once the turn is over, or
+in a turn for a command or an agent that has run in the foreground for ten
+seconds. With several, the three that wait longest get a row each. It shows with
+every card folded, and not while Claude Code asks you something. The command's
+text is drawn and never stored.
 
 Each kind of row has its own icon and colour, dark or light by the session's
 theme; a usage bar warms from green to red, a progress bar goes from blue to
 green, and every state also has its own glyph or word. The pane never holds the
 session: it reads after a turn has ended and beside the model's requests.
 
-With several plans, `[` and `]` step through them, plans with a handoff note
-first. A card's title folds it; `s` opens the settings, `r` reads again. The
+With several plans, `[` and `]` step through the open ones, plans with a handoff
+note first. A plan is closed by its `**Closed:**` line, or by a report with every
+asked item done and checked and every gate passed; `c` swaps to the closed plans,
+the last one closed first, and back. The plan of an auto run stays among the open
+ones until you dismiss the run. For a plan built in a worktree the main checkout's
+card says where, or that the worktree is gone, and none of its phases: they show
+in that checkout's cockpit. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when
 the pane opens at start (Always, With a plan, Never), and show the plans
 folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
@@ -56,7 +97,7 @@ hands off at its next phase end: half by default, 20% to 90% in steps of 5%
 (`-` and `+` in the settings), held one step under the compaction point. The
 cockpit tells the model, with the pane open or closed: a note when the budget
 is not half, and one reminder when the context passes it while a plan is in
-flight (approved, no report, and a phase done or a handoff note). What it told
+flight (approved, not closed, no report, built in this checkout, and a phase marked or a handoff note). What it told
 lasts with the conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
@@ -72,12 +113,16 @@ the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
 plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
-uncommitted changes.
+uncommitted changes. A plan with a phase marked building gets no first run: the
+card says so when that was before this session, and `Continue <plan>` takes the
+phase up.
 
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
-stopped, but for a file its last session left half done. It asks nothing: where a choice is yours it takes the option
-it would recommend, writes it in the plan's log, and the report opens with
+stopped, but for a file its last session left half done. Once you commit or
+stash such a file, Go on lets the run change it. It asks nothing: where a choice
+is yours it takes the option it would recommend, writes it in the plan's log,
+and the report opens with
 every choice, why, and what it affected. It works in your permission mode, so
 in a mode that asks, it waits for you at each prompt. `default` and
 `acceptEdits` ask even when a session reads dforge's own skill files, unless a
@@ -87,15 +132,18 @@ rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 The Plans card and a line under the prompt say what it is doing; a notification
 says when it stops, finishes, or has waited on you for a minute. It stops when
 a session needs something only you have, when you interrupt it, clear the
-conversation or close the terminal, at a usage limit, and at three sessions
-more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
+conversation or close the terminal, when the session leaves the run's checkout, at
+a usage limit, and at three sessions more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it. Folding the card keeps the three keys.
+(Dismiss) forgets it. Folding the card keeps the three keys. A session that ends
+its turn on a command still running in the background is waited for, 20 minutes
+at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app and Codex have none. One run at a time in a repository.
+the desktop app and Codex have none. One run at a time in a checkout: plans in two
+worktrees can each have one.
 
 The cockpit does only this for a run: it clears the conversation, submits one
 fixed prompt a session, and keeps a small record of the run in the plugin's own

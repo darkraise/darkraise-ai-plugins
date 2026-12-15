@@ -66,14 +66,34 @@ function parseApproved(value) {
   return /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? value;
 }
 
+// The line that closes a plan: its date and why; null when the plan is open.
+function parseClosed(value) {
+  if (value === null || isPlaceholder(value)) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})\s*(?:[—–-]+\s*)?(.*)$/.exec(value);
+  return match ? { date: match[1], why: match[2] } : { date: null, why: value };
+}
+
+// The folder a plan is built in, from the main checkout; null when it is built in place.
+function parseWorktree(value) {
+  const path = (value ?? '').replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/\/+$/, '');
+  return isPlaceholder(path) ? null : path;
+}
+
+const DONE = /\s*\(done\)$/;
+const BUILDING = /\s*\(building(?: from ([^()]*))?\)$/;
+
+// A phase's heading carries its state after its name: building, with the commit it started from, then done.
 function parsePhases(rows) {
   const body = section(rows, 'Phases');
   if (body === null) return null;
   return body.flatMap(line => {
     const match = /^### Phase (\d+):\s*(.*?)\s*$/.exec(line);
     if (!match) return [];
-    const done = /\(done\)$/.test(match[2]);
-    return [{ n: Number(match[1]), name: done ? match[2].replace(/\s*\(done\)$/, '') : match[2], done }];
+    const done = DONE.test(match[2]);
+    const heading = match[2].replace(DONE, '');
+    const mark = BUILDING.exec(heading);
+    const from = /^[0-9a-f]{7,40}$/.exec(mark?.[1] ?? '')?.[0] ?? true;
+    return [{ n: Number(match[1]), name: heading.replace(BUILDING, ''), done, building: done || mark === null ? null : from }];
   });
 }
 
@@ -97,7 +117,7 @@ function parseSessions(rows) {
   return line.replace(/\s+—.*$/, '').split('·').flatMap(part => {
     const match = /Session (\d+):\s*(.*)$/.exec(part.trim());
     if (!match) return [];
-    return [{ k: Number(match[1]), phases: /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2]) }];
+    return [{ k: Number(match[1]), phases: /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2]), parallel: /\bin parallel\b/i.test(match[2]) }];
   });
 }
 
@@ -112,24 +132,67 @@ export function parsePlan(text) {
     asks: countAsks(rows),
     panel: parsePanel(field(rows, 'Panel')),
     approved: parseApproved(field(rows, 'Approved')),
+    closed: parseClosed(field(rows, 'Closed')),
+    worktree: parseWorktree(field(rows, 'Worktree')),
     phases,
-    marked: phases !== null && phases.some(phase => phase.done),
+    marked: isMarked(phases),
     sessions: parseSessions(rows),
     problems,
   };
 }
 
-/** The first phase not done, 'built' when all are, null when none is marked or there are none. */
+// Whether the build has said anything of the phases yet.
+const isMarked = phases => (phases ?? []).some(phase => phase.done || phase.building !== null);
+
+/** The phases marked building. */
+export const buildingPhases = phases => (phases ?? []).filter(phase => phase.building !== null).map(phase => phase.n);
+
+/** The phases in hand: those marked building, else the first not done; none when all are done or none is marked. */
+export function currentPhases(phases) {
+  if (!isMarked(phases)) return [];
+  const building = buildingPhases(phases);
+  return building.length > 0 ? building : phases.filter(phase => !phase.done).slice(0, 1).map(phase => phase.n);
+}
+
+/** The first phase in hand, 'built' when all are done, null when none is marked or there are none. */
 export function currentPhase(phases) {
-  if (!phases || phases.length === 0 || !phases.some(phase => phase.done)) return null;
-  return phases.find(phase => !phase.done)?.n ?? 'built';
+  return isMarked(phases) ? (currentPhases(phases)[0] ?? 'built') : null;
+}
+
+/** Phases as words: "phase 3", "phases 2-4", "phases 2, 4". */
+export function phaseWords(numbers) {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  if (sorted.length === 1) return `phase ${sorted[0]}`;
+  const isRun = sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1);
+  return isRun ? `phases ${sorted[0]}-${sorted[sorted.length - 1]}` : `phases ${sorted.join(', ')}`;
+}
+
+/** A plan's name, as the owner says it: its file's, without the folder and the ending. */
+export const planName = path => path.split('/').pop().replace(/\.md$/, '');
+
+const slashed = path => path.replace(/\\/g, '/').replace(/\/+$/, '');
+// Windows spells one folder in more than one case.
+const folderKey = path => (/^[A-Za-z]:/.test(path) ? slashed(path).toLowerCase() : slashed(path));
+
+/** The folder a plan's Worktree line names, under the main checkout. */
+export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
+
+/**
+ * Where a plan is built, seen from the checkout at `root` (D16): 'here',
+ * 'elsewhere' in its worktree, or 'gone' when that is no checkout any more,
+ * `isThere` being whether `<folder>/.git` exists.
+ */
+export function standsIn(plan, root, mainRoot, isThere) {
+  if (plan.worktree === null) return 'here';
+  if (!isThere) return 'gone';
+  return folderKey(worktreeFolder(plan, mainRoot)) === folderKey(root) ? 'here' : 'elsewhere';
 }
 
 /** The session that holds the current phase, or the Verify session once every phase is built. */
 export function sessionOf(sessions, current) {
   if (current === null || sessions.length === 0) return null;
   const found = sessions.find(one => (current === 'built' ? one.phases === 'verify' : Array.isArray(one.phases) && one.phases.includes(current)));
-  return found ? { k: found.k, of: sessions.length, phases: found.phases } : null;
+  return found ? { ...found, of: sessions.length } : null;
 }
 
 // The items under a heading; a lone item that starts None, Nothing or n/a
@@ -179,7 +242,15 @@ function tableRows(rows) {
     .slice(1);
 }
 
-/** The Verify card's reading of a report: its asked rows by result, its gates by pass. */
+// A gate's result, out of the code or bold it may be in: passed, left to CI,
+// or anything else, which is no pass; null for a row that says there is none.
+function gateResult([name = '', , result = '']) {
+  const said = result.replace(/^[`*_]+/, '');
+  if (/^(none|n\/a)\b/i.test(said) || (said === '' && /^(none|n\/a)\b/i.test(name))) return null;
+  return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
+}
+
+/** A report's reading: its asked rows by result, its gates by what came of them. */
 export function parseReport(text) {
   const rows = lines(text);
   const asked = section(rows, 'Asked items');
@@ -189,32 +260,49 @@ export function parseReport(text) {
     const result = results.find(one => cells[2]?.toLowerCase().startsWith(one));
     return result && /^\d+$/.test(cells[0]) ? [{ n: Number(cells[0]), asked: cells[1], result }] : [];
   });
-  const gates = tableRows(section(rows, 'Gates') ?? []);
-  const pass = gates.filter(cells => /^pass/i.test(cells[2] ?? '')).length;
-  return { rows: items, gates: { pass, fail: gates.length - pass } };
+  const gates = { pass: 0, fail: 0, ci: 0 };
+  for (const result of tableRows(section(rows, 'Gates') ?? []).map(gateResult)) if (result !== null) gates[result] += 1;
+  return { rows: items, gates };
 }
 
-/** Counts the Verify card draws. */
+/** The counts of a report. `finished` is its asked rows alone, all done and checked. */
 export function reportSummary(report) {
   const count = result => report.rows.filter(row => row.result === result).length;
+  const { pass, fail, ci } = report.gates;
   const summary = {
     done: count('done and checked'),
     notVerified: count('not verified'),
     gap: count('gap'),
     total: report.rows.length,
-    gatesPass: report.gates.pass,
-    gatesTotal: report.gates.pass + report.gates.fail,
+    gatesPass: pass,
+    gatesOnCi: ci,
+    gatesTotal: pass + fail + ci,
   };
   return { ...summary, finished: summary.total > 0 && summary.notVerified === 0 && summary.gap === 0 };
 }
 
-/** A plan whose report has rows and none of them not verified or a gap. */
-export function isFinished(report) {
-  return report !== null && !('error' in report) && reportSummary(report).finished;
+/**
+ * Whether a plan is over: its Closed line is filled, or its report is clean,
+ * with every asked row done and checked and every gate passed.
+ */
+export function isClosed(plan, report) {
+  if (plan.closed !== null) return true;
+  if (report === null || 'error' in report) return false;
+  const { finished, gatesPass, gatesTotal } = reportSummary(report);
+  return finished && gatesPass === gatesTotal;
 }
 
 /**
- * The switcher's order (UX-3): plans with a handoff note (newest note first),
+ * The closed plans, the last one closed first: by the day on the Closed line,
+ * or that of the report that closed it, then by when the file that says so was written.
+ */
+export function closedOrder(plans) {
+  const day = plan => plan.closedOn ?? new Date(plan.closedAt).toISOString().slice(0, 10);
+  return [...plans].sort((a, b) => day(b).localeCompare(day(a)) || b.closedAt - a.closedAt).map(plan => plan.path);
+}
+
+/**
+ * The switcher's order of the open plans (UX-1): plans with a handoff note (newest note first),
  * then plans with no report (newest first), then the rest.
  */
 export function planOrder(plans) {
@@ -224,12 +312,12 @@ export function planOrder(plans) {
 }
 
 /**
- * Whether a plan is being built or verified: approved, with no report yet, and
- * a phase marked done or a handoff note beside it.
+ * Whether a plan is being built or verified: approved and not closed, with no
+ * report yet, and a phase marked or a handoff note beside it.
  */
 export function isInFlight(plan, report, hasNote) {
-  if (plan.approved === null || report !== null) return false;
-  return hasNote || (plan.phases ?? []).some(phase => phase.done);
+  if (plan.approved === null || plan.closed !== null || report !== null) return false;
+  return hasNote || plan.marked;
 }
 
 /** The choices an auto run took for the owner, from the plan's Log: each one's number and the option's name. */
