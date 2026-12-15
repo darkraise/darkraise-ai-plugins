@@ -19,14 +19,15 @@ the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor
 one of these lines.
 
-A turn may also end with neither line while a long command runs in the
-background: its end starts the next turn.
+A turn may also end with neither line while a long command or a phase's agent runs
+in the background: its end starts the next turn.
 
 ## What to stop for
 
 Ask nothing: a question waits for someone who is away. Stop only for:
 
-- a push, a merge or a release. Never push, merge or release in a run;
+- a push, a merge or a release. Never push, merge or release in a run. Merging
+  a parallel phase's `dforge-phase/…` branch is part of the build;
 - what you cannot undo, or what reaches outside the repository: deleting data,
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;

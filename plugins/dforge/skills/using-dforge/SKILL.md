@@ -39,6 +39,9 @@ Nothing checks these while you build; the Verify step does.
   `(building from <sha7>)`, the commit its work starts from. The mark is not
   committed by itself. Uncommitted changes in the checkout at that moment are
   the owner's: name them in the plan's Log as `Owner's files: <paths>`.
+- **Phases in parallel.** When the plan's Sessions line has a group `in parallel`,
+  build it as [parallel.md](parallel.md) says: an agent a phase, each in its
+  own worktree, merged here. Read it before you start the first of them.
 - **Test first where a test is cheap.** Write it, see it fail for the reason you
   expect, then make it pass.
 - **The general behaviour.** Never hard-code a value or branch on a test's input

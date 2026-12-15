@@ -47,7 +47,7 @@ test('the plugin ships the seven skills, each small and named in its frontmatter
 });
 
 test('the new reference files stay short', () => {
-  for (const name of SHORT_REFERENCES.filter(one => fs.existsSync(path.join(PLUGIN, 'skills', one)))) {
+  for (const name of SHORT_REFERENCES) {
     const size = Buffer.byteLength(read(`skills/${name}`));
     assert.ok(size <= REFERENCE_LIMIT, `${name}: ${size} bytes, over ${REFERENCE_LIMIT}`);
   }
@@ -271,7 +271,7 @@ test('D6: an interrupted build is taken up by reconcile.md, its steps in order',
 });
 
 test('D9: a turn of an auto run may end on a command that still runs', () => {
-  assert.match(flatText('skills/handoff/auto-run.md'), /A turn may also end with neither line while a long command runs/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /A turn may also end with neither line while a long command/);
 });
 
 // ---- Worktrees ----
@@ -315,6 +315,57 @@ test('D16: a plan is built only where it lives, and a lost worktree is the owner
   assert.match(reconcile, /no `\.git` in it/);
   assert.match(reconcile, /infer nothing/);
   assert.match(reconcile, /the live plan and its Log went with the folder/);
+});
+
+// ---- Parallel phases ----
+
+test('D17: planning proposes a parallel group in the words the cockpit reads, and parallel.md says when', () => {
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /\*\*Sessions\.\*\*[^*]*`phases 2-4 in parallel`[^*]*parallel\.md/);
+  const when = flatText('skills/using-dforge/parallel.md').split('## Build it')[0];
+  for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
+  assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
+  assert.match(when, /the session that builds does not weigh their size again/);
+});
+
+test('D17: the rules for the build send a parallel group to parallel.md', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /`in parallel`[^*]*\[parallel\.md\]\(parallel\.md\)/);
+});
+
+test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {
+  const text = read('skills/using-dforge/parallel.md').split('## Build it')[1];
+  assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
+  const steps = text.replace(/\s+/g, ' ');
+  const order = ['commit the marks', 'in one message', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove', 'goes back to its agent once', 'After the last merge'].map(step => steps.indexOf(step));
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), String(order));
+  assert.match(steps, /one `general-purpose` agent a phase/);
+  assert.match(steps, /`isolation: "worktree"`/);
+  assert.match(steps, /name no model/);
+  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<plan name>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
+  assert.match(steps, /`<plan name>` is the plan's file name without `\.md`/);
+  assert.ok(steps.indexOf('info/exclude') > 0 && steps.indexOf('info/exclude') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
+  assert.match(steps, /git merge --abort/);
+  assert.match(steps, /the `worktree-agent-…` one the host made/);
+  assert.match(steps, /Hand off only after the whole group/);
+});
+
+test('D6: what a dead session left of parallel phases is kept, merged or finished here', () => {
+  const text = flatText('skills/handoff/reconcile.md');
+  const steps = ['**Git.**', '**Work.**', '**Parallel phases.**', '**Processes.**'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /`git merge --abort` for a `dforge-phase\/…` branch alone/);
+  assert.match(text, /in each worktree of the plan's phases/);
+  assert.match(text, /committed on its own branch as it stands/);
+  assert.match(text, /Remove nothing that holds work/);
+  assert.match(text, /`<plan name>` is the plan's file name without `\.md`/);
+  assert.match(text, /dforge:using-dforge's parallel\.md/);
+});
+
+test('D17: merging a phase\'s own branch is no merge an auto run stops for', () => {
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /`dforge-phase\/…` branch[^.]*is part of the build/);
+  assert.match(run, /while a long command or a phase's agent runs/);
 });
 
 // ---- The auto run ----
