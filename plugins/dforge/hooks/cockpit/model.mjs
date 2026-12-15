@@ -1,0 +1,231 @@
+// What the cockpit reads from a dforge plan, its handoff note and its
+// verification report. Pure: no engine, no files; the mod hands it text.
+
+/** Where dforge keeps its plans, under the repository root: fixed by the plugin. */
+export const PLANS_FOLDER = 'docs/dforge/plans';
+
+// A byte-order mark, which some Windows editors write, is not part of the first line.
+const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+// An item starts its line with -, * or 1.; an indented one belongs to the item above it.
+const item = line => /^(?:[-*]|\d+\.)\s+(.*)$/.exec(line)?.[1];
+const isPlaceholder = value => value === '' || /^<[^>]*>$/.test(value);
+
+// The value after a `**Field:**` line's label, or null when the line is missing.
+function field(rows, name) {
+  const prefix = `**${name}:**`;
+  const row = rows.find(line => line.startsWith(prefix));
+  return row === undefined ? null : row.slice(prefix.length).trim();
+}
+
+// The lines under a `## heading`, up to the next `## `; null when it is missing.
+function section(rows, heading) {
+  const at = rows.findIndex(line => line.trim() === `## ${heading}`);
+  if (at < 0) return null;
+  const end = rows.findIndex((line, index) => index > at && /^## /.test(line));
+  return rows.slice(at + 1, end < 0 ? rows.length : end);
+}
+
+/** Whether a file is a dforge plan: Markdown, not a note, report or mockup, with an Asked line near its top. */
+export function isPlan(name, head) {
+  if (!name.endsWith('.md') || /\.(handoff|verify|mockups)\.md$/.test(name)) return false;
+  return lines(head).slice(0, 20).some(line => line.startsWith('**Asked:**'));
+}
+
+// Asks are numbered 1., 2., … in the owner's words: counting them in sequence
+// keeps "Node 22." from reading as a 22nd ask.
+function countAsks(rows) {
+  const at = rows.findIndex(line => line.startsWith('**Asked:**'));
+  if (at < 0) return 0;
+  const parts = [rows[at].slice('**Asked:**'.length)];
+  for (const line of rows.slice(at + 1)) {
+    if (line.trim() === '' || line.startsWith('**')) break;
+    parts.push(line);
+  }
+  const text = ` ${parts.join(' ')}`;
+  let n = 0;
+  let from = 0;
+  for (;;) {
+    const match = new RegExp(`\\s${n + 1}\\.\\s`).exec(text.slice(from));
+    if (!match) return n;
+    n += 1;
+    from += match.index + match[0].length;
+  }
+}
+
+function parsePanel(value) {
+  if (value === null || isPlaceholder(value)) return null;
+  const match = /(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
+  return match ? { confirmed: Number(match[1]), refuted: Number(match[2]) } : 'done';
+}
+
+function parseApproved(value) {
+  if (value === null || isPlaceholder(value)) return null;
+  return /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? value;
+}
+
+function parsePhases(rows) {
+  const body = section(rows, 'Phases');
+  if (body === null) return null;
+  return body.flatMap(line => {
+    const match = /^### Phase (\d+):\s*(.*?)\s*$/.exec(line);
+    if (!match) return [];
+    const done = /\(done\)$/.test(match[2]);
+    return [{ n: Number(match[1]), name: done ? match[2].replace(/\s*\(done\)$/, '') : match[2], done }];
+  });
+}
+
+function phaseNumbers(text) {
+  return text.split(',').flatMap(part => {
+    const range = /(\d+)\s*-\s*(\d+)/.exec(part);
+    if (range) {
+      const out = [];
+      for (let n = Number(range[1]); n <= Number(range[2]); n += 1) out.push(n);
+      return out;
+    }
+    const one = /(\d+)/.exec(part);
+    return one ? [Number(one[1])] : [];
+  });
+}
+
+function parseSessions(rows) {
+  const body = section(rows, 'Sessions');
+  const line = body?.find(row => row.trim() !== '');
+  if (line === undefined) return [];
+  return line.replace(/\s+—.*$/, '').split('·').flatMap(part => {
+    const match = /Session (\d+):\s*(.*)$/.exec(part.trim());
+    if (!match) return [];
+    return [{ k: Number(match[1]), phases: /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2]) }];
+  });
+}
+
+/** Everything the Plans card reads from a plan. */
+export function parsePlan(text) {
+  const rows = lines(text);
+  const title = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
+  const phases = parsePhases(rows);
+  const problems = phases === null ? ['No "## Phases" heading: phases not shown.'] : [];
+  return {
+    title,
+    asks: countAsks(rows),
+    panel: parsePanel(field(rows, 'Panel')),
+    approved: parseApproved(field(rows, 'Approved')),
+    phases,
+    marked: phases !== null && phases.some(phase => phase.done),
+    sessions: parseSessions(rows),
+    problems,
+  };
+}
+
+/** The first phase not done, 'built' when all are, null when none is marked or there are none. */
+export function currentPhase(phases) {
+  if (!phases || phases.length === 0 || !phases.some(phase => phase.done)) return null;
+  return phases.find(phase => !phase.done)?.n ?? 'built';
+}
+
+/** The session that holds the current phase, or the Verify session once every phase is built. */
+export function sessionOf(sessions, current) {
+  if (current === null || sessions.length === 0) return null;
+  const found = sessions.find(one => (current === 'built' ? one.phases === 'verify' : Array.isArray(one.phases) && one.phases.includes(current)));
+  return found ? { k: found.k, of: sessions.length, phases: found.phases } : null;
+}
+
+// The items under a heading; a lone item that starts None, Nothing or n/a
+// stands for no items, and beside others one that says only so ("None known. …").
+function countItems(rows, heading) {
+  const items = (section(rows, heading) ?? []).map(item).filter(one => one !== undefined);
+  const none = items.length === 1 ? /^(none|nothing|n\/a)(?![\w/])/i : /^((none|nothing)( known)?|n\/a)\s*([.,:;—–-]|$)/i;
+  return items.filter(one => !none.test(one.trim())).length;
+}
+
+/** The Handoff card's reading of `<plan>.handoff.md`; null for an empty file. */
+export function parseHandoff(text) {
+  if (text.trim() === '') return null;
+  const rows = lines(text);
+  const title = rows.find(line => line.startsWith('# ')) ?? '';
+  const head = /handoff\s+(\d+)\s*[—–-]+\s*(\S+)/i.exec(title);
+  const next = (section(rows, 'Next') ?? []).map(item).find(one => one !== undefined);
+  return {
+    n: head ? Number(head[1]) : null,
+    date: head ? head[2] : null,
+    next: next?.trim() ?? null,
+    done: countItems(rows, 'Done and checked'),
+    notVerified: countItems(rows, 'Not verified'),
+    gaps: countItems(rows, 'Gaps against the ask'),
+  };
+}
+
+/**
+ * The report of a plan, by name in its folder: `<plan>.verify.md`, else any
+ * file whose head starts `# Verification:` and whose Plan line names the plan.
+ */
+export function findReport(planName, entries, heads) {
+  const own = planName.replace(/\.md$/, '.verify.md');
+  if (entries.includes(own)) return own;
+  return entries.find(name => {
+    const head = heads[name];
+    if (name === planName || !name.endsWith('.md') || head === undefined) return false;
+    const rows = lines(head);
+    return rows[0]?.startsWith('# Verification:') && rows.some(line => line.startsWith('**Plan:**') && line.includes(planName));
+  }) ?? null;
+}
+
+function tableRows(rows) {
+  return rows
+    .filter(line => line.trim().startsWith('|'))
+    .map(line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim()))
+    .filter(cells => !cells.every(cell => /^:?-+:?$/.test(cell)))
+    .slice(1);
+}
+
+/** The Verify card's reading of a report: its asked rows by result, its gates by pass. */
+export function parseReport(text) {
+  const rows = lines(text);
+  const asked = section(rows, 'Asked items');
+  if (asked === null) return { error: 'No "## Asked items" table' };
+  const results = ['done and checked', 'not verified', 'gap'];
+  const items = tableRows(asked).flatMap(cells => {
+    const result = results.find(one => cells[2]?.toLowerCase().startsWith(one));
+    return result && /^\d+$/.test(cells[0]) ? [{ n: Number(cells[0]), asked: cells[1], result }] : [];
+  });
+  const gates = tableRows(section(rows, 'Gates') ?? []);
+  const pass = gates.filter(cells => /^pass/i.test(cells[2] ?? '')).length;
+  return { rows: items, gates: { pass, fail: gates.length - pass } };
+}
+
+/** Counts the Verify card draws. */
+export function reportSummary(report) {
+  const count = result => report.rows.filter(row => row.result === result).length;
+  const summary = {
+    done: count('done and checked'),
+    notVerified: count('not verified'),
+    gap: count('gap'),
+    total: report.rows.length,
+    gatesPass: report.gates.pass,
+    gatesTotal: report.gates.pass + report.gates.fail,
+  };
+  return { ...summary, finished: summary.total > 0 && summary.notVerified === 0 && summary.gap === 0 };
+}
+
+/** A plan whose report has rows and none of them not verified or a gap. */
+export function isFinished(report) {
+  return report !== null && !('error' in report) && reportSummary(report).finished;
+}
+
+/**
+ * The switcher's order (UX-3): plans with a handoff note (newest note first),
+ * then plans with no report (newest first), then the rest.
+ */
+export function planOrder(plans) {
+  const rank = plan => (plan.noteMtimeMs !== undefined ? 0 : plan.report == null ? 1 : 2);
+  const time = plan => plan.noteMtimeMs ?? plan.mtimeMs;
+  return [...plans].sort((a, b) => rank(a) - rank(b) || time(b) - time(a)).map(plan => plan.path);
+}
+
+/**
+ * Whether a plan is being built or verified: approved, with no report yet, and
+ * a phase marked done or a handoff note beside it.
+ */
+export function isInFlight(plan, report, hasNote) {
+  if (plan.approved === null || report !== null) return false;
+  return hasNote || (plan.phases ?? []).some(phase => phase.done);
+}
