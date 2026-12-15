@@ -2342,7 +2342,8 @@ for (const [key, what, over, files] of [
   })
 }
 
-// The kit raises no ui.key: the keys of a collapsed Plans, and Escape, are driven in a real session.
+// The kit raises no ui.key: the keys of a collapsed Plans, and Escape, are driven in a real session. So is
+// the focus: the kit of 2.1.345 answers no ui.focus.
 test('R3c: with Plans collapsed the headline carries the run', async ($, on) => {
   const w = await withRun($, on, {}, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
   let pane = await paneOf($)
@@ -2390,17 +2391,15 @@ for (const [key, what, given, over] of [
       const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
       await pane.press({ key: 'run-ask' })
       await w.clock.advance(0)
-      expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe(key === 'R2d' ? 'focus run-back' : 'focus run-cancel')
       await expectSettings(pane, 'terminal', key, columns, 'question')
       await pane.press({ key: 'run-back' })
-      expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe('focus run-ask')
       await pane.unmount()
     }
     expect([w.clears, w.prompts]).toEqual([0, []])
   })
 }
 
-test('R2e: the question, Go on with the stopped session still open, the focus on Go on here', async ($, on) => {
+test('R2e: the question, Go on with the stopped session still open', async ($, on) => {
   const w = await started($, on, { status: DIRTY, files: { [D1]: withChoices(UNMARKED, 2) } })
   await turn($, w, 'Auto run stopped: Needs the key.', 'answer', () => builds(w, withChoices(PLAN_TEXT, 2)))
   await $.command.run(run())
@@ -2408,7 +2407,6 @@ test('R2e: the question, Go on with the stopped session still open, the focus on
   for (const columns of WIDTHS) {
     const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
     await pane.press({ key: 'run-ask' })
-    expect(w.calls.filter(call => call.startsWith('focus')).at(-1)).toBe('focus run-here')
     await expectSettings(pane, 'terminal', 'R2e', columns, 'question')
     await pane.press({ key: 'run-cancel' })
     await pane.unmount()

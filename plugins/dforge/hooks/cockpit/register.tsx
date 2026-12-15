@@ -13,7 +13,7 @@ import { NUDGE, RETRY, advance, cannotRun, decide, freshPrompt, fullLimit, goOn,
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, repoCard, runButtons, switcherText, windowLabel, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, repoCard, runButtons, switcherText, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -674,6 +674,7 @@ const RUN_BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   'Go on here': { key: 'run-here' },
   'Fresh session': { key: 'run-fresh' },
   Cancel: { key: 'run-cancel' },
+  Back: { key: 'run-back' },
 }
 
 // One row of the view, already cut to its width: its words, and its buttons among them.
@@ -1369,8 +1370,7 @@ async function askRun($: any): Promise<string> {
   await update($, askAtom, () => ask)
   await showView($, 'run')
   const opened = await openPane($, true)
-  // Never on the button that starts something, but for the stopped session's own Go on (UX-1, UX-5).
-  await focus($, ask.refused !== null ? 'run-back' : ask.ways?.here ? 'run-here' : 'run-cancel')
+  await focus($, RUN_BUTTONS[askFocus(ask)]!.key)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 

@@ -579,6 +579,12 @@ function freshWords({ kind, sessions }) {
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }
 
+/** The button the question opens on: never one that starts something, but for the stopped session's own Go on (UX-1, UX-5). */
+export function askFocus(ask) {
+  if (ask.refused !== null) return 'Back';
+  return ask.ways?.here ? 'Go on here' : 'Cancel';
+}
+
 const WAITING_MODES = ['default', 'acceptEdits'];
 
 /**
