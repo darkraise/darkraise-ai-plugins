@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitUsage, CockpitView } from '../../types'
+import type { CockpitContext, CockpitEngine, CockpitHandoff, CockpitOptions, CockpitRemote, CockpitRepo, CockpitShown, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
 import { kTokens } from './meter.mjs'
@@ -10,10 +10,10 @@ import type { PlanEntry } from './model.mjs'
 import { repoFrom } from './repo.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, verifyCard, windowLabel, withoutControls, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, contextCard, dueLines, noPlansCard, plansCard, repoCard, switcherText, windowLabel, withoutControls, wrap } from './view.mjs'
 
 // The cockpit: a read-only pane over the account, the context, the plan in
-// hand, its verification and the repository. It reads files and asks the
+// hand, its verification report and the repository. It reads files and asks the
 // engine; it writes no file and runs no process.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
@@ -37,6 +37,8 @@ const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null a
 const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
+// What the session's requests took in and put out, kept with the transcript as the handoff state is.
+const tokensAtom = atom({ plugin: 'dforge', key: 'tokens' } as const, { input: 0, cached: 0, output: 0 } as CockpitTokens)
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
 const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
@@ -339,7 +341,6 @@ async function redrawMinute($: any): Promise<void> {
   if (!same(await read($, minuteAtom), value)) await update($, minuteAtom, () => value)
 }
 
-/** Every reading at once: on open, on a session switch, and on Refresh. */
 // ---- UX-10: the budget reaches the model, decided at main-loop steps ----
 
 /** The kept state as read back: the transcript file can be edited, so each field is checked. */
@@ -421,12 +422,34 @@ async function decideAtStep($: any): Promise<void> {
   if (told !== before.told || noted !== before.noted) await update($, handoffAtom, () => ({ told, noted }), { lasts: 'transcript' })
 }
 
+/** The kept counts as read back: the transcript file can be edited, so each is checked. */
+function tokensFrom(value: unknown): CockpitTokens {
+  const kept = (value ?? {}) as Partial<CockpitTokens>
+  const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
+  return { input: count(kept.input), cached: count(kept.cached), output: count(kept.output) }
+}
+
+/** Adds one request's tokens, the main loop's or a subagent's: cached and cache-written input count as input. */
+async function countTokens($: any, usage: TurnUsage): Promise<void> {
+  const input = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+  await update(
+    $,
+    tokensAtom,
+    kept => {
+      const now = tokensFrom(kept)
+      return { input: now.input + input, cached: now.cached + usage.cache_read_input_tokens, output: now.output + usage.output_tokens }
+    },
+    { lasts: 'transcript' },
+  )
+}
+
 /** A compaction that stands makes the model forget the note: it is said again when not half. */
 async function forgetNote($: any): Promise<void> {
   const before = handoffFrom(await read($, handoffAtom))
   if (before.noted !== null) await update($, handoffAtom, () => ({ ...before, noted: null }), { lasts: 'transcript' })
 }
 
+/** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
   await readFiles($, true).catch(() => undefined)
   await readContext($, true).catch(() => undefined)
@@ -474,12 +497,10 @@ async function tick($: any): Promise<void> {
 // What each card draws from, to name the cards a Refresh changed.
 async function readings($: any): Promise<Record<CardKey, string>> {
   const snapshot = await read($, snapshotAtom)
-  const { report = null, reportPath = null, ...plan } = snapshot?.shown ?? {}
   return {
     account: JSON.stringify([await read($, accountAtom), await read($, engineAtom), await read($, remoteAtom), await read($, usageAtom)]),
     context: JSON.stringify(await read($, contextAtom)),
-    plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, plan]),
-    verify: JSON.stringify([report, reportPath]),
+    plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown]),
     repo: JSON.stringify(await read($, repoAtom)),
   }
 }
@@ -801,7 +822,8 @@ export const register: Register = on => {
   })
 
   // The model and effort the main loop's requests go out with, and, placed or
-  // not, the context and the budget the model is told of (UX-10).
+  // not, the context and the budget the model is told of (UX-10). Every loop's
+  // requests, a subagent's too, count into the tokens.
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
       const effort = typeof e.effort === 'string' ? e.effort : null
@@ -809,7 +831,9 @@ export const register: Register = on => {
       if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
       await decideAtStep($).catch(() => undefined)
     }
-    return yield* next(e)
+    const answered = yield* next(e)
+    if (answered.usage) await countTokens($, answered.usage).catch(() => undefined)
+    return answered
   })
 
   // A compaction of the main conversation that stands (not a precompute, not
@@ -907,14 +931,13 @@ export const register: Register = on => {
               { account, engine: await read($, engineAtom), remote: await read($, remoteAtom), limits: usage.limits, hasReply: usage.hasReply, now: await read($, minuteAtom), showLimits: options.limits },
               width,
             ),
-      context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null }, width),
+      context: contextCard({ context, budget: options.budget, effective, due: isShownInFlight ? dueLines(readable!, shown!.report) : null, spent: tokensFrom(await read($, tokensAtom)) }, width),
       plans:
         snapshot === null
           ? null
           : shown === null
             ? noPlansCard({ oldPlans: snapshot.oldPlans }, width)
-            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan, isNoteStale: shown.isNoteStale }, width),
-      verify: readable ? verifyCard({ report: shown!.report, reportPath: shown!.reportPath }, width) : null,
+            : plansCard({ plan: shown.error === null ? shown.plan : null, path: shown.path, note: shown.note, error: shown.error, last: shown.plan, isNoteStale: shown.isNoteStale, report: shown.report, reportPath: shown.reportPath }, width),
       repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state }, width),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))

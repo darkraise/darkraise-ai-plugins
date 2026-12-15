@@ -289,7 +289,7 @@ test('isInFlight: approved, no report, and a phase marked done or a handoff note
 });
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
-  assert.deepEqual(CARDS, ['account', 'context', 'plans', 'verify', 'repo']);
+  assert.deepEqual(CARDS, ['account', 'context', 'plans', 'repo']);
   assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50 });
   assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
@@ -299,6 +299,7 @@ test('options: the cards in their fixed order, the defaults, and every old key i
 test('options: bad values read as their defaults', () => {
   const bad = { hidden: 'repo', limits: 'yes', openAtStart: 'sometimes', collapsed: [1, 'nope'], budget: '40' };
   assert.deepEqual(optionsFrom(bad), DEFAULT_OPTIONS);
+  assert.deepEqual(optionsFrom({ hidden: ['verify'], collapsed: ['verify', 'plans'] }), { ...DEFAULT_OPTIONS, collapsed: ['plans'] }, 'the Verify card, now part of Plans, is dropped');
   assert.deepEqual(optionsFrom({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
   assert.deepEqual(optionsFrom({ hidden: [...CARDS] }).hidden, [], 'every card hidden shows them all');
   for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(optionsFrom({ budget }).budget, 50, String(budget));

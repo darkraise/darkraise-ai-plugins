@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
-// plugins/dforge/hooks/cockpit/mockups-2.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-15-dforge-cockpit-2.mockgen/mockgen.py --fixture <it>`
+// plugins/dforge/hooks/cockpit/mockups-3.fixture.mjs (the plugin test reads it too):
+// `python docs/dforge/plans/2026-12-15-dforge-cockpit-3.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ import {
   plansCard,
   repoCard,
   switcherText,
-  verifyCard,
+  tokensText,
   withoutControls,
   wrap,
   wrapRuns,
@@ -51,7 +51,7 @@ test('wrap keeps whole words and never returns an empty row', () => {
 
 // ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
 
-const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups-2.fixture.mjs');
+const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups-3.fixture.mjs');
 const SIZES = [[56, 52], [40, 36]];
 // The mockups' classes for the colours a run names; the account colour of ~/.claude is "p".
 const LOOK = { yellow: 'y', warning: 'y', cyan: 'c', green: 'g', success: 'g', red: 'r', error: 'r', magenta: 'm', blue: 'b', gray: 'gr', '#ff8700': 'o', '#ffaf5f': 'p' };
@@ -109,6 +109,7 @@ const account = (width, over = {}) =>
   accountCard({ account: ACCOUNT, engine: ENGINE, remote: REMOTE_ON, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
 
 const M = 1_000_000;
+const SPENT = { input: 4_200_000, cached: 4_050_000, output: 58_000 };
 const context = (tokens, width, over = {}) => contextCard({ context: { tokens, window: M, compactAt: null }, budget: 50, effective: 50, due: null, ...over }, width);
 
 const PATH = 'docs/dforge/plans/2026-12-10-export-csv.md';
@@ -134,7 +135,7 @@ test('C1: no plan, before the first reply', () => {
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
     header: switcherText(0, 2),
-    cards: [account(width), context(380_000, width), plans(D1, width, { note: NOTE }), verifyCard({ report: null, reportPath: null }, width), repo(width)],
+    cards: [account(width), context(380_000, width, { spent: SPENT }), plans(D1, width, { note: NOTE }), repo(width)],
   }));
 });
 
@@ -168,7 +169,7 @@ const REPORT_TEXT = fixture('export-csv.verify.md');
 const FAILED_GATE = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
 
 test('C4: all built, verified with a gap and a failed gate', () => {
-  assertState('C4', width => ({ cards: [plans(D3a, width), verifyCard({ report: FAILED_GATE, reportPath: VERIFY_PATH }, width)] }));
+  assertState('C4', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH })] }));
 });
 
 test('C5: an unmarked plan, and an older one with no phases, not approved', () => {
@@ -231,7 +232,7 @@ const THIRTY = D1.replace('# Export orders to CSV', '# A long migration')
   .replace(/## Phases[\s\S]*?## Sessions/, `## Phases\n\n${Array.from({ length: 30 }, (_, i) => `### Phase ${i + 1}: Step ${i + 1}${i < 12 ? ' (done)' : ''}\n`).join('\n')}\n## Sessions`)
   .replace(/Session 1: phases 1-2 .*/, 'Session 1: phases 1-3 · Session 2: phases 4-7 · Session 3: phases 8-11 · Session 4: phases 12-15 · Session 5: phases 16-19 · Session 6: phases 20-23 · Session 7: phases 24-27 · Session 8: phases 28-30 · Session 9: Verify');
 
-test('C10b: more phases than the bar has segments turns it proportional', () => {
+test('C10b: many phases', () => {
   assertState('C10b', width => ({ cards: [plans(THIRTY, width)] }));
 });
 
@@ -255,10 +256,22 @@ test('a budget of 20% with compaction at or under it says compaction comes first
   const card = (compactAt, budget = 20) => contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget, effective: effectiveBudget(budget, compactAt / 10_000), due: null }, 52);
   assert.equal(rowTexts(card(180_000)).at(-1), 'compaction first, at 18%');
   assert.equal(rowTexts(card(200_000)).at(-1), 'compaction first, at 20%');
-  assert.equal(rowTexts(card(650_000, 50)).at(-1), '100k / 1M · budget 500k · 400k left');
+  assert.equal(rowTexts(card(650_000, 50)).at(-1), '◆ auto-compact 650k');
 });
 
-test('a compaction point in the budget\'s own cell is drawn in the next one', () => {
+test('the context bar marks the handoff, and the auto-compaction point only when that is on', () => {
+  const bar = compactAt => text(contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget: 50, effective: 50, due: null }, 52).rows[0]);
+  assert.equal(bar(null).indexOf('┃'), 23);
+  assert.ok(!bar(null).includes('◆'));
+  assert.equal(bar(930_000).indexOf('◆'), 42);
+});
+
+test('the context bar takes the usage ramp over the handoff budget', () => {
+  const color = tokens => contextCard({ context: { tokens, window: M, compactAt: null }, budget: 40, effective: 40, due: null }, 52).rows.at(0).at(-1).color;
+  assert.deepEqual([190_000, 210_000, 310_000, 370_000, 900_000].map(color), ['success', 'warning', '#ff8700', 'error', 'error']);
+});
+
+test('an auto-compaction point in the handoff\'s own cell is drawn in the next one', () => {
   for (const [width, compactAt] of [[52, 755_000], [36, 760_000]]) {
     const meter = text(contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget: 75, effective: 75, due: null }, width).rows[0]);
     assert.equal(cellWidth(meter), width);
@@ -266,10 +279,19 @@ test('a compaction point in the budget\'s own cell is drawn in the next one', ()
   }
 });
 
+test('the tokens in and out: exact under a thousand, the cached share never rounded up, none before a request', () => {
+  assert.equal(tokensText(SPENT), 'in 4.2M (96% cached) · out 58k');
+  assert.equal(tokensText({ input: 1000, cached: 999, output: 12 }), 'in 1k (99% cached) · out 12');
+  assert.equal(tokensText({ input: 0, cached: 0, output: 0 }), null);
+  assert.equal(tokensText(null), null);
+  const fresh = contextCard({ context: { window: M }, budget: 50, effective: 50, due: null, spent: SPENT }, 52);
+  assert.deepEqual(fresh.rows.map(text), ['Shown after the first reply.', 'in 4.2M (96% cached) · out 58k'], 'kept after a compaction');
+});
+
 test('more gates than a row holds wrap, every dot and the count kept', () => {
   for (const width of [52, 36]) {
     for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
-      const card = verifyCard({ report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' }, width);
+      const card = plans(D3a, width, { report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' });
       const rows = rowTexts(card);
       const gates = rows.slice(rows.findIndex(row => row.startsWith('Gates ')));
       assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
@@ -278,6 +300,24 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
       assert.ok(gates.every(row => cellWidth(row) <= width && !row.includes('…')));
     }
   }
+});
+
+test('the verification report is the last part of Plans, under its rule; none before one is written', () => {
+  const shown = over => rowTexts(plans(D3a, 52, { note: NOTE, ...over }));
+  assert.ok(!shown({}).some(row => row.startsWith('verification')));
+  const rows = shown({ report: FAILED_GATE, reportPath: VERIFY_PATH });
+  assert.ok(rows.indexOf('verification report') > rows.findIndex(row => row.startsWith('handoff note')));
+  assert.equal(rows[rows.indexOf('verification report') - 1], '─'.repeat(52));
+  const broken = plans(D3a, 52, { report: { error: 'No "## Asked items" table' }, reportPath: VERIFY_PATH });
+  assert.equal(text(broken.headline), 'report unreadable · approved 2026-12-10');
+  assert.deepEqual(rowTexts(broken).slice(-2), ['…/2026-12-10-export-csv.verify.md', '✗ No "## Asked items" table']);
+});
+
+test('every bar of the cockpit is the one small bar: ▰▱ and a percent, after a label but for Context', () => {
+  const cards = [account(52), context(380_000, 52), plans(D3a, 52, { report: FAILED_GATE, reportPath: VERIFY_PATH })];
+  const bars = cards.flatMap(rowTexts).filter(row => /[▰▱█▓░▒]/.test(row));
+  assert.equal(bars.length, 5);
+  for (const bar of bars) assert.match(bar, /^((5h|7d|4\/4|4\/6) +[▰▱┊]{42}|[▰▱┃◆]{46}) +\d+%$/);
 });
 
 test('a stale headline fits beside its title, the least of it dropped', () => {
