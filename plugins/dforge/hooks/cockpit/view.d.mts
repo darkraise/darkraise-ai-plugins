@@ -39,6 +39,7 @@ export function contextCard(input: { context: ContextReading | null; budget: num
 export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
+export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
 export function noPlansCard(input: { oldPlans: number }, width: number): Card
 export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card

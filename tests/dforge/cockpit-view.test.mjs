@@ -16,6 +16,7 @@ import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
+  askFocus,
   askRows,
   contextCard,
   dueLines,
@@ -328,6 +329,13 @@ for (const [key, ask] of [
     }
   });
 }
+
+test('the question opens on Cancel, on Go on here, or on Back when it is refused', () => {
+  assert.equal(askFocus(ASK), 'Cancel');
+  assert.equal(askFocus(GO_ON), 'Cancel');
+  assert.equal(askFocus({ ...GO_ON, ways: { here: true, fresh: true } }), 'Go on here');
+  assert.equal(askFocus({ ...GO_ON, ways: { here: true, fresh: true }, refused: 'Plan mode cannot build.' }), 'Back');
+});
 
 test('the question says why only a fresh session can go on', () => {
   const say = kind => askRows({ ...GO_ON, kind }, 200)[6].map(one => one.text).join('');
