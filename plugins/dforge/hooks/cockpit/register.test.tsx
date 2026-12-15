@@ -1039,6 +1039,38 @@ test('UX-9: a plan file is read again only when its mtime changes, in the pane a
   expect(reads()).toBe(2)
 })
 
+test('P1: a file that could not be read is read again the next second, its time unchanged', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  w.failRead.add(`/repo/${SECOND}`)
+  const pane = await opened($)
+  expect(await place(pane)).toBe('plan 1 of 1')
+  w.failRead.clear()
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('1 of 2')
+})
+
+test('P2: a repository that is slow to read is read less often, 20 times what its last read took', async ($, on) => {
+  const w = world(on)
+  await opened($)
+  const reads = () => w.calls.filter(call => call === 'vcs.detect').length
+  let release = () => {}
+  w.hold = new Promise(resolve => {
+    release = resolve
+  })
+  await w.clock.advance(5000)
+  expect(reads()).toBe(2)
+  await w.clock.advance(1000)
+  release()
+  w.hold = null
+  for (let i = 0; i < 20; i += 1) await Promise.resolve()
+  await w.clock.advance(18_000)
+  expect(reads()).toBe(2)
+  await w.clock.advance(2000)
+  expect(reads()).toBe(3)
+  await w.clock.advance(5000)
+  expect(reads()).toBe(4)
+})
+
 test('UX-9: a second repository read waits for the one in flight', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
