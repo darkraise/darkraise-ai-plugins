@@ -1,7 +1,7 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-flow.mockgen writes
+// The approved mockups as data (docs/dforge/plans/2026-12-16-dforge-bar-and-cache.mockgen writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
@@ -602,8 +602,8 @@ const headline = async (pane: any, key: string) => {
 const label = async (pane: any, key: string) => (await pane.find({ key }))?.props.label
 const place = async (pane: any) => ((await pane.find({ key: 'header-switcher' }))?.text ?? '').trim()
 
-/** One card of the pane against its mockup: frame, title, headline and every row, text and colour. */
-async function expectCard(pane: any, surface: Surface, mock: any, where: string) {
+/** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
+async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
   const key = KEYS[mock.title]!
   const box = await pane.find({ key })
   expect({ where, card: mock.title, drawn: box !== undefined }).toEqual({ where, card: mock.title, drawn: true })
@@ -623,7 +623,7 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string)
     chip: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [` ${mock.icon} ${mock.title} `, `${PALETTES.dark.ink} bold on:${paint(PALETTES.dark, mock.color)}`]],
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
-  const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems)
+  const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
   expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: null })))) })
 }
 
@@ -648,7 +648,7 @@ async function opened($: any, surface: Surface = 'terminal', columns = 56) {
  * A state of the mockups, drawn by the mod at 56 and at 40: `cards` picks the
  * mockup's cards this pane draws (by index), the rest come from other worlds.
  */
-async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>) {
+async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>, leave?: RegExp) {
   for (const columns of WIDTHS) {
     const mock = MOCK[key]![String(columns)]!
     const pane = await $.ui.mount({ ...PANE(columns), surface })
@@ -656,7 +656,7 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
     const where = `${key}@${columns} ${surface}`
     const header = mock.find((one: any) => one.kind === 'header')
     if (header !== undefined) await expectHeader(pane, header, where)
-    for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where)
+    for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where, leave)
     const waiting = mock.find((one: any) => one.kind === 'waiting')
     if (waiting !== undefined) {
       const rows = (await itemRowsOf(pane, 'waiting-')).map(mergedItems)
@@ -855,6 +855,54 @@ for (const surface of SURFACES) {
     })
     await start($, surface)
     await expectState($, surface, 'C11')
+  })
+}
+
+// ---- B1-B5: the bar that warns ----
+
+const HOUR = 3_600_000
+/** The limits as the engine reports them, from [kind, percent, time left]. */
+const limitsOf = (...limits: [string, number, number][]): Limit[] => limits.map(([kind, percentUsed, left]) => ({ kind, percentUsed, resetsAt: new Date(NOW + left).toISOString() }))
+// The B mockups draw Account's model and limits alone.
+const NOT_DRAWN = /dev@example|remote|~\/\.claude/
+
+for (const surface of SURFACES) {
+  test(`B1, B2 on ${surface}: the usage limits at each step, then running out`, async ($, on) => {
+    const w = world(on, { settings: {} })
+    await start($, surface)
+    for (const [key, at, limits] of [
+      ['B1', 0, limitsOf(['five_hour', 49, 2 * HOUR], ['seven_day', 50, 72 * HOUR])],
+      ['B1', 1, limitsOf(['five_hour', 74, HOUR], ['seven_day', 75, 48 * HOUR])],
+      ['B1', 2, limitsOf(['five_hour', 12, 4 * HOUR], ['seven_day', 89, 24 * HOUR])],
+      ['B2', 0, limitsOf(['five_hour', 90, HOUR / 2], ['seven_day', 96, 24 * HOUR])],
+      ['B2', 1, limitsOf(['five_hour', 100, (3 * HOUR) / 4], ['seven_day', 41, 96 * HOUR])],
+    ] as const) {
+      w.limits = limits
+      await turnEnd($, TURN)
+      await expectState($, surface, key, cards => [cards[at]], undefined, NOT_DRAWN)
+    }
+  })
+
+  test(`B3, B4 on ${surface}: the context before, at and past the handoff budget`, async ($, on) => {
+    const w = world(on)
+    await start($, surface)
+    for (const [key, at, tokens] of [['B3', 0, 240_000], ['B3', 1, 260_000], ['B3', 2, 380_000], ['B3', 3, 440_000], ['B4', 0, 490_000], ['B4', 1, 560_000]] as const) {
+      w.tokens = tokens
+      await turnEnd($, TURN)
+      await expectState($, surface, key, cards => [cards[at]])
+    }
+  })
+
+  test(`B5 on ${surface}: a folded card warns in its headline`, async ($, on) => {
+    const w = world(on)
+    w.stored.collapsed = ['account', 'context']
+    await start($, surface)
+    for (const [at, tokens, percent] of [[0, 380_000, 89], [1, 490_000, 92], [2, 560_000, 92]] as const) {
+      w.tokens = tokens
+      w.limits = limitsOf(['five_hour', 12, 4 * HOUR], ['seven_day', percent, 24 * HOUR])
+      await turnEnd($, TURN)
+      await expectState($, surface, 'B5', cards => [cards[at], cards[percent === 89 ? 3 : 4]])
+    }
   })
 }
 
