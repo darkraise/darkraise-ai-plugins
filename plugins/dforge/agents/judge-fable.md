@@ -1,6 +1,6 @@
 ---
 name: judge-fable
-description: "Read-only reviewer (Fable, high effort) for the plan panel: one plan through every lens it is given."
+description: "Read-only reviewer (Fable, high effort): one plan through every lens it is given in the plan panel, and the code review in Verify when the plan had the risk lens."
 model: fable
 effort: high
 tools: Read, Grep, Glob, Bash
