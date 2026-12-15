@@ -29,6 +29,8 @@ export type CockpitView = 'cards' | 'settings' | 'reset' | 'run'
 /** The auto run's question: start on a plan, or go on with a stopped run, or why neither can be. */
 export type CockpitAsk = {
   plan: string
+  /** The checkout it was asked about. */
+  root: string
   title: string
   /** The phases still to build and the sessions they take; null when the plan cannot be read. */
   left: string | null
@@ -79,6 +81,8 @@ export type CockpitShown = {
   isNoteStale?: boolean
   report: Report | null
   reportPath: string | null
+  /** Where it is built: in this checkout, in a worktree elsewhere, or in one that is gone. */
+  stands: 'here' | 'elsewhere' | 'gone'
 }
 
 export type CockpitSnapshot = {
@@ -162,7 +166,7 @@ export type CockpitRepo = {
 export type CockpitHandoff = { told: boolean; noted: number | null }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
 
 /** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {

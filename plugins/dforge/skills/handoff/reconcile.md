@@ -4,6 +4,12 @@ A crash, a closed terminal or a killed process can end a session in the middle
 of a phase. The plan's mark, the commits and the files then say what the note
 could not. Take these steps in order, and build nothing before the fourth.
 
+Before them, a plan whose `**Worktree:**` line names a folder that is not there,
+or has no `.git` in it: infer nothing and build nothing. Tell the owner what
+`git worktree list` and `git branch --list "dforge/*"` show, and that the live
+plan and its Log went with the folder: the copy here is from before the build.
+Ask how to go on.
+
 1. **Git.** Look for a merge, rebase or cherry-pick in progress (`git status`)
    and for a lock (the file `git rev-parse --git-path index.lock` names). A
    lock goes only when no git process runs. An operation in progress is the

@@ -170,6 +170,24 @@ export function phaseWords(numbers) {
 /** A plan's name, as the owner says it: its file's, without the folder and the ending. */
 export const planName = path => path.split('/').pop().replace(/\.md$/, '');
 
+const slashed = path => path.replace(/\\/g, '/').replace(/\/+$/, '');
+// Windows spells one folder in more than one case.
+const folderKey = path => (/^[A-Za-z]:/.test(path) ? slashed(path).toLowerCase() : slashed(path));
+
+/** The folder a plan's Worktree line names, under the main checkout. */
+export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
+
+/**
+ * Where a plan is built, seen from the checkout at `root` (D16): 'here',
+ * 'elsewhere' in its worktree, or 'gone' when that is no checkout any more,
+ * `isThere` being whether `<folder>/.git` exists.
+ */
+export function standsIn(plan, root, mainRoot, isThere) {
+  if (plan.worktree === null) return 'here';
+  if (!isThere) return 'gone';
+  return folderKey(worktreeFolder(plan, mainRoot)) === folderKey(root) ? 'here' : 'elsewhere';
+}
+
 /** The session that holds the current phase, or the Verify session once every phase is built. */
 export function sessionOf(sessions, current) {
   if (current === null || sessions.length === 0) return null;

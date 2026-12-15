@@ -8,10 +8,10 @@ import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRun
 import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { inkOn, paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, buildingPhases, choicesOf, closedOrder, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder } from './model.mjs'
-import type { ClosedEntry, Plan, PlanEntry } from './model.mjs'
+import { PLANS_FOLDER, buildingPhases, choicesOf, closedOrder, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder, standsIn, worktreeFolder } from './model.mjs'
+import type { ClosedEntry, Plan, PlanEntry, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, startPick, statusText, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -50,7 +50,7 @@ const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string
 // The closed plan the owner looks at (UX-2), for this session alone; null while the open ones are shown.
 const closedAtom = atom({ plugin: 'dforge', key: 'closed' } as const, null as string | null)
 // Bump a tag when its value's fields change: a reload keeps the old value.
-const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-5' })
+const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-6' })
 const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
@@ -72,7 +72,7 @@ const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
 const handoffAtom = atom({ plugin: 'dforge', key: 'handoff' } as const, { told: false, noted: null } as CockpitHandoff)
 
 // What the auto run's question is about.
-const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-2' })
+const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-3' })
 // The repository's auto run, for Plans: this session's or another's.
 const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null)
 
@@ -95,6 +95,8 @@ let lastMinute = -1
 let repoRead: Promise<void> | null = null
 // Each file's text by path, kept while its mtime holds.
 const texts = new Map<string, { mtimeMs: number; text: string }>()
+// Each checkout's root and its repository's main one, as the engine spells them: they hold as long as it does.
+const copies = new Map<string, { root: string; mainRoot: string }>()
 
 const slash = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
 // An atom is written only when its value changed, so an unchanged reading draws nothing.
@@ -148,6 +150,22 @@ async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
   const text = await $.fs.read(path)
   texts.set(path, { mtimeMs, text })
   return text
+}
+
+/** Where a plan is built, seen from the checkout `at` (D16). A closed one is taken up by nobody: its lost worktree is no news. */
+async function standsAt($: any, at: string, plan: Plan, isOver = false): Promise<Stands> {
+  if (plan.worktree === null) return 'here'
+  let copy = copies.get(at)
+  if (copy === undefined) {
+    const found = await $.vcs.detect({ path: at }).catch(() => null)
+    const own = `/${plan.worktree}`
+    copy = typeof found?.root === 'string' ? { root: found.root, mainRoot: found.mainRoot ?? found.root } : { root: at, mainRoot: at.endsWith(own) ? at.slice(0, -own.length) : at }
+    if (typeof found?.root === 'string') copies.set(at, copy)
+  }
+  // A folder that cannot be asked about is not a lost one.
+  const isThere = await $.fs.exists(`${worktreeFolder({ worktree: plan.worktree }, copy.mainRoot)}/.git`).catch(() => true)
+  const stands = standsIn(plan, copy.root, copy.mainRoot, isThere)
+  return isOver && stands === 'gone' ? 'here' : stands
 }
 
 type Listing = { folder: string; files: { name: string; mtimeMs: number }[] }
@@ -208,7 +226,9 @@ async function readFiles($: any, isForced = false): Promise<void> {
   // The plan of a run that is not dismissed yet stays among the open ones (D2).
   const kept = (await readRun($, at))?.plan
   const sign = JSON.stringify([listing.files, chosen, looking, kept])
-  if (!isForced && sign === signature && before !== null && !before.isStale) return
+  // The shown plan's worktree comes and goes without a word in this folder.
+  const isPlaceNew = before?.shown?.plan ? (await standsAt($, at, before.shown.plan, placeOf(before).isClosed)) !== before.shown.stands : false
+  if (!isForced && sign === signature && before !== null && !before.isStale && !isPlaceNew) return
   const { names, heads, failed } = await plansIn($, listing)
   // A file that could not be read is tried again at the next tick.
   signature = failed.size > 0 ? '' : sign
@@ -264,9 +284,9 @@ async function readFiles($: any, isForced = false): Promise<void> {
     if (reportName !== null) {
       report = await textOf($, `${folderPath}/${reportName}`, byName.get(reportName)!.mtimeMs).then(parseReport, () => ({ error: 'could not read' }))
     }
-    shown = { path, mtimeMs, plan, choices: choicesOf(planText), error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}` }
+    shown = { path, mtimeMs, plan, choices: choicesOf(planText), error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath: reportName === null ? null : `${PLANS_FOLDER}/${reportName}`, stands: await standsAt($, at, plan, isLooking) }
   } catch {
-    shown = { path, mtimeMs, plan: last?.plan ?? null, choices: last?.choices ?? [], error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null }
+    shown = { path, mtimeMs, plan: last?.plan ?? null, choices: last?.choices ?? [], error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null, stands: last?.stands ?? 'here' }
   }
 
   await keep({ plans, closed, shown, oldPlans: 0, isStale: shown.error !== null || shown.isNoteStale === true })
@@ -422,15 +442,16 @@ function budgetReminder(tokens: number, line: number, titles: string[]): string 
 
 /**
  * The titles of the plans in flight, in the switcher's order: approved, no
- * report, a phase done or a note. A running auto run's plan counts from its
- * first session (D6).
+ * report, a phase done or a note, and built in this checkout. A running auto
+ * run's plan counts from its first session (D6).
  */
 async function plansInFlight($: any): Promise<string[]> {
   const run = held === null ? null : await readRun($, held.root)
   const running = isLive(run) ? run.plan : null
+  const at = await currentRoot($)
   let listing: Listing
   try {
-    listing = await listFolder($, await currentRoot($), PLANS_FOLDER)
+    listing = await listFolder($, at, PLANS_FOLDER)
   } catch {
     return []
   }
@@ -444,6 +465,7 @@ async function plansInFlight($: any): Promise<string[]> {
     const reportName = findReport(name, [...byName.keys()], heads)
     const plan = parsePlan(heads[name] ?? '')
     if (!isInFlight(plan, reportName === null ? null : parseReport(heads[reportName] ?? ''), note !== undefined || path === running)) continue
+    if ((await standsAt($, at, plan)) !== 'here') continue
     titles.set(path, String(withoutControls(plan.title)))
     entries.push({ path, mtimeMs: byName.get(name)!.mtimeMs, ...(note ? { noteMtimeMs: note.mtimeMs } : {}), report: null })
   }
@@ -1006,7 +1028,8 @@ async function drawSettings($: any, table: any, columns: number) {
 // ---- The auto run: the skills do the work, the mod starts the next session ----
 
 type Held = { root: string; owner: string }
-type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean } | { kind: 'here' | 'fresh' }
+/** `from`: the checkout a new worktree was asked for in; `root`: the one the stopped run is of. */
+type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string }
 
 // Whether a person is at a terminal's prompt here: only there can a mod clear the conversation.
 let isTerminal = false
@@ -1071,7 +1094,7 @@ async function changeRun($: any, at: string, change: (run: CockpitRun | null, no
   throw new Error('the auto run record is busy')
 }
 
-type PlanAt = { plan: Plan; text: string; phasesDone: number; hasReport: boolean; isClosed: boolean; note: string | null; noteMtimeMs: number }
+type PlanAt = { plan: Plan; text: string; phasesDone: number; hasReport: boolean; isClosed: boolean; stands: Stands; note: string | null; noteMtimeMs: number }
 
 /** A run's plan and what stands beside it; null when it cannot be read. */
 async function planAt($: any, at: string, path: string): Promise<PlanAt | null> {
@@ -1095,6 +1118,7 @@ async function planAt($: any, at: string, path: string): Promise<PlanAt | null> 
     phasesDone: (plan.phases ?? []).filter(phase => phase.done).length,
     hasReport: reportName !== null,
     isClosed: isClosed(plan, reportName === null ? null : parseReport(heads[reportName] ?? '')),
+    stands: await standsAt($, at, plan),
     note: note === undefined ? null : `${PLANS_FOLDER}/${noteName}`,
     noteMtimeMs: note?.mtimeMs ?? 0,
   }
@@ -1175,7 +1199,7 @@ async function showRun($: any, run: CockpitRun): Promise<string> {
 
 /** The run's row in Plans, from the record: each second while placed, and at once when this session moves it. */
 async function showRunRow($: any): Promise<void> {
-  const at = held?.root ?? (root || (await currentRoot($)))
+  const at = await currentRoot($)
   const run = await readRun($, at)
   const isOurs = isHeld(run, at)
   // A start or a Go on names this session before it holds the run.
@@ -1184,14 +1208,15 @@ async function showRunRow($: any): Promise<void> {
   if (!same(await read($, runAtom), value)) await update($, runAtom, () => value)
 }
 
-/** What Plans says of an auto run: the one of this plan, or that it can have one (UX-8). */
+/** What Plans says of an auto run: the one of this plan, or that it can have one (UX-8); nothing of a plan built elsewhere. */
 function autoRunOf(shownRun: CockpitShownRun | null, shown: CockpitShown): AutoRun | null {
+  if (shown.stands !== 'here') return null
   if (shownRun !== null && shownRun.run.plan === shown.path) {
     return { record: shownRun.run, isElsewhere: shownRun.isElsewhere, isTurnRunning: shownRun.isTurnRunning, canGoOn: isTerminal }
   }
   if (shown.plan === null || shown.error !== null || (shownRun !== null && shownRun.run.state !== 'finished')) return null
-  const { plan, path, report } = shown
-  return cannotRun({ isTerminal, path, approved: plan.approved, isClosed: isClosed(plan, report), hasReport: report !== null, building: buildingPhases(plan.phases) }) === null ? 'offer' : null
+  const { plan, path, report, stands } = shown
+  return cannotRun({ isTerminal, path, approved: plan.approved, isClosed: isClosed(plan, report), hasReport: report !== null, building: buildingPhases(plan.phases), stands, worktree: plan.worktree }) === null ? 'offer' : null
 }
 
 /**
@@ -1389,6 +1414,7 @@ async function judge($: any, { reason, answer }: { reason: string; answer: strin
     limit: fullLimit(limitsFrom(figures)),
     isContextFull: typeof tokens === 'number' && tokens >= window * FULL,
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
+    isMoved: (await currentRoot($)) !== at,
     phasesDone: plan?.phasesDone ?? run.phasesDone,
     head: await headAt($, at, run.head),
   }
@@ -1464,6 +1490,7 @@ async function nextSession($: any, at: string, from: CockpitRun, note: string | 
 }
 
 const NOT_CLEARED = 'the conversation could not be cleared.'
+const NOT_MADE = 'the worktree was not made.'
 const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once that ends.'
 const notStarted = ($: any, why: string) => $.ui.toast(`Auto run not started: ${why}`)
 const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
@@ -1476,10 +1503,13 @@ const MISSED = {
 /** The owner's word, carried out: a first start, Go on in its two forms, or the attended new session (D12, D14). */
 async function grant($: any, due: Wish): Promise<void> {
   ended = null
+  // A start is for the checkout the session stands in, whatever run it still holds (D16).
+  const here = await currentRoot($)
+  const isUnmade = 'from' in due && due.from === here
   if (due.kind === 'new') {
     // The path is the model's words until a plan is found at it (D5).
-    const plan = await planAt($, await currentRoot($), due.plan)
-    const why = plan === null ? `${withoutControls(due.plan)} cannot be read.` : cannotBuild(plan)
+    const plan = await planAt($, here, due.plan)
+    const why = isUnmade ? NOT_MADE : plan === null ? `${withoutControls(due.plan)} cannot be read.` : cannotBuild({ path: due.plan, isClosed: plan.isClosed, stands: plan.stands, worktree: plan.plan.worktree })
     if (why !== null) return void $.ui.toast(`New session not started: ${why}`)
     const session = await clearConversation($)
     if (session === null) return void $.ui.toast(`New session not started: ${NOT_CLEARED}`)
@@ -1487,11 +1517,22 @@ async function grant($: any, due: Wish): Promise<void> {
     await submit($, newSessionPrompt(due.plan))
     return
   }
-  const at = held?.root ?? (await currentRoot($))
-  if (due.kind === 'start') return startRun($, at, due.plan)
+  if ('from' in due) return isUnmade ? void notStarted($, NOT_MADE) : startRun($, here, due.plan)
 
+  const at = due.root
   const before = await readRun($, at)
   if (before === null || before.state !== 'stopped') return void notStarted($, 'it is no longer stopped.')
+  if (at !== here) {
+    const left: CockpitRun = { ...before, kind: 'moved' }
+    if (isHeld(before, at)) {
+      await changeRun($, at, now => (now?.state === 'stopped' && now.owner === before.owner ? { ...now, kind: 'moved' } : undefined))
+      await showRun($, left)
+    }
+    return void notStarted($, `${stopWords(left, 0)}.`)
+  }
+  const plan = await planAt($, at, before.plan)
+  const elsewhere = standsOf(before.plan, plan)
+  if (elsewhere !== null) return void notStarted($, elsewhere)
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return void notStarted($, mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return void notStarted($, TURN_ELSEWHERE)
@@ -1508,7 +1549,6 @@ async function grant($: any, due: Wish): Promise<void> {
   }
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
-  const plan = await planAt($, at, before.plan)
   let hasClaimed = false
   await changeRun($, at, (now, time) => {
     hasClaimed = now?.state === 'stopped' && now.owner === before.owner && (isHeld(now, at) || !isTurnElsewhere(now, time))
@@ -1528,13 +1568,19 @@ async function permissionMode($: any): Promise<string | undefined> {
   return typeof mode?.value === 'string' ? mode.value : undefined
 }
 
+/** What a run's plan built elsewhere answers to a Go on from here; null when it is built here, or cannot be read. */
+const standsOf = (path: string, plan: PlanAt | null): string | null => (plan === null ? null : standsWords({ path, stands: plan.stands, worktree: plan.plan.worktree }))
+
 /** Why no run can start on a plan here, the permission mode aside; null when one can. */
 async function refusalOf($: any, at: string, path: string, plan: PlanAt | null): Promise<string | null> {
   if (plan === null) return `${path} cannot be read.`
+  // This session may still build in the checkout it left for this one.
+  const other = held === null || held.root === at ? null : await readRun($, held.root)
+  if (isLive(other)) return `The auto run is on: ${sessionWords(other)}.`
   const run = await readRun($, at)
   if (isLive(run)) return isHeld(run, at) ? `The auto run is on: ${sessionWords(run)}.` : 'A run is on in another session.'
   if (run?.state === 'stopped') return `The auto run of ${run.plan} is stopped: go on with it or dismiss it first.`
-  return cannotRun({ isTerminal, path, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, building: buildingPhases(plan.plan.phases) })
+  return cannotRun({ isTerminal, path, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, building: buildingPhases(plan.plan.phases), stands: plan.stands, worktree: plan.plan.worktree })
 }
 
 async function startRun($: any, at: string, path: string): Promise<void> {
@@ -1587,6 +1633,7 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
   const [copy, status, mode] = await Promise.all([$.vcs.detect({ path: at }).catch(() => null), $.vcs.status({ path: at }).catch(() => null), permissionMode($)])
   return {
     plan: path,
+    root: at,
     title: plan?.plan.title ?? path,
     left: plan === null ? null : leftWords(plan.plan),
     branch: copy?.branch ?? null,
@@ -1603,19 +1650,24 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
 
 /** Auto run, Go on and `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
 async function askRun($: any): Promise<string> {
-  const at = held?.root ?? (await currentRoot($))
+  const here = await currentRoot($)
+  // A run this session builds is on wherever the session stands; one that is over is its checkout's.
+  const at = held !== null && isLive(await readRun($, held.root)) ? held.root : here
   const run = await readRun($, at)
   let ask: CockpitAsk
   if (run?.state === 'stopped') {
     if (!isTerminal) return 'Only in the terminal.'
     if (!isHeld(run, at) && isTurnElsewhere(run, await $.clock.now())) return TURN_ELSEWHERE
+    const plan = await planAt($, at, run.plan)
+    const elsewhere = standsOf(run.plan, plan)
+    if (elsewhere !== null) return elsewhere
     const ways = goOn(run, { isTurnRunning: isTurnLive, isSessionOpen: isHeld(run, at) })
     if (ways === 'unstop') {
       const on = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'unstop' }, time) : undefined))
       if (on !== null) await showRun($, on)
       return 'The auto run goes on.'
     }
-    ask = await askAbout($, at, run.plan, await planAt($, at, run.plan), run, ways)
+    ask = await askAbout($, at, run.plan, plan, run, ways)
   } else {
     await readFiles($, true)
     const snapshot = await read($, snapshotAtom)
@@ -1639,7 +1691,10 @@ async function askRun($: any): Promise<string> {
  * may have moved since it was drawn.
  */
 async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
-  const at = held?.root ?? (await currentRoot($))
+  const here = await currentRoot($)
+  // The buttons are of the run drawn, this checkout's. The command means the one this session builds, or left behind when there is none here.
+  const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
+  const at = isHeldMeant ? held!.root : here
   wish = null
   let hasRun = false
   let isTurnOn = false
@@ -1651,7 +1706,7 @@ async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
   })
   if (!hasRun) return 'No auto run here.'
   if (run === null) {
-    letGo($)
+    if (held === null || held.root === at) letGo($)
     await showRunRow($)
     return 'Auto run dismissed.'
   }
@@ -1681,20 +1736,26 @@ async function pressRun($: any, label: string): Promise<void> {
   if (label === 'Stop') return void (await stopRun($, 'stop'))
   if (label === 'Dismiss') return void (await stopRun($, 'dismiss'))
   if (label === 'Cancel') return backToCards($, 'run')
-  if (label === 'Go on here') return wishFor($, { kind: 'here' })
-  if (label === 'Fresh session') return wishFor($, { kind: 'fresh' })
-  if (label === 'Start') {
+  if (label === 'Go on here' || label === 'Fresh session' || label === 'Start') {
     const ask = await read($, askAtom)
-    return ask === null ? undefined : wishFor($, { kind: 'start', plan: ask.plan, isPicked: false })
+    if (ask === null) return
+    if (label === 'Start') return wishFor($, { kind: 'start', plan: ask.plan, isPicked: false, from: null })
+    return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root })
   }
   const said = await askRun($)
   if (said !== OPENED) await $.ui.toast(said)
 }
 
-/** The button of the run that `hotkey` presses while Plans is collapsed and draws none (R3c); undefined when it is no key of the run's now. */
-async function foldedButton($: any, hotkey: string): Promise<string | undefined> {
+/**
+ * The button of the run that `hotkey` presses while Plans draws none: collapsed
+ * (R3c), or on a plan built elsewhere, whose `a` says where (UX-8). Undefined
+ * when it is no key of the run's now.
+ */
+async function hiddenButton($: any, hotkey: string): Promise<string | undefined> {
   const [view, options, snapshot, shownRun] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, snapshotAtom), read($, runAtom)])
-  if (view !== 'cards' || options.hidden.includes('plans') || !options.collapsed.includes('plans') || !snapshot?.shown) return undefined
+  if (view !== 'cards' || options.hidden.includes('plans') || !snapshot?.shown) return undefined
+  if (snapshot.shown.stands !== 'here') return hotkey === 'a' ? 'Auto run' : undefined
+  if (!options.collapsed.includes('plans')) return undefined
   const run = autoRunOf(shownRun, snapshot.shown)
   return run === null ? undefined : runButtons(run).find(one => RUN_BUTTONS[one]!.hotkey === hotkey)
 }
@@ -1894,7 +1955,7 @@ export const register: Register = on => {
     const called = await next(e)
     if (isTerminal && e.agentId === undefined && called.deny === undefined && !called.isError) {
       const picked = startPick(e, called.result)
-      if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true }
+      if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true, from: picked.isWorktree ? await currentRoot($) : null }
       const missed = missedPick(e, called.result)
       if (missed !== null) await $.ui.toast(MISSED[missed])
     }
@@ -1951,10 +2012,11 @@ export const register: Register = on => {
   })
 
   // The run's keys hold while Plans is collapsed; open, its buttons have them
-  // (R3c). A key waits 50 ms for its hook and then goes to the prompt as well:
-  // the press is done after it was taken.
+  // (R3c), but for a plan built elsewhere, which has none (UX-8). A key waits
+  // 50 ms for its hook and then goes to the prompt as well: the press is done
+  // after it was taken.
   on('ui.key', { component: 'Pane', requestId: PANE, key: ['a', 'x', 'd'] }, async ($, e, next) => {
-    const label = await foldedButton($, e.key)
+    const label = await hiddenButton($, e.key)
     if (label === undefined) return next(e)
     later($, () => pressRun($, label))
     return {}
@@ -1994,7 +2056,7 @@ export const register: Register = on => {
     const effective = effectiveBudget(options.budget, compactPct(context))
     // A run's plan is in flight from its first session (D6).
     const isRunning = shown !== null && shownRun?.run.plan === shown.path && isLive(shownRun.run)
-    const isShownInFlight = readable !== null && isInFlight(readable, shown!.report, shown!.note !== null || isRunning)
+    const isShownInFlight = readable !== null && shown!.stands === 'here' && isInFlight(readable, shown!.report, shown!.note !== null || isRunning)
 
     const totals = agentTotals(agents)
 
@@ -2030,6 +2092,7 @@ export const register: Register = on => {
                   now: minute,
                   isCollapsed: options.collapsed.includes('plans'),
                   isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
+                  stands: shown.stands,
                   swap: isOver ? { to: 'open', count: openCount } : closedCount > 0 ? { to: 'closed', count: closedCount } : null,
                 },
                 width,

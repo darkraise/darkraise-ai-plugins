@@ -75,6 +75,9 @@ Then stop, and give the owner the line that starts the next session:
 A session that starts from a note:
 
 1. Read the note, then the plan; read only the files the next phase touches.
+   When the plan's `**Worktree:**` line names another checkout than this one, it
+   resumes there: say so and stop. When that folder is gone,
+   [reconcile.md](reconcile.md) says what to do.
 2. Check the note against the repository: `git status`, and `git log` from
    the note's head. A commit the note does not know of, or uncommitted work
    (the note itself aside), is told to the owner before you build on it:

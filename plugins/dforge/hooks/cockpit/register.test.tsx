@@ -3201,3 +3201,236 @@ test('the time to a limit\'s reset is drawn again each minute in the row', async
   await w.clock.advance(60_000)
   expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h9m')
 })
+
+// ---- D16: a plan built in a worktree of its own ----
+
+const BUILT_IN = '.claude/worktrees/export-csv'
+const WORKTREE = `/repo/${BUILT_IN}`
+const IN_WORKTREE = (text: string): string => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${BUILT_IN}`)
+const START_THERE = `Built in ${BUILT_IN}: start it there.`
+const GONE = 'Its worktree is gone: say Continue 2026-12-10-export-csv.'
+const recordAt = (w: World, at: string): any => (w.stored.runs as any)?.[at] ?? null
+
+/** The session makes the plan's worktree: the Worktree line in both copies of the plan, the live one there. */
+function makesWorktree(w: World, text = UNMARKED, live = text) {
+  builtNo += 1
+  for (const dir of ['', '/.git', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${WORKTREE}${dir}`)
+  w.files[`/repo/${D1}`] = { text: IN_WORKTREE(text), mtimeMs: NOW + builtNo }
+  w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(live), mtimeMs: NOW + builtNo }
+}
+function stands(w: World, at: string) {
+  w.sessionRoot = at
+  w.detect = at === WORKTREE ? detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }) : detect({ mainRoot: '/repo' })
+}
+const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
+const WHERE = `Where should ${D1} be built?`
+async function picksWhere($: any, w: World, label: string, where: string) {
+  const questions = [
+    { question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) },
+    { question: WHERE, header: 'Where', multiSelect: false, options: ['This checkout', 'New worktree'].map(one => ({ label: one, description: 'x' })) },
+  ]
+  w.dialog = { questions, answers: { [QUESTION]: label, [WHERE]: where } }
+  await says($, w, 'busy')
+  await $.tool.call({ tool: 'AskUserQuestion', questions })
+  await w.clock.advance(0)
+}
+/** A run in the worktree, its first session at work. */
+async function startedThere($: any, on: any) {
+  const w = await runSession($, on)
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await turn($, w, 'The worktree is made.')
+  return w
+}
+
+for (const surface of SURFACES) {
+  test(`P3, P3b on ${surface}: a plan built in a worktree, then the worktree gone, with no word in the plans folder`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT }, startedAt: NOW + 1_000_000 })
+    makesWorktree(w, HALF_BUILT)
+    await sessionStart($, { ...START, surface })
+    await expectState($, surface, 'P3')
+    losesWorktree(w)
+    await w.clock.advance(1000)
+    await expectState($, surface, 'P3b')
+  })
+}
+
+test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; a closed plan misses no worktree', async ($, on) => {
+  const w = world(on)
+  makesWorktree(w, UNMARKED, PLAN_TEXT)
+  stands(w, WORKTREE)
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect((await itemRowsOf(pane, 'plans-row-')).flat()).toContainEqual({ button: 'Auto run', runs: null })
+  losesWorktree(w)
+  stands(w, '/repo')
+  w.files[`/repo/${D1}`] = { text: CLOSED(IN_WORKTREE(PLAN_TEXT), '2026-12-14 — given up'), mtimeMs: NOW + 99 }
+  await w.clock.advance(1000)
+  await pane.press({ key: 'plans-swap' })
+  expect(await headline(pane, 'plans')).toBe('closed')
+  expect((await rowText(pane, 'plans')).some(row => row.includes('worktree is gone'))).toBe(false)
+})
+
+test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-off, and the model is not reminded of it', async ($, on) => {
+  const w = world(on, { tokens: 560_000 })
+  makesWorktree(w, PLAN_TEXT)
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else' }, [WORKTREE]: { ...RUN, owner: 'else' } }
+  await sessionStart($, START)
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(one => !Array.isArray(one))).toEqual([])
+  expect((await rowText(pane, 'plans')).some(row => row.includes('auto run'))).toBe(false)
+  expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
+  await mainStep($)
+  expect(w.said()).toEqual([])
+  stands(w, WORKTREE)
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+test('D16: New worktree with Auto run starts in the worktree the session moved to, and leaves the main checkout alone', async ($, on) => {
+  const w = await startedThere($, on)
+  expect(w.toasts).toEqual([])
+  expect([w.clears, prompts(w)]).toEqual([1, [START_PROMPT]])
+  expect(recordAt(w, WORKTREE)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3 })
+  expect(record(w)).toBe(null)
+  // Its hand-off stays there.
+  await turn($, w, READY, 'answer', () => {
+    w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+  })
+  expect([prompts(w).at(-1), recordAt(w, WORKTREE).owner]).toEqual([NEXT_PROMPT, 'n2'])
+})
+
+test('D16: New worktree with New session builds there; picked and not made, nothing starts', async ($, on) => {
+  const w = await runSession($, on)
+  for (const label of ['Auto run', 'New session']) {
+    await picksWhere($, w, label, 'New worktree')
+    await turn($, w, 'It could not be made.')
+    expect([w.toasts.at(-1), w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([`${label} not started: the worktree was not made.`, 0, [], {}])
+  }
+  await picksWhere($, w, 'New session', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await turn($, w, 'The worktree is made.')
+  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+})
+
+test('D16: This checkout starts here; an answer of the owner\'s own for where starts nothing and says so', async ($, on) => {
+  const w = await runSession($, on)
+  await picksWhere($, w, 'Auto run', 'in ../orders-2, please')
+  await turn($, w, 'Done.')
+  expect([w.clears, w.toasts.at(-1)]).toEqual([0, 'Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.'])
+  await picksWhere($, w, 'Auto run', 'This checkout')
+  await turn($, w, 'Done.')
+  expect([w.clears, record(w).state]).toEqual([1, 'running'])
+})
+
+test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the command and the question', async ($, on) => {
+  const w = await runSession($, on)
+  makesWorktree(w)
+  for (const why of [START_THERE, GONE]) {
+    expect(await answered($, 'run')).toBe(why)
+    for (const label of ['Auto run', 'New session']) {
+      await picks($, w, label)
+      await turn($, w, 'The cockpit starts it.')
+      expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: ${why}`, 0])
+    }
+    losesWorktree(w)
+  }
+})
+
+test('UX-8: a stopped run of this checkout whose plan moved to a worktree is not gone on with here', async ($, on) => {
+  const w = await runSession($, on)
+  w.stored.runs = { '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  const pane = await asked($, w)
+  makesWorktree(w)
+  expect(await answered($, 'run')).toBe(START_THERE)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.toasts.at(-1), w.clears, record(w).state]).toEqual([`Auto run not started: ${START_THERE}`, 0, 'stopped'])
+})
+
+test("D16: a run finished here does not hold back one in a worktree, and each checkout keeps its own", async ($, on) => {
+  const w = await started($, on, { files: { [D1]: UNMARKED, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  await turn($, w, 'Verified.', 'answer', () => (w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW }))
+  expect(record(w).state).toBe('finished')
+  delete w.files[`/repo/${REPORT}`]
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  // There the plan has no run yet, whatever this session still holds.
+  await $.command.run(run())
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))).toEqual(['Auto run'])
+  await turn($, w, 'The worktree is made.')
+  expect([record(w).state, record(w).owner]).toEqual(['finished', 'n1'])
+  expect(recordAt(w, WORKTREE)).toMatchObject({ state: 'running', owner: 'n2' })
+  expect(w.line).toBe('dforge auto run · session 1 of 3')
+})
+
+test("D16: a session that left the run's checkout stops the run; only a fresh session, from that checkout, goes on", async ($, on) => {
+  const w = await startedThere($, on)
+  await turn($, w, READY, 'answer', () => {
+    w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+    stands(w, '/repo')
+  })
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual([1, 'stopped', 'moved'])
+  expect(w.line).toBe("dforge auto run stopped: its session left the run's checkout")
+  // Here the words are about this checkout's plan, and nothing is started.
+  expect(await answered($, 'run')).toBe(START_THERE)
+  expect(record(w)).toBe(null)
+  stands(w, WORKTREE)
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).owner]).toEqual([2, 'running', 'n2'])
+  expect(prompts(w).at(-1)).toContain(NEXT_PROMPT)
+})
+
+test("D16: Go on, pressed and then the session gone from the run's checkout, starts nothing and says why", async ($, on) => {
+  const w = await startedThere($, on)
+  await turn($, w, 'Auto run stopped: Needs the key.')
+  const pane = await asked($, w)
+  stands(w, '/repo')
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(w.toasts.at(-1)).toBe("Auto run not started: its session left the run's checkout.")
+  expect([w.clears, w.prompts.length, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual([1, 1, 'stopped', 'moved'])
+})
+
+test('D16: while this session builds in a worktree no other run starts from it', async ($, on) => {
+  const w = await startedThere($, on)
+  stands(w, '/repo')
+  w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW }
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.toasts.at(-1), w.clears, record(w)]).toEqual(['Auto run not started: The auto run is on: session 1 of 3.', 1, null])
+})
+
+test('D16: from another checkout the stop command still reaches the run this session builds, and forgets it', async ($, on) => {
+  const w = await startedThere($, on)
+  stands(w, '/repo')
+  // A stopped run of this checkout is not offered while this session builds another.
+  w.stored.runs = { ...(w.stored.runs as any), '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  expect(await answered($, 'run')).toBe('The auto run is on: session 1 of 3.')
+  w.stored.runs = { [WORKTREE]: recordAt(w, WORKTREE) }
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual(['stopped', 'owner'])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect([recordAt(w, WORKTREE), w.line]).toEqual([null, undefined])
+})
+
+test('D16: a checkout the engine cannot describe is no lost worktree', async ($, on) => {
+  const w = world(on)
+  makesWorktree(w, PLAN_TEXT)
+  stands(w, WORKTREE)
+  w.failVcs = true
+  await sessionStart($, START)
+  expect(await headline(await paneOf($), 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+})

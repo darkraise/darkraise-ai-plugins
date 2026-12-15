@@ -274,6 +274,49 @@ test('D9: a turn of an auto run may end on a command that still runs', () => {
   assert.match(flatText('skills/handoff/auto-run.md'), /A turn may also end with neither line while a long command runs/);
 });
 
+// ---- Worktrees ----
+
+test('D16: planning asks where to build beside how, in the words the cockpit hears, and links the steps', () => {
+  const skill = flatText('skills/planning/SKILL.md');
+  for (const part of ['header `Where`', "`Where should <the plan's path> be built?`", '`This checkout`', '`New worktree`', '[worktree.md](worktree.md)']) assert.ok(skill.includes(part), part);
+  assert.match(skill, /recommended when the checkout has uncommitted changes or another plan is being built/);
+  assert.match(skill, /in a linked worktree or outside Git/);
+});
+
+test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the move', () => {
+  const text = flatText('skills/planning/worktree.md');
+  const steps = ['git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD', 'info/exclude', '`**Worktree:** .claude/worktrees/<name>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
+  assert.match(text, /named `<name>\.\*`, with the dot/);
+  assert.match(text, /always relative to the main checkout/);
+  assert.match(text, /finished before the turn ends/);
+  assert.match(text, /Commit nothing on the owner's branch/);
+  assert.match(text, /Build <the plan's path> \(dforge:using-dforge\)\./);
+});
+
+test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /a merge, a pull request, or leaving the branch/);
+  const steps = ['Take the Worktree line out', '`ExitWorktree` with `keep`', 'aside', 'git merge', 'ignored files', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
+  assert.match(closing, /On their word/);
+  assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<name>`\)/);
+  assert.match(closing, /before the branch is pushed/);
+  for (const skill of ['using-dforge', 'verifying']) assert.match(flatText(`skills/${skill}/SKILL.md`), /worktree\.md, "Close it"/, skill);
+});
+
+test('D16: a plan is built only where it lives, and a lost worktree is the owner\'s to settle', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md');
+  assert.match(rules, /\*\*Build a plan where it lives\.\*\*/);
+  assert.match(rules, /first line of `git worktree list`/);
+  assert.match(rules, /say where it lives/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /`\*\*Worktree:\*\*` line/);
+  const reconcile = flatText('skills/handoff/reconcile.md');
+  assert.match(reconcile, /no `\.git` in it/);
+  assert.match(reconcile, /infer nothing/);
+  assert.match(reconcile, /the live plan and its Log went with the folder/);
+});
+
 // ---- The auto run ----
 
 test('an approved plan asks once how to build it, in the words the cockpit hears', () => {

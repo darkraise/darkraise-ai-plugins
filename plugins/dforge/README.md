@@ -30,6 +30,16 @@ files and the processes that were left, tells you, and finishes the phase. A pla
 is closed by a clean report, or by you: accept the report or give the plan up,
 and the session writes a `**Closed:**` line in it.
 
+A plan can be built in a Git worktree of its own, so that your checkout stays
+yours: the question that asks how to build it also asks where, and recommends
+`New worktree` when you have uncommitted changes or another plan is being built.
+The session makes `.claude/worktrees/<plan name>` on the branch
+`dforge/<plan name>`, installs the project there and moves into it; your
+uncommitted changes stay behind. The plan lives there from then on, and the copy
+in the main checkout only says where, in its `**Worktree:**` line. Once you
+accept the report you choose a merge, a pull request or leaving the branch, and
+the worktree goes after you have seen which ignored files go with it.
+
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except
@@ -65,7 +75,9 @@ With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
 asked item done and checked and every gate passed; `c` swaps to the closed plans,
 the last one closed first, and back. The plan of an auto run stays among the open
-ones until you dismiss the run. A card's title folds it; `s` opens the settings, `r` reads again. The
+ones until you dismiss the run. For a plan built in a worktree the main checkout's
+card says where, or that the worktree is gone, and none of its phases: they show
+in that checkout's cockpit. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when
 the pane opens at start (Always, With a plan, Never), and show the plans
 folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
@@ -76,7 +88,7 @@ hands off at its next phase end: half by default, 20% to 90% in steps of 5%
 (`-` and `+` in the settings), held one step under the compaction point. The
 cockpit tells the model, with the pane open or closed: a note when the budget
 is not half, and one reminder when the context passes it while a plan is in
-flight (approved, not closed, no report, and a phase marked or a handoff note). What it told
+flight (approved, not closed, no report, built in this checkout, and a phase marked or a handoff note). What it told
 lasts with the conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
@@ -109,8 +121,8 @@ rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 The Plans card and a line under the prompt say what it is doing; a notification
 says when it stops, finishes, or has waited on you for a minute. It stops when
 a session needs something only you have, when you interrupt it, clear the
-conversation or close the terminal, at a usage limit, and at three sessions
-more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
+conversation or close the terminal, when the session leaves the run's checkout, at
+a usage limit, and at three sessions more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
@@ -119,7 +131,8 @@ its turn on a command still running in the background is waited for, 20 minutes
 at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app and Codex have none. One run at a time in a repository.
+the desktop app and Codex have none. One run at a time in a checkout: plans in two
+worktrees can each have one.
 
 The cockpit does only this for a run: it clears the conversation, submits one
 fixed prompt a session, and keeps a small record of the run in the plugin's own

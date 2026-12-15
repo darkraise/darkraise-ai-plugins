@@ -31,6 +31,10 @@ result yourself.
 
 Nothing checks these while you build; the Verify step does.
 
+- **Build a plan where it lives.** Its `**Worktree:**` line names a folder under
+  the main checkout, the first line of `git worktree list`. When that is not
+  the checkout you stand in, do not build here: say where it lives. Only an
+  agent given one phase builds it in its own worktree.
 - **Mark the phase you start.** End its heading in the plan with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
   committed by itself. Uncommitted changes in the checkout at that moment are
@@ -73,7 +77,8 @@ Nothing checks these while you build; the Verify step does.
 When the owner accepts the report or gives the plan up, write
 `**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
 handoff note if there is one. Only the owner closes a plan; one whose report is
-clean is closed without the line.
+clean is closed without the line. A plan built in a worktree also has a branch
+to land: dforge:planning's worktree.md, "Close it".
 
 ## Questions
 
