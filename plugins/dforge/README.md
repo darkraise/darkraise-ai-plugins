@@ -76,9 +76,12 @@ every card folded, and not while Claude Code asks you something. The command's
 text is drawn and never stored.
 
 Each kind of row has its own icon and colour, dark or light by the session's
-theme; a usage bar warms from green to red, a progress bar goes from blue to
-green, and every state also has its own glyph or word. The pane never holds the
-session: it reads after a turn has ended and beside the model's requests.
+theme. A usage bar takes one colour from how near it is to its end, the limit
+or the handoff budget: green, yellow from 50%, orange from 75%, red from 90%
+with ▲ before the figure. The headlines of Context and Account say it too, so a
+folded card warns. A progress bar goes from blue to green, and every state also
+has its own glyph or word. The pane never holds the session: it reads after a
+turn has ended and beside the model's requests.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every

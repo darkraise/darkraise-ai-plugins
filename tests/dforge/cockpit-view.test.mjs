@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-15-dforge-flow.mockgen/mockgen.py --fixture <it>`
+// `python docs/dforge/plans/2026-12-16-dforge-bar-and-cache.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,6 +22,7 @@ import {
   askRows,
   contextCard,
   dueLines,
+  heatOf,
   leftWords,
   noOpenPlansCard,
   noPlansCard,
@@ -259,6 +260,67 @@ test('C10b: many phases', () => {
 
 test('C11: plans left in docs/plans are named', () => {
   assertState('C11', width => ({ cards: [noPlansCard({ oldPlans: 3 }, width)] }));
+});
+
+// ---- The bar that warns (B1-B5) ----
+
+const H = 3_600_000;
+const DAY = 24 * H;
+/** The Account card of the B states: the model alone, no email, with limits as [kind, percent, time left]. */
+const limitsAt = (width, ...limits) => {
+  const card = accountCard({ account: ACCOUNT, engine: { model: 'claude-opus-5-5', effort: null }, remote: null, limits: limits.map(([kind, percent, left]) => ({ kind, percent, resetsAt: NOW + left })), hasReply: true, now: NOW, showLimits: true }, width);
+  // The mockups leave out the email, Remote Control and the folder.
+  return { ...card, rows: card.rows.filter(row => !/dev@example|remote|⌂/.test(text(row))) };
+};
+
+test('B1: usage limits at each step, the whole filled part in one colour', () => {
+  assertState('B1', width => ({
+    cards: [
+      limitsAt(width, ['five_hour', 49, 2 * H], ['seven_day', 50, 3 * DAY]),
+      limitsAt(width, ['five_hour', 74, H], ['seven_day', 75, 2 * DAY]),
+      limitsAt(width, ['five_hour', 12, 4 * H], ['seven_day', 89, DAY]),
+    ],
+  }));
+});
+
+test('B2: usage limits running out: red, with ▲ before the figure and in the headline', () => {
+  assertState('B2', width => ({
+    cards: [limitsAt(width, ['five_hour', 90, 30 * 60_000], ['seven_day', 96, DAY]), limitsAt(width, ['five_hour', 100, 45 * 60_000], ['seven_day', 41, 4 * DAY])],
+  }));
+});
+
+test('B3, B4: the context before, at and past the handoff budget', () => {
+  assertState('B3', width => ({ cards: [240_000, 260_000, 380_000, 440_000].map(tokens => context(tokens, width)) }));
+  assertState('B4', width => ({ cards: [context(490_000, width), context(560_000, width, { due: due(D1) })] }));
+});
+
+test('B5: the headline of a folded card warns', () => {
+  const week = percent => [['five_hour', 12, 4 * H], ['seven_day', percent, DAY]];
+  assertState('B5', width => ({ cards: [...[380_000, 490_000, 560_000].map(tokens => context(tokens, width)), limitsAt(width, ...week(89)), limitsAt(width, ...week(92))] }));
+});
+
+test('A2: each threshold on its two sides, by the rounded figure, for a limit and for the share of the budget', () => {
+  const steps = [[0, 'green'], [49, 'green'], [49.4, 'green'], [49.6, 'yellow'], [50, 'yellow'], [74, 'yellow'], [75, 'orange'], [89, 'orange'], [89.4, 'orange'], [89.6, 'red'], [90, 'red'], [100, 'red'], [130, 'red']];
+  for (const [percent, color] of steps) {
+    assert.equal(heatOf(percent / 100), color, `${percent}%`);
+    const bars = [limitsAt(52, ['seven_day', percent, DAY]).rows[1], context(percent * 4000, 52, { budget: 40, effective: 40 }).rows[0]];
+    for (const bar of bars) {
+      assert.equal(bar.at(-1).color, color, `${percent}%: the figure`);
+      assert.equal(bar.at(-1).text.includes('▲'), color === 'red', `${percent}%: ${bar.at(-1).text}`);
+      assert.equal(cellWidth(text(bar)), 52);
+      for (const one of bar.filter(run => run.text.includes('▰'))) assert.equal(one.color, color, `${percent}%: the filled part`);
+    }
+  }
+});
+
+test('the headline of Account warns only for limits it shows, in its own words without a plan, and when stale', () => {
+  const head = (over, width = 52) => text(account(width, { limits: [{ kind: 'spend_limit', percent: 89.6, resetsAt: null }, { kind: 'seven_day', percent: 41, resetsAt: NOW + DAY }], ...over }).headline);
+  assert.equal(head({}), '▲ spend 90% · Claude Max');
+  assert.equal(head({ showLimits: false }), 'Claude Max');
+  assert.equal(head({ hasReply: false }), 'Claude Max');
+  assert.equal(head({ account: { ...ACCOUNT, plan: null, billing: null } }), '▲ spend 90%');
+  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }), 'stale · ▲ spend 90%');
+  assert.equal(head({}, 36), '▲ spend 90%');
 });
 
 // ---- Plans open, closed and building (P1-P5, V1) ----
@@ -531,11 +593,6 @@ test('the context bar marks the handoff, and the auto-compaction point only when
   assert.equal(bar(930_000).indexOf('◆'), 42);
 });
 
-test('the context bar warms from green to red up to the handoff budget', () => {
-  const color = tokens => contextCard({ context: { tokens, window: M, compactAt: null }, budget: 40, effective: 40, due: null }, 52).rows.at(0).at(-1).color;
-  assert.deepEqual([10_000, 200_000, 300_000, 390_000, 900_000].map(color), ['heat-0', 'heat-4', 'heat-6', 'heat-8', 'heat-8']);
-});
-
 test('an auto-compaction point in the handoff\'s own cell is drawn in the next one', () => {
   for (const [width, compactAt] of [[52, 755_000], [36, 760_000]]) {
     const meter = text(contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget: 75, effective: 75, due: null }, width).rows[0]);
@@ -590,9 +647,9 @@ test('every bar of the cockpit is the one small bar: ▰▱ and a percent, after
 
 test('a stale headline fits beside its title, the least of it dropped', () => {
   const stale = (width, tokens, window = M) => contextCard({ context: { tokens, window, compactAt: null, isStale: true }, budget: 40, effective: 40, due: null }, width);
-  assert.equal(text(stale(52, 450_000).headline), 'stale · 45% of 1M · past budget');
-  assert.equal(text(stale(36, 450_000).headline), 'stale · 45%');
-  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · 60%');
+  assert.equal(text(stale(52, 450_000).headline), 'stale · ▲ 45% of 1M · past budget');
+  assert.equal(text(stale(36, 450_000).headline), 'stale · ▲ 45%');
+  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · ▲ 60%');
   const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
   assert.ok(cellWidth(`▾  ◆ Plans  ${text(card.headline)}`) <= 36, text(card.headline));
   assert.match(text(card.headline), /^stale · all 11 built$/);
