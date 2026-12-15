@@ -1,5 +1,7 @@
-// dforge 6 is skills, prompts and agents: these checks hold the text together.
+// dforge 6 is skills, prompts and agents, plus the cockpit mod for Claude
+// Code: these checks hold the text together and keep the mod in its folders.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -23,6 +25,12 @@ function frontmatter(text) {
   return Object.fromEntries(block[1].split('\n').map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim().replace(/^"|"$/g, '')]));
 }
 const markdown = files(PLUGIN).filter(file => file.endsWith('.md'));
+// The plugin's files as git sees them, tracked or new: a --plugin-dir load
+// lays gitignored type declarations beside the mod, which are not the plugin's.
+const own = () => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '.'], { cwd: PLUGIN, encoding: 'utf8', timeout: 30_000 })
+  .split('\n').filter(Boolean).filter(rel => fs.existsSync(path.join(PLUGIN, rel)));
+// Commands the cockpit mod answers, which a text may name beside the skills and agents.
+const COMMANDS = ['cockpit'];
 
 test('the plugin ships the six skills, each small and named in its frontmatter', () => {
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'skills')).sort(), [...SKILLS].sort());
@@ -35,13 +43,22 @@ test('the plugin ships the six skills, each small and named in its frontmatter',
   }
 });
 
-test('the plugin holds no script, hook or settings: only Markdown and its manifest', () => {
-  const kinds = files(PLUGIN).map(file => path.relative(PLUGIN, file).replace(/\\/g, '/'))
-    .filter(rel => !rel.endsWith('.md') && rel !== '.claude-plugin/plugin.json' && rel !== '.codex-plugin/plugin.json' && !rel.startsWith('LICENSES/'));
+test('the plugin holds no script or settings: Markdown, its manifests, and the cockpit mod in hooks/, types/ and its command', () => {
+  const kinds = own()
+    .filter(rel => !rel.endsWith('.md') && rel !== '.claude-plugin/plugin.json' && rel !== '.codex-plugin/plugin.json' && !rel.startsWith('LICENSES/'))
+    .filter(rel => !rel.startsWith('hooks/') && !rel.startsWith('types/'));
   assert.deepEqual(kinds, []);
+  const extraMarkdown = own().filter(rel => rel.endsWith('.md') && !/^(skills|agents|LICENSES)\//.test(rel) && rel !== 'README.md');
+  assert.deepEqual(extraMarkdown, COMMANDS.filter(name => fs.existsSync(path.join(PLUGIN, `commands/${name}.md`))).map(name => `commands/${name}.md`));
   const manifest = JSON.parse(read('.claude-plugin/plugin.json'));
   assert.equal(manifest.name, 'dforge');
   assert.match(manifest.version, /^6\./);
+});
+
+test('the mod reaches Claude Code only: Codex loads the skills and no hooks', () => {
+  const codex = JSON.parse(read('.codex-plugin/plugin.json'));
+  assert.equal(codex.skills, './skills/');
+  assert.deepEqual(codex.hooks, {});
 });
 
 test('every relative link in the plugin resolves', () => {
@@ -58,7 +75,7 @@ test('every skill and agent a text names exists', () => {
   for (const file of markdown) {
     const text = fs.readFileSync(file, 'utf8');
     for (const [, name] of text.matchAll(/dforge:([a-z][a-z-]*)/g)) {
-      assert.ok(SKILLS.includes(name) || AGENTS.includes(name), `${path.relative(PLUGIN, file)} names dforge:${name}`);
+      assert.ok(SKILLS.includes(name) || AGENTS.includes(name) || COMMANDS.includes(name), `${path.relative(PLUGIN, file)} names dforge:${name}`);
     }
   }
   for (const name of AGENTS) {
@@ -75,6 +92,16 @@ test('the planning skill names each lens panel.md defines, and the panel has a j
   assert.match(read('skills/planning/panel.md'), /^## The judge$/m);
   const skill = read('skills/planning/SKILL.md');
   for (const lens of lenses) assert.ok(skill.includes(`\`${lens}\``), `planning names the ${lens} lens`);
+});
+
+test('the panel is one reviewer over every lens, and a further round only for a lens the judge names', () => {
+  const skill = read('skills/planning/SKILL.md');
+  assert.match(skill, /Dispatch one reviewer\s+\(`dforge:judge-fable`\)/);
+  assert.doesNotMatch(skill, /one reviewer per lens/);
+  assert.match(skill, /A further round/);
+  const panel = read('skills/planning/panel.md');
+  assert.match(panel, /\[<lens>\]/);
+  assert.match(panel, /lenses that need a further\s+round/);
 });
 
 test('the plan template carries what the four steps read', () => {
@@ -99,4 +126,31 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   for (const part of ['## When to hand off', '## Write the note', '## Resume', '.handoff.md']) assert.ok(handoff.includes(part), part);
   assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Hand off instead of filling the context\.\*\*[\s\S]*dforge:handoff/);
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
+});
+
+test('the cockpit reads what the skills write: a built phase is marked (done), the report is <plan>.verify.md', () => {
+  assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Commit each phase\*\*[^\n]*\n?[^\n]*`\(done\)`/);
+  assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>\n]*`\(done\)`[^>\n]*>/);
+  assert.match(read('skills/verifying/SKILL.md'), /Write the report next to the plan as `<plan>\.verify\.md`/);
+});
+
+test('the skills and the cockpit share one plans folder and one handoff budget', async () => {
+  const { PLANS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const planning = read('skills/planning/SKILL.md');
+  const handoff = read('skills/handoff/SKILL.md');
+  const using = read('skills/using-dforge/SKILL.md');
+  assert.ok(planning.includes(`\`${PLANS_FOLDER}/\``), `planning writes plans to ${PLANS_FOLDER}/`);
+  assert.ok(handoff.includes(`\`${PLANS_FOLDER}/2026-05-02-export.handoff.md\``), `the handoff example sits in ${PLANS_FOLDER}/`);
+  for (const [name, text] of [['planning', planning], ['handoff', handoff]]) assert.doesNotMatch(text, /`docs\/plans\//, `${name} names the old folder`);
+  for (const [name, text] of [['handoff', handoff], ['using-dforge', using]]) {
+    const flat = text.replace(/\s+/g, ' ');
+    assert.ok(flat.includes("past the handoff budget: half the window unless the cockpit's note names another"), `${name} names the budget`);
+    assert.doesNotMatch(flat, /about half its window/, `${name} keeps the old line`);
+  }
+});
+
+test('A2: the cockpit command and the hooks description name no log', () => {
+  const command = frontmatter(read('commands/cockpit.md')).description;
+  const hooks = JSON.parse(read('hooks/hooks.json')).description;
+  for (const [name, text] of [['commands/cockpit.md', command], ['hooks.json', hooks]]) assert.doesNotMatch(text, /\blog\b/i, `${name}: ${text}`);
 });

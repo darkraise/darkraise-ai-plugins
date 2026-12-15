@@ -1,0 +1,134 @@
+// The cockpit mod's $.state contract. Plan, Handoff and Report are the
+// shapes hooks/cockpit/model.mjs returns (its .d.mts says the same).
+
+export type Plan = {
+  title: string
+  asks: number
+  panel: { confirmed: number; refuted: number } | 'done' | null
+  approved: string | null
+  phases: { n: number; name: string; done: boolean }[] | null
+  marked: boolean
+  sessions: { k: number; phases: number[] | 'verify' }[]
+  problems: string[]
+}
+
+export type Handoff = { n: number | null; date: string | null; next: string | null; done: number; notVerified: number; gaps: number }
+
+export type Report =
+  | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number } }
+  | { error: string }
+
+/** The cards, the settings, or the settings' Reset question. */
+export type CockpitView = 'cards' | 'settings' | 'reset'
+
+export type OpenAtStart = 'never' | 'with-plan' | 'always'
+
+export type CockpitCard = 'account' | 'context' | 'plans' | 'verify' | 'repo'
+
+export type CockpitOptions = {
+  /** The cards not shown: a card added later shows. */
+  hidden: CockpitCard[]
+  /** Whether the Account card shows the usage limits. */
+  limits: boolean
+  openAtStart: OpenAtStart
+  collapsed: CockpitCard[]
+  /** The handoff budget, percent of the context window: 20–90 in steps of 5. */
+  budget: number
+}
+
+export type CockpitShown = {
+  /** The plan's path from the repository root, with forward slashes. */
+  path: string
+  plan: Plan | null
+  /** Why the plan could not be read; its last reading stays in `plan`. */
+  error: string | null
+  note: Handoff | null
+  /** The note could not be read again: `note` is its last reading. */
+  isNoteStale?: boolean
+  report: Report | null
+  reportPath: string | null
+}
+
+export type CockpitSnapshot = {
+  /** The plans in docs/dforge/plans, in the switcher's order. */
+  plans: string[]
+  /** The plans whose report has no not-verified or gap row: the switcher marks them ✓. */
+  finished: string[]
+  shown: CockpitShown | null
+  /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
+  oldPlans: number
+  /** The folder or the shown plan could not be read: the reading is the last one. */
+  isStale: boolean
+}
+
+export type CockpitContext = {
+  tokens?: number
+  window: number
+  compactAt: number | null
+  /** The last read failed: the figures are the ones before, drawn stale. */
+  isStale?: boolean
+}
+
+export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
+
+/** The rate limits, and whether a reply came this session (before one, none are known). */
+export type CockpitUsage = { limits: CockpitLimit[]; hasReply: boolean }
+
+/** The account file's reading (hooks/cockpit/account.mjs's accountFrom). */
+export type CockpitAccount = {
+  isRead: boolean
+  hasLogin: boolean
+  email: string | null
+  plan: string | null
+  name: string | null
+  organization: string | null
+  role: string | null
+  billing: string | null
+  key: string
+  color: string
+  /** The last read failed: the reading is the one before, drawn stale. */
+  isStale?: boolean
+}
+
+export type CockpitEngine = { model: string | null; effort: string | null }
+
+export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
+
+export type CockpitRepo = {
+  repo: {
+    name: string
+    branch?: string | null
+    revision?: string | null
+    unpublished?: number
+    counts?: Record<'conflict' | 'modified' | 'added' | 'deleted' | 'untracked', number>
+  } | null
+  state: 'reading' | 'none' | 'untrusted' | null
+  /** The last read failed: the reading is the one before, drawn stale. */
+  failed: boolean
+}
+
+/**
+ * What the model was told of the handoff budget (UX-10), kept with the
+ * transcript: whether the reminder was told since the context was last at or
+ * under the budget, and the budget last noted (null: none, read as half).
+ */
+export type CockpitHandoff = { told: boolean; noted: number | null }
+
+declare module 'claude-code' {
+  interface PluginState {
+    dforge: {
+      view: CockpitView
+      plan: string | null
+      snapshot: Shaped<CockpitSnapshot | null>
+      options: Shaped<CockpitOptions>
+      context: CockpitContext | null
+      usage: CockpitUsage
+      account: CockpitAccount | null
+      engine: CockpitEngine | null
+      remote: CockpitRemote
+      repo: CockpitRepo | null
+      minute: number
+      handoff: CockpitHandoff
+    }
+  }
+}

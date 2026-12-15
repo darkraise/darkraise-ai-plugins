@@ -1,0 +1,330 @@
+// The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
+// plugins/dforge/hooks/cockpit/mockups-2.fixture.mjs (the plugin test reads it too):
+// `python docs/dforge/plans/2026-12-15-dforge-cockpit-2.mockgen/mockgen.py --fixture <it>`
+// writes it from the generator of the approved mockups.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
+import { parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import {
+  accountCard,
+  contextCard,
+  dueLines,
+  noPlansCard,
+  plansCard,
+  repoCard,
+  switcherText,
+  verifyCard,
+  withoutControls,
+  wrap,
+  wrapRuns,
+} from '../../plugins/dforge/hooks/cockpit/view.mjs';
+
+const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
+const D1 = fixture('export-csv.md');
+const D1u = D1.replace(/ \(done\)/g, '');
+const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
+const D4 = fixture('importer-rework.md');
+const D5 = fixture('not-approved.md');
+const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
+const text = runs => runs.map(one => one.text).join('');
+
+test('the switcher names the place, and ✓ after a finished plan', () => {
+  assert.equal(switcherText(0, 0), 'no plan');
+  assert.equal(switcherText(0, 1), 'plan 1 of 1');
+  assert.equal(switcherText(1, 3), '2 of 3');
+  assert.equal(switcherText(1, 3, true), '2 of 3 ✓');
+  assert.equal(switcherText(0, 1, true), 'plan 1 of 1 ✓');
+});
+
+test('wrap keeps whole words and never returns an empty row', () => {
+  assert.deepEqual(wrap('one two three', 7), ['one two', 'three']);
+  assert.deepEqual(wrap('', 10), []);
+  assert.deepEqual(wrap('averyveryverylongword x', 5), ['averyveryverylongword', 'x']);
+});
+
+// ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
+
+const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups-2.fixture.mjs');
+const SIZES = [[56, 52], [40, 36]];
+// The mockups' classes for the colours a run names; the account colour of ~/.claude is "p".
+const LOOK = { yellow: 'y', warning: 'y', cyan: 'c', green: 'g', success: 'g', red: 'r', error: 'r', magenta: 'm', blue: 'b', gray: 'gr', '#ff8700': 'o', '#ffaf5f': 'p' };
+const classOf = run => [run.dim ? 'd' : run.color ? (LOOK[run.color] ?? run.color) : '', run.bold ? 'bold' : ''].filter(Boolean).join(' ');
+
+// Cells of one class joined into one run, so where a run splits does not count.
+// The ellipsis of a cut row compares by its glyph alone: the mockups draw it in
+// the cut run's colour, runsCut dims it.
+function merged(pairs) {
+  const out = [];
+  for (const [text, look] of pairs) {
+    for (const char of text) {
+      const cls = char === '…' ? '…' : look;
+      const last = out[out.length - 1];
+      if (last && last[1] === cls) last[0] += char;
+      else out.push([char, cls]);
+    }
+  }
+  return out;
+}
+const drawn = runs => merged(runs.map(run => [run.text, classOf(run)]));
+
+function assertCard(card, mock, label) {
+  assert.equal(card.title, mock.title, `${label}: title`);
+  assert.equal(LOOK[card.color] ?? card.color, mock.color, `${label} ${mock.title}: frame colour`);
+  assert.deepEqual(drawn(card.headline), merged(mock.head), `${label} ${mock.title}: headline`);
+  if (!mock.collapsed) assert.deepEqual(card.rows.map(drawn), mock.rows.map(merged), `${label} ${mock.title}: rows`);
+  for (const row of card.rows) assert.ok(cellWidth(row.map(run => run.text).join('')) <= Number(label.split('@')[1]) - 4, `${label}: a row too wide`);
+}
+
+/** Compares the cards (and the header's place) a state draws with its mockup at both widths. */
+function assertState(key, make) {
+  for (const [outer, width] of SIZES) {
+    const label = `${key}@${outer}`;
+    const mock = MOCK[key][String(outer)];
+    const { header, cards } = make(width);
+    const mockCards = mock.filter(one => one.kind === 'card');
+    const mockHeader = mock.find(one => one.kind === 'header');
+    assert.equal(cards.length, mockCards.length, `${label}: card count`);
+    cards.forEach((card, i) => assertCard(card, mockCards[i], label));
+    if (mockHeader) assert.equal(header, mockHeader.place, `${label}: header`);
+  }
+}
+
+const HOME = 'C:/Users/dev';
+const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
+const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
+const ENGINE = { model: 'claude-opus-5-5[1m]', effort: 'high' };
+const REMOTE_ON = { clients: [], setting: 'true' };
+const LIMITS_2 = [
+  { kind: 'seven_day', percent: 41, resetsAt: NOW + 421_200_000 },
+  { kind: 'five_hour', percent: 22, resetsAt: NOW + 9_900_000 },
+];
+const account = (width, over = {}) =>
+  accountCard({ account: ACCOUNT, engine: ENGINE, remote: REMOTE_ON, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
+
+const M = 1_000_000;
+const context = (tokens, width, over = {}) => contextCard({ context: { tokens, window: M, compactAt: null }, budget: 50, effective: 50, due: null, ...over }, width);
+
+const PATH = 'docs/dforge/plans/2026-12-10-export-csv.md';
+const VERIFY_PATH = 'docs/dforge/plans/2026-12-10-export-csv.verify.md';
+const plans = (text, width, over = {}) => plansCard({ plan: parsePlan(text), path: PATH, note: null, error: null, last: null, ...over }, width);
+
+const SESSION_REPO = { root: 'C:/src/orders', remote: 'https://github.com/acme/orders.git', internal: false, name: null };
+const detect = over => ({ vcs: 'git', root: 'C:/src/orders', mainRoot: null, revision: 'a1b2c3d4e5f60718', branch: 'feat/export-csv', defaultBranch: 'main', remote: SESSION_REPO.remote, ...over });
+const changes = counts => Object.entries(counts).flatMap(([state, n]) => Array.from({ length: n }, (_, i) => ({ path: `${state}-${i}`, state })));
+const DIRTY = repoFrom(SESSION_REPO, detect(), { changes: changes({ modified: 2, added: 1, untracked: 1 }), unpublished: 3 });
+const repo = (width, reading = DIRTY, failed = false) => repoCard({ ...reading, failed }, width);
+const CLEAN = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: [], unpublished: 0 });
+
+const due = (text, report = null) => dueLines(parsePlan(text), report);
+
+test('C1: no plan, before the first reply', () => {
+  assertState('C1', width => ({
+    header: switcherText(0, 0),
+    cards: [account(width, { limits: [], hasReply: false }), contextCard({ context: null, budget: 50, effective: 50, due: null }, width), noPlansCard({ oldPlans: 0 }, width), repo(width, CLEAN)],
+  }));
+});
+
+test('C2: building, at 380k with a 50% budget', () => {
+  assertState('C2', width => ({
+    header: switcherText(0, 2),
+    cards: [account(width), context(380_000, width), plans(D1, width, { note: NOTE }), verifyCard({ report: null, reportPath: null }, width), repo(width)],
+  }));
+});
+
+test('C3: past a 40% budget, compaction at 65%', () => {
+  assertState('C3', width => ({
+    cards: [context(450_000, width, { context: { tokens: 450_000, window: M, compactAt: 650_000 }, budget: 40, effective: 40, due: due(D1) }), plans(D1, width, { note: NOTE })],
+  }));
+});
+
+test('C3u: past the budget with an unmarked plan and a note', () => {
+  assertState('C3u', width => ({ cards: [context(560_000, width, { due: due(D1u) }), plans(D1u, width, { note: NOTE })] }));
+});
+
+test('C3b: past the budget, all built and no report', () => {
+  assertState('C3b', width => ({ cards: [context(560_000, width, { due: due(D3a) }), plans(D3a, width)] }));
+});
+
+test('C3n: past the budget with no plan in flight draws no due line', () => {
+  assertState('C3n', width => ({ cards: [context(560_000, width)] }));
+});
+
+test('C3w: a 200k window, the budget set above compaction is held under it', () => {
+  const effective = effectiveBudget(90, 80);
+  assert.equal(effective, 75);
+  assertState('C3w', width => ({
+    cards: [contextCard({ context: { tokens: 120_000, window: 200_000, compactAt: 160_000 }, budget: 90, effective, due: null }, width)],
+  }));
+});
+
+const REPORT_TEXT = fixture('export-csv.verify.md');
+const FAILED_GATE = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
+
+test('C4: all built, verified with a gap and a failed gate', () => {
+  assertState('C4', width => ({ cards: [plans(D3a, width), verifyCard({ report: FAILED_GATE, reportPath: VERIFY_PATH }, width)] }));
+});
+
+test('C5: an unmarked plan, and an older one with no phases, not approved', () => {
+  assertState('C5', width => ({
+    cards: [plans(D1u, width), plans(D5, width, { path: 'docs/dforge/plans/2026-11-02-importer.md' })],
+  }));
+});
+
+test('C6: the shown plan cannot be read: the error leads its last reading', () => {
+  assertState('C6', width => ({
+    header: switcherText(0, 2),
+    cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
+  }));
+});
+
+test('C7: no claude.ai login with a spend limit; a phone and no limits; no account file', () => {
+  const noLogin = accountFrom({ numStartups: 3 }, 'D:\\work\\.claude-api\\', HOME);
+  const team = accountFrom({ oauthAccount: { emailAddress: 'a.very.long.address.for.the.worst.case@example-company.com', planDisplayName: 'Claude Team' } }, '', HOME);
+  const unread = accountFrom(null, '', HOME);
+  assertState('C7', width => ({
+    cards: [
+      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: { clients: [], setting: 'false' }, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
+      account(width, { account: team, engine: null, remote: { clients: [{ surface: 'mobile' }], setting: 'false' }, limits: [] }),
+      account(width, { account: unread, engine: null, remote: { clients: [], setting: null }, limits: [], hasReply: false }),
+    ],
+  }));
+});
+
+test('C8: clean, a detached head with a conflict, a failed read kept, reading, not a repository, untrusted', () => {
+  const conflict = repoFrom(SESSION_REPO, detect({ branch: null }), { changes: changes({ conflict: 1, modified: 3 }), unpublished: 0 });
+  assertState('C8', width => ({
+    cards: [
+      repo(width, CLEAN),
+      repo(width, conflict),
+      repo(width, DIRTY, true),
+      repo(width, repoFrom(SESSION_REPO, undefined, undefined)),
+      repo(width, repoFrom(null, null, null)),
+      repo(width, repoFrom(SESSION_REPO, detect(), { unknown: 'untrusted workspace' })),
+    ],
+  }));
+});
+
+test('C9: collapsed cards keep their title and headline; a finished plan has ✓ after its place', () => {
+  assertState('C9', width => ({ header: switcherText(1, 2, true), cards: [account(width), context(380_000, width), repo(width)] }));
+});
+
+const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
+  changes: changes({ modified: 128, untracked: 4 }),
+  unpublished: 12,
+});
+
+test('C10: the worst case: a long title, 11 phases, a long branch', () => {
+  assertState('C10', width => ({
+    header: switcherText(1, 3),
+    cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md' }), repo(width, LONG_BRANCH)],
+  }));
+});
+
+const THIRTY = D1.replace('# Export orders to CSV', '# A long migration')
+  .replace(/## Phases[\s\S]*?## Sessions/, `## Phases\n\n${Array.from({ length: 30 }, (_, i) => `### Phase ${i + 1}: Step ${i + 1}${i < 12 ? ' (done)' : ''}\n`).join('\n')}\n## Sessions`)
+  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phases 1-3 · Session 2: phases 4-7 · Session 3: phases 8-11 · Session 4: phases 12-15 · Session 5: phases 16-19 · Session 6: phases 20-23 · Session 7: phases 24-27 · Session 8: phases 28-30 · Session 9: Verify');
+
+test('C10b: more phases than the bar has segments turns it proportional', () => {
+  assertState('C10b', width => ({ cards: [plans(THIRTY, width)] }));
+});
+
+test('C11: plans left in docs/plans are named', () => {
+  assertState('C11', width => ({ cards: [noPlansCard({ oldPlans: 3 }, width)] }));
+});
+
+test('dueLines: after the current phase, at the end of an unmarked one, before Verify; none once reported or unapproved', () => {
+  assert.deepEqual(due(D1), ['Hand off after phase 3.', 'Commit, then run dforge:handoff.']);
+  assert.deepEqual(due(D1u), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);
+  assert.deepEqual(due(D3a), ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.']);
+  assert.equal(due(D3a, parseReport(REPORT_TEXT)), null);
+  assert.equal(due(D5), null);
+  // Approved with no phases: in flight by its note, so due at the end of the phase in hand.
+  assert.deepEqual(dueLines({ ...parsePlan(D5), approved: '2026-12-10' }, null), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);
+});
+
+const rowTexts = card => card.rows.map(text);
+
+test('a budget of 20% with compaction at or under it says compaction comes first', () => {
+  const card = (compactAt, budget = 20) => contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget, effective: effectiveBudget(budget, compactAt / 10_000), due: null }, 52);
+  assert.equal(rowTexts(card(180_000)).at(-1), 'compaction first, at 18%');
+  assert.equal(rowTexts(card(200_000)).at(-1), 'compaction first, at 20%');
+  assert.equal(rowTexts(card(650_000, 50)).at(-1), '100k / 1M · budget 500k · 400k left');
+});
+
+test('a compaction point in the budget\'s own cell is drawn in the next one', () => {
+  for (const [width, compactAt] of [[52, 755_000], [36, 760_000]]) {
+    const meter = text(contextCard({ context: { tokens: 100_000, window: M, compactAt }, budget: 75, effective: 75, due: null }, width).rows[0]);
+    assert.equal(cellWidth(meter), width);
+    assert.equal(meter.indexOf('◆'), meter.indexOf('┃') + 1);
+  }
+});
+
+test('more gates than a row holds wrap, every dot and the count kept', () => {
+  for (const width of [52, 36]) {
+    for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
+      const card = verifyCard({ report: { rows: [], gates: { pass, fail } }, reportPath: 'docs/dforge/plans/x.verify.md' }, width);
+      const rows = rowTexts(card);
+      const gates = rows.slice(rows.findIndex(row => row.startsWith('Gates ')));
+      assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
+      assert.equal([...gates.join('')].filter(ch => ch === '✗').length, fail);
+      assert.ok(gates.at(-1).endsWith(`${pass} of ${pass + fail} pass`), gates.at(-1));
+      assert.ok(gates.every(row => cellWidth(row) <= width && !row.includes('…')));
+    }
+  }
+});
+
+test('a stale headline fits beside its title, the least of it dropped', () => {
+  const stale = (width, tokens, window = M) => contextCard({ context: { tokens, window, compactAt: null, isStale: true }, budget: 40, effective: 40, due: null }, width);
+  assert.equal(text(stale(52, 450_000).headline), 'stale · 45% of 1M · past budget');
+  assert.equal(text(stale(36, 450_000).headline), 'stale · 45% of 1M');
+  assert.equal(text(stale(36, 120_000, 200_000).headline), 'stale · 60% of 200k');
+  const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
+  assert.ok(cellWidth(`▾ Plans ${text(card.headline)}`) <= 36, text(card.headline));
+  assert.match(text(card.headline), /^stale · all 11 built$/);
+});
+
+test('Account draws at any width the pane allows, a spend limit included', () => {
+  for (const width of [10, 12, 20]) {
+    for (const kind of ['spend_limit', 'five_hour']) account(width, { limits: [{ kind, percent: 64, resetsAt: NOW + 1000 }] });
+  }
+});
+
+test('the budget held at 20% when compaction comes first says so', () => {
+  const card = contextCard({ context: { tokens: 100_000, window: M, compactAt: 240_000 }, budget: 50, effective: effectiveBudget(50, 24), due: null }, 52);
+  assert.equal(card.rows.at(-1).map(run => run.text).join(''), '50% held at 20%: compaction first');
+  assert.equal(card.rows[0].find(run => run.text === '┃') !== undefined, true);
+});
+
+test('wrapRuns splits a row at its " · " separators, keeping the separator\'s look', () => {
+  const runs = [{ text: 'one two' }, { text: ' · ', dim: true }, { text: 'three', color: 'green' }, { text: ' · ', dim: true }, { text: 'four' }];
+  assert.deepEqual(wrapRuns(runs, 40), [runs]);
+  assert.deepEqual(wrapRuns(runs, 15), [[runs[0], runs[1], runs[2]], [runs[4]]]);
+  assert.deepEqual(wrapRuns(runs, 5), [[runs[0]], [runs[2]], [runs[4]]]);
+});
+
+test('withoutControls strips escape sequences, control characters and bidi overrides', () => {
+  assert.equal(withoutControls('a\u001b[31mred\u001b[0m b'), 'ared b');
+  assert.equal(withoutControls('title\u001b]0;pwned\u0007 end'), 'title end');
+  assert.equal(withoutControls('safe\u202Etxt.exe\u2066x\u2069'), 'safetxt.exex');
+  assert.equal(withoutControls('tab\there\r\n'), 'tabhere');
+  assert.equal(withoutControls('Ünïcode · ✓ 漢字'), 'Ünïcode · ✓ 漢字');
+});
+
+test('control characters in a plan, a note, an email and a branch never reach a card', () => {
+  const evil = '\u001b[2J\u202E';
+  const plan = parsePlan(D1.replace('# Export orders to CSV', `# Export${evil} orders`));
+  const text = card => [...card.headline, ...card.rows.flat()].map(run => run.text).join('\n');
+  const bad = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+  assert.doesNotMatch(text(plansCard({ plan, path: PATH, note: { ...NOTE, next: `go${evil}` }, error: null, last: null }, 52)), bad);
+  const who = accountFrom({ oauthAccount: { emailAddress: `x${evil}@y.z`, planDisplayName: `Max${evil}` } }, '', HOME);
+  assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: REMOTE_ON, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
+  const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
+  assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
+});

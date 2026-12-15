@@ -44,11 +44,13 @@ Nothing checks these while you build; the Verify step does.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask.
-- **Commit each phase** with a normal commit message.
+- **Commit each phase** with a normal commit message, and in the same commit
+  end the phase's heading in the plan with `(done)`.
 - **Hand off instead of filling the context.** At the end of a phase, when the
-  plan's sessions break there or the context is past about half its window,
-  run dforge:handoff and stop. The next fresh session resumes from the note;
-  do not lean on the host's compaction to carry a long build.
+  plan's sessions break there or the context is past the handoff budget: half
+  the window unless the cockpit's note names another, run dforge:handoff and
+  stop. The next fresh session resumes from the note; do not lean on the
+  host's compaction to carry a long build.
 
 ## Questions
 
