@@ -43,6 +43,8 @@ export type CockpitShown = {
   /** Why the plan could not be read; its last reading stays in `plan`. */
   error: string | null
   note: Handoff | null
+  /** The note could not be read again: `note` is its last reading. */
+  isNoteStale?: boolean
   report: Report | null
   reportPath: string | null
 }
@@ -63,6 +65,8 @@ export type CockpitContext = {
   tokens?: number
   window: number
   compactAt: number | null
+  /** The last read failed: the figures are the ones before, drawn stale. */
+  isStale?: boolean
 }
 
 export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
@@ -82,6 +86,8 @@ export type CockpitAccount = {
   billing: string | null
   key: string
   color: string
+  /** The last read failed: the reading is the one before, drawn stale. */
+  isStale?: boolean
 }
 
 export type CockpitEngine = { model: string | null; effort: string | null }

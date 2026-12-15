@@ -149,6 +149,9 @@ export function wrapRuns(runs, width) {
   return rows;
 }
 
+// The headline of a card that could not be refreshed: its reading is the last one (D6).
+const staleHead = headline => [run('stale', LOUD), ...(headline === '' ? [] : Array.isArray(headline) ? [dim(SEPARATOR), ...headline] : [dim(`${SEPARATOR}${headline}`)])];
+
 const cutText = (text, width) => runsCut([{ text }], width).map(one => one.text).join('');
 
 // ---- Account ----
@@ -163,9 +166,11 @@ function limitRows(limit, now, width) {
   const labelWidth = Math.max(4, cellWidth(label) + 1);
   const elapsed = windowElapsed(limit.kind, limit.resetsAt, now);
   const marks = elapsed === null ? [] : [{ at: elapsed, glyph: '┊', name: 'elapsed' }];
+  // A pane too narrow for a track keeps the label and the percent.
+  const room = width - labelWidth - 6;
   const meter = [
     run(label.padEnd(labelWidth)),
-    ...trackRuns(track(limit.percent / 100, width - labelWidth - 6, marks), color, { elapsed: 'gray' }),
+    ...(room > 0 ? trackRuns(track(limit.percent / 100, room, marks), color, { elapsed: 'gray' }) : []),
     run(`${Math.round(limit.percent)}%`.padStart(6), { color }),
   ];
   if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [meter];
@@ -179,7 +184,8 @@ function limitRows(limit, now, width) {
 /**
  * The Account card (C1, C2, C7): the email, the model and effort, Remote
  * Control, the config folder and the usage limits. Framed in the account's
- * colour, gray without a claude.ai login.
+ * colour, gray without a claude.ai login. `account.isStale` says the last
+ * reread failed.
  */
 export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width) {
   const color = account.email ? account.color : 'gray';
@@ -201,16 +207,17 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     }
   }
   const headline = account.plan ?? billingLabel(account.billing) ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
-  return card('account', headline, rows, width, color);
+  return card('account', account.isStale ? staleHead(headline) : headline, rows, width, color);
 }
 
 // ---- Context ----
 
-/** The context meter: the fill, the budget ┃, the compaction point ◆ when it comes first. */
+/** The context meter: the fill, the budget ┃ and the compaction point ◆, in the next cell when they share one. */
 export function budgetMeterRuns({ tokens, window, compactAt }, effective, width) {
   const filled = Math.round((tokens / window) * width);
   const mark = Math.floor((effective * width) / 100);
-  const compact = typeof compactAt === 'number' && compactAt < window ? Math.min(width - 1, Math.round((compactAt / window) * width)) : -1;
+  let compact = typeof compactAt === 'number' && compactAt < window ? Math.min(width - 1, Math.round((compactAt / window) * width)) : -1;
+  if (compact === mark && compactAt > (effective * window) / 100) compact += 1;
   const cells = [];
   for (let i = 0; i < width; i += 1) {
     if (i === mark) cells.push(run('┃', YELLOW));
@@ -228,7 +235,7 @@ export function budgetMeterRuns({ tokens, window, compactAt }, effective, width)
 
 /** What the session should do past the budget with this plan in hand; null when nothing is due. */
 export function dueLines(plan, report) {
-  if (plan.approved === null || report !== null || !plan.phases || plan.phases.length === 0) return null;
+  if (plan.approved === null || report !== null) return null;
   const current = currentPhase(plan.phases);
   if (current === 'built') return ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.'];
   return [typeof current === 'number' ? `Hand off after phase ${current}.` : 'Hand off at the end of this phase.', 'Commit, then run dforge:handoff.'];
@@ -251,8 +258,10 @@ export function contextCard({ context, budget, effective, due }, width) {
   const note = isPast ? `${kTokens(tokens - line)} over` : `${kTokens(line - tokens)} left`;
   rows.push(...(cellWidth(`${used} · ${note}`) <= width ? [[run(`${used} · ${note}`)]] : [[run(used)], [run(note)]]));
   if (budget !== effective) rows.push([dim(`${budget}% held at ${effective}%: compaction first`)]);
+  else if (typeof context.compactAt === 'number' && context.compactAt <= line) rows.push([dim(`compaction first, at ${Math.round((context.compactAt / window) * 100)}%`)]);
   const headline = `${Math.round((tokens / window) * 100)}% of ${windowLabel(window)}${isPast ? ' · past budget' : ''}`;
-  return card('context', isPast ? [run(headline, LOUD)] : headline, rows, width, isPast ? 'yellow' : 'cyan');
+  const head = isPast ? [run(headline, LOUD)] : headline;
+  return card('context', context.isStale ? staleHead(head) : head, rows, width, isPast ? 'yellow' : 'cyan');
 }
 
 // ---- Plans ----
@@ -334,9 +343,10 @@ function noteRows(note, width) {
 /**
  * The Plans card (C2–C6, C10): the plan, a rule, its phase bar and phases,
  * then a rule and its handoff note. When the shown plan cannot be read,
- * `error` leads `last`, the reading kept.
+ * `error` leads `last`, the reading kept; `isNoteStale` says the note's last
+ * reread failed.
  */
-export function plansCard({ plan, path, note, error, last }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -346,7 +356,7 @@ export function plansCard({ plan, path, note, error, last }, width) {
   }
   if (shown) rows.push(...planRows(shown, path, width));
   if (note) rows.push(...noteRows(note, width));
-  const headline = error ? [run('stale', LOUD), run(' · could not read', RED)] : plansHeadline(shown, width);
+  const headline = error ? [run('stale', LOUD), run(' · could not read', RED)] : isNoteStale ? staleHead(plansHeadline(shown, width)) : plansHeadline(shown, width);
   return card('plans', headline, rows, width);
 }
 
@@ -362,6 +372,29 @@ export function noPlansCard({ oldPlans }, width) {
 
 // ---- Verify ----
 
+// "Gates", a dot per gate and the count: on one row when they fit, else the
+// dots wrap under each other and the count stays whole.
+function gateRows({ gatesPass, gatesTotal }, width) {
+  const dots = Array.from({ length: gatesTotal }, (_, i) => (i < gatesPass ? run('●', GREEN) : run('✗', RED)));
+  const rows = [[run('Gates ')]];
+  let isFirst = true;
+  let used = 6;
+  for (const one of dots) {
+    if (used + (isFirst ? 1 : 2) > width) {
+      rows.push([run('      ')]);
+      isFirst = true;
+      used = 6;
+    }
+    rows[rows.length - 1].push(isFirst ? one : { ...one, text: ` ${one.text}` });
+    used += isFirst ? 1 : 2;
+    isFirst = false;
+  }
+  const count = ` ${gatesPass} of ${gatesTotal} pass`;
+  if (used + cellWidth(count) > width) rows.push([run(`     ${count}`)]);
+  else rows[rows.length - 1].push(run(count));
+  return rows;
+}
+
 /** The Verify card (C2, C4): the bar of results with its legend, and a dot per gate. */
 export function verifyCard({ report, reportPath }, width) {
   if (report === null) return card('verify', 'not run', [[dim('No report next to the plan yet.')]], width);
@@ -376,15 +409,7 @@ export function verifyCard({ report, reportPath }, width) {
   rows.push([run('█ ', GREEN), run(`${summary.done} done and checked`)]);
   if (summary.notVerified > 0) rows.push([run('▒ ', YELLOW), run(`${summary.notVerified} not verified: ${items('not verified')}`)]);
   if (summary.gap > 0) rows.push([run('× ', RED), run(`${summary.gap} ${summary.gap === 1 ? 'gap' : 'gaps'}: ${items('gap')}`)]);
-  if (summary.gatesTotal > 0) {
-    const fails = summary.gatesTotal - summary.gatesPass;
-    rows.push([
-      run('Gates '),
-      run(Array(summary.gatesPass).fill('●').join(' '), GREEN),
-      run(`${summary.gatesPass > 0 && fails > 0 ? ' ' : ''}${Array(fails).fill('✗').join(' ')}`, RED),
-      run(` ${summary.gatesPass} of ${summary.gatesTotal} pass`),
-    ]);
-  }
+  if (summary.gatesTotal > 0) rows.push(...gateRows(summary, width));
   return card('verify', `${summary.done} of ${summary.total} checked`, rows, width);
 }
 

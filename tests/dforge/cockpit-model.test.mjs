@@ -186,6 +186,13 @@ test('a lone item that starts None, Nothing or n/a counts 0, a word that only be
   assert.equal(parseHandoff(note('Nonetheless the export is slow.')).gaps, 1);
 });
 
+test('a None known item beside others is not counted; an item that says what none of something did is', () => {
+  const note = (...gaps) => ['# X handoff 1 — 2026-12-01', '## Gaps against the ask', ...gaps.map(gap => `- ${gap}`)].join('\n');
+  assert.equal(parseHandoff(note('None known. Every asked item is built.', 'The budget is held only once a breakdown was read.')).gaps, 1);
+  assert.equal(parseHandoff(note('Nothing.', 'n/a', 'One gap.')).gaps, 1);
+  assert.equal(parseHandoff(note('None of the exports stream.', 'Dates sort as text.')).gaps, 2);
+});
+
 test('a file that starts with a byte-order mark reads as one without', () => {
   assert.equal(parsePlan('\uFEFF# Export orders\n\n**Asked:** 1. a 2. b\n').title, 'Export orders');
   assert.equal(parseHandoff('\uFEFF# X handoff 2 — 2026-12-02\n').n, 2);
