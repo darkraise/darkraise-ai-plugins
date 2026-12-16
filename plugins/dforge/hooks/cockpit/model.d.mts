@@ -18,8 +18,6 @@ export type Handoff = { n: number | null; date: string | null; next: string | nu
 export type Report = { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } } | { error: string }
 export type ReportSummary = { done: number; notVerified: number; gap: number; total: number; gatesPass: number; gatesOnCi: number; gatesTotal: number; finished: boolean }
 export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; report?: object | null }
-/** `closedOn` is the day on the Closed line; `closedAt` when the plan, or the report that closed it, was written. */
-export type ClosedEntry = { path: string; closedOn: string | null; closedAt: number }
 
 export function isPlan(name: string, head: string): boolean
 export function parsePlan(text: string): Plan
@@ -37,7 +35,6 @@ export function findReport(planName: string, entries: string[], heads: Record<st
 export function parseReport(text: string): Report
 export function reportSummary(report: Exclude<Report, { error: string }>): ReportSummary
 export function isClosed(plan: Plan, report: Report | null): boolean
-export function closedOrder(plans: ClosedEntry[]): string[]
 export function planOrder(plans: PlanEntry[]): string[]
 export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean): boolean
 export const PLANS_FOLDER: string

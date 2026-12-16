@@ -296,18 +296,6 @@ export function isClosed(plan, report) {
 }
 
 /**
- * The closed plans, the last one closed first: by the day on the Closed line,
- * or that of the report that closed it, then by when the file that says so was written.
- */
-export function closedOrder(plans) {
-  // The Closed line has the owner's day, so a report's is read on the same clock.
-  const two = n => String(n).padStart(2, '0');
-  const dayOf = date => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-  const day = plan => plan.closedOn ?? dayOf(new Date(plan.closedAt));
-  return [...plans].sort((a, b) => day(b).localeCompare(day(a)) || b.closedAt - a.closedAt).map(plan => plan.path);
-}
-
-/**
  * The switcher's order of the open plans (UX-1): plans with a handoff note (newest note first),
  * then plans with no report (newest first), then the rest.
  */

@@ -1,17 +1,17 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-16-dforge-bar-and-cache.mockgen/mockgen.py --fixture <it>`
+// `python docs/dforge/plans/2026-12-16-dforge-cockpit-tidy.mockgen/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { accountColor, accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { PALETTES, inkOn, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
+import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
@@ -24,7 +24,6 @@ import {
   dueLines,
   heatOf,
   leftWords,
-  noOpenPlansCard,
   noPlansCard,
   plansCard,
   repoCard,
@@ -44,19 +43,10 @@ const D5 = fixture('not-approved.md');
 const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
 const text = runs => runs.map(one => one.text).join('');
 
-test('the switcher names the place among the open plans, or among the closed ones', () => {
-  const at = (index, open, closed = 0, isClosed = false) => switcherText({ index, open, closed, isClosed });
-  assert.equal(at(0, 0), 'no plan');
-  assert.equal(at(0, 0, 3), 'no open plan');
-  assert.equal(at(0, 1, 3), 'plan 1 of 1');
-  assert.equal(at(1, 3, 4), '2 of 3');
-  assert.equal(at(1, 3, 4, true), 'closed 2 of 4');
-  assert.equal(at(0, 0, 1, true), 'closed 1 of 1');
-  // Beside the buttons of a narrow pane "closed 1 of 3" takes the last cell: ten or more are written shorter.
-  const narrow = closed => switcherText({ index: 8, open: 2, closed, isClosed: true, isNarrow: true });
-  assert.equal(narrow(9), 'closed 9 of 9');
-  assert.equal(narrow(14), 'closed 9/14');
-  assert.ok(cellWidth(switcherText({ index: 98, open: 2, closed: 99, isClosed: true, isNarrow: true })) <= 'closed 1 of 3'.length);
+test('the switcher names the place among the open plans, shorter in a narrow pane', () => {
+  const at = (index, open, isNarrow) => switcherText({ index, open, isNarrow });
+  assert.deepEqual([at(0, 0), at(0, 1), at(1, 3), at(11, 14)], ['no plan', 'plan 1 of 1', '2 of 3', '12 of 14']);
+  assert.deepEqual([at(0, 0, true), at(0, 1, true), at(1, 3, true), at(11, 14, true)], ['no plan', 'plan 1 of 1', '2/3', '12/14']);
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -117,7 +107,7 @@ function assertState(key, make) {
   }
 }
 
-const place = (index, open, closed = 0, isClosed = false) => switcherText({ index, open, closed, isClosed });
+const place = (index, open, width = 52) => switcherText({ index, open, isNarrow: width < 44 });
 const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
@@ -149,14 +139,14 @@ const due = (text, report = null) => dueLines(parsePlan(text), report);
 
 test('C1: no plan, before the first reply', () => {
   assertState('C1', width => ({
-    header: place(0, 0),
+    header: place(0, 0, width),
     cards: [account(width, { limits: [], hasReply: false }), contextCard({ context: null, budget: 50, effective: 50, due: null }, width), noPlansCard({ oldPlans: 0 }, width), repo(width, CLEAN)],
   }));
 });
 
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
-    header: place(0, 2),
+    header: place(0, 2, width),
     cards: [account(width), context(380_000, width, { spent: SPENT }), plans(D1, width, { note: NOTE }), repo(width)],
   }));
 });
@@ -202,7 +192,7 @@ test('C5: an unmarked plan, and an older one with no phases, not approved', () =
 
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
-    header: place(0, 2),
+    header: place(0, 2, width),
     cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
   }));
 });
@@ -235,7 +225,7 @@ test('C8: clean, a detached head with a conflict, a failed read kept, reading, n
 });
 
 test('C9: collapsed cards keep their title and headline', () => {
-  assertState('C9', width => ({ header: place(1, 2), cards: [account(width), context(380_000, width), repo(width)] }));
+  assertState('C9', width => ({ header: place(1, 2, width), cards: [account(width), context(380_000, width), repo(width)] }));
 });
 
 const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
@@ -245,7 +235,7 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
-    header: place(1, 3),
+    header: place(1, 3, width),
     cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md' }), repo(width, LONG_BRANCH)],
   }));
 });
@@ -333,7 +323,7 @@ const HALF = D1.replace('Streaming writer', 'Streaming writer (building from 1a2
 const ON_CI = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
 
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
-  assertState('P1', width => ({ header: place(0, 2, 3), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md', swap: { to: 'closed', count: 3 } })] }));
+  assertState('P1', width => ({ header: place(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
 });
 
 test('P2: a phase left half built says so and how to take it up', () => {
@@ -356,12 +346,10 @@ test('P3: a worktree whose path does not fit beside the words has a row of its o
 
 test('P4, P4b: a closed plan says when and why, with its report and without one', () => {
   assertState('P4', width => ({
-    header: place(0, 2, 3, true),
-    cards: [plans(closedAs(D3a, '2026-12-14 — accepted with 1 gap'), width, { report: FAILED_GATE, reportPath: VERIFY_PATH, swap: { to: 'open', count: 2 } })],
+    cards: [plans(closedAs(D3a, '2026-12-14 — accepted with 1 gap'), width, { report: FAILED_GATE, reportPath: VERIFY_PATH })],
   }));
   assertState('P4b', width => ({
-    header: place(2, 2, 3, true),
-    cards: [plans(closedAs(D1, '2026-12-15 — superseded by the importer rework and never built past phase 2'), width, { swap: { to: 'open', count: 2 } })],
+    cards: [plans(closedAs(D1, '2026-12-15 — superseded by the importer rework and never built past phase 2'), width)],
   }));
   const row = line => plans(closedAs(D1, line), 52).rows.map(text).find(one => one.startsWith('✓ closed'));
   assert.equal(row('2026-12-15'), '✓ closed 2026-12-15');
@@ -369,7 +357,7 @@ test('P4, P4b: a closed plan says when and why, with its report and without one'
 });
 
 test('P5: every plan closed', () => {
-  assertState('P5', width => ({ header: place(0, 0, 3), cards: [noOpenPlansCard({ closed: 3 }, width)] }));
+  assertState('P5', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
 });
 
 test('V1: a gate left to CI is neither passed nor failed', () => {
@@ -721,15 +709,11 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
 });
 
-test('D6: a chip can be read on every colour it is drawn in, the eight of the accounts too, dark and light', () => {
+test("D6: the pane's own chip can be read, dark and light", () => {
   const light = hex => {
     const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(one => (one <= 0.03928 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
-  const accounts = [...new Set(Array.from({ length: 200 }, (_, n) => accountColor(`account-${n}`)))];
-  assert.equal(accounts.length, 8);
-  for (const palette of [PALETTES.dark, PALETTES.light]) {
-    for (const color of ['magenta', 'cyan', 'green', 'blue', ...accounts]) assert.ok(contrast(inkOn(palette, color), paint(palette, color)) >= 4.5, color);
-  }
+  for (const palette of [PALETTES.dark, PALETTES.light]) assert.ok(contrast(palette.ink, palette.magenta) >= 4.5);
 });
