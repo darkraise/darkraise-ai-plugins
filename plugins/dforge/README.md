@@ -21,7 +21,9 @@ Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending at a phase boundary with
 a handoff note next to the plan, and the next resuming from it, rather than
 one session filling its context. A plan has at most one note, and none once its
-report is written. Work on a game starts at `dforge:game-development-studio`
+report is written. Every session that writes one ends with a line to paste into the
+next, `Continue from <the note>: <the first step>.`; when it does not, the cockpit
+shows that line under its answer, in the terminal. Work on a game starts at `dforge:game-development-studio`
 ([Games](#games)).
 
 A phase's heading says `(building from <commit>)` while it is built and `(done)`

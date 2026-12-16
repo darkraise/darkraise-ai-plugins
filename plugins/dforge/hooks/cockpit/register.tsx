@@ -11,19 +11,20 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, buildingPhases, choicesOf, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { Plan, PlanEntry, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
+import { NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
-// it writes no file and runs no process. It acts in three cases only: for an
-// auto run the owner started it clears the conversation and submits the next
-// prompt; it wakes an idle session that waits for work, before its prompt
-// cache expires; and it holds a shell in the foreground to two minutes.
+// it writes no file and runs no process. Under an answer that left a handoff
+// note and not the prompt to go on with, it shows that prompt. It acts in three
+// cases only: for an auto run the owner started it clears the conversation and
+// submits the next prompt; it wakes an idle session that waits for work, before
+// its prompt cache expires; and it holds a shell in the foreground to two minutes.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -537,6 +538,48 @@ async function countTokens($: any, usage: TurnUsage): Promise<void> {
     },
     { lasts: 'transcript' },
   )
+}
+
+// ---- The handoff prompt: a note was written, and the session does not say how to go on ----
+
+// A note's name in a call's input, or the end of one that a variable begins.
+const NOTE_NAME = /[\w.-]*handoff\.md/gi
+const ROOT_NOTE = 'HANDOFF.md'
+/** The notes this conversation's calls named since `notesSince`, the owner's last prompt or its start. */
+const namedNotes = new Set<string>()
+let notesSince = 0
+/** The owner typed while a turn ran: their prompt counts once it has ended. */
+let hasOwnerQueued = false
+
+function nameNotes(e: unknown): void {
+  for (const name of JSON.stringify(e).match(NOTE_NAME) ?? []) namedNotes.add(name.toLowerCase())
+}
+
+async function forgetNotes($: any): Promise<void> {
+  namedNotes.clear()
+  hasOwnerQueued = false
+  notesSince = await $.clock.now()
+}
+
+/** The note this conversation wrote since the owner last wrote: its path from the repository root, and its text. */
+async function writtenNote($: any): Promise<{ path: string; text: string } | null> {
+  if (namedNotes.size === 0) return null
+  const at = await currentRoot($)
+  const folder = await listFolder($, at, PLANS_FOLDER).catch(() => null)
+  const root = await $.fs.stat(`${at}/${ROOT_NOTE}`).catch(() => null)
+  const notes = (folder?.files ?? []).filter(one => one.name.endsWith('.handoff.md')).map(one => ({ path: `${PLANS_FOLDER}/${one.name}`, mtimeMs: one.mtimeMs }))
+  if (root?.kind === 'file') notes.push({ path: ROOT_NOTE, mtimeMs: root.mtimeMs })
+  const fresh = notes.filter(one => one.mtimeMs >= notesSince).sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const { path } = fresh.find(one => namedNotes.has(one.path.split('/').pop()!.toLowerCase())) ?? fresh[0] ?? { path: null }
+  return path === null ? null : { path, text: await $.fs.read(`${at}/${path}`) }
+}
+
+/** Shows the prompt of the next session under an answer that does not end with it: a row the model never reads. */
+async function showPrompt($: any, answer: string): Promise<void> {
+  const note = await writtenNote($)
+  if (note === null || hasPrompt(answer, note.path)) return
+  const text = handoffPrompt(note.path, parseHandoff(note.text)?.next ?? null)
+  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }], data: { isWorking: left.length > 0 } } })
 }
 
 // ---- The agents' count (D19) and what the session waits for (D20) ----
@@ -1099,7 +1142,7 @@ let held: Held | null = null
 /** What the owner asked for, carried out once the session is idle. */
 let wish: Wish | null = null
 /** How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn. */
-let ended: { reason: string; answer: string; dueAt: number } | null = null
+let ended: { reason: string; answer: string; dueAt: number; isJudged: boolean } | null = null
 let isTurnLive = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
 let hasWaited = false
@@ -1430,6 +1473,8 @@ async function act($: any): Promise<void> {
       const due = ended
       ended = null
       await judge($, due)
+      // The run goes on by itself, or it left a note that nobody takes up.
+      if (due.isJudged && !(held !== null && isLive(await readRun($, held.root)))) await showPrompt($, due.answer).catch(() => undefined)
     }
   } finally {
     isActing = false
@@ -1848,6 +1893,7 @@ export const register: Register = on => {
     wish = null
     isTurnLive = false
     forgetWork()
+    await forgetNotes($)
     later($, async () => {
       if (Object.keys(recordsFrom(await $.store.get('runs'))).length === 0) return
       const id = await $.session.id()
@@ -1885,10 +1931,13 @@ export const register: Register = on => {
       openCalls.clear()
       isTurnLive = false
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
+      const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
+      if (!isJudged) await showPrompt($, e.answer).catch(() => undefined)
+      if (hasOwnerQueued) await forgetNotes($)
       if (held !== null) {
         const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
         // A turn that failed or was cut short is judged at once, whatever it left running.
-        ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : 0 }
+        ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : 0, isJudged }
       }
       hasWaited = false
       if (!isWakeTurn) idleSince = await $.clock.now()
@@ -1954,8 +2003,10 @@ export const register: Register = on => {
   on('tool.run', { tool: 'Agent' }, ($, e, next) => heardRun($, 'agent', e, () => next(e)))
 
   // Before its permission is asked for: once it runs, the engine lets no hook change it.
-  on('tool.call', { tool: 'Bash' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
-  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => (nameNotes(e), holdShell($, e, next))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => (nameNotes(e), holdShell($, e, next))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Write' }, ($, e, next) => (nameNotes(e.file_path), next(e))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Edit' }, ($, e, next) => (nameNotes(e.file_path), next(e))).catch(($, e, next) => next(e))
 
   // A compaction of the main conversation that stands (not a precompute, not
   // a skip) forgets the note.
@@ -2012,6 +2063,7 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     forgetWork()
+    await forgetNotes($)
     if (!isOwnClear) await leaveRun($, e.reason === 'clear' || e.reason === 'resume' ? 'cleared' : 'closed').catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -2020,6 +2072,8 @@ export const register: Register = on => {
     if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) {
       hasOwnerTyped = true
       wakes = 0
+      if (isTurnLive) hasOwnerQueued = true
+      else await forgetNotes($)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -2094,6 +2148,20 @@ export const register: Register = on => {
     if (label === undefined) return next(e)
     later($, () => pressRun($, label))
     return {}
+  })
+
+  // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along.
+  on('ui.render', { plugin: 'dforge', component: 'next' }, ($, e) => {
+    const { Box, Text } = $.ui.resolve(e) as any
+    return (
+      <Box flexDirection="column">
+        {promptRows(e.props.text, e.props.data?.isWorking === true).map((row, index) => (
+          <Text key={`next-${index}`} color={row.color} dimColor={row.dim}>
+            {row.text}
+          </Text>
+        ))}
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {

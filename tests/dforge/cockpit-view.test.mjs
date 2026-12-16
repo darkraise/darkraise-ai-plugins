@@ -26,6 +26,7 @@ import {
   leftWords,
   noPlansCard,
   plansCard,
+  promptRows,
   repoCard,
   switcherText,
   tokenParts,
@@ -716,4 +717,10 @@ test("D6: the pane's own chip can be read, dark and light", () => {
   };
   const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
   for (const palette of [PALETTES.dark, PALETTES.light]) assert.ok(contrast(palette.ink, palette.magenta) >= 4.5);
+});
+
+test('the handoff prompt stands alone on its line, whole, under a dim line that says what to do first', () => {
+  const prompt = 'Continue from docs/dforge/plans/2026-12-16-export.handoff.md: phase 3, write the CSV test.';
+  assert.deepEqual(promptRows(prompt, false), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  assert.deepEqual(promptRows(prompt, true), [{ text: 'Next session, once the work here has ended: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
 });

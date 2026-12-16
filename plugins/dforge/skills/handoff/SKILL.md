@@ -67,8 +67,17 @@ the current state, not a history; the plan's `## Log` keeps the decisions.
 
 Keep it true: an item goes under "Done and checked" only with its check.
 
-Then stop, and give the owner the line that starts the next session:
-`Continue from <path to the note>: <the first next step>.`
+## End with the prompt
+
+A session that wrote a note ends its last message with the prompt that starts
+the next one: the last line, alone, in backticks, with the note's path from the
+repository root and the first next step in at most 15 words:
+
+`Continue from docs/dforge/plans/2026-05-02-export.handoff.md: phase 3, write the CSV writer's test.`
+
+Nothing comes after it. A later message of the same session, when a background
+task ends for instance, ends with it again. The owner copies that line; a
+summary, or the path alone, leaves them without it. Then stop.
 
 ## Resume
 

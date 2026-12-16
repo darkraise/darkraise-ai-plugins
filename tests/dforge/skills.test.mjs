@@ -424,7 +424,8 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
 
 test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
   const rules = flatText('skills/handoff/auto-run.md');
-  assert.ok(rules.includes('`Handoff ready: <path to the note>`'));
+  assert.ok(rules.includes('`Continue from <path to the note>: <the next step>.`'));
+  assert.match(rules, /No prompt comes after it/);
   assert.ok(rules.includes('`Auto run stopped: <reason>`'));
   assert.match(rules, /Write the note before either line/);
   assert.match(rules, /Never push, merge or release/);
@@ -433,6 +434,19 @@ test('a session of an auto run ends on one of two fixed lines, after writing the
   const skill = flatText('skills/handoff/SKILL.md');
   assert.ok(skill.includes('[auto-run.md](auto-run.md)'));
   assert.ok(skill.includes('the note itself aside'));
+});
+
+test('every handoff ends with one short prompt, the one the cockpit reads', async () => {
+  const skill = read('skills/handoff/SKILL.md');
+  const part = /## End with the prompt\n([\s\S]*?)\n## /.exec(skill)[1];
+  const example = /^`(Continue from .*)`$/m.exec(part)[1];
+  const { handoffPrompt, hasPrompt } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const [, path, step] = /^Continue from (\S+): (.*)\.$/.exec(example);
+  assert.equal(handoffPrompt(path, step), example, 'the example has the length and the form the cockpit gives it');
+  assert.ok(hasPrompt(`Done.\n\n\`${example}\``, path));
+  assert.match(part.replace(/\s+/g, ' '), /the last line, alone, in backticks/);
+  assert.match(part.replace(/\s+/g, ' '), /A later message of the same session.*ends with it again/);
+  for (const file of ['skills/handoff/SKILL.md', 'skills/handoff/auto-run.md', 'README.md']) assert.doesNotMatch(read(file), /Handoff ready/, file);
 });
 
 test('a choice taken for the owner is logged, reviewed and reported with what it affected', () => {

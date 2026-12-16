@@ -15,7 +15,7 @@ const FILES = 100;
 
 export const RETRY = 'Continue.';
 export const NUDGE =
-  'This is an auto run, and nobody is at the prompt. Finish the step in hand, then end your last message with one of these lines, as dforge:handoff\'s "In an auto run" says: `Handoff ready: <path to the note>` or `Auto run stopped: <reason>`.';
+  'This is an auto run, and nobody is at the prompt. Finish the step in hand, then end your last message with one of these lines, as dforge:handoff\'s "In an auto run" says: `Continue from <path to the note>: <the next step>.` or `Auto run stopped: <reason>`.';
 
 const cut = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
 
@@ -73,10 +73,38 @@ export function fullLimit(limits) {
   return full.length === 0 ? null : { kind: full[0].kind, resetsAt: full[0].resetsAt };
 }
 
-// The last line of an answer, out of the quotes or bold a model may put it in.
-function lastLine(answer) {
-  const rows = answer.split(/\r?\n/).map(row => row.trim()).filter(Boolean);
-  return (rows[rows.length - 1] ?? '').replace(/^[`*_]+|[`*_]+$/g, '').trim();
+// The last two lines of an answer, the last one first, out of the fence, quotes or bold a model may put them in.
+function lastLines(answer) {
+  const rows = answer.split(/\r?\n/).map(row => row.trim()).filter(row => row !== '' && !/^(```|~~~)/.test(row));
+  const bare = row => (row ?? '').replace(/^[`*_]+|[`*_]+$/g, '').trim();
+  return [bare(rows.at(-1)), bare(rows.at(-2))];
+}
+
+// A hand-off's last line: the prompt of the next session, or what dforge 6.6 and before ended with.
+const HANDED = /^(Continue from .*handoff\.md\b|Handoff ready:)/i;
+const STOPPED = /^Auto run stopped:\s*(.*)$/;
+
+const STEP_WORDS = 15;
+const STEP_LENGTH = 120;
+
+/** The prompt that starts the next session: the note's path and its first `next` step, cut short. */
+export function handoffPrompt(path, next) {
+  const words = withoutControls((next ?? '').replace(/\s+/g, ' ')).split(' ').filter(Boolean);
+  let step = words.slice(0, STEP_WORDS).join(' ');
+  let isCut = words.length > STEP_WORDS;
+  if (step.length >= STEP_LENGTH) {
+    const head = step.slice(0, STEP_LENGTH - 1);
+    step = head.includes(' ') ? head.slice(0, head.lastIndexOf(' ')) : head;
+    isCut = true;
+  }
+  if (step === '') return `Continue from ${path}`;
+  return `Continue from ${path}: ${isCut ? `${step}…` : step.replace(/\.$/, '')}${isCut ? '' : '.'}`;
+}
+
+/** Whether an answer's last line is the prompt for the note at `path`. */
+export function hasPrompt(answer, path) {
+  const [last] = lastLines(answer);
+  return last.includes('Continue from ') && last.includes(path.split('/').pop());
 }
 
 // The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
@@ -96,11 +124,13 @@ export function decide(run, seen) {
     if (seen.isMoved) return MOVED;
     return run.retries >= 2 ? { act: 'stop', kind: 'error' } : { act: 'retry' };
   }
-  const line = lastLine(seen.answer);
-  const stopped = /^Auto run stopped:\s*(.*)$/.exec(line);
+  const [line, before] = lastLines(seen.answer);
+  const isHanded = HANDED.test(line);
+  // A stop with the prompt under it is a stop: it waits for the owner.
+  const stopped = STOPPED.exec(line) ?? (isHanded ? STOPPED.exec(before) : null);
   if (stopped) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stopped[1]) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
-  if (/^Handoff ready:/.test(line)) {
+  if (isHanded) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
     return run.sessions.length >= run.cap ? { act: 'stop', kind: 'cap' } : { act: 'relay' };
