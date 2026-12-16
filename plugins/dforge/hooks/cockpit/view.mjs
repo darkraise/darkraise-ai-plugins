@@ -52,14 +52,14 @@ export function windowLabel(tokens) {
 }
 
 /**
- * The header's left text: the shown plan's place among the `open` plans, or
- * with `isClosed` among the `closed` ones, which a narrow pane has no room to
- * write out from ten on.
+ * The header's left text: the shown plan's place among the open ones. The
+ * arrows take four cells each, so a narrow pane has no room for "12 of 14"
+ * between the version and the buttons.
  */
-export function switcherText({ index, open, closed, isClosed, isNarrow = false }) {
-  if (isClosed) return `closed ${index + 1}${isNarrow && closed > 9 ? '/' : ' of '}${closed}`;
-  if (open === 0) return closed === 0 ? 'no plan' : 'no open plan';
-  return open === 1 ? 'plan 1 of 1' : `${index + 1} of ${open}`;
+export function switcherText({ index, open, isNarrow = false }) {
+  if (open === 0) return 'no plan';
+  if (open === 1) return 'plan 1 of 1';
+  return `${index + 1}${isNarrow ? '/' : ' of '}${open}`;
 }
 
 function panelPart(panel) {
@@ -112,7 +112,7 @@ const SEPARATOR = ' · ';
 // The headline of a card that could not be refreshed (D6): "stale", then as
 // many of its parts as fit beside the title.
 function staleHead(key, headline, width, look = { dim: true }) {
-  const room = width - cellWidth(`▾  ${ICONS.plans} ${TITLES[key]}  `);
+  const room = width - cellWidth(`▾ ${ICONS.plans} ${TITLES[key]} `);
   const parts = ['stale', ...headline.split(SEPARATOR).filter(Boolean)];
   while (parts.length > 1 && cellWidth(parts.join(SEPARATOR)) > room) parts.pop();
   const rest = parts.slice(1).join(SEPARATOR);
@@ -603,20 +603,16 @@ function reportRows(report, reportPath, path, choices, width) {
   return [...rows, ...choiceRows(choices)];
 }
 
-// The button to the open plans or the closed ones, with how many there are (UX-2).
-const swapRow = ({ to, count }) => [button(`${to === 'open' ? 'Open' : 'Closed'} plans: ${count}`)];
-
 /**
  * The Plans card (C2–C6, C10): the plan, a rule, its phase bar and phases,
- * its auto run (R1, R3–R7), then a rule and its handoff note, then a rule and
- * its verification report with the choices a run took (V1), and last the
- * button to the other list of plans, `swap`. When the shown plan cannot be
- * read, `error` leads `last`, the reading kept; `isNoteStale` says the note's
- * last reread failed. `isLeft`: its phases marked building were so before this
+ * its auto run (R1, R3–R7), then a rule and its handoff note, and last a rule
+ * and its verification report with the choices a run took (V1). When the shown
+ * plan cannot be read, `error` leads `last`, the reading kept; `isNoteStale`
+ * says the note's last reread failed. `isLeft`: its phases marked building were so before this
  * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built in
  * a worktree (P3, P3b).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', swap = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here' }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -628,26 +624,20 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   if (note) rows.push(...noteRows(note, width));
   if (report) rows.push(...reportRows(report, reportPath, path, choices, width));
-  if (swap !== null) rows.push(swapRow(swap));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
 }
 
-/** The Plans card with no plan in the folder (C1), naming plans left in docs/plans (C11). */
+/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11). */
 export function noPlansCard({ oldPlans }, width) {
-  const rows = [[run('○ ', tone('magenta')), run(`No dforge plan in ${PLANS_FOLDER}.`)]];
+  const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
     rows.push(...wrap(`▲ ${what} not read: dforge reads ${PLANS_FOLDER} only.`, width).map(text => [run(text, tone('yellow'))]));
-  } else rows.push(...wrap('dforge:planning writes one there.', width).map(text => [dim(text)]));
+  }
   return card('plans', 'none', rows, width);
-}
-
-/** The Plans card when every plan is closed (P5). */
-export function noOpenPlansCard({ closed }, width) {
-  return card('plans', 'none open', [[run('○ ', tone('magenta')), run('No open plan.')], swapRow({ to: 'closed', count: closed })], width);
 }
 
 // ---- Repo ----

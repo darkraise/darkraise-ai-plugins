@@ -19,9 +19,6 @@ export type ContextReading = { tokens?: number; window: number; compactAt?: numb
 /** The auto run as Plans shows it: one the plan can have, or the plan's own. */
 export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean }
 
-/** The button to the other list of plans, and how many are in it. */
-export type Swap = { to: 'open' | 'closed'; count: number }
-
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
 export const ICONS: Record<string, string>
@@ -29,7 +26,7 @@ export const NARROW: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
-export function switcherText(place: { index: number; open: number; closed: number; isClosed: boolean; isNarrow?: boolean }): string
+export function switcherText(place: { index: number; open: number; isNarrow?: boolean }): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
 export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
@@ -43,8 +40,7 @@ export function dueLines(plan: Plan, report: Report | null): [string, string] | 
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; swap?: Swap | null }, width: number): Card
-export function noOpenPlansCard(input: { closed: number }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
