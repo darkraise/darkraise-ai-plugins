@@ -76,8 +76,8 @@ waives a licence nobody gave, and where the judgement is a person's. Only the
 skills' words hold it to that: the CLI's own gates are flags that the session
 types itself. Before you give the CLI a Tripo or Leonardo credential, deny the
 paid commands in Claude Code's permission rules as well.
-`Bash(game-dev provider *)` alone is not enough: `tool call` and `job resume` can
-bill too, and PowerShell has rules of its own.
+`Bash(game-dev provider *)` alone is not enough: `tool call`, `job resume` and
+`workflow step` can bill too, and PowerShell has rules of its own.
 
 In Codex, the original Game Development Studio plugin has skills of the same
 names. With both installed, Codex may pick either copy.

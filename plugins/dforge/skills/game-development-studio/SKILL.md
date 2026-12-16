@@ -24,8 +24,10 @@ of the workspace: [references/routes.md](references/routes.md).
 - **The CLI.** Where `game-dev --version` does not answer, say which part of
   the work is blocked, link the
   [install guide](https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md)
-  and do not install it yourself. This text is written for 1.5.1;
-  `game-dev capabilities --json` has the exact request fields.
+  and do not install it yourself. This text is written for 1.5.1.
+  `game-dev capabilities --output-dir WORKSPACE --json` names the arguments of
+  each operation, not the fields inside them; `WORKSPACE` is the folder of the
+  next rule.
 - **The workspace.** Pass `--output-dir` with every command: without it even a
   reading one makes `assets/generated` in the current folder. Use the workspace
   the project has, the folder that holds `.jobs`, `.game-dev/runs` or
@@ -71,8 +73,9 @@ of the workspace: [references/routes.md](references/routes.md).
   and target. Whether it looks or plays well is a demo for the owner.
 - A game without an adapter cannot be captured. Its adapter is then the first
   phase, and a baseline run the second, before anything changes.
-- Name the workspace in the plan, and every level 3 word it will need, so the
-  owner can give it with the approval: the spend ceiling, the licence.
+- Name the workspace in the plan, and each step that will need a level 3 word.
+  Approving the plan is not that word: an auto run stops at the step. A fact, such
+  as the licence of an asset, the owner can give with the approval.
 
 ## What is proved
 

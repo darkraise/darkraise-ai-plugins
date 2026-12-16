@@ -547,7 +547,7 @@ test('game D3, D4: each skill carries the rules that hold everywhere, for it can
       'https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md',
       'say which part of the work is blocked',
       'do not install it yourself',
-      '`game-dev capabilities --json`',
+      '`game-dev capabilities --output-dir WORKSPACE --json` names the arguments of each operation, not the fields inside them',
       'Pass `--output-dir` with every command',
       'the folder that holds `.jobs`, `.game-dev/runs` or `.game-dev/packages`',
       "outside the engine's asset folder and ignored by git",
@@ -569,6 +569,8 @@ test('game D2: a command in a game skill names its workspace', () => {
       assert.ok(blocks.length > 0, `${name}/${file} shows commands`);
       for (const line of blocks) assert.match(line, /^game-dev .*--output-dir WORKSPACE\b/, `${name}/${file}: ${line}`);
     }
+    // A command in a sentence is run as it stands too: without the workspace it makes one in Unity's Assets.
+    for (const [, line] of gameText(name).matchAll(/`(game-dev [^`]*--json[^`]*)`/g)) assert.match(line, /--output-dir WORKSPACE\b/, `${name}: ${line}`);
   }
 });
 
@@ -604,6 +606,7 @@ test('game asset production: the workflow, the CLI families, and what only the o
   for (const part of ['`provider`', 'SPENDS', '`job resume`', 'a paid recipe step', 'spend ceiling', '`--license`', 'neither the owner nor the source of the asset gives', '`workflow review`', '`decide_asset_review`', '`approve_family_sample`', '`job cancel`', '`reconcile_production_step`', '`workflow recover`', '`tool configure`', '`tool clear`']) assert.ok(word.includes(part), part);
   assert.match(text, /Without a known licence build the package with none/);
   assert.match(text, /`--license unknown`/);
+  assert.match(flatText('skills/game-asset-production/references/prepare.md'), /inside a recipe, a family or a platform request[^#]*docs\/PRODUCTION_RECIPES\.md/);
 });
 
 test('game asset production: the source stays as it is, and normalize always names its output', () => {
@@ -617,7 +620,7 @@ test('game asset production: the source stays as it is, and normalize always nam
 
 test('game asset production: the stops and the limits of the evidence', () => {
   const text = flatText('skills/game-asset-production/SKILL.md');
-  assert.match(text, /Stop and report when one of these is missing: a credential, the provider, Blender, a licence, a source file, or the owner's word for a spend/);
+  assert.match(text, /Stop and report when one of these is missing: a credential, the provider, Blender, a source file, or the owner's word for a spend/);
   assert.match(text, /Do not ask for the credential, buy credits, accept a licence, weaken the validation or switch to another provider unasked/);
   assert.match(text, /accepted by the provider, downloaded, inspected, normalized, validated, packaged, imported by the engine, looked at by a person/);
   assert.match(text, /not ready for the game until the policy passes/);
@@ -652,6 +655,7 @@ test('game D1, D6: the router sends to the four workflows, and takes any work on
   for (const word of ['game', 'assets', 'pictures', 'frame time', 'Not for']) assert.ok(description.includes(word), word);
   assert.match(text, /acceptance lines/);
   assert.match(text, /without an adapter/);
+  assert.match(text, /each step that will need a level 3 word\. Approving the plan is not that word: an auto run stops at the step/);
 });
 
 test("game D2: the router's reference has the hand-offs and the workspace's upkeep", () => {
@@ -673,7 +677,7 @@ test('game D6, D7, D8: the README names the skills, the CLI version, the paid jo
   assert.match(text, /Also [^#]*`dforge:game-development-studio`/);
   assert.match(text, /written for `game-dev` 1\.5\.1/);
   assert.match(text, /dforge neither ships nor installs it/);
-  assert.match(text, /deny [^#]*`Bash\(game-dev provider \*\)`[^#]*`tool call`[^#]*`job resume`/);
+  assert.match(text, /deny [^#]*`Bash\(game-dev provider \*\)`[^#]*`tool call`[^#]*`job resume`[^#]*`workflow step`/);
   assert.match(text, /Codex may pick either copy/);
   const root = fs.readFileSync(path.join(PLUGIN, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(root, /\[game-development-studio\]\(https:\/\/github\.com\/theisegoria\/game-development-studio\) by Ben Haire/);

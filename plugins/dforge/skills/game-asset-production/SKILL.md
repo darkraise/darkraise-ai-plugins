@@ -19,8 +19,10 @@ result will be used again or go into a game.
 - **The CLI.** Where `game-dev --version` does not answer, say which part of
   the work is blocked, link the
   [install guide](https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md)
-  and do not install it yourself. This text is written for 1.5.1;
-  `game-dev capabilities --json` has the exact request fields.
+  and do not install it yourself. This text is written for 1.5.1.
+  `game-dev capabilities --output-dir WORKSPACE --json` names the arguments of
+  each operation, not the fields inside them; `WORKSPACE` is the folder of the
+  next rule.
 - **The workspace.** Pass `--output-dir` with every command: without it even a
   reading one makes `assets/generated` in the current folder. Use the workspace
   the project has, the folder that holds `.jobs`, `.game-dev/runs` or
@@ -75,8 +77,8 @@ texture, when the task asks for one; keep its prompt and provenance as well.
 ## Stop
 
 Stop and report when one of these is missing: a credential, the provider,
-Blender, a licence, a source file, or the owner's word for a spend. Do not ask
-for the credential, buy credits, accept a licence, weaken the validation or
+Blender, a source file, or the owner's word for a spend. Do not ask for the
+credential, buy credits, accept a licence, weaken the validation or
 switch to another provider unasked.
 
 ## What is proved
