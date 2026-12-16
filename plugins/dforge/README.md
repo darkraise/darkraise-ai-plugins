@@ -110,6 +110,9 @@ seconds. With several, the three that wait longest get a row each. It shows with
 every card folded, and not while Claude Code asks you something. The command's
 text is drawn and never stored.
 
+The header names the version of dforge that is loaded: after an update, the new
+one shows once the plugins are reloaded.
+
 Each kind of row has its own icon and colour, dark or light by the session's
 theme. A usage bar takes one colour from how near it is to its end, the limit
 or the handoff budget: green, yellow from 50%, orange from 75%, red from 90%
@@ -120,9 +123,9 @@ turn has ended and beside the model's requests.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
-asked item done and checked and every gate passed; `c` swaps to the closed plans,
-the last one closed first, and back. The plan of an auto run stays among the open
-ones until you dismiss the run. For a plan built in a worktree the main checkout's
+asked item done and checked and every gate passed, and the cockpit no longer
+shows it; only while its auto run goes on, or is stopped and not dismissed, does
+it stay. With no open plan the card says `No plan.` For a plan built in a worktree the main checkout's
 card says where, or that the worktree is gone, and none of its phases: they show
 in that checkout's cockpit. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when
