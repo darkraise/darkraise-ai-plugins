@@ -1,9 +1,11 @@
 # Prepare, review, and repeat
 
 Everything here works on one file outside any engine. `WORKSPACE` is the folder
-SKILL.md describes. The fields of each request are the `arguments` in
-`game-dev capabilities --json`; model paths in them are absolute. An operation
-that writes wants `--confirm`.
+SKILL.md describes. `game-dev capabilities --output-dir WORKSPACE --json` gives
+the `arguments` of each request; what stands inside a recipe, a family or a
+platform request is in the
+[production guide](https://github.com/theisegoria/game-development-studio/blob/main/docs/PRODUCTION_RECIPES.md).
+Model paths are absolute. An operation that writes wants `--confirm`.
 
 ## Textures and collision, on the CPU
 
