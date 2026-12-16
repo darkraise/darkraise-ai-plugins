@@ -619,6 +619,7 @@ test('game asset production: the source stays as it is, and normalize always nam
   const commands = flatText('skills/game-asset-production/references/commands.md');
   assert.match(commands, /Make the output's folder first[^#]*never leave `--output` out/);
   assert.match(commands, /`\.cache\/compat\.dat` in the current folder/);
+  assert.match(commands, /`preview-usdz` works on a Mac alone/);
 });
 
 test('game asset production: the stops and the limits of the evidence', () => {

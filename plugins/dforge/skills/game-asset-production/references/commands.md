@@ -85,7 +85,8 @@ game-dev asset preview-usdz model.glb --output WORKSPACE/normalized/model.usdz -
 - It also makes every material opaque. For glass, leaves or hair set
   `"normalizeMaterials": false`, and compare the materials afterwards.
 - Read the receipt's counts before and after, then inspect and validate the
-  output. A USDZ is a preview; the GLB stays the asset.
+  output. `preview-usdz` works on a Mac alone: it calls Apple's `usdzip`. A USDZ
+  is a preview; the GLB stays the asset.
 - Many models: `tool call batch_prepare_meshes` with `modelPaths` and an
   `outputDir` in the workspace. Images out of a material: `tool call
   extract_pbr_trio`.
