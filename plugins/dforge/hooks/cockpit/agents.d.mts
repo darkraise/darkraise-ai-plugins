@@ -14,4 +14,7 @@ export function endAgent(agents: Agents, id: string): Agents
 export function keepRunning(agents: Agents, list: readonly { id: string; status: string }[], askedAt: number): Agents
 export function agentTotals(agents: Agents): AgentTotals
 export function waitAge(ms: number): string
-export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running'] }, now: number): CockpitWaiting | null
+export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running']; kept?: number }, now: number): CockpitWaiting | null
+export const MOST_WAKES: number
+export function wakeAt(seen: { work: readonly Work[]; cache: { ttl: string; expiresAt?: number } | null | undefined; count: number }, now: number): number | null
+export function wakeText(work: readonly Work[], idleMs: number): string

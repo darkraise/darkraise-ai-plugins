@@ -194,6 +194,21 @@ test('D9: nobody waits for a long command, and a subagent waits in the foregroun
   assert.match(rules, /in a subagent, which nothing wakes, run it in the foreground with a time limit/);
 });
 
+test('a command in the background has an end, in every session, and the reason is the prompt cache', () => {
+  const rule = flatText('skills/using-dforge/SKILL.md').match(/- \*\*Nobody waits for a long command\.\*\*.*?(?= - \*\*)/)[0];
+  for (const words of [
+    'in every session, not only in a build',
+    'a command in the background has an end',
+    'a limit of 45 minutes',
+    '`timeout 45m gh run watch …`',
+    '`Wait-Job -Timeout 2700`',
+    'start it again twice at most, then tell the owner what hangs',
+    'A long job that a limit would throw away gets none, and neither does a server',
+    'Never poll or sleep',
+  ]) assert.ok(rule.includes(words), `${words}: ${rule}`);
+  assert.match(rule, /on Claude Code an hour's silence costs the session its prompt cache/);
+});
+
 test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /\*\*Gates\.\*\*[^*]*the files the work changes[^*]*the project's rules/);

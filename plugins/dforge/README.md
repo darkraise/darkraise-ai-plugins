@@ -52,7 +52,9 @@ use the session's own model, unless the plan names another.
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except
-for an [auto run](#auto-run) you start.
+for an [auto run](#auto-run) you start and [two things it does by
+itself](#long-waits) while the session waits: it keeps the prompt cache, and it
+holds a shell in the foreground to two minutes.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -76,9 +78,12 @@ every card folded, and not while Claude Code asks you something. The command's
 text is drawn and never stored.
 
 Each kind of row has its own icon and colour, dark or light by the session's
-theme; a usage bar warms from green to red, a progress bar goes from blue to
-green, and every state also has its own glyph or word. The pane never holds the
-session: it reads after a turn has ended and beside the model's requests.
+theme. A usage bar takes one colour from how near it is to its end, the limit
+or the handoff budget: green, yellow from 50%, orange from 75%, red from 90%
+with ▲ before the figure. The headlines of Context and Account say it too, so a
+folded card warns. A progress bar goes from blue to green, and every state also
+has its own glyph or word. The pane never holds the session: it reads after a
+turn has ended and beside the model's requests.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
@@ -103,6 +108,26 @@ lasts with the conversation, so a resume does not repeat it.
 The pane lists and reads files and asks the session for its usage and the
 repository's status: it writes no file and runs no process. Codex loads the
 skills alone.
+
+### Long waits
+
+An hour without a request costs a session its prompt cache, and the next turn
+writes the whole context again. Two things prevent it in an interactive
+session, with the pane open or closed. Neither has a switch.
+
+- **A wake-up.** When the session has been idle for 50 minutes with a shell, an
+  agent or other work still running, the cockpit sends it a short prompt of its
+  own: look once whether the work moves, say so in one line, change nothing.
+  Three in a row at most, until you write again; each costs about a tenth of
+  what writing the cache again would. The row under the header counts them. There
+  is none in an auto run, while a question is open, or for a cache of five
+  minutes. It cannot help a machine that sleeps.
+- **Two minutes in the foreground.** A Bash or PowerShell call of the main agent
+  that asks for more goes out with a limit of two minutes; Claude Code then
+  moves the command to the background, where it goes on, and says when it ends. In
+  auto and plan mode, where a changed call is refused, the model is told to send
+  it again itself. Subagents keep their limits, and so does everyone where
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is set.
 
 ### Auto run
 

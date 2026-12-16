@@ -1,8 +1,10 @@
 // The conversation's agents as the mod counts them from the engine's events
-// (D19), and what the session waits for (D20). Pure.
+// (D19), what the session waits for (D20), and when an idle one is woken so
+// that its prompt cache does not expire meanwhile. Pure.
 import { duration, withoutControls } from './meter.mjs';
 
 const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 const HOUR = 3_600_000;
 // How long a call in the foreground is open before the session is waiting for it.
 const OPEN_MS = 10 * SECOND;
@@ -88,10 +90,11 @@ export function agentTotals({ types, running }) {
 
 // ---- What the session waits for ----
 
-/** "45s", "3m20s", each to the nearest five seconds; from an hour on "1h12m". */
+/** "45s", "3m20s", each to the nearest five seconds; from an hour on "1h02m". */
 export function waitAge(ms) {
   const seconds = Math.round(Math.max(0, ms) / SECOND / 5) * 5;
-  if (seconds * SECOND >= HOUR) return duration(Math.max(HOUR, ms));
+  // The minutes in two digits, as the seconds are.
+  if (seconds * SECOND >= HOUR) return duration(Math.max(HOUR, ms)).replace(/h(\d)m$/, 'h0$1m');
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`;
 }
 
@@ -101,21 +104,52 @@ const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/
 const KINDS = ['agent', 'shell'];
 const rank = kind => (KINDS.includes(kind) ? KINDS.indexOf(kind) : KINDS.length);
 
+/** How many of each kind, the agents first, then the shells. */
+function countsOf(work) {
+  const counts = new Map();
+  for (const { kind } of work) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return [...counts].sort(([a], [b]) => rank(a) - rank(b));
+}
+
 /**
  * What the session waits for, or null: in a turn, the calls of it `open` in
  * the foreground for ten seconds; between turns, the work `left` in the
- * background and the `running` agents. A question to the owner is no wait. The
- * answer changes only when what is drawn of it does.
+ * background and the `running` agents, with how often the session was woken
+ * meanwhile, `kept`. A question to the owner is no wait. The answer changes
+ * only when what is drawn of it does.
  */
-export function waitingOf({ isTurnLive, isAsking, open, left, running }, now) {
+export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 }, now) {
   if (isAsking) return null;
   const agents = running.map(one => ({ kind: 'agent', name: one.description || one.type, since: one.startedAt }));
   const waits = isTurnLive ? open.filter(one => now - one.since >= OPEN_MS) : [...agents, ...left];
   if (waits.length === 0) return null;
-  const counts = new Map();
-  for (const { kind } of waits) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   return {
-    counts: [...counts].sort(([a], [b]) => rank(a) - rank(b)),
+    counts: countsOf(waits),
+    kept: isTurnLive ? 0 : kept,
     shown: [...waits].sort((a, b) => a.since - b.since).slice(0, NAMED).map(one => ({ kind: one.kind, name: nameOf(one.name), age: waitAge(now - one.since) })),
   };
+}
+
+// ---- The wake-up that keeps the prompt cache ----
+
+/** How often a session is woken until its owner writes again. */
+export const MOST_WAKES = 3;
+// How long before the cache expires.
+const AHEAD_MS = 10 * MINUTE;
+
+/**
+ * When to look again at a session that waits for `work`: `now` when it is to
+ * be woken, null for never. Only a one-hour `cache` is worth it, as the engine
+ * reports it; `count` is how often the session was woken already.
+ */
+export function wakeAt({ work, cache, count }, now) {
+  if (work.length === 0 || count >= MOST_WAKES) return null;
+  if (cache?.ttl !== '1h' || typeof cache.expiresAt !== 'number' || cache.expiresAt <= now) return null;
+  return Math.max(now, cache.expiresAt - AHEAD_MS);
+}
+
+/** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
+export function wakeText(work, idleMs) {
+  const what = countsOf(work).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
+  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
 }
