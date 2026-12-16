@@ -36,6 +36,7 @@ export function accountCard(
   input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: Remote | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
 ): Card
+export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'
 export function meterRow(label: string, share: number, ramp: 'heat' | 'flow', width: number, marks?: TrackMark[], full?: number): Run[]
 export function tokenParts(tokens: TokenCounts | null): Run[][]
 export function dueLines(plan: Plan, report: Report | null): [string, string] | null

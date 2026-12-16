@@ -1,7 +1,7 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-15-dforge-flow.mockgen writes
+// The approved mockups as data (docs/dforge/plans/2026-12-16-dforge-bar-and-cache.mockgen writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
@@ -91,6 +91,14 @@ type World = {
   waitingSets: { value: any; lasts: unknown }[]
   /** Resolves a foreground call the test holds open, by its command or description. */
   finish: Record<string, (result?: unknown) => void>
+  /** How long the prompt cache lives after a request of the main loop, as the engine reports it: null when it does not. */
+  ttl: '5m' | '1h' | null
+  /** The minutes it lives; a test that does not count to fifty shortens them. */
+  life: number
+  expiresAt?: number
+  /** The calls as they reach their tool, and what each answers at once; null leaves one in the foreground open. */
+  ran: { tool: string; timeout: unknown }[]
+  shellAnswer: Record<string, unknown> | null
   /** The test's engine, for the events the kit does not raise by itself. */
   engine: any
 }
@@ -268,6 +276,10 @@ function world(on: any, given: Given = {}): World {
     agentSets: [],
     waitingSets: [],
     finish: {},
+    ttl: null,
+    life: 60,
+    ran: [],
+    shellAnswer: null,
     engine: null,
     ...given,
     files,
@@ -302,11 +314,13 @@ function world(on: any, given: Given = {}): World {
     return { value: w.agents }
   })
   on('agent.spawn', (_: unknown, e: any) => (e.prompt === 'refused' ? { deny: 'no' } : { model: 'm', agentId: e.resume?.agentId ?? e.prompt }))
-  // A command in the background answers at once; any other is open until the test ends it.
+  // A command in the background answers at once, and every one by `shellAnswer`; any other is open until the test ends it.
   for (const tool of ['Bash', 'PowerShell', 'Agent']) {
-    on('tool.run', { tool }, (_: unknown, e: any) =>
-      e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result }))),
-    )
+    on('tool.run', { tool }, (_: unknown, e: any) => {
+      w.ran.push({ tool, timeout: e.timeout })
+      if (w.shellAnswer !== null) return w.shellAnswer
+      return e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result })))
+    })
   }
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
@@ -314,6 +328,7 @@ function world(on: any, given: Given = {}): World {
   on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
   on('turn.step', async function* (_: unknown, e: any) {
     w.saidAtRequest.push(w.said().length)
+    if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage }
   })
   on('session.attach', (_: unknown, e: any) => ({ clientId: e.clientId }))
@@ -331,7 +346,8 @@ function world(on: any, given: Given = {}): World {
     if (w.failUsage) throw new Error('no usage')
     const context: any = { window: w.window, ...(w.tokens === undefined ? {} : { tokens: w.tokens }) }
     if (e?.breakdown) context.breakdown = { categories: [], isAutoCompactEnabled: w.compactAt !== undefined, autoCompactThreshold: w.compactAt }
-    return { value: { startedAt: w.startedAt, context, rateLimits: w.limits } }
+    const promptCache = w.ttl === null ? {} : { promptCache: { isWarm: (w.expiresAt ?? 0) > w.clock.now(), ttl: w.ttl, ...(w.expiresAt === undefined ? {} : { expiresAt: w.expiresAt }) } }
+    return { value: { startedAt: w.startedAt, context, rateLimits: w.limits, ...promptCache } }
   })
   on('session.repo', () => {
     w.calls.push('session.repo')
@@ -602,8 +618,8 @@ const headline = async (pane: any, key: string) => {
 const label = async (pane: any, key: string) => (await pane.find({ key }))?.props.label
 const place = async (pane: any) => ((await pane.find({ key: 'header-switcher' }))?.text ?? '').trim()
 
-/** One card of the pane against its mockup: frame, title, headline and every row, text and colour. */
-async function expectCard(pane: any, surface: Surface, mock: any, where: string) {
+/** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
+async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
   const key = KEYS[mock.title]!
   const box = await pane.find({ key })
   expect({ where, card: mock.title, drawn: box !== undefined }).toEqual({ where, card: mock.title, drawn: true })
@@ -623,7 +639,7 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string)
     chip: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [` ${mock.icon} ${mock.title} `, `${PALETTES.dark.ink} bold on:${paint(PALETTES.dark, mock.color)}`]],
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
-  const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems)
+  const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
   expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: null })))) })
 }
 
@@ -648,7 +664,7 @@ async function opened($: any, surface: Surface = 'terminal', columns = 56) {
  * A state of the mockups, drawn by the mod at 56 and at 40: `cards` picks the
  * mockup's cards this pane draws (by index), the rest come from other worlds.
  */
-async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>) {
+async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>, leave?: RegExp) {
   for (const columns of WIDTHS) {
     const mock = MOCK[key]![String(columns)]!
     const pane = await $.ui.mount({ ...PANE(columns), surface })
@@ -656,7 +672,7 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
     const where = `${key}@${columns} ${surface}`
     const header = mock.find((one: any) => one.kind === 'header')
     if (header !== undefined) await expectHeader(pane, header, where)
-    for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where)
+    for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where, leave)
     const waiting = mock.find((one: any) => one.kind === 'waiting')
     if (waiting !== undefined) {
       const rows = (await itemRowsOf(pane, 'waiting-')).map(mergedItems)
@@ -668,7 +684,7 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
 }
 
 // The states of C1–C11 were drawn before the auto run: no one is at the prompt here, so Plans offers none.
-const start = async ($: any, surface: Surface) => sessionStart($, { ...START, surface, isInteractive: false })
+const start = async ($: any, surface: Surface, isInteractive = false) => sessionStart($, { ...START, surface, isInteractive })
 
 // ---- C1–C11: the cards view against the mockups ----
 
@@ -858,6 +874,54 @@ for (const surface of SURFACES) {
   })
 }
 
+// ---- B1-B5: the bar that warns ----
+
+const HOUR = 3_600_000
+/** The limits as the engine reports them, from [kind, percent, time left]. */
+const limitsOf = (...limits: [string, number, number][]): Limit[] => limits.map(([kind, percentUsed, left]) => ({ kind, percentUsed, resetsAt: new Date(NOW + left).toISOString() }))
+// The B mockups draw Account's model and limits alone.
+const NOT_DRAWN = /dev@example|remote|~\/\.claude/
+
+for (const surface of SURFACES) {
+  test(`B1, B2 on ${surface}: the usage limits at each step, then running out`, async ($, on) => {
+    const w = world(on, { settings: {} })
+    await start($, surface)
+    for (const [key, at, limits] of [
+      ['B1', 0, limitsOf(['five_hour', 49, 2 * HOUR], ['seven_day', 50, 72 * HOUR])],
+      ['B1', 1, limitsOf(['five_hour', 74, HOUR], ['seven_day', 75, 48 * HOUR])],
+      ['B1', 2, limitsOf(['five_hour', 12, 4 * HOUR], ['seven_day', 89, 24 * HOUR])],
+      ['B2', 0, limitsOf(['five_hour', 90, HOUR / 2], ['seven_day', 96, 24 * HOUR])],
+      ['B2', 1, limitsOf(['five_hour', 100, (3 * HOUR) / 4], ['seven_day', 41, 96 * HOUR])],
+    ] as const) {
+      w.limits = limits
+      await turnEnd($, TURN)
+      await expectState($, surface, key, cards => [cards[at]], undefined, NOT_DRAWN)
+    }
+  })
+
+  test(`B3, B4 on ${surface}: the context before, at and past the handoff budget`, async ($, on) => {
+    const w = world(on)
+    await start($, surface)
+    for (const [key, at, tokens] of [['B3', 0, 240_000], ['B3', 1, 260_000], ['B3', 2, 380_000], ['B3', 3, 440_000], ['B4', 0, 490_000], ['B4', 1, 560_000]] as const) {
+      w.tokens = tokens
+      await turnEnd($, TURN)
+      await expectState($, surface, key, cards => [cards[at]])
+    }
+  })
+
+  test(`B5 on ${surface}: a folded card warns in its headline`, async ($, on) => {
+    const w = world(on)
+    w.stored.collapsed = ['account', 'context']
+    await start($, surface)
+    for (const [at, tokens, percent] of [[0, 380_000, 89], [1, 490_000, 92], [2, 560_000, 92]] as const) {
+      w.tokens = tokens
+      w.limits = limitsOf(['five_hour', 12, 4 * HOUR], ['seven_day', percent, 24 * HOUR])
+      await turnEnd($, TURN)
+      await expectState($, surface, 'B5', cards => [cards[at], cards[percent === 89 ? 3 : 4]])
+    }
+  })
+}
+
 // ---- P1, P2, P4, P5, V1: plans open, closed and building. P3 is drawn once the mod reads worktrees. ----
 
 const DAY = 86_400_000
@@ -901,6 +965,9 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'V1')
   })
 }
+
+// An hour and more of the clock, second by second.
+const LONG = { timeoutMs: 60_000 }
 
 // ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
 
@@ -974,6 +1041,38 @@ for (const surface of SURFACES) {
     await leaves($, w, [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }, background('b1', 'npm run build')])
     await w.clock.advance(40_000)
     await expectState($, surface, 'W2')
+  })
+
+  test(`W4 on ${surface}: woken once to keep the cache`, LONG, async ($, on) => {
+    const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    await start($, surface, true)
+    const work = [background('b1', 'node scripts/test-all.mjs')]
+    await leaves($, w, work)
+    await w.clock.advance(50 * 60_000)
+    await leaves($, w, work)
+    await w.clock.advance(12 * 60_000 - 1000)
+    w.isPlaced = true
+    await w.clock.advance(1000)
+    await expectState($, surface, 'W4')
+  })
+
+  test(`W5 on ${surface}: woken three times for an agent and a shell`, LONG, async ($, on) => {
+    const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    await start($, surface, true)
+    const agent = { id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }
+    await spawns($, w, 'a', 'Build phase 3')
+    await leaves($, w, [agent])
+    // The agent starts the shell: no turn of the session's own.
+    await w.clock.advance(28 * 60_000)
+    await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true, agentId: 'a' } as any)
+    for (const minutes of [22, 50, 50]) {
+      await w.clock.advance(minutes * 60_000)
+      await leaves($, w, [agent, background('b1', 'npm run dev')])
+    }
+    await w.clock.advance(10 * 60_000 - 1000)
+    w.isPlaced = true
+    await w.clock.advance(1000)
+    await expectState($, surface, 'W5')
   })
 }
 
@@ -2156,6 +2255,265 @@ test('UX-10: a resume brings told and noted back, and every write of them lasts 
   expect(w.sets.length).toBeGreaterThanOrEqual(3)
   for (const one of w.sets) expect(one.lasts).toBe('transcript')
 })
+
+// ---- D6: an idle session that waits is woken before its prompt cache expires ----
+
+const MINUTE = 60_000
+const wakeWords = (minutes: number, what: string) =>
+  `dforge: still waiting after ${minutes} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`
+/** The wake-ups: the prompts the mod sent as its own words. */
+const wakeUps = (w: World) => w.prompts.filter(one => one.asUser === undefined).map(one => one.text)
+const SERVER = background('b1', 'npm run dev')
+
+/** A session with no pane whose main turn left a shell running, its cache good for a quarter of an hour: woken after 5 minutes. */
+async function waitsFor($: any, on: any, given: Given = {}, tasks: unknown[] = [SERVER]) {
+  const w = await closedSession($, on, { ttl: '1h', life: 15, ...given })
+  await leaves($, w, tasks)
+  return w
+}
+
+test('wake-up: one at 50 minutes, ten before the cache expires, with the pane closed', LONG, async ($, on) => {
+  const w = await waitsFor($, on, { life: 60 })
+  await w.clock.advance(50 * MINUTE - 1000)
+  expect(wakeUps(w)).toEqual([])
+  await w.clock.advance(1000)
+  expect(wakeUps(w)).toEqual([wakeWords(50, '1 shell')])
+  // One that started no turn is not repeated.
+  await w.clock.advance(12 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+})
+
+test('wake-up: three in a row and no fourth, also when work that ended started a turn between them; from zero once the owner writes', LONG, async ($, on) => {
+  const w = await waitsFor($, on)
+  await w.clock.advance(5 * MINUTE)
+  await leaves($, w, [SERVER, background('b2', 'npm test')])
+  await w.clock.advance(2 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+  // b2 ends: its turn renews the cache by itself.
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(5, '1 shell'), wakeWords(5, '1 shell')])
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).at(-1)).toBe(wakeWords(10, '1 shell'))
+  await leaves($, w, [SERVER])
+  await w.clock.advance(16 * MINUTE)
+  expect(wakeUps(w).length).toBe(3)
+  await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).length).toBe(3)
+  await $.prompt.submit({ text: 'go on', origin: { kind: 'composer' } } as any)
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).length).toBe(4)
+})
+
+test('wake-up: a request between turns moves the expiry, and the timer with it', async ($, on) => {
+  const w = await waitsFor($, on)
+  await w.clock.advance(3 * MINUTE)
+  w.expiresAt = w.clock.now() + 15 * MINUTE
+  await w.clock.advance(5 * MINUTE - 1000)
+  expect(wakeUps(w)).toEqual([])
+  await w.clock.advance(1000)
+  expect(wakeUps(w)).toEqual([wakeWords(8, '1 shell')])
+})
+
+test('wake-up: for an agent too, while the engine says busy for it, and none for one that ended unheard', async ($, on) => {
+  const w = await closedSession($, on, { ttl: '1h', life: 15 })
+  const agent = { id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }
+  await spawns($, w, 'a', 'Build phase 3')
+  await leaves($, w, [agent])
+  w.doing = { status: 'busy' }
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(5, '1 agent')])
+  await leaves($, w, [agent])
+  w.agents = w.agents.map(one => ({ ...one, status: 'killed' }))
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+})
+
+test('wake-up: none while a question is open; one once it is closed, and none after the cache expired', LONG, async ($, on) => {
+  const w = await waitsFor($, on)
+  await says($, w, 'waiting', 'dialog open')
+  await w.clock.advance(7 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  await says($, w, 'idle')
+  await w.clock.advance(MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+  await leaves($, w, [SERVER])
+  await says($, w, 'waiting', 'dialog open')
+  await w.clock.advance(16 * MINUTE)
+  await says($, w, 'idle')
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+})
+
+test('wake-up: none once the work has ended, nor for an interrupted turn or a failed one', LONG, async ($, on) => {
+  const w = await waitsFor($, on)
+  await w.clock.advance(2 * MINUTE)
+  await leaves($, w, [])
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  for (const reason of ['aborted', 'error']) {
+    // The timer of the turn before is pending as this one begins.
+    await leaves($, w, [SERVER])
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+    await $.classic.Stop({ stop_hook_active: false, background_tasks: [SERVER] } as any)
+    await turnEnd($, { ...TURN, reason, isAborted: reason === 'aborted' })
+    await w.clock.advance(6 * MINUTE)
+    expect({ reason, wakeUps: wakeUps(w) }).toEqual({ reason, wakeUps: [] })
+  }
+})
+
+for (const [what, given] of [
+  ['of five minutes', { ttl: '5m', life: 5 }],
+  ['the host does not report', { ttl: null }],
+] as const) {
+  test(`wake-up: none for a cache ${what}`, async ($, on) => {
+    const w = await waitsFor($, on, given)
+    await w.clock.advance(6 * MINUTE)
+    expect(wakeUps(w)).toEqual([])
+  })
+}
+
+test('wake-up: none once the cache has expired, as on a machine that slept', async ($, on) => {
+  const w = await waitsFor($, on)
+  w.expiresAt = w.clock.now() + 4 * MINUTE
+  await w.clock.advance(8 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+})
+
+test('wake-up: none in an auto run, which looks after its own session', async ($, on) => {
+  const w = await started($, on, { ttl: '1h', life: 15 })
+  await leaves($, w, [SERVER])
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+})
+
+test('wake-up: one in the conversation of a run that was stopped', async ($, on) => {
+  const w = await started($, on, { ttl: '1h', life: 15 })
+  await answered($, 'stop')
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect([record(w).state, wakeUps(w)]).toEqual(['stopped', [wakeWords(5, '1 shell')]])
+})
+
+test('wake-up: one after the turn that finished a run and left work, judged only when the timer is set', LONG, async ($, on) => {
+  const w = await started($, on, { ttl: '1h', life: 60 })
+  w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
+  await leaves($, w, [SERVER])
+  await w.clock.advance(50 * MINUTE)
+  expect([record(w).state, wakeUps(w)]).toEqual(['finished', [wakeWords(50, '1 shell')]])
+})
+
+test('wake-up: none in a session that is not interactive', async ($, on) => {
+  const w = world(on, { ttl: '1h', life: 15 })
+  w.stored.openAtStart = 'never'
+  await sessionStart($, { ...START, isInteractive: false })
+  await leaves($, w, [SERVER])
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+})
+
+test('wake-up: the timer and the count go with the conversation', LONG, async ($, on) => {
+  const w = await waitsFor($, on)
+  await w.clock.advance(3 * MINUTE)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+  await w.clock.advance(4 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  for (let n = 1; n <= 3; n += 1) {
+    await leaves($, w, [SERVER])
+    await w.clock.advance(5 * MINUTE)
+    expect(wakeUps(w).length).toBe(n)
+  }
+  await $.session.end({ reason: 'clear', sessionId: 's2', resume: { id: 's2' } } as any)
+  await leaves($, w, [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).length).toBe(4)
+})
+
+test('wake-up: one that does not go in is not counted, and leaves the next turn its reminder', LONG, async ($, on) => {
+  const w = await waitsFor($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, dropPrompts: true })
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  w.dropPrompts = false
+  w.tokens = 560_000
+  for (let n = 1; n <= 3; n += 1) {
+    await leaves($, w, [SERVER])
+    if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+    await w.clock.advance(5 * MINUTE)
+    expect(wakeUps(w).length).toBe(n)
+  }
+})
+
+test('wake-up: no budget reminder in its turn, and the reminder in the next one', async ($, on) => {
+  const w = await waitsFor($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  await w.clock.advance(5 * MINUTE)
+  w.tokens = 560_000
+  await leaves($, w, [SERVER])
+  expect([wakeUps(w).length, w.said()]).toEqual([1, []])
+  await leaves($, w, [SERVER])
+  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+})
+
+// ---- D7: a shell of the main agent holds the session for two minutes at most ----
+
+const HELD = 'dforge: a command in the foreground is held to 2 minutes, so that it does not block the session. Send it again with a timeout of 120000 at most: one that runs longer is moved to the background, goes on there, and you are told when it ends. Or run it in the background from the start.'
+const DONE = { result: { stdout: '', stderr: '', interrupted: false, isImage: false } }
+const shell = ($: any, over: Record<string, unknown> = {}) => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: 'npm test', timeout: 600_000, ...over })
+
+test('foreground: a call of the main agent that asks for more than 2 minutes goes out with 2', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, mode: 'default' })
+  await shell($)
+  await shell($, { tool: 'PowerShell', timeout: 120_001 })
+  expect(w.ran).toEqual([{ tool: 'Bash', timeout: 120_000 }, { tool: 'PowerShell', timeout: 120_000 }])
+})
+
+test('foreground: a short call, one in the background and a subagent\'s are left as they are', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, mode: 'bypassPermissions' })
+  await shell($, { timeout: 60_000 })
+  await shell($, { timeout: 120_000 })
+  await shell($, { timeout: undefined })
+  await shell($, { run_in_background: true })
+  await shell($, { agentId: 'a' })
+  expect(w.ran.map(one => one.timeout)).toEqual([60_000, 120_000, undefined, 600_000, 600_000])
+})
+
+test('foreground: left alone in a session that is not interactive', async ($, on) => {
+  const w = world(on, { shellAnswer: DONE, mode: 'default' })
+  await sessionStart($, { ...START, isInteractive: false })
+  await shell($)
+  expect(w.ran.map(one => one.timeout)).toEqual([600_000])
+})
+
+test('foreground: left alone where background tasks are disabled, since the host would kill it', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, mode: 'default', env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })
+  await shell($)
+  expect(w.ran.map(one => one.timeout)).toEqual([600_000])
+})
+
+test('foreground: after a cut call that was killed the next one is left alone; after one that failed by itself it is not', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, mode: 'default' })
+  w.shellAnswer = { isError: true, result: 'Error: Exit code 1\nTests failed', text: 'Exit code 1\nTests failed' }
+  await shell($)
+  w.shellAnswer = { isError: true, result: 'Error: Exit code 143\nCommand timed out after 2m 0s', text: 'Exit code 143\nCommand timed out after 2m 0s' }
+  await shell($)
+  await shell($)
+  expect(w.ran.map(one => one.timeout)).toEqual([120_000, 120_000, 600_000])
+})
+
+for (const mode of ['auto', 'plan']) {
+  test(`foreground: in ${mode} mode, where a changed call would be refused, the model is told to send it again`, async ($, on) => {
+    const w = await closedSession($, on, { shellAnswer: DONE, mode })
+    expect((await shell($)).deny).toBe(HELD)
+    expect(w.ran).toEqual([])
+    await shell($, { timeout: 120_000 })
+    await shell($, { agentId: 'a' })
+    expect(w.ran.map(one => one.timeout)).toEqual([120_000, 600_000])
+  })
+}
 
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 

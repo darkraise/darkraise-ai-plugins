@@ -1,8 +1,8 @@
 // The colours the view names, for a dark and for a light terminal. A name the
 // palette does not hold (the account's own colour) is drawn as it is.
 
-const DARK = { green: '#5fd787', yellow: '#ffd75f', orange: '#ff9f43', red: '#ff6b6b', cyan: '#5fd7d7', blue: '#6cb6ff', magenta: '#d787ff', gray: '#a8b0bd', ink: '#14171c', lime: '#b8d75f' };
-const LIGHT = { green: '#1a7f37', yellow: '#9a6700', orange: '#bc4c00', red: '#cf222e', cyan: '#0e7490', blue: '#0969da', magenta: '#8250df', gray: '#57606a', ink: '#ffffff', lime: '#4d7c0f' };
+const DARK = { green: '#5fd787', yellow: '#ffd75f', orange: '#ff9f43', red: '#ff6b6b', cyan: '#5fd7d7', blue: '#6cb6ff', magenta: '#d787ff', gray: '#a8b0bd', ink: '#14171c' };
+const LIGHT = { green: '#1a7f37', yellow: '#9a6700', orange: '#bc4c00', red: '#cf222e', cyan: '#0e7490', blue: '#0969da', magenta: '#8250df', gray: '#57606a', ink: '#ffffff' };
 const STEPS = 8;
 
 function mix(from, to, share) {
@@ -21,12 +21,11 @@ function shade(stops, at) {
 }
 
 function paletteOf(base) {
-  const heat = [[0, base.green], [0.5, base.lime], [0.7, base.yellow], [0.87, base.orange], [1, base.red]];
   const flow = [[0, base.blue], [0.5, base.cyan], [1, base.green]];
   const steps = Array.from({ length: STEPS + 1 }, (_, step) => step);
   return Object.freeze({
     ...base,
-    ...Object.fromEntries(steps.flatMap(step => [[`heat-${step}`, shade(heat, step / STEPS)], [`flow-${step}`, shade(flow, step / STEPS)]])),
+    ...Object.fromEntries(steps.map(step => [`flow-${step}`, shade(flow, step / STEPS)])),
     ...Object.fromEntries(['magenta', 'blue', 'green'].map(name => [`${name}-rule`, mix(base[name], base.ink, 0.55)])),
   });
 }

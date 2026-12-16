@@ -2,6 +2,7 @@
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, deviceName, modelName } from './account.mjs';
+import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, planName, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
@@ -122,17 +123,28 @@ const cutText = (text, width) => runsCut([{ text }], width).map(one => one.text)
 
 const STEPS = 8;
 
+/** The colour of a usage bar this near its end (1), by the rounded figure: green, yellow from 50%, orange from 75%, red from 90%. */
+export function heatOf(share) {
+  const percent = Math.round(share * 100);
+  if (percent >= 90) return 'red';
+  if (percent >= 75) return 'orange';
+  return percent >= 50 ? 'yellow' : 'green';
+}
+
 /**
  * The cockpit's one progress bar: a label (none when empty), a ▰▱ track with
- * its marks, the percent. Each filled cell takes the colour of its place on
- * `ramp`, `heat` (green to red) or `flow` (blue to green), in nine steps;
- * `full` is the share where the ramp ends. A pane too narrow for a track keeps
- * the label and the percent.
+ * its marks, the percent. On `heat` the whole filled part takes heatOf's colour
+ * for the share of `full`, where the bar ends, with ▲ before the percent from
+ * 90%; on `flow` each filled cell takes the colour of its place, blue to green
+ * in nine steps. A pane too narrow for a track keeps the label and the percent.
  */
 export function meterRow(label, share, ramp, width, marks = [], full = 1) {
   const labelWidth = label === '' ? 0 : Math.max(4, cellWidth(label) + 1);
   const room = width - labelWidth - 6;
-  const step = at => `${ramp}-${Math.round(Math.min(1, at) * STEPS)}`;
+  const heat = ramp === 'heat' ? heatOf(share / full) : null;
+  const colorAt = at => heat ?? `flow-${Math.round(at * STEPS)}`;
+  const percent = `${Math.round(share * 100)}%`;
+  const figure = heat !== 'red' ? percent : percent.length < 4 ? `▲ ${percent}` : `▲${percent}`;
   const cells = [];
   const add = (text, look) => {
     const last = cells[cells.length - 1];
@@ -142,7 +154,7 @@ export function meterRow(label, share, ramp, width, marks = [], full = 1) {
   let at = 0;
   for (const part of room > 0 ? track(share, room, marks) : []) {
     for (const cell of part.text) {
-      if (part.kind === 'fill') add(cell, tone(step((at + 0.5) / room / full)));
+      if (part.kind === 'fill') add(cell, tone(colorAt((at + 0.5) / room)));
       else if (part.kind === 'empty') add(cell, { dim: true });
       else add(cell, loud(part.mark));
       at += 1;
@@ -151,7 +163,7 @@ export function meterRow(label, share, ramp, width, marks = [], full = 1) {
   return [
     ...(label === '' ? [] : [run(label.padEnd(labelWidth), loud('gray'))]),
     ...cells,
-    run(`${Math.round(share * 100)}%`.padStart(6), loud(step(share / full))),
+    run(figure.padStart(6), loud(colorAt(share))),
   ];
 }
 
@@ -162,7 +174,7 @@ const buttonRows = (labels, width) => (labels.length === 0 ? [] : wrapParts(labe
 
 const WINDOWED = ['five_hour', 'seven_day'];
 
-// One rate limit: its bar, warming to 100%, with ┊ at the window's elapsed
+// One rate limit: its bar, warning as it nears 100%, with ┊ at the window's elapsed
 // share; then the time to its reset and the forecast.
 function limitRows(limit, now, width) {
   const elapsed = windowElapsed(limit.kind, limit.resetsAt, now);
@@ -189,11 +201,12 @@ function remotePart(clients, setting) {
 /**
  * The Account card (C1, C2, C7): the email, the model and effort, Remote
  * Control, the config folder and the usage limits. Framed in the account's
- * colour, gray without a claude.ai login. `account.isStale` says the last
- * reread failed.
+ * colour, gray without a claude.ai login. From 90% the headline names the
+ * limit nearest its end. `account.isStale` says the last reread failed.
  */
 export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width) {
   const color = account.email ? account.color : 'gray';
+  const ordered = [...WINDOWED.flatMap(kind => limits.filter(one => one.kind === kind)), ...limits.filter(one => !WINDOWED.includes(one.kind))];
   const rows = [];
   if (account.email) rows.push([run('◉ ', tone(color)), run(account.email, { bold: true })]);
   if (engine?.model) {
@@ -201,24 +214,29 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     rows.push(...wrapParts(engine.effort ? [model, [run('▲ ', tone('yellow')), run(`${engine.effort} effort`, tone('yellow'))]] : [model], width));
   } else rows.push([dim('λ model after the first request')]);
   rows.push(...wrapParts([remotePart(remote?.clients ?? [], remote?.setting ?? null), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
-  if (showLimits && account.isRead) {
+  const isShowingLimits = showLimits && account.isRead;
+  if (isShowingLimits) {
     if (!hasReply) rows.push([dim('◷ limits after the first reply')]);
     else if (limits.length === 0) rows.push([dim('◷ no usage limits on this account')]);
-    else {
-      const ordered = [...WINDOWED.flatMap(kind => limits.filter(one => one.kind === kind)), ...limits.filter(one => !WINDOWED.includes(one.kind))];
-      for (const limit of ordered) rows.push(...limitRows(limit, now, width));
-    }
+    else for (const limit of ordered) rows.push(...limitRows(limit, now, width));
   }
   const plan = account.plan ?? billingLabel(account.billing);
   const text = plan ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
   const look = plan === null ? { dim: true } : loud(color);
+  const nearest = isShowingLimits && hasReply ? ordered.reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
+  if (nearest !== null && heatOf(nearest.percent / 100) === 'red') {
+    const warning = `▲ ${limitLabel(nearest.kind)} ${Math.round(nearest.percent)}%`;
+    if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color);
+    const isAlone = text === '' || width < NARROW - 4;
+    return card('account', [run(warning, loud('red')), ...(isAlone ? [] : [dim(SEPARATOR), run(text, look)])], rows, width, color);
+  }
   return card('account', account.isStale ? staleHead('account', text, width, look) : [run(text, look)], rows, width, color);
 }
 
 // ---- Context ----
 
 /**
- * The context bar over the whole window, its ramp ending at the handoff
+ * The context bar over the whole window, warning as it nears the handoff
  * budget: ┃ at the budget, ◆ at the auto-compaction point when that is on, in
  * the next cell when they share one.
  */
@@ -260,7 +278,8 @@ export function dueLines(plan, report) {
 /**
  * The Context card (C1, C2, C3*): past the budget the due lines, then the bar
  * with the handoff and auto-compaction marks, the words, and the tokens in and
- * out. `budget` is the setting, `effective` the budget in force; `due` comes
+ * out; the headline warns as the bar does from 75% of the budget, with ▲ from
+ * 90%. `budget` is the setting, `effective` the budget in force; `due` comes
  * from dueLines for a plan in flight; `spent` is the session's token counts.
  */
 export function contextCard({ context, budget, effective, due, spent = null }, width) {
@@ -271,13 +290,14 @@ export function contextCard({ context, budget, effective, due, spent = null }, w
   const share = tokens / window;
   const line = (effective * window) / 100;
   const isPast = tokens > line;
+  const heat = heatOf(tokens / line);
   const rows = [];
   if (isPast && due) rows.push([run('▲ ', loud('yellow')), run(due[0], loud('yellow'))], [run('  '), run(due[1])]);
   rows.push(contextMeter(context, effective, width));
   const words = [
     [run(kTokens(tokens), { bold: true }), dim(` / ${windowLabel(window)}`)],
     [run('┃ ', loud('yellow')), run(`handoff ${kTokens(line)}`)],
-    [isPast ? run(`${kTokens(tokens - line)} over`, tone('red')) : run(`${kTokens(line - tokens)} left`, tone('green'))],
+    [isPast ? run(`${kTokens(tokens - line)} over`, tone('red')) : run(`${kTokens(line - tokens)} left`, tone(heat))],
   ];
   if (typeof compactAt === 'number') words.push([run('◆ ', loud('red')), run(`auto-compact ${kTokens(compactAt)}`)]);
   rows.push(...wrapParts(words, width));
@@ -286,9 +306,10 @@ export function contextCard({ context, budget, effective, due, spent = null }, w
   rows.push(...inOut);
   const color = isPast ? 'yellow' : 'cyan';
   const percent = `${Math.round(share * 100)}%`;
-  const headline = `${isPast && width < NARROW - 4 ? percent : `${percent} of ${windowLabel(window)}`}${isPast ? ' · past budget' : ''}`;
+  const headline = `${heat === 'red' ? '▲ ' : ''}${isPast && width < NARROW - 4 ? percent : `${percent} of ${windowLabel(window)}`}${isPast ? ' · past budget' : ''}`;
+  const look = loud(heat === 'red' || heat === 'orange' ? heat : color);
   const icon = ICONS.context[Math.min(4, Math.round(share * 4))];
-  return card('context', context.isStale ? staleHead('context', headline, width, loud(color)) : [run(headline, loud(color))], rows, width, color, icon);
+  return card('context', context.isStale ? staleHead('context', headline, width, look) : [run(headline, look)], rows, width, color, icon);
 }
 
 // ---- Agents ----
@@ -347,16 +368,19 @@ export function agentsCard({ totals, earlier, now }, width) {
 /**
  * What the session waits for (W1–W3), under the header at the pane's whole
  * width: one thing by its name, several counted and then each with its own
- * time. `waiting` is waitingOf's; none when nothing is waited for.
+ * time, and last how often the session was woken to keep its prompt cache
+ * (W4, W5). `waiting` is waitingOf's; none when nothing is waited for.
  */
 export function waitingRows(waiting, width) {
   if (waiting === null) return [];
-  const { counts, shown } = waiting;
+  const { counts, shown, kept } = waiting;
   const total = counts.reduce((sum, [, n]) => sum + n, 0);
   const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
   const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
   if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
   if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
+  if (kept >= MOST_WAKES) rows.push([run('  '), run('▲ ', loud('yellow')), run(`cache kept warm · ${kept} of ${MOST_WAKES}, no more`, tone('yellow'))]);
+  else if (kept > 0) rows.push([run('  '), run('◈ ', tone('green')), run(`cache kept warm · ${kept} of ${MOST_WAKES}`, tone('green'))]);
   return rows.map(row => runsCut(row.map(clean), width));
 }
 
