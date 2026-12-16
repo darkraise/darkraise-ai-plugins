@@ -8,7 +8,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = fileURLToPath(new URL('../../plugins/dforge/', import.meta.url));
-const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging'];
+// The game studio skills, taken over from game-development-studio, each with its references.
+const GAME = {
+  'game-visual-debugging': ['capture-workflow.md'],
+  'game-performance-optimization': ['optimization-loop.md'],
+};
+const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging', ...Object.keys(GAME)];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files dforge-flow added are short as well (D18b).
@@ -35,7 +40,7 @@ const own = () => execFileSync('git', ['ls-files', '--cached', '--others', '--ex
 // Commands the cockpit mod answers, which a text may name beside the skills and agents.
 const COMMANDS = ['cockpit'];
 
-test('the plugin ships the seven skills, each small and named in its frontmatter', () => {
+test('the plugin ships its skills, each small and named in its frontmatter', () => {
   assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'skills')).sort(), [...SKILLS].sort());
   for (const name of SKILLS) {
     const text = read(`skills/${name}/SKILL.md`);
@@ -502,4 +507,91 @@ test('D6: nothing of a dead session is merged or built on before its processes a
   const merge = text.indexOf('merge and check each branch');
   for (const step of ['**Parallel phases.**', '**Processes.**', '**Check.**', '**Log.**']) assert.ok(merge > text.indexOf(step), step);
   assert.match(text, /Merge none of them yet/);
+});
+
+// ---- The game studio skills ----
+
+const GAME_LIMIT = 5000;
+const GAME_REFERENCE_LIMIT = 7000;
+const gameText = name => [`skills/${name}/SKILL.md`, ...GAME[name].map(file => `skills/${name}/references/${file}`)].map(flatText).join(' ');
+
+test('game D2: a game skill is its SKILL.md and its references, all short', () => {
+  for (const [name, references] of Object.entries(GAME)) {
+    const folder = path.join(PLUGIN, 'skills', name);
+    assert.deepEqual(files(folder).map(file => path.relative(folder, file).replaceAll('\\', '/')).sort(), ['SKILL.md', ...references.map(file => `references/${file}`)].sort());
+    const size = Buffer.byteLength(read(`skills/${name}/SKILL.md`));
+    assert.ok(size <= GAME_LIMIT, `${name}: ${size} bytes, over ${GAME_LIMIT}`);
+    for (const file of references) {
+      const length = Buffer.byteLength(read(`skills/${name}/references/${file}`));
+      assert.ok(length <= GAME_REFERENCE_LIMIT, `${name}/${file}: ${length} bytes, over ${GAME_REFERENCE_LIMIT}`);
+      assert.ok(read(`skills/${name}/SKILL.md`).includes(`(references/${file})`), `${name} links ${file}`);
+    }
+  }
+});
+
+test('game D2: nothing of the other host or of the macOS app came along', () => {
+  for (const name of Object.keys(GAME)) {
+    assert.match(frontmatter(read(`skills/${name}/SKILL.md`)).description, /^Use when /, name);
+    assert.doesNotMatch(gameText(name), /\$game-|MCP tool|macOS|game-dev launch|openai\.yaml/, name);
+  }
+});
+
+test('game D3, D4: each skill carries the rules that hold everywhere, for it can load without the router', () => {
+  for (const name of Object.keys(GAME)) {
+    const text = flatText(`skills/${name}/SKILL.md`);
+    for (const part of [
+      "The project's own rules win",
+      'https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md',
+      'say which part of the work is blocked',
+      'do not install it yourself',
+      '`game-dev capabilities --json`',
+      'Pass `--output-dir` with every command',
+      'the folder that holds `.jobs`, `.game-dev/runs` or `.game-dev/packages`',
+      "outside the engine's asset folder and ignored by git",
+      "In a dforge worktree use the main checkout's",
+      '1. **No question**',
+      '2. **The task or the approved plan has to call for it.**',
+      'say in a line what will be written or started',
+      "3. **The owner's own word for that one call**, and an auto run stops for it",
+      'that no level names and that `capabilities` does not call `readOnly` is level 3',
+      'Credentials are never asked for, read or set in a conversation',
+    ]) assert.ok(text.includes(part), `${name}: ${part}`);
+  }
+});
+
+test('game D2: a command in a game skill names its workspace', () => {
+  for (const name of Object.keys(GAME)) {
+    for (const file of GAME[name]) {
+      const blocks = [...read(`skills/${name}/references/${file}`).matchAll(/^```text\n([\s\S]*?)^```/gm)].flatMap(match => match[1].trim().split('\n'));
+      assert.ok(blocks.length > 0, `${name}/${file} shows commands`);
+      for (const line of blocks) assert.match(line, /^game-dev .*--output-dir WORKSPACE\b/, `${name}/${file}: ${line}`);
+    }
+  }
+});
+
+test('game visual debugging: the workflow, what was only in the MCP tables, and the adapter a game needs', () => {
+  const text = gameText('game-visual-debugging');
+  for (const command of ['adapter sample', 'adapter templates', 'adapter install', 'adapter inspect', 'probe install', 'scenario list', 'scenario plan', 'scenario run', 'capture list', 'capture verify', 'capture diagnostics', 'visual analyze', 'visual compare', 'visual sequence', 'visual stability', 'bisect plan', 'bisect run', 'session run']) assert.ok(text.includes(`game-dev ${command}`), command);
+  for (const part of ['--noise-floor', '--aa-tolerance', '--allow-gpu', '--allow-performance', '"runtime": "node"', 'GAME_DEV_RUN_DIR', '`capture.json`', '`docs/adapters.md`', '`adapters/generic-sample/`']) assert.ok(text.includes(part), part);
+  for (const kind of ['color', 'depth', 'normal', 'object_id', 'material_id', 'motion', 'overdraw']) assert.ok(text.includes(`\`${kind}\`:`), kind);
+  assert.match(text, /the same scene, camera, seed, resolution, renderer mode and adapter scenario/);
+  assert.match(text, /exploratory, not a regression verdict/);
+  assert.match(text, /`decide_visual_regression`/);
+  assert.match(text, /not human visual review, artistic intent or proof of cause/);
+});
+
+test('game performance: comparable runs, one bounded goal, and the stops', () => {
+  const text = gameText('game-performance-optimization');
+  for (const command of ['capture verify', 'performance summarize', 'performance breakdown', 'performance compare', 'performance goal-create', 'performance goal-evaluate', ...['plan', 'start', 'status', 'evaluate', 'recover', 'stop', 'export'].map(action => `optimization ${action}`)]) assert.ok(text.includes(`game-dev ${command}`), command);
+  for (const part of ['--warmup-frames', '--plan-hash', '--session-root', '`separability`', '`underpowered`', '"maximumIterations"', '"allowedPaths"']) assert.ok(text.includes(part), part);
+  assert.match(text, /scene, seed, workload, build mode, renderer path, hardware, power state and instrumentation/);
+  assert.match(text, /Stop when the target is met, the iteration budget is used up, the measurement is no longer comparable, correctness regresses, or going on needs more authority/);
+  assert.match(text, /Never count a candidate run twice, widen the allowed paths, change the target in the middle of a goal or turn a bounded goal into an open loop/);
+  assert.match(text, /does not prove [^.]*statistical significance or cause/);
+});
+
+test('game D8: the licence of the skills taken over ships with them', () => {
+  const licence = read('LICENSES/game-development-studio-LICENSE');
+  assert.match(licence, /^MIT License\n\nCopyright \(c\) 2026 Ben Haire\n/);
+  assert.match(licence, /THE SOFTWARE IS PROVIDED "AS IS"/);
 });
