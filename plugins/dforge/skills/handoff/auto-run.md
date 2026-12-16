@@ -9,10 +9,10 @@ breaks or past the handoff budget. These rules come on top.
 
 The last line of your last message is one of these two, alone on its line:
 
-- `Handoff ready: <path to the note>` after dforge:handoff. A fresh session is
-  started for you.
+- `Continue from <path to the note>: <the next step>.` after dforge:handoff, the
+  prompt every handoff ends with. A fresh session is started for you.
 - `Auto run stopped: <reason>`: one sentence that says what the owner has to
-  do or settle.
+  do or settle. No prompt comes after it.
 
 Write the note before either line, and leave no agent or shell running. After
 the last phase, hand off; the next session runs dforge:verifying. The session

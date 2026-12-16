@@ -30,6 +30,8 @@ export function runFrom(value: unknown, now: number): Run | null
 export function isTurnElsewhere(run: Run, now: number): boolean
 export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[]): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
+export function handoffPrompt(path: string, next: string | null): string
+export function hasPrompt(answer: string, path: string): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
 export function freshPrompt(run: Run, note: string | null): string

@@ -51,6 +51,8 @@ type World = {
   clock: { advance: (ms: number) => Promise<void>; now: () => number }
   /** What the mod told the model: the text of each row it appended, oldest first. */
   said: () => string[]
+  /** Those rows as they were appended. */
+  rows: () => unknown[]
   /** What each request of `turn.step` reports it cost. */
   usage: Record<string, number> | null
   /** Every write of the token counts, with how long it lasts. */
@@ -294,7 +296,8 @@ function world(on: any, given: Given = {}): World {
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
   mock.env(on, w.env)
   const session = mock.session(on)
-  w.said = () => session.appended().filter((row: any) => row.origin.kind === 'plugin').map((row: any) => row.message.content.map((block: any) => block.text).join(''))
+  w.rows = () => session.appended().filter((row: any) => row.origin.kind === 'plugin')
+  w.said = () => w.rows().map((row: any) => row.message.content.map((block: any) => block.text).join(''))
   on('session.append', { door: 'note' }, (_: unknown, e: any, next: any) => (w.denyAppend ? { deny: 'refused by the test' } : next(e)))
   on('state.set', { plugin: 'dforge', key: 'handoff' }, (_: unknown, e: any, next: any) => {
     w.sets.push({ value: e.value, lasts: e.lasts })
@@ -325,6 +328,7 @@ function world(on: any, given: Given = {}): World {
       return e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result })))
     })
   }
+  for (const tool of ['Write', 'Edit', 'Read']) on('tool.run', { tool }, () => ({ result: {} }))
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -372,6 +376,11 @@ function world(on: any, given: Given = {}): World {
   on('fs.exists', (_: unknown, e: any) => {
     w.calls.push(`exists ${norm(e.path)}`)
     return { value: w.dirs.has(norm(e.path)) || norm(e.path) in w.files }
+  })
+  on('fs.stat', (_: unknown, e: any) => {
+    const file = w.files[norm(e.path)]
+    if (file === undefined) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false } }
   })
   on('fs.list', (_: unknown, e: any) => {
     const dir = norm(e.path)
@@ -2503,12 +2512,163 @@ for (const mode of ['auto', 'plan']) {
   })
 }
 
+// ---- The handoff prompt: the mod shows it when the session does not ----
+
+const ROW = `Continue from ${NOTE}: Phase 3: write the streaming writer test.`
+const ROOT_NOTE = 'HANDOFF.md'
+const OTHER_NOTE = `${FOLDER}/2026-12-01-other.handoff.md`
+
+/** The session writes a note with a tool: its call names the file, and the file is there. */
+async function writesNote($: any, w: World, path = NOTE, call: Record<string, unknown> = { tool: 'Write', file_path: `/repo/${path}`, content: NOTE_TEXT }) {
+  await $.tool.call({ tool_use_id: `c${(stepNo += 1)}`, ...call })
+  w.files[`/repo/${path}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+}
+const ownerTypes = ($: any, text = 'go on') => $.prompt.submit({ text, origin: { kind: 'composer' } } as any)
+/** A session with no pane, some time after its start, that the owner gave a prompt and whose turn runs. */
+async function handsOff($: any, on: any, given: Given = {}) {
+  const w = await closedSession($, on, { shellAnswer: DONE, ...given })
+  await w.clock.advance(MINUTE)
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  return w
+}
+async function turnSays($: any, answer: string, over: Record<string, unknown> = {}) {
+  await turnEnd($, { ...TURN, answer, ...over })
+  await clock.advance(0)
+}
+
+test('prompt: a turn that wrote a note and does not say the prompt gets it as a row', async ($, on) => {
+  const answers = ['Phase 2 is committed and the note is written.', `Handoff ready: ${NOTE}`, `\`${ROW}\`\n\nLaunch it the same way as before.`, '']
+  const w = await handsOff($, on)
+  for (const [n, answer] of answers.entries()) {
+    await writesNote($, w)
+    await turnSays($, answer)
+    expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => ROW) })
+    await ownerTypes($)
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+  }
+})
+
+test('prompt: no row when the answer ends with the prompt, in backticks or a fence', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await turnSays($, READY)
+  await turnSays($, `Built.\n\n\`\`\`\nContinue from ${NOTE}: phase 3.\n\`\`\``)
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an interrupted turn shows it too', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w, NOTE, { tool: 'Bash', command: `cat > "$PLAN.handoff.md" <<'E'\n…\nE`, timeout: 1000 })
+  await turnSays($, '', { reason: 'aborted', isAborted: true })
+  expect(w.said()).toEqual([ROW])
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await writesNote($, w, ROOT_NOTE, { tool: 'Edit', file_path: 'C:\\repo\\HANDOFF.md', old_string: 'a', new_string: 'b' })
+  await turnSays($, 'Done.')
+  expect(w.said().at(-1)).toBe('Continue from HANDOFF.md: Phase 3: write the streaming writer test.')
+})
+
+test('prompt: none for a note that was only read, that another session wrote, or that the turn deleted', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'r1', command: `cat ${NOTE}`, timeout: 1000 })
+  await turnSays($, 'I read it.')
+  w.files[`/repo/${OTHER_NOTE}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  w.files[`/repo/${OTHER_NOTE}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+  await turnSays($, 'Another session wrote one.')
+  await writesNote($, w)
+  delete w.files[`/repo/${NOTE}`]
+  delete w.files[`/repo/${OTHER_NOTE}`]
+  await turnSays($, 'The report is written, so the note is gone.')
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: of two new notes, the one this session named', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await w.clock.advance(MINUTE)
+  w.files[`/repo/${OTHER_NOTE}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([ROW])
+})
+
+test('prompt: again after a later turn that background work started, until the owner writes', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await turnSays($, READY)
+  await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
+  await mainStep($)
+  await turnSays($, 'The CI run is green.')
+  expect(w.said()).toEqual([ROW])
+  await ownerTypes($)
+  await mainStep($)
+  await turnSays($, 'Here is the answer.')
+  expect(w.said()).toEqual([ROW])
+})
+
+test('prompt: what the owner types while the turn still runs does not take its row away', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await w.clock.advance(1000)
+  await ownerTypes($, 'and be quick')
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([ROW])
+  await mainStep($)
+  await turnSays($, 'Quick enough?')
+  expect(w.said()).toEqual([ROW])
+})
+
+test('prompt: none of the conversation before a clear', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
+  await mainStep($)
+  await turnSays($, 'Hello.')
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when the run stops', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE })
+  const note = () => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
+  await note()
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, w.said()]).toEqual([2, []])
+  await note()
+  await turn($, w, 'Built.', 'answer', () => builds(w))
+  expect([prompts(w).at(-1)!.startsWith('This is an auto run'), w.said()]).toEqual([true, []])
+  await turn($, w, '', 'error')
+  expect([record(w).state, w.said()]).toEqual(['running', []])
+  await turn($, w, 'Auto run stopped: Phase 3 needs the key.')
+  expect([record(w).state, w.said()]).toEqual(['stopped', [ROW]])
+})
+
+test('prompt: a run that reached its last session leaves the prompt, whatever the session said', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE })
+  ;(w.stored.runs as any)['/repo'].cap = 1
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
+  await turn($, w, `Handoff ready: ${NOTE}`, 'answer', () => builds(w))
+  expect([record(w).kind, w.clears, w.said()]).toEqual(['cap', 1, [ROW]])
+})
+
+test('prompt: the row says when the turn left work running', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await turnSays($, 'Done.')
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SERVER] } as any)
+  await turnSays($, 'Waiting for the CI run.')
+  expect((w.rows() as any[]).map(row => [row.message.type, row.message.name, row.message.data])).toEqual([['system', 'dforge.next', { isWorking: false }], ['system', 'dforge.next', { isWorking: true }]])
+})
+
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
 const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
 const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run").`
 const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
-const READY = `Built.\n\nHandoff ready: ${NOTE}`
+const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
 const LABELS = ['Auto run', 'This session', 'New session']
 const QUESTION = `How should ${D1} be built?`
 const record = (w: World): any => (w.stored.runs as any)?.['/repo'] ?? null
