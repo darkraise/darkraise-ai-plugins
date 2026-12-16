@@ -19,7 +19,8 @@ Commands, the kinds of picture, and what a game without an adapter needs:
 - **The CLI.** Where `game-dev --version` does not answer, say which part of
   the work is blocked, link the
   [install guide](https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md)
-  and do not install it yourself. This text is written for 1.5.1.
+  and do not install it yourself, nor use a remote service in its place unasked.
+  This text is written for 1.5.1.
   `game-dev capabilities --output-dir WORKSPACE --json` names the arguments of
   each operation, not the fields inside them; `WORKSPACE` is the folder of the
   next rule.

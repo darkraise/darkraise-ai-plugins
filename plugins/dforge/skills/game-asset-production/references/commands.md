@@ -31,7 +31,8 @@ game-dev provider leonardo image-generate --request request.json --approve-spend
   call covers neither the next nor a retry.
 - Without the two spend flags the command stops before the provider, but it
   still records a job. To show a prompt first, use `tool call
-  preview_asset_prompt`, which sends nothing.
+  preview_asset_prompt` with `{"spec": {"name": "…", "description": "…"}}`,
+  which sends nothing.
 
 ```text
 game-dev job list --output-dir WORKSPACE --json
@@ -74,9 +75,13 @@ game-dev asset normalize model.glb --output WORKSPACE/normalized/model.glb --req
 game-dev asset preview-usdz model.glb --output WORKSPACE/normalized/model.usdz --output-dir WORKSPACE --json
 ```
 
-- Both start Blender. Normalize makes UVs where there are none, joins vertices
-  that coincide, removes degenerate triangles, names materials and, with
-  `targetTriangles`, reduces the mesh.
+- Make the output's folder first: the CLI does not. Its error then offers the
+  source's folder instead; never leave `--output` out.
+- Both start Blender. A run leaves `.cache/compat.dat` in the current folder:
+  remove it, unless it was there before.
+- Normalize makes UVs where there are none, joins vertices that coincide, removes
+  degenerate triangles, names materials and, with `targetTriangles`, reduces the
+  mesh.
 - It also makes every material opaque. For glass, leaves or hair set
   `"normalizeMaterials": false`, and compare the materials afterwards.
 - Read the receipt's counts before and after, then inspect and validate the
@@ -96,9 +101,10 @@ game-dev package verify PACKAGE --output-dir WORKSPACE --json
 - Leave `--license` out when nobody has given one: the package then says
   `unknown`, and vendoring stops at it by itself.
 - `metadata.json` can hold `description`, `category`, `previewPath`, `provenance`
-  and the `policy` to validate against. Put into the provenance where the model
-  comes from, the hash of the source, provider and job, prompts and what was
-  changed.
+  and the `policy` to validate against. A category is `environment_prop`,
+  `architecture`, `weapon`, `vehicle`, `character`, `creature`, `foliage`,
+  `decal` or `other`. Put into the provenance where the model comes from, the
+  hash of the source, provider and job, prompts and what was changed.
 - A package that failed validation is still built: read `validation` in the
   answer. The same name and version with other bytes is refused, not replaced.
 
