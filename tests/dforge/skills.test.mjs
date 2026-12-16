@@ -546,7 +546,7 @@ test('game D3, D4: each skill carries the rules that hold everywhere, for it can
       "The project's own rules win",
       'https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md',
       'say which part of the work is blocked',
-      'do not install it yourself',
+      'do not install it yourself, nor use a remote service in its place unasked',
       '`game-dev capabilities --output-dir WORKSPACE --json` names the arguments of each operation, not the fields inside them',
       'Pass `--output-dir` with every command',
       'the folder that holds `.jobs`, `.game-dev/runs` or `.game-dev/packages`',
@@ -616,6 +616,9 @@ test('game asset production: the source stays as it is, and normalize always nam
   const skill = flatText('skills/game-asset-production/SKILL.md');
   assert.match(skill, /always with `--output`: without it the file lands beside the source/);
   assert.match(skill, /Never change the source in place/);
+  const commands = flatText('skills/game-asset-production/references/commands.md');
+  assert.match(commands, /Make the output's folder first[^#]*never leave `--output` out/);
+  assert.match(commands, /`\.cache\/compat\.dat` in the current folder/);
 });
 
 test('game asset production: the stops and the limits of the evidence', () => {
@@ -625,6 +628,13 @@ test('game asset production: the stops and the limits of the evidence', () => {
   assert.match(text, /accepted by the provider, downloaded, inspected, normalized, validated, packaged, imported by the engine, looked at by a person/);
   assert.match(text, /not ready for the game until the policy passes/);
   assert.match(flatText('skills/game-asset-production/references/commands.md'), /cancelled here does not prove that the provider stopped/);
+});
+
+test('game asset production: the request fields that the CLI does not list', () => {
+  const commands = flatText('skills/game-asset-production/references/commands.md');
+  for (const category of ['environment_prop', 'architecture', 'weapon', 'vehicle', 'character', 'creature', 'foliage', 'decal', 'other']) assert.ok(commands.includes(`\`${category}\``), category);
+  assert.ok(commands.includes('{"spec": {"name": "…", "description": "…"}}'));
+  assert.match(flatText('skills/game-asset-production/references/prepare.md'), /`package_reviewed_asset` then packages exactly the bytes they saw; it wants a `license`, `unknown` where none is known/);
 });
 
 test('game asset vendoring: a dry run, the blockers, and no licence made up', () => {
@@ -663,6 +673,11 @@ test("game D2: the router's reference has the hand-offs and the workspace's upke
   for (const tool of ['diagnose_durable_jobs', 'recover_durable_job', 'quarantine_corrupt_job', 'recover_storage_lock', 'recover_production_lock', 'name_visual_baseline', 'compare_visual_matrix', 'decide_visual_regression', 'visual_regression_dashboard', 'inspect_workspace_storage', 'plan_workspace_retention', 'execute_workspace_retention', 'list_workspace_retention', 'restore_workspace_retention', 'export_workspace_files', 'plan_workspace_purge', 'purge_workspace_retention', 'plan_release_change']) assert.ok(text.includes(`\`${tool}\``) || text.includes(`tool call ${tool} `), tool);
   assert.match(text, /`GAME_DEV_MCP_ALLOW_PROJECT_WRITE=1`/);
   assert.match(text, /A purge cannot be undone/);
+  assert.match(text, /how much disk space came back is not known/);
+  assert.match(text, /The reviewer's name on a decision is no proof of who decided/);
+  const [free, word] = text.split('Everything that changes the records is level 3');
+  assert.ok(free.includes('`export_workspace_files`') && !word.includes('export_workspace_files'), 'an export is level 2');
+  assert.match(free, /level 2: [^#]*`export_workspace_files`/);
 });
 
 test('game D6: the three skills that meet a game first name the game skills', () => {

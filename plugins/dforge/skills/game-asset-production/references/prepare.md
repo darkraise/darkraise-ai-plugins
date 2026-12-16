@@ -55,7 +55,8 @@ materials and, with `"mode": "appearance"`, lit textures. Open it, describe
 what it shows, and let the owner decide.
 
 - `decide_asset_review` records the owner's decision, with their name and reason:
-  level 3. `package_reviewed_asset` then packages exactly the bytes they saw.
+  level 3. `package_reviewed_asset` then packages exactly the bytes they saw; it
+  wants a `license`, `unknown` where none is known.
 - A changed source, setting, decoder or clip time needs a new review.
 - To compare before and after, use the same settings and the same explicit
   `framing` (`center`, `extent`); equal settings alone do not give an equal
