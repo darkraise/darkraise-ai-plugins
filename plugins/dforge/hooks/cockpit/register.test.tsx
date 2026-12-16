@@ -1,7 +1,7 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// The approved mockups as data (docs/dforge/plans/2026-12-16-dforge-bar-and-cache.mockgen writes
+// The approved mockups as data (docs/dforge/plans/2026-12-16-dforge-cockpit-tidy.mockgen writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
@@ -99,6 +99,8 @@ type World = {
   /** The calls as they reach their tool, and what each answers at once; null leaves one in the foreground open. */
   ran: { tool: string; timeout: unknown }[]
   shellAnswer: Record<string, unknown> | null
+  /** The plugin's own manifest; null when it cannot be read. */
+  manifest: string | null
   /** The test's engine, for the events the kit does not raise by itself. */
   engine: any
 }
@@ -280,6 +282,7 @@ function world(on: any, given: Given = {}): World {
     life: 60,
     ran: [],
     shellAnswer: null,
+    manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
     engine: null,
     ...given,
     files,
@@ -385,6 +388,7 @@ function world(on: any, given: Given = {}): World {
   })
   on('fs.read', (_: unknown, e: any) => {
     const path = norm(e.path)
+    if (path.endsWith('/.claude-plugin/plugin.json') && w.manifest !== null) return { value: w.manifest }
     w.calls.push(`read ${path}`)
     if (!(path in w.files)) throw new Error('ENOENT')
     if (w.failRead.has(path)) throw new Error('EACCES')
@@ -632,11 +636,11 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string,
     fill: surface === 'desktop' ? FILL : undefined,
   })
   const found = await pane.find({ key: `${key}-headline` })
-  expect({ where, card: mock.title, title: await label(pane, `${key}-title`), chip: runsIn((await pane.find({ key: `${key}-title` })) ?? {}), headline: merged(found === undefined ? [] : runsIn(found)) }).toEqual({
+  expect({ where, card: mock.title, title: await label(pane, `${key}-title`), drawnTitle: runsIn((await pane.find({ key: `${key}-title` })) ?? {}), headline: merged(found === undefined ? [] : runsIn(found)) }).toEqual({
     where,
     card: mock.title,
     title: `${mock.collapsed ? '▸' : '▾'} ${mock.title}`,
-    chip: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [` ${mock.icon} ${mock.title} `, `${PALETTES.dark.ink} bold on:${paint(PALETTES.dark, mock.color)}`]],
+    drawnTitle: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [`${mock.icon} ${mock.title}`, `${paint(PALETTES.dark, mock.color)} bold`]],
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
@@ -930,7 +934,7 @@ const closedPlans = (...dates: string[]) =>
   Object.fromEntries(dates.map((date, i) => [`${FOLDER}/closed-${i + 1}.md`, { text: OTHER(`Closed ${i + 1}`).replace('**Approved:** 2026-12-01', `**Approved:** 2026-12-01\n**Closed:** ${date} — done`), mtimeMs: NOW - 99_000 }]))
 
 for (const surface of SURFACES) {
-  test(`P1 on ${surface}: finished phases dim, two building in parallel, three closed plans behind c`, async ($, on) => {
+  test(`P1 on ${surface}: finished phases dim, two building in parallel, the closed plans not counted`, async ($, on) => {
     world(on, { files: { [`${FOLDER}/2026-12-14-export-formats.md`]: PARALLEL, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, ...closedPlans('2026-12-01', '2026-12-02', '2026-12-03') } })
     await start($, surface)
     await expectState($, surface, 'P1')
@@ -942,15 +946,16 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'P2')
   })
 
-  test(`P4 on ${surface}: a closed plan with its report, then one given up`, async ($, on) => {
-    const others = { [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, [`${FOLDER}/third.md`]: OTHER('Third') }
-    const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE, ...others, ...closedPlans('2026-12-01', '2026-12-02') } })
+  test(`P4 on ${surface}: closed with its report, then given up, while its stopped run is not dismissed`, async ($, on) => {
+    const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE } })
+    w.stored.runs = { '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'owner' } }
     await start($, surface)
-    await expectState($, surface, 'P4', undefined, pane => pane.press({ key: 'plans-swap' }))
-    w.files = { ...w.files, [`/repo/${D1}`]: { text: CLOSED(PLAN_TEXT, '2026-12-15 — superseded by the importer rework and never built past phase 2'), mtimeMs: NOW }, ...Object.fromEntries(Object.entries(closedPlans('2026-12-16', '2026-12-17')).map(([path, file]) => [`/repo/${path}`, { ...file, mtimeMs: NOW }])) }
+    const ofRun = /auto run|Dismiss/
+    await expectState($, surface, 'P4', undefined, undefined, ofRun)
+    w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — superseded by the importer rework and never built past phase 2'), mtimeMs: NOW }
     delete w.files[`/repo/${REPORT}`]
     await w.clock.advance(1000)
-    await expectState($, surface, 'P4b')
+    await expectState($, surface, 'P4b', undefined, undefined, ofRun)
   })
 
   test(`P5 on ${surface}: every plan closed`, async ($, on) => {
@@ -1677,59 +1682,52 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
 
 const shownTitle = async (pane: any) => (await rowText(pane, 'plans'))[0]
 
-test('UX-1, UX-2, UX-3: c swaps to the closed plans, the last one closed first, and back to the open plan shown before', async ($, on) => {
+test('a closed plan, by its line or by a clean report, is neither shown nor counted, and there is no way to one', async ($, on) => {
   const w = world(on, {
     files: {
       [`${FOLDER}/a.md`]: { text: OTHER('Plan A'), mtimeMs: NOW - 1000 },
       [`${FOLDER}/b.md`]: { text: OTHER('Plan B'), mtimeMs: NOW - 2000 },
       ...closedPlans('2026-12-01', '2026-12-03'),
-      // Closed by its report alone, on the day that was written.
-      [`${FOLDER}/r.md`]: { text: OTHER('Reported'), mtimeMs: NOW - 9 * DAY },
-      [`${FOLDER}/r.verify.md`]: { text: FINISHED_REPORT, mtimeMs: NOW - 13 * DAY },
+      [`${FOLDER}/r.md`]: { text: OTHER('Reported'), mtimeMs: NOW },
+      [`${FOLDER}/r.verify.md`]: { text: FINISHED_REPORT, mtimeMs: NOW },
     },
   })
   const pane = await opened($)
-  expect(await place(pane)).toBe('1 of 2')
-  await pane.press({ key: 'plan-next' })
   const seen: (string | undefined)[] = []
-  await pane.press({ key: 'plans-swap' })
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     seen.push(`${await place(pane)}: ${await shownTitle(pane)}`)
     await pane.press({ key: 'plan-next' })
   }
-  expect(seen).toEqual(['closed 1 of 3: Closed 2', 'closed 2 of 3: Reported', 'closed 3 of 3: Closed 1', 'closed 1 of 3: Closed 2'])
-  expect(w.stored.plans).toEqual({ '/repo': `${FOLDER}/b.md` })
-  expect(await label(pane, 'plans-swap')).toBe('Open plans: 2')
-  await pane.press({ key: 'plans-swap' })
-  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['2 of 2', 'Plan B', 'Closed plans: 3'])
-})
-
-test('UX-1, UX-2: one closed plan has no arrows; with Plans folded there is no c, and hidden the header counts the open plans', async ($, on) => {
-  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01') } })
-  const pane = await opened($)
-  await pane.press({ key: 'plans-swap' })
-  expect([await place(pane), await pane.find({ key: 'plan-next' })]).toEqual(['closed 1 of 1', undefined])
-  await pane.press({ key: 'plans-title' })
-  expect(await pane.find({ key: 'plans-swap' })).toBeUndefined()
-  await pane.press({ key: 'pane-settings' })
-  await pane.press({ key: 'card-plans' })
-  await pane.press({ key: 'settings-back' })
-  expect([await place(pane), await pane.find({ key: 'plans-swap' }), w.stored.hidden]).toEqual(['plan 1 of 1', undefined, ['plans']])
-})
-
-test('UX-2: the last closed plan opened again brings the open ones back', async ($, on) => {
-  const w = world(on, { files: closedPlans('2026-12-01') })
-  const pane = await opened($)
-  expect(await place(pane)).toBe('no open plan')
-  await pane.press({ key: 'plans-swap' })
-  expect(await label(pane, 'plans-swap')).toBe('Open plans: 0')
+  expect(seen).toEqual(['1 of 2: Plan A', '2 of 2: Plan B', '1 of 2: Plan A'])
+  expect(JSON.stringify(await pane.drawn())).not.toMatch(/closed|open plan/i)
+  delete w.files[`/repo/${FOLDER}/a.md`]
+  delete w.files[`/repo/${FOLDER}/b.md`]
+  await w.clock.advance(1000)
+  expect([await place(pane), await rowText(pane, 'plans'), await headline(pane, 'plans')]).toEqual(['no plan', ['No plan.'], 'none'])
+  // One opened again comes back by itself.
   w.files[`/repo/${FOLDER}/closed-1.md`] = { text: OTHER('Closed 1'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['plan 1 of 1', 'Closed 1', undefined])
-  // Closed later, it leaves the open ones: the pane does not follow it.
-  w.files[`/repo/${FOLDER}/closed-1.md`] = { text: CLOSED(PLAN_TEXT, '2026-12-15'), mtimeMs: NOW + 2 }
-  await w.clock.advance(1000)
-  expect(await place(pane)).toBe('no open plan')
+  expect([await place(pane), await shownTitle(pane)]).toEqual(['plan 1 of 1', 'Closed 1'])
+})
+
+test("the header names the plugin's version, at both widths, and leaves it out when the manifest cannot be read", async ($, on) => {
+  const w = world(on)
+  let pane = await opened($)
+  const name = async () => runsIn(await pane.find({ key: 'header-name' }))
+  const chip = [' dforge ', `${PALETTES.dark.ink} bold on:${PALETTES.dark.magenta}`]
+  expect(await name()).toEqual([chip, [' v6.4.0 ', 'd']])
+  await pane.unmount()
+  pane = await $.ui.mount({ ...PANE(40), surface: 'terminal' })
+  expect(await name()).toEqual([chip, [' v6.4.0', 'd']])
+  // After an update and a reload, the new one.
+  w.manifest = JSON.stringify({ version: '6.5.0' })
+  await pane.press({ key: 'pane-refresh' })
+  expect(await name()).toEqual([chip, [' v6.5.0', 'd']])
+  for (const broken of [null, 'not JSON', '{}', '{"version":7}']) {
+    w.manifest = broken
+    await pane.press({ key: 'pane-refresh' })
+    expect(await name()).toEqual([chip])
+  }
 })
 
 test('UX-4: when the shown plan is closed the next open one takes its place', async ($, on) => {
@@ -1739,17 +1737,7 @@ test('UX-4: when the shown plan is closed the next open one takes its place', as
   expect(await shownTitle(pane)).toBe('Export orders to CSV')
   w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — given up'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
-})
-
-test('C6: a closed plan that cannot be read keeps its place among the closed ones', async ($, on) => {
-  const w = world(on, { files: { [D1]: PLAN_TEXT, ...closedPlans('2026-12-01', '2026-12-03') } })
-  const pane = await opened($)
-  await pane.press({ key: 'plans-swap' })
-  w.files[`/repo/${FOLDER}/closed-2.md`] = { text: 'x', mtimeMs: NOW + 1 }
-  w.failRead.add(`/repo/${FOLDER}/closed-2.md`)
-  await w.clock.advance(1000)
-  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['closed 1 of 2', 'stale · could not read'])
+  expect([await place(pane), await shownTitle(pane)]).toEqual(['plan 1 of 1', 'Other plan'])
 })
 
 test('UX-4: Refresh toasts at once, then names the cards that changed', async ($, on) => {
@@ -3172,7 +3160,7 @@ test('UX-5: the words of a half-built plan go once its file changes, and Auto ru
 
 test('D2: a closed plan gets no run and no new session', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up') } })
-  expect(await answered($, 'run')).toBe('No open plan.')
+  expect(await answered($, 'run')).toBe('No open plan in docs/dforge/plans.')
   for (const label of ['Auto run', 'New session']) {
     await picks($, w, label)
     await turn($, w, 'The cockpit starts it.')
@@ -3180,21 +3168,48 @@ test('D2: a closed plan gets no run and no new session', async ($, on) => {
   }
 })
 
-test('D2, UX-4: the plan of a run stays among the open ones until the run is dismissed', async ($, on) => {
-  const w = await withRun($, on, { state: 'finished' }, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: FINISHED_REPORT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+test('D2, UX-4: a closed plan stays while its run is stopped, to be dismissed; a finished run keeps none', async ($, on) => {
+  const files = { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up'), [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }
+  const w = await withRun($, on, { state: 'stopped', kind: 'owner' }, { files })
   w.stored.plans = { '/repo': D1 }
-  await w.clock.advance(1000)
   const pane = await paneOf($)
   await pane.press({ key: 'pane-refresh' })
-  expect([await place(pane), await shownTitle(pane), await pane.find({ key: 'plans-swap' })]).toEqual(['2 of 2', 'Export orders to CSV', undefined])
+  const shows = async () => [await place(pane), await shownTitle(pane)]
+  const stopped = w.stored.runs
+  expect(await shows()).toEqual(['1 of 2', 'Export orders to CSV'])
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane), await label(pane, 'plans-swap')]).toEqual(['plan 1 of 1', 'Other plan', 'Closed plans: 1'])
+  expect(await shows()).toEqual(['plan 1 of 1', 'Other plan'])
+  w.stored.runs = stopped
+  await w.clock.advance(1000)
+  expect(await shows()).toEqual(['1 of 2', 'Export orders to CSV'])
+  w.stored.runs = { '/repo': { ...(stopped as any)['/repo'], state: 'finished' } }
+  await w.clock.advance(1000)
+  expect(await shows()).toEqual(['plan 1 of 1', 'Other plan'])
+})
+
+test('a finished run leaves no line under the prompt once its plan is closed, for there is no Dismiss', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Verified.', 'answer', () => {
+    w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
+  })
+  expect([record(w).state, w.line]).toEqual(['finished', 'dforge auto run finished'])
+  w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — accepted'), mtimeMs: NOW + 99_999 }
+  await w.clock.advance(60_000)
+  expect(w.line).toBeUndefined()
+})
+
+test('a run that finishes on a clean report says so once and leaves no line', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Verified.', 'answer', () => {
+    w.files[`/repo/${REPORT}`] = { text: FINISHED_REPORT, mtimeMs: NOW + 99_999 }
+  })
+  expect([record(w).state, w.line, w.notices]).toEqual(['finished', undefined, ['dforge auto run finished']])
 })
 
 test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', async ($, on) => {
   const w = await runSession($, on, { files: {} })
-  expect(await answered($, 'run')).toBe('No dforge plan in docs/dforge/plans.')
+  expect(await answered($, 'run')).toBe('No open plan in docs/dforge/plans.')
   w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW }
   w.dirs.add(`/repo/${FOLDER}`)
   w.mode = 'plan'
@@ -3643,7 +3658,7 @@ for (const surface of SURFACES) {
   })
 }
 
-test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; a closed plan misses no worktree', async ($, on) => {
+test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; closed, it shows no more', async ($, on) => {
   const w = world(on)
   makesWorktree(w, UNMARKED, PLAN_TEXT)
   stands(w, WORKTREE)
@@ -3655,9 +3670,7 @@ test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; a
   stands(w, '/repo')
   w.files[`/repo/${D1}`] = { text: CLOSED(IN_WORKTREE(PLAN_TEXT), '2026-12-14 — given up'), mtimeMs: NOW + 99 }
   await w.clock.advance(1000)
-  await pane.press({ key: 'plans-swap' })
-  expect(await headline(pane, 'plans')).toBe('closed')
-  expect((await rowText(pane, 'plans')).some(row => row.includes('worktree is gone'))).toBe(false)
+  expect(await rowText(pane, 'plans')).toEqual(['No plan.'])
 })
 
 test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-off, and the model is not reminded of it', async ($, on) => {

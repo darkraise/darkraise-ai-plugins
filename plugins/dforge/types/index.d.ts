@@ -88,8 +88,6 @@ export type CockpitShown = {
 export type CockpitSnapshot = {
   /** The open plans in docs/dforge/plans, in the switcher's order. */
   plans: string[]
-  /** The closed ones, the last one closed first. */
-  closed: string[]
   shown: CockpitShown | null
   /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
   oldPlans: number
@@ -223,7 +221,6 @@ declare module 'claude-code' {
     dforge: {
       view: CockpitView
       plan: string | null
-      closed: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>
       context: CockpitContext | null
@@ -237,6 +234,7 @@ declare module 'claude-code' {
       repo: CockpitRepo | null
       minute: number
       theme: string | null
+      version: string | null
       handoff: CockpitHandoff
       ask: Shaped<CockpitAsk | null>
       run: CockpitShownRun | null
