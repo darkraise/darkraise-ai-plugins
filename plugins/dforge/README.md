@@ -21,7 +21,8 @@ Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending at a phase boundary with
 a handoff note next to the plan, and the next resuming from it, rather than
 one session filling its context. A plan has at most one note, and none once its
-report is written.
+report is written. Work on a game starts at `dforge:game-development-studio`
+([Games](#games)).
 
 A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
@@ -48,6 +49,38 @@ its own on a `dforge-phase/` branch, merges them one by one, checks the merged
 code after each and once more at the end, and removes the worktrees. Where the
 host has no such agents, or there is any doubt, it builds them in order. Agents
 use the session's own model, unless the plan names another.
+
+## Games
+
+Five skills for work on a game, taken over from
+[game-development-studio](https://github.com/theisegoria/game-development-studio)
+by Ben Haire (MIT) and fitted to dforge. They load by themselves when the work
+calls for one.
+
+| Skill | What it does |
+|---|---|
+| `dforge:game-development-studio` | Sends to the other four, and carries the rules they share. |
+| `dforge:game-asset-production` | Generates, inspects, normalizes, validates and packages models, textures and sounds. |
+| `dforge:game-asset-vendoring` | Copies a verified package into a game once its licence and validation are in order. |
+| `dforge:game-visual-debugging` | Captures the game into sealed runs, compares them, and finds the commit that changed the picture. |
+| `dforge:game-performance-optimization` | Compares measured runs and works toward one bounded target. |
+
+They use the `game-dev` CLI and are written for `game-dev` 1.5.1. dforge neither
+ships nor installs it: without it the skills say what is blocked and link its
+[install guide](https://github.com/theisegoria/game-development-studio/blob/main/docs/install.md).
+Blender is needed to normalize a model, and a game needs a small adapter of its
+own before it can be captured; there is no ready one for Unity or Godot.
+
+A session asks for your word before anything that bills, before it states or
+waives a licence nobody gave, and where the judgement is a person's. Only the
+skills' words hold it to that: the CLI's own gates are flags that the session
+types itself. Before you give the CLI a Tripo or Leonardo credential, deny the
+paid commands in Claude Code's permission rules as well.
+`Bash(game-dev provider *)` alone is not enough: `tool call`, `job resume` and
+`workflow step` can bill too, and PowerShell has rules of its own.
+
+In Codex, the original Game Development Studio plugin has skills of the same
+names. With both installed, Codex may pick either copy.
 
 ## Cockpit
 

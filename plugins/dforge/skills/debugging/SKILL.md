@@ -10,7 +10,8 @@ and guesses stack.
 
 1. **Reproduce.** Get the failure to happen on demand: the exact command,
    input and output. If you cannot reproduce it, gather more evidence (logs,
-   the failing environment) before going further.
+   the failing environment) before going further. A picture that is wrong in a
+   game: dforge:game-visual-debugging.
 2. **Read the evidence.** Read the whole error and the stack trace. Read the
    code on the failing path, not only the line it points at.
 3. **Find what changed.** `git log` and `git diff` against the last good state;
