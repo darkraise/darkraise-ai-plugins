@@ -13,7 +13,9 @@ product a few pages. Write it with [plan-template.md](plan-template.md) into
 
 Read the code and docs the work touches before you write a line: what
 exists, what can be reused, what blocks the ask. Use the project's search
-tools, not guesses. The plan's first section says what you found.
+tools, not guesses. The plan's first section says what you found. When the
+work is on a game, read dforge:game-development-studio before the acceptance
+lines.
 
 ## 2. Write the plan
 

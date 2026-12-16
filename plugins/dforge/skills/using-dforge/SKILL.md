@@ -19,7 +19,8 @@ coming out. The build between them is yours, under a short set of rules.
 | Verify | every phase is built | dforge:verifying |
 
 Also: dforge:debugging for a bug, a failing test or a surprise;
-dforge:handoff when a session ends before the work is done, when one starts
+dforge:game-development-studio for work on a game that touches its assets,
+pictures or frame time; dforge:handoff when a session ends before the work is done, when one starts
 from a handoff note, and when one takes up a phase that another left half
 built.
 
