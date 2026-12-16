@@ -74,7 +74,8 @@ Markdown and name no host's tools, so they read the same on both clients.
 ### Requirements
 
 dforge needs nothing beyond the client: it is skills and agents, and a cockpit
-mod that Claude Code loads by itself. dagents needs
+mod that Claude Code loads by itself. Its game skills alone use a CLI of their
+own ([Games](plugins/dforge/README.md#games)). dagents needs
 Bash, Git and `jq` (on Windows, Git for Windows provides Bash), and Node 22 or
 newer on PATH for `scripts/auto-run` and `scripts/next-step`. The Claude Code
 versions the dagents cockpit is tested against are listed in
@@ -165,6 +166,8 @@ described in [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE) © 2026 Darkraise. dforge builds on
-[superpowers](https://github.com/obra/superpowers) by Jesse Vincent and
-[andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills);
+[superpowers](https://github.com/obra/superpowers) by Jesse Vincent,
+[andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills)
+and, for its game skills,
+[game-development-studio](https://github.com/theisegoria/game-development-studio) by Ben Haire;
 their MIT licenses are kept in [plugins/dforge/LICENSES](plugins/dforge/LICENSES).
