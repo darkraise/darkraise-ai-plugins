@@ -16,5 +16,7 @@ export function agentTotals(agents: Agents): AgentTotals
 export function waitAge(ms: number): string
 export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running']; kept?: number }, now: number): CockpitWaiting | null
 export const MOST_WAKES: number
-export function wakeAt(seen: { work: readonly Work[]; cache: { ttl: string; expiresAt?: number } | null | undefined; count: number }, now: number): number | null
+export function idleStep(seen: { work: readonly Work[]; cache: { ttl: string; expiresAt?: number } | null | undefined; count: number; isAsked: boolean }, now: number): { act: 'wake' | 'handoff'; at: number } | null
 export function wakeText(work: readonly Work[], idleMs: number): string
+export function asksOwner(answer: string): boolean
+export function awayText(idleMs: number, isDialog: boolean): string

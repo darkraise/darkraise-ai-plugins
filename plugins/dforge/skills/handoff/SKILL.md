@@ -21,6 +21,11 @@ At the end of a phase, never in the middle of one, when:
 
 Commit the phase first, so the note points at a clean head.
 
+### When the owner is away
+
+When the cockpit says that the owner has not answered, hand off at once, even in
+the middle of a phase and with nothing committed, as [away.md](away.md) says.
+
 ## Write the note
 
 At most one note per plan, so several pieces of work can be in flight: next to the
@@ -93,7 +98,12 @@ A session that starts from a note:
    take it up as [reconcile.md](reconcile.md) says.
 3. Run the note's quickest check (a build, a targeted test) to see the head
    is as described.
-4. Build from the note's `## Next` under the rules in dforge:using-dforge,
+4. When the note has `## Open questions`, ask the owner all of them in one
+   message, each with its options, before you change anything. A phase marked
+   `(building from …)` first gets steps 1 and 2 of
+   [reconcile.md](reconcile.md), which only read; ask what they raise in the
+   same message.
+5. Build from the note's `## Next` under the rules in dforge:using-dforge,
    and hand off again at the next break.
 
 With no note, or whatever the note says, a plan with a phase marked
