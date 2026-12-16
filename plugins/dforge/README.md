@@ -87,9 +87,10 @@ names. With both installed, Codex may pick either copy.
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except
-for an [auto run](#auto-run) you start and [two things it does by
-itself](#long-waits) while the session waits: it keeps the prompt cache, and it
-holds a shell in the foreground to two minutes.
+for an [auto run](#auto-run) you start and [three things it does by
+itself](#long-waits) while the session waits: it keeps the prompt cache, it has
+the session hand off when you leave a question open, and it holds a shell in the
+foreground to two minutes.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -150,16 +151,28 @@ skills alone.
 ### Long waits
 
 An hour without a request costs a session its prompt cache, and the next turn
-writes the whole context again. Two things prevent it in an interactive
-session, with the pane open or closed. Neither has a switch.
+writes the whole context again. The cockpit does three things about it in an
+interactive session, with the pane open or closed. None has a switch.
 
 - **A wake-up.** When the session has been idle for 50 minutes with a shell, an
   agent or other work still running, the cockpit sends it a short prompt of its
   own: look once whether the work moves, say so in one line, change nothing.
   Three in a row at most, until you write again; each costs about a tenth of
   what writing the cache again would. The row under the header counts them. There
-  is none in an auto run, while a question is open, or for a cache of five
+  is none in an auto run, while a dialog is open, or for a cache of five
   minutes. It cannot help a machine that sleeps.
+- **A handoff when you are away.** A question you have not answered for 50
+  minutes, in a dialog or in chat, makes the session hand off: the dialog closes,
+  the open questions go into a handoff note with their options and the
+  recommendation, and a fresh session started with the note's prompt asks them
+  again. Nothing is decided for you and nothing is committed. It comes once, until you
+  write or answer, and only in a conversation that used a dforge skill, in the
+  permission modes `auto` and `bypassPermissions`: in the others the handoff could
+  stop at a permission prompt, so the question stays open. Work in the
+  background goes first: after a question in chat the wake-ups above come before
+  it, and a dialog stays open while an agent runs. There is none in an auto run,
+  while a draft stands in the prompt box, or once the cache has expired. You can
+  still answer in the old session: it then deletes the note and goes on.
 - **Two minutes in the foreground.** A Bash or PowerShell call of the main agent
   that asks for more goes out with a limit of two minutes; Claude Code then
   moves the command to the background, where it goes on, and says when it ends. In

@@ -44,6 +44,8 @@ recommend and go on. Write it in the plan's `## Log` when you take it:
 - <date> · phase <n> · Owner choice <k> (<the option, at most six words>): <the question> — because <reason>; not <the others>; affects <asked items, phases, files>
 ```
 
+- The `## Open questions` of a note you start from are such choices too: do not
+  ask them, take each one's recommended option and log it.
 - Leave the plan's asked items, decisions and acceptance lines as they were
   approved; this line says where the work departs from them.
 - A later phase that builds on a choice adds itself to that line.

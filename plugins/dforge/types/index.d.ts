@@ -216,6 +216,16 @@ export type CockpitShownRun = {
   isTurnRunning: boolean
 }
 
+/** What an unanswered question hangs on, kept with the transcript. */
+export type CockpitAway = {
+  /** The conversation used a dforge skill. */
+  hasSkill: boolean
+  /** Since when a question asked in chat stands open. */
+  askedAt: number | null
+  /** The model was told of it; the owner has not written or answered since. */
+  isTold: boolean
+}
+
 declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
@@ -242,6 +252,7 @@ declare module 'claude-code' {
       theme: string | null
       version: string | null
       handoff: CockpitHandoff
+      away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: CockpitShownRun | null
     }
