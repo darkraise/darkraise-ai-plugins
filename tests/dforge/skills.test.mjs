@@ -14,6 +14,7 @@ const GAME = {
   'game-performance-optimization': ['optimization-loop.md'],
   'game-asset-production': ['commands.md', 'prepare.md'],
   'game-asset-vendoring': ['commands.md'],
+  'game-development-studio': ['routes.md'],
 };
 const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging', ...Object.keys(GAME)];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
@@ -635,6 +636,47 @@ test('game asset vendoring: a dry run, the blockers, and no licence made up', ()
   assert.match(skill, /not an import by the engine, a picture on a GPU, behaviour in the game or a person's approval/);
   assert.match(skill, /Never overwrite a different package, follow a link out of the project/);
   assert.match(text, /`Assets\/Vendored\//);
+});
+
+test('game D3: the router has all three levels whole', () => {
+  const name = 'game-development-studio';
+  for (const part of ['always with `--output`', 'package build', 'textures and collision parts', 'rendered reviews', 'a free `workflow step`', '`catalog admit`', '`catalog rebuild`', "the CLI's sample and its runs"]) assert.ok(level(name, 1).includes(part), part);
+  for (const part of ['`adapter install`', '`probe install`', '`vendor admit --confirm`', 'goals', '`scenario run`', '`session run`', '`bisect run`', '`optimization` from `start` to `stop`', '`--allow-gpu`', '`--allow-performance`', 'a file written anywhere else', 'Never as a side step nobody asked for']) assert.ok(level(name, 2).includes(part), part);
+  for (const part of ['`provider`', 'SPENDS', '`job resume`', 'a paid recipe step', 'spend ceiling', '`--license`', 'neither the owner nor the source of the asset gives', '`--allow-unknown-license`', '`--allow-invalid`', '`workflow review`', '`decide_asset_review`', '`approve_family_sample`', '`decide_visual_regression`', 'retention, purge, lock recovery, quarantine', '`job cancel`', '`reconcile_production_step`', '`tool configure`', '`tool clear`', '`skill install`']) assert.ok(level(name, 3).includes(part), part);
+});
+
+test('game D1, D6: the router sends to the four workflows, and takes any work on a game', () => {
+  const text = flatText('skills/game-development-studio/SKILL.md');
+  for (const name of Object.keys(GAME)) if (name !== 'game-development-studio') assert.ok(text.includes(`dforge:${name}`), name);
+  const description = frontmatter(read('skills/game-development-studio/SKILL.md')).description;
+  for (const word of ['game', 'assets', 'pictures', 'frame time', 'Not for']) assert.ok(description.includes(word), word);
+  assert.match(text, /acceptance lines/);
+  assert.match(text, /without an adapter/);
+});
+
+test("game D2: the router's reference has the hand-offs and the workspace's upkeep", () => {
+  const text = flatText('skills/game-development-studio/references/routes.md');
+  for (const tool of ['diagnose_durable_jobs', 'recover_durable_job', 'quarantine_corrupt_job', 'recover_storage_lock', 'recover_production_lock', 'name_visual_baseline', 'compare_visual_matrix', 'decide_visual_regression', 'visual_regression_dashboard', 'inspect_workspace_storage', 'plan_workspace_retention', 'execute_workspace_retention', 'list_workspace_retention', 'restore_workspace_retention', 'export_workspace_files', 'plan_workspace_purge', 'purge_workspace_retention', 'plan_release_change']) assert.ok(text.includes(`\`${tool}\``) || text.includes(`tool call ${tool} `), tool);
+  assert.match(text, /`GAME_DEV_MCP_ALLOW_PROJECT_WRITE=1`/);
+  assert.match(text, /A purge cannot be undone/);
+});
+
+test('game D6: the three skills that meet a game first name the game skills', () => {
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /Also: [^#]*dforge:game-development-studio for work on a game/);
+  assert.match(flatText('skills/planning/SKILL.md'), /When the work is on a game, read dforge:game-development-studio before the acceptance lines/);
+  assert.match(flatText('skills/debugging/SKILL.md'), /A picture that is wrong in a game: dforge:game-visual-debugging/);
+});
+
+test('game D6, D7, D8: the README names the skills, the CLI version, the paid jobs and the copy in Codex', () => {
+  const text = flatText('README.md');
+  for (const name of Object.keys(GAME)) assert.ok(text.includes(`\`dforge:${name}\``), name);
+  assert.match(text, /Also [^#]*`dforge:game-development-studio`/);
+  assert.match(text, /written for `game-dev` 1\.5\.1/);
+  assert.match(text, /dforge neither ships nor installs it/);
+  assert.match(text, /deny [^#]*`Bash\(game-dev provider \*\)`[^#]*`tool call`[^#]*`job resume`/);
+  assert.match(text, /Codex may pick either copy/);
+  const root = fs.readFileSync(path.join(PLUGIN, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(root, /\[game-development-studio\]\(https:\/\/github\.com\/theisegoria\/game-development-studio\) by Ben Haire/);
 });
 
 test('game D8: the licence of the skills taken over ships with them', () => {
