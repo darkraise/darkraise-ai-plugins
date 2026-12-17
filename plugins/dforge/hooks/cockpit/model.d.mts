@@ -40,3 +40,4 @@ export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean):
 export const PLANS_FOLDER: string
 export type Choice = { n: number; name: string }
 export function choicesOf(text: string): Choice[]
+export function noteNames(text: string): { name: string; isEnd: boolean }[]
