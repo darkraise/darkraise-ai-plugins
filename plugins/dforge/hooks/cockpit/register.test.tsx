@@ -5538,13 +5538,13 @@ for (const [layout, first] of [['work', PIECE_PLAN], ['plans', D1]] as const) {
     const second = `${WORK}/2026-12-18-0900-second/plan.md`
     const w = await runSession($, on, { files: { [first]: { text: ON(HERE, PLAN_TEXT), mtimeMs: NOW - 9000 }, [second]: { text: OTHER('Second piece').replace(' (done)', ''), mtimeMs: NOW - 1000 } } })
     const why = `Auto run not started: ${IN_THE_WAY(CSV)}`
-    expect(await answered($, 'run')).toBe(IN_THE_WAY(CSV))
+    expect(await answered($, 'run')).toBe(why)
     await $.command.run(run())
     await w.clock.advance(1000)
     const pane = await paneOf($)
     expect((await rowText(pane, 'plans'))[0]).toBe('Second piece')
     await pane.press({ key: 'run-ask' })
-    expect(w.toasts.at(-1)).toBe(IN_THE_WAY(CSV))
+    expect(w.toasts.at(-1)).toBe(why)
     for (const label of ['Auto run', 'New session']) {
       await picks($, w, label, {}, 'Build', `How should ${second} be built?`)
       await turn($, w, 'The cockpit starts it.')

@@ -11,7 +11,7 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, refusalWords, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -2481,7 +2481,7 @@ async function askForRun($: any): Promise<string> {
     if (path === undefined) return 'No open plan in docs/dforge.'
     const plan = await planNow($, at, path)
     const why = await refusalOf($, at, path, plan)
-    if (why !== null) return why
+    if (why !== null) return refusalWords(why)
     ask = await askAbout($, at, path, plan, null, null)
   }
   await update($, askAtom, () => ask)

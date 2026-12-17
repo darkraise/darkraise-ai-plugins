@@ -317,7 +317,7 @@ test('D16: the worktree is made in order: the checkout, the line and the copy, t
   assert.match(text, /Build <the plan's path> \(dforge:using-dforge\)\./);
 });
 
-test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
+test('D16: the worktree is closed from the checkout its branch came from, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /a merge, a pull request, or leaving the branch/);
   const steps = ['Take the Worktree and Branch lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
@@ -864,6 +864,7 @@ test('D9: HANDOFF.md is named only to leave it, once, and goes after its success
   assert.match(workFolder(), /`HANDOFF\.md` at the root is written no more[^#]*writes its next note into a folder and deletes the old file only then/);
   assert.match(workFolder(), /Git tracks[^.]*next commit/);
   assert.match(flatText('skills/handoff/SKILL.md'), /Work with no plan gets a folder/);
+  assert.match(workFolder(), /When work with no plan is finished, delete its note/);
 });
 
 test('D10: a note is never committed, by a .gitignore that hides itself', () => {
@@ -922,13 +923,20 @@ test('D15: a second start is refused by the rules, and the question leaves out T
 
 test('D16: a worktree takes the note along, and the note behind goes last', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
-  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note and its `.gitignore`']);
+  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
+  // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
+  for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
+  assert.match(making, /note in its Log the branch and the checkout it was made from/);
+  assert.match(making, /another open plan names that branch[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
   assert.match(making, /only one checkout runs it at a time/);
   assert.match(making, /default branch/);
   assert.match(making, /without it, or where it refuses/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A plan built on `dforge\/<piece>` without a worktree/);
+  assert.match(closing, /in the checkout that has the branch the Log says it was made from/);
+  assert.match(closing, /When none has it, ask[^.]*never merge into another one/);
+  assert.match(closing, /came from yet another checkout, its copy there/);
 });
 
 test('D17: a resume looks where the work is before anything else', () => {
@@ -965,6 +973,10 @@ test('D22: a session looks for a design before it plans or talks, and for a plan
   assert.match(flatText('skills/brainstorming/SKILL.md'), /the same folder of the other worktrees[^.]*`plan\.md`/);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /set its `\*\*Status:\*\*`/);
+  // A session told to plan loads this skill alone.
+  const first = planning.split('## 1. Read first')[1].split('## 2.')[0];
+  assert.match(first, /`plan\.md` in the same folder of the other worktrees \(`git worktree list`\)[^#]*stop/);
+  assert.ok(planning.includes('`planned — plan.md`'));
 });
 
 test('the README says what the folder, the branch and the line are', () => {

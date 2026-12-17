@@ -12,16 +12,20 @@ its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
 
 ## 1. Read first
 
-Read the code and docs the work touches before you write a line: what
-exists, what can be reused, what blocks the ask. The plan's first section says
-what you found. When the work is on a game, read dforge:game-development-studio
-before the acceptance lines.
+If the work has a `design.md`, look first for a `plan.md` in the same folder of
+the other worktrees (`git worktree list`). One there means it is planned: say
+where and stop.
+
+Read the code and docs the work touches before you write a line: what exists,
+what can be reused, what blocks the ask. The plan's first section says it. When
+the work is on a game, read dforge:game-development-studio before the acceptance
+lines.
 
 ## 2. Write the plan
 
 - **Asked.** The owner's items, numbered, in their words. What is not settled
   yet goes to dforge:brainstorming first; after it, start from its `design.md`,
-  and set its `**Status:**` as "The status" there says once the plan is written.
+  and set its `**Status:**`: `planned — plan.md`, or as "The status" there says.
   Nothing in the plan that no item asks for; no item without a phase.
 - **Design decisions.** Each with your recommendation and its reason. Name the
   honest constraints (what the tools or APIs cannot do) here, not after the
@@ -59,8 +63,8 @@ the code, merges duplicates, and rules each confirmed or refuted with a
 reason. It raises no finding of its own, and names any lens the review left
 too thin for what the plan risks.
 
-A further round is the exception, not the rule: one reviewer for the lenses
-the judge named, or for a fix that reshaped the plan, with only those lenses.
+A further round is the exception: one reviewer for the lenses the judge named, or
+for a fix that reshaped the plan, with only those.
 
 Fix the plan for each confirmed finding. When a fix changes more than a few
 lines, send the judge the changed lines once more. Add one line under the
@@ -111,5 +115,3 @@ where nothing can be asked, build under the rules in dforge:using-dforge.
 
 - A phase that delivers no asked item, or an asked item no phase delivers.
 - An acceptance line that says "works" with no way to see it.
-- A design decision that hides a constraint the owner would want to know.
-- Questions asked one at a time instead of together.
