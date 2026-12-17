@@ -5,20 +5,22 @@
 its whole folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot: another plan's name may start the same.
 The main checkout is the first line of `git worktree list`. A worktree stands
-under it, also when you make it from another worktree.
+under it, also one made from another worktree.
 
 ## Make it
 
 1. In the main checkout, `git worktree add .claude/worktrees/<piece> -b
    dforge/<piece> <commit>`. `<commit>` is the `HEAD` of the checkout you came
    from, but the default branch when that is on another piece's `dforge/…`
-   branch. When `git check-ignore` knows no rule for the folder, write `*` to
-   `.claude/worktrees/.gitignore`: it hides itself too.
+   branch. When another open plan names that branch, say that the new one
+   carries that plan's commits. When `git check-ignore` knows no rule for the
+   folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
 2. Write `**Branch:** dforge/<piece>` and `**Worktree:** .claude/worktrees/<piece>`
    under `**Approved:**` in the plan, the path always relative to the main
-   checkout, and copy the plan's files to the same folder in the worktree, its
+   checkout, note in its Log the branch and the checkout it was made from, and
+   copy the plan's files to the same folder in the worktree, its
    note and `.gitignore` too. Write the copied note's `**Where:**` line anew. That
-   copy is the live plan now; the one left behind only points at it.
+   copy is the live plan now; the one left behind points at it.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
    worktree its own ports, database and data folder in its copy. Name to the
@@ -26,10 +28,11 @@ under it, also when you make it from another worktree.
 4. `EnterWorktree` with the folder's path. On a host without it, or where it
    refuses, give the owner the folder and the line to start there, `Build <the
    plan's path> (dforge:using-dforge).`
-5. Delete the note and its `.gitignore` in the checkout you came from.
+5. Delete the note in the checkout you came from, and its `.gitignore` when no
+   other note is there.
 
-Commit nothing on the owner's branch. Tell them that their uncommitted changes
-stay behind. When step 1 itself fails, remove nothing: a folder or branch of
+Commit nothing on the owner's branch. Tell them their uncommitted changes stay
+behind. When step 1 itself fails, remove nothing: a folder or branch of
 that name may hold work. When a later step fails, take back both lines, the
 folder (`git worktree remove --force <folder>`) and the branch (`git branch -d
 dforge/<piece>`, or `-D`: it has no commit of its own yet). Say what failed and
@@ -38,20 +41,23 @@ stop: the plan is not built in the main checkout instead.
 ## Close it
 
 When the owner has accepted the report, they pick: a merge, a pull request, or
-leaving the branch. Until it is merged the main checkout's copy keeps its lines.
+leaving the branch. Until it is merged the copy left behind keeps its lines.
 
 1. Look for a note in the worktree: one that is there says what is left to do, so
    ask before it goes. Take the Worktree and Branch lines out of the live plan.
    Unless Git ignores its folder, commit all the plan's files there, the report
    and mockups too.
-2. `ExitWorktree` with `keep`. The rest is done from the main checkout.
+2. `ExitWorktree` with `keep`. The rest is done in the checkout that has the branch
+   the Log says it was made from, the main one when it says none. When none has
+   it, ask, and never merge into another one.
 3. Move its copies of the plan's files aside, those alone that the branch brings
    (`git diff --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`.
    Delete the copies once it has succeeded. When it does not succeed, `git merge
    --abort` if one is in progress, put the copies back, name the files that stood
    in its way to the owner and stop. The plan's files the branch did not bring,
    all of them when Git ignores the folder, are copied from the worktree over the
-   old ones.
+   old ones. When the plan came from yet another checkout, its copy there is
+   replaced too.
 4. Name to the owner the other files that only the worktree holds, one by one:
    `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each
    folder the install made. They go with it. On their word, `git worktree remove

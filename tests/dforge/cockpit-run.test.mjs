@@ -13,6 +13,7 @@ import {
   advance,
   cannotBuild,
   cannotRun,
+  refusalWords,
   decide,
   earlierAgents,
   freshPrompt,
@@ -327,6 +328,9 @@ test('D12, D15, UX-1: a plan of another branch starts nowhere here, nor does a s
   const second = { ...at, stands: 'here', branch: null, blocker: 'Export\u001b[2J CSV' };
   const words = '"Export CSV" is being built in this checkout. Build this one in a worktree, or finish or close that one first.';
   assert.deepEqual([cannotRun(second), cannotBuild(second)], [words, words]);
+  // U3: the pane and the command say what did not happen; the other refusals stand as they are (UX-1).
+  assert.equal(refusalWords(words), `Auto run not started: ${words}`);
+  assert.equal(refusalWords('Built on feat/gamed-studio: start it there.'), 'Built on feat/gamed-studio: start it there.');
   assert.equal(cannotRun({ ...second, approved: null }), 'Not approved.');
   assert.equal(cannotRun({ ...second, blocker: null }), null);
 });

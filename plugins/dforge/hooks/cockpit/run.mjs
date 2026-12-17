@@ -296,7 +296,11 @@ export function standsWords({ stands, worktree, branch = null, path }) {
 }
 
 // What a second start in a checkout is refused with (U3): `blocker` is the title of the plan being built in it.
-const blockedWords = blocker => (blocker === null ? null : `"${withoutControls(blocker)}" is being built in this checkout. Build this one in a worktree, or finish or close that one first.`);
+const BLOCKED = ' is being built in this checkout. Build this one in a worktree, or finish or close that one first.';
+const blockedWords = blocker => (blocker === null ? null : `"${withoutControls(blocker)}"${BLOCKED}`);
+
+/** A refusal as the pane and the command say it: a second start also names what did not happen (U3). */
+export const refusalWords = why => (why.endsWith(BLOCKED) ? `Auto run not started: ${why}` : why);
 
 /** Why no session can build a plan here, however it is started; null when one can. */
 export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : (standsWords(plan) ?? blockedWords(plan.blocker ?? null)));

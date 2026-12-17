@@ -77,9 +77,9 @@ the work done while a "not verified" or "gap" row stands that the owner has not
 accepted.
 
 Once the report is written, delete the plan's handoff note, and the questions
-note this work started from if there is one, with their `.gitignore`: the report
-says everything they did. A clean report, every asked row done and checked, no gate
-failed or still `on CI`, closes the plan by itself. Any other waits for the
+note this work started from if there is one: the report says everything they did.
+Their `.gitignore` goes too when no other note is there. A clean report, every
+asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
 plan was built on a `dforge/…` branch, ask then how its branch lands; an auto run asks
 nothing, leaves the branch and says where it is. On their answer, read
