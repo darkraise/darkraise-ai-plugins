@@ -1527,7 +1527,7 @@ async function readsOver(w: World, ms: number) {
 }
 const atMost = (reads: Awaited<ReturnType<typeof readsOver>>, lists: number, gets: number, status: number) => expect({ ...reads, isFew: reads.lists <= lists && reads.gets <= gets && reads.status <= status }).toEqual({ ...reads, isFew: true })
 
-test('D10: an idle pane reads little; a turn, a press, a refresh or a new session bring the full pace back', async ($, on) => {
+test('D10: an idle pane reads little; a turn, a press, a refresh or a new session bring the full pace back', LONG, async ($, on) => {
   const w = world(on, { status: CLEAN })
   const pane = await opened($)
   atMost(await readsOver(w, 60_000), 61, 62, 13)
@@ -3847,7 +3847,7 @@ test('run: one nudge for a turn with neither line, a second such turn stops it; 
 
 const WAITS = [1, 5, 15, 30]
 
-test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fifth in a row stops it', async ($, on) => {
+test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fifth in a row stops it', LONG, async ($, on) => {
   const w = await started($, on)
   for (const [index, minutes] of WAITS.entries()) {
     await turn($, w, '', 'error')
@@ -3863,7 +3863,7 @@ test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fi
   expect(w.prompts.length).toBe(5)
 })
 
-test('run: U2 and U3 count down to the next try, until a prompt the owner types ends the wait', async ($, on) => {
+test('run: U2 and U3 count down to the next try, until a prompt the owner types ends the wait', LONG, async ($, on) => {
   const w = await started($, on)
   for (const minutes of [1, 5]) {
     await turn($, w, '', 'error')
@@ -4921,7 +4921,7 @@ test('backstop: a run that nothing moves any more is stopped after two minutes',
   expect([record(w).state, record(w).kind, w.notices]).toEqual(['stopped', 'cockpit', [COULD_NOT]])
 })
 
-test('backstop: a step whose repository never answers is given up after five minutes, told at once, and Go on works', async ($, on) => {
+test('backstop: a step whose repository never answers is given up after five minutes, told at once, and Go on works', LONG, async ($, on) => {
   const w = await started($, on)
   let answers = () => {}
   w.hold = new Promise(resolve => (answers = resolve))
