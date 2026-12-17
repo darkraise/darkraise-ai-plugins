@@ -506,7 +506,7 @@ test('the choices stay under the report once the run is dismissed', () => {
   assert.ok(plans(D3a, 52, { ...VERIFIED, choices: chosen(1) }).rows.map(text).includes('▲ 1 choice made for you'));
 });
 
-const ASK = { plan: PATH, title: 'Export orders to CSV', left: leftWords(parsePlan(D1)), branch: 'feat/export-csv', revision: 'a1b2c3d4e5f60718', changes: 4, mode: 'auto', refused: null, ways: null, kind: null, sessions: 0, choices: [] };
+const ASK = { plan: PATH, title: 'Export orders to CSV', left: leftWords(parsePlan(D1)), branch: 'feat/export-csv', revision: 'a1b2c3d4e5f60718', changes: 4, mode: 'auto', refused: null, ways: null, kind: null, sessions: 0, choices: [], unlisted: null, folders: {} };
 const GO_ON = { ...ASK, ways: { here: false, fresh: true }, kind: 'closed', sessions: 2, choices: chosen(2) };
 const LONG_PLAN = parsePlan(
   THIRTY.replace(/ \(done\)/g, '').replace(/Session 1: .*/, [...Array.from({ length: 11 }, (_, i) => `Session ${i + 1}: phases ${i * 3 + 1}-${Math.min(30, i * 3 + 3)}`), 'Session 12: Verify'].join(' · ')),
@@ -541,6 +541,46 @@ test('the question says why only a fresh session can go on', () => {
   assert.equal(say('progress'), 'The last session handed off with nothing new built. A fresh one tries again from its note.');
   assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
   for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
+});
+
+const U1 = { ...GO_ON, title: 'Export', left: null, branch: 'feat/export', changes: 3, choices: [], unlisted: ['src/export.ts', 'src/export.test.ts', 'src/notes.ts'] };
+const asked = (ask, width) => askRows(ask, width).map(row => row.map(one => one.text).join(''));
+
+test('U1: a session that left no list: the question names the files and whose they can be', () => {
+  assert.deepEqual(asked(U1, 56), [
+    '', 'Export', '▸ feat/export  ● 3 uncommitted changes', '◇ auto mode', '',
+    '▲ The last session ended without saying which of these', 'files are its work:', '  src/export.ts', '  src/export.test.ts', '  src/notes.ts',
+    "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.',
+    'This conversation is cleared first; /resume brings it', 'back.', '', "[ The run's work ]  [ Mine ]  [ Cancel ]",
+  ]);
+  const narrow = asked(U1, 40);
+  assert.equal(narrow.at(-1), "[ The run's work ]  [ Mine ]  [ Cancel ]");
+  for (const row of narrow) assert.ok(cellWidth(row) <= 40, row);
+  assert.equal(askFocus({ ...U1, ways: { here: true, fresh: true } }), 'Cancel');
+});
+
+test('U1: up to twelve files, then how many more; a big folder with its number; a path cut from its front', () => {
+  const files = Array.from({ length: 14 }, (_, i) => `src/f${i}.ts`);
+  assert.ok(asked({ ...U1, unlisted: files.slice(0, 12) }, 56).includes('  src/f11.ts'));
+  const rows = asked({ ...U1, unlisted: files }, 56);
+  assert.deepEqual(rows.slice(rows.indexOf('  src/f11.ts'), rows.indexOf('  src/f11.ts') + 2), ['  src/f11.ts', '  +2 more, see git status']);
+  assert.ok(asked({ ...U1, unlisted: ['web/'], folders: { 'web/': 312 } }, 56).includes('  web/ (312 files)'));
+  assert.ok(asked({ ...U1, unlisted: ['web/'], folders: { 'web/': 1000 } }, 56).includes('  web/ (1000 files or more)'));
+  assert.ok(asked({ ...U1, unlisted: [`${'deep/'.repeat(12)}name.ts`] }, 40).includes('  …/name.ts'));
+});
+
+test('U1: nothing to ask about, or a mode that cannot build, keeps the question as it is', () => {
+  assert.deepEqual(asked({ ...U1, unlisted: [] }, 56), asked({ ...U1, unlisted: null }, 56));
+  assert.ok(!asked({ ...U1, refused: 'Plan mode cannot build.' }, 56).some(row => row.includes('Mine')));
+});
+
+test('U3: a run that waits to try again: yellow, with why and Stop beside it', () => {
+  const card = plans(D1, 52, { run: running({}, { retryAt: NOW + 15 * 60_000 }), now: NOW });
+  const at = card.rows.findIndex(row => text(row).startsWith('▲ auto run'));
+  assert.match(text(card.rows[at]), /^▲ auto run · session 2 of 3 +\[ Stop \]$/);
+  assert.equal(card.rows[at][0].color, 'yellow');
+  assert.equal(text(card.rows[at + 1]), '  API error, tries again in 15m');
+  assert.equal(text(plans(D1, 36, { run: running({}, { retryAt: NOW + 60_000 }), now: NOW, isCollapsed: true }).headline), '▲ auto run · 2 of 3');
 });
 
 test('the question leaves out what the checkout or the host does not say', () => {

@@ -17,12 +17,14 @@ export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
 
 /** The auto run as Plans shows it: one the plan can have, or the plan's own. */
-export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean }
+export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean; retryAt?: number | null }
 
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
 export const ICONS: Record<string, string>
 export const NARROW: number
+/** Where the counting of a folder's files ends. */
+export const FOLDER_COUNTED: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string

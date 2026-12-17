@@ -31,6 +31,7 @@ type World = {
   repo: unknown
   detect: unknown
   status: unknown
+  untracked: string[] | null
   failVcs: boolean
   stored: Record<string, unknown>
   sessionId: string
@@ -259,6 +260,7 @@ function world(on: any, given: Given = {}): World {
     detect: detect(),
     status: DIRTY,
     failVcs: false,
+    untracked: null,
     stored: {},
     sessionId: 's1',
     startedAt: NOW - 3_600_000,
@@ -401,6 +403,13 @@ function world(on: any, given: Given = {}): World {
     if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
     return w.status
+  })
+  // Untracked files one by one, as git lists them; null: the engine does not say.
+  on('vcs.diff', (_: unknown, e: any) => {
+    w.calls.push('vcs.diff')
+    if (w.untracked === null) return { unknown: null }
+    const files = w.untracked.filter(path => e.paths === undefined || e.paths.some((one: string) => path.startsWith(one)))
+    return { base: 'HEAD', files: files.map(path => ({ path, renamedFrom: null, added: 1, removed: 0, isBinary: false, isUntracked: true })) }
   })
   on('fs.exists', (_: unknown, e: any) => {
     w.calls.push(`exists ${norm(e.path)}`)
@@ -3221,7 +3230,7 @@ test("run: an untracked folder that holds the plan is named by what else is in i
   for (const dir of ['docs', 'docs/dforge', 'docs/api']) w.dirs.add(`/repo/${dir}`)
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
-  expect(record(w).ownerFiles.sort()).toEqual(['docs/api/', SECOND, 'docs/guide.md', 'src/a.ts'].sort())
+  expect(record(w).ownerFiles.sort()).toEqual(['docs/api/a.md', SECOND, 'docs/guide.md', 'src/a.ts'].sort())
 })
 
 test('start question: New session for a plan that is not there clears nothing, and nothing of the name is sent', async ($, on) => {
@@ -3520,17 +3529,52 @@ test('run: one nudge for a turn with neither line, a second such turn stops it; 
   expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 3])
 })
 
-test('run: an API error waits a minute and tries again, and the third in a row stops it', async ($, on) => {
+const WAITS = [1, 5, 15, 30]
+
+test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fifth in a row stops it', async ($, on) => {
   const w = await started($, on)
-  for (const n of [1, 2]) {
+  for (const [index, minutes] of WAITS.entries()) {
     await turn($, w, '', 'error')
-    expect(w.prompts.length).toBe(n)
-    await w.clock.advance(60_000)
-    expect([w.prompts.length, prompts(w).at(-1)]).toEqual([n + 1, 'Continue.'])
+    expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes}m`)
+    await w.clock.advance(minutes * 60_000 - 2 * SETTLE)
+    expect(w.prompts.length).toBe(index + 1)
+    await w.clock.advance(2 * SETTLE)
+    expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([index + 2, 'Continue.', 'dforge auto run · session 1 of 3'])
   }
   await turn($, w, '', 'error')
-  await w.clock.advance(120_000)
-  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'error', 3])
+  expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row'])
+  await w.clock.advance(31 * 60_000)
+  expect(w.prompts.length).toBe(5)
+})
+
+test('run: U2 and U3 count down to the next try, until a prompt the owner types ends the wait', async ($, on) => {
+  const w = await started($, on)
+  for (const minutes of [1, 5]) {
+    await turn($, w, '', 'error')
+    await w.clock.advance(minutes * 60_000)
+  }
+  await $.command.run(run())
+  await turn($, w, '', 'error')
+  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
+  const row = async () => {
+    const rows = (await itemRowsOf(pane, 'plans-row-')).map(one => one.map(cell => (Array.isArray(cell) ? cell[0] : `[${cell.button}]`)).join(''))
+    const at = rows.findIndex(one => one.includes('auto run ·'))
+    return [rows[at]!.replace(/ +\[/, ' ['), rows[at + 1]]
+  }
+  expect(await row()).toEqual(['▲ auto run · session 1 of 3 [Stop]', '  API error, tries again in 15m'])
+  await w.clock.advance(5 * 60_000)
+  expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
+  await w.clock.advance(9 * 60_000 + 30_000)
+  expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
+  const before = w.prompts.length
+  await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(SETTLE)
+  expect([(await row())[0], w.line]).toEqual(['● auto run · session 1 of 3 [Stop]', 'dforge auto run · session 1 of 3'])
+  // Past the time the retry would have come.
+  await w.clock.advance(2 * 60_000)
+  expect(w.prompts.length).toBe(before)
 })
 
 test('run: a stop during the minute before a retry sends none', async ($, on) => {
@@ -3947,6 +3991,185 @@ test('go on: uncommitted changes that cannot be read start nothing', async ($, o
     await w.clock.advance(SETTLE)
     expect([w.toasts.at(-1), w.clears, w.prompts.length, record(w).state]).toEqual(['Auto run not started: the uncommitted changes cannot be read, and a run has to know which are yours.', 1, 1, 'stopped'])
   }
+})
+
+// ---- D7: a stopped run whose session left no list of its files ----
+
+const DEAD = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, planned: 3, cap: 6, sessions: [{ id: 'gone' }], phasesDone: 0, head: 'aaa', ownerFiles: ['src/a.ts'], retries: 0, nudged: false }
+const itsWork = "The last session of this run ended early. Commits after aaa and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand."
+const askText = async (pane: any) => (await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join('').trimEnd())
+const named = async (pane: any) => {
+  const rows = await askText(pane)
+  return rows.slice(rows.findIndex(one => one.startsWith('▲ The last')) + 1).filter(one => one.startsWith('  ')).map(one => one.trim())
+}
+
+for (const [what, over] of [
+  ['killed in a turn, as 6.7.0 left it', { state: 'running' }],
+  ['waiting on its owner when it was killed', { state: 'waiting', waitingFor: 'permission prompt' }],
+  ['dead in the turn after its stop', { state: 'stopped', kind: 'owner', isTurnOn: true }],
+  ['stopped with no list', { state: 'stopped', kind: 'cockpit' }],
+] as [string, Record<string, unknown>][]) {
+  test(`U1: a session ${what}: Go on asks whose the files are, and carries each answer out`, async ($, on) => {
+    const w = await runSession($, on, { status: changed('src/a.ts', 'src/half.ts', 'src/notes.ts') })
+    for (const [key, theirs] of [
+      ['run-theirs', []],
+      ['run-mine', ['src/half.ts', 'src/notes.ts']],
+    ] as const) {
+      w.stored.runs = { '/repo': { ...DEAD, ...over } }
+      w.status = changed('src/a.ts', 'src/half.ts', 'src/notes.ts')
+      const pane = await asked($, w)
+      expect(await named(pane)).toEqual(['src/half.ts', 'src/notes.ts'])
+      for (const none of ['run-fresh', 'run-here']) expect(await pane.find({ key: none })).toBe(undefined)
+      expect(w.calls.filter(call => call.startsWith('focus ')).at(-1)).toBe('focus run-cancel')
+      // What changes between the question and the press is the owner's.
+      w.status = changed('src/a.ts', 'src/half.ts', 'src/notes.ts', 'src/late.ts')
+      await pane.press({ key })
+      await w.clock.advance(SETTLE)
+      expect(prompts(w).at(-1)).toBe(`${START_PROMPT}\n${owners('src/a.ts', ...theirs, 'src/late.ts')}\n${itsWork}`)
+      expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['src/a.ts', ...theirs, 'src/late.ts'] })
+      expect('leftFiles' in record(w)).toBe(false)
+      await pane.unmount()
+    }
+  })
+}
+
+test('U1: at 56 and at 40 columns, and Cancel or Escape changes nothing', async ($, on) => {
+  const w = await runSession($, on, { status: changed('src/half.ts', 'src/notes.ts') })
+  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } }
+  for (const columns of WIDTHS) {
+    await answered($, 'run')
+    const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
+    const rows = await askText(pane)
+    expect(rows.slice(5)).toEqual(
+      columns === 56
+        ? ['◇ auto mode', '', '▲ The last session ended without saying which of these', 'files are its work:', '  src/half.ts', '  src/notes.ts', "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.', 'This conversation is cleared first; /resume brings it', 'back.', '', "[The run's work]  [Mine]  [Cancel]"]
+        : expect.any(Array),
+    )
+    expect(rows.at(-1)).toBe("[The run's work]  [Mine]  [Cancel]")
+    for (const row of rows) expect(row.length <= columns).toBe(true)
+    await pane.press({ key: 'run-cancel' })
+    await pane.unmount()
+  }
+  expect([w.clears, record(w).state, 'leftFiles' in record(w)]).toEqual([0, 'stopped', false])
+})
+
+test("U1: a session whose end was cut off before its files were listed is asked about", async ($, on) => {
+  const w = await started($, on)
+  w.hold = new Promise(() => {})
+  const ending = $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } } as any)
+  await w.clock.advance(6000)
+  await ending
+  expect([record(w).state, record(w).kind, record(w).leftFiles]).toEqual(['stopped', 'closed', undefined])
+  w.hold = null
+  w.status = changed('src/half.ts')
+  expect(await named(await asked($, w))).toEqual(['src/half.ts'])
+})
+
+test("U1: The run's work after a hand-off is said to be the run's, which its note does not know", async ($, on) => {
+  const w = await runSession($, on, { status: changed('src/half.ts') })
+  w.stored.runs = { '/repo': { ...DEAD, ownerFiles: [], state: 'stopped', kind: 'cap', cap: 1 } }
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-theirs' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(`${START_PROMPT}\n${itsWork}`)
+  expect([record(w).state, record(w).cap]).toEqual(['running', 4])
+})
+
+test('U1: refused clear: the run stays stopped and asks again', async ($, on) => {
+  const w = await runSession($, on, { status: changed('src/half.ts') })
+  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } }
+  w.failClears = 2
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-mine' })
+  await w.clock.advance(5000)
+  expect(record(w)).toEqual({ ...DEAD, state: 'stopped', kind: 'closed' })
+  await answered($, 'run')
+  expect(await named(pane)).toEqual(['src/half.ts'])
+})
+
+for (const [what, untracked] of [
+  ['listed by the engine', ['web/app.ts', 'web/new/mine.ts', 'other/x.ts']],
+  ['read from the folder', null],
+] as const) {
+  test(`U1: an untracked folder is named by its files, ${what}`, async ($, on) => {
+    const files = { [D1]: UNMARKED, 'web/app.ts': 'x', 'web/new/mine.ts': 'x' }
+    const w = await runSession($, on, { files, untracked: untracked === null ? null : [...untracked], status: { changes: [{ path: 'web/', state: 'untracked' }], unpublished: 0 } })
+    w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['web/app.ts'] } }
+    const pane = await asked($, w)
+    expect(await named(pane)).toEqual(['web/new/mine.ts'])
+    await pane.press({ key: 'run-mine' })
+    await w.clock.advance(SETTLE)
+    expect(record(w).ownerFiles).toEqual(['web/app.ts', 'web/new/mine.ts'])
+  })
+}
+
+test("a session that stops lists its untracked folder by its files, so that the owner's later one in it is theirs", async ($, on) => {
+  const w = await started($, on, { untracked: ['web/app.ts'] })
+  await turn($, w, 'Auto run stopped: Needs the key.', 'answer', () => {
+    w.status = { changes: [{ path: 'web/', state: 'untracked' }], unpublished: 0 }
+  })
+  expect(record(w).leftFiles).toEqual(['web/app.ts'])
+  w.untracked = ['web/app.ts', 'web/mine.ts']
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles).toEqual(['web/mine.ts'])
+})
+
+test('U1: a folder of more than 200 files is named with their number, and so is a repository of its own', async ($, on) => {
+  const big = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`web/f${i}.ts`, 'x']))
+  const files = { [D1]: UNMARKED, ...big, 'nested/.git/HEAD': 'x', 'nested/a.ts': 'x' }
+  const status = { changes: [{ path: 'web/', state: 'untracked' }, { path: 'nested/', state: 'untracked' }], unpublished: 0 }
+  const w = await runSession($, on, { files, status })
+  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } }
+  const pane = await asked($, w)
+  expect(await named(pane)).toEqual(['web/ (201 files)', 'nested/'])
+  await pane.press({ key: 'run-mine' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles).toEqual(['web/', 'nested/'])
+})
+
+test('go on: no new question with a list, or with nothing uncommitted; what comes before the press is then the owner\'s', async ($, on) => {
+  const w = await runSession($, on, { status: changed('src/half.ts') })
+  const stopped = { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] }
+  w.stored.runs = { '/repo': { ...stopped, leftFiles: ['src/half.ts'] } }
+  let pane = await asked($, w)
+  expect((await askText(pane)).at(-1)).toBe('[Fresh session]  [Cancel]')
+  await pane.press({ key: 'run-cancel' })
+  await pane.unmount()
+
+  w.stored.runs = { '/repo': stopped }
+  w.status = CLEAN
+  pane = await asked($, w)
+  expect((await askText(pane)).at(-1)).toBe('[Fresh session]  [Cancel]')
+  w.status = changed('src/late.ts')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles).toEqual(['src/late.ts'])
+})
+
+test("go on: a stopped session whose shell still works keeps today's question, and its files are the run's", async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await answered($, 'stop')
+  w.status = changed('src/half.ts')
+  const pane = await asked($, w)
+  expect((await askText(pane)).at(-1)).toBe('[Go on here]  [Fresh session]  [Cancel]')
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect(record(w)).toMatchObject({ state: 'running', ownerFiles: [] })
+})
+
+test('go on: with no list, changes that cannot be read ask nothing and start nothing', async ($, on) => {
+  const w = await runSession($, on, { status: { unknown: 'git failed' } })
+  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } }
+  expect(await answered($, 'run')).toBe('Auto run not started: the uncommitted changes cannot be read, and a run has to know which are yours.')
+  expect([w.clears, record(w).state]).toEqual([0, 'stopped'])
 })
 
 test('go on: at the session cap only a fresh session can, and the cap moves on by 3', async ($, on) => {
@@ -4461,8 +4684,8 @@ for (const [key, what, given, over] of [
   ['R2', 'a first start', {}, null],
   ['R2c', 'in a mode that asks, the checkout clean', { mode: 'default', status: CLEAN }, null],
   ['R2d', 'refused in plan mode', { mode: 'plan' }, null],
-  ['R2f', 'Go on, the stopped session closed', {}, { state: 'stopped', kind: 'closed', owner: 'gone' }],
-  ['R2g', 'Go on, at the session cap', {}, { state: 'stopped', kind: 'cap', sessions: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}` })) }],
+  ['R2f', 'Go on, the stopped session closed', {}, { state: 'stopped', kind: 'closed', owner: 'gone', leftFiles: [] }],
+  ['R2g', 'Go on, at the session cap', {}, { state: 'stopped', kind: 'cap', sessions: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}` })), leftFiles: [] }],
 ] as [string, string, Given, Record<string, unknown> | null][]) {
   test(`${key}: the question, ${what}`, async ($, on) => {
     const w = await withRun($, on, over, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 2) }, ...given })

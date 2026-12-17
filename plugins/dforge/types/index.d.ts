@@ -47,6 +47,14 @@ export type CockpitAsk = {
   kind: CockpitRunStop | null
   sessions: number
   choices: CockpitChoice[]
+  /**
+   * What is uncommitted and may be the stopped session's or the owner's, when it
+   * left no list: the question is then whose it is (D7). Null when there is a
+   * list, or the session still works and will leave one.
+   */
+  unlisted: string[] | null
+  /** How many files each folder in it holds that is too big to list. */
+  folders: Record<string, number>
 }
 
 /** A choice an auto run took for the owner, as the plan's Log names it. */
@@ -214,6 +222,8 @@ export type CockpitShownRun = {
   isHere: boolean
   /** This session builds or built it, and its turn still runs. */
   isTurnRunning: boolean
+  /** When it tries again after an API error; null when no retry waits. Kept in memory alone. */
+  retryAt: number | null
 }
 
 /** What an unanswered question hangs on, kept with the transcript. */
@@ -254,7 +264,7 @@ declare module 'claude-code' {
       handoff: CockpitHandoff
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
-      run: CockpitShownRun | null
+      run: Shaped<CockpitShownRun | null>
     }
   }
 }
