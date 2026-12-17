@@ -10,6 +10,7 @@ export type Plan = {
   closed: { date: string | null; why: string } | null
   /** The folder it is built in, from the main checkout; null when that is the checkout itself. */
   worktree: string | null
+  branch: string | null
   /** `building`: the commit the phase's work started from, or true when its mark names none. */
   phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
