@@ -51,6 +51,7 @@ Review the plan before the owner sees it. Dispatch one reviewer
 the lenses it reads the plan through, one after another: `requirements`,
 `design`, `feasibility`, `verification`, plus `risk` when the work touches
 security, data, money or a migration, and `ui` when it has a user interface.
+Where the host has no such agent, read [no-agents.md](no-agents.md).
 
 Then one judge (`dforge:judge-opus`) reads every finding against the plan and
 the code, merges duplicates, and rules each confirmed or refuted with a

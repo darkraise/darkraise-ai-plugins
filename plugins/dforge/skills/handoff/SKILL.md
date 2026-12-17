@@ -106,6 +106,13 @@ A session that starts from a note:
 5. Build from the note's `## Next` under the rules in dforge:using-dforge,
    and hand off again at the next break.
 
+A session that started from a `…-questions.handoff.md` note ([away.md](away.md))
+writes the plan's own note next whenever that one is gone or no longer another
+session's, with everything of the questions note that still holds, then deletes
+the questions note. Only while the plan's note is still another session's does
+it rewrite the questions note in place. When the work is finished it deletes the
+questions note.
+
 With no note, or whatever the note says, a plan with a phase marked
 `(building from …)` that this session did not start was interrupted: follow
 [reconcile.md](reconcile.md) first.

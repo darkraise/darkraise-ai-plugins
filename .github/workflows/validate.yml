@@ -108,7 +108,7 @@ jobs:
           fi
 
       # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.299, and the marketplace step reads dforge too. Installed
+      # needs 2.1.333, and the marketplace step reads dforge too. Installed
       # once, retried, since an npx download per call ran past its bound;
       # kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code
@@ -302,7 +302,7 @@ jobs:
           fi
 
       # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.299, and the marketplace step reads dforge too. Installed
+      # needs 2.1.333, and the marketplace step reads dforge too. Installed
       # once, retried, since an npx download per call ran past its bound;
       # kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code

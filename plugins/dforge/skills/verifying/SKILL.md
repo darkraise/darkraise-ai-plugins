@@ -19,7 +19,8 @@ Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
   all dispatched in one message.
 
 The reviewer is `dforge:judge-opus`, or `dforge:judge-fable` when the plan's
-panel read it through the `risk` lens.
+panel read it through the `risk` lens. Where the host has neither, read
+[no-agents.md](../planning/no-agents.md).
 
 Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff
 file and its part. Then one judge (`dforge:judge-opus`) rules every finding
@@ -74,8 +75,9 @@ demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
 accepted.
 
-Once the report is written, delete the plan's handoff note: the report says
-everything it did. A clean report, every asked row done and checked, no gate
+Once the report is written, delete the plan's handoff note, and the questions
+note this work started from if there is one: the report says everything they
+did. A clean report, every asked row done and checked, no gate
 failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
 plan was built in a worktree, ask then how its branch lands; an auto run asks

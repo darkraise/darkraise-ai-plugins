@@ -1,7 +1,7 @@
 // dforge 6 is skills, prompts and agents, plus the cockpit mod for Claude
 // Code: these checks hold the text together and keep the mod in its folders.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files dforge-flow added are short as well (D18b).
-const SHORT_REFERENCES = ['handoff/away.md', 'handoff/reconcile.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
+const SHORT_REFERENCES = ['handoff/away.md', 'handoff/reconcile.md', 'planning/no-agents.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
 const REFERENCE_LIMIT = 3000;
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
@@ -746,4 +746,61 @@ test('game D8: the licence of the skills taken over ships with them', () => {
   const licence = read('LICENSES/game-development-studio-LICENSE');
   assert.match(licence, /^MIT License\n\nCopyright \(c\) 2026 Ben Haire\n/);
   assert.match(licence, /THE SOFTWARE IS PROVIDED "AS IS"/);
+});
+
+// ---- The review of 6.7.0 (2026-12-17) ----
+
+test('D13: a questions note is deleted once another note, or the report, says what it held', () => {
+  const handoff = flatText('skills/handoff/SKILL.md');
+  assert.match(handoff, /started from a `…-questions\.handoff\.md` note/);
+  assert.match(handoff, /writes the plan's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
+  assert.match(handoff, /Only while the plan's note is still another session's does it rewrite the questions note in place/);
+  assert.match(handoff, /When the work is finished it deletes the questions note/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `…-questions\.handoff\.md` note deletes it as dforge:handoff's "Resume" says/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note, and the questions note this work started from/);
+});
+
+const PERL = /`(perl -e '[^'`]+') 2700 gh run watch …`/;
+
+test('D14: the limit of a background command has a form for macOS beside timeout', () => {
+  const text = read('skills/using-dforge/SKILL.md');
+  assert.match(text, /`timeout 45m gh run watch …`/);
+  assert.match(text.replace(/\s+/g, ' '), /on macOS, which has perl and no `timeout`,/);
+  assert.match(text, PERL);
+});
+
+const hasPerl = spawnSync('perl', ['-v'], { timeout: 10_000 }).status === 0;
+
+test('D14: the perl line ends a child that ignores the alarm, and passes an exit code on', { skip: !hasPerl && 'no perl here' }, () => {
+  const program = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/SKILL.md'))[1])[1];
+  const limited = (seconds, child) => {
+    const since = Date.now();
+    const { status } = spawnSync('perl', ['-e', program, String(seconds), 'perl', '-e', child], { timeout: 20_000 });
+    return { status, ms: Date.now() - since };
+  };
+  const cut = limited(1, '$SIG{ALRM} = "IGNORE"; sleep 1 for 1..15');
+  assert.equal(cut.status, 124);
+  assert.ok(cut.ms < 10_000, `${cut.ms} ms`);
+  assert.equal(limited(10, 'exit 0').status, 0);
+  assert.equal(limited(10, 'exit 3').status, 3);
+  assert.equal(limited(10, 'kill TERM => $$; sleep 5').status, 128 + 15);
+});
+
+test('D15: a host without the reviewers still gets a review, and the plan says whose', () => {
+  assert.match(read('skills/planning/SKILL.md'), /\]\(no-agents\.md\)/);
+  assert.match(read('skills/verifying/SKILL.md'), /\]\(\.\.\/planning\/no-agents\.md\)/);
+  const text = flatText('skills/planning/no-agents.md');
+  assert.match(text, /a fresh general agent on the strongest model/);
+  assert.match(text, /edits nothing/);
+  assert.match(text, /no agents at all/);
+  assert.match(text, /after the writing is done/);
+  assert.match(text, /`self-reviewed`/);
+});
+
+test('D16: the README names the oldest Claude Code version the cockpit runs on, and CI says the same', () => {
+  const install = /\n## Install\n([\s\S]*?)\n## /.exec(read('README.md'))[1];
+  const version = /Claude Code (\d+\.\d+\.\d+) or newer/.exec(install)?.[1];
+  assert.ok(version, 'the Install part names a version');
+  const ci = fs.readFileSync(path.join(PLUGIN, '../../.github/workflows/validate.yml'), 'utf8');
+  for (const [, named] of ci.matchAll(/# needs (\d+\.\d+\.\d+),/g)) assert.equal(named, version);
 });
