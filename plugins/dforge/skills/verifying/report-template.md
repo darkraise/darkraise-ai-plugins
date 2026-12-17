@@ -1,6 +1,6 @@
 # Verification: <plan title>
 
-**Plan:** <path> · **Head:** <sha> · **Date:** <date>
+**Plan:** <path> · **Branch:** <branch> · **Head:** <sha> · **Date:** <date>
 
 ## Choices made for the owner
 

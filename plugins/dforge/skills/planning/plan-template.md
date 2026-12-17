@@ -7,6 +7,7 @@
 
 ## What reading the code found
 
+- <the design this comes from: `design.md` beside it, or the folder that holds it>
 - <what exists and can be reused>
 - <what blocks or limits the ask>
 

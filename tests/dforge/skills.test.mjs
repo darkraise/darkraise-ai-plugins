@@ -19,9 +19,8 @@ const GAME = {
 const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 'handoff', 'debugging', ...Object.keys(GAME)];
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
-// The reference files dforge-flow added are short as well (D18b).
-const SHORT_REFERENCES = ['handoff/away.md', 'handoff/reconcile.md', 'planning/no-agents.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
-const REFERENCE_LIMIT = 3000;
+// The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': 4500, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -55,9 +54,9 @@ test('the plugin ships its skills, each small and named in its frontmatter', () 
 });
 
 test('the new reference files stay short', () => {
-  for (const name of SHORT_REFERENCES) {
+  for (const [name, limit] of Object.entries(REFERENCE_LIMITS)) {
     const size = Buffer.byteLength(read(`skills/${name}`));
-    assert.ok(size <= REFERENCE_LIMIT, `${name}: ${size} bytes, over ${REFERENCE_LIMIT}`);
+    assert.ok(size <= limit, `${name}: ${size} bytes, over ${limit}`);
   }
 });
 
@@ -158,11 +157,11 @@ const flatText = rel => read(rel).replace(/\s+/g, ' ');
 
 // ---- Brainstorming ----
 
-test('D14: brainstorming is one short file of five steps that ends in chat and writes no document', () => {
+test('D14: brainstorming is one short file of five steps that ends in chat, with the asks in one file', () => {
   assert.deepEqual(files(path.join(PLUGIN, 'skills/brainstorming')).map(file => path.basename(file)), ['SKILL.md']);
   const text = read('skills/brainstorming/SKILL.md');
   assert.match(frontmatter(text).description, /^Use when the owner has an idea, a concern or a question about what to build, before the asks are settled - /);
-  assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
+  assert.deepEqual([...text.split('## The design file')[0].matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
   const flat = text.replace(/\s+/g, ' ');
   assert.match(flat, /Ask only for decisions/);
   assert.match(flat, /Say so when an idea is weak/);
@@ -172,7 +171,7 @@ test('D14: brainstorming is one short file of five steps that ends in chat and w
   assert.match(flat, /the asks, numbered, in the owner's words/);
   assert.match(flat, /not worth building/);
   assert.match(flat, /not permission to build/);
-  assert.match(flat, /Write no document/);
+  assert.doesNotMatch(flat, /[Nn]o document|^- A document/);
   assert.match(text, /^## Red flags$/m);
 });
 
@@ -180,7 +179,7 @@ test('D15: the router and planning name brainstorming', () => {
   assert.match(read('skills/using-dforge/SKILL.md'), /^\|[^\n]*\| dforge:brainstorming \|$/m);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
-  assert.match(planning, /start from its list/);
+  assert.match(planning, /start from its `design\.md`/);
 });
 
 // ---- Checks and gates ----
@@ -303,15 +302,15 @@ test('D9: a turn of an auto run may end on a command that still runs', () => {
 test('D16: planning asks where to build beside how, in the words the cockpit hears, and links the steps', () => {
   const skill = flatText('skills/planning/SKILL.md');
   for (const part of ['header `Where`', "`Where should <the plan's path> be built?`", '`This checkout`', '`New worktree`', '[worktree.md](worktree.md)']) assert.ok(skill.includes(part), part);
-  assert.match(skill, /recommended when the checkout has uncommitted changes or another plan is being built/);
-  assert.match(skill, /in a linked worktree or outside Git/);
+  assert.match(skill, /recommended when the checkout has uncommitted changes/);
+  assert.match(skill, /in a linked worktree[^.]*outside Git/);
 });
 
 test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the move', () => {
   const text = flatText('skills/planning/worktree.md');
-  const steps = ['git worktree add .claude/worktrees/<name> -b dforge/<name> HEAD', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<name>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
+  const steps = ['worktree add .claude/worktrees/<piece> -b dforge/<piece> <commit>', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<piece>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
-  assert.match(text, /named `<name>\.\*`, with the dot/);
+  assert.match(text, /named `<piece>\.\*`, with the dot/);
   assert.match(text, /always relative to the main checkout/);
   assert.match(text, /finished before the turn ends/);
   assert.match(text, /Commit nothing on the owner's branch/);
@@ -321,10 +320,10 @@ test('D16: the worktree is made in order: the checkout, the line and the copy, t
 test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /a merge, a pull request, or leaving the branch/);
-  const steps = ['Take the Worktree line out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  const steps = ['Take the Worktree and Branch lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
-  assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<name>`\)/);
+  assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
   assert.match(closing, /before the branch is pushed/);
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
   assert.match(closing, /one by one: `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the install made/);
@@ -350,9 +349,10 @@ test("D16, D17: the worktrees' folder hides itself from git, with no write into 
 test('D16: a plan is built only where it lives, and a lost worktree is the owner\'s to settle', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /\*\*Build a plan where it lives\.\*\*/);
-  assert.match(rules, /first line of `git worktree list`/);
-  assert.match(rules, /say where it lives/);
-  assert.match(flatText('skills/handoff/SKILL.md'), /`\*\*Worktree:\*\*` line/);
+  assert.match(rules, /\[work-folder\.md\]\(work-folder\.md\), "Before you build"/);
+  const folder = flatText('skills/using-dforge/work-folder.md');
+  assert.match(folder, /the first line of `git worktree list`/);
+  assert.match(folder, /build nothing[^#]*`git worktree list`/);
   const reconcile = flatText('skills/handoff/reconcile.md');
   assert.match(reconcile, /no `\.git` in it/);
   assert.match(reconcile, /infer nothing/);
@@ -384,8 +384,8 @@ test('D17: a group is marked, dispatched from one commit, merged one by one and 
   assert.match(steps, /one `general-purpose` agent a phase/);
   assert.match(steps, /`isolation: "worktree"`/);
   assert.match(steps, /name no model/);
-  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<plan name>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
-  assert.match(steps, /`<plan name>` is the plan's file name without `\.md`/);
+  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<piece>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
+  assert.match(steps, /`<piece>` is the work's name, as \[work-folder\.md\]\(work-folder\.md\) gives it/);
   assert.ok(steps.indexOf('.claude/worktrees/.gitignore') > 0 && steps.indexOf('.claude/worktrees/.gitignore') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
   assert.match(steps, /git merge --abort/);
   assert.match(steps, /the `worktree-agent-…` one the host made/);
@@ -400,7 +400,7 @@ test('D6: what a dead session left of parallel phases is kept, merged or finishe
   assert.match(text, /in each worktree of the plan's phases/);
   assert.match(text, /committed on its own branch as it stands/);
   assert.match(text, /Remove nothing that holds work/);
-  assert.match(text, /`<plan name>` is the plan's file name without `\.md`/);
+  assert.match(text, /`<piece>` is the work's name/);
   assert.match(text, /dforge:using-dforge's parallel\.md/);
 });
 
@@ -437,7 +437,7 @@ test('a session of an auto run ends on one of two fixed lines, after writing the
   assert.ok(skill.includes('the note itself aside'));
 });
 
-test('every handoff ends with one short prompt, the one the cockpit reads', async () => {
+test('every handoff ends with one whole prompt, the one the cockpit reads, and none stands under an open question', async () => {
   const skill = read('skills/handoff/SKILL.md');
   const part = /## End with the prompt\n([\s\S]*?)\n## /.exec(skill)[1];
   const example = /^`(Continue from .*)`$/m.exec(part)[1];
@@ -446,13 +446,21 @@ test('every handoff ends with one short prompt, the one the cockpit reads', asyn
   assert.equal(handoffPrompt(path, step), example, 'the example has the length and the form the cockpit gives it');
   assert.ok(hasPrompt(`Done.\n\n\`${example}\``, path));
   assert.match(part.replace(/\s+/g, ' '), /the last line, alone, in backticks/);
-  assert.match(part.replace(/\s+/g, ' '), /A later message of the same session.*ends with it again/);
+  assert.match(path, /^[A-Z]:\/.*\/docs\/dforge\/work\/\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9-]+\/handoff\.md$/, 'the full path, in the folder of the piece (D18)');
+  const flat = part.replace(/\s+/g, ' ');
+  assert.match(flat, /the note's full path/);
+  assert.match(flat, /the whole first next step/);
+  assert.match(flat, /never cut with "…"/);
+  assert.doesNotMatch(flat, /15 words|from the repository root/);
+  assert.match(flat, /A later message of the same session.*ends with it again/);
+  // D2: a session asks or hands off, never both.
+  assert.match(flat, /While a question to the owner is open in this session, no message carries the prompt: not the one that asks, and not a later one, however fresh the note is/);
+  assert.match(flat, /A question meant for the next session goes into the note's `## Open questions`/);
   for (const file of ['skills/handoff/SKILL.md', 'skills/handoff/auto-run.md', 'README.md']) assert.doesNotMatch(read(file), /Handoff ready/, file);
 });
 
 test('an owner who is away gets a note with the open questions, and nothing else is touched', async () => {
   const { awayText } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
-  const { PLANS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
   const part = /its part "([^"]+)"/.exec(awayText(0, true))[1];
   const skill = read('skills/handoff/SKILL.md');
   assert.ok(skill.includes(`\n### ${part}\n`), 'the part the cockpit names is there');
@@ -467,10 +475,10 @@ test('an owner who is away gets a note with the open questions, and nothing else
     /neither wrote it last nor started from it, or when it has changed since/,
     /answers here, the note is out of date: delete it/,
   ]) assert.match(away, rule);
-  assert.ok(away.includes(`\`${PLANS_FOLDER}/<date>-<topic>-questions.handoff.md\``));
+  assert.match(away, /write `questions\.handoff\.md` beside it instead/);
   assert.ok(away.includes('`Continue from <path to the note>: answer the open questions.`'));
   assert.match(flatText('skills/handoff/auto-run.md'), /`## Open questions` of a note you start from are such choices too: do not ask them/);
-  assert.match(flatText('skills/brainstorming/SKILL.md'), /Write no document, but for dforge:handoff's note when the owner is away/);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /A talk that is not settled writes none: when the owner is away, dforge:handoff's note carries it/);
 });
 
 test('a plan that waits for its approval ends with a question, outside code, so that it counts as asked', async () => {
@@ -492,19 +500,19 @@ test('a choice taken for the owner is logged, reviewed and reported with what it
   assert.match(reviewer, /no line logs is a finding/);
 });
 
-test('the cockpit reads what the skills write: a built phase is marked (done), the report is <plan>.verify.md', () => {
+test('the cockpit reads what the skills write: a built phase is marked (done), the report is verify.md in the folder', () => {
   assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Commit each phase\*\*[^\n]*\n?[^\n]*`\(done\)`/);
   assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>\n]*`\(done\)`[^>\n]*>/);
-  assert.match(read('skills/verifying/SKILL.md'), /Write the report next to the plan as `<plan>\.verify\.md`/);
+  assert.match(read('skills/verifying/SKILL.md'), /Write the report next to the plan as `verify\.md`/);
 });
 
-test('the skills and the cockpit share one plans folder and one handoff budget', async () => {
-  const { PLANS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+test('the skills and the cockpit share one work folder and one handoff budget', async () => {
+  const { WORK_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
   const planning = read('skills/planning/SKILL.md');
   const handoff = read('skills/handoff/SKILL.md');
   const using = read('skills/using-dforge/SKILL.md');
-  assert.ok(planning.includes(`\`${PLANS_FOLDER}/\``), `planning writes plans to ${PLANS_FOLDER}/`);
-  assert.ok(handoff.includes(`\`${PLANS_FOLDER}/2026-05-02-export.handoff.md\``), `the handoff example sits in ${PLANS_FOLDER}/`);
+  assert.ok(planning.includes(`\`${WORK_FOLDER}/<`), `planning writes plans into ${WORK_FOLDER}/`);
+  assert.ok(handoff.includes(`/${WORK_FOLDER}/2026-05-02-0930-export/handoff.md:`), `the handoff example sits in ${WORK_FOLDER}/`);
   for (const [name, text] of [['planning', planning], ['handoff', handoff]]) assert.doesNotMatch(text, /`docs\/plans\//, `${name} names the old folder`);
   for (const [name, text] of [['handoff', handoff], ['using-dforge', using]]) {
     const flat = text.replace(/\s+/g, ' ');
@@ -536,7 +544,7 @@ test("D13: CLAUDE.md asks for what a change can reach, and for no suite of an un
 test('D16: a start that failed leaves nothing behind that stops the next one, and removes nothing it did not make', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
   assert.match(making, /When step 1 itself fails, remove nothing/);
-  assert.match(making, /When a later step fails, take back the Worktree line, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<name>`\)/);
+  assert.match(making, /When a later step fails, take back both lines, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<piece>`/);
 });
 
 test('D16: after a squashed pull request the branch goes only when its last commit is what was merged', () => {
@@ -545,7 +553,8 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 });
 
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
-  assert.match(flatText('skills/using-dforge/SKILL.md'), /say where it lives, or follow dforge:handoff's reconcile\.md when that folder is gone/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
+  assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
   assert.match(flatText('skills/verifying/SKILL.md'), /ask then how its branch lands; an auto run asks nothing, leaves the branch and says where it is/);
 });
 
@@ -753,11 +762,11 @@ test('game D8: the licence of the skills taken over ships with them', () => {
 
 test('D13: a questions note is deleted once another note, or the report, says what it held', () => {
   const handoff = flatText('skills/handoff/SKILL.md');
-  assert.match(handoff, /started from a `…-questions\.handoff\.md` note/);
-  assert.match(handoff, /writes the plan's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
-  assert.match(handoff, /Only while the plan's note is still another session's does it rewrite the questions note in place/);
+  assert.match(handoff, /started from a `questions\.handoff\.md`/);
+  assert.match(handoff, /writes the work's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
+  assert.match(handoff, /Only while the own note is still another session's does it rewrite the questions note in place/);
   assert.match(handoff, /When the work is finished it deletes the questions note/);
-  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `…-questions\.handoff\.md` note deletes it as dforge:handoff's "Resume" says/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `questions\.handoff\.md` deletes it as dforge:handoff's "Resume" says/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note, and the questions note this work started from/);
 });
 
@@ -806,4 +815,160 @@ test('D16: the README names the oldest Claude Code version the cockpit runs on, 
   assert.ok(version, 'the Install part names a version');
   const ci = fs.readFileSync(path.join(PLUGIN, '../../.github/workflows/validate.yml'), 'utf8');
   for (const [, named] of ci.matchAll(/# needs (\d+\.\d+\.\d+),/g)) assert.equal(named, version);
+});
+
+// ---- A folder and a branch for each piece of work (2026-12-17) ----
+
+const inOrder = (text, steps) => {
+  const at = steps.map(step => text.indexOf(step));
+  assert.ok(at.every((one, index) => one > (at[index - 1] ?? -1)), steps.map((step, index) => `${at[index]} ${step}`).join('\n'));
+};
+const workFolder = () => flatText('skills/using-dforge/work-folder.md');
+const fenced = (rel, start) => [...read(rel).matchAll(/```markdown\n([\s\S]*?)```/g)].map(match => match[1]).find(block => block.startsWith(start));
+
+test('D7: the folder is named once, with the clock read by a command and a taken name refused', () => {
+  const text = workFolder();
+  assert.match(text, /`docs\/dforge\/work\/<YYYY-MM-DD-HHMM>-<short-name>\/`/);
+  assert.match(text, /two to four words/);
+  assert.ok(text.includes('`date +%Y-%m-%d-%H%M`'));
+  inOrder(text, ['`mkdir -p docs/dforge/work`', 'without `-p`', '`-2`']);
+  for (const name of ['design.md', 'plan.md', 'handoff.md', 'verify.md', 'mockups/', 'evidence/']) assert.ok(text.includes(`\`${name}\``), name);
+  for (const skill of ['brainstorming', 'planning', 'handoff', 'verifying']) assert.match(read(`skills/${skill}/SKILL.md`), /\]\(\.\.\/using-dforge\/work-folder\.md\)/, skill);
+});
+
+test('D7, D23: the cockpit reads the files of a piece, written from the templates, as what they are', async () => {
+  const { piecesIn, parsePlan, parseHandoff, parseReport, WORK_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const heads = {
+    'design.md': fenced('skills/brainstorming/SKILL.md', '# '),
+    'plan.md': read('skills/planning/plan-template.md'),
+    'handoff.md': fenced('skills/handoff/SKILL.md', '# '),
+    'verify.md': read('skills/verifying/report-template.md'),
+  };
+  const folder = `${WORK_FOLDER}/2026-05-02-0930-export`;
+  const listing = names => ({ folder, files: names.map(name => ({ name, mtimeMs: 1 })), heads: Object.fromEntries(names.map(name => [name, heads[name]])) });
+  const [piece] = piecesIn([listing(Object.keys(heads))]);
+  assert.deepEqual([piece.name, piece.plan.path, piece.note.path, piece.report.path], ['2026-05-02-0930-export', `${folder}/plan.md`, `${folder}/handoff.md`, `${folder}/verify.md`]);
+  const [design] = piecesIn([listing(['design.md'])]);
+  assert.equal(design.plan, null, 'a design is no plan');
+  const plan = parsePlan(heads['plan.md']);
+  assert.deepEqual([plan.approved, plan.closed, plan.branch, plan.worktree, plan.marked], [null, null, null, null, false]);
+  assert.equal(parsePlan(heads['plan.md'].replace('**Approved:** -', '**Approved:** 2026-05-02\n**Branch:** dforge/2026-05-02-0930-export')).branch, 'dforge/2026-05-02-0930-export');
+  assert.match(heads['handoff.md'].split('\n')[1], /^\*\*Where:\*\* <[^>]*folder[^>]*> · <[^>]*branch[^>]*> · <sha7>$/, 'the second line says where (D17)');
+  assert.match(parseHandoff(heads['handoff.md']).step, /one sentence/);
+  assert.ok(parseReport(heads['verify.md']).rows.length > 0);
+});
+
+test('D9: HANDOFF.md is named only to leave it, once, and goes after its successor is written', () => {
+  const named = markdown.filter(file => /HANDOFF\.md/.test(fs.readFileSync(file, 'utf8'))).map(file => path.relative(PLUGIN, file).replaceAll('\\', '/')).filter(rel => rel.startsWith('skills/'));
+  assert.deepEqual(named, ['skills/using-dforge/work-folder.md']);
+  assert.match(workFolder(), /`HANDOFF\.md` at the root is written no more[^#]*writes its next note into a folder and deletes the old file only then/);
+  assert.match(workFolder(), /Git tracks[^.]*next commit/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /Work with no plan gets a folder/);
+});
+
+test('D10: a note is never committed, by a .gitignore that hides itself', () => {
+  const text = workFolder();
+  assert.match(text, /`\.gitignore`[^.]*two lines, `\*handoff\.md` and `\.gitignore`/);
+  assert.match(text, /the `\.gitignore` goes with the last note there, and the folder when it is then empty/);
+  for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
+  assert.match(flatText('skills/handoff/away.md'), /change no file but the note and its `\.gitignore`/);
+});
+
+test('D11: an old plan keeps its folder and its names until it is closed', () => {
+  assert.match(workFolder(), /`docs\/dforge\/plans\/`[^#]*`<plan>\.handoff\.md`[^#]*`<plan>\.verify\.md`[^#]*Move nothing/);
+});
+
+test('D12, D13: the branch line is looked at first, then the other folders, and a branch Git does not know is asked about', () => {
+  const part = workFolder().split('## Before you build')[1].split('## Start a build')[0];
+  inOrder(part, ['names this branch', 'names another', 'There is none']);
+  assert.match(workFolder(), /`\*\*Branch:\*\* <name>` under `\*\*Approved:\*\*`/);
+  assert.match(part, /`git branch --list` does not know[^#]*renamed[^#]*ask/);
+  assert.match(part, /the other folders of `git worktree list`/);
+  assert.match(part, /a branch `dforge\/<piece>`/);
+  assert.match(part, /never take another name/);
+  assert.match(part, /ask which checkout builds it/);
+  assert.match(part, /only a copy/);
+  assert.match(part, /An auto run stops wherever this says to ask/);
+  assert.match(part, /goes by its dispatch/);
+});
+
+test('D14: a build gets a branch of its own in four cases, and one in hand is never moved', () => {
+  const part = workFolder().split('## Start a build')[1];
+  for (const when of ['the default branch', 'a detached head', "another piece's `dforge/…` branch", 'another open plan names']) assert.ok(part.includes(when), when);
+  assert.match(part, /from the default branch[^.]*none of that piece's commits/);
+  assert.match(part, /carries that plan's commits/);
+  assert.match(part, /Stash and commit nothing of theirs/);
+  assert.match(part, /A build in hand is never moved/);
+});
+
+test('D15: a second start is refused by the rules, and the question leaves out This checkout', async () => {
+  const { startPick, missedPick, cannotBuild } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const part = workFolder().split('## Start a build')[1];
+  assert.match(part, /names this branch in its line, marked or not/);
+  assert.match(part, /A build in hand always goes on/);
+  for (const way of ['a worktree', 'finishing', 'closing']) assert.ok(part.includes(way), way);
+  const skill = flatText('skills/planning/SKILL.md');
+  assert.match(skill, /another plan is in the way[^#]*`New worktree` and `Not now` alone, in a linked worktree too/);
+  assert.match(skill, /On `Not now` nothing starts/);
+  const build = 'How should docs/dforge/work/2026-05-02-0930-export/plan.md be built?';
+  const where = 'Where should docs/dforge/work/2026-05-02-0930-export/plan.md be built?';
+  const input = { questions: [{ header: 'Build', question: build, options: [{ label: 'Auto run' }, { label: 'This session' }, { label: 'New session' }] }, { header: 'Where', question: where, options: [{ label: 'New worktree' }, { label: 'Not now' }] }] };
+  const answered = place => ({ answers: { [build]: 'Auto run', [where]: place } });
+  assert.deepEqual(startPick(input, answered('New worktree')), { pick: 'auto', plan: 'docs/dforge/work/2026-05-02-0930-export/plan.md', isWorktree: true });
+  assert.equal(startPick(input, answered('Not now')), null);
+  assert.equal(missedPick(input, answered('Not now')), null);
+  assert.match(cannotBuild({ isClosed: false, stands: 'here', worktree: null, path: 'x', blocker: 'Export' }), /in a worktree, or finish or close that one first/);
+});
+
+test('D16: a worktree takes the note along, and the note behind goes last', () => {
+  const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
+  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note and its `.gitignore`']);
+  assert.match(making, /its own ports, database and data folder/);
+  assert.match(making, /only one checkout runs it at a time/);
+  assert.match(making, /default branch/);
+  assert.match(making, /without it, or where it refuses/);
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /A plan built on `dforge\/<piece>` without a worktree/);
+});
+
+test('D17: a resume looks where the work is before anything else', () => {
+  const part = flatText('skills/handoff/SKILL.md').split('## Resume')[1];
+  inOrder(part, ['`**Where:**` line', 'Read the note']);
+  assert.match(part, /before anything else/);
+  assert.match(part, /read no further, change nothing/);
+  assert.match(part, /offer to switch when nothing is uncommitted/);
+  assert.match(part, /the plan's `\*\*Branch:\*\*` line wins/);
+  assert.match(part, /A note without that line/);
+  assert.match(part, /more than one worktree[^.]*ask/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /dforge:using-dforge's work-folder\.md or "Resume" says to ask/);
+});
+
+test('D5: work that ends after the handoff of an absent owner goes into the note, and nothing is built on it', () => {
+  const text = flatText('skills/handoff/away.md');
+  assert.match(text, /say in one line what it brought, add that to the note unless the note is gone or has changed since, build nothing on it, and end with the prompt/);
+});
+
+test('D20, D21: the design file, and its five statuses where they are explained', () => {
+  const flat = flatText('skills/brainstorming/SKILL.md');
+  const design = fenced('skills/brainstorming/SKILL.md', '# ');
+  assert.equal(design.split('\n')[1], '**Status:** not planned');
+  for (const part of ['## Asked', '## Ways', '## Decided', '## Not doing', '## Found', '## Open', '## Roadmap']) assert.ok(design.includes(`\n${part}`), part);
+  for (const status of ['not planned', 'planned — plan.md', 'partly planned — <n> of <m> parts', 'built without a plan — <commit>', 'dropped — <why>']) assert.ok(flat.includes(`\`${status}\``), status);
+  assert.match(flat, /Write `design\.md`[^#]*before the closing message/);
+  assert.match(flat, /What the owner then changes is changed in the file/);
+  assert.match(flat, /"Not worth building"[^.]*writes no file/);
+  assert.match(flat, /read it as the planner would/);
+});
+
+test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /the same folder of the other worktrees[^.]*`plan\.md`/);
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /set its `\*\*Status:\*\*`/);
+});
+
+test('the README says what the folder, the branch and the line are', () => {
+  const text = flatText('README.md');
+  for (const words of ['`docs/dforge/work`', '`design.md`', '`**Branch:**`', 'until you write or answer', 'is being built in this checkout']) assert.ok(text.includes(words), words);
+  assert.doesNotMatch(text, /it writes no document|until you write again/);
 });

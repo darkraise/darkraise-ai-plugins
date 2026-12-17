@@ -12,7 +12,8 @@ background; the review and the UI go on beside them.
 ## 1. Review
 
 Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
-<file>`; the base is where the plan's work started). Size the review to it:
+<file>`; the base is where the plan's work started: the Log says what its branch
+was made from). Size the review to it:
 
 - up to about 3,000 changed lines: one reviewer;
 - larger: split by area, one reviewer per part of at most about 3,000 lines,
@@ -49,14 +50,14 @@ Run each gate the plan names once, within its budget.
 
 For each acceptance line marked `UI`: drive the flow in the running app by the
 method the plan names, at the sizes and with the data the mockups give, and
-save a screenshot of each state. Compare each with its mockup and its
+save a screenshot of each state in `evidence/` beside the plan. Compare each with its mockup and its
 interaction lines. Look at every screenshot yourself before you count it. A
 flow you cannot drive goes on the owner's demo list with exact steps.
 
 ## 4. The report
 
-Write the report next to the plan as `<plan>.verify.md`
-(`2026-05-02-export.md` gets `2026-05-02-export.verify.md`), with
+Write the report next to the plan as `verify.md`, in `docs/dforge/plans/` as
+`<plan>.verify.md` ([work-folder.md](../using-dforge/work-folder.md)), with
 [report-template.md](report-template.md). After an auto run it opens with the
 `## Choices made for the owner` table, one row per `Owner choice` line of the
 plan's Log, its effects checked against the diff; so does your last message.
@@ -76,11 +77,11 @@ the work done while a "not verified" or "gap" row stands that the owner has not
 accepted.
 
 Once the report is written, delete the plan's handoff note, and the questions
-note this work started from if there is one: the report says everything they
-did. A clean report, every asked row done and checked, no gate
+note this work started from if there is one, with their `.gitignore`: the report
+says everything they did. A clean report, every asked row done and checked, no gate
 failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
-plan was built in a worktree, ask then how its branch lands; an auto run asks
+plan was built on a `dforge/…` branch, ask then how its branch lands; an auto run asks
 nothing, leaves the branch and says where it is. On their answer, read
 dforge:planning's worktree.md and take the steps of "Close it" yourself,
 `ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
