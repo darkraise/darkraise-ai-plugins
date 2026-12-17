@@ -32,8 +32,9 @@ the middle of a phase and with nothing committed, as [away.md](away.md) says.
 At most one note per plan, so several can be in flight:
 `handoff.md` in the work's folder, or `<plan>.handoff.md` beside a plan in
 `docs/dforge/plans/`. Work with no plan gets a folder for it, also when it
-started from a note at the repository's root. Rewrite the whole note each time:
-it holds the current state, not a history; the plan's `## Log` keeps the
+started from a note at the repository's root. In a Git repository a `.gitignore`
+goes beside it: `*handoff.md` and `.gitignore`, a line each. Rewrite the whole
+note each time: it holds the current state, not a history; the plan's `## Log` keeps the
 decisions.
 
 ```markdown
@@ -129,7 +130,6 @@ was interrupted, whatever the note says: follow reconcile.md first.
 
 In an auto run follow [auto-run.md](auto-run.md), both ways.
 
-When the last phase is built, this session or a fresh one from its note runs
-dforge:verifying. dforge:verifying deletes the note once the report is written;
-if that leaves work for another session, its handoff writes a new one. Closing a
-plan deletes any note still there.
+After the last phase, this session or a fresh one from its note runs Verify:
+dforge:verifying deletes the note once the report is written. Closing a plan
+deletes any note still there.

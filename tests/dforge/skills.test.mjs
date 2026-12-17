@@ -876,6 +876,8 @@ test('D10: a note is never committed, by a .gitignore that hides itself', () => 
   assert.match(text, /`\.gitignore`[^.]*two lines, `\*handoff\.md` and `\.gitignore`/);
   assert.match(text, /the `\.gitignore` goes with the last note there, and the folder when it is then empty/);
   for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
+  // Said where the note is written too: a session does not always open work-folder.md.
+  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each/);
   assert.match(flatText('skills/handoff/away.md'), /change no file but the note and its `\.gitignore`/);
 });
 
