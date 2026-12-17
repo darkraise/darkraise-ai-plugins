@@ -47,7 +47,7 @@ leaving the branch. Until it is merged the copy left behind keeps its lines.
 
 1. Look for a note in the worktree: one that is there says what is left to do, so
    ask before it goes. Take the Worktree, Branch and Landing lines out of the live
-   plan.
+   plan. When Git ignores its folder they stay until the copy of step 3.
    Unless Git ignores its folder, commit all the plan's files there, the report
    and mockups too.
 2. `ExitWorktree` with `keep`. The rest is done in the checkout that has the branch

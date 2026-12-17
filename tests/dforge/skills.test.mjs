@@ -323,6 +323,7 @@ test('D16: the worktree is closed from the checkout its branch came from, and no
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
+  assert.match(closing, /When Git ignores its folder they stay until the copy of step 3/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
   assert.match(closing, /before the branch is pushed/);
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
