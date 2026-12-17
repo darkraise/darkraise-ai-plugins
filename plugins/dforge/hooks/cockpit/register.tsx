@@ -545,36 +545,47 @@ async function countTokens($: any, usage: TurnUsage): Promise<void> {
 
 // ---- The handoff prompt: a note was written, and the session does not say how to go on ----
 
-// A note's name in a call's input, or the end of one that a variable begins.
-const NOTE_NAME = /[\w.-]*handoff\.md/gi
+// A note's name in a call's input, and what stands right before it: a variable or a glob leaves only its end.
+const NOTE_NAME = /(\*|\$\w+|[})%])?([\w.-]*handoff\.md)/gi
 const ROOT_NOTE = 'HANDOFF.md'
 /** The notes this conversation's calls named since `notesSince`, the owner's last prompt or its start. */
 const namedNotes = new Set<string>()
+/** The ends of the names among them that a variable begins. */
+const noteEnds = new Set<string>()
 let notesSince = 0
 /** The owner typed while a turn ran: their prompt counts once it has ended. */
 let hasOwnerQueued = false
 
 function nameNotes(e: unknown): void {
-  for (const name of JSON.stringify(e).match(NOTE_NAME) ?? []) namedNotes.add(name.toLowerCase())
+  // As JSON, with its escapes undone: the `n` of a line's end is no part of a name.
+  const input = JSON.stringify(e).replace(/\\\\/g, '/').replace(/\\[nrt]/g, ' ')
+  for (const [, before, name] of input.matchAll(NOTE_NAME)) {
+    if (before === '*') continue
+    const isEnd = before !== undefined || /^[.-]/.test(name!)
+    ;(isEnd ? noteEnds : namedNotes).add(name!.toLowerCase())
+  }
 }
 
 async function forgetNotes($: any): Promise<void> {
   namedNotes.clear()
+  noteEnds.clear()
   hasOwnerQueued = false
   notesSince = await $.clock.now()
 }
 
 /** The note this conversation wrote since the owner last wrote: its path from the repository root, and its text. */
 async function writtenNote($: any): Promise<{ path: string; text: string } | null> {
-  if (namedNotes.size === 0) return null
+  if (namedNotes.size + noteEnds.size === 0) return null
   const at = await currentRoot($)
   const folder = await listFolder($, at, PLANS_FOLDER).catch(() => null)
   const root = await $.fs.stat(`${at}/${ROOT_NOTE}`).catch(() => null)
   const notes = (folder?.files ?? []).filter(one => one.name.endsWith('.handoff.md')).map(one => ({ path: `${PLANS_FOLDER}/${one.name}`, mtimeMs: one.mtimeMs }))
   if (root?.kind === 'file') notes.push({ path: ROOT_NOTE, mtimeMs: root.mtimeMs })
   const fresh = notes.filter(one => one.mtimeMs >= notesSince).sort((a, b) => b.mtimeMs - a.mtimeMs)
-  const { path } = fresh.find(one => namedNotes.has(one.path.split('/').pop()!.toLowerCase())) ?? fresh[0] ?? { path: null }
-  return path === null ? null : { path, text: await $.fs.read(`${at}/${path}`) }
+  const nameOf = (one: { path: string }) => one.path.split('/').pop()!.toLowerCase()
+  // A new note that fits no name of this conversation's calls is another session's.
+  const note = fresh.find(one => namedNotes.has(nameOf(one))) ?? fresh.find(one => [...noteEnds].some(end => nameOf(one).endsWith(end)))
+  return note === undefined ? null : { path: note.path, text: await $.fs.read(`${at}/${note.path}`) }
 }
 
 /** Shows the prompt of the next session under an answer that does not end with it: a row the model never reads. */
