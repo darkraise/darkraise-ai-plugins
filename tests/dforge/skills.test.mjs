@@ -939,6 +939,8 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
+  // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.
+  inOrder(making, ['In the plan where it stands, before any copy, write', '`**Landing:**', 'It points at the worktree from now on', "Then copy the plan's files"]);
   assert.match(making, /[Nn]ote in its Log the branch and the checkout it was made from/);
   assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);

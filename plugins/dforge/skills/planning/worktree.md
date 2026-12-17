@@ -13,15 +13,16 @@ under it, also one made from another worktree.
    dforge/<piece> <commit>`. `<commit>` is the `HEAD` of the checkout you came
    from, but the default branch when that is on another piece's `dforge/…`
    branch. When `<commit>` is on a branch another open plan names, say that the
-   new one carries that plan's commits. When `git check-ignore` knows no rule for the
-   folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
-2. Write `**Branch:** dforge/<piece>` and `**Worktree:** .claude/worktrees/<piece>`
-   under `**Approved:**` in the plan, the path always relative to the main
-   checkout, and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare
-   merge and removal lose this folder`. Note in its Log the branch and the checkout it was made from, and
-   copy the plan's files to the same folder in the worktree, its
-   note and `.gitignore` too. Write the copied note's `**Where:**` line anew. This
-   copy is the live plan now; the old one points at it.
+   new one carries that plan's commits. When `git check-ignore` knows no rule for
+   the folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
+2. In the plan where it stands, before any copy, write three lines under
+   `**Approved:**`, nothing more on each: `**Branch:** dforge/<piece>`,
+   `**Worktree:** .claude/worktrees/<piece>`, always relative to the main checkout,
+   and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare merge and
+   removal lose this folder`. Note in its Log the branch and the checkout it was
+   made from. It points at the worktree from now on. Then copy the plan's files to
+   the same folder there, the note and its `.gitignore` too: that copy is the live
+   plan. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
    worktree its own ports, database and data folder in its copy. Name what
@@ -34,9 +35,9 @@ under it, also one made from another worktree.
 
 Commit nothing on the owner's branch. Tell them their uncommitted changes stay
 behind. When step 1 itself fails, remove nothing: a folder or branch of
-that name may hold work. When a later step fails, take back the lines, the
-Log's too, the folder (`git worktree remove --force <folder>`) and the branch (`git branch -d
-dforge/<piece>`, or `-D`: it has no commit yet). Say what failed and
+that name may hold work. When a later step fails, take back the lines, the Log's
+too, the folder (`git worktree remove --force <folder>`) and the branch (`git
+branch -d dforge/<piece>`, or `-D`: it has no commit yet). Say what failed and
 stop: it is not built in the main checkout instead.
 
 ## Close it
