@@ -8,7 +8,7 @@ import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayTe
 import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, buildingPhases, choicesOf, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder, standsIn, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, buildingPhases, choicesOf, findReport, isClosed, isInFlight, isPlan, noteNames, parseHandoff, parsePlan, parseReport, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { Plan, PlanEntry, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
 import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
@@ -35,6 +35,10 @@ const COMMAND = 'dforge:cockpit'
 const COLUMNS = 56
 const POLL_MS = 1000
 const REPO_MS = 5000
+// A pane that nothing has moved for a minute reads the folder and the repository less often (D10).
+const IDLE_MS = 60_000
+const IDLE_FILES_MS = 5000
+const IDLE_REPO_MS = 30_000
 const MINUTE_MS = 60_000
 // After a turn the session is given this long to settle before a run goes on.
 const SETTLE_MS = 1000
@@ -104,6 +108,17 @@ let rootStart = ''
 let budgetPress: Promise<void> = Promise.resolve()
 // What the folder looked like at the last reading, so an unchanged one is not reread.
 let signature = ''
+// The readings of the folder by number: the last one begun, and the last one kept. One that ends after a later one was kept is dropped (D11).
+let filesBegun = 0
+let filesKept = 0
+// The listing that a reading in hand is of, so that a slow one is not begun again each second.
+let filesReading: { no: number; sign: string } | null = null
+let lastFilesAt = 0
+// The same for the run's row: its readings by number, and the last one drawn.
+let rowsBegun = 0
+let rowsDrawn = 0
+// When a turn, a key or a full reading last moved the session; null: since the last tick.
+let movedAt: number | null = null
 let lastRepoAt = 0
 // How long the last repository read took: a slow one is repeated less often (P2).
 let lastRepoMs = 0
@@ -143,6 +158,11 @@ async function findRoot($: any, start: string): Promise<string> {
   }
 }
 
+/** Something moved here: the pane reads at its full pace again. */
+function stir(): void {
+  movedAt = null
+}
+
 /** The repository root now. When the session moved to another, the old one's readings are dropped. */
 async function currentRoot($: any): Promise<string> {
   const start = slash(await $.session.root())
@@ -152,6 +172,7 @@ async function currentRoot($: any): Promise<string> {
   root = found
   rootStart = start
   if (left !== '' && left !== found) {
+    stir()
     signature = ''
     lastRepoAt = 0
     texts.clear()
@@ -215,12 +236,27 @@ async function countOldPlans($: any, at: string): Promise<number> {
 
 const EMPTY = (oldPlans: number): CockpitSnapshot => ({ plans: [], shown: null, oldPlans, isStale: false })
 
-/** Reads the plans folder, docs/dforge/plans under the repository root, and the shown plan's files. */
-async function readFiles($: any, isForced = false): Promise<void> {
+/**
+ * Reads the plans folder, docs/dforge/plans under the repository root, and the
+ * shown plan's files. `known` is the repository's run where the caller has just read it.
+ */
+async function readFiles($: any, isForced = false, known?: CockpitRun | null): Promise<void> {
+  const no = (filesBegun += 1)
+  try {
+    await readFolder($, no, isForced, known)
+  } finally {
+    if (filesReading?.no === no) filesReading = null
+  }
+}
+
+async function readFolder($: any, no: number, isForced: boolean, known: CockpitRun | null | undefined): Promise<void> {
   const at = await currentRoot($)
-  // A reading of a root the session has left since is dropped.
-  const keep = async (value: CockpitSnapshot) => {
-    if (root === at && !same(await read($, snapshotAtom), value)) await update($, snapshotAtom, () => value)
+  // A reading of a root the session has left since is dropped, and so is one that a later one overtook.
+  const keep = async (value: CockpitSnapshot, sign = '') => {
+    if (root !== at || no < filesKept) return
+    filesKept = no
+    signature = sign
+    if (!same(await read($, snapshotAtom), value)) await update($, snapshotAtom, now => (no === filesKept ? value : now))
   }
   const before = await read($, snapshotAtom)
   let listing: Listing
@@ -232,22 +268,26 @@ async function readFiles($: any, isForced = false): Promise<void> {
       await keep({ ...before, isStale: true, shown: { ...before.shown, error: 'not found' } })
       return
     }
-    signature = ''
     await keep(EMPTY(await countOldPlans($, at)))
     return
   }
   // The listing is compared before any text is looked at: most ticks end here.
   const chosen = await read($, planAtom)
   // A closed plan is shown only while its run goes on, or is stopped and not dismissed yet (D2).
-  const run = await readRun($, at)
+  const run = known === undefined ? await readRun($, at) : known
   const kept = run === null || run.state === 'finished' ? undefined : run.plan
   const sign = JSON.stringify([listing.files, chosen, kept])
   // The shown plan's worktree comes and goes without a word in this folder.
   const isPlaceNew = before?.shown?.plan ? (await standsAt($, at, before.shown.plan)) !== before.shown.stands : false
-  if (!isForced && sign === signature && before !== null && !before.isStale && !isPlaceNew) return
+  if (!isForced && sign === signature && before !== null && !before.isStale && !isPlaceNew) {
+    if (root === at) filesKept = Math.max(filesKept, no)
+    return
+  }
+  if (!isForced && filesReading?.sign === sign) return
+  filesReading = { no, sign }
   const { names, heads, failed } = await plansIn($, listing)
   // A file that could not be read is tried again at the next tick.
-  signature = failed.size > 0 ? '' : sign
+  const readAs = failed.size > 0 ? '' : sign
 
   const byName = new Map(listing.files.map(one => [one.name, one]))
   const open: PlanEntry[] = []
@@ -268,7 +308,7 @@ async function readFiles($: any, isForced = false): Promise<void> {
   const started = (await storedMap($, 'plans'))[at]
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   if (path === undefined) {
-    await keep(EMPTY(names.length > 0 ? 0 : await countOldPlans($, at)))
+    await keep(EMPTY(names.length > 0 ? 0 : await countOldPlans($, at)), readAs)
     return
   }
   const name = path.split('/').pop()!
@@ -294,7 +334,7 @@ async function readFiles($: any, isForced = false): Promise<void> {
     shown = { path, mtimeMs, plan: last?.plan ?? null, choices: last?.choices ?? [], error: 'unreadable', note: last?.note ?? null, report: last?.report ?? null, reportPath: last?.reportPath ?? null, stands: last?.stands ?? 'here' }
   }
 
-  await keep({ plans, shown, oldPlans: 0, isStale: shown.error !== null || shown.isNoteStale === true })
+  await keep({ plans, shown, oldPlans: 0, isStale: shown.error !== null || shown.isNoteStale === true }, readAs)
 }
 
 /** The account's usage windows, from the session's figures. */
@@ -554,8 +594,6 @@ async function countTokens($: any, usage: TurnUsage): Promise<void> {
 
 // ---- The handoff prompt: a note was written, and the session does not say how to go on ----
 
-// A note's name in a call's input, and what stands right before it: a variable or a glob leaves only its end.
-const NOTE_NAME = /(\*|\$\w+|[})%])?([\w.-]*handoff\.md)/gi
 const ROOT_NOTE = 'HANDOFF.md'
 /** The notes this conversation's calls named since `notesSince`, the owner's last prompt or its start. */
 const namedNotes = new Set<string>()
@@ -568,11 +606,7 @@ let hasOwnerQueued = false
 function nameNotes(e: unknown): void {
   // As JSON, with its escapes undone: the `n` of a line's end is no part of a name.
   const input = JSON.stringify(e).replace(/\\\\/g, '/').replace(/\\[nrt]/g, ' ')
-  for (const [, before, name] of input.matchAll(NOTE_NAME)) {
-    if (before === '*') continue
-    const isEnd = before !== undefined || /^[.-]/.test(name!)
-    ;(isEnd ? noteEnds : namedNotes).add(name!.toLowerCase())
-  }
+  for (const { name, isEnd } of noteNames(input)) (isEnd ? noteEnds : namedNotes).add(name.toLowerCase())
 }
 
 async function forgetNotes($: any): Promise<void> {
@@ -859,6 +893,7 @@ async function forgetNote($: any): Promise<void> {
 
 /** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
+  stir()
   const reading = [readFiles($, true), readContext($, true), readAccount($), readEngine($), readRemote($), readVersion($), readRepo($), redrawMinute($), showRunRow($)]
   await Promise.all(reading.map(one => one.catch(() => undefined)))
 }
@@ -887,6 +922,13 @@ async function checkSession($: any): Promise<boolean> {
   return true
 }
 
+/** The folder and the run's row from one reading of the run: another session may have started, moved or ended it. */
+async function readPlans($: any): Promise<void> {
+  const no = (rowsBegun += 1)
+  const run = await readRun($, await currentRoot($)).catch(() => undefined)
+  await Promise.all([readFiles($, false, run).catch(() => undefined), run === undefined ? undefined : drawRunRow($, run, no).catch(() => undefined)])
+}
+
 async function tick($: any): Promise<void> {
   if (!(await isPlaced($))) {
     wasPlaced = false
@@ -898,11 +940,17 @@ async function tick($: any): Promise<void> {
   await dropEnded($).catch(() => undefined)
   await showWaiting($).catch(() => undefined)
   if (isFresh) return readAll($)
-  await readFiles($).catch(() => undefined)
-  // Another session may have started, moved or ended the repository's run.
-  await showRunRow($).catch(() => undefined)
+  // Asked each second: a session that has moved to another checkout is followed at once.
+  await currentRoot($).catch(() => undefined)
   const now = await $.clock.now()
-  if (now - lastRepoAt >= Math.max(REPO_MS, 20 * lastRepoMs)) await readRepo($).catch(() => undefined)
+  movedAt ??= now
+  const isIdle = !isTurnLive && now - movedAt! >= IDLE_MS && !isLive((await read($, runAtom))?.run ?? null)
+  // The repository answers when it does: the plans do not wait for it.
+  if (now - lastRepoAt >= Math.max(isIdle ? IDLE_REPO_MS : REPO_MS, 20 * lastRepoMs)) void readRepo($).catch(() => undefined)
+  if (!isIdle || now - lastFilesAt >= IDLE_FILES_MS) {
+    lastFilesAt = now
+    await readPlans($)
+  }
   if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
 }
 
@@ -1557,13 +1605,20 @@ function showLine($: any, text: string): void {
 
 /** The run's row in Plans, from the record: each second while placed, and at once when this session moves it. */
 async function showRunRow($: any): Promise<void> {
+  const no = (rowsBegun += 1)
+  await drawRunRow($, await readRun($, await currentRoot($)), no)
+}
+
+/** Draws the run as reading `no` found it, unless a later reading is drawn. */
+async function drawRunRow($: any, run: CockpitRun | null, no: number): Promise<void> {
   const at = await currentRoot($)
-  const run = await readRun($, at)
   const isOurs = isHeld(run, at)
   // A start or a Go on names this session before it holds the run.
   const isElsewhere = isLive(run) && !isOurs && run.owner !== (await $.session.id())
   const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive, retryAt: isOurs && isLive(run) ? retryAt : null }
-  if (!same(await read($, runAtom), value)) await update($, runAtom, () => value)
+  if (no < rowsDrawn) return
+  rowsDrawn = no
+  if (!same(await read($, runAtom), value)) await update($, runAtom, now => (no === rowsDrawn ? value : now))
 }
 
 /** What Plans says of an auto run: the one of this plan, or that it can have one (UX-8); nothing of a plan built elsewhere. */
@@ -2473,6 +2528,7 @@ export const register: Register = on => {
 
   // A main-loop turn's end: an answered one is a reply, and while placed the context and the repository are read.
   on('turn.complete', async ($, e, next) => {
+    stir()
     const completed = await next(e)
     if (e.agentId === undefined) {
       const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
@@ -2513,6 +2569,7 @@ export const register: Register = on => {
   // not, the context and the budget the model is told of (UX-10). Every loop's
   // requests, a subagent's too, count into the tokens.
   on('turn.step', async function* ($, e, next) {
+    stir()
     let taking: Promise<void> | undefined
     if (e.agentId === undefined) {
       // The turn's first request: its tools wait for the answer, and so for this.
@@ -2680,6 +2737,10 @@ export const register: Register = on => {
     const opened = await openPane($, true)
     return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
   }).catch(($, e, next) => next(e))
+
+  // Whoever presses in the pane looks at it (D10).
+  on('ui.key', { component: 'Pane', requestId: PANE }, ($, e, next) => (stir(), next(e)))
+  on('ui.press', { plugin: 'dforge' }, ($, e, next) => (stir(), next(e)))
 
   // Escape steps back: out of the Reset question, the settings, the auto run's question.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
