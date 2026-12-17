@@ -86,21 +86,13 @@ function lastLines(answer) {
 const HANDED = /^(Continue from .*handoff\.md\b|Handoff ready:)/i;
 const STOPPED = /^Auto run stopped:\s*(.*)$/;
 
-const STEP_WORDS = 15;
-const STEP_LENGTH = 120;
+// Markdown's bold, and not the two stars of a glob.
+const BOLD = /(^|[\s(["'])\*\*(?=\S)([^*]*[^\s*])\*\*(?!\w)/g;
 
-/** The prompt that starts the next session: the note's path and its first `next` step, cut short. */
-export function handoffPrompt(path, next) {
-  const words = withoutControls((next ?? '').replace(/\s+/g, ' ')).split(' ').filter(Boolean);
-  let step = words.slice(0, STEP_WORDS).join(' ');
-  let isCut = words.length > STEP_WORDS;
-  if (step.length >= STEP_LENGTH) {
-    const head = step.slice(0, STEP_LENGTH - 1);
-    step = head.includes(' ') ? head.slice(0, head.lastIndexOf(' ')) : head;
-    isCut = true;
-  }
-  if (step === '') return `Continue from ${path}`;
-  return `Continue from ${path}: ${isCut ? `${step}…` : step.replace(/\.$/, '')}${isCut ? '' : '.'}`;
+/** The prompt that starts the next session: the note's path and its first next `step`, whole. */
+export function handoffPrompt(path, step) {
+  const words = withoutControls((step ?? '').replace(/\s+/g, ' ')).split(' ').filter(Boolean).join(' ').replace(BOLD, '$1$2');
+  return words === '' ? `Continue from ${path}` : `Continue from ${path}: ${words.replace(/\.$/, '')}.`;
 }
 
 /** Whether an answer's last line is the prompt for the note at `path`. */

@@ -17,7 +17,7 @@ export type Plan = {
   problems: string[]
 }
 
-export type Handoff = { n: number | null; date: string | null; next: string | null; done: number; notVerified: number; gaps: number }
+export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 
 export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
@@ -230,7 +230,7 @@ export type CockpitShownRun = {
 export type CockpitAway = {
   /** The conversation used a dforge skill. */
   hasSkill: boolean
-  /** Since when a question asked in chat stands open. */
+  /** Since when a question stands open: one asked in chat, or a dialog that was closed for the handoff. */
   askedAt: number | null
   /** The model was told of it; the owner has not written or answered since. */
   isTold: boolean

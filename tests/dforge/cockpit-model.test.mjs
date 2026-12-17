@@ -93,6 +93,10 @@ test('placeholders and other panel lines', () => {
   assert.equal(parsePlan('# T\n**Panel:** requirements, design; judge opus\n').panel, 'done');
   assert.equal(parsePlan('# T\n**Panel:**\n').panel, null);
   assert.equal(parsePlan('# T\n**Approved:**   \n').approved, null);
+  for (const hint of ['-', 'filled at approval', 'filled after the panel']) {
+    const { panel, approved, worktree } = parsePlan(`# T\n**Panel:** ${hint}\n**Approved:** ${hint}\n**Worktree:** ${hint}\n`);
+    assert.deepEqual([panel, approved, worktree], [null, null, null], hint);
+  }
 });
 
 test('an approval with words after its date reads as the date', () => {
@@ -148,6 +152,8 @@ test('a Closed line gives its date and why; the template\'s placeholder and an e
   assert.deepEqual(closedBy('**Closed:** 2026-12-14'), { date: '2026-12-14', why: '' });
   assert.deepEqual(closedBy('**Closed:** given up by the owner'), { date: null, why: 'given up by the owner' });
   for (const line of ['**Closed:** <filled when the owner accepts the report>', '**Closed:**', '']) assert.equal(closedBy(line), null, line);
+  for (const line of ['**Closed:** -', '**Closed:** filled when the owner accepts the report or gives the plan up', '**Closed:** Filled after the report']) assert.equal(closedBy(line), null, line);
+  assert.deepEqual(closedBy('**Closed:** filled the last gap by hand'), { date: null, why: 'filled the last gap by hand' });
 });
 
 test('a Worktree line gives the folder under the main checkout', () => {
@@ -223,6 +229,7 @@ test('parseHandoff reads the note number, date, next step and the item counts', 
       n: 2,
       date: '2026-12-12',
       next: 'Phase 3: write the streaming writer test',
+      step: 'Phase 3: write the streaming writer test',
       done: 2,
       notVerified: 1,
       gaps: 1,
@@ -244,8 +251,8 @@ test('a section whose only item is None, Nothing or n/a counts 0; numbered and s
     '## Next',
     '- Start phase 2',
   ].join('\n');
-  assert.deepEqual(parseHandoff(note), { n: 1, date: '2026-12-01', next: 'Start phase 2', done: 3, notVerified: 0, gaps: 0 });
-  assert.deepEqual(parseHandoff('# Nothing here\n'), { n: null, date: null, next: null, done: 0, notVerified: 0, gaps: 0 });
+  assert.deepEqual(parseHandoff(note), { n: 1, date: '2026-12-01', next: 'Start phase 2', step: 'Start phase 2', done: 3, notVerified: 0, gaps: 0 });
+  assert.deepEqual(parseHandoff('# Nothing here\n'), { n: null, date: null, next: null, step: null, done: 0, notVerified: 0, gaps: 0 });
   assert.equal(parseHandoff(''), null);
 });
 
@@ -253,6 +260,14 @@ test('only items at the start of a line count: sub-items under an item are part 
   const note = ['# X handoff 3 — 2026-12-02', '## Done and checked', '- Phase 1: the tests cover:', '  - a', '  - b', '- Phase 2: done.', '## Next', '  - a sub-item', '1. Verify'].join('\n');
   assert.equal(parseHandoff(note).done, 2);
   assert.equal(parseHandoff(note).next, 'Verify');
+});
+
+test('the first next step is read whole: its lines, and what is indented under it, joined to one', () => {
+  const step = (...rows) => parseHandoff(['# X handoff 1 — 2026-12-01', '## Next', '', ...rows].join('\n'));
+  assert.deepEqual([step('1. Phase 3: write', '   the test, then', 'the writer.', '2. Next.')].map(one => [one.next, one.step]), [['Phase 3: write', 'Phase 3: write the test, then the writer.']]);
+  assert.equal(step('1. Do it:', '   - a', '', '   Then check it.', '', 'Nothing else is open.').step, 'Do it: - a Then check it.');
+  assert.equal(step('1. Do it.', '### Later', 'x').step, 'Do it.');
+  assert.equal(step('1. Do it.', '## Open questions', '- x').step, 'Do it.');
 });
 
 test('a lone item that starts None, Nothing or n/a counts 0, a word that only begins so still counts', () => {
@@ -561,6 +576,7 @@ test('many of a thing are read in under a second too', () => {
   assert.equal(quick('500 headings of 2,000 spaces', () => parsePlan(planWith({ phases: spaced }))).phases.length, 500);
   const asks = Array.from({ length: 100_000 }, (_, i) => `${i + 1}. a`).join(' ');
   assert.equal(quick('100,000 asks', () => parsePlan(planWith({ asked: asks }))).asks, 100_000);
+  quick('a step of 100,000 lines', () => parseHandoff(`## Next\n\n1. a\n${'   b\n\n'.repeat(100_000)}`));
   const line = '- Owner choice 1 ('.repeat(MB / 18);
   assert.deepEqual(quick('a Log line of open choices', () => choicesOf(planWith({ log: line }))), []);
   assert.equal(quick('the same, closed at its end', () => choicesOf(planWith({ log: `${line}a): x` }))).length, 1);
