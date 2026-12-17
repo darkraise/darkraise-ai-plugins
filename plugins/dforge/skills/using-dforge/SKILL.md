@@ -1,6 +1,6 @@
 ---
 name: using-dforge
-description: Use when starting any piece of work in a project that uses dforge - routes it through the four steps (plan, UI mockup, build, verify) and carries the rules for the build.
+description: Use when starting, accepting, closing or merging any piece of work in a project that uses dforge - routes it through the four steps (plan, UI mockup, build, verify) and carries the rules for the build.
 ---
 
 # Using dforge

@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': 4500, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': 4900, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -320,7 +320,7 @@ test('D16: the worktree is made in order: the checkout, the line and the copy, t
 test('D16: the worktree is closed from the checkout its branch came from, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /a merge, a pull request, or leaving the branch/);
-  const steps = ['Take the Worktree and Branch lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
@@ -424,6 +424,7 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
 });
 
 test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
+  assert.match(flatText('skills/handoff/auto-run.md'), /Never both: the second ends the run, whatever stands under it/);
   const rules = flatText('skills/handoff/auto-run.md');
   assert.ok(rules.includes('`Continue from <path to the note>: <the next step>.`'));
   assert.match(rules, /No prompt comes after it/);
@@ -762,6 +763,7 @@ test('game D8: the licence of the skills taken over ships with them', () => {
 
 test('D13: a questions note is deleted once another note, or the report, says what it held', () => {
   const handoff = flatText('skills/handoff/away.md');
+  inOrder(handoff, ['When the owner comes back to this session', '## After it']);
   assert.match(flatText('skills/handoff/SKILL.md'), /started from a `questions\.handoff\.md` also takes \[away\.md\]\(away\.md\), "After it"/);
   assert.match(handoff, /started from a `questions\.handoff\.md`/);
   assert.match(handoff, /writes the work's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
@@ -857,7 +859,7 @@ test('D7, D23: the cockpit reads the files of a piece, written from the template
   assert.equal(parsePlan(heads['plan.md'].replace('**Approved:** -', '**Approved:** 2026-05-02\n**Branch:** dforge/2026-05-02-0930-export')).branch, 'dforge/2026-05-02-0930-export');
   assert.match(heads['handoff.md'].split('\n')[1], /^\*\*Where:\*\* <[^>]*folder[^>]*> · <[^>]*branch[^>]*> · <sha7>$/, 'the second line says where (D17)');
   // A session handed "Continue from <note>" may read the note and load no skill: the note says it too.
-  assert.match(heads['handoff.md'].split('\n')[2], /^\*\*Resume:\*\* with dforge:handoff\. In any other folder or branch, change nothing anywhere: say where this is, and stop\.$/);
+  assert.match(heads['handoff.md'].split('\n')[2], /^\*\*Resume:\*\* with dforge:handoff\. In any other folder, or on a branch that neither this nor the plan names, change nothing anywhere: say where this is, and stop\.$/);
   assert.match(parseHandoff(heads['handoff.md']).step, /one sentence/);
   assert.ok(parseReport(heads['verify.md']).rows.length > 0);
 });
@@ -877,7 +879,7 @@ test('D10: a note is never committed, by a .gitignore that hides itself', () => 
   assert.match(text, /the `\.gitignore` goes with the last note there, and the folder when it is then empty/);
   for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
   // Said where the note is written too: a session does not always open work-folder.md.
-  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each/);
+  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each, unless Git ignores the note already/);
   assert.match(flatText('skills/handoff/away.md'), /change no file but the note and its `\.gitignore`/);
 });
 
@@ -930,10 +932,14 @@ test('D15: a second start is refused by the rules, and the question leaves out T
 test('D16: a worktree takes the note along, and the note behind goes last', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
   for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/work-folder.md']) assert.match(flatText(rel), /`<piece>`[^.]*its date and time (too|in it)/, rel);
+  for (const rel of ['skills/planning/worktree.md', 'skills/handoff/reconcile.md']) assert.match(flatText(rel), /an old plan's file name without `\.md`/, rel);
+  // A session told to merge may read the plan and load no skill: the plan says it too.
+  assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, accepting, closing or merging any piece of work in a project that uses dforge - /);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
-  assert.match(making, /note in its Log the branch and the checkout it was made from/);
+  assert.match(making, /[Nn]ote in its Log the branch and the checkout it was made from/);
   assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
   assert.match(making, /only one checkout runs it at a time/);
@@ -950,7 +956,7 @@ test('D17: a resume looks where the work is before anything else', () => {
   assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /^Use when a prompt says to continue a piece of work \("Continue from <note>", "Continue <plan>"\), before anything is read or changed/);
   assert.match(flatText('skills/handoff/SKILL.md').split('## When to hand off')[0], /Read \[work-folder\.md\]\(\.\.\/using-dforge\/work-folder\.md\) first, to write a note and to resume from one/);
   const part = flatText('skills/handoff/SKILL.md').split('## Resume')[1];
-  assert.match(part, /"Before you build", and write the plan's `\*\*Branch:\*\*` line/);
+  assert.match(part, /"Before you build", and "Start a build" when no phase is begun: either way the plan has its `\*\*Branch:\*\*` line then/);
   inOrder(part, ['`**Where:**` line', 'Read the note']);
   assert.match(part, /before anything else/);
   assert.match(part, /read no further, change nothing/);
