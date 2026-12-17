@@ -90,17 +90,17 @@ export type CockpitShown = {
   isNoteStale?: boolean
   report: Report | null
   reportPath: string | null
-  /** Where it is built: in this checkout, in a worktree elsewhere, or in one that is gone. */
+  /** Where it is built: in this checkout, on another branch or in a worktree elsewhere, or in one that is gone. */
   stands: 'here' | 'elsewhere' | 'gone'
 }
 
 export type CockpitSnapshot = {
-  /** The open plans in docs/dforge/plans, in the switcher's order. */
+  /** The open plans in docs/dforge/work and docs/dforge/plans, in the switcher's order. */
   plans: string[]
   shown: CockpitShown | null
-  /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
+  /** The dforge plans left in docs/plans, counted when those two hold none (C11). */
   oldPlans: number
-  /** The folder or the shown plan could not be read: the reading is the last one. */
+  /** The shown plan or its folder could not be read: the reading is the last one. */
   isStale: boolean
 }
 

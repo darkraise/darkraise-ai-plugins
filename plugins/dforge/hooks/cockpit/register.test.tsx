@@ -3137,7 +3137,7 @@ for (const mode of ['auto', 'plan']) {
 
 // ---- The handoff prompt: the mod shows it when the session does not ----
 
-const ROW = `Continue from ${NOTE}: Phase 3: write the streaming writer test.`
+const ROW = `Continue from /repo/${NOTE}: Phase 3: write the streaming writer test.`
 const ROOT_NOTE = 'HANDOFF.md'
 const OTHER_NOTE = `${FOLDER}/2026-12-01-other.handoff.md`
 
@@ -3191,7 +3191,7 @@ test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an 
   await w.clock.advance(MINUTE)
   await writesNote($, w, ROOT_NOTE, { tool: 'Edit', file_path: 'C:\\repo\\HANDOFF.md', old_string: 'a', new_string: 'b' })
   await turnSays($, 'Done.')
-  expect(w.said().at(-1)).toBe('Continue from HANDOFF.md: Phase 3: write the streaming writer test.')
+  expect(w.said().at(-1)).toBe('Continue from /repo/HANDOFF.md: Phase 3: write the streaming writer test.')
 })
 
 test('prompt: none for a note that was only read, that another session wrote, or that the turn deleted', async ($, on) => {
@@ -3345,7 +3345,7 @@ test('prompt: a step of sixty words over three lines is in the row whole', async
   await writesNote($, w)
   w.files[`/repo/${NOTE}`]!.text = NOTE_TEXT.replace('1. Phase 3: write the streaming writer test', `1. **${said(1)}**\n   ${said(21)}\n   ${said(41)}.\n2. Then rest.`)
   await turnSays($, 'Done.')
-  expect(w.said()).toEqual([`Continue from ${NOTE}: ${said(1)} ${said(21)} ${said(41)}.`])
+  expect(w.said()).toEqual([`Continue from /repo/${NOTE}: ${said(1)} ${said(21)} ${said(41)}.`])
 })
 
 test('prompt: none of the conversation before a clear', async ($, on) => {
@@ -4083,7 +4083,7 @@ test('UX-5: the words of a half-built plan go once its file changes, and Auto ru
 
 test('D2: a closed plan gets no run and no new session', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up') } })
-  expect(await answered($, 'run')).toBe('No open plan in docs/dforge/plans.')
+  expect(await answered($, 'run')).toBe('No open plan in docs/dforge.')
   for (const label of ['Auto run', 'New session']) {
     await picks($, w, label)
     await turn($, w, 'The cockpit starts it.')
@@ -4132,7 +4132,7 @@ test('a run that finishes on a clean report says so once and leaves no line', as
 
 test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', async ($, on) => {
   const w = await runSession($, on, { files: {} })
-  expect(await answered($, 'run')).toBe('No open plan in docs/dforge/plans.')
+  expect(await answered($, 'run')).toBe('No open plan in docs/dforge.')
   w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW }
   w.dirs.add(`/repo/${FOLDER}`)
   w.mode = 'plan'
@@ -5365,4 +5365,357 @@ test('D16: a checkout the engine cannot describe is no lost worktree', async ($,
   w.failVcs = true
   await sessionStart($, START)
   expect(await headline(await paneOf($), 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+})
+
+// ---- A piece of work in a folder and on a branch of its own (D7, D12, D15, D18, D19, D24) ----
+
+const WORK = 'docs/dforge/work'
+const PIECE = '2026-12-17-1905-studio-roadmap'
+const PIECE_PLAN = `${WORK}/${PIECE}/plan.md`
+const PIECE_NOTE = `${WORK}/${PIECE}/handoff.md`
+const PIECE_REPORT = `${WORK}/${PIECE}/verify.md`
+const STUDIO = (text: string): string => text.replace('# Export orders to CSV', '# Studio roadmap').replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-17')
+const ON = (branch: string, text: string): string => text.replace(/(\*\*Approved:\*\* \S+)/, `$1\n**Branch:** ${branch}`)
+const HERE = 'feat/export-csv'
+const IN_THE_WAY = (title: string) => `"${title}" is being built in this checkout. Build this one in a worktree, or finish or close that one first.`
+
+/** Writes a file of the repository, its folders with it. */
+function put(w: World, path: string, text: string, mtimeMs = w.clock.now()) {
+  const full = path.startsWith('/') ? path : `/repo/${path}`
+  for (let dir = full.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
+  w.files[full] = { text, mtimeMs }
+}
+const listsOf = (w: World, from = 0) => w.calls.slice(from).filter(call => call.startsWith('list ')).map(call => call.slice('list /repo/'.length))
+const buttonsOf = async (pane: any, prefix = 'plans-row-') => (await itemRowsOf(pane, prefix)).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
+
+test('work: the Plans card reads a plan from its own folder, with its note and its report', async ($, on) => {
+  const w = world(on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [`${WORK}/${PIECE}/design.md`]: OTHER('A design is no plan'), [`${WORK}/2026-12-16-0900-idea/design.md`]: OTHER('Nor here') } })
+  const pane = await opened($)
+  expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Studio roadmap', PIECE])
+  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['plan 1 of 1', '2 of 4 phases · approved 2026-12-17'])
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('write the streaming writer test')
+  put(w, PIECE_PLAN, STUDIO(BUILT(PLAN_TEXT)), NOW + 1)
+  put(w, PIECE_REPORT, REPORT_TEXT, NOW + 1)
+  await w.clock.advance(1000)
+  expect(await headline(pane, 'plans')).toBe('4 of 6 checked')
+  put(w, PIECE_REPORT, FINISHED_REPORT, NOW + 2)
+  await w.clock.advance(1000)
+  expect(await rowText(pane, 'plans')).toEqual(['No plan.'])
+})
+
+test('work: a plan of the older layout and one in a folder of its own stand side by side', async ($, on) => {
+  const w = world(on, { files: { [D1]: { text: PLAN_TEXT, mtimeMs: NOW - 2000 }, [PIECE_PLAN]: { text: STUDIO(PLAN_TEXT), mtimeMs: NOW - 1000 } } })
+  const pane = await opened($)
+  expect([await place(pane), (await rowText(pane, 'plans'))[0]]).toEqual(['1 of 2', 'Studio roadmap'])
+  await pane.press({ key: 'plan-next' })
+  expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Export orders to CSV', D1])
+  await pane.press({ key: 'plan-next' })
+  expect(w.stored.plans).toEqual({ '/repo': PIECE_PLAN })
+  // The folder of the older layout may go: the other one is read on.
+  delete w.files[`/repo/${D1}`]
+  w.dirs.delete(`/repo/${FOLDER}`)
+  await w.clock.advance(1000)
+  expect([await place(pane), (await rowText(pane, 'plans'))[0]]).toEqual(['plan 1 of 1', 'Studio roadmap'])
+})
+
+test('work: a folder that can no longer be read keeps its plan, stale, and is tried again', async ($, on) => {
+  const w = world(on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
+  const pane = await opened($)
+  for (const folder of [`/repo/${WORK}/${PIECE}`, `/repo/${WORK}`]) {
+    w.failList.add(folder)
+    await w.clock.advance(1000)
+    expect([await headline(pane, 'plans'), (await rowText(pane, 'plans'))[2]]).toEqual(['stale · could not read', 'Studio roadmap'])
+    w.failList.clear()
+    await w.clock.advance(1000)
+    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+  }
+})
+
+for (const surface of SURFACES) {
+  test(`U1, U2 on ${surface}: a plan of another branch, the branch switched under an open pane, then with a worktree of its own`, async ($, on) => {
+    const branched = STUDIO(ON('feat/gamed-studio', PLAN_TEXT))
+    const w = world(on, { files: { [PIECE_PLAN]: branched }, detect: detect({ branch: 'feat/gamed-studio' }) })
+    await start($, surface)
+    const mount = () => $.ui.mount({ ...PANE(), surface })
+    let pane = await mount()
+    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    w.detect = detect({ branch: 'main' })
+    await w.clock.advance(1000)
+    expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+    await pane.unmount()
+    await expectState($, surface, 'U1')
+    pane = await mount()
+    // A detached head is no branch of any plan's.
+    w.detect = detect({ branch: null })
+    await w.clock.advance(1000)
+    expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+    w.detect = detect({ branch: 'feat/gamed-studio' })
+    await w.clock.advance(1000)
+    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    w.detect = detect({ branch: 'main' })
+    w.dirs.add(`/repo/.claude/worktrees/${PIECE}`).add(`/repo/.claude/worktrees/${PIECE}/.git`)
+    put(w, PIECE_PLAN, STUDIO(ON(`dforge/${PIECE}\n**Worktree:** .claude/worktrees/${PIECE}`, PLAN_TEXT)), NOW + 1)
+    await w.clock.advance(1000)
+    await pane.unmount()
+    await expectState($, surface, 'U2')
+  })
+}
+
+test('UX-2: a switch of branch shows within 5 seconds in an idle pane, and a plan with no Branch line asks for none', async ($, on) => {
+  const w = world(on, { files: { [PIECE_PLAN]: STUDIO(ON(HERE, PLAN_TEXT)) }, status: CLEAN })
+  const pane = await opened($)
+  await w.clock.advance(70_000)
+  w.detect = detect({ branch: 'main' })
+  await w.clock.advance(5000)
+  expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+  put(w, PIECE_PLAN, STUDIO(PLAN_TEXT))
+  await w.clock.advance(10_000)
+  const before = w.calls.length
+  await w.clock.advance(20_000)
+  const asked = w.calls.slice(before).filter(call => call === 'vcs.detect').length
+  expect([await headline(pane, 'plans'), asked <= 1]).toEqual(['2 of 4 phases · approved 2026-12-17', true])
+})
+
+test('work: a branch that is slow to read holds the card no longer than the folder, and is asked less often', async ($, on) => {
+  const w = world(on, { files: { [PIECE_PLAN]: STUDIO(ON(HERE, PLAN_TEXT)) }, status: CLEAN })
+  const pane = await opened($)
+  let release = () => {}
+  w.hold = new Promise(resolve => (release = resolve))
+  await w.clock.advance(1000)
+  put(w, PIECE_PLAN, STUDIO(ON(HERE, PLAN_TEXT)).replace('# Studio roadmap', '# A new title'))
+  await w.clock.advance(2000)
+  expect((await rowText(pane, 'plans'))[0]).toBe('A new title')
+  w.hold = null
+  release()
+  await w.clock.advance(0)
+  // Three seconds it took: nobody asks for the branch alone for a minute.
+  const before = w.calls.length
+  await w.clock.advance(20_000)
+  const calls = w.calls.slice(before)
+  expect(calls.filter(call => call === 'vcs.detect').length - calls.filter(call => call === 'vcs.status').length).toBe(0)
+})
+
+for (const [where, given] of [['outside Git', { detect: null }], ['a read that fails', { failVcs: true }]] as [string, Given][]) {
+  test(`D12: where the engine names no branch the folder alone counts: ${where}`, async ($, on) => {
+    world(on, { files: { [PIECE_PLAN]: STUDIO(ON('feat/other', PLAN_TEXT)) }, ...given })
+    expect(await headline(await opened($), 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+  })
+}
+
+test('D12: a plan copied here from another branch gets no run, no due line and no reminder, from anywhere', async ($, on) => {
+  const w = world(on, { files: { [PIECE_PLAN]: STUDIO(ON('feat/gamed-studio', UNMARKED)), [PIECE_NOTE]: NOTE_TEXT }, status: CLEAN, tokens: 560_000 })
+  w.engine = $
+  const pane = await opened($)
+  const why = 'Built on feat/gamed-studio: start it there.'
+  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([[], false])
+  expect(await answered($, 'run')).toBe(why)
+  for (const label of ['Auto run', 'New session']) {
+    await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`)
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: ${why}`, 0])
+  }
+  expect(w.said()).toEqual([])
+  w.detect = detect({ branch: 'feat/gamed-studio' })
+  await w.clock.advance(60_000)
+  await mainStep($)
+  expect(w.said()).toEqual([remind('560k', '500k', 'Studio roadmap')])
+})
+
+test('D12: a stopped run whose checkout is on another branch now is not gone on with', async ($, on) => {
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(ON(HERE, PLAN_TEXT)), [PIECE_NOTE]: NOTE_TEXT } })
+  w.stored.runs = { '/repo': { ...RUN, plan: PIECE_PLAN, owner: 'gone', state: 'stopped', kind: 'closed', leftFiles: [] } }
+  const pane = await asked($, w)
+  w.detect = detect({ branch: 'main' })
+  const why = `Built on ${HERE}: start it there.`
+  expect(await answered($, 'run')).toBe(why)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.toasts.at(-1), w.clears, record(w).state]).toEqual([`Auto run not started: ${why}`, 0, 'stopped'])
+})
+
+for (const [layout, first] of [['work', PIECE_PLAN], ['plans', D1]] as const) {
+  test(`D15: a second start in a checkout is refused from the pane, the command and the question: the first in ${layout}/`, async ($, on) => {
+    const second = `${WORK}/2026-12-18-0900-second/plan.md`
+    const w = await runSession($, on, { files: { [first]: { text: ON(HERE, PLAN_TEXT), mtimeMs: NOW - 9000 }, [second]: { text: OTHER('Second piece').replace(' (done)', ''), mtimeMs: NOW - 1000 } } })
+    const why = `Auto run not started: ${IN_THE_WAY(CSV)}`
+    expect(await answered($, 'run')).toBe(IN_THE_WAY(CSV))
+    await $.command.run(run())
+    await w.clock.advance(1000)
+    const pane = await paneOf($)
+    expect((await rowText(pane, 'plans'))[0]).toBe('Second piece')
+    await pane.press({ key: 'run-ask' })
+    expect(w.toasts.at(-1)).toBe(IN_THE_WAY(CSV))
+    for (const label of ['Auto run', 'New session']) {
+      await picks($, w, label, {}, 'Build', `How should ${second} be built?`)
+      await turn($, w, 'The cockpit starts it.')
+      expect([w.toasts.at(-1), w.clears]).toEqual([why.replace('Auto run', label), 0])
+    }
+    // The first goes on, for it is in hand.
+    await picks($, w, 'New session', {}, 'Build', `How should ${first} be built?`)
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.clears, prompts(w).at(-1)]).toEqual([1, `Build ${first} (dforge:using-dforge).`])
+    // Closed, it is in nobody's way.
+    put(w, first, CLOSED(ON(HERE, PLAN_TEXT), '2026-12-18 — given up'), NOW + 5)
+    await picks($, w, 'Auto run', {}, 'Build', `How should ${second} be built?`)
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.clears, record(w).plan]).toEqual([2, second])
+  })
+}
+
+test('D15: two builds in hand both go on, and a plan with no Branch line is in nobody\'s way', async ($, on) => {
+  const [a, b] = [`${WORK}/2026-12-17-0900-a/plan.md`, `${WORK}/2026-12-17-0901-b/plan.md`]
+  const w = await runSession($, on, { files: { [a]: ON(HERE, OTHER('Plan A')), [b]: ON(HERE, OTHER('Plan B')), [D1]: PLAN_TEXT } })
+  for (const path of [a, b]) {
+    await picks($, w, 'New session', {}, 'Build', `How should ${path} be built?`)
+    await turn($, w, 'The cockpit starts it.')
+    expect(prompts(w).at(-1)).toBe(`Build ${path} (dforge:using-dforge).`)
+  }
+  for (const path of [a, b]) delete w.files[`/repo/${path}`]
+  put(w, PIECE_PLAN, STUDIO(UNMARKED))
+  await picks($, w, 'New session', {}, 'Build', `How should ${PIECE_PLAN} be built?`)
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, prompts(w).at(-1)]).toEqual([3, `Build ${PIECE_PLAN} (dforge:using-dforge).`])
+})
+
+test('D15: New worktree starts the second build, for its branch is another', async ($, on) => {
+  const second = `${WORK}/2026-12-18-0900-second/plan.md`
+  const tree = '/repo/.claude/worktrees/2026-12-18-0900-second'
+  const w = await runSession($, on, { files: { [D1]: ON(HERE, PLAN_TEXT), [second]: OTHER('Second piece').replace(' (done)', '') } })
+  const questions = [
+    { question: `How should ${second} be built?`, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) },
+    { question: 'Where?', header: 'Where', multiSelect: false, options: ['New worktree', 'Not now'].map(one => ({ label: one, description: 'x' })) },
+  ]
+  const answers = async (where: string) => {
+    w.dialog = { questions, answers: { [questions[0]!.question]: 'Auto run', 'Where?': where } }
+    await says($, w, 'busy')
+    await $.tool.call({ tool: 'AskUserQuestion', questions })
+    await w.clock.advance(0)
+  }
+  await answers('Not now')
+  await turn($, w, 'Nothing starts.')
+  expect([w.clears, w.toasts]).toEqual([0, []])
+  await answers('New worktree')
+  // The worktree has the docs that Git tracks, the first plan with its line among them.
+  put(w, `${tree}/${D1}`, ON(HERE, PLAN_TEXT))
+  put(w, `${tree}/${second}`, ON('dforge/2026-12-18-0900-second', OTHER('Second piece').replace(' (done)', '')))
+  w.dirs.add(`${tree}/.git`)
+  w.sessionRoot = tree
+  w.detect = detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' })
+  await turn($, w, 'The worktree is made.')
+  expect([w.toasts, w.clears, recordAt(w, tree)?.plan]).toEqual([[], 1, second])
+})
+
+test('work: an auto run goes over three sessions to its report, its own files never the owner\'s', async ($, on) => {
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(UNMARKED) }, status: { changes: [{ path: `${WORK}/${PIECE}/`, state: 'untracked' }, { path: 'src/a.ts', state: 'modified' }], unpublished: 0 } })
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${PIECE_PLAN} be built?`)
+  await turn($, w, 'The cockpit starts it.')
+  expect(record(w)).toMatchObject({ plan: PIECE_PLAN, owner: 'n1', state: 'running', planned: 3, ownerFiles: ['src/a.ts'] })
+  expect(prompts(w).at(-1)).toContain(`Build ${PIECE_PLAN} as an auto run`)
+  const built = [STUDIO(ON(HERE, PLAN_TEXT)), STUDIO(ON(HERE, BUILT(PLAN_TEXT)))]
+  for (const [n, text] of built.entries()) {
+    await turn($, w, `Built.\n\n\`Continue from /repo/${PIECE_NOTE}: go on.\``, 'answer', () => {
+      put(w, PIECE_PLAN, text, NOW + n + 1)
+      put(w, PIECE_NOTE, NOTE_TEXT, NOW + 30 * DAY + n)
+      w.detect = detect({ revision: `piece-${n}` })
+    })
+    expect([record(w).owner, record(w).state]).toEqual([`n${n + 2}`, 'running'])
+    expect(prompts(w).at(-1)).toContain(`Continue from ${PIECE_NOTE} as an auto run`)
+  }
+  await turn($, w, 'Verified.', 'answer', () => {
+    delete w.files[`/repo/${PIECE_NOTE}`]
+    put(w, PIECE_REPORT, REPORT_TEXT, NOW + 9)
+  })
+  expect([record(w).state, w.clears]).toEqual(['finished', 3])
+  expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+})
+
+const PIECE_ROW = `Continue from /repo/${PIECE_NOTE}: Phase 3: write the streaming writer test.`
+const OTHER_PIECE = `${WORK}/2026-12-17-1906-other/handoff.md`
+
+test('prompt: a note in its piece\'s folder gets the row with its full path, and another piece\'s prompt is not its own', async ($, on) => {
+  const w = await handsOff($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
+  put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
+  await writesNote($, w, PIECE_NOTE)
+  for (const [n, answer] of ['Done.', `Continue from /repo/${OTHER_PIECE}: phase 3.`].entries()) {
+    await turnSays($, answer)
+    expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => PIECE_ROW) })
+  }
+  for (const answer of [`\`${PIECE_ROW}\``, `\`Continue from D:\\work\\${PIECE_NOTE.replace(/\//g, '\\')}: phase 3.\``]) await turnSays($, answer)
+  expect(w.said().length).toBe(2)
+})
+
+test('prompt: work with no plan, and the note for an owner who is away beside another session\'s', async ($, on) => {
+  const w = await handsOff($, on, { files: {} })
+  put(w, PIECE_NOTE, NOTE_TEXT)
+  await writesNote($, w, PIECE_NOTE)
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([PIECE_ROW])
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  put(w, PIECE_NOTE, NOTE_TEXT)
+  const questions = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
+  await writesNote($, w, questions, { tool: 'Write', file_path: `C:\\repo\\${questions.replace(/\//g, '\\')}`, content: NOTE_TEXT })
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([PIECE_ROW, PIECE_ROW.replace('handoff.md', 'questions.handoff.md')])
+})
+
+test('prompt: a note named through a variable is the single new one, and none of two', async ($, on) => {
+  const w = await handsOff($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
+  put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
+  const shellNote = () => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 })
+  await shellNote()
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([PIECE_ROW])
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await shellNote()
+  put(w, OTHER_PIECE, NOTE_TEXT)
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([PIECE_ROW])
+})
+
+/** Three open plans in folders, 40 closed ones and 20 folders with no plan. */
+const manyPieces = () => {
+  const files: Record<string, File> = {}
+  const add = (name: string, file: string, text: string) => (files[`${WORK}/2026-12-01-${name}/${file}`] = { text, mtimeMs: NOW - 9000 })
+  for (let i = 0; i < 3; i += 1) add(`000${i}-open`, 'plan.md', ON(HERE, OTHER(`Open ${i}`)))
+  for (let i = 0; i < 40; i += 1) add(`10${i + 10}-closed`, 'plan.md', OTHER(`Closed ${i}`).replace('**Approved:**', '**Closed:** 2026-12-02 — done\n**Approved:**'))
+  for (let i = 0; i < 20; i += 1) add(`20${i + 10}-idea`, 'design.md', '# An idea\n')
+  files[D1] = { text: CLOSED(PLAN_TEXT, '2026-12-11 — done'), mtimeMs: NOW - 9000 }
+  return files
+}
+
+test('D24: an idle minute lists two folders and the open pieces alone; the rest after a turn, on Refresh and when a folder comes or goes', async ($, on) => {
+  const w = world(on, { files: manyPieces(), status: CLEAN })
+  const pane = await opened($)
+  expect(await place(pane)).toBe('1 of 3')
+  await w.clock.advance(70_000)
+  let from = w.calls.length
+  await w.clock.advance(60_000)
+  const idle = listsOf(w, from)
+  expect([idle.length <= 60, idle.filter(one => /closed|idea/.test(one))]).toEqual([true, []])
+  expect(w.calls.slice(from).filter(call => call.startsWith('read '))).toEqual([])
+
+  // Reopened by hand, a closed piece shows after the next turn.
+  const reopened = `${WORK}/2026-12-01-1010-closed/plan.md`
+  put(w, reopened, OTHER('Reopened'))
+  await w.clock.advance(10_000)
+  expect(await place(pane)).toBe('1 of 3')
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('1 of 4')
+  from = w.calls.length
+  await w.clock.advance(1000)
+  expect(listsOf(w, from).length).toBe(6)
+
+  put(w, `${WORK}/2026-12-01-2010-idea/plan.md`, OTHER('From an idea'))
+  await pane.press({ key: 'pane-refresh' })
+  expect(await place(pane)).toBe('1 of 5')
+
+  put(w, `${WORK}/2026-12-01-2011-idea/plan.md`, OTHER('From another idea'))
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('1 of 5')
+  put(w, `${WORK}/2026-12-18-0900-new/plan.md`, OTHER('New'))
+  await w.clock.advance(1000)
+  expect(await place(pane)).toBe('1 of 7')
 })

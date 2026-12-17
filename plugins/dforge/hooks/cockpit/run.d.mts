@@ -43,11 +43,13 @@ export function unknownFiles(run: Run, now: readonly string[]): string[]
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
-/** A plan's path, where it is built as its Branch and Worktree lines say, and the title of the plan in its way. */
-type Place = { path: string; stands: Stands; worktree: string | null; branch?: string | null; blocker?: string | null }
+/** A plan's path, and where it is built as its Branch and Worktree lines say. */
+type Place = { path: string; stands: Stands; worktree: string | null; branch: string | null }
+/** `blocker`: the title of the plan in its way; null for none. */
+type Start = Place & { isClosed: boolean; blocker: string | null }
 export function standsWords(plan: Place): string | null
-export function cannotBuild(plan: Place & { isClosed: boolean }): string | null
-export function cannotRun(plan: Place & { isTerminal: boolean; approved: string | null; isClosed: boolean; hasReport: boolean; building: readonly number[] }): string | null
+export function cannotBuild(plan: Start): string | null
+export function cannotRun(plan: Start & { isTerminal: boolean; approved: string | null; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
