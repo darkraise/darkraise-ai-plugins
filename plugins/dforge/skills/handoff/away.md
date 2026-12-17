@@ -54,5 +54,13 @@ in one line what it brought, add that to the note unless the note is gone or has
 changed since, build nothing on it, and end with the prompt. A fresh session may
 already be at work.
 
+## After it
+
+A session that started from a `questions.handoff.md` writes the work's own note next whenever that one is gone or no longer another
+session's, with everything of the questions note that still holds, then deletes
+the questions note. Only while the own note is still another session's does it
+rewrite the questions note in place. When the work is finished it deletes the
+questions note.
+
 When the owner comes back to this session after all and answers here, the note
 is out of date: delete it, then go on.

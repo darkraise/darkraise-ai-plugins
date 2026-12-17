@@ -761,12 +761,14 @@ test('game D8: the licence of the skills taken over ships with them', () => {
 // ---- The review of 6.7.0 (2026-12-17) ----
 
 test('D13: a questions note is deleted once another note, or the report, says what it held', () => {
-  const handoff = flatText('skills/handoff/SKILL.md');
+  const handoff = flatText('skills/handoff/away.md');
+  assert.match(flatText('skills/handoff/SKILL.md'), /started from a `questions\.handoff\.md` also takes \[away\.md\]\(away\.md\), "After it"/);
   assert.match(handoff, /started from a `questions\.handoff\.md`/);
   assert.match(handoff, /writes the work's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
   assert.match(handoff, /Only while the own note is still another session's does it rewrite the questions note in place/);
-  assert.match(handoff, /Finished work keeps no note: delete the questions note, and the work's own when it has no plan/);
-  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `questions\.handoff\.md` deletes it as dforge:handoff's "Resume" says/);
+  assert.match(handoff, /When the work is finished it deletes the questions note/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /When work with no plan is finished, delete its note/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `questions\.handoff\.md` deletes it as away\.md says/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note, and the questions note this work started from/);
 });
 
@@ -854,6 +856,8 @@ test('D7, D23: the cockpit reads the files of a piece, written from the template
   assert.deepEqual([plan.approved, plan.closed, plan.branch, plan.worktree, plan.marked], [null, null, null, null, false]);
   assert.equal(parsePlan(heads['plan.md'].replace('**Approved:** -', '**Approved:** 2026-05-02\n**Branch:** dforge/2026-05-02-0930-export')).branch, 'dforge/2026-05-02-0930-export');
   assert.match(heads['handoff.md'].split('\n')[1], /^\*\*Where:\*\* <[^>]*folder[^>]*> · <[^>]*branch[^>]*> · <sha7>$/, 'the second line says where (D17)');
+  // A session handed "Continue from <note>" may read the note and load no skill: the note says it too.
+  assert.match(heads['handoff.md'].split('\n')[2], /^\*\*Resume:\*\* with dforge:handoff\. In any other folder or branch, change nothing anywhere: say where this is, and stop\.$/);
   assert.match(parseHandoff(heads['handoff.md']).step, /one sentence/);
   assert.ok(parseReport(heads['verify.md']).rows.length > 0);
 });
@@ -863,7 +867,7 @@ test('D9: HANDOFF.md is named only to leave it, once, and goes after its success
   assert.deepEqual(named, ['skills/using-dforge/work-folder.md']);
   assert.match(workFolder(), /`HANDOFF\.md` at the root is written no more[^#]*writes its next note into a folder and deletes the old file only then/);
   assert.match(workFolder(), /Git tracks[^.]*next commit/);
-  assert.match(flatText('skills/handoff/SKILL.md'), /Work with no plan gets a folder/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /Work with no plan gets a folder for it, also when it started from a note at the repository's root/);
   assert.match(workFolder(), /When work with no plan is finished, delete its note/);
 });
 
@@ -923,6 +927,7 @@ test('D15: a second start is refused by the rules, and the question leaves out T
 
 test('D16: a worktree takes the note along, and the note behind goes last', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
+  for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/work-folder.md']) assert.match(flatText(rel), /`<piece>`[^.]*its date and time (too|in it)/, rel);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
@@ -940,7 +945,10 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
 });
 
 test('D17: a resume looks where the work is before anything else', () => {
+  assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /^Use when a prompt says to continue a piece of work \("Continue from <note>", "Continue <plan>"\), before anything is read or changed/);
+  assert.match(flatText('skills/handoff/SKILL.md').split('## When to hand off')[0], /Read \[work-folder\.md\]\(\.\.\/using-dforge\/work-folder\.md\) first, to write a note and to resume from one/);
   const part = flatText('skills/handoff/SKILL.md').split('## Resume')[1];
+  assert.match(part, /"Before you build", and write the plan's `\*\*Branch:\*\*` line/);
   inOrder(part, ['`**Where:**` line', 'Read the note']);
   assert.match(part, /before anything else/);
   assert.match(part, /read no further, change nothing/);

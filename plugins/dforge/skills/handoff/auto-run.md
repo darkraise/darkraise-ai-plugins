@@ -16,8 +16,7 @@ The last line of your last message is one of these two, alone on its line:
   do or settle. No prompt comes after it.
 
 Write the note before either line, and leave no agent or shell running. A
-session that started from a `questions.handoff.md` deletes it as dforge:handoff's
-"Resume" says. After the last phase, hand off; the next session runs dforge:verifying. The session
+session that started from a `questions.handoff.md` deletes it as away.md says. After the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor
 one of these lines.
 

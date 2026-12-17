@@ -1,12 +1,15 @@
 ---
 name: handoff
-description: Use when a session ends before the plan is done (its sessions are planned, the context is filling, the owner stops) when starting from a handoff note, or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
+description: Use when a prompt says to continue a piece of work ("Continue from <note>", "Continue <plan>"), before anything is read or changed; when a session ends before the plan is done (its sessions are planned, the context is filling, the owner stops); or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
 ---
 
 # Handoff and resume
 
-A long piece of work runs as a chain of fresh sessions, each handing off to the
-next. A session that fills its context is compacted, and loses what a note keeps.
+Long work runs as a chain of fresh sessions, each handing off to the next. A
+session that fills its context is compacted, and loses what a note keeps.
+
+Read [work-folder.md](../using-dforge/work-folder.md) first, to write a note and
+to resume from one: it has the folder, the branch and the `.gitignore`.
 
 ## When to hand off
 
@@ -14,8 +17,7 @@ At the end of a phase, never in the middle of one, when:
 
 - the plan's `## Sessions` line ends this session here;
 - the context is past the handoff budget: half the window unless the
-  cockpit's note names another (many files read, long outputs),
-  even if the plan put the break later;
+  cockpit's note names another, even if the plan put the break later;
 - the owner stops, or the work waits on something outside the session.
 
 Commit the phase first, so the note points at a clean head.
@@ -27,17 +29,17 @@ the middle of a phase and with nothing committed, as [away.md](away.md) says.
 
 ## Write the note
 
-At most one note per plan, so several pieces of work can be in flight:
+At most one note per plan, so several can be in flight:
 `handoff.md` in the work's folder, or `<plan>.handoff.md` beside a plan in
-`docs/dforge/plans/`. Work with no plan gets a folder for it. Read
-[work-folder.md](../using-dforge/work-folder.md) for the folder, and for the
-`.gitignore` that keeps a note out of every commit. Rewrite the whole note each
-time: it holds the current state, not a history; the plan's `## Log` keeps the
+`docs/dforge/plans/`. Work with no plan gets a folder for it, also when it
+started from a note at the repository's root. Rewrite the whole note each time:
+it holds the current state, not a history; the plan's `## Log` keeps the
 decisions.
 
 ```markdown
 # <plan title> handoff <n> — <date>
 **Where:** <this checkout's folder> · <its branch, or detached> · <sha7>
+**Resume:** with dforge:handoff. In any other folder or branch, change nothing anywhere: say where this is, and stop.
 
 <the owner's standing rules for this work, one line each>
 
@@ -106,7 +108,8 @@ A session that starts from a note:
    - A note without that line: go by where its text or its plan says the work is.
      When neither does and there is more than one worktree, ask.
 2. Read the note, then the plan; read only the files the next phase touches.
-   Before a phase, take work-folder.md's "Before you build".
+   Before a phase, take work-folder.md's "Before you build", and write the plan's
+   `**Branch:**` line, an old plan's too.
 3. Check the note against the repository: `git status`, and `git log` from the
    note's head. A commit the note does not know of, or uncommitted work (the note
    itself aside), is told to the owner before you build on it: take it up as
@@ -118,12 +121,8 @@ A session that starts from a note:
 5. Build from the note's `## Next` under the rules in dforge:using-dforge, and
    hand off at the next break.
 
-A session that started from a `questions.handoff.md` ([away.md](away.md)) writes
-the work's own note next whenever that one is gone or no longer another
-session's, with everything of the questions note that still holds, then deletes
-the questions note. Only while the own note is still another session's does it
-rewrite the questions note in place. Finished work keeps no note: delete the
-questions note, and the work's own when it has no plan.
+A session that started from a `questions.handoff.md` also takes [away.md](away.md),
+"After it". When work with no plan is finished, delete its note.
 
 A plan with a phase marked `(building from …)` that this session did not start
 was interrupted, whatever the note says: follow reconcile.md first.
