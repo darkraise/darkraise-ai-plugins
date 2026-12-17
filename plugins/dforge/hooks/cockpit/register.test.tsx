@@ -2932,6 +2932,41 @@ test('prompt: none for a note that was only read, that another session wrote, or
   expect(w.said()).toEqual([])
 })
 
+test('prompt: none when this session only read or deleted its note while another session wrote one', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const others = () => { w.files[`/repo/${OTHER_NOTE}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() } }
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'r1', command: `ls docs/dforge/plans/*.handoff.md; cat ${NOTE}`, timeout: 1000 })
+  others()
+  await turnSays($, 'I read it.')
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'r2', command: 'ls docs/dforge/plans/*.handoff.md', timeout: 1000 })
+  others()
+  await turnSays($, 'Two notes are there.')
+  await writesNote($, w)
+  others()
+  delete w.files[`/repo/${NOTE}`]
+  await turnSays($, 'The report is written, so the note is gone.')
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: a name that a variable begins, or that begins a line, is the note it ends', async ($, on) => {
+  const w = await handsOff($, on)
+  const rows: string[] = []
+  const name = NOTE.split('/').pop()!
+  for (const command of ['cat > "${P}.handoff.md"', `cat > "docs/$DAY${name.slice(10)}"`, "Set-Content ($plan + '.handoff.md')", `cat > "$DAY"${name.slice(10)}`, `cd docs/dforge/plans && cat > \\\n${name}`, `cat HANDOFF.md ${OTHER_NOTE}; cat > "$P.handoff.md"`]) {
+    await writesNote($, w, NOTE, { tool: 'Bash', command, description: 'Write the handoff.md note', timeout: 1000 })
+    await turnSays($, 'Done.')
+    rows.push(ROW)
+    expect({ command, rows: w.said() }).toEqual({ command, rows })
+    await ownerTypes($)
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+  }
+})
+
 test('prompt: of two new notes, the one this session named', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
