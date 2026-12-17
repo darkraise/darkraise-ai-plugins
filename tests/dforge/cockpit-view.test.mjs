@@ -354,6 +354,14 @@ test("U1, U2: a plan whose branch is not this checkout's names it, and its workt
   assertState('U2', width => ({ cards: [plans(builtOn('dforge/2026-12-17-1905-studio-roadmap', '.claude/worktrees/2026-12-17-1905-studio-roadmap'), width, { path: STUDIO, stands: 'elsewhere' })] }));
 });
 
+test('U1: the headline keeps clear of the title at every width, its approval left out where it does not fit', () => {
+  for (let width = 36; width <= 60; width += 1) {
+    const headline = text(plans(builtOn('feat/csv'), width, { path: STUDIO, stands: 'elsewhere' }).headline);
+    assert.ok('▾ ◆ Plans '.length + headline.length <= width, `${width}: ${headline}`);
+    assert.equal(headline, width >= 49 ? 'on another branch · approved 2026-12-17' : 'on another branch');
+  }
+});
+
 test('U1: a branch longer than a row goes on in the next one, whole, broken after a slash or a dash', () => {
   const branch = `feature/team-orders/export-of-every-order-to-csv-and-${'x'.repeat(40)}`;
   for (const [, width] of SIZES) {

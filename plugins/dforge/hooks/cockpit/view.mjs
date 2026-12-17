@@ -14,6 +14,8 @@ export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans
 export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
+// From this width on a card has room for `on another branch · approved <date>` beside its title.
+const BRANCH_HEAD = 49;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
@@ -517,7 +519,7 @@ function plansHeadline(plan, report, stands, width) {
   if (plan.closed !== null) return [run('closed', loud('green'))];
   const isWide = width >= NARROW - 4;
   const approved = plan.approved === null ? run('not approved', loud('yellow')) : dim(isWide ? `approved ${plan.approved}` : 'approved');
-  if (stands === 'elsewhere' && plan.branch !== null && plan.worktree === null) return [run('on another branch', loud('blue')), ...(isWide ? [dim(SEPARATOR), approved] : [])];
+  if (stands === 'elsewhere' && plan.branch !== null && plan.worktree === null) return [run('on another branch', loud('blue')), ...(width >= BRANCH_HEAD ? [dim(SEPARATOR), approved] : [])];
   if (stands !== 'here') return [stands === 'gone' ? run('worktree gone', loud('yellow')) : run('in a worktree', loud('blue')), dim(SEPARATOR), approved];
   if (plan.phases === null || plan.phases.length === 0) return [approved];
   const total = plan.phases.length;
