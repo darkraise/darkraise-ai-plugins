@@ -1,12 +1,11 @@
 ---
 name: handoff
-description: Use when a prompt says to continue a piece of work ("Continue from <note>", "Continue <plan>"), before anything is read or changed; when a session ends before the plan is done (its sessions are planned, the context is filling, the owner stops); or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
+description: Use when a prompt says to continue a piece of work ("Continue from <note>", "Continue <plan>"), before anything is read or changed; when a session ends before the plan is done (the context is filling, the owner stops); or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
 ---
 
 # Handoff and resume
 
-Long work runs as a chain of fresh sessions, each handing off to the next. A
-session that fills its context is compacted, and loses what a note keeps.
+Long work runs as a chain of fresh sessions, each handing off to the next.
 
 Read [work-folder.md](../using-dforge/work-folder.md) first, to write a note and
 to resume from one: it has the folder, the branch and the `.gitignore`.
@@ -33,14 +32,14 @@ At most one note per plan, so several can be in flight:
 `handoff.md` in the work's folder, or `<plan>.handoff.md` beside a plan in
 `docs/dforge/plans/`. Work with no plan gets a folder for it, also when it
 started from a note at the repository's root. In a Git repository a `.gitignore`
-goes beside it: `*handoff.md` and `.gitignore`, a line each. Rewrite the whole
-note each time: it holds the current state, not a history; the plan's `## Log` keeps the
+goes beside it: `*handoff.md` and `.gitignore`, a line each, unless Git ignores
+the note already. Rewrite the whole note each time: it holds the current state, not a history; the plan's `## Log` keeps the
 decisions.
 
 ```markdown
 # <plan title> handoff <n> — <date>
 **Where:** <this checkout's folder> · <its branch, or detached> · <sha7>
-**Resume:** with dforge:handoff. In any other folder or branch, change nothing anywhere: say where this is, and stop.
+**Resume:** with dforge:handoff. In any other folder, or on a branch that neither this nor the plan names, change nothing anywhere: say where this is, and stop.
 
 <the owner's standing rules for this work, one line each>
 
@@ -68,7 +67,7 @@ decisions.
 
 ## Gotchas
 
-<what cost this session time and will cost the next one: tool quirks, failures that predate the work>
+<what will cost the next session time: tool quirks, failures that predate the work>
 
 ## Next
 
@@ -109,8 +108,8 @@ A session that starts from a note:
    - A note without that line: go by where its text or its plan says the work is.
      When neither does and there is more than one worktree, ask.
 2. Read the note, then the plan; read only the files the next phase touches.
-   Before a phase, take work-folder.md's "Before you build", and write the plan's
-   `**Branch:**` line, an old plan's too.
+   Before a phase, take work-folder.md's "Before you build", and "Start a build"
+   when no phase is begun: either way the plan has its `**Branch:**` line then.
 3. Check the note against the repository: `git status`, and `git log` from the
    note's head. A commit the note does not know of, or uncommitted work (the note
    itself aside), is told to the owner before you build on it: take it up as

@@ -26,7 +26,7 @@ Ask how to go on.
    [auto-run.md](auto-run.md) says what is whose.
 3. **Parallel phases.** `git worktree list` and `git branch --list
    "dforge-phase/<piece>/*"` show what their agents left; `<piece>` is the work's
-   name, its folder's. Uncommitted work there is committed on its own branch as it
+   name, its folder's or an old plan's file name without `.md`. Uncommitted work there is committed on its own branch as it
    stands. Merge none of them yet. Remove nothing that holds
    work.
 4. **Processes.** The dead session may have left some running: a dev server, a

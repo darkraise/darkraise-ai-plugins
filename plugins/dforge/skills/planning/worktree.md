@@ -1,7 +1,7 @@
 # A plan in a worktree of its own
 
-`<piece>` is the name of the work's folder, its date and time too
-([work-folder.md](../using-dforge/work-folder.md)). The plan's files are its
+`<piece>` is the name of the work's folder, its date and time too, or an old
+plan's file name without `.md` ([work-folder.md](../using-dforge/work-folder.md)). The plan's files are its
 folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot: another plan's name may start the same.
 The main checkout is the first line of `git worktree list`. A worktree stands
@@ -17,7 +17,8 @@ under it, also one made from another worktree.
    folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
 2. Write `**Branch:** dforge/<piece>` and `**Worktree:** .claude/worktrees/<piece>`
    under `**Approved:**` in the plan, the path always relative to the main
-   checkout, note in its Log the branch and the checkout it was made from, and
+   checkout, and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare
+   merge and removal lose this folder`. Note in its Log the branch and the checkout it was made from, and
    copy the plan's files to the same folder in the worktree, its
    note and `.gitignore` too. Write the copied note's `**Where:**` line anew. This
    copy is the live plan now; the old one points at it.
@@ -44,7 +45,8 @@ When the owner has accepted the report, they pick: a merge, a pull request, or
 leaving the branch. Until it is merged the copy left behind keeps its lines.
 
 1. Look for a note in the worktree: one that is there says what is left to do, so
-   ask before it goes. Take the Worktree and Branch lines out of the live plan.
+   ask before it goes. Take the Worktree, Branch and Landing lines out of the live
+   plan.
    Unless Git ignores its folder, commit all the plan's files there, the report
    and mockups too.
 2. `ExitWorktree` with `keep`. The rest is done in the checkout that has the branch
