@@ -8,7 +8,8 @@ export const PLANS_FOLDER = 'docs/dforge/plans';
 const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
 // An item starts its line with -, * or 1.; an indented one belongs to the item above it.
 const item = line => /^(?:[-*]|\d+\.)\s+([^]*)$/.exec(line)?.[1];
-const isPlaceholder = value => value === '' || /^<[^>]*>$/.test(value);
+// A field nobody has filled yet: empty, a dash, or the template's hint, which a model may write without its <>.
+const isPlaceholder = value => /^[-–—]?$/.test(value) || /^<[^>]*>$/.test(value) || /^filled (after|at|when)\b/i.test(value);
 
 // A pattern that starts anew at every character of a long run takes the square
 // of its length, and a plan is any text: these readers pass over a line once.
@@ -243,17 +244,32 @@ function countItems(rows, heading) {
   return items.filter(one => !none.test(one.trim())).length;
 }
 
-/** The Handoff card's reading of `<plan>.handoff.md`; null for an empty file. */
+// The first item of a section, whole: its own lines and what is indented under it, up to the next item or heading, joined to one.
+function firstStep(rows) {
+  const at = rows.findIndex(line => item(line) !== undefined);
+  if (at < 0) return null;
+  const parts = [item(rows[at])];
+  for (let i = at + 1; i < rows.length; i += 1) {
+    const line = rows[i];
+    if (item(line) !== undefined || /^#/.test(line) || (/^\S/.test(line) && rows[i - 1].trim() === '')) break;
+    parts.push(line);
+  }
+  return parts.map(part => part.trim()).filter(Boolean).join(' ');
+}
+
+/** The Handoff card's reading of `<plan>.handoff.md`, `next` being the first line of its first next `step`; null for an empty file. */
 export function parseHandoff(text) {
   if (text.trim() === '') return null;
   const rows = lines(text);
   const title = rows.find(line => line.startsWith('# ')) ?? '';
   const head = /handoff\s+(\d+)\s*[—–-]+\s*(\S+)/i.exec(title);
-  const next = (section(rows, 'Next') ?? []).map(item).find(one => one !== undefined);
+  const steps = section(rows, 'Next') ?? [];
+  const next = steps.map(item).find(one => one !== undefined);
   return {
     n: head ? Number(head[1]) : null,
     date: head ? head[2] : null,
     next: next?.trim() ?? null,
+    step: firstStep(steps),
     done: countItems(rows, 'Done and checked'),
     notVerified: countItems(rows, 'Not verified'),
     gaps: countItems(rows, 'Gaps against the ask'),

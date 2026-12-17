@@ -249,7 +249,8 @@ test('D12: known failures are listed by name, others run once at the base, and a
 
 test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {
   const template = read('skills/planning/plan-template.md');
-  assert.match(template, /\*\*Approved:\*\* <[^>\n]*>\n\*\*Closed:\*\* <[^>\n]*>\n/);
+  // A hint in a field reads as filled once its <> are gone: the lines hold a dash.
+  assert.match(template, /\*\*Panel:\*\* -\n\*\*Approved:\*\* -\n\*\*Closed:\*\* -\n/);
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /`\*\*Closed:\*\* <date> — <why>` under `\*\*Approved:\*\*`/);
   assert.match(rules, /accepts the report or gives the plan up/);

@@ -14,7 +14,7 @@ export type Plan = {
   problems: string[]
 }
 export type Current = number | 'built' | null
-export type Handoff = { n: number | null; date: string | null; next: string | null; done: number; notVerified: number; gaps: number }
+export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 export type Report = { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } } | { error: string }
 export type ReportSummary = { done: number; notVerified: number; gap: number; total: number; gatesPass: number; gatesOnCi: number; gatesTotal: number; finished: boolean }
 export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; report?: object | null }

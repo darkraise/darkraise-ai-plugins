@@ -2929,6 +2929,155 @@ test('away, chat: a prompt that does not go in is not counted', LONG, async ($, 
   expect(wakeUps(w)).toEqual([awayWords(10)])
 })
 
+// ---- The table of the wake-ups beside the handoff: every case that had no test ----
+
+/** A main turn that ends without an answer; `isRenewed` false: no request of it reached the cache. */
+async function breaksOff($: any, w: World, reason: 'error' | 'aborted', isRenewed = false) {
+  const { expiresAt } = w
+  await mainStep($)
+  if (!isRenewed) w.expiresAt = expiresAt
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as any)
+  await turnEnd($, { ...TURN, answer: '', reason, isAborted: reason === 'aborted' })
+}
+
+test('away, chat: nothing after three wake-ups and the handoff, though the work still runs', LONG, async ($, on) => {
+  const w = await working($, on)
+  await endsWith($, 'Comma or semicolon?', [SERVER])
+  for (let n = 1; n <= 4; n += 1) {
+    await w.clock.advance(5 * MINUTE)
+    await endsWith($, 'It still runs.', [SERVER])
+  }
+  expect(wakeUps(w).at(-1)).toBe(awayWords(20))
+  await w.clock.advance(14 * MINUTE)
+  expect(wakeUps(w).length).toBe(4)
+})
+
+test('away, chat: a wake-up that asks is a question too, and the handoff follows at the next expiry', LONG, async ($, on) => {
+  const w = await working($, on)
+  await endsWith($, 'The server is up.', [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(5, '1 shell')])
+  await endsWith($, 'It has ended. Shall I start it again?')
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).slice(1)).toEqual([awayWords(5)])
+})
+
+for (const first of [true, false]) {
+  test(`away, dialog: closed over a shell, three wake-ups at most come after it, with the true minutes, ${first ? 'in the first turn' : 'in a later one'}`, LONG, async ($, on) => {
+    const w = await working($, on)
+    if (!first) {
+      await endsWith($, 'The server is up.')
+      await w.clock.advance(3 * MINUTE)
+    }
+    const call = await opens($, w)
+    await w.clock.advance(2 * MINUTE)
+    expect(call.result).toEqual({ deny: awayWords(2, true) })
+    await says($, w, 'idle')
+    for (let n = 1; n <= 4; n += 1) {
+      // The first is the request that reads the refusal and hands off, in the same turn.
+      await endsWith($, n === 1 ? 'Handed off.' : 'It still runs.', [SERVER])
+      await w.clock.advance(2 * MINUTE)
+      const count = Math.min(n, 3)
+      expect(wakeUps(w)).toEqual([2, 4, 6].slice(0, count).map(minutes => wakeWords(minutes, '1 shell')))
+    }
+  })
+}
+
+test('away, chat: a turn that fails under an open question drops nothing: the next look comes five minutes later, not before', LONG, async ($, on) => {
+  const w = await working($, on, { life: 60 })
+  await endsWith($, 'Comma or semicolon?')
+  await w.clock.advance(50 * MINUTE)
+  expect(wakeUps(w)).toEqual([awayWords(50)])
+  // The handoff's own turn fails: it is tried again in the same window, once.
+  await breaksOff($, w, 'error')
+  await w.clock.advance(5 * MINUTE - 1000)
+  expect(wakeUps(w).length).toBe(1)
+  await w.clock.advance(1000)
+  expect(wakeUps(w)).toEqual([awayWords(50), awayWords(55)])
+  await breaksOff($, w, 'error')
+  await w.clock.advance(20 * MINUTE)
+  expect(wakeUps(w).length).toBe(2)
+})
+
+test('away, chat: a failed wake-up and a failed turn of a task are followed by the next step, five minutes on at the earliest', LONG, async ($, on) => {
+  const w = await working($, on, { life: 60 })
+  await endsWith($, 'Comma or semicolon?', [SERVER])
+  await w.clock.advance(50 * MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(50, '1 shell')])
+  await breaksOff($, w, 'error')
+  await w.clock.advance(5 * MINUTE - 1000)
+  expect(wakeUps(w).length).toBe(1)
+  await w.clock.advance(1000)
+  expect(wakeUps(w).slice(1)).toEqual([awayWords(55)])
+
+  await ownerWrites($)
+  await endsWith($, 'Comma or semicolon?')
+  await w.clock.advance(20 * MINUTE)
+  await breaksOff($, w, 'error')
+  await w.clock.advance(30 * MINUTE - 1000)
+  expect(wakeUps(w).length).toBe(2)
+  await w.clock.advance(1000)
+  expect(wakeUps(w).slice(2)).toEqual([awayWords(50)])
+})
+
+test('away, chat: after an interrupted turn nothing comes in that window; after one that renewed the cache, 50 minutes later', LONG, async ($, on) => {
+  const w = await working($, on, { life: 60 })
+  await endsWith($, 'Comma or semicolon?', [SERVER])
+  await w.clock.advance(50 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+  await breaksOff($, w, 'aborted')
+  await w.clock.advance(20 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+
+  await ownerWrites($)
+  await endsWith($, 'Comma or semicolon?')
+  await w.clock.advance(30 * MINUTE)
+  await breaksOff($, w, 'aborted', true)
+  await w.clock.advance(50 * MINUTE - 1000)
+  expect(wakeUps(w).length).toBe(1)
+  await w.clock.advance(1000)
+  expect(wakeUps(w).slice(1)).toEqual([awayWords(80)])
+})
+
+test('away, dialog: a handoff whose turn failed is tried again, as a question open since the dialog was', LONG, async ($, on) => {
+  const w = await working($, on)
+  const call = await opens($, w)
+  await w.clock.advance(2 * MINUTE)
+  expect(call.result).toEqual({ deny: awayWords(2, true) })
+  await says($, w, 'idle')
+  await turnEnd($, { ...TURN, answer: '', reason: 'error' })
+  await w.clock.advance(5 * MINUTE - 1000)
+  expect(wakeUps(w)).toEqual([])
+  await w.clock.advance(1000)
+  expect(wakeUps(w)).toEqual([awayWords(7)])
+  for (const { lasts } of w.awaySets) expect(lasts).toBe('transcript')
+})
+
+test('away: a handoff that the model refuses is not asked for again', LONG, async ($, on) => {
+  const w = await working($, on)
+  await endsWith($, 'Comma or semicolon?')
+  await w.clock.advance(5 * MINUTE)
+  await endsWith($, '', [], { reason: 'refusal' })
+  await w.clock.advance(14 * MINUTE)
+  expect(wakeUps(w)).toEqual([awayWords(5)])
+})
+
+test('wake-up: again after the owner answered a dialog, though three were spent', LONG, async ($, on) => {
+  const w = await working($, on)
+  for (let n = 1; n <= 3; n += 1) {
+    await endsWith($, 'It still runs.', [SERVER])
+    await w.clock.advance(5 * MINUTE)
+  }
+  expect(wakeUps(w).length).toBe(3)
+  await opens($, w)
+  w.answer({ answers: { x: 'Comma' } })
+  await w.clock.advance(0)
+  await says($, w, 'idle')
+  await endsWith($, 'With the comma, then.', [SERVER])
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w).length).toBe(4)
+})
+
 // ---- D7: a shell of the main agent holds the session for two minutes at most ----
 
 const HELD = 'dforge: a command in the foreground is held to 2 minutes, so that it does not block the session. Send it again with a timeout of 120000 at most: one that runs longer is moved to the background, goes on there, and you are told when it ends. Or run it in the background from the start.'
@@ -3129,6 +3278,74 @@ test('prompt: what the owner types while the turn still runs does not take its r
   await mainStep($)
   await turnSays($, 'Quick enough?')
   expect(w.said()).toEqual([ROW])
+})
+
+for (const skill of [true, false]) {
+  const how = skill ? 'with a dforge skill used' : 'with none used'
+  test(`prompt: no row under an answer that asks, nor in a later turn while the question stands, ${how}`, async ($, on) => {
+    const w = await handsOff($, on)
+    if (skill) await usesSkill($)
+    await writesNote($, w)
+    await w.clock.advance(1000)
+    await turnSays($, 'The note is written. Do you approve the layout now, or shall I change it?')
+    // A wake-up's turn and that of a task that ended.
+    for (const answer of ['It still runs.', 'The CI run is green.']) {
+      await w.clock.advance(MINUTE)
+      await mainStep($)
+      await turnSays($, answer)
+    }
+    expect(w.said()).toEqual([])
+    // A turn that writes the note later hands off.
+    await mainStep($)
+    await writesNote($, w)
+    await turnSays($, 'Handed off.')
+    expect(w.said()).toEqual([ROW])
+  })
+}
+
+test('prompt: the owner\'s answer in a dialog answers what stood open', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await w.clock.advance(1000)
+  await turnSays($, 'Comma or semicolon?')
+  expect(w.said()).toEqual([])
+  await opens($, w)
+  w.answer({ answers: { x: 'Comma' } })
+  await w.clock.advance(0)
+  await turnSays($, 'Noted for the next session.')
+  expect(w.said()).toEqual([ROW])
+})
+
+test('prompt: the handoff of an owner who is away shows it, though its answer asks, and so does each turn after it', LONG, async ($, on) => {
+  const w = await handsOff($, on, { ttl: '1h', life: 15 })
+  await usesSkill($)
+  await endsWith($, 'Comma or semicolon?')
+  await w.clock.advance(5 * MINUTE)
+  expect(wakeUps(w)).toEqual([awayWords(5)])
+  await mainStep($)
+  await writesNote($, w)
+  await w.clock.advance(1000)
+  await turnSays($, 'Handed off. The question is still open: comma or semicolon?')
+  expect(w.said()).toEqual([ROW])
+  await mainStep($)
+  await turnSays($, 'The CI run is green. Shall I go on?')
+  expect(w.said()).toEqual([ROW, ROW])
+})
+
+test('prompt: a stopped auto run whose last line asks shows it', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE })
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
+  await turn($, w, 'Auto run stopped: which key is the right one?', 'answer', () => builds(w))
+  expect([record(w).state, w.said()]).toEqual(['stopped', [ROW]])
+})
+
+test('prompt: a step of sixty words over three lines is in the row whole', async ($, on) => {
+  const w = await handsOff($, on)
+  const said = (from: number) => Array.from({ length: 20 }, (_, i) => `word${from + i}`).join(' ')
+  await writesNote($, w)
+  w.files[`/repo/${NOTE}`]!.text = NOTE_TEXT.replace('1. Phase 3: write the streaming writer test', `1. **${said(1)}**\n   ${said(21)}\n   ${said(41)}.\n2. Then rest.`)
+  await turnSays($, 'Done.')
+  expect(w.said()).toEqual([`Continue from ${NOTE}: ${said(1)} ${said(21)} ${said(41)}.`])
 })
 
 test('prompt: none of the conversation before a clear', async ($, on) => {

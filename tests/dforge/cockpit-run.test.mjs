@@ -137,16 +137,15 @@ test('a stop with the prompt under it is a stop all the same', () => {
   assert.equal(decide(run(), seen({ answer: `It wrote "Auto run stopped: x" before.\n\n${prompt}` })).act, 'relay');
 });
 
-test('the handoff prompt: the note and its first next step, of fifteen words and 120 characters at most', () => {
+test('the handoff prompt: the note and its first next step, whole and without bold', () => {
   assert.equal(handoffPrompt(NOTE, '`Phase 3`: write the streaming writer test'), `Continue from ${NOTE}: \`Phase 3\`: write the streaming writer test.`);
   assert.equal(handoffPrompt(NOTE, 'Phase 3.'), `Continue from ${NOTE}: Phase 3.`);
   for (const none of [null, '', ' \u001b[2J ']) assert.equal(handoffPrompt('HANDOFF.md', none), 'Continue from HANDOFF.md');
-  const words = n => Array.from({ length: n }, (_, i) => `w${i + 1}`).join(' ');
-  assert.equal(handoffPrompt(NOTE, words(15)), `Continue from ${NOTE}: ${words(15)}.`);
-  assert.equal(handoffPrompt(NOTE, words(16)), `Continue from ${NOTE}: ${words(15)}…`);
-  const long = handoffPrompt(NOTE, Array.from({ length: 12 }, () => 'twelveletter').join(' ')).slice(`Continue from ${NOTE}: `.length);
-  assert.ok(long.length <= 120 && long.endsWith('twelveletter…'), 'cut at a word');
-  assert.ok(handoffPrompt(NOTE, 'x'.repeat(500)).length <= `Continue from ${NOTE}: `.length + 120, 'one endless word is cut too');
+  const words = n => Array.from({ length: n }, (_, i) => `word${i + 1}`).join(' ');
+  assert.equal(handoffPrompt(NOTE, words(60)), `Continue from ${NOTE}: ${words(60)}.`, 'the whole step, however long');
+  assert.equal(handoffPrompt(NOTE, 'x'.repeat(500)), `Continue from ${NOTE}: ${'x'.repeat(500)}.`);
+  assert.equal(handoffPrompt(NOTE, '**Phase 3, the writer.** Write its test (**first**), then make it pass.'), `Continue from ${NOTE}: Phase 3, the writer. Write its test (first), then make it pass.`);
+  for (const glob of ['lint src/**/*.ts and lib/**/*.js', 'lint `**/*.ts` and **/*.js', 'raise 2 ** 8 and 3 ** 9']) assert.equal(handoffPrompt(NOTE, glob), `Continue from ${NOTE}: ${glob}.`, 'two stars that are no bold stay');
   assert.equal(handoffPrompt(NOTE, 'Run\u001b[2J the\ttest\nnow'), `Continue from ${NOTE}: Run the test now.`);
 });
 
