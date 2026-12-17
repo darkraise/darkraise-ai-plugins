@@ -6,7 +6,8 @@ description: Use when the owner has an idea, a concern or a question about what 
 # Brainstorming
 
 A talk that turns an idea into asks, or into a good reason to leave it. Write
-no document and call no reviewer: the plan comes after, and has both.
+no document, but for dforge:handoff's note when the owner is away, and call no
+reviewer: the plan comes after, and has both.
 
 1. **Look first.** Read the code the idea touches, and look up every fact you
    can: in the repository, in the docs, on the web. Ask only for decisions.

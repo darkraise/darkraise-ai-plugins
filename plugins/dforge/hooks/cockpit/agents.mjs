@@ -1,6 +1,7 @@
 // The conversation's agents as the mod counts them from the engine's events
-// (D19), what the session waits for (D20), and when an idle one is woken so
-// that its prompt cache does not expire meanwhile. Pure.
+// (D19), what the session waits for (D20), and what an idle one does before its
+// prompt cache expires: it is woken while work runs, and hands off when its
+// owner has not answered. Pure.
 import { duration, withoutControls } from './meter.mjs';
 
 const SECOND = 1000;
@@ -130,7 +131,7 @@ export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 
   };
 }
 
-// ---- The wake-up that keeps the prompt cache ----
+// ---- What an idle session does before its prompt cache expires ----
 
 /** How often a session is woken until its owner writes again. */
 export const MOST_WAKES = 3;
@@ -138,18 +139,33 @@ export const MOST_WAKES = 3;
 const AHEAD_MS = 10 * MINUTE;
 
 /**
- * When to look again at a session that waits for `work`: `now` when it is to
- * be woken, null for never. Only a one-hour `cache` is worth it, as the engine
- * reports it; `count` is how often the session was woken already.
+ * What to do next with an idle session, and when: `wake` it while it waits for
+ * `work`, `count` being how often it was woken already, else `handoff` when a
+ * question to its owner stands open. Null for neither: only a one-hour `cache`
+ * that still holds is worth it, as the engine reports it.
  */
-export function wakeAt({ work, cache, count }, now) {
-  if (work.length === 0 || count >= MOST_WAKES) return null;
+export function idleStep({ work, cache, count, isAsked }, now) {
+  const isWaiting = work.length > 0 && count < MOST_WAKES;
+  if (!isWaiting && !isAsked) return null;
   if (cache?.ttl !== '1h' || typeof cache.expiresAt !== 'number' || cache.expiresAt <= now) return null;
-  return Math.max(now, cache.expiresAt - AHEAD_MS);
+  return { act: isWaiting ? 'wake' : 'handoff', at: Math.max(now, cache.expiresAt - AHEAD_MS) };
 }
 
 /** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
 export function wakeText(work, idleMs) {
   const what = countsOf(work).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
   return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
+}
+
+// A fenced block, closed or not, and a code span.
+const FENCED = /^ *(`{3,}|~{3,})[\s\S]*?(?:^ *\1[`~]* *$|$(?![\s\S]))/gm;
+const CODE = /(`+)[^`][\s\S]*?\1/g;
+const ASKS = /[^\s?？](?:？|\?+!*(?=$|[\s)\]"'*_”’».,:;…]))/u;
+
+/** An answer that asks its reader something: a question mark at the end of a word, outside code. */
+export const asksOwner = answer => ASKS.test(String(answer).replace(FENCED, '').replace(CODE, 'x'));
+
+/** What the model is told when its question has stood open for `idleMs`: in chat, or in a dialog that was closed for it. */
+export function awayText(idleMs, isDialog) {
+  return `dforge: the owner has not answered for ${Math.round(idleMs / MINUTE)} minutes, and the prompt cache expires soon. ${isDialog ? 'The question was closed. ' : ''}Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.`;
 }
