@@ -544,7 +544,7 @@ test("D13: CLAUDE.md asks for what a change can reach, and for no suite of an un
 test('D16: a start that failed leaves nothing behind that stops the next one, and removes nothing it did not make', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
   assert.match(making, /When step 1 itself fails, remove nothing/);
-  assert.match(making, /When a later step fails, take back both lines, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<piece>`/);
+  assert.match(making, /When a later step fails, take back the lines, the Log's too, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<piece>`/);
 });
 
 test('D16: after a squashed pull request the branch goes only when its last commit is what was merged', () => {
@@ -765,7 +765,7 @@ test('D13: a questions note is deleted once another note, or the report, says wh
   assert.match(handoff, /started from a `questions\.handoff\.md`/);
   assert.match(handoff, /writes the work's own note next whenever that one is gone or no longer another session's, with everything of the questions note that still holds, then deletes the questions note/);
   assert.match(handoff, /Only while the own note is still another session's does it rewrite the questions note in place/);
-  assert.match(handoff, /When the work is finished it deletes the questions note/);
+  assert.match(handoff, /Finished work keeps no note: delete the questions note, and the work's own when it has no plan/);
   assert.match(flatText('skills/handoff/auto-run.md'), /started from a `questions\.handoff\.md` deletes it as dforge:handoff's "Resume" says/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note, and the questions note this work started from/);
 });
@@ -927,7 +927,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
   assert.match(making, /note in its Log the branch and the checkout it was made from/);
-  assert.match(making, /another open plan names that branch[^.]*carries that plan's commits/);
+  assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
   assert.match(making, /only one checkout runs it at a time/);
   assert.match(making, /default branch/);
