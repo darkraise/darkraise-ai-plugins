@@ -1,15 +1,15 @@
 ---
 name: brainstorming
-description: Use when the owner has an idea, a concern or a question about what to build, before the asks are settled - reads the code first, says plainly what it thinks, asks only for decisions with a recommended answer each, shows the real ways, and ends in chat with the numbered asks or "not worth building".
+description: Use when the owner has an idea, a concern or a question about what to build, before the asks are settled - reads the code first, says plainly what it thinks, asks only for decisions with a recommended answer each, shows the real ways, and ends with the numbered asks, in chat and in one design file, or with "not worth building".
 ---
 
 # Brainstorming
 
 A talk that turns an idea into asks, or into a good reason to leave it. Write
-no document, but for dforge:handoff's note when the owner is away, and call no
-reviewer: the plan comes after, and has both.
+one file at its end and call no reviewer: the plan comes after, and has one.
 
-1. **Look first.** Read the code the idea touches, and look up every fact you
+1. **Look first.** See whether the idea has a design already ("The status"
+   below). Read the code the idea touches, and look up every fact you
    can: in the repository, in the docs, on the web. Ask only for decisions.
 2. **Say what you found and what you think.** Plainly: why the idea matters,
    what happens if nothing is built, what exists already that does part of it.
@@ -22,15 +22,77 @@ reviewer: the plan comes after, and has both.
    gives the value, then the one you recommend and why; or say that there is
    one sensible way. When talking cannot settle it, offer a throwaway try and
    say what it would show. A try is not kept as the build.
-5. **End in chat.** Give the asks, numbered, in the owner's words; what was
-   decided and why; what will not be done. Or "not worth building", with the
-   reason. A yes to this is not permission to build: the next step is
+5. **Write it down, and end in chat.** Write `design.md`, as below, before the
+   closing message. The message gives the asks, numbered, in the owner's words;
+   what was decided and why; what will not be done; and the file's path. What the
+   owner then changes is changed in the file. Or say "not worth building", with
+   the reason. A yes to this is not permission to build: the next step is
    dforge:planning, or the build rules in dforge:using-dforge for a small,
    obvious change.
+
+## The design file
+
+`design.md` goes into the folder the work has already, else into a new one, as
+[work-folder.md](../using-dforge/work-folder.md) says. "Not worth building"
+writes no file. A talk that is not settled writes none: when the owner is away,
+dforge:handoff's note carries it.
+
+```markdown
+# <the idea, in a few words>
+**Status:** not planned
+
+## Asked
+
+1. <item, in the owner's words>
+
+## Ways
+
+- <each way looked at; which one was picked, and why>
+
+## Decided
+
+- <decision> — <why>
+
+## Not doing
+
+- <what> — <why>
+
+## Found
+
+- <what the code, the docs or the web showed, with the place>
+
+## Open
+
+- <what planning still has to settle, or None>
+
+## Roadmap
+
+<only when it takes several plans: each part, the asks it takes, and its folder once it has one>
+```
+
+Before you show it, read it as the planner would, who was not in this talk: ask
+now whatever planning would have to guess, or put it under Open.
+
+## The status
+
+The second line of a design says how far it is:
+
+- `not planned`: nobody has planned it yet.
+- `planned — plan.md`: the plan is beside it. dforge:planning writes this as soon
+  as the plan is written.
+- `partly planned — <n> of <m> parts`: the roadmap names the folder of each part
+  that has a plan. dforge:planning writes it.
+- `built without a plan — <commit>`: by the session that built a small, obvious
+  change from it.
+- `dropped — <why>`: on the owner's word, by whichever session gets it.
+
+A status can be an old copy's. Before you plan a design, look in the same folder
+of the other worktrees (`git worktree list`) for a `plan.md`; when there is one,
+say so and where, and do not plan it again.
 
 ## Red flags
 
 - A menu of options before the owner has said what they want.
 - A question the code answers.
 - Agreeing with everything.
-- A document.
+- A file longer than the talk was worth, or one that holds what nobody said.

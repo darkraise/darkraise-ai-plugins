@@ -11,13 +11,17 @@ import {
   currentPhase,
   currentPhases,
   findReport,
+  inTheWay,
   isClosed,
   isInFlight,
   isPlan,
+  namedNote,
   noteNames,
   parseHandoff,
   parsePlan,
   parseReport,
+  piecesIn,
+  placeOf,
   planOrder,
   reportSummary,
   sessionOf,
@@ -93,6 +97,10 @@ test('placeholders and other panel lines', () => {
   assert.equal(parsePlan('# T\n**Panel:** requirements, design; judge opus\n').panel, 'done');
   assert.equal(parsePlan('# T\n**Panel:**\n').panel, null);
   assert.equal(parsePlan('# T\n**Approved:**   \n').approved, null);
+  for (const hint of ['-', 'filled at approval', 'filled after the panel']) {
+    const { panel, approved, worktree } = parsePlan(`# T\n**Panel:** ${hint}\n**Approved:** ${hint}\n**Worktree:** ${hint}\n`);
+    assert.deepEqual([panel, approved, worktree], [null, null, null], hint);
+  }
 });
 
 test('an approval with words after its date reads as the date', () => {
@@ -148,6 +156,8 @@ test('a Closed line gives its date and why; the template\'s placeholder and an e
   assert.deepEqual(closedBy('**Closed:** 2026-12-14'), { date: '2026-12-14', why: '' });
   assert.deepEqual(closedBy('**Closed:** given up by the owner'), { date: null, why: 'given up by the owner' });
   for (const line of ['**Closed:** <filled when the owner accepts the report>', '**Closed:**', '']) assert.equal(closedBy(line), null, line);
+  for (const line of ['**Closed:** -', '**Closed:** filled when the owner accepts the report or gives the plan up', '**Closed:** Filled after the report']) assert.equal(closedBy(line), null, line);
+  assert.deepEqual(closedBy('**Closed:** filled the last gap by hand'), { date: null, why: 'filled the last gap by hand' });
 });
 
 test('a Worktree line gives the folder under the main checkout', () => {
@@ -223,6 +233,7 @@ test('parseHandoff reads the note number, date, next step and the item counts', 
       n: 2,
       date: '2026-12-12',
       next: 'Phase 3: write the streaming writer test',
+      step: 'Phase 3: write the streaming writer test',
       done: 2,
       notVerified: 1,
       gaps: 1,
@@ -244,8 +255,8 @@ test('a section whose only item is None, Nothing or n/a counts 0; numbered and s
     '## Next',
     '- Start phase 2',
   ].join('\n');
-  assert.deepEqual(parseHandoff(note), { n: 1, date: '2026-12-01', next: 'Start phase 2', done: 3, notVerified: 0, gaps: 0 });
-  assert.deepEqual(parseHandoff('# Nothing here\n'), { n: null, date: null, next: null, done: 0, notVerified: 0, gaps: 0 });
+  assert.deepEqual(parseHandoff(note), { n: 1, date: '2026-12-01', next: 'Start phase 2', step: 'Start phase 2', done: 3, notVerified: 0, gaps: 0 });
+  assert.deepEqual(parseHandoff('# Nothing here\n'), { n: null, date: null, next: null, step: null, done: 0, notVerified: 0, gaps: 0 });
   assert.equal(parseHandoff(''), null);
 });
 
@@ -253,6 +264,14 @@ test('only items at the start of a line count: sub-items under an item are part 
   const note = ['# X handoff 3 — 2026-12-02', '## Done and checked', '- Phase 1: the tests cover:', '  - a', '  - b', '- Phase 2: done.', '## Next', '  - a sub-item', '1. Verify'].join('\n');
   assert.equal(parseHandoff(note).done, 2);
   assert.equal(parseHandoff(note).next, 'Verify');
+});
+
+test('the first next step is read whole: its lines, and what is indented under it, joined to one', () => {
+  const step = (...rows) => parseHandoff(['# X handoff 1 — 2026-12-01', '## Next', '', ...rows].join('\n'));
+  assert.deepEqual([step('1. Phase 3: write', '   the test, then', 'the writer.', '2. Next.')].map(one => [one.next, one.step]), [['Phase 3: write', 'Phase 3: write the test, then the writer.']]);
+  assert.equal(step('1. Do it:', '   - a', '', '   Then check it.', '', 'Nothing else is open.').step, 'Do it: - a Then check it.');
+  assert.equal(step('1. Do it.', '### Later', 'x').step, 'Do it.');
+  assert.equal(step('1. Do it.', '## Open questions', '- x').step, 'Do it.');
 });
 
 test('a lone item that starts None, Nothing or n/a counts 0, a word that only begins so still counts', () => {
@@ -273,6 +292,104 @@ test('a file that starts with a byte-order mark reads as one without', () => {
   assert.equal(parsePlan('\uFEFF# Export orders\n\n**Asked:** 1. a 2. b\n').title, 'Export orders');
   assert.equal(parseHandoff('\uFEFF# X handoff 2 — 2026-12-02\n').n, 2);
   assert.equal(isPlan('x.md', '\uFEFF**Asked:** 1. a'), true);
+});
+
+// ---- Pieces of work, in their own folders and in the older layout ----
+
+const PIECE = '2026-12-17-1905-export';
+const WORK = `docs/dforge/work/${PIECE}`;
+const filesOf = names => Object.entries(names).map(([name, mtimeMs]) => ({ name, mtimeMs }));
+
+test('D23: both layouts read to the same pieces: name, plan, note and report, and whether old', () => {
+  const old = { folder: 'docs/dforge/plans', files: filesOf({ [`${PIECE}.md`]: 1, [`${PIECE}.handoff.md`]: 2, [`${PIECE}.verify.md`]: 3 }), heads: { [`${PIECE}.md`]: D1 } };
+  const own = { folder: WORK, files: filesOf({ 'plan.md': 1, 'handoff.md': 2, 'verify.md': 3, 'design.md': 4 }), heads: { 'plan.md': D1 } };
+  assert.deepEqual(piecesIn([own, old]), [
+    { name: PIECE, plan: { path: `${WORK}/plan.md`, mtimeMs: 1 }, note: { path: `${WORK}/handoff.md`, mtimeMs: 2 }, report: { path: `${WORK}/verify.md`, mtimeMs: 3 }, isOld: false },
+    { name: PIECE, plan: { path: `docs/dforge/plans/${PIECE}.md`, mtimeMs: 1 }, note: { path: `docs/dforge/plans/${PIECE}.handoff.md`, mtimeMs: 2 }, report: { path: `docs/dforge/plans/${PIECE}.verify.md`, mtimeMs: 3 }, isOld: true },
+  ]);
+  const bare = piecesIn([{ folder: WORK, files: filesOf({ 'plan.md': 1 }), heads: { 'plan.md': D1 } }])[0];
+  assert.deepEqual([bare.note, bare.report], [null, null]);
+  const named = { folder: 'docs/dforge/plans', files: filesOf({ 'a.md': 1, 'r.md': 2 }), heads: { 'a.md': D1, 'r.md': '# Verification: x\n\n**Plan:** docs/plans/a.md' } };
+  assert.deepEqual(piecesIn([named]).map(one => [one.name, one.report.path]), [['a', 'docs/dforge/plans/r.md']], 'a report by its Plan line, as before');
+});
+
+test('D23: a note alone, a design alone and an unknown file are no plan', () => {
+  const planOf = (names, heads = {}) => piecesIn([{ folder: WORK, files: filesOf(names), heads }]).map(one => one.plan);
+  assert.deepEqual(planOf({ 'handoff.md': 1 }), [null]);
+  assert.deepEqual(planOf({ 'design.md': 1 }, { 'design.md': '# Export\n\n**Status:** not planned\n**Asked:** 1. a' }), [null]);
+  assert.deepEqual(planOf({ 'notes.md': 1 }, { 'notes.md': D1 }), [null]);
+  assert.deepEqual(planOf({ 'plan.md': 1 }, { 'plan.md': '# Ideas' }), [null]);
+  assert.deepEqual(planOf({}), [null]);
+  assert.deepEqual(piecesIn([{ folder: 'docs/dforge/plans', files: filesOf({ 'HANDOFF.md': 1, 'a.handoff.md': 1, 'notes.md': 1 }), heads: { 'notes.md': '# Notes' } }]), []);
+});
+
+test("D23: a plan's path gives its piece's name and where its own files are", () => {
+  assert.deepEqual(placeOf(`${WORK}/plan.md`), { name: PIECE, folder: WORK, note: `${WORK}/handoff.md`, report: `${WORK}/verify.md`, isOld: false });
+  assert.deepEqual(placeOf(`docs/dforge/plans/${PIECE}.md`), { name: PIECE, folder: 'docs/dforge/plans', note: `docs/dforge/plans/${PIECE}.handoff.md`, report: `docs/dforge/plans/${PIECE}.verify.md`, isOld: true });
+});
+
+test('D12: a Branch line says where a plan is built: here on that branch alone, whatever folder the copy lies in', () => {
+  const branchOf = value => parsePlan(`# T\n\n**Asked:** 1. One\n**Branch:** ${value}\n`).branch;
+  assert.deepEqual(['dforge/x', '`feat/y-1`', '-', '<filled when the build starts>', ''].map(branchOf), ['dforge/x', 'feat/y-1', null, null, null]);
+  assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n\n## Design\n\n**Branch:** x\n').branch, null);
+  const at = '/repo/.claude/worktrees/x';
+  const stands = (plan, branch, { root = '/repo', isThere = true } = {}) => standsIn({ worktree: null, branch: null, ...plan }, root, '/repo', isThere, branch);
+  assert.equal(stands({ branch: 'dforge/x' }, 'dforge/x'), 'here');
+  assert.equal(stands({ branch: 'dforge/x' }, 'main'), 'elsewhere', 'a copy on another branch');
+  assert.equal(stands({ branch: 'dforge/x' }, null), 'elsewhere', 'a detached head');
+  assert.equal(stands({ branch: 'dforge/x' }, undefined), 'here', 'outside Git the folder alone counts');
+  assert.equal(stands({ branch: null }, 'main'), 'here', 'no line: free');
+  const own = { branch: 'dforge/x', worktree: '.claude/worktrees/x' };
+  assert.equal(stands(own, 'dforge/x', { root: at }), 'here');
+  assert.equal(stands(own, 'main'), 'elsewhere');
+  assert.equal(stands(own, 'other', { root: at }), 'elsewhere', 'the worktree was switched');
+  assert.equal(stands(own, 'main', { isThere: false }), 'gone');
+  assert.equal(stands(own, 'dforge/x', { isThere: false }), 'here', 'the main checkout took the branch');
+});
+
+test('D15: what is in the way of a start in this checkout, and what is not', () => {
+  const marks = text => text.replace('Parse the order query', 'Parse the order query (done)');
+  const piece = (path, { branch = null, isMarked = false, report = null, closed = null } = {}) =>
+    ({ path, plan: { ...parsePlan(isMarked ? marks(D1u) : D1u), branch, closed }, report });
+  const start = piece('b');
+  const report = parseReport(fixture('export-csv.verify.md'));
+  const block = (others, one = start, branch = 'feat/x') => inTheWay([one, ...others], one, branch)?.path ?? null;
+  assert.equal(block([piece('a', { branch: 'feat/x', isMarked: true })]), 'a');
+  assert.equal(block([piece('a', { branch: 'feat/x' })]), 'a', 'a line and no mark yet');
+  assert.equal(block([piece('a', { branch: 'other', isMarked: true })]), null);
+  assert.equal(block([piece('a', { isMarked: true })]), null, 'a tracker, or an old plan: no Branch line');
+  assert.equal(block([piece('a', { branch: 'feat/x', isMarked: true, report })]), null, 'one that has its report');
+  assert.equal(block([piece('a', { branch: 'feat/x', closed: { date: null, why: 'given up' } })]), null);
+  const [one, two] = ['a', 'b'].map(path => piece(path, { branch: 'feat/x', isMarked: true }));
+  assert.deepEqual([block([two], one), block([one], two)], [null, null], 'two builds in hand both go on');
+  assert.equal(block([one], piece('b', { branch: 'feat/x' })), null, 'a build that has its line has started');
+  assert.equal(block([one], piece('b', { isMarked: true })), null, 'an old build in hand');
+  for (const branch of [null, undefined]) assert.equal(inTheWay([start, piece('a', { branch: 'feat/x' })], start, branch), null, 'no branch is checked out');
+});
+
+test("D19: a note is told by its folder and its name, and by a variable only when it is the one new note", () => {
+  const A = `/repo/${WORK}/handoff.md`;
+  const B = '/repo/docs/dforge/work/2026-12-18-0900-import/handoff.md';
+  const OLD = `/repo/docs/dforge/plans/${PIECE}.handoff.md`;
+  const ROOT = '/my repo/HANDOFF.md';
+  const named = (text, ...paths) => namedNote(paths.map((path, i) => ({ path, mtimeMs: 10 - i })), noteNames(text))?.path ?? null;
+  assert.deepEqual(noteNames(`cat > ${WORK}/handoff.md`), [{ folder: PIECE, name: 'handoff.md', isEnd: false }]);
+  assert.equal(named(`D:/x/${WORK}/handoff.md`, B, A), A);
+  assert.equal(named(`D:/x/${WORK}/handoff.md`, B), null, "another piece's note");
+  assert.equal(named(`${WORK}/questions.handoff.md`, A), null);
+  for (const text of ['cat > "$W/handoff.md"', 'cat > "${W}"/handoff.md', '$(pwd)/handoff.md', `cd ${WORK} && cat > handoff.md`, '"docs/dforge/work/$NAME/handoff.md"', 'docs/dforge/work/2026-$N/handoff.md']) {
+    assert.equal(named(text, A), A, text);
+    assert.equal(named(text, A, B), null, `${text}: two new ones`);
+    assert.equal(named(text, OLD), null, text);
+  }
+  assert.equal(named('cat > "$P.handoff.md"', OLD), OLD);
+  assert.equal(named('cat > "$P.handoff.md"', OLD, OLD.replace('export', 'import')), null);
+  assert.equal(named(`cat docs/${PIECE}.handoff.md`, B, OLD), OLD);
+  for (const text of ['C:/my repo/HANDOFF.md', 'cat > HANDOFF.md']) assert.equal(named(text, A, ROOT), ROOT, text);
+  assert.equal(named('cat > HANDOFF.md', A), null, "the root's note is no piece's");
+  assert.equal(named(`${WORK}/handoff.md`, ROOT), null);
+  assert.equal(named('ls docs/dforge/work/*/handoff.md; echo *handoff.md', A), null, 'a glob names none');
+  assert.equal(namedNote([], noteNames(A)), null);
 });
 
 test('findReport prefers <plan>.verify.md, then a # Verification: file naming the plan', () => {
@@ -561,6 +678,7 @@ test('many of a thing are read in under a second too', () => {
   assert.equal(quick('500 headings of 2,000 spaces', () => parsePlan(planWith({ phases: spaced }))).phases.length, 500);
   const asks = Array.from({ length: 100_000 }, (_, i) => `${i + 1}. a`).join(' ');
   assert.equal(quick('100,000 asks', () => parsePlan(planWith({ asked: asks }))).asks, 100_000);
+  quick('a step of 100,000 lines', () => parseHandoff(`## Next\n\n1. a\n${'   b\n\n'.repeat(100_000)}`));
   const line = '- Owner choice 1 ('.repeat(MB / 18);
   assert.deepEqual(quick('a Log line of open choices', () => choicesOf(planWith({ log: line }))), []);
   assert.equal(quick('the same, closed at its end', () => choicesOf(planWith({ log: `${line}a): x` }))).length, 1);
@@ -601,10 +719,10 @@ test('D8: the note names of a call, as the pattern before found them', () => {
   for (const text of [
     `cat docs/dforge/plans/${N}`, `cat > "\${P}.handoff.md"`, `cat > "docs/$DAY-export-csv.handoff.md"`, "($plan + '.handoff.md')", '"$DAY"-export-csv.handoff.md', 'ls plans/*.handoff.md', 'ls *handoff.md',
     `cat HANDOFF.md docs/${N}; cat > "$P.handoff.md"`, '%P%.handoff.md', '$handoff.md', '$xhandoff.md', '$x.handoff.md.bak', 'a.handoff.md.handoff.md', 'handoff.mdx', '-handoff.md', 'Write the handoff.md note', '$(x)a-handoff.md', 'no note here', '$$a.handoff.md', '*$a.handoff.md',
-  ]) assert.deepEqual(noteNames(text), old(text), text);
+  ]) assert.deepEqual(noteNames(text).map(({ name, isEnd }) => ({ name, isEnd })), old(text), text);
 });
 
 test('D8: a megabyte of any of it is looked through in under a second', () => {
-  for (const [shape, text] of Object.entries({ ...HOSTILE, 'note names': 'handoff.md '.repeat(MB / 11), 'names in one word': 'handoff.md'.repeat(MB / 10), 'variables': '$a'.repeat(MB / 2) })) quick(shape, () => noteNames(text));
-  assert.deepEqual(noteNames(`${'a'.repeat(MB)}-x.handoff.md`), [{ name: `${'a'.repeat(187)}-x.handoff.md`, isEnd: true }], 'a name is at most 200 characters');
+  for (const [shape, text] of Object.entries({ ...HOSTILE, 'folders': 'a/'.repeat(MB / 2) + 'handoff.md', 'one folder': `${'a'.repeat(MB)}/handoff.md`, 'noted folders': 'a/handoff.md '.repeat(MB / 13), 'note names': 'handoff.md '.repeat(MB / 11), 'names in one word': 'handoff.md'.repeat(MB / 10), 'variables': '$a'.repeat(MB / 2) })) quick(shape, () => noteNames(text));
+  assert.deepEqual(noteNames(`${'a'.repeat(MB)}-x.handoff.md`), [{ folder: null, name: `${'a'.repeat(187)}-x.handoff.md`, isEnd: true }], 'a name is at most 200 characters');
 });

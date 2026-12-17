@@ -10,6 +10,7 @@ export type Plan = {
   closed: { date: string | null; why: string } | null
   /** The folder it is built in, from the main checkout; null when that is the checkout itself. */
   worktree: string | null
+  branch: string | null
   /** `building`: the commit the phase's work started from, or true when its mark names none. */
   phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
@@ -17,7 +18,7 @@ export type Plan = {
   problems: string[]
 }
 
-export type Handoff = { n: number | null; date: string | null; next: string | null; done: number; notVerified: number; gaps: number }
+export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 
 export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
@@ -89,17 +90,17 @@ export type CockpitShown = {
   isNoteStale?: boolean
   report: Report | null
   reportPath: string | null
-  /** Where it is built: in this checkout, in a worktree elsewhere, or in one that is gone. */
+  /** Where it is built: in this checkout, on another branch or in a worktree elsewhere, or in one that is gone. */
   stands: 'here' | 'elsewhere' | 'gone'
 }
 
 export type CockpitSnapshot = {
-  /** The open plans in docs/dforge/plans, in the switcher's order. */
+  /** The open plans in docs/dforge/work and docs/dforge/plans, in the switcher's order. */
   plans: string[]
   shown: CockpitShown | null
-  /** The dforge plans left in docs/plans, counted when docs/dforge/plans holds none (C11). */
+  /** The dforge plans left in docs/plans, counted when those two hold none (C11). */
   oldPlans: number
-  /** The folder or the shown plan could not be read: the reading is the last one. */
+  /** The shown plan or its folder could not be read: the reading is the last one. */
   isStale: boolean
 }
 
@@ -230,7 +231,7 @@ export type CockpitShownRun = {
 export type CockpitAway = {
   /** The conversation used a dforge skill. */
   hasSkill: boolean
-  /** Since when a question asked in chat stands open. */
+  /** Since when a question stands open: one asked in chat, or a dialog that was closed for the handoff. */
   askedAt: number | null
   /** The model was told of it; the owner has not written or answered since. */
   isTold: boolean

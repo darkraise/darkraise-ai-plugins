@@ -35,8 +35,8 @@ Make them in the cheapest form that shows the layout honestly:
 
 Beside each mockup, write its interactions as short numbered lines (`UX-1:
 Escape closes the dialog and returns focus to the button that opened it`) and
-the dataset it shows. Keep them in the plans folder next to the plan, and list
-them under the plan's `## UI` heading.
+the dataset it shows. Keep them in `mockups/` beside the plan, and list them
+under the plan's `## UI` heading.
 
 ## 3. Carry them into the plan
 

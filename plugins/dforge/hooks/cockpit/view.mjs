@@ -4,7 +4,7 @@
 import { billingLabel, deviceName, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, planName, reportSummary, sessionOf } from './model.mjs';
+import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
 import { MORE_SESSIONS, choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
@@ -14,6 +14,8 @@ export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans
 export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
+// From this width on a card has room for `on another branch · approved <date>` beside its title.
+const BRANCH_HEAD = 49;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
@@ -47,6 +49,38 @@ export function shortPath(path, width) {
   const kept = `…/${name}`;
   return cellWidth(kept) <= width ? kept : runsCut([{ text: kept }], width).map(one => one.text).join('');
 }
+
+// A name kept to `width` cells by cutting its front: what tells it apart is at its end.
+function endOf(name, width) {
+  if (cellWidth(name) <= width) return name;
+  const chars = [...name];
+  let end = '';
+  while (chars.length > 0 && cellWidth(`…${chars[chars.length - 1]}${end}`) <= width) end = chars.pop() + end;
+  return `…${end}`;
+}
+
+// The row under a plan's title: its piece's name, or in the older layout its path.
+function placeText(path, width) {
+  const { name, isOld } = placeOf(path);
+  return isOld ? shortPath(path, width) : endOf(name, width);
+}
+
+// A worktree's folder: whole, or by its last part.
+const folderText = (folder, width) => (cellWidth(folder) <= width ? folder : endOf(`…/${folder.split('/').pop()}`, width));
+
+// A branch over as many rows as it takes: broken after a slash or a dash, a part longer than a row where the row ends.
+function branchRows(branch, width) {
+  const rows = [''];
+  const add = part => (cellWidth(rows[rows.length - 1] + part) <= width ? (rows[rows.length - 1] += part) : rows.push(part));
+  for (const part of branch.match(/[^/-]*[/-]|[^/-]+/g) ?? []) {
+    if (cellWidth(part) <= width) add(part);
+    else [...part].forEach(add);
+  }
+  return rows.filter(row => row !== '');
+}
+
+// "… Say: Continue <piece>", the name kept on one row.
+const sayRows = (words, path, width) => wrap(`${words} ${endOf(pieceName(path), width)}`, width);
 
 /** 1000000 → "1M"; other windows as kTokens gives them. */
 export function windowLabel(tokens) {
@@ -411,12 +445,26 @@ function closedRows({ date, why }, width) {
   return wrap(words, width - 2).map((text, index) => [run(index === 0 ? '✓ ' : '  ', loud('green')), run(text, index === 0 ? tone('green') : {})]);
 }
 
-// A plan built in a worktree: where, or that the folder is gone and how to settle it. Its phases here are a copy's.
+// A plan built on another branch (U1), and in a worktree of dforge's own (U2).
+function branchedRows(plan, path, width) {
+  const branch = String(withoutControls(plan.branch));
+  const isOwn = plan.worktree !== null;
+  const indented = (texts, look = {}) => texts.map(text => [run(`  ${text}`, look)]);
+  const where = [run('⌂ ', tone('blue')), run(isOwn ? 'built in a worktree on' : 'built on', tone('blue'))];
+  const inline = [...where, run(` ${branch}`)];
+  const rows = runsWidth(inline) <= width ? [inline] : [where, ...indented(branchRows(branch, width - 2))];
+  const dimmed = text => indented(wrap(text, width - 2), { dim: true });
+  if (isOwn) return [...rows, ...indented([endOf(`…/${plan.worktree.split('/').pop()}`, width - 2)]), ...dimmed("Its phases show in that checkout's cockpit.")];
+  return [...rows, ...dimmed('not the branch of this checkout'), ...dimmed('Its phases show where that branch is.'), ...indented(sayRows('Merged or renamed? Say: Continue', path, width - 2))];
+}
+
+// A plan built elsewhere: where, or that its worktree is gone and how to settle it. Its phases here are a copy's.
 function elsewhereRows(plan, path, stands, width) {
   if (stands === 'gone') {
-    const say = wrap(`Say: Continue ${planName(path)}`, width - 2).map(text => [run(`  ${text}`)]);
-    return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${plan.worktree}`)], ...say];
+    const say = sayRows('Say: Continue', path, width - 2).map(text => [run(`  ${text}`)]);
+    return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${folderText(plan.worktree, width - 2)}`)], ...say];
   }
+  if (plan.branch !== null) return branchedRows(plan, path, width);
   const where = [run('⌂ ', tone('blue')), run('built in a worktree', tone('blue'))];
   const inline = [...where, run(': ', tone('blue')), run(plan.worktree)];
   const rows = runsWidth(inline) <= width ? [inline] : [where, [run(`  ${plan.worktree}`)]];
@@ -427,12 +475,12 @@ function elsewhereRows(plan, path, stands, width) {
 function leftRows(plan, path, width) {
   const building = buildingPhases(plan.phases);
   const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
-  return [[run(`▲ ${words}`, loud('yellow'))], ...wrap(`Not in another terminal? Say: Continue ${planName(path)}`, width - 2).map(text => [run(`  ${text}`)])];
+  return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
 }
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
 function planRows(plan, path, { isReported, isLeft, stands }, width) {
-  const rows = [[run(plan.title, { bold: true })], [dim(shortPath(path, width))]];
+  const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
   rows.push(...plan.problems.map(problem => [run('× ', loud('red')), run(problem)]));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
@@ -471,6 +519,7 @@ function plansHeadline(plan, report, stands, width) {
   if (plan.closed !== null) return [run('closed', loud('green'))];
   const isWide = width >= NARROW - 4;
   const approved = plan.approved === null ? run('not approved', loud('yellow')) : dim(isWide ? `approved ${plan.approved}` : 'approved');
+  if (stands === 'elsewhere' && plan.branch !== null && plan.worktree === null) return [run('on another branch', loud('blue')), ...(width >= BRANCH_HEAD ? [dim(SEPARATOR), approved] : [])];
   if (stands !== 'here') return [stands === 'gone' ? run('worktree gone', loud('yellow')) : run('in a worktree', loud('blue')), dim(SEPARATOR), approved];
   if (plan.phases === null || plan.phases.length === 0) return [approved];
   const total = plan.phases.length;
@@ -594,7 +643,7 @@ function choiceRows(choices) {
 function reportRows(report, reportPath, path, choices, width) {
   const rows = [rule('green', width), [run('✓ verification report', loud('green'))]];
   // A report beside the plan under the plan's own name needs no path.
-  if (reportPath !== path.replace(/\.md$/, '.verify.md')) rows.push([dim(besidePlan(reportPath))]);
+  if (reportPath !== placeOf(path).report) rows.push([dim(besidePlan(reportPath))]);
   if ('error' in report) return [...rows, [run('× ', loud('red')), run(report.error)], ...choiceRows(choices)];
   const summary = reportSummary(report);
   const items = result => report.rows.filter(row => row.result === result).map(row => `${row.n} ${row.asked}`).join(', ');
@@ -612,15 +661,15 @@ function reportRows(report, reportPath, path, choices, width) {
  * and its verification report with the choices a run took (V1). When the shown
  * plan cannot be read, `error` leads `last`, the reading kept; `isNoteStale`
  * says the note's last reread failed. `isLeft`: its phases marked building were so before this
- * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built in
- * a worktree (P3, P3b).
+ * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
+ * another branch or in a worktree (U1, U2, P3, P3b).
  */
 export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here' }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
     const room = Math.max(1, width - cellWidth(`× : ${error}`));
-    rows.push([run('× ', loud('red')), run(`${cutText(besidePlan(path), room)}: ${error}`)]);
+    rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
   if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands }, width));
@@ -638,7 +687,7 @@ export function noPlansCard({ oldPlans }, width) {
   const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
-    rows.push(...wrap(`▲ ${what} not read: dforge reads ${PLANS_FOLDER} only.`, width).map(text => [run(text, tone('yellow'))]));
+    rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
   }
   return card('plans', 'none', rows, width);
 }

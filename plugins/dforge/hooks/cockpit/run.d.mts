@@ -32,7 +32,7 @@ export function runFrom(value: unknown, now: number): Run | null
 export function isTurnElsewhere(run: Run, now: number): boolean
 export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[]): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
-export function handoffPrompt(path: string, next: string | null): string
+export function handoffPrompt(note: string, step: string | null): string
 export function hasPrompt(answer: string, path: string): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
@@ -43,11 +43,14 @@ export function unknownFiles(run: Run, now: readonly string[]): string[]
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
-/** A plan's path, and where it is built as its Worktree line says. */
-type Place = { path: string; stands: Stands; worktree: string | null }
+/** A plan's path, and where it is built as its Branch and Worktree lines say. */
+type Place = { path: string; stands: Stands; worktree: string | null; branch: string | null }
+/** `blocker`: the title of the plan in its way; null for none. */
+type Start = Place & { isClosed: boolean; blocker: string | null }
 export function standsWords(plan: Place): string | null
-export function cannotBuild(plan: Place & { isClosed: boolean }): string | null
-export function cannotRun(plan: Place & { isTerminal: boolean; approved: string | null; isClosed: boolean; hasReport: boolean; building: readonly number[] }): string | null
+export function cannotBuild(plan: Start): string | null
+export function refusalWords(why: string): string
+export function cannotRun(plan: Start & { isTerminal: boolean; approved: string | null; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
