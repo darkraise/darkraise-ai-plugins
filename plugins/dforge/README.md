@@ -211,7 +211,9 @@ a session needs something only you have, when you interrupt it, clear the
 conversation or close the terminal, when the session leaves the run's checkout, at
 a usage limit, and at three sessions more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
-does not. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
+does not. When the cockpit cannot take the run's next step, because its storage
+stays locked or nothing has moved for some minutes, it stops the run and tells
+you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
 (Dismiss) forgets it. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 20 minutes

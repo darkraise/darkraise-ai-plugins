@@ -46,7 +46,7 @@ type World = {
   failList: Set<string>
   failRead: Set<string>
   failUsage: boolean
-  /** While set, `vcs.detect` answers only once it resolves. */
+  /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
   clock: { advance: (ms: number) => Promise<void>; now: () => number }
   /** What the mod told the model: the text of each row it appended, oldest first. */
@@ -83,6 +83,13 @@ type World = {
   versions: Record<string, number>
   /** The next conditional writes find that another session wrote first. */
   missedWrites: number
+  /**
+   * Which store call rejects, as one that cannot get the lock: told what is
+   * written, and whether it is a versioned read. From the first one it names
+   * the store is down, until the test sets this to null again.
+   */
+  failStore: ((value: any, isRead: boolean) => boolean) | null
+  isStoreDown: boolean
   /** What the start question's dialog resolves to. */
   dialog: unknown
   /** A dialog stays open until the test calls `answer` with its result. */
@@ -283,6 +290,8 @@ function world(on: any, given: Given = {}): World {
     hasChannel: true,
     versions: {},
     missedWrites: 0,
+    failStore: null,
+    isStoreDown: false,
     dialog: undefined,
     isDialogHeld: false,
     answer: () => {},
@@ -387,8 +396,9 @@ function world(on: any, given: Given = {}): World {
     if (w.failVcs) throw new Error('git failed')
     return answer
   })
-  on('vcs.status', () => {
+  on('vcs.status', async () => {
     w.calls.push('vcs.status')
+    if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
     return w.status
   })
@@ -430,8 +440,19 @@ function world(on: any, given: Given = {}): World {
     w.calls.push(`process ${e.argv.join(' ')}`)
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
-  on('store.get', (_: unknown, e: any) => ({ value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }))
+  const locks = (value: unknown, isRead: boolean) => {
+    if (w.failStore === null) w.isStoreDown = false
+    else if (w.isStoreDown || w.failStore(value, isRead)) {
+      w.isStoreDown = true
+      throw new Error('the store is locked')
+    }
+  }
+  on('store.get', (_: unknown, e: any) => {
+    if (e.isVersioned) locks(undefined, true)
+    return { value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }
+  })
   on('store.set', (_: unknown, e: any) => {
+    locks(e.value, false)
     if (e.ifVersion !== undefined && w.missedWrites > 0) {
       w.missedWrites -= 1
       w.versions[e.key] = (w.versions[e.key] ?? 0) + 1
@@ -3975,6 +3996,388 @@ test('the cockpit writes no file and runs no process in a run either', async ($,
   await turn($, w, READY, 'answer', () => builds(w))
   await turn($, w, 'Auto run stopped: x')
   expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+})
+
+// ---- The auto run when the store is busy, and its backstop ----
+
+const COULD_NOT = 'dforge auto run stopped: the cockpit could not start its next step'
+const BUSY = "the cockpit's store is busy. Ask again."
+const always = () => true
+/** Fails the write of a record in one of these states, and all that follows. */
+const writing = (...states: (string | undefined)[]) => (value: any, isRead: boolean) => !isRead && states.includes(value?.['/repo']?.state)
+/** Past every try of a write that a timer makes. */
+const TRIES = 40_000
+/** The store answers again, and the next minute's beat has come. */
+async function storeIsBack(w: World) {
+  w.failStore = null
+  await w.clock.advance(MINUTE)
+}
+
+test('busy store: down for a moment, the relay still goes on, with one prompt and one clear', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  await turn($, w, READY, 'answer', () => builds(w))
+  await w.clock.advance(300)
+  expect(w.clears).toBe(1)
+  w.failStore = null
+  await w.clock.advance(5000)
+  expect([prompts(w), w.clears, record(w).state, record(w).owner, w.notices]).toEqual([[START_PROMPT, NEXT_PROMPT], 2, 'running', 'n2', []])
+})
+
+test('busy store: down for a moment, a nudge is sent once', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  await turn($, w, 'Done.')
+  await w.clock.advance(5000)
+  w.failStore = null
+  await w.clock.advance(30_000)
+  expect([w.prompts.length, record(w).nudged, record(w).state, w.notices]).toEqual([2, true, 'running', []])
+})
+
+test('busy store: at the judgement the run is stopped, the owner told at once, and the record follows', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  await turn($, w, READY, 'answer', () => builds(w))
+  await w.clock.advance(TRIES)
+  expect([w.clears, w.prompts.length, w.notices, w.line, record(w).state]).toEqual([1, 1, [COULD_NOT], COULD_NOT, 'running'])
+  // Plans says so too, though the record does not yet.
+  const pane = await paneOf($)
+  await pane.press({ key: 'pane-refresh' })
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('stopped')
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind, record(w).owner, w.notices.length, w.line]).toEqual(['stopped', 'cockpit', 'n1', 1, COULD_NOT])
+  await w.clock.advance(10 * MINUTE)
+  expect([w.clears, w.prompts.length, w.notices.length]).toEqual([1, 1, 1])
+})
+
+test("busy store: a limit keeps its reset, and a session's own stop its reason", async ($, on) => {
+  const w = await started($, on)
+  const resetsAt = w.clock.now() + 4 * HOUR
+  w.limits = [{ kind: 'five_hour', percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() }]
+  w.failStore = always
+  await turn($, w, 'You have hit your limit.', 'error')
+  await w.clock.advance(TRIES)
+  expect(w.notices.length).toBe(1)
+  expect(w.notices[0]).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in /)
+  await storeIsBack(w)
+  expect(record(w)).toMatchObject({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt, ending: { reason: 'error' } })
+})
+
+test('busy store: failing at the write of a stop, it is owed with its reason', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = writing('stopped')
+  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
+  await w.clock.advance(TRIES)
+  expect([w.notices, record(w).state]).toEqual([['dforge auto run stopped: Phase 3 needs the S3 key.'], 'running'])
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind, record(w).reason]).toEqual(['stopped', 'session', 'Phase 3 needs the S3 key.'])
+})
+
+test('busy store: a finished run stays finished', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  await turn($, w, 'Verified.', 'answer', () => {
+    w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
+  })
+  await w.clock.advance(TRIES)
+  expect(w.notices).toEqual(['dforge auto run finished'])
+  await storeIsBack(w)
+  expect([record(w).state, w.notices.length, w.prompts.length]).toEqual(['finished', 1, 1])
+})
+
+test('busy store: a prompt that does not go in stops the run all the same, at a nudge and at a retry', async ($, on) => {
+  const w = await started($, on)
+  w.dropPrompts = true
+  w.failStore = writing('stopped')
+  await turn($, w, 'Done.')
+  await w.clock.advance(TRIES)
+  expect(w.notices).toEqual([COULD_NOT])
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
+
+  w.stored.runs = { '/repo': { ...record(w), state: 'running', kind: undefined } }
+  w.dropPrompts = false
+  await turn($, w, '', 'error')
+  w.dropPrompts = true
+  w.failStore = always
+  await w.clock.advance(MINUTE + TRIES)
+  expect(w.notices).toEqual([COULD_NOT, COULD_NOT])
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
+})
+
+test("busy store: right after the relay's clear the run is stopped, and the cleared conversation says how to go on", async ($, on) => {
+  const w = await started($, on)
+  w.onClear = async () => void (w.failStore = always)
+  await turn($, w, READY, 'answer', () => builds(w))
+  await w.clock.advance(TRIES)
+  expect([w.clears, w.prompts.length, w.line]).toEqual([2, 1, undefined])
+  expect(w.notices).toEqual([`${COULD_NOT}. Go on with /dforge:cockpit run.`])
+  await storeIsBack(w)
+  expect(record(w)).toMatchObject({ state: 'stopped', kind: 'cockpit', owner: 'n1', phasesDone: 2, leftFiles: [] })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).owner, w.prompts.length]).toEqual(['running', 'n3', 2])
+})
+
+test('busy store: a first start says so, before its clear and after it, and leaves no record', async ($, on) => {
+  const w = await runSession($, on)
+  w.failStore = always
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await w.clock.advance(TRIES)
+  expect([w.toasts, w.clears, record(w)]).toEqual([[`Auto run not started: ${BUSY}`], 0, null])
+  await storeIsBack(w)
+  expect([w.clears, record(w)]).toEqual([0, null])
+
+  w.onClear = async () => void (w.failStore = always)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await w.clock.advance(TRIES)
+  expect([w.clears, w.prompts, w.notices, w.line]).toEqual([1, [], [`Auto run not started: ${BUSY}`], undefined])
+  await storeIsBack(w)
+  expect(record(w)).toBe(null)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
+})
+
+const STOPPED_AT_CAP = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, planned: 3, sessions: [{ id: 'gone' }, { id: 'g2' }], phasesDone: 0, head: 'aaa', retries: 0, nudged: false, state: 'stopped', kind: 'cap', cap: 2, leftFiles: ['src/half.ts'], ownerFiles: ['src/a.ts'] }
+
+for (const [what, fails] of [
+  ['after its clear', (w: World) => (w.onClear = async () => void (w.failStore = always))],
+  ['after a refused clear', (w: World) => ((w.failClears = 2), (w.failStore = writing('stopped')))],
+] as [string, (w: World) => unknown][]) {
+  test(`busy store: Go on, ${what}, puts the stopped run back as it was`, async ($, on) => {
+    const w = await runSession($, on, { status: changed('src/a.ts', 'src/half.ts') })
+    w.stored.runs = { '/repo': STOPPED_AT_CAP }
+    const pane = await asked($, w)
+    fails(w)
+    await pane.press({ key: 'run-fresh' })
+    await w.clock.advance(SETTLE + TRIES)
+    expect([w.prompts, [...w.notices, ...w.toasts]]).toEqual([[], [`Auto run not started: ${BUSY}`]])
+    expect(record(w).state).toBe('running')
+    await storeIsBack(w)
+    expect(record(w)).toEqual(STOPPED_AT_CAP)
+  })
+}
+
+test('busy store: New session submits its prompt all the same, and the run it left is stopped', async ($, on) => {
+  const w = await started($, on)
+  await picks($, w, 'New session')
+  w.failStore = always
+  await turn($, w, 'The cockpit starts it.')
+  await w.clock.advance(TRIES)
+  expect([w.clears, prompts(w).at(-1), w.line]).toEqual([2, `Build ${D1} (dforge:using-dforge).`, undefined])
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cleared'])
+})
+
+test('busy store: Stop and Dismiss say that they did not, by key and by command', async ($, on) => {
+  const w = await started($, on)
+  const pane = await paneOf($)
+  const refuses = async (word: string) => {
+    w.failStore = always
+    const told = answered($, 'stop')
+    await w.clock.advance(5000)
+    expect(await told).toBe(`Not ${word}: ${BUSY}`)
+    const pressed = pane.press({ key: word === 'stopped' ? 'run-stop' : 'run-dismiss' })
+    await w.clock.advance(5000)
+    await pressed
+    expect(w.toasts.at(-1)).toBe(`Not ${word}: ${BUSY}`)
+    w.failStore = null
+  }
+  await pane.press({ key: 'pane-refresh' })
+  await w.clock.advance(1000)
+  await refuses('stopped')
+  expect(record(w).state).toBe('running')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  await w.clock.advance(1000)
+  await refuses('dismissed')
+  expect(record(w).state).toBe('stopped')
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+})
+
+test('busy store: a run that begins to wait for its owner tells them after a minute, and the record follows', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  w.failStore = always
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(MINUTE)
+  expect(w.notices).toEqual(['dforge auto run waits for you: a permission prompt is open'])
+  w.failStore = null
+  await w.clock.advance(2 * MINUTE)
+  expect([record(w).state, record(w).waitingFor, w.notices.length]).toEqual(['waiting', 'permission prompt', 1])
+})
+
+test('busy store: a waiting that busy overtakes while its write waits does not land after it', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  w.failStore = always
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(50)
+  await says($, w, 'busy')
+  w.failStore = null
+  await w.clock.advance(5000)
+  expect([record(w).state, record(w).waitingFor, w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3'])
+})
+
+test('busy store: a turn begun while the judgement waits is judged in its place', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  await turn($, w, 'Done.')
+  await says($, w, 'busy')
+  await mainStep($)
+  w.failStore = null
+  await w.clock.advance(TRIES)
+  expect([w.prompts.length, record(w).nudged, w.notices]).toEqual([1, false, []])
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('busy store: what the owner types into the cleared conversation while the join waits does not keep the session out', async ($, on) => {
+  const w = await started($, on)
+  w.onClear = async () => void (w.failStore = always)
+  await turn($, w, READY, 'answer', () => builds(w))
+  await says($, w, 'busy')
+  await mainStep($)
+  w.failStore = null
+  await w.clock.advance(TRIES)
+  expect([record(w).state, record(w).owner, prompts(w).at(-1), w.notices]).toEqual(['running', 'n2', NEXT_PROMPT, []])
+})
+
+/** A run whose stop is owed: the store is down, and the owner was told. */
+async function owesStop($: any, on: any, given: Given = {}) {
+  const w = await started($, on, given)
+  w.failStore = always
+  await turn($, w, 'Done.')
+  await w.clock.advance(TRIES)
+  expect(w.notices).toEqual([COULD_NOT])
+  return w
+}
+
+test('owed stop: a turn the owner types then is not judged as a live run', async ($, on) => {
+  const w = await owesStop($, on)
+  await ownerTypes($)
+  await says($, w, 'busy')
+  // The step waits for what the owner changed to be written, which takes a few tries.
+  const stepping = mainStep($)
+  await w.clock.advance(5000)
+  await stepping
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE + TRIES)
+  expect([w.clears, w.prompts.length]).toEqual([1, 1])
+  await storeIsBack(w)
+  expect([record(w).state, record(w).kind, w.clears, w.notices.length]).toEqual(['stopped', 'cockpit', 1, 1])
+})
+
+test('owed stop: a Go on after it is not stopped by it, and refused while the store is down', async ($, on) => {
+  const w = await owesStop($, on)
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE + TRIES)
+  expect([w.toasts.at(-1), w.clears]).toEqual([`Auto run not started: ${BUSY}`, 1])
+  w.failStore = null
+  await answered($, 'run')
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).owner, w.prompts.length]).toEqual(['running', 'n2', 2])
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(5 * MINUTE)
+  expect([record(w).state, record(w).owner]).toEqual(['running', 'n2'])
+})
+
+test("owed stop: another session's record is left alone", async ($, on) => {
+  const w = await owesStop($, on)
+  w.stored.runs = { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } }
+  await storeIsBack(w)
+  expect([record(w).state, record(w).owner]).toEqual(['running', 'else'])
+})
+
+test("owed stop: a file changed between the notice and the write is the owner's", async ($, on) => {
+  const w = await owesStop($, on, { status: changed() })
+  w.status = changed('src/mine.ts')
+  await storeIsBack(w)
+  expect(record(w)).toMatchObject({ state: 'stopped', leftFiles: [] })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles).toEqual(['src/mine.ts'])
+})
+
+test('owed stop: when its files cannot be listed the record gets no list later either', async ($, on) => {
+  const w = await started($, on)
+  w.failStore = always
+  w.status = { unknown: 'git failed' }
+  await turn($, w, 'Done.')
+  await w.clock.advance(TRIES)
+  w.status = changed('src/mine.ts')
+  await storeIsBack(w)
+  await w.clock.advance(MINUTE)
+  expect([record(w).state, record(w).leftFiles]).toEqual(['stopped', undefined])
+})
+
+test('backstop: a run that nothing moves any more is stopped after two minutes', async ($, on) => {
+  // Its prompt went in, and no turn came of it.
+  const w = await started($, on)
+  await w.clock.advance(MINUTE)
+  expect(record(w).state).toBe('running')
+  await w.clock.advance(2 * MINUTE)
+  expect([record(w).state, record(w).kind, w.notices]).toEqual(['stopped', 'cockpit', [COULD_NOT]])
+})
+
+test('backstop: a step whose repository never answers is given up after five minutes, told at once, and Go on works', async ($, on) => {
+  const w = await started($, on)
+  let answers = () => {}
+  w.hold = new Promise(resolve => (answers = resolve))
+  await turn($, w, READY, 'answer', () => builds(w))
+  await w.clock.advance(4 * MINUTE)
+  expect([record(w).state, w.notices]).toEqual(['running', []])
+  await w.clock.advance(2 * MINUTE)
+  expect([record(w).state, record(w).kind, record(w).leftFiles, w.notices]).toEqual(['stopped', 'cockpit', undefined, [COULD_NOT]])
+  await w.clock.advance(MINUTE)
+  w.hold = null
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, w.prompts.length]).toEqual([2, 'running', 2])
+  // What the old step still hears carries nothing out.
+  answers()
+  await w.clock.advance(5000)
+  expect([w.clears, record(w).owner, w.prompts.length]).toEqual([2, 'n2', 2])
+})
+
+test('backstop: a run that waits for its owner, for a turn or for background work is left', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(10 * MINUTE)
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(10 * MINUTE)
+  expect(record(w).state).toBe('waiting')
+  await says($, w, 'busy')
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  await w.clock.advance(15 * MINUTE)
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
+})
+
+test('backstop: a retry that a turn cancelled holds it no longer', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, '', 'error')
+  await turn($, w, 'Done.')
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 2])
+  await w.clock.advance(4 * MINUTE)
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
 })
 
 // ---- The auto run in the pane: R1–R7 against the mockups, at 56 and 40 ----
