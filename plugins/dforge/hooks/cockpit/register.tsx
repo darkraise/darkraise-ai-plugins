@@ -1306,7 +1306,7 @@ type Held = { root: string; owner: string; plan: string }
  * stopped run is of; `left`: which uncommitted files are its session's, by the
  * owner's word, when that session left no list (D7).
  */
-type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string; left: string[] | null }
+type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number }
 
 // Whether a person is at a terminal's prompt here: only there can a mod clear the conversation.
 let isTerminal = false
@@ -1456,14 +1456,14 @@ async function headAt($: any, at: string, last: string | null): Promise<string |
   return typeof copy?.revision === 'string' ? copy.revision : last
 }
 
-/** What else is in an untracked folder that holds the plan: its files, and the folders beside the plan's own. */
-async function besidePlan($: any, at: string, folder: string, plan: string): Promise<string[]> {
+/** What is in an untracked folder that holds a file named by itself: its files, and the folders beside those that do too. */
+async function entriesOf($: any, at: string, folder: string, isHolder: (path: string) => boolean): Promise<string[]> {
   const base = folder.replace(/\/$/, '')
   const paths: string[] = []
   for (const one of await $.fs.list(`${at}/${base}`)) {
     const path = `${base}/${one.name}`
     if (one.kind !== 'dir') paths.push(path)
-    else if (holdsPlan(path, plan)) paths.push(...(await besidePlan($, at, path, plan)))
+    else if (isHolder(path)) paths.push(...(await entriesOf($, at, path, isHolder)))
     else paths.push(`${path}/`)
   }
   return paths
@@ -1502,8 +1502,11 @@ async function filesIn($: any, at: string, folder: string): Promise<string[]> {
  * The uncommitted files that are not the plan's own (D13); null when they
  * cannot be read. Git names an untracked folder alone: here it is named by the
  * files in it, so that none of the owner's hides behind one of the run's (D7).
+ * One too big for that is named by its entries when a `known` file is in it: the
+ * record names that file, and the two are compared by name.
  */
-async function uncommittedAt($: any, at: string, plan: string): Promise<Uncommitted | null> {
+async function uncommittedAt($: any, at: string, plan: string, known: readonly string[] = []): Promise<Uncommitted | null> {
+  const isHolder = (path: string) => [plan, ...known].some(one => holdsPlan(path, one))
   try {
     const { changes } = await $.vcs.status({ path: at })
     if (!Array.isArray(changes)) return null
@@ -1516,7 +1519,7 @@ async function uncommittedAt($: any, at: string, plan: string): Promise<Uncommit
         const named = (listed ?? []).filter(one => one.startsWith(path))
         const files = named.length > 0 ? named : await filesIn($, at, path).catch(() => [])
         if (files.length > 0 && files.length <= FOLDER_LISTED) return files
-        if (holdsPlan(path, plan)) return besidePlan($, at, path, plan)
+        if (isHolder(path)) return entriesOf($, at, path, isHolder)
         if (files.length > 0) folders[path] = files.length
         return [path]
       }),
@@ -1531,7 +1534,7 @@ async function uncommittedAt($: any, at: string, plan: string): Promise<Uncommit
   }
 }
 
-const ownerFilesAt = async ($: any, at: string, plan: string): Promise<string[] | null> => (await uncommittedAt($, at, plan))?.files ?? null
+const ownerFilesAt = async ($: any, at: string, plan: string, known: readonly string[] = []): Promise<string[] | null> => (await uncommittedAt($, at, plan, known))?.files ?? null
 
 /** The uncommitted files as a run's session leaves off: listed once, for what is there later may be the owner's. */
 function listLeft($: any, at: string, owner: string, plan: string, limitMs: number): Promise<string[] | null> {
@@ -1568,7 +1571,7 @@ async function takeEdits($: any): Promise<void> {
   const isDue = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner && run.leftFiles !== undefined
   const run = await readRun($, at)
   if (!isDue(run)) return
-  const changes = await ownerFilesAt($, at, run.plan)
+  const changes = await ownerFilesAt($, at, run.plan, run.leftFiles)
   if (changes === null) return
   await changeRun($, at, now => {
     if (!isDue(now)) return undefined
@@ -2173,13 +2176,18 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return refuse(mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return refuse(TURN_ELSEWHERE)
-  const changes = await ownerFilesAt($, at, before.plan)
+  const changes = await ownerFilesAt($, at, before.plan, [...(before.leftFiles ?? []), ...(due.left ?? [])])
   if (changes === null) return refuse(NO_CHANGES)
   if (isOver()) return
   // Whose the files are is the list's to say, or the owner's: with neither nothing is guessed (D7).
-  const isAnswered = before.leftFiles === undefined && due.left !== null
-  if (before.leftFiles === undefined && !isAnswered && !isHeld(before, at)) return refuse('its files are no longer as you were asked. Ask again.')
-  const going = withOwnerEdits(isAnswered ? { ...before, leftFiles: due.left! } : before, changes)
+  // Their answer holds against a list that came after the question, but not for a session that came after it.
+  const isAnswered = due.left !== null
+  const isOther = isAnswered && before.sessions.length !== due.sessions
+  if (isOther || (before.leftFiles === undefined && !isAnswered && !isHeld(before, at))) return refuse('its files are no longer as you were asked. Ask again.')
+  const answered = isAnswered ? { ...before, leftFiles: due.left! } : before
+  const going = withOwnerEdits(answered, changes)
+  // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
+  const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
   const from: CockpitRun = isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
@@ -2199,7 +2207,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     at,
     (now, time) => {
       hasClaimed = !isOver() && now?.state === 'stopped' && now.owner === before.owner && (isHeld(now, at) || !isTurnElsewhere(now, time))
-      return hasClaimed ? { ...before, ownerFiles: going.ownerFiles, state: 'running', owner: current, stampedAt: time } : undefined
+      return hasClaimed ? { ...undone, ownerFiles: going.ownerFiles, state: 'running', owner: current, stampedAt: time } : undefined
     },
     PATIENT_WAITS,
   )
@@ -2209,12 +2217,12 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     from,
     note: plan?.note ?? null,
     join: (_, time, session) => advance(going, { act: 'fresh' }, time, { session }),
-    undone: before,
-    putBack: () => before,
+    undone,
+    putBack: () => undone,
     words: `Auto run not started: ${STORE_BUSY}`,
   })
-  if (isOn || !(await unclaim($, at, current, before))) return
-  if (held !== null) await showRun($, before)
+  if (isOn || !(await unclaim($, at, current, undone))) return
+  if (held !== null) await showRun($, undone)
   await notStarted($, NOT_CLEARED)
 }
 
@@ -2442,7 +2450,7 @@ async function pressRun($: any, label: string): Promise<void> {
     if (label === 'Start') return wishFor($, { kind: 'start', plan: ask.plan, isPicked: false, from: null })
     // What is uncommitted and was not shown came after the question: it is the owner's.
     const left = ask.unlisted === null ? null : label === "The run's work" ? ask.unlisted : []
-    return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root, left })
+    return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root, left, sessions: ask.sessions })
   }
   const said = await askRun($)
   if (said !== OPENED) await $.ui.toast(said)

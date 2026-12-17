@@ -178,23 +178,34 @@ export function goOn(run, { isTurnRunning, isSessionOpen }) {
   return { here: isSessionOpen && !FRESH_ONLY.includes(run.kind), fresh: true };
 }
 
+const folderOf = file => (file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : file);
+
 // The owner's files as a prompt names them: past 100, their folders.
 function filesText(files) {
   const clean = files.map(withoutControls);
   if (clean.length <= FILES) return clean.join(', ');
-  const folders = [...new Set(clean.map(file => (file.includes('/') ? file.slice(0, file.lastIndexOf('/') + 1) : file)))];
+  const folders = [...new Set(clean.map(folderOf))];
   const more = folders.length - FILES;
   return `everything uncommitted under ${folders.slice(0, FILES).join(', ')}${more > 0 ? ` and ${more} more folders` : ''}`;
 }
 
-const ownersLine = files => `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.`;
+// `left` is what the stopped session left: where the owner's files are named by their folders, its own in there are named apart.
+function ownersLine(files, left = []) {
+  const theirs = new Set(files);
+  const folders = files.length > FILES ? [...new Set(files.map(folderOf))] : [];
+  const own = left.filter(file => !theirs.has(file) && folders.some(folder => isIn(file, folder)));
+  const but = own.length === 0 ? '' : ` Not among them: ${own.slice(0, FILES).map(withoutControls).join(', ')}${own.length > FILES ? ` and ${own.length - FILES} more` : ''}, which the last session of this run left.`;
+  return `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.${but}`;
+}
+
+const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
 
 /** What is uncommitted `now` and the record names neither as its session's nor as the owner's. */
 export function unknownFiles(run, now) {
   const known = [...(run.leftFiles ?? []), ...run.ownerFiles];
   const files = new Set(known);
   const folders = known.filter(path => path.endsWith('/'));
-  return now.filter(path => !files.has(path) && !folders.some(folder => path.startsWith(folder)));
+  return now.filter(path => !files.has(path) && !folders.some(folder => isIn(path, folder)));
 }
 
 /**
@@ -205,7 +216,6 @@ export function unknownFiles(run, now) {
  */
 export function withOwnerEdits(run, now) {
   // A folder too big to list is named for the files in it: either way it is the same change.
-  const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
   const isHeld = path => now.some(one => one === path || isIn(path, one) || isIn(one, path));
   const still = run.ownerFiles.filter(isHeld);
   if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
@@ -223,7 +233,7 @@ export function freshPrompt(run, note) {
       : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`,
   ];
   if (run.ownerFiles.length > 0) {
-    rows.push(ownersLine(run.ownerFiles));
+    rows.push(ownersLine(run.ownerFiles, run.leftFiles));
   }
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
     rows.push(
@@ -334,7 +344,7 @@ const KINDS = {
 /** The prompt that goes on in the stopped session; `edits` is what the owner changed since. */
 export function herePrompt(run, edits = []) {
   const line = `Go on with the auto run. What stopped it was: ${KINDS[run.kind] ?? 'unknown'}.`;
-  return edits.length === 0 ? line : `${line}\n${ownersLine(edits)}`;
+  return edits.length === 0 ? line : `${line}\n${ownersLine(edits, run.leftFiles)}`;
 }
 
 const LIMITS = { five_hour: '5-hour limit', seven_day: '7-day limit' };
