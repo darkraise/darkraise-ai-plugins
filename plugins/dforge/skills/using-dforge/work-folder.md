@@ -5,9 +5,9 @@ One piece of work has one folder, one plan, one branch and one handoff note.
 ## The folder
 
 `docs/dforge/work/<YYYY-MM-DD-HHMM>-<short-name>/` under the repository root.
-Its name is the work's name, `<piece>`, everywhere: the date and time, read
-from the clock by a command (`date +%Y-%m-%d-%H%M`), then two to four words of
-the request in `a-z0-9-`. Make it with its first file: `mkdir -p
+Its name is `<piece>` everywhere, its date and time too, and a branch or a
+worktree takes it whole: the date and time, read from the clock by a command
+(`date +%Y-%m-%d-%H%M`), then two to four words of the request in `a-z0-9-`. Make it with its first file: `mkdir -p
 docs/dforge/work`, then the folder itself without `-p`. When that fails on a
 taken name add `-2`: two sessions never share a folder. Its files, each only
 when it is needed:

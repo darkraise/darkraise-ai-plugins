@@ -1,8 +1,8 @@
 # A plan in a worktree of its own
 
-`<piece>` is the work's name, as
-[work-folder.md](../using-dforge/work-folder.md) gives it. The plan's files are
-its whole folder; for a plan in `docs/dforge/plans/`, the plan and everything
+`<piece>` is the name of the work's folder, its date and time too
+([work-folder.md](../using-dforge/work-folder.md)). The plan's files are its
+folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot: another plan's name may start the same.
 The main checkout is the first line of `git worktree list`. A worktree stands
 under it, also one made from another worktree.
@@ -19,12 +19,12 @@ under it, also one made from another worktree.
    under `**Approved:**` in the plan, the path always relative to the main
    checkout, note in its Log the branch and the checkout it was made from, and
    copy the plan's files to the same folder in the worktree, its
-   note and `.gitignore` too. Write the copied note's `**Where:**` line anew. The
+   note and `.gitignore` too. Write the copied note's `**Where:**` line anew. This
    copy is the live plan now; the old one points at it.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
-   worktree its own ports, database and data folder in its copy. Name to the
-   owner what cannot be doubled: only one checkout runs it at a time.
+   worktree its own ports, database and data folder in its copy. Name what
+   cannot be doubled: only one checkout runs it at a time.
 4. `EnterWorktree` with the folder's path. On a host without it, or where it
    refuses, give the owner the folder and the line to start there, `Build <the
    plan's path> (dforge:using-dforge).`
@@ -35,7 +35,7 @@ Commit nothing on the owner's branch. Tell them their uncommitted changes stay
 behind. When step 1 itself fails, remove nothing: a folder or branch of
 that name may hold work. When a later step fails, take back the lines, the
 Log's too, the folder (`git worktree remove --force <folder>`) and the branch (`git branch -d
-dforge/<piece>`, or `-D`: it has no commit of its own yet). Say what failed and
+dforge/<piece>`, or `-D`: it has no commit yet). Say what failed and
 stop: it is not built in the main checkout instead.
 
 ## Close it
