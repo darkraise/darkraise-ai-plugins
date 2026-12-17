@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, currentPhase, phaseWords, planName, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, currentPhase, namesNote, phaseWords, pieceName, placeOf, sessionOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -89,8 +89,9 @@ const STOPPED = /^Auto run stopped:\s*(.*)$/;
 // Markdown's bold, and not the two stars of a glob.
 const BOLD = /(^|[\s(["'])\*\*(?=\S)([^*]*[^\s*])\*\*(?!\w)/g;
 
-/** The prompt that starts the next session: the note's path and its first next `step`, whole. */
-export function handoffPrompt(path, step) {
+/** The prompt that starts the next session: the note's full path, so that it means one file wherever it is pasted (D18), and its first next `step`, whole. */
+export function handoffPrompt(note, step) {
+  const path = note.replace(/\\/g, '/');
   const words = withoutControls((step ?? '').replace(/\s+/g, ' ')).split(' ').filter(Boolean).join(' ').replace(BOLD, '$1$2');
   return words === '' ? `Continue from ${path}` : `Continue from ${path}: ${words.replace(/\.$/, '')}.`;
 }
@@ -98,7 +99,7 @@ export function handoffPrompt(path, step) {
 /** Whether an answer's last line is the prompt for the note at `path`. */
 export function hasPrompt(answer, path) {
   const [last] = lastLines(answer);
-  return last.includes('Continue from ') && last.includes(path.split('/').pop());
+  return last.includes('Continue from ') && namesNote(last, path);
 }
 
 // The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
@@ -239,19 +240,23 @@ export function freshPrompt(run, note) {
 export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
 
 const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new' };
-const PLACES = { 'This checkout': false, 'New worktree': true };
+// Where another plan is being built in the checkout, Not now stands in the place of This checkout (D15).
+const PLACES = { 'This checkout': false, 'New worktree': true, 'Not now': null };
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
 const labelOf = label => String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim();
 const pickOf = label => PICKS[labelOf(label)];
 
 const buildQuestion = input => input?.questions?.find(one => one.header === 'Build' && one.options?.every(option => pickOf(option.label) !== undefined));
-// Whether the second question, where to build, was answered with a worktree (D16): false when it was not asked, undefined for words of the owner's own.
+// Whether the second question, where to build, was answered with a worktree (D16): false when it was not asked, null for Not now, undefined for words of the owner's own.
 function isWorktreePicked(input, result) {
   const asked = input.questions.find(one => one.header === 'Where');
   return asked === undefined ? false : PLACES[labelOf(result.answers[asked.question])];
 }
 // An answer the dialog gave itself, or one that only opens a follow-up, is no pick.
 const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs === undefined && !result.followUp;
+
+// A plan's path in either layout, at the end of one that may begin anywhere.
+const PLAN_PATH = /^(?:.*\/)?(docs\/dforge\/(?:plans\/[^/]+\.md|work\/(?!\.+\/)[^/]+\/plan\.md))$/;
 
 /**
  * What the owner picked in the start question (D14): an auto run or a new
@@ -262,11 +267,11 @@ export function startPick(input, result) {
   const asked = buildQuestion(input);
   if (asked === undefined || !isAnswered(result)) return null;
   const path = /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
-  const name = path === undefined ? undefined : /^(?:.*\/)?docs\/dforge\/plans\/([^/]+\.md)$/.exec(path)?.[1];
+  const plan = path === undefined ? undefined : PLAN_PATH.exec(path)?.[1];
   const pick = pickOf(result.answers[asked.question]);
   const isWorktree = isWorktreePicked(input, result);
-  if (name === undefined || pick === undefined || pick === 'here' || isWorktree === undefined) return null;
-  return { pick, plan: `${PLANS_FOLDER}/${name}`, isWorktree };
+  if (plan === undefined || pick === undefined || pick === 'here' || typeof isWorktree !== 'boolean') return null;
+  return { pick, plan, isWorktree };
 }
 
 /**
@@ -275,38 +280,43 @@ export function startPick(input, result) {
  * the owner is told. Null when there is none.
  */
 export function missedPick(input, result) {
-  if (!isAnswered(result) || startPick(input, result) !== null) return null;
+  if (!isAnswered(result) || startPick(input, result) !== null || isWorktreePicked(input, result) === null) return null;
   for (const one of input?.questions ?? []) {
     const pick = pickOf(result.answers[one.question]);
-    if ((pick === 'auto' || pick === 'new') && (one.header === 'Build' || String(one.question).includes(PLANS_FOLDER))) return pick;
+    if ((pick === 'auto' || pick === 'new') && (one.header === 'Build' || [PLANS_FOLDER, WORK_FOLDER].some(folder => String(one.question).includes(folder)))) return pick;
   }
   return null;
 }
 
-/** What a plan built in a worktree answers to a start from another checkout (UX-8); null for one built here. */
-export function standsWords({ stands, worktree, path }) {
-  if (stands === 'gone') return `Its worktree is gone: say Continue ${planName(path)}.`;
-  return stands === 'elsewhere' ? `Built in ${worktree}: start it there.` : null;
+/** What a plan built elsewhere answers to a start from this checkout (UX-1, UX-8); null for one built here. */
+export function standsWords({ stands, worktree, branch = null, path }) {
+  if (stands === 'gone') return `Its worktree is gone: say Continue ${pieceName(path)}.`;
+  if (stands !== 'elsewhere') return null;
+  return branch === null ? `Built in ${worktree}: start it there.` : `Built on ${withoutControls(branch)}: start it there.`;
 }
 
+// What a second start in a checkout is refused with (U3): `blocker` is the title of the plan being built in it.
+const blockedWords = blocker => (blocker === null ? null : `"${withoutControls(blocker)}" is being built in this checkout. Build this one in a worktree, or finish or close that one first.`);
+
 /** Why no session can build a plan here, however it is started; null when one can. */
-export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : standsWords(plan));
+export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : (standsWords(plan) ?? blockedWords(plan.blocker ?? null)));
 
 /**
  * Why a first auto run cannot start on a plan, in the command's words (UX-1);
  * null when it can. `building` is the phases marked so: a run would take the
  * half-built files for the owner's (D5).
  */
-export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building, stands, worktree }) {
+export function cannotRun({ isTerminal, path, approved, isClosed, hasReport, building, stands, worktree, branch = null, blocker = null }) {
   if (!isTerminal) return 'Only in the terminal.';
-  const why = cannotBuild({ isClosed, stands, worktree, path });
+  const why = cannotBuild({ isClosed, stands, worktree, branch, path });
   if (why !== null) return why;
   if (approved === null) return 'Not approved.';
   if (hasReport) return 'It has a report.';
+  if (blocker !== null) return blockedWords(blocker);
   if (building.length === 0) return null;
   const words = phaseWords(building);
   const [are, them] = building.length === 1 ? ['is', 'it'] : ['are', 'them'];
-  return `${words[0].toUpperCase()}${words.slice(1)} ${are} half built: finish ${them}, or say Continue ${planName(path)}.`;
+  return `${words[0].toUpperCase()}${words.slice(1)} ${are} half built: finish ${them}, or say Continue ${pieceName(path)}.`;
 }
 
 const MODES = { plan: 'Plan mode cannot build.', dontAsk: 'dontAsk mode denies what needs a prompt.' };
@@ -317,10 +327,11 @@ export const modeRefusal = mode => (Object.hasOwn(MODES, mode ?? '') ? `${MODES[
 /** Whether a changed path is a folder the plan is in: git names an untracked folder, not what it holds. */
 export const holdsPlan = (path, plan) => plan.startsWith(`${path.replace(/\/$/, '')}/`);
 
-/** The files with uncommitted changes, the plan and its own files aside: the sessions write those (D13). */
+/** The files with uncommitted changes, the plan and its piece's own files aside: the sessions write those (D13). */
 export function ownerFilesOf(changes, plan) {
-  const stem = plan.replace(/\.md$/, '.');
-  return (changes ?? []).map(one => one.path).filter(path => path !== plan && !path.startsWith(stem));
+  const { folder, isOld } = placeOf(plan);
+  const own = isOld ? plan.replace(/\.md$/, '.') : `${folder}/`;
+  return (changes ?? []).map(one => one.path).filter(path => path !== plan && !path.startsWith(own));
 }
 
 const KINDS = {

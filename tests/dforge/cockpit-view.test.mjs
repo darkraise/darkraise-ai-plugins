@@ -345,6 +345,40 @@ test('P3: a worktree whose path does not fit beside the words has a row of its o
   assert.ok(rows.includes('⌂ built in a worktree') && rows.includes(`  ${folder}`), rows.join('\n'));
 });
 
+const STUDIO = 'docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md';
+const builtOn = (branch, worktree = null) => D1.replace('# Export orders to CSV', '# Studio roadmap')
+  .replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-17\n**Branch:** ${branch}${worktree === null ? '' : `\n**Worktree:** ${worktree}`}`);
+
+test("U1, U2: a plan whose branch is not this checkout's names it, and its worktree by its last part", () => {
+  assertState('U1', width => ({ cards: [plans(builtOn('feat/gamed-studio'), width, { path: STUDIO, stands: 'elsewhere' })] }));
+  assertState('U2', width => ({ cards: [plans(builtOn('dforge/2026-12-17-1905-studio-roadmap', '.claude/worktrees/2026-12-17-1905-studio-roadmap'), width, { path: STUDIO, stands: 'elsewhere' })] }));
+});
+
+test('U1: a branch longer than a row goes on in the next one, whole, broken after a slash or a dash', () => {
+  const branch = `feature/team-orders/export-of-every-order-to-csv-and-${'x'.repeat(40)}`;
+  for (const [, width] of SIZES) {
+    const rows = plans(builtOn(branch), width, { path: STUDIO, stands: 'elsewhere' }).rows.map(text);
+    const from = rows.indexOf('⌂ built on') + 1;
+    const to = rows.indexOf('  not the branch of this checkout');
+    assert.ok(from > 0 && to > from, rows.join('\n'));
+    assert.equal(rows.slice(from, to).map(row => row.slice(2)).join(''), branch);
+    assert.match(rows[from], /[/-]$/);
+  }
+});
+
+test('a piece is named by its folder, cut in its date when it does not fit and never at its end', () => {
+  const path = 'docs/dforge/work/2026-12-17-1905-export-every-single-order/plan.md';
+  const drawn = (width, over = {}) => plans(D1, width, { path, ...over }).rows.map(text);
+  assert.equal(drawn(52)[1], '2026-12-17-1905-export-every-single-order');
+  assert.equal(drawn(36)[1], '…2-17-1905-export-every-single-order');
+  const report = parseReport(REPORT_TEXT);
+  assert.ok(!drawn(52, { report, reportPath: path.replace('plan.md', 'verify.md') }).some(row => row.includes('verify.md')), "the piece's own report needs no path");
+  const error = plansCard({ plan: null, path, note: null, error: 'unreadable', last: null }, 36).rows.map(text)[0];
+  assert.ok(error.startsWith('× …') && error.endsWith('every-single-order: unreadable'), error);
+  const gone = plans(builtOn('dforge/x', '.claude/worktrees/2026-12-17-1905-export-every-single-order'), 36, { path, stands: 'gone' }).rows.map(text);
+  for (const row of gone.slice(-3).filter(one => one.includes('export'))) assert.match(row, /every-single-order$/);
+});
+
 test('P4, P4b: a closed plan says when and why, with its report and without one', () => {
   assertState('P4', width => ({
     cards: [plans(closedAs(D3a, '2026-12-14 — accepted with 1 gap'), width, { report: FAILED_GATE, reportPath: VERIFY_PATH })],

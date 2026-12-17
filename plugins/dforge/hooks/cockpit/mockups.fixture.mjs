@@ -117,6 +117,22 @@ export default {
    {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["worktree gone", "yellow bold"], [" · ", "d"], ["approved", "d"]], "collapsed": false, "rows": [[["Export orders to CSV", "bold"]], [["…/2026-12-10-export-csv.md", "d"]], [["≡ ", "blue"], ["6 asks", ""]], [["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["────────────────────────────────────", "magenta-rule"]], [["▲ ", "yellow bold"], ["its worktree is gone", "yellow bold"]], [["  .claude/worktrees/export-csv", ""]], [["  Say: Continue", ""]], [["  2026-12-10-export-csv", ""]]]}
   ]
  },
+ "U1": {
+  "56": [
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["on another branch", "blue bold"], [" · ", "d"], ["approved 2026-12-17", "d"]], "collapsed": false, "rows": [[["Studio roadmap", "bold"]], [["2026-12-17-1905-studio-roadmap", "d"]], [["≡ ", "blue"], ["6 asks", ""], ["  ", ""], ["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["────────────────────────────────────────────────────", "magenta-rule"]], [["⌂ ", "blue"], ["built on", "blue"], [" feat/gamed-studio", ""]], [["  not the branch of this checkout", "d"]], [["  Its phases show where that branch is.", "d"]], [["  Merged or renamed? Say: Continue", ""]], [["  2026-12-17-1905-studio-roadmap", ""]]]}
+  ],
+  "40": [
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["on another branch", "blue bold"]], "collapsed": false, "rows": [[["Studio roadmap", "bold"]], [["2026-12-17-1905-studio-roadmap", "d"]], [["≡ ", "blue"], ["6 asks", ""]], [["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["────────────────────────────────────", "magenta-rule"]], [["⌂ ", "blue"], ["built on", "blue"], [" feat/gamed-studio", ""]], [["  not the branch of this checkout", "d"]], [["  Its phases show where that branch", "d"]], [["  is.", "d"]], [["  Merged or renamed? Say: Continue", ""]], [["  2026-12-17-1905-studio-roadmap", ""]]]}
+  ]
+ },
+ "U2": {
+  "56": [
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["in a worktree", "blue bold"], [" · ", "d"], ["approved 2026-12-17", "d"]], "collapsed": false, "rows": [[["Studio roadmap", "bold"]], [["2026-12-17-1905-studio-roadmap", "d"]], [["≡ ", "blue"], ["6 asks", ""], ["  ", ""], ["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["────────────────────────────────────────────────────", "magenta-rule"]], [["⌂ ", "blue"], ["built in a worktree on", "blue"]], [["  dforge/2026-12-17-1905-studio-roadmap", ""]], [["  …/2026-12-17-1905-studio-roadmap", ""]], [["  Its phases show in that checkout's cockpit.", "d"]]]}
+  ],
+  "40": [
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["in a worktree", "blue bold"], [" · ", "d"], ["approved", "d"]], "collapsed": false, "rows": [[["Studio roadmap", "bold"]], [["2026-12-17-1905-studio-roadmap", "d"]], [["≡ ", "blue"], ["6 asks", ""]], [["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["────────────────────────────────────", "magenta-rule"]], [["⌂ ", "blue"], ["built in a worktree on", "blue"]], [["  dforge/2026-12-17-1905-studio-", ""]], [["  roadmap", ""]], [["  …/2026-12-17-1905-studio-roadmap", ""]], [["  Its phases show in that checkout's", "d"]], [["  cockpit.", "d"]]]}
+  ]
+ },
  "P4": {
   "56": [
    {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["4 of 6 checked", "yellow bold"]], "collapsed": false, "rows": [[["Export orders to CSV", "bold"]], [["docs/dforge/plans/2026-12-10-export-csv.md", "d"]], [["≡ ", "blue"], ["6 asks", ""], ["  ", ""], ["◇ ", "magenta"], ["panel ", ""], ["3 fixed", "green"], [" · ", "d"], ["1 refuted", "gray"]], [["✓ ", "green bold"], ["closed 2026-12-14 · accepted with 1 gap", "green"]], [["────────────────────────────────────────────────────", "magenta-rule"]], [["4/4 ", "gray bold"], ["▰▰▰", "flow-0"], ["▰▰▰▰▰", "flow-1"], ["▰▰▰▰▰", "flow-2"], ["▰▰▰▰▰", "flow-3"], ["▰▰▰▰▰▰", "flow-4"], ["▰▰▰▰▰", "flow-5"], ["▰▰▰▰▰", "flow-6"], ["▰▰▰▰▰", "flow-7"], ["▰▰▰", "flow-8"], ["  100%", "flow-8 bold"]], [["✓ ", "green bold"], ["1 Parse the order query", "d"]], [["✓ ", "green bold"], ["2 Column mapping", "d"]], [["✓ ", "green bold"], ["3 Streaming writer", "d"]], [["✓ ", "green bold"], ["4 Download button", "d"]], [["✓ ", "green bold"], ["All phases built", "green"]], [["────────────────────────────────────────────────────", "green-rule"]], [["✓ verification report", "green bold"]], [["4/6 ", "gray bold"], ["▰▰▰", "flow-0"], ["▰▰▰▰▰", "flow-1"], ["▰▰▰▰▰", "flow-2"], ["▰▰▰▰▰", "flow-3"], ["▰▰▰▰▰▰", "flow-4"], ["▰▰▰▰", "flow-5"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   67%", "flow-5 bold"]], [["✓ ", "green bold"], ["4 done and checked", ""]], [["? ", "yellow bold"], ["1 not verified: ", "yellow"], ["5 Excel opens the file", ""]], [["× ", "red bold"], ["1 gap: ", "red"], ["6 Export over 1M rows", ""]], [["■ ", "blue"], ["gates ", ""], ["● ●", "green"], [" ×", "red bold"], ["  2 of 3 pass", "d"]]]}
@@ -379,10 +395,10 @@ export default {
  },
  "C11": {
   "56": [
-   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["none", "d"]], "collapsed": false, "rows": [[["No plan.", "d"]], [["▲ 3 plans in docs/plans are not read: dforge reads", "yellow"]], [["docs/dforge/plans only.", "yellow"]]]}
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["none", "d"]], "collapsed": false, "rows": [[["No plan.", "d"]], [["▲ 3 plans in docs/plans are not read: dforge reads", "yellow"]], [["docs/dforge only.", "yellow"]]]}
   ],
   "40": [
-   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["none", "d"]], "collapsed": false, "rows": [[["No plan.", "d"]], [["▲ 3 plans in docs/plans are not", "yellow"]], [["read: dforge reads docs/dforge/plans", "yellow"]], [["only.", "yellow"]]]}
+   {"kind": "card", "title": "Plans", "icon": "◆", "color": "magenta", "head": [["none", "d"]], "collapsed": false, "rows": [[["No plan.", "d"]], [["▲ 3 plans in docs/plans are not", "yellow"]], [["read: dforge reads docs/dforge only.", "yellow"]]]}
   ]
  },
  "T1": {

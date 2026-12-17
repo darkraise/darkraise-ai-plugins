@@ -155,6 +155,17 @@ test('an answer holds the prompt when its last line is one for that note', () =>
   for (const answer of ['', 'Done.', OLD_READY, `${line}\n\nLaunch it the same way as before.`, 'Continue from docs/dforge/plans/other.handoff.md: phase 2.']) assert.ok(!hasPrompt(answer, NOTE), answer);
 });
 
+test('D18, D19: the prompt names the note by its full path, and counts only when it is for that note', () => {
+  const work = piece => `docs/dforge/work/${piece}/handoff.md`;
+  const A = `D:/work/shop/${work('2026-12-17-1905-export')}`;
+  assert.equal(handoffPrompt(A, 'phase 3'), `Continue from ${A}: phase 3.`);
+  assert.equal(handoffPrompt(A.replaceAll('/', '\\'), 'phase 3'), `Continue from ${A}: phase 3.`);
+  assert.equal(handoffPrompt(`/home/dev/shop/${work('x')}`, null), `Continue from /home/dev/shop/${work('x')}`);
+  for (const line of [`Continue from ${A}: phase 3.`, `Continue from ${A.replaceAll('/', '\\')}: phase 3.`, `\`Continue from ${work('2026-12-17-1905-export')}: phase 3.\``]) assert.ok(hasPrompt(`Done.\n\n${line}`, A), line);
+  for (const line of [`Continue from ${work('2026-12-18-0900-import')}: phase 3.`, 'Continue from handoff.md: phase 3.', `Continue from ${work('2026-12-17-1905-export').replace('handoff.md', 'questions.handoff.md')}: the questions.`]) assert.ok(!hasPrompt(line, A), line);
+  assert.ok(decide(run(), seen({ answer: `Built.\n\n\`Continue from ${A}: phase 3.\`` })).act === 'relay');
+});
+
 test('advance keeps the count of sessions, the last hand-off\'s phases and head, and why it stopped', () => {
   const relayed = advance(run(), { act: 'relay' }, NOW + 5, { session: 's2', phasesDone: 2, head: 'ccc' });
   assert.deepEqual([relayed.state, relayed.owner, relayed.sessions.map(one => one.id), relayed.phasesDone, relayed.head, relayed.stampedAt], ['running', 's2', ['s1', 's2'], 2, 'ccc', NOW + 5]);
@@ -308,6 +319,18 @@ test('D16, UX-8: a plan built elsewhere, or whose worktree is gone, gets no run 
   assert.equal(cannotBuild({ ...at, stands: 'here' }), null);
 });
 
+test('D12, D15, UX-1: a plan of another branch starts nowhere here, nor does a second one in a checkout that builds one', () => {
+  const path = 'docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md';
+  const at = { isTerminal: true, path, approved: '2026-12-17', isClosed: false, hasReport: false, building: [], stands: 'elsewhere', worktree: null, branch: 'feat/gamed-studio', blocker: null };
+  for (const worktree of [null, '.claude/worktrees/x']) for (const of of [standsWords, cannotBuild, cannotRun]) assert.equal(of({ ...at, worktree }), 'Built on feat/gamed-studio: start it there.');
+  assert.equal(cannotRun({ ...at, worktree: '.claude/worktrees/x', stands: 'gone' }), 'Its worktree is gone: say Continue 2026-12-17-1905-studio-roadmap.');
+  const second = { ...at, stands: 'here', branch: null, blocker: 'Export\u001b[2J CSV' };
+  const words = '"Export CSV" is being built in this checkout. Build this one in a worktree, or finish or close that one first.';
+  assert.deepEqual([cannotRun(second), cannotBuild(second)], [words, words]);
+  assert.equal(cannotRun({ ...second, approved: null }), 'Not approved.');
+  assert.equal(cannotRun({ ...second, blocker: null }), null);
+});
+
 test("D16: a session that left the run's checkout stops the run, whatever it hands off; its report still finishes it", () => {
   const moved = { act: 'stop', kind: 'moved' };
   assert.deepEqual(decide(run(), seen({ isMoved: true, answer: READY })), moved);
@@ -328,6 +351,10 @@ test("D13: the owner's files leave out the plan and its own files, which every s
   for (const path of ['docs/', 'docs/dforge', 'docs/dforge/plans/']) assert.equal(holdsPlan(path, PLAN), true, path);
   for (const path of ['doc', 'src/', PLAN, 'docs/dforge/plans/2026-12-01-other.md']) assert.equal(holdsPlan(path, PLAN), false, path);
   assert.deepEqual(ownerFilesOf(undefined, PLAN), []);
+  const folder = 'docs/dforge/work/2026-12-17-1905-export';
+  const own = ['plan.md', 'handoff.md', '.gitignore', 'evidence/a.png', ''].map(name => `${folder}/${name}`);
+  assert.deepEqual(ownerFilesOf([...own, 'src/a.ts', `${folder}-2/plan.md`, 'docs/dforge/work/x/design.md'].map(path => ({ path })), `${folder}/plan.md`), ['src/a.ts', `${folder}-2/plan.md`, 'docs/dforge/work/x/design.md'], "a piece's folder is its own");
+  assert.equal(holdsPlan('docs/dforge/work/', `${folder}/plan.md`), true);
 });
 
 const LABELS = ['Auto run', 'This session', 'New session'];
@@ -360,6 +387,21 @@ test('D16: where the plan is built is read beside the start question, and other 
     assert.equal(startPick(both(), said('Auto run', where)), null, String(where));
     assert.equal(missedPick(both(), said('Auto run', where)), 'auto', String(where));
   }
+});
+
+test('D15, D23: the start question names a plan in either layout, and Not now starts nothing', () => {
+  const plan = 'docs/dforge/work/2026-12-17-1905-export/plan.md';
+  const own = path => ask({ question: `How should ${path} be built?` });
+  for (const path of [plan, `D:\\repo\\${plan.replaceAll('/', '\\')}`]) assert.deepEqual(startPick(own(path), answer('Auto run', {}, own(path))), { pick: 'auto', plan, isWorktree: false });
+  for (const path of ['docs/dforge/work/plan.md', 'docs/dforge/work/../plan.md', 'docs/dforge/work/a/b/plan.md', 'docs/dforge/work/a/notes.md']) assert.equal(startPick(own(path), answer('Auto run', {}, own(path))), null, path);
+  const WHERE = `"Export CSV" is being built in this checkout. Where should ${plan} be built?`;
+  const both = { questions: [...own(plan).questions, { header: 'Where', question: WHERE, options: ['New worktree (Recommended)', 'Not now'].map(label => ({ label })) }] };
+  const said = where => ({ answers: { [both.questions[0].question]: 'Auto run', [WHERE]: where } });
+  assert.deepEqual(startPick(both, said('New worktree (Recommended)')), { pick: 'auto', plan, isWorktree: true });
+  assert.deepEqual([startPick(both, said('Not now')), missedPick(both, said('Not now'))], [null, null]);
+  assert.equal(missedPick(both, said('over there')), 'auto');
+  const drifted = { questions: [{ header: 'Start', question: `Build ${plan}?`, options: [] }] };
+  assert.equal(missedPick(drifted, { answers: { [`Build ${plan}?`]: 'Auto run' } }), 'auto');
 });
 
 test('D14: the question is heard through what a model adds to it, and its path stays in the plans folder', () => {
