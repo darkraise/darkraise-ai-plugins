@@ -769,9 +769,11 @@ test('D14: the limit of a background command has a form for macOS beside timeout
   assert.match(text, PERL);
 });
 
-const hasPerl = spawnSync('perl', ['-v'], { timeout: 10_000 }).status === 0;
+// A native Windows perl only imitates fork and signals: the line is for macOS, and runs under Git's perl as well.
+const perlOn = spawnSync('perl', ['-e', 'print $^O'], { timeout: 10_000, encoding: 'utf8' }).stdout;
+const hasPerl = Boolean(perlOn) && perlOn !== 'MSWin32';
 
-test('D14: the perl line ends a child that ignores the alarm, and passes an exit code on', { skip: !hasPerl && 'no perl here' }, () => {
+test('D14: the perl line ends a child that ignores the alarm, and passes an exit code on', { skip: !hasPerl && 'no perl with fork and signals here' }, () => {
   const program = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/SKILL.md'))[1])[1];
   const limited = (seconds, child) => {
     const since = Date.now();
