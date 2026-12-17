@@ -1,6 +1,6 @@
 ---
 name: using-dforge
-description: Use when starting any piece of work in a project that uses dforge - routes it through the four steps (plan, UI mockup, build, verify) and carries the rules for the build.
+description: Use when starting, accepting, closing or merging any piece of work in a project that uses dforge - routes it through the four steps (plan, UI mockup, build, verify) and carries the rules for the build.
 ---
 
 # Using dforge
@@ -24,19 +24,20 @@ pictures or frame time; dforge:handoff when a session ends before the work is do
 from a handoff note, and when one takes up a phase that another left half
 built.
 
+Before you plan or talk an idea through, look for its design: the `**Status:**`
+lines of `docs/dforge/work/*/design.md`, not or partly planned.
+
 A small, obvious change (a couple of files, no open decision, no risk) needs no
 plan: build it under the rules, then run the project's tests and check the
-result yourself.
+result yourself. If it had a design, set its status (dforge:brainstorming).
 
 ## Rules for the build
 
 Nothing checks these while you build; the Verify step does.
 
-- **Build a plan where it lives.** Its `**Worktree:**` line names a folder under
-  the main checkout, the first line of `git worktree list`. When that is not
-  the checkout you stand in, do not build here: say where it lives, or follow
-  dforge:handoff's reconcile.md when that folder is gone. Only an agent given
-  one phase builds it in its own worktree.
+- **Build a plan where it lives.** Before the first change take
+  [work-folder.md](work-folder.md), "Before you build": the plan's `**Branch:**`
+  line says where it is built, and a checkout takes one build at a time.
 - **Mark the phase you start.** End its heading in the plan with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
   committed by itself. Uncommitted changes in the checkout at that moment are
@@ -91,10 +92,10 @@ Nothing checks these while you build; the Verify step does.
 When the owner accepts the report or gives the plan up, write
 `**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
 handoff note if there is one. Only the owner closes a plan; one whose report is
-clean is closed without the line. To land a plan built in a worktree, read
-dforge:planning's worktree.md and take the steps of "Close it" yourself,
-`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
-plan's ignored files.
+clean is closed without the line. To land its branch, read dforge:planning's
+worktree.md and take the steps of "Close it" yourself, `ExitWorktree` among
+them: a bare `git merge` and `git worktree remove` lose the plan's ignored
+files.
 
 ## Questions
 

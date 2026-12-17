@@ -1,14 +1,17 @@
 // What the cockpit reads from a dforge plan, its handoff note and its
 // verification report. Pure: no engine, no files; the mod hands it text.
 
-/** Where dforge keeps its plans, under the repository root: fixed by the plugin. */
+/** Where dforge keeps each piece of work in a folder of its own, under the repository root: fixed by the plugin. */
+export const WORK_FOLDER = 'docs/dforge/work';
+/** Where dforge 6.7 and before kept every plan, its files beside it: read until the last of them is closed. */
 export const PLANS_FOLDER = 'docs/dforge/plans';
 
 // A byte-order mark, which some Windows editors write, is not part of the first line.
 const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
 // An item starts its line with -, * or 1.; an indented one belongs to the item above it.
 const item = line => /^(?:[-*]|\d+\.)\s+([^]*)$/.exec(line)?.[1];
-const isPlaceholder = value => value === '' || /^<[^>]*>$/.test(value);
+// A field nobody has filled yet: empty, a dash, or the template's hint, which a model may write without its <>.
+const isPlaceholder = value => /^[-–—]?$/.test(value) || /^<[^>]*>$/.test(value) || /^filled (after|at|when)\b/i.test(value);
 
 // A pattern that starts anew at every character of a long run takes the square
 // of its length, and a plan is any text: these readers pass over a line once.
@@ -81,10 +84,18 @@ function parseClosed(value) {
   return match ? { date: match[1], why: match[2] } : { date: null, why: value };
 }
 
+const bare = value => (value ?? '').replace(/^`|`$/g, '');
+
 // The folder a plan is built in, from the main checkout; null when it is built in place.
 function parseWorktree(value) {
-  const path = withoutSlashes((value ?? '').replace(/^`|`$/g, '').replace(/\\/g, '/'));
+  const path = withoutSlashes(bare(value).replace(/\\/g, '/'));
   return isPlaceholder(path) ? null : path;
+}
+
+// The branch a plan is built on; null when its build has not started, outside Git, and in a plan of dforge 6.7 or before.
+function parseBranch(value) {
+  const name = bare(value);
+  return isPlaceholder(name) ? null : name;
 }
 
 const DONE = '(done)';
@@ -174,6 +185,7 @@ export function parsePlan(text) {
     approved: parseApproved(field(top, 'Approved')),
     closed: parseClosed(field(top, 'Closed')),
     worktree: parseWorktree(field(top, 'Worktree')),
+    branch: parseBranch(field(top, 'Branch')),
     phases,
     marked: isMarked(phases),
     sessions: parseSessions(rows),
@@ -207,8 +219,43 @@ export function phaseWords(numbers) {
   return isRun ? `phases ${sorted[0]}-${sorted[sorted.length - 1]}` : `phases ${sorted.join(', ')}`;
 }
 
-/** A plan's name, as the owner says it: its file's, without the folder and the ending. */
-export const planName = path => path.split('/').pop().replace(/\.md$/, '');
+/**
+ * What a plan's path says of its piece (D7, D11): its name, as the owner says
+ * it, its folder, and where its note and report go. The name is the folder's,
+ * or in the older layout the file's without its ending.
+ */
+export function placeOf(path) {
+  const folder = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+  if (folder.startsWith(`${WORK_FOLDER}/`)) return { name: folder.slice(WORK_FOLDER.length + 1), folder, note: `${folder}/handoff.md`, report: `${folder}/verify.md`, isOld: false };
+  const stem = path.replace(/\.md$/, '');
+  return { name: stem.split('/').pop(), folder, note: `${stem}.handoff.md`, report: `${stem}.verify.md`, isOld: true };
+}
+
+/** The name of a plan's piece of work. */
+export const pieceName = path => placeOf(path).name;
+
+/**
+ * The pieces of work in these folders (D23): one for each folder in work/,
+ * its `plan` null while there is none, and one for each plan in plans/. A
+ * listing's `heads` holds the text of its Markdown files, by name.
+ */
+export function piecesIn(listings) {
+  return listings.flatMap(({ folder, files, heads = {} }) => {
+    const times = new Map(files.map(one => [one.name, one.mtimeMs]));
+    const at = name => (times.has(name) ? { path: `${folder}/${name}`, mtimeMs: times.get(name) } : null);
+    const isPlanFile = name => isPlan(name, heads[name] ?? '');
+    if (folder.startsWith(`${WORK_FOLDER}/`)) {
+      const plan = isPlanFile('plan.md') ? at('plan.md') : null;
+      return [{ name: folder.slice(WORK_FOLDER.length + 1), plan, note: at('handoff.md'), report: at('verify.md'), isOld: false }];
+    }
+    const names = [...times.keys()];
+    return names.filter(isPlanFile).map(name => {
+      const stem = name.replace(/\.md$/, '');
+      const report = findReport(name, names, heads);
+      return { name: stem, plan: at(name), note: at(`${stem}.handoff.md`), report: report === null ? null : at(report), isOld: true };
+    });
+  });
+}
 
 const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
 // Windows spells one folder in more than one case.
@@ -218,14 +265,31 @@ const folderKey = path => (/^[A-Za-z]:/.test(path) ? slashed(path).toLowerCase()
 export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
 
 /**
- * Where a plan is built, seen from the checkout at `root` (D16): 'here',
- * 'elsewhere' in its worktree, or 'gone' when that is no checkout any more,
- * `isThere` being whether `<folder>/.git` exists.
+ * Where a plan is built, seen from the checkout at `root` (D12): 'here' when
+ * `branch`, the one checked out, is the one its Branch line names, else
+ * 'elsewhere', or 'gone' when its worktree is no checkout any more, `isThere`
+ * being whether `<folder>/.git` exists. `branch` is null on a detached head
+ * and undefined outside Git, where the folder alone counts. A plan with no
+ * Branch line stands here, unless it has the Worktree line of dforge 6.7.
  */
-export function standsIn(plan, root, mainRoot, isThere) {
+export function standsIn(plan, root, mainRoot, isThere, branch) {
+  if (typeof plan.branch === 'string' && branch !== undefined) {
+    if (plan.branch === branch) return 'here';
+    return plan.worktree !== null && !isThere ? 'gone' : 'elsewhere';
+  }
   if (plan.worktree === null) return 'here';
   if (!isThere) return 'gone';
   return folderKey(worktreeFolder(plan, mainRoot)) === folderKey(root) ? 'here' : 'elsewhere';
+}
+
+/**
+ * The open plan in the way of starting `piece` in the checkout of `branch`
+ * (D15): another without a report whose Branch line names that branch. Null
+ * when there is none, and for a build in hand, which goes on beside any other.
+ */
+export function inTheWay(pieces, piece, branch) {
+  if (typeof branch !== 'string' || piece.plan.marked || piece.plan.branch === branch) return null;
+  return pieces.find(one => one.path !== piece.path && one.plan.branch === branch && one.plan.closed === null && one.report === null) ?? null;
 }
 
 /** The session that holds the current phase, or the Verify session once every phase is built. */
@@ -243,17 +307,32 @@ function countItems(rows, heading) {
   return items.filter(one => !none.test(one.trim())).length;
 }
 
-/** The Handoff card's reading of `<plan>.handoff.md`; null for an empty file. */
+// The first item of a section, whole: its own lines and what is indented under it, up to the next item or heading, joined to one.
+function firstStep(rows) {
+  const at = rows.findIndex(line => item(line) !== undefined);
+  if (at < 0) return null;
+  const parts = [item(rows[at])];
+  for (let i = at + 1; i < rows.length; i += 1) {
+    const line = rows[i];
+    if (item(line) !== undefined || /^#/.test(line) || (/^\S/.test(line) && rows[i - 1].trim() === '')) break;
+    parts.push(line);
+  }
+  return parts.map(part => part.trim()).filter(Boolean).join(' ');
+}
+
+/** The Handoff card's reading of `<plan>.handoff.md`, `next` being the first line of its first next `step`; null for an empty file. */
 export function parseHandoff(text) {
   if (text.trim() === '') return null;
   const rows = lines(text);
   const title = rows.find(line => line.startsWith('# ')) ?? '';
   const head = /handoff\s+(\d+)\s*[—–-]+\s*(\S+)/i.exec(title);
-  const next = (section(rows, 'Next') ?? []).map(item).find(one => one !== undefined);
+  const steps = section(rows, 'Next') ?? [];
+  const next = steps.map(item).find(one => one !== undefined);
   return {
     n: head ? Number(head[1]) : null,
     date: head ? head[2] : null,
     next: next?.trim() ?? null,
+    step: firstStep(steps),
     done: countItems(rows, 'Done and checked'),
     notVerified: countItems(rows, 'Not verified'),
     gaps: countItems(rows, 'Gaps against the ask'),
@@ -366,8 +445,21 @@ export function choicesOf(text) {
 const NOTE_ENDING = 'handoff.md';
 const NAME_LENGTH = 200;
 
+// The folder named right before the name at `index`: null for none, or one a
+// variable is part of; undefined for a glob.
+function folderBefore(text, index) {
+  if (!/[\\/]/.test(text[index - 1] ?? '')) return null;
+  let from = index - 1;
+  while (from > 0 && index - from <= NAME_LENGTH && /[\w.-]/.test(text[from - 1])) from -= 1;
+  const folder = text.slice(from, index - 1);
+  const before = text[from - 1] ?? '';
+  if (/[*?]/.test(before)) return undefined;
+  return /[$})%]/.test(before) || /^\.*$/.test(folder) ? null : folder;
+}
+
 /**
- * The handoff notes a call's input names. `isEnd`: a variable, or the end of an
+ * The handoff notes a call's input names, each with the folder it is named in,
+ * null when that is not known. `isEnd`: a variable, or the end of an
  * expression, stands right before the name, or the name is cut, so that only
  * its end is known. A name behind a glob is none.
  */
@@ -382,7 +474,35 @@ export function noteNames(text) {
     const name = word.slice(variable, at + NOTE_ENDING.length);
     const isCut = name.length > NAME_LENGTH;
     const isEnd = variable > 0 || /[})%]/.test(before) || /^[.-]/.test(name) || isCut;
-    found.push({ name: isCut ? name.slice(-NAME_LENGTH) : name, isEnd });
+    const folder = folderBefore(text, index);
+    if (folder !== undefined) found.push({ folder, name: isCut ? name.slice(-NAME_LENGTH) : name, isEnd });
   }
   return found;
+}
+
+// The names every piece's notes have: their folder tells them apart (D19). HANDOFF.md, the one at the root, is none of them.
+const SHARED = ['handoff.md', 'questions.handoff.md'];
+
+// How surely `named`, one of noteNames', is the note at `path`: 'whole', 'part' when its folder or the start of its name is not known, or null.
+function fit(named, path) {
+  const [name, folder = ''] = path.split(/[\\/]/).reverse();
+  const isSame = (a, b) => a.toLowerCase() === b.toLowerCase();
+  if (named.isEnd) return name.toLowerCase().endsWith(named.name.toLowerCase()) ? 'part' : null;
+  if (!SHARED.includes(name)) return isSame(named.name, name) && !SHARED.includes(named.name) ? 'whole' : null;
+  if (named.name !== name) return null;
+  if (named.folder === null) return 'part';
+  return isSame(named.folder, folder) ? 'whole' : null;
+}
+
+/** Whether a text names the note at `path` by all that tells it from others. */
+export const namesNote = (text, path) => noteNames(text).some(one => fit(one, path) === 'whole');
+
+/**
+ * Of the `fresh` notes the one these `names` mean (D19): the newest that is
+ * named whole, else the only one that a part fits. Null for none.
+ */
+export function namedNote(fresh, names) {
+  const fits = how => fresh.filter(note => names.some(one => fit(one, note.path) === how)).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const parts = fits('part');
+  return fits('whole')[0] ?? (parts.length === 1 ? parts[0] : null);
 }
