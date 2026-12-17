@@ -14,7 +14,7 @@ At the end of a phase, never in the middle of one, when:
 
 - the plan's `## Sessions` line ends this session here;
 - the context is past the handoff budget: half the window unless the
-  cockpit's note names another (many files read, long outputs, fix rounds),
+  cockpit's note names another (many files read, long outputs),
   even if the plan put the break later;
 - the owner stops, or the work waits on something outside the session.
 
@@ -116,19 +116,19 @@ A session that starts from a note:
    `(building from …)` first gets steps 1 and 2 of reconcile.md, which only read;
    ask what they raise in the same message.
 5. Build from the note's `## Next` under the rules in dforge:using-dforge, and
-   hand off again at the next break.
+   hand off at the next break.
 
 A session that started from a `questions.handoff.md` ([away.md](away.md)) writes
 the work's own note next whenever that one is gone or no longer another
 session's, with everything of the questions note that still holds, then deletes
 the questions note. Only while the own note is still another session's does it
-rewrite the questions note in place. When the work is finished it deletes the
-questions note.
+rewrite the questions note in place. Finished work keeps no note: delete the
+questions note, and the work's own when it has no plan.
 
 A plan with a phase marked `(building from …)` that this session did not start
 was interrupted, whatever the note says: follow reconcile.md first.
 
-In an auto run follow [auto-run.md](auto-run.md) as well, both ways.
+In an auto run follow [auto-run.md](auto-run.md), both ways.
 
 When the last phase is built, this session or a fresh one from its note runs
 dforge:verifying. dforge:verifying deletes the note once the report is written;
