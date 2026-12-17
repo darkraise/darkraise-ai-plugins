@@ -7,12 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 import { accountFrom, accountKey } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import {
+  choicesOf,
   currentPhase,
   currentPhases,
   findReport,
   isClosed,
   isInFlight,
   isPlan,
+  noteNames,
   parseHandoff,
   parsePlan,
   parseReport,
@@ -503,4 +505,106 @@ test('repoFrom: the name is the engine\'s, else owner/name from the origin, else
   assert.equal(repoFrom({ ...REPO, remote: null }, undefined, undefined).repo.name, 'orders');
   assert.equal(repoFrom(null, WORKING, { changes: [], unpublished: 0 }).repo.name, 'orders', 'detect alone still names it');
   assert.equal(repoName('https://host/group/sub/repo.git/', 'C:/x'), 'sub/repo');
+});
+
+// ---- No text freezes the cockpit (2026-12-17, D9): a hook has 10 s of its own time ----
+
+const MB = 1_000_000;
+const planWith = ({ title = 'T', asked = '1. a', fields = '', phases = '### Phase 1: x (done)', sessions = 'Session 1: phase 1', log = '' }) =>
+  `# ${title}\n\n**Asked:** ${asked}\n${fields}\n\n## Phases\n\n${phases}\n\n## Sessions\n\n${sessions}\n\n## Log\n\n${log}\n`;
+const HOSTILE = {
+  'one long word': 'a'.repeat(MB),
+  'one long number': '1'.repeat(MB),
+  'inner spaces': `a${' '.repeat(MB)}b`,
+  'slashes': `${'/'.repeat(MB)}x`,
+  'parentheses': `${' ('.repeat(MB / 2)}x`,
+  'dashes': `1${'-'.repeat(MB)}x`,
+  'table bars': '| '.repeat(MB / 2),
+};
+
+const quick = (what, work) => {
+  const since = performance.now();
+  const read = work();
+  const ms = performance.now() - since;
+  assert.ok(ms < 1000, `${what}: ${Math.round(ms)} ms`);
+  return read;
+};
+
+for (const [shape, text] of Object.entries(HOSTILE)) {
+  test(`1 MB of ${shape} is read in under a second, wherever it stands`, () => {
+    const at = {
+      title: { title: text },
+      asked: { asked: `1. ${text}` },
+      panel: { fields: `**Panel:** ${text}` },
+      approved: { fields: `**Approved:** ${text}` },
+      closed: { fields: `**Closed:** 2026-12-17 ${text}` },
+      worktree: { fields: `**Worktree:** ${text}` },
+      heading: { phases: `### Phase 1: ${text}` },
+      'heading, done': { phases: `### Phase 1: ${text} (building from ${text}) (done)` },
+      sessions: { sessions: `Session 1: phases ${text}` },
+      log: { log: `- Owner choice 1 (${text}): x` },
+    };
+    for (const [where, parts] of Object.entries(at)) {
+      const plan = planWith(parts);
+      quick(`parsePlan, ${where}`, () => parsePlan(plan));
+      quick(`choicesOf, ${where}`, () => choicesOf(plan));
+    }
+    quick('isPlan', () => isPlan('a.md', text));
+    quick('parseHandoff', () => parseHandoff(`# x handoff ${text}\n\n## Next\n\n1. ${text}\n\n## Not verified\n\n- none${text}\n`));
+    quick('parseReport', () => parseReport(`# Verification: x\n\n## Asked items\n\n| # | Asked | Result |\n|---|---|---|\n| 1 | ${text} | done and checked |\n| ${text} |\n\n## Gates\n\n| a | b | c |\n|---|---|---|\n| x | y | ${text} |\n`));
+    quick('findReport', () => findReport('a.md', ['b.md'], { 'b.md': `# Verification: ${text}` }));
+  });
+}
+
+test('many of a thing are read in under a second too', () => {
+  const spaced = Array.from({ length: 500 }, (_, i) => `### Phase ${i + 1}: a${' '.repeat(2000)}b (done)`).join('\n');
+  assert.equal(quick('500 headings of 2,000 spaces', () => parsePlan(planWith({ phases: spaced }))).phases.length, 500);
+  const asks = Array.from({ length: 100_000 }, (_, i) => `${i + 1}. a`).join(' ');
+  assert.equal(quick('100,000 asks', () => parsePlan(planWith({ asked: asks }))).asks, 100_000);
+  const line = '- Owner choice 1 ('.repeat(MB / 18);
+  assert.deepEqual(quick('a Log line of open choices', () => choicesOf(planWith({ log: line }))), []);
+  assert.equal(quick('the same, closed at its end', () => choicesOf(planWith({ log: `${line}a): x` }))).length, 1);
+});
+
+test('a Sessions line gives its first 500 phase numbers in all, ranges together', () => {
+  const read = sessions => quick(sessions.slice(0, 40), () => parsePlan(planWith({ sessions }))).sessions;
+  assert.equal(read('Session 1: phases 1-100000000')[0].phases.length, 500);
+  assert.equal(read('Session 1: phases 99999999999999999999-999999999999999999999999')[0].phases.length, 500);
+  const many = read(Array.from({ length: 5000 }, (_, i) => `Session ${i + 1}: phases 1-999`).join(' · '));
+  assert.equal(many.length, 5000);
+  assert.equal(many.reduce((sum, one) => sum + one.phases.length, 0), 500);
+  assert.deepEqual(read('Session 1: phases 1 - 3, 5 · Session 2: phases 7-8 in parallel · Session 3: Verify — each ends'), [
+    { k: 1, phases: [1, 2, 3, 5], parallel: false },
+    { k: 2, phases: [7, 8], parallel: true },
+    { k: 3, phases: 'verify', parallel: false },
+  ]);
+});
+
+test('the one-pass readers read what the patterns did', () => {
+  const heading = text => parsePlan(planWith({ phases: `### Phase 2: ${text}` })).phases[0];
+  assert.deepEqual(heading('  a (b)  (building from a1b2c3d)  (done) '), { n: 2, name: 'a (b)', done: true, building: null });
+  assert.deepEqual(heading('a (building from a1b2c3d)'), { n: 2, name: 'a', done: false, building: 'a1b2c3d' });
+  assert.deepEqual(heading('a (building)'), { n: 2, name: 'a', done: false, building: true });
+  assert.deepEqual(heading('a (building from the top)'), { n: 2, name: 'a', done: false, building: true });
+  assert.deepEqual(heading('a (building of x)'), { n: 2, name: 'a (building of x)', done: false, building: null });
+  const asks = asked => parsePlan(planWith({ asked })).asks;
+  assert.equal(asks('1. Node 22. works 2. b\n3. c'), 3);
+  assert.equal(asks('1. 2. x'), 1, 'two asks share no space');
+  assert.equal(asks('1. a 02. b 3. c'), 1);
+  assert.deepEqual(choicesOf(planWith({ log: 'x · Owner choice 2 (Quote (every) field): y · Owner choice 3 (b): z\nOwner choice 1 (a): b' })), [{ n: 1, name: 'a' }, { n: 2, name: 'Quote (every) field' }]);
+});
+
+test('D8: the note names of a call, as the pattern before found them', () => {
+  const OLD = /(\*|\$\w+|[})%])?([\w.-]*handoff\.md)/gi;
+  const old = text => [...text.matchAll(OLD)].filter(one => one[1] !== '*').map(([, before, name]) => ({ name, isEnd: before !== undefined || /^[.-]/.test(name) }));
+  const N = '2026-12-10-export-csv.handoff.md';
+  for (const text of [
+    `cat docs/dforge/plans/${N}`, `cat > "\${P}.handoff.md"`, `cat > "docs/$DAY-export-csv.handoff.md"`, "($plan + '.handoff.md')", '"$DAY"-export-csv.handoff.md', 'ls plans/*.handoff.md', 'ls *handoff.md',
+    `cat HANDOFF.md docs/${N}; cat > "$P.handoff.md"`, '%P%.handoff.md', '$handoff.md', '$xhandoff.md', '$x.handoff.md.bak', 'a.handoff.md.handoff.md', 'handoff.mdx', '-handoff.md', 'Write the handoff.md note', '$(x)a-handoff.md', 'no note here', '$$a.handoff.md', '*$a.handoff.md',
+  ]) assert.deepEqual(noteNames(text), old(text), text);
+});
+
+test('D8: a megabyte of any of it is looked through in under a second', () => {
+  for (const [shape, text] of Object.entries({ ...HOSTILE, 'note names': 'handoff.md '.repeat(MB / 11), 'names in one word': 'handoff.md'.repeat(MB / 10), 'variables': '$a'.repeat(MB / 2) })) quick(shape, () => noteNames(text));
+  assert.deepEqual(noteNames(`${'a'.repeat(MB)}-x.handoff.md`), [{ name: `${'a'.repeat(187)}-x.handoff.md`, isEnd: true }], 'a name is at most 200 characters');
 });

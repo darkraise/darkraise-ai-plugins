@@ -7,8 +7,16 @@ export const PLANS_FOLDER = 'docs/dforge/plans';
 // A byte-order mark, which some Windows editors write, is not part of the first line.
 const lines = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
 // An item starts its line with -, * or 1.; an indented one belongs to the item above it.
-const item = line => /^(?:[-*]|\d+\.)\s+(.*)$/.exec(line)?.[1];
+const item = line => /^(?:[-*]|\d+\.)\s+([^]*)$/.exec(line)?.[1];
 const isPlaceholder = value => value === '' || /^<[^>]*>$/.test(value);
+
+// A pattern that starts anew at every character of a long run takes the square
+// of its length, and a plan is any text: these readers pass over a line once.
+function withoutSlashes(path) {
+  let end = path.length;
+  while (path[end - 1] === '/') end -= 1;
+  return path.slice(0, end);
+}
 
 // The value after a `**Field:**` line's label, or null when the line is missing.
 function field(rows, name) {
@@ -44,20 +52,20 @@ function countAsks(rows) {
     if (line.trim() === '' || line.startsWith('**')) break;
     parts.push(line);
   }
-  const text = ` ${parts.join(' ')}`;
   let n = 0;
   let from = 0;
-  for (;;) {
-    const match = new RegExp(`\\s${n + 1}\\.\\s`).exec(text.slice(from));
-    if (!match) return n;
+  for (const match of ` ${parts.join(' ')}`.matchAll(/\s(\d+)\.(?=\s)/g)) {
+    if (match.index < from || match[1] !== String(n + 1)) continue;
     n += 1;
-    from += match.index + match[0].length;
+    // The space after the number is its own: the next number has another before it.
+    from = match.index + match[0].length + 1;
   }
+  return n;
 }
 
 function parsePanel(value) {
   if (value === null || isPlaceholder(value)) return null;
-  const match = /(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
+  const match = /(?<!\d)(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
   return match ? { confirmed: Number(match[1]), refuted: Number(match[2]) } : 'done';
 }
 
@@ -69,55 +77,84 @@ function parseApproved(value) {
 // The line that closes a plan: its date and why; null when the plan is open.
 function parseClosed(value) {
   if (value === null || isPlaceholder(value)) return null;
-  const match = /^(\d{4}-\d{2}-\d{2})\s*(?:[—–-]+\s*)?(.*)$/.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2})\s*(?:[—–-]+\s*)?([^]*)$/.exec(value);
   return match ? { date: match[1], why: match[2] } : { date: null, why: value };
 }
 
 // The folder a plan is built in, from the main checkout; null when it is built in place.
 function parseWorktree(value) {
-  const path = (value ?? '').replace(/^`|`$/g, '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const path = withoutSlashes((value ?? '').replace(/^`|`$/g, '').replace(/\\/g, '/'));
   return isPlaceholder(path) ? null : path;
 }
 
-const DONE = /\s*\(done\)$/;
-const BUILDING = /\s*\(building(?: from ([^()]*))?\)$/;
+const DONE = '(done)';
+
+// A heading's name and its `(building …)` mark; the mark is null when there is none.
+function buildingMark(heading) {
+  const at = heading.endsWith(')') ? heading.lastIndexOf('(') : -1;
+  const mark = at < 0 ? null : /^building(?: from ([^()]*))?$/.exec(heading.slice(at + 1, -1));
+  return mark === null ? { name: heading, mark } : { name: heading.slice(0, at).trimEnd(), mark };
+}
 
 // A phase's heading carries its state after its name: building, with the commit it started from, then done.
 function parsePhases(rows) {
   const body = section(rows, 'Phases');
   if (body === null) return null;
   return body.flatMap(line => {
-    const match = /^### Phase (\d+):\s*(.*?)\s*$/.exec(line);
+    const match = /^### Phase (\d+):(.*)$/.exec(line);
     if (!match) return [];
-    const done = DONE.test(match[2]);
-    const heading = match[2].replace(DONE, '');
-    const mark = BUILDING.exec(heading);
+    const heading = match[2].trim();
+    const done = heading.endsWith(DONE);
+    const { name, mark } = buildingMark(done ? heading.slice(0, -DONE.length).trimEnd() : heading);
     const from = /^[0-9a-f]{7,40}$/.exec(mark?.[1] ?? '')?.[0] ?? true;
-    return [{ n: Number(match[1]), name: heading.replace(BUILDING, ''), done, building: done || mark === null ? null : from }];
+    return [{ n: Number(match[1]), name, done, building: done || mark === null ? null : from }];
   });
 }
 
-function phaseNumbers(text) {
-  return text.split(',').flatMap(part => {
-    const range = /(\d+)\s*-\s*(\d+)/.exec(part);
-    if (range) {
-      const out = [];
-      for (let n = Number(range[1]); n <= Number(range[2]); n += 1) out.push(n);
-      return out;
+/** How many phase numbers a Sessions line gives in all: `1-100000000` is nobody's plan. */
+const PHASES_READ = 500;
+
+// The phase numbers of one session, `room` of them at most: of each part between commas its first range, else its first number.
+function phaseNumbers(text, room) {
+  const out = [];
+  for (const part of text.split(',')) {
+    if (out.length >= room) break;
+    let first = null;
+    let last = null;
+    for (const { 0: digits, index } of part.matchAll(/\d+/g)) {
+      first ??= Number(digits);
+      const range = /\s*-\s*(\d+)/y;
+      range.lastIndex = index + digits.length;
+      const end = range.exec(part);
+      if (end === null) continue;
+      first = Number(digits);
+      last = Number(end[1]);
+      break;
     }
-    const one = /(\d+)/.exec(part);
-    return one ? [Number(one[1])] : [];
-  });
+    if (first === null) continue;
+    const count = last === null ? 1 : Math.max(0, last - first + 1);
+    for (let i = 0; i < count && out.length < room; i += 1) out.push(first + i);
+  }
+  return out;
+}
+
+// A Sessions line up to the dash after its last session, the first one with a space before it.
+function beforeDash(line) {
+  for (let at = line.indexOf('—'); at >= 0; at = line.indexOf('—', at + 1)) if (/\s/.test(line[at - 1] ?? '')) return line.slice(0, at).trimEnd();
+  return line;
 }
 
 function parseSessions(rows) {
   const body = section(rows, 'Sessions');
   const line = body?.find(row => row.trim() !== '');
   if (line === undefined) return [];
-  return line.replace(/\s+—.*$/, '').split('·').flatMap(part => {
-    const match = /Session (\d+):\s*(.*)$/.exec(part.trim());
+  let room = PHASES_READ;
+  return beforeDash(line).split('·').flatMap(part => {
+    const match = /Session (\d+):([^]*)$/.exec(part);
     if (!match) return [];
-    return [{ k: Number(match[1]), phases: /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2]), parallel: /\bin parallel\b/i.test(match[2]) }];
+    const phases = /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2], room);
+    if (phases !== 'verify') room -= phases.length;
+    return [{ k: Number(match[1]), phases, parallel: /\bin parallel\b/i.test(match[2]) }];
   });
 }
 
@@ -173,7 +210,7 @@ export function phaseWords(numbers) {
 /** A plan's name, as the owner says it: its file's, without the folder and the ending. */
 export const planName = path => path.split('/').pop().replace(/\.md$/, '');
 
-const slashed = path => path.replace(/\\/g, '/').replace(/\/+$/, '');
+const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
 // Windows spells one folder in more than one case.
 const folderKey = path => (/^[A-Za-z]:/.test(path) ? slashed(path).toLowerCase() : slashed(path));
 
@@ -318,8 +355,34 @@ export function isInFlight(plan, report, hasNote) {
 export function choicesOf(text) {
   const byNumber = new Map();
   for (const line of section(lines(text), 'Log') ?? []) {
-    const match = /\bOwner choice (\d+) \((.*?)\):/.exec(line);
-    if (match) byNumber.set(Number(match[1]), match[2].trim());
+    const match = /\bOwner choice (\d+) \(/.exec(line);
+    const from = match === null ? 0 : match.index + match[0].length;
+    const end = match === null ? -1 : line.indexOf('):', from);
+    if (end >= 0) byNumber.set(Number(match[1]), line.slice(from, end).trim());
   }
   return [...byNumber].map(([n, name]) => ({ n, name })).sort((a, b) => a.n - b.n);
+}
+
+const NOTE_ENDING = 'handoff.md';
+const NAME_LENGTH = 200;
+
+/**
+ * The handoff notes a call's input names. `isEnd`: a variable, or the end of an
+ * expression, stands right before the name, or the name is cut, so that only
+ * its end is known. A name behind a glob is none.
+ */
+export function noteNames(text) {
+  const found = [];
+  for (const { 0: word, index } of text.matchAll(/[\w.-]+/g)) {
+    const at = word.toLowerCase().lastIndexOf(NOTE_ENDING);
+    const before = text[index - 1] ?? '';
+    if (at < 0 || before === '*') continue;
+    // `$DAY-export.handoff.md`: what follows the variable's name.
+    const variable = before === '$' ? Math.min(/^\w*/.exec(word)[0].length, at) : 0;
+    const name = word.slice(variable, at + NOTE_ENDING.length);
+    const isCut = name.length > NAME_LENGTH;
+    const isEnd = variable > 0 || /[})%]/.test(before) || /^[.-]/.test(name) || isCut;
+    found.push({ name: isCut ? name.slice(-NAME_LENGTH) : name, isEnd });
+  }
+  return found;
 }

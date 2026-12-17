@@ -108,7 +108,7 @@ jobs:
           fi
 
       # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.299, and the marketplace step reads dforge too. Installed
+      # needs 2.1.333, and the marketplace step reads dforge too. Installed
       # once, retried, since an npx download per call ran past its bound;
       # kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code
@@ -302,7 +302,7 @@ jobs:
           fi
 
       # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.299, and the marketplace step reads dforge too. Installed
+      # needs 2.1.333, and the marketplace step reads dforge too. Installed
       # once, retried, since an npx download per call ran past its bound;
       # kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code
@@ -504,6 +504,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
+      # The line dforge gives macOS in place of timeout, on the perl it ships.
+      - name: dforge perl limit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: node --test --test-name-pattern "D14" tests/dforge/skills.test.mjs
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.
