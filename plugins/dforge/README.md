@@ -11,7 +11,7 @@ from session to session on its own.
 
 | Step | Skill | What happens |
 |---|---|---|
-| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends in chat with the numbered asks, or with "not worth building"; it writes no document. |
+| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends with the numbered asks, in chat and in a short `design.md`, or with "not worth building" and no file. |
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
 | Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log. |
@@ -22,9 +22,26 @@ build runs as a chain of fresh sessions, each ending at a phase boundary with
 a handoff note next to the plan, and the next resuming from it, rather than
 one session filling its context. A plan has at most one note, and none once its
 report is written. Every session that writes one ends with a line to paste into the
-next, `Continue from <the note>: <the first step>.`; when it does not, the cockpit
-shows that line under its answer, in the terminal. Work on a game starts at `dforge:game-development-studio`
+next, `Continue from <the note>: <the first step>.`, the note by its full path and
+the step whole; when it does not, the cockpit shows that line under its answer, in
+the terminal. While a question to you is open there is no such line: a session asks
+or hands off, never both. Work on a game starts at `dforge:game-development-studio`
 ([Games](#games)).
+
+Each piece of work has a folder of its own in `docs/dforge/work`, named by its date
+and time and a short name, such as `2026-05-02-0930-export`:
+
+| File | What it is |
+|---|---|
+| `design.md` | What a talk settled. Its `**Status:**` line says whether it is planned: `not planned`, `planned — plan.md`, `partly planned — 1 of 3 parts`, `built without a plan — <commit>` or `dropped — <why>`. |
+| `plan.md` | The plan, and the state of its build. |
+| `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
+| `verify.md` | The report. |
+| `mockups/`, `evidence/` | The approved screens; drive scripts and screenshots. |
+
+A plan from before this layout stays in `docs/dforge/plans` with its files beside
+it until it is closed; nothing is moved. A `HANDOFF.md` at the root is still read,
+and replaced by a note in a folder at the next handoff.
 
 A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
@@ -33,14 +50,32 @@ files and the processes that were left, tells you, and finishes the phase. A pla
 is closed by a clean report, or by you: accept the report or give the plan up,
 and the session writes a `**Closed:**` line in it.
 
+A plan's `**Branch:**` line says where it is built, from the moment its build
+starts. Git has a branch in one worktree at a time, so a plan that was copied into
+another worktree, by you or by Git, is not taken for a second build: a session
+there builds nothing and says which branch and folder it belongs to, and so does a
+session that gets a handoff line meant for another place. Built in this checkout, a
+plan uses the branch you are on. Only on the default branch, on a detached head, on
+the `dforge/` branch of other work, or on a branch another open plan names does the
+session make `dforge/<the folder's name>` and switch to it. When you rename, merge or
+delete a plan's branch yourself, the next session asks what became of it.
+
+One plan is built in a checkout at a time. A second start is refused: `"Export CSV"
+is being built in this checkout. Build this one in a worktree, or finish or close
+that one first.` A build already under way always goes on. Two sessions that start
+in the same second are not caught, nor is a build that uses neither the skills nor
+the cockpit.
+
 A plan can be built in a Git worktree of its own, so that your checkout stays
 yours: the question that asks how to build it also asks where, and recommends
-`New worktree` when you have uncommitted changes or another plan is being built.
-The session makes `.claude/worktrees/<plan name>` on the branch
-`dforge/<plan name>`, installs the project there and moves into it; your
-uncommitted changes stay behind. The plan lives there from then on, and the copy
-in the main checkout only says where, in its `**Worktree:**` line. Once you
-accept the report you choose a merge, a pull request or leaving the branch, and
+`New worktree` when you have uncommitted changes. When another plan is being built
+here, a worktree or `Not now` is all it offers. The session makes
+`.claude/worktrees/<the folder's name>` on the branch `dforge/<the folder's name>`,
+installs the project there, gives it ports and a database of its own where the
+project has them, and moves into it; your uncommitted changes stay behind. The plan
+and its note live there from then on, and the copy in the main checkout only says
+where. Remove a worktree through dforge: `git worktree remove` by hand takes an
+ignored note with it and says nothing. Once you accept the report you choose a merge, a pull request or leaving the branch, and
 the worktree goes after you have seen which ignored files go with it.
 
 Phases are built in order unless the plan says otherwise. When two or three share
@@ -95,15 +130,15 @@ foreground to two minutes.
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
 
-It reads the plans in `docs/dforge/plans` under the repository root, the folder
-the planning and handoff skills write to, and draws five cards in this order:
+It reads the plans in `docs/dforge/work` under the repository root, and older ones
+in `docs/dforge/plans`, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report `<plan>.verify.md`: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
 While the session waits, a row under the header says for what and for how long:
@@ -128,11 +163,14 @@ With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
 asked item done and checked and every gate passed, and the cockpit no longer
 shows it; only while its auto run goes on, or is stopped and not dismissed, does
-it stay. With no open plan the card says `No plan.` For a plan built in a worktree the main checkout's
-card says where, or that the worktree is gone, and none of its phases: they show
-in that checkout's cockpit. A card's title folds it; `s` opens the settings, `r` reads again. The
+it stay. With no open plan the card says `No plan.` For a plan built on another
+branch or in a worktree the card says where, or that the worktree is gone, and none
+of its phases: they show in the cockpit of the checkout that has that branch. It
+starts nothing on such a plan, nor a second build beside one in this checkout. A
+switch of branch shows within seconds; a closed plan you open again by hand, after
+the next turn or at Refresh. A card's title folds it; `s` opens the settings, `r` reads again. The
 settings choose the cards shown, the usage limits, the handoff budget and when
-the pane opens at start (Always, With a plan, Never), and show the plans
+the pane opens at start (Always, With a plan, Never), and show the work
 folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
 counted but not shown: `git mv` them to `docs/dforge/plans`.
 
@@ -157,7 +195,7 @@ interactive session, with the pane open or closed. None has a switch.
 - **A wake-up.** When the session has been idle for 50 minutes with a shell, an
   agent or other work still running, the cockpit sends it a short prompt of its
   own: look once whether the work moves, say so in one line, change nothing.
-  Three in a row at most, until you write again; each costs about a tenth of
+  Three in a row at most, until you write or answer; each costs about a tenth of
   what writing the cache again would. The row under the header counts them. There
   is none in an auto run, while a dialog is open, or for a cache of five
   minutes. It cannot help a machine that sleeps.

@@ -10,14 +10,14 @@ breaks or past the handoff budget. These rules come on top.
 The last line of your last message is one of these two, alone on its line:
 
 - `Continue from <path to the note>: <the next step>.` after dforge:handoff, the
-  prompt every handoff ends with. A fresh session is started for you.
+  prompt every handoff ends with, its path whole. A fresh session is started for
+  you.
 - `Auto run stopped: <reason>`: one sentence that says what the owner has to
   do or settle. No prompt comes after it.
 
 Write the note before either line, and leave no agent or shell running. A
-session that started from a `…-questions.handoff.md` note deletes it as
-dforge:handoff's "Resume" says. After
-the last phase, hand off; the next session runs dforge:verifying. The session
+session that started from a `questions.handoff.md` deletes it as dforge:handoff's
+"Resume" says. After the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor
 one of these lines.
 
@@ -29,10 +29,13 @@ in the background: its end starts the next turn.
 Ask nothing: a question waits for someone who is away. Stop only for:
 
 - a push, a merge or a release. Never push, merge or release in a run. Merging
-  a parallel phase's `dforge-phase/…` branch is part of the build;
+  a parallel phase's `dforge-phase/…` branch is part of the build, and so is the
+  branch a build starts on;
 - what you cannot undo, or what reaches outside the repository: deleting data,
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;
+- a place that is not clear, or not here: whatever dforge:using-dforge's
+  work-folder.md or "Resume" says to ask or to stop for;
 - commits or uncommitted work that the note, the plan's Log and your prompt do
   not account for (the note itself aside);
 - a phase that has to change a file listed as the owner's (below).

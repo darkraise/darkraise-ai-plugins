@@ -19,7 +19,7 @@ that the phases are independent, and say which in the Log.
 
 ## Build it
 
-`<plan name>` is the plan's file name without `.md`, the date included.
+`<piece>` is the work's name, as [work-folder.md](work-folder.md) gives it.
 
 1. When `git check-ignore .claude/worktrees/x` knows no rule, write `*` to
    `.claude/worktrees/.gitignore`, which hides itself too: the agents' worktrees
@@ -29,7 +29,7 @@ that the phases are independent, and say which in the Log.
    background, with `isolation: "worktree"`; name no model unless the plan
    does. Each prompt says:
    - the plan's absolute path, its phase, and the rules in dforge:using-dforge;
-   - first `git switch -c dforge-phase/<plan name>/p<n> <sha>`, and prove that
+   - first `git switch -c dforge-phase/<piece>/p<n> <sha>`, and prove that
      `HEAD` is that commit: the worktree may start from another;
    - then the project's install and the ignored files the plan names;
    - its own ports and data;

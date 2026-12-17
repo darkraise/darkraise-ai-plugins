@@ -4,8 +4,9 @@ A crash, a closed terminal or a killed process can end a session in the middle
 of a phase. The plan's mark, the commits and the files then say what the note
 could not. Take these steps in order, and build nothing before the fifth.
 
-Before them, a plan whose `**Worktree:**` line names a folder that is not there,
-or has no `.git` in it: infer nothing and build nothing. Tell the owner what
+Before them, dforge:using-dforge's work-folder.md, "Before you build": whose build
+it is. And a plan whose `**Worktree:**` line names a folder that is not there, or
+has no `.git` in it: infer nothing and build nothing. Tell the owner what
 `git worktree list` and `git branch --list "dforge/*"` show, and that the live
 plan and its Log went with the folder: the copy here is from before the build.
 Ask how to go on.
@@ -24,9 +25,9 @@ Ask how to go on.
    uncommitted without their word. In an auto run,
    [auto-run.md](auto-run.md) says what is whose.
 3. **Parallel phases.** `git worktree list` and `git branch --list
-   "dforge-phase/<plan name>/*"` show what their agents left; `<plan name>` is
-   the plan's file name without `.md`. Uncommitted work there is committed on
-   its own branch as it stands. Merge none of them yet. Remove nothing that holds
+   "dforge-phase/<piece>/*"` show what their agents left; `<piece>` is the work's
+   name, its folder's. Uncommitted work there is committed on its own branch as it
+   stands. Merge none of them yet. Remove nothing that holds
    work.
 4. **Processes.** The dead session may have left some running: a dev server, a
    test run. Name each to the owner with its command line, and stop one only

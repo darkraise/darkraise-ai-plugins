@@ -12,16 +12,18 @@ Otherwise hand off now. This one handoff may come in the middle of a phase.
 
 ## What to leave as it is
 
-- Commit nothing, start nothing, stop nothing, and change no file but the note.
+- Commit nothing, start nothing, stop nothing, and change no file but the note
+  and its `.gitignore`.
 - Decide nothing for the owner: the question stays theirs.
 - A phase's `(building from …)` mark stays.
 
 ## Which note
 
-The plan's own note, or `HANDOFF.md` for work with no plan. But a note already
-there is another session's when this conversation neither wrote it last nor
-started from it, or when it has changed since. Leave that one alone, and write
-`docs/dforge/plans/<date>-<topic>-questions.handoff.md` instead.
+The work's own, `handoff.md` in its folder; work with none gets one. But a note
+already there is another session's when this conversation neither wrote it last
+nor started from it, or when it has changed since. Leave that one alone, and
+write `questions.handoff.md` beside it instead (`<plan>-questions.handoff.md` in
+`docs/dforge/plans/`).
 
 ## What it says
 
@@ -45,7 +47,12 @@ step under `## Next` is `Answer the open questions.`
 One or two lines: the session handed off, what it asked, what is uncommitted.
 Then the prompt, as every handoff ends:
 
-`Continue from <path to the note>: answer the open questions.`
+`Continue from <path to the note>: answer the open questions.`, the path whole.
+
+When work that still ran ends after the handoff, its end starts a turn here: say
+in one line what it brought, add that to the note unless the note is gone or has
+changed since, build nothing on it, and end with the prompt. A fresh session may
+already be at work.
 
 When the owner comes back to this session after all and answers here, the note
 is out of date: delete it, then go on.
