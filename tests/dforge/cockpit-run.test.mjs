@@ -103,6 +103,13 @@ test('D7: a folder the record names covers the files in it', () => {
   assert.deepEqual(withOwnerEdits(left, ['web/a.ts', 'src/b.ts']).ownerFiles, ['src/b.ts']);
 });
 
+test("D7: where the owner's files are named by their folders, the session's own in there are named apart", () => {
+  const theirs = Array.from({ length: 101 }, (_, i) => `web/m${i}.ts`);
+  const left = run({ state: 'stopped', kind: 'session', leftFiles: ['web/a.ts', 'web/m1.ts', 'src/b.ts'], ownerFiles: theirs });
+  assert.match(freshPrompt(left, null), /everything uncommitted under web\/\. List them in the plan's Log and leave them alone\. Not among them: web\/a\.ts, which the last session of this run left\.\n/);
+  assert.doesNotMatch(freshPrompt({ ...left, ownerFiles: ['web/m1.ts'] }, null), /Not among them/);
+});
+
 test('D4: the session cap is the planned sessions plus 3', () => {
   const at = n => run({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}` })) });
   assert.deepEqual(decide(at(5), seen({ answer: READY })), { act: 'relay' });

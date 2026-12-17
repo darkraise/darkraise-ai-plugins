@@ -4173,6 +4173,44 @@ test("U1: The run's work after a hand-off is said to be the run's, which its not
   expect([record(w).state, record(w).cap]).toEqual(['running', 4])
 })
 
+for (const [key, theirs, left] of [
+  ['run-mine', ['src/half.ts', 'src/notes.ts'], []],
+  ['run-theirs', [], ['src/half.ts', 'src/notes.ts']],
+] as const) {
+  test(`U1: a list that reaches the record before the press does not outvote the owner's answer, ${key}`, async ($, on) => {
+    const w = await runSession($, on, { status: changed('src/half.ts', 'src/notes.ts') })
+    const stopped = { ...DEAD, state: 'stopped', kind: 'owner', ownerFiles: [] }
+    for (const failClears of [2, 0]) {
+      w.stored.runs = { '/repo': stopped }
+      w.status = changed('src/half.ts', 'src/notes.ts')
+      const pane = await asked($, w)
+      expect(await named(pane)).toEqual(['src/half.ts', 'src/notes.ts'])
+      // Its terminal lists everything as it finds the run stopped by another one.
+      w.stored.runs = { '/repo': { ...stopped, leftFiles: ['src/half.ts', 'src/notes.ts'] } }
+      w.status = changed('src/half.ts', 'src/notes.ts', 'src/late.ts')
+      w.failClears = failClears
+      await pane.press({ key })
+      await w.clock.advance(5000)
+      // A clear that is refused keeps the answer: the list alone would not ask again.
+      if (failClears > 0) expect(record(w)).toEqual({ ...stopped, leftFiles: [...left] })
+      else expect(record(w)).toMatchObject({ state: 'running', ownerFiles: [...theirs, 'src/late.ts'] })
+      await pane.unmount()
+    }
+  })
+}
+
+test('U1: an answer about a session that another one has followed is asked for again', async ($, on) => {
+  const w = await runSession($, on, { status: changed('src/half.ts') })
+  const stopped = { ...DEAD, state: 'stopped', kind: 'owner', ownerFiles: [] }
+  w.stored.runs = { '/repo': stopped }
+  const pane = await asked($, w)
+  const later = { ...stopped, owner: 'later', sessions: [{ id: 'gone' }, { id: 'later' }], leftFiles: ['src/half.ts'] }
+  w.stored.runs = { '/repo': later }
+  await pane.press({ key: 'run-mine' })
+  await w.clock.advance(SETTLE)
+  expect([w.toasts.at(-1), w.clears, record(w)]).toEqual(['Auto run not started: its files are no longer as you were asked. Ask again.', 0, later])
+})
+
 test('U1: refused clear: the run stays stopped and asks again', async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts') })
   w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } }
@@ -4225,6 +4263,17 @@ test('U1: a folder of more than 200 files is named with their number, and so is 
   await pane.press({ key: 'run-mine' })
   await w.clock.advance(SETTLE)
   expect(record(w).ownerFiles).toEqual(['web/', 'nested/'])
+})
+
+test("go on: a folder that has grown too big to list is named by its entries: the session's files stay its own, the rest is the owner's", async ($, on) => {
+  const big = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`web/node_modules/f${i}.js`, 'x']))
+  const files = { [D1]: UNMARKED, 'web/a.ts': 'x', 'web/in/b.ts': 'x', 'web/in/mine.ts': 'x', 'web/mine.ts': 'x', ...big }
+  const w = await runSession($, on, { files, status: { changes: [{ path: 'web/', state: 'untracked' }], unpublished: 0 } })
+  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [], leftFiles: ['web/a.ts', 'web/in/b.ts'] } }
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).ownerFiles.sort()).toEqual(['web/in/mine.ts', 'web/mine.ts', 'web/node_modules/'])
 })
 
 test('go on: no new question with a list, or with nothing uncommitted; what comes before the press is then the owner\'s', async ($, on) => {
