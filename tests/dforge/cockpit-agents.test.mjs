@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, endAgent, keepRunning, waitAge, waitingOf, wakeAt, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, keepRunning, waitAge, waitingOf, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -103,24 +103,42 @@ test('a name is one short line: a script of many lines does not join its words, 
 const HOUR = 60 * MIN;
 const one = (kind, name = 'x') => ({ kind, name, since: 0 });
 
-test('wakeAt: ten minutes before a one-hour cache expires, then at once, and never once it did', () => {
-  const at = (now, over = {}) => wakeAt({ work: [one('shell')], cache: { ttl: '1h', expiresAt: HOUR }, count: 0, ...over }, now);
-  assert.equal(at(0), 50 * MIN);
-  assert.equal(at(50 * MIN - 1), 50 * MIN);
-  assert.equal(at(50 * MIN), 50 * MIN);
-  assert.equal(at(59 * MIN), 59 * MIN);
-  assert.equal(at(HOUR), null);
-  assert.equal(at(3 * HOUR), null);
-  // A request since moved it.
-  assert.equal(at(50 * MIN, { cache: { ttl: '1h', expiresAt: 2 * HOUR } }), 110 * MIN);
+const idle = (over = {}) => ({ work: [one('shell')], cache: { ttl: '1h', expiresAt: HOUR }, count: 0, isAsked: false, ...over });
+
+test('idleStep: ten minutes before a one-hour cache expires, then at once, and never once it did', () => {
+  for (const [act, over] of [['wake', {}], ['handoff', { work: [], isAsked: true }]]) {
+    const at = (now, more = {}) => idleStep(idle({ ...over, ...more }), now);
+    assert.deepEqual(at(0), { act, at: 50 * MIN });
+    assert.deepEqual(at(50 * MIN - 1), { act, at: 50 * MIN });
+    assert.deepEqual(at(50 * MIN), { act, at: 50 * MIN });
+    assert.deepEqual(at(59 * MIN), { act, at: 59 * MIN });
+    assert.equal(at(HOUR), null);
+    assert.equal(at(3 * HOUR), null);
+    // A request since moved it.
+    assert.deepEqual(at(50 * MIN, { cache: { ttl: '1h', expiresAt: 2 * HOUR } }), { act, at: 110 * MIN });
+    for (const cache of [{ ttl: '5m', expiresAt: 5 * MIN }, { ttl: '1h' }, undefined, null]) assert.equal(at(0, { cache }), null);
+  }
 });
 
-test('wakeAt: never with nothing left to wait for, after three, or for a cache of five minutes, none, or one not reported', () => {
-  const at = over => wakeAt({ work: [one('agent')], cache: { ttl: '1h', expiresAt: HOUR }, count: 2, ...over }, 0);
-  assert.equal(at({}), 50 * MIN);
-  assert.equal(at({ count: 3 }), null);
-  assert.equal(at({ work: [] }), null);
-  for (const cache of [{ ttl: '5m', expiresAt: 5 * MIN }, { ttl: '1h' }, undefined, null]) assert.equal(at({ cache }), null);
+test('idleStep: work is waited for with three wake-ups, then a question that stands open is handed off; with neither nothing is done', () => {
+  const act = over => idleStep(idle(over), 0)?.act ?? null;
+  assert.equal(act({ count: 2 }), 'wake');
+  assert.equal(act({ count: 3 }), null);
+  assert.equal(act({ work: [] }), null);
+  assert.equal(act({ isAsked: true, count: 2 }), 'wake');
+  assert.equal(act({ isAsked: true, count: 3 }), 'handoff');
+  assert.equal(act({ isAsked: true, work: [] }), 'handoff');
+});
+
+test('asksOwner: a question mark at the end of a word, outside code', () => {
+  for (const answer of ['Comma or semicolon?', 'Which one? I recommend the comma.', '1. **Where from?**\n2. Print it.', 'Is it (the file)?', 'Do you want "both"?', 'Really?!', 'Dùng dấu phẩy à?', '用逗号吗？', 'Keep `out.csv`?']) assert.equal(asksOwner(answer), true, answer);
+  for (const answer of ['Done.', '', 'It is at https://example.com/a?b=1 now.', 'Run `grep -E "a?"` first.', 'Added:\n\n```js\nconst a = b ? c : d; // why?\n```\n', '~~~\nready?\n~~~', 'An open fence:\n```\nready?', 'The ? key opens help.']) assert.equal(asksOwner(answer), false, answer);
+});
+
+test('awayText: the minutes are the real ones, and a closed dialog says that it was closed', () => {
+  const rest = 'Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.';
+  assert.equal(awayText(50 * MIN + 20 * SEC, false), `dforge: the owner has not answered for 50 minutes, and the prompt cache expires soon. ${rest}`);
+  assert.equal(awayText(57 * MIN, true), `dforge: the owner has not answered for 57 minutes, and the prompt cache expires soon. The question was closed. ${rest}`);
 });
 
 test('wakeText: the minutes and the counts are the real ones, and no command or name is in it', () => {

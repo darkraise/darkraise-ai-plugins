@@ -17,6 +17,8 @@ import {
   freshPrompt,
   fullLimit,
   goOn,
+  handoffPrompt,
+  hasPrompt,
   herePrompt,
   holdsPlan,
   isTurnElsewhere,
@@ -40,7 +42,9 @@ const NOTE = 'docs/dforge/plans/2026-12-10-export-csv.handoff.md';
 const D1 = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/export-csv.md', import.meta.url)), 'utf8');
 const run = (over = {}) => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: [] }), ...over });
 const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, head: 'bbb', ...over });
-const READY = `Phase 1 is built.\n\nHandoff ready: ${NOTE}`;
+const READY = `Phase 1 is built.\n\n\`Continue from ${NOTE}: phase 2, write the CSV test.\``;
+// What a session ended with under dforge 6.6 and before.
+const OLD_READY = `Phase 1 is built.\n\nHandoff ready: ${NOTE}`;
 
 test('D4: every row of the table, the first that fits', () => {
   const cases = [
@@ -87,11 +91,43 @@ test('D4: the session cap is the planned sessions plus 3', () => {
 });
 
 test('the last lines are read through a model\'s dressing, and only as the last line', () => {
-  for (const answer of [`**Handoff ready: ${NOTE}**`, `\`Handoff ready: ${NOTE}\`  \n\n`, `Handoff ready: ${NOTE}\r\n`]) assert.equal(decide(run(), seen({ answer })).act, 'relay', answer);
-  assert.equal(decide(run(), seen({ answer: `Handoff ready: ${NOTE}\nThen I went on.` })).act, 'nudge');
+  for (const line of [`Continue from ${NOTE}: phase 2, write the test.`, `Continue from ${NOTE}`, `Handoff ready: ${NOTE}`]) {
+    for (const answer of [line, `**${line}**`, `\`${line}\`  \n\n`, `${line}\r\n`, `\`\`\`\n${line}\n\`\`\``, `Built.\n\n\`\`\`text\n${line}\n\`\`\`\n`]) assert.equal(decide(run(), seen({ answer })).act, 'relay', answer);
+    assert.equal(decide(run(), seen({ answer: `${line}\nThen I went on.` })).act, 'nudge', line);
+  }
+  assert.equal(decide(run(), seen({ answer: OLD_READY })).act, 'relay', 'a run that began under the old text');
+  assert.equal(decide(run(), seen({ answer: 'Continue from HANDOFF.md: phase 2.' })).act, 'relay');
+  for (const answer of ['Continue from src/export.ts: phase 2.', `I will continue from ${NOTE}`]) assert.equal(decide(run(), seen({ answer })).act, 'nudge', answer);
   assert.equal(decide(run(), seen({ answer: 'Auto run stopped:' })).kind, 'session');
   const long = decide(run(), seen({ answer: `Auto run stopped: ${'x'.repeat(500)}\u001b[2J` })).reason;
   assert.ok(long.length <= 200 && long.endsWith('…'), 'the model\'s reason is cut and cleaned');
+});
+
+test('a stop with the prompt under it is a stop all the same', () => {
+  const prompt = `\`Continue from ${NOTE}: phase 3.\``;
+  for (const answer of [`Auto run stopped: Phase 3 needs the S3 key.\n\n${prompt}`, `Auto run stopped: Phase 3 needs the S3 key.\n\`\`\`\n${prompt}\n\`\`\``]) {
+    assert.deepEqual(decide(run(), seen({ answer })), { act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' });
+  }
+  assert.equal(decide(run(), seen({ answer: `It wrote "Auto run stopped: x" before.\n\n${prompt}` })).act, 'relay');
+});
+
+test('the handoff prompt: the note and its first next step, of fifteen words and 120 characters at most', () => {
+  assert.equal(handoffPrompt(NOTE, '`Phase 3`: write the streaming writer test'), `Continue from ${NOTE}: \`Phase 3\`: write the streaming writer test.`);
+  assert.equal(handoffPrompt(NOTE, 'Phase 3.'), `Continue from ${NOTE}: Phase 3.`);
+  for (const none of [null, '', ' \u001b[2J ']) assert.equal(handoffPrompt('HANDOFF.md', none), 'Continue from HANDOFF.md');
+  const words = n => Array.from({ length: n }, (_, i) => `w${i + 1}`).join(' ');
+  assert.equal(handoffPrompt(NOTE, words(15)), `Continue from ${NOTE}: ${words(15)}.`);
+  assert.equal(handoffPrompt(NOTE, words(16)), `Continue from ${NOTE}: ${words(15)}…`);
+  const long = handoffPrompt(NOTE, Array.from({ length: 12 }, () => 'twelveletter').join(' ')).slice(`Continue from ${NOTE}: `.length);
+  assert.ok(long.length <= 120 && long.endsWith('twelveletter…'), 'cut at a word');
+  assert.ok(handoffPrompt(NOTE, 'x'.repeat(500)).length <= `Continue from ${NOTE}: `.length + 120, 'one endless word is cut too');
+  assert.equal(handoffPrompt(NOTE, 'Run\u001b[2J the\ttest\nnow'), `Continue from ${NOTE}: Run the test now.`);
+});
+
+test('an answer holds the prompt when its last line is one for that note', () => {
+  const line = `Continue from ${NOTE}: phase 2.`;
+  for (const answer of [line, `Done.\n\n\`${line}\``, `Done.\n\`\`\`\n${line}\n\`\`\``, `To go on: ${line}`, `Continue from C:\\repo\\docs\\dforge\\plans\\2026-12-10-export-csv.handoff.md: phase 2.`]) assert.ok(hasPrompt(answer, NOTE), answer);
+  for (const answer of ['', 'Done.', OLD_READY, `${line}\n\nLaunch it the same way as before.`, 'Continue from docs/dforge/plans/other.handoff.md: phase 2.']) assert.ok(!hasPrompt(answer, NOTE), answer);
 });
 
 test('advance keeps the count of sessions, the last hand-off\'s phases and head, and why it stopped', () => {
@@ -140,7 +176,7 @@ test('D5, D13: the prompts are fixed text with paths, and hold nothing the model
   for (const kind of ['cap', 'progress']) assert.doesNotMatch(freshPrompt(run({ state: 'stopped', kind }), NOTE), /ended early/);
   assert.equal(herePrompt(run({ state: 'stopped', kind: 'limit', limit: 'five_hour' })), 'Go on with the auto run. What stopped it was: a usage limit.');
   assert.doesNotMatch(herePrompt(early), /IGNORE/);
-  assert.match(NUDGE, /`Handoff ready: <path to the note>`[\s\S]*`Auto run stopped: <reason>`/);
+  assert.match(NUDGE, /`Continue from <path to the note>: <the next step>\.`[\s\S]*`Auto run stopped: <reason>`/);
   assert.equal(RETRY, 'Continue.');
 });
 

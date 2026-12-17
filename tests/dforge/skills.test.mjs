@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files dforge-flow added are short as well (D18b).
-const SHORT_REFERENCES = ['handoff/reconcile.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
+const SHORT_REFERENCES = ['handoff/away.md', 'handoff/reconcile.md', 'planning/worktree.md', 'using-dforge/parallel.md'];
 const REFERENCE_LIMIT = 3000;
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
@@ -424,7 +424,8 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
 
 test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
   const rules = flatText('skills/handoff/auto-run.md');
-  assert.ok(rules.includes('`Handoff ready: <path to the note>`'));
+  assert.ok(rules.includes('`Continue from <path to the note>: <the next step>.`'));
+  assert.match(rules, /No prompt comes after it/);
   assert.ok(rules.includes('`Auto run stopped: <reason>`'));
   assert.match(rules, /Write the note before either line/);
   assert.match(rules, /Never push, merge or release/);
@@ -433,6 +434,48 @@ test('a session of an auto run ends on one of two fixed lines, after writing the
   const skill = flatText('skills/handoff/SKILL.md');
   assert.ok(skill.includes('[auto-run.md](auto-run.md)'));
   assert.ok(skill.includes('the note itself aside'));
+});
+
+test('every handoff ends with one short prompt, the one the cockpit reads', async () => {
+  const skill = read('skills/handoff/SKILL.md');
+  const part = /## End with the prompt\n([\s\S]*?)\n## /.exec(skill)[1];
+  const example = /^`(Continue from .*)`$/m.exec(part)[1];
+  const { handoffPrompt, hasPrompt } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const [, path, step] = /^Continue from (\S+): (.*)\.$/.exec(example);
+  assert.equal(handoffPrompt(path, step), example, 'the example has the length and the form the cockpit gives it');
+  assert.ok(hasPrompt(`Done.\n\n\`${example}\``, path));
+  assert.match(part.replace(/\s+/g, ' '), /the last line, alone, in backticks/);
+  assert.match(part.replace(/\s+/g, ' '), /A later message of the same session.*ends with it again/);
+  for (const file of ['skills/handoff/SKILL.md', 'skills/handoff/auto-run.md', 'README.md']) assert.doesNotMatch(read(file), /Handoff ready/, file);
+});
+
+test('an owner who is away gets a note with the open questions, and nothing else is touched', async () => {
+  const { awayText } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
+  const { PLANS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const part = /its part "([^"]+)"/.exec(awayText(0, true))[1];
+  const skill = read('skills/handoff/SKILL.md');
+  assert.ok(skill.includes(`\n### ${part}\n`), 'the part the cockpit names is there');
+  assert.ok(skill.slice(skill.indexOf(`### ${part}`)).split('\n\n')[1].includes('[away.md](away.md)'));
+  assert.match(flatText('skills/handoff/SKILL.md'), /has `## Open questions`, ask the owner all of them in one message, each with its options, before you change anything/);
+  const away = flatText('skills/handoff/away.md');
+  for (const rule of [
+    /write nothing, say so in one line and stop/,
+    /Commit nothing, start nothing, stop nothing, and change no file but the note/,
+    /Decide nothing for the owner/,
+    /`\(building from …\)` mark stays/,
+    /neither wrote it last nor started from it, or when it has changed since/,
+    /answers here, the note is out of date: delete it/,
+  ]) assert.match(away, rule);
+  assert.ok(away.includes(`\`${PLANS_FOLDER}/<date>-<topic>-questions.handoff.md\``));
+  assert.ok(away.includes('`Continue from <path to the note>: answer the open questions.`'));
+  assert.match(flatText('skills/handoff/auto-run.md'), /`## Open questions` of a note you start from are such choices too: do not ask them/);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /Write no document, but for dforge:handoff's note when the owner is away/);
+});
+
+test('a plan that waits for its approval ends with a question, outside code, so that it counts as asked', async () => {
+  const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
+  const question = /end it with the question "([^"]+)"/.exec(flatText('skills/planning/SKILL.md'))[1];
+  assert.ok(asksOwner(question));
 });
 
 test('a choice taken for the owner is logged, reviewed and reported with what it affected', () => {

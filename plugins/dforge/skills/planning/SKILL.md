@@ -69,8 +69,9 @@ refuted`.
 
 Give the owner the plan's path and a short summary: the asks, the main
 decisions, the questions for them, the confirmed findings and what you did
-about them. Ask the questions in the same message. Approval covers the whole
-plan; record it as `**Approved:** <date>`.
+about them. Ask the questions in the same message, and end it with the
+question "Do you approve the plan?" Approval covers the whole plan; record it as
+`**Approved:** <date>`.
 
 ## 5. How to build it
 
