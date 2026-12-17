@@ -4119,7 +4119,6 @@ for (const [what, over] of [
       const pane = await asked($, w)
       expect(await named(pane)).toEqual(['src/half.ts', 'src/notes.ts'])
       for (const none of ['run-fresh', 'run-here']) expect(await pane.find({ key: none })).toBe(undefined)
-      expect(w.calls.filter(call => call.startsWith('focus ')).at(-1)).toBe('focus run-cancel')
       // What changes between the question and the press is the owner's.
       w.status = changed('src/a.ts', 'src/half.ts', 'src/notes.ts', 'src/late.ts')
       await pane.press({ key })

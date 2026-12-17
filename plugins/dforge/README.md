@@ -240,6 +240,11 @@ permission mode or answers a prompt for you.
 /plugin install dforge@darkraise
 ```
 
+The [cockpit](#cockpit) and the auto run need Claude Code 2.1.333 or newer: an
+older one does not load them, and the skills and agents work there without
+them. Where a host has no such agents, as in Codex, the skills say who reviews
+in their place.
+
 ## Upgrading from 5.x
 
 dforge 6 keeps the plan, the UI work and the verification and drops the
