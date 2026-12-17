@@ -11,11 +11,11 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, buildingPhases, choicesOf, findReport, isClosed, isInFlight, isPlan, parseHandoff, parsePlan, parseReport, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { Plan, PlanEntry, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
 import type { Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -89,9 +89,9 @@ const handoffAtom = atom({ plugin: 'dforge', key: 'handoff' } as const, { told: 
 const awayAtom = atom({ plugin: 'dforge', key: 'away' } as const, { hasSkill: false, askedAt: null, isTold: false } as CockpitAway)
 
 // What the auto run's question is about.
-const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-3' })
+const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-4' })
 // The repository's auto run, for Plans: this session's or another's.
-const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null)
+const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null, { shape: 'run-2' })
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -1043,6 +1043,8 @@ const RUN_BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   Start: { key: 'run-start' },
   'Go on here': { key: 'run-here' },
   'Fresh session': { key: 'run-fresh' },
+  "The run's work": { key: 'run-theirs' },
+  Mine: { key: 'run-mine' },
   Cancel: { key: 'run-cancel' },
   Back: { key: 'run-back' },
 }
@@ -1251,8 +1253,12 @@ async function drawSettings($: any, table: any, columns: number) {
 // ---- The auto run: the skills do the work, the mod starts the next session ----
 
 type Held = { root: string; owner: string; plan: string }
-/** `from`: the checkout a new worktree was asked for in; `root`: the one the stopped run is of. */
-type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string }
+/**
+ * `from`: the checkout a new worktree was asked for in; `root`: the one the
+ * stopped run is of; `left`: which uncommitted files are its session's, by the
+ * owner's word, when that session left no list (D7).
+ */
+type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string; left: string[] | null }
 
 // Whether a person is at a terminal's prompt here: only there can a mod clear the conversation.
 let isTerminal = false
@@ -1290,6 +1296,8 @@ let doing: { status: string; waitingFor?: string } = { status: 'idle' }
 let isResetTold = false
 let actTimer: { cancel: () => void } | null = null
 let retryTimer: { cancel: () => void } | null = null
+/** When that retry comes, for the line and the row. */
+let retryAt: number | null = null
 let waitTimer: { cancel: () => void } | null = null
 let runTimer: { cancel: () => void } | null = null
 
@@ -1413,20 +1421,69 @@ async function besidePlan($: any, at: string, folder: string, plan: string): Pro
   return paths
 }
 
-/** The owner's uncommitted files (D13); null when they cannot be read. */
-async function ownerFilesAt($: any, at: string, plan: string): Promise<string[] | null> {
+/** A folder with more untracked files than this is named itself, with their number. */
+const FOLDER_LISTED = 200
+
+/** `folders`: how many files each folder in `files` holds that is too big to list. */
+type Uncommitted = { files: string[]; folders: Record<string, number> }
+
+/** The untracked files in these folders as the engine lists them; null where it does not say. */
+async function untrackedIn($: any, at: string, folders: string[]): Promise<string[] | null> {
   try {
-    const { changes } = await $.vcs.status({ path: at })
-    if (!Array.isArray(changes)) return null
-    const paths = await Promise.all(changes.map(async (one: { path: string }) => (holdsPlan(one.path, plan) ? besidePlan($, at, one.path, plan) : [one.path])))
-    return ownerFilesOf(
-      paths.flat().map(path => ({ path })),
-      plan,
-    )
+    const { files } = await $.vcs.diff({ path: at, vcs: 'git', base: 'head', paths: folders.map(one => one.replace(/\/$/, '')), isStatOnly: true })
+    return Array.isArray(files) ? files.filter(one => one.isUntracked).map(one => one.path) : null
   } catch {
     return null
   }
 }
+
+/** The files in a folder, read from the disk, what git ignores among them; a repository of its own is named itself. */
+async function filesIn($: any, at: string, folder: string): Promise<string[]> {
+  const files: string[] = []
+  const folders = [folder]
+  for (let read = 0; folders.length > 0 && files.length < FOLDER_COUNTED && read < FOLDER_COUNTED; read += 1) {
+    const base = folders.shift()!
+    const entries = await $.fs.list(`${at}/${base.slice(0, -1)}`)
+    if (entries.some((one: { name: string }) => one.name === '.git')) files.push(base)
+    else for (const { name, kind } of entries) (kind === 'dir' ? folders : files).push(`${base}${name}${kind === 'dir' ? '/' : ''}`)
+  }
+  return files.slice(0, FOLDER_COUNTED)
+}
+
+/**
+ * The uncommitted files that are not the plan's own (D13); null when they
+ * cannot be read. Git names an untracked folder alone: here it is named by the
+ * files in it, so that none of the owner's hides behind one of the run's (D7).
+ */
+async function uncommittedAt($: any, at: string, plan: string): Promise<Uncommitted | null> {
+  try {
+    const { changes } = await $.vcs.status({ path: at })
+    if (!Array.isArray(changes)) return null
+    const untracked = changes.map((one: { path: string }) => one.path).filter(path => path.endsWith('/'))
+    const listed = untracked.length === 0 ? null : await untrackedIn($, at, untracked)
+    const folders: Record<string, number> = {}
+    const paths = await Promise.all(
+      changes.map(async ({ path }: { path: string }) => {
+        if (!path.endsWith('/')) return [path]
+        const named = (listed ?? []).filter(one => one.startsWith(path))
+        const files = named.length > 0 ? named : await filesIn($, at, path).catch(() => [])
+        if (files.length > 0 && files.length <= FOLDER_LISTED) return files
+        if (holdsPlan(path, plan)) return besidePlan($, at, path, plan)
+        if (files.length > 0) folders[path] = files.length
+        return [path]
+      }),
+    )
+    const files = ownerFilesOf(
+      paths.flat().map(path => ({ path })),
+      plan,
+    )
+    return { files, folders }
+  } catch {
+    return null
+  }
+}
+
+const ownerFilesAt = async ($: any, at: string, plan: string): Promise<string[] | null> => (await uncommittedAt($, at, plan))?.files ?? null
 
 /** The uncommitted files as a run's session leaves off: listed once, for what is there later may be the owner's. */
 function listLeft($: any, at: string, owner: string, plan: string, limitMs: number): Promise<string[] | null> {
@@ -1478,12 +1535,19 @@ async function showRun($: any, run: CockpitRun): Promise<string> {
   isRunOn = isLive(run)
   // Only these count the plan's choices; a run that has stopped is told without a look at the repository.
   const plan = held !== null && (run.state === 'running' || run.state === 'finished') ? await planAt($, held.root, run.plan) : null
-  const text = statusText(run, plan === null ? 0 : choicesOf(plan.text).length, await $.clock.now())
+  const text = statusText(run, plan === null ? 0 : choicesOf(plan.text).length, await $.clock.now(), retryAt)
   // A finished run whose plan is closed has no row in Plans, and so no Dismiss: its line goes with it.
   if (run.state === 'finished' && plan?.isClosed) letGo($)
   showLine($, text)
   await showRunRow($).catch(() => undefined)
   return text
+}
+
+/** The line and the row of a live run, drawn again: what they said of a retry is past. */
+async function showLive($: any): Promise<void> {
+  if (held === null) return
+  const run = await readRun($, held.root)
+  if (isLive(run) && isHeld(run, held.root)) await showRun($, run)
 }
 
 /** The engine draws the plugin's name ahead of the line. */
@@ -1498,7 +1562,7 @@ async function showRunRow($: any): Promise<void> {
   const isOurs = isHeld(run, at)
   // A start or a Go on names this session before it holds the run.
   const isElsewhere = isLive(run) && !isOurs && run.owner !== (await $.session.id())
-  const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive }
+  const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive, retryAt: isOurs && isLive(run) ? retryAt : null }
   if (!same(await read($, runAtom), value)) await update($, runAtom, () => value)
 }
 
@@ -1506,7 +1570,7 @@ async function showRunRow($: any): Promise<void> {
 function autoRunOf(shownRun: CockpitShownRun | null, shown: CockpitShown): AutoRun | null {
   if (shown.stands !== 'here') return null
   if (shownRun !== null && shownRun.run.plan === shown.path) {
-    return { record: shownRun.run, isElsewhere: shownRun.isElsewhere, isTurnRunning: shownRun.isTurnRunning, canGoOn: isTerminal }
+    return { record: shownRun.run, isElsewhere: shownRun.isElsewhere, isTurnRunning: shownRun.isTurnRunning, canGoOn: isTerminal, retryAt: shownRun.retryAt }
   }
   if (shown.plan === null || shown.error !== null || (shownRun !== null && shownRun.run.state !== 'finished')) return null
   const { plan, path, report, stands } = shown
@@ -1535,13 +1599,19 @@ function startBeat($: any): void {
   runTimer = $.clock.every(MINUTE_MS, () => void beat($).catch(() => undefined))
 }
 
+function cancelRetry(): void {
+  retryTimer?.cancel()
+  retryTimer = retryAt = null
+}
+
 /** This process stops following its run: the record stays, the line goes. */
 function letGo($: any): void {
   held = null
   ended = null
   isRunOn = false
-  for (const one of [retryTimer, waitTimer]) one?.cancel()
-  retryTimer = waitTimer = null
+  cancelRetry()
+  waitTimer?.cancel()
+  waitTimer = null
   if (owed.size === 0) {
     runTimer?.cancel()
     runTimer = null
@@ -1908,13 +1978,14 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
   )
   if (isOver() || !isLive(next) || next.owner !== owner) return
   hasOwnerTyped = false
+  if (step.act === 'retry') {
+    cancelRetry()
+    retryAt = (await $.clock.now()) + step.wait
+    retryTimer = $.clock.after(step.wait, () => void retry($, owner).catch(() => undefined))
+  }
   await showRun($, next)
   if (isOver()) return
   if (step.act === 'nudge') await drive($, NUDGE, isOver)
-  if (step.act === 'retry') {
-    retryTimer?.cancel()
-    retryTimer = $.clock.after(MINUTE_MS, () => void retry($, owner).catch(() => undefined))
-  }
   if (step.act === 'relay') {
     // Once the conversation is cleared the next session joins, whatever the owner typed into it.
     const isOn = await nextSession($, () => taken.isOver, {
@@ -1929,11 +2000,12 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
   }
 }
 
-/** A minute after an API error, unless something else ran or the run was stopped meanwhile. */
+/** Tries again after an API error, unless something else ran or the run was stopped meanwhile. */
 async function retry($: any, owner: string): Promise<void> {
-  retryTimer = null
+  cancelRetry()
   const turn = turnsBegun
   if (held !== null && held.owner === owner && !isTurnLive) await drive($, RETRY, () => turnsBegun !== turn)
+  await showLive($)
 }
 
 type Next = {
@@ -2049,7 +2121,12 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const changes = await ownerFilesAt($, at, before.plan)
   if (changes === null) return refuse(NO_CHANGES)
   if (isOver()) return
-  const going = withOwnerEdits(before, changes)
+  // Whose the files are is the list's to say, or the owner's: with neither nothing is guessed (D7).
+  const isAnswered = before.leftFiles === undefined && due.left !== null
+  if (before.leftFiles === undefined && !isAnswered && !isHeld(before, at)) return refuse('its files are no longer as you were asked. Ask again.')
+  const going = withOwnerEdits(isAnswered ? { ...before, leftFiles: due.left! } : before, changes)
+  // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
+  const from: CockpitRun = isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance({ ...now, ownerFiles: going.ownerFiles }, { act: 'here' }, time) : undefined), PATIENT_WAITS)
@@ -2074,7 +2151,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   if (!hasClaimed) return refuse('it is no longer stopped.')
   const isOn = await nextSession($, isOver, {
     at,
-    from: going,
+    from,
     note: plan?.note ?? null,
     join: (_, time, session) => advance(going, { act: 'fresh' }, time, { session }),
     undone: before,
@@ -2178,8 +2255,8 @@ async function tellWaiting($: any, at: string, owner: string): Promise<void> {
 
 const OPENED = 'Cockpit opened.'
 
-/** The question about a plan: a first start, or how the stopped `run` goes on. */
-async function askAbout($: any, at: string, path: string, plan: PlanAt | null, run: CockpitRun | null, ways: CockpitAsk['ways']): Promise<CockpitAsk> {
+/** The question about a plan: a first start, or how the stopped `run` goes on; `open`: the uncommitted files that its session gave no list of. */
+async function askAbout($: any, at: string, path: string, plan: PlanAt | null, run: CockpitRun | null, ways: CockpitAsk['ways'], open: Uncommitted | null = null): Promise<CockpitAsk> {
   const [copy, status, mode] = await Promise.all([$.vcs.detect({ path: at }).catch(() => null), $.vcs.status({ path: at }).catch(() => null), permissionMode($)])
   return {
     plan: path,
@@ -2195,6 +2272,8 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
     kind: run?.kind ?? null,
     sessions: run?.sessions.length ?? 0,
     choices: run === null || plan === null ? [] : choicesOf(plan.text),
+    unlisted: run === null || open === null ? null : unknownFiles(run, open.files),
+    folders: open?.folders ?? {},
   }
 }
 
@@ -2220,7 +2299,11 @@ async function askForRun($: any): Promise<string> {
       if (on !== null) await showRun($, on)
       return 'The auto run goes on.'
     }
-    ask = await askAbout($, at, run.plan, plan, run, ways)
+    // One still at work here lists its files when it is done.
+    const isUnlisted = run.leftFiles === undefined && !(isHeld(run, at) && isBusy())
+    const open = isUnlisted ? await uncommittedAt($, at, run.plan) : null
+    if (isUnlisted && open === null) return `Auto run not started: ${NO_CHANGES}`
+    ask = await askAbout($, at, run.plan, plan, run, ways, open)
   } else {
     await readFiles($, true)
     const snapshot = await read($, snapshotAtom)
@@ -2274,9 +2357,9 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     await showRunRow($)
     return 'Auto run stopped.'
   }
-  retryTimer?.cancel()
+  cancelRetry()
   waitTimer?.cancel()
-  retryTimer = waitTimer = null
+  waitTimer = null
   await showRun($, run)
   if (!isBusy()) await keepLeft($, at, run.owner).catch(() => undefined)
   return isTurnLive ? 'Auto run stopped. This session still finishes its turn.' : 'Auto run stopped.'
@@ -2298,11 +2381,13 @@ async function pressRun($: any, label: string): Promise<void> {
     return
   }
   if (label === 'Cancel') return backToCards($, 'run')
-  if (label === 'Go on here' || label === 'Fresh session' || label === 'Start') {
+  if (label === 'Go on here' || label === 'Fresh session' || label === 'Start' || label === "The run's work" || label === 'Mine') {
     const ask = await read($, askAtom)
     if (ask === null) return
     if (label === 'Start') return wishFor($, { kind: 'start', plan: ask.plan, isPicked: false, from: null })
-    return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root })
+    // What is uncommitted and was not shown came after the question: it is the owner's.
+    const left = ask.unlisted === null ? null : label === "The run's work" ? ask.unlisted : []
+    return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root, left })
   }
   const said = await askRun($)
   if (said !== OPENED) await $.ui.toast(said)
@@ -2441,8 +2526,8 @@ export const register: Register = on => {
       isTurnLive = true
       ended = null
       left = []
-      retryTimer?.cancel()
-      retryTimer = null
+      if (retryAt !== null) later($, () => showLive($))
+      cancelRetry()
       cacheTimer?.cancel()
     }
     // Beside the request, not ahead of it: what is said here rides the next one anyway.

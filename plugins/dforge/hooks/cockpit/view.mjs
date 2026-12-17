@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, buildingPhases, currentPhase, currentPhases, phaseWords, planName, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
-import { MORE_SESSIONS, choiceWords, plannedSessions, sessionWords, stopWords, waitWords } from './run.mjs';
+import { MORE_SESSIONS, choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -14,6 +14,8 @@ export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans
 export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
+/** Where the counting of a folder's files ends. */
+export const FOLDER_COUNTED = 1000;
 
 const run = (text, look = {}) => ({ text, ...look });
 const dim = text => run(text, { dim: true });
@@ -522,10 +524,11 @@ function gateRows({ gatesPass, gatesOnCi, gatesTotal }, width) {
 const counted = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // The state of a run: its glyph, its words and their colour, and why.
-function runState({ record, isTurnRunning }, choices, now) {
+function runState({ record, isTurnRunning, retryAt = null }, choices, now) {
   const chosen = choices > 0 ? [choiceWords(choices)] : [];
   if (record.state === 'waiting') return { mark: '▲', words: ['auto run waits for you', ...chosen], color: 'yellow', why: waitWords(record) };
   if (record.state === 'finished') return { mark: '✓', words: ['auto run finished', counted(record.sessions.length, 'session')], color: 'green', why: null };
+  if (record.state === 'running' && retryAt !== null) return { mark: '▲', words: ['auto run', sessionWords(record), ...chosen], color: 'yellow', why: retryWords(retryAt, now) };
   if (record.state === 'running') return { mark: '●', words: ['auto run', sessionWords(record), ...chosen], color: 'green', why: null };
   if (record.kind !== 'owner') return { mark: '■', words: ['auto run stopped', ...chosen], color: 'red', why: stopWords(record, now) };
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
@@ -703,10 +706,24 @@ function freshWords({ kind, sessions }) {
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }
 
+// How many of the files a session left without a word the question names.
+const UNLISTED_SHOWN = 12;
+const UNLISTED_WORDS =
+  "The run's work: the next session takes them up and commits them. Mine: it leaves them alone, and stops if it needs one. Some of each? Commit or stash yours first, then ask again.";
+
+// Whether the question is whose the uncommitted files are (U1).
+const isWhose = ask => ask.unlisted !== null && ask.unlisted.length > 0;
+
+// A file as the question names it: its path cut from the front, a big folder with how many files it holds.
+function unlistedRow(path, count, width) {
+  const of = count === undefined ? '' : ` (${count} files${count >= FOLDER_COUNTED ? ' or more' : ''})`;
+  return [run(`  ${shortPath(String(withoutControls(path)), width - 2 - cellWidth(of))}${of}`)];
+}
+
 /** The button the question opens on: never one that starts something, but for the stopped session's own Go on (UX-1, UX-5). */
 export function askFocus(ask) {
   if (ask.refused !== null) return 'Back';
-  return ask.ways?.here ? 'Go on here' : 'Cancel';
+  return ask.ways?.here && !isWhose(ask) ? 'Go on here' : 'Cancel';
 }
 
 const WAITING_MODES = ['default', 'acceptEdits'];
@@ -714,7 +731,8 @@ const WAITING_MODES = ['default', 'acceptEdits'];
 /**
  * The question's rows under its heading, the buttons last: what would be
  * built, where and in which mode; what a run does, or why it is refused; for a
- * stopped run, how it goes on and the choices so far. `ask` is CockpitAsk.
+ * stopped run, how it goes on and the choices so far, or, when its session left
+ * no list of them, whose the uncommitted files are. `ask` is CockpitAsk.
  */
 export function askRows(ask, width) {
   const rows = [[], [run(ask.title, { bold: true })]];
@@ -734,7 +752,13 @@ export function askRows(ask, width) {
   }
 
   const isFirst = ask.ways === null;
-  for (const text of isFirst ? [...START_WORDS, CLEARED_WORDS] : ask.ways.here ? [HERE_WORDS] : [freshWords(ask), CLEARED_WORDS]) add(text);
+  if (isWhose(ask)) {
+    add('▲ The last session ended without saying which of these files are its work:', tone('yellow'));
+    const { unlisted, folders } = ask;
+    for (const path of unlisted.slice(0, UNLISTED_SHOWN)) rows.push(unlistedRow(path, folders[path], width));
+    if (unlisted.length > UNLISTED_SHOWN) rows.push([dim(`  +${unlisted.length - UNLISTED_SHOWN} more, see git status`)]);
+  }
+  for (const text of isFirst ? [...START_WORDS, CLEARED_WORDS] : isWhose(ask) ? [UNLISTED_WORDS, CLEARED_WORDS] : ask.ways.here ? [HERE_WORDS] : [freshWords(ask), CLEARED_WORDS]) add(text);
   if (ask.choices.length > 0) {
     rows.push([], [run(`${choiceWords(ask.choices.length)} made for you so far`, loud('yellow'))], ...ask.choices.map(one => [run(`  ${one.n} ${one.name}`)]));
   }
@@ -745,7 +769,8 @@ export function askRows(ask, width) {
     rows.push([]);
     add('▲ In this mode it waits for you at each permission prompt.', tone('yellow'));
   }
-  rows.push([], ...buttonRows(isFirst ? ['Start', 'Cancel'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session', 'Cancel'], width));
+  const buttons = isFirst ? ['Start'] : isWhose(ask) ? ["The run's work", 'Mine'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session'];
+  rows.push([], ...buttonRows([...buttons, 'Cancel'], width));
   return done();
 }
 

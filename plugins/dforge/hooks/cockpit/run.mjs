@@ -8,6 +8,8 @@ import { PLANS_FOLDER, currentPhase, phaseWords, planName, sessionOf } from './m
 export const STALE_MS = 3 * 60_000;
 /** How far the session cap lies past the plan, and how far each Go on at the cap moves it. */
 export const MORE_SESSIONS = 3;
+/** How long after each API error in a row the turn is tried again; the error after the last one stops the run (D12). */
+export const RETRY_WAITS = [1, 5, 15, 30].map(minutes => minutes * 60_000);
 const STATES = ['running', 'waiting', 'stopped', 'finished'];
 const REASON = 200;
 const STATUS_REASON = 100;
@@ -122,7 +124,8 @@ export function decide(run, seen) {
     if (seen.limit !== null) return { act: 'stop', kind: 'limit', limit: seen.limit.kind, resetsAt: seen.limit.resetsAt };
     if (seen.isContextFull) return { act: 'stop', kind: 'context' };
     if (seen.isMoved) return MOVED;
-    return run.retries >= 2 ? { act: 'stop', kind: 'error' } : { act: 'retry' };
+    const wait = RETRY_WAITS[run.retries];
+    return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
   }
   const [line, before] = lastLines(seen.answer);
   const isHanded = HANDED.test(line);
@@ -186,6 +189,14 @@ function filesText(files) {
 
 const ownersLine = files => `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.`;
 
+/** What is uncommitted `now` and the record names neither as its session's nor as the owner's. */
+export function unknownFiles(run, now) {
+  const known = [...(run.leftFiles ?? []), ...run.ownerFiles];
+  const files = new Set(known);
+  const folders = known.filter(path => path.endsWith('/'));
+  return now.filter(path => !files.has(path) && !folders.some(folder => path.startsWith(folder)));
+}
+
 /**
  * A stopped run that goes on: what is uncommitted `now` and was not when its
  * session stopped is the owner's as well (D13). A file that session left half
@@ -193,12 +204,12 @@ const ownersLine = files => `These files have uncommitted changes of the owner's
  * the owner's with nothing uncommitted any more is free for the run to change.
  */
 export function withOwnerEdits(run, now) {
-  // Git names an untracked folder, or the files in it: either way it is the same change.
-  const isHeld = path => now.some(one => one === path || (one.endsWith('/') && path.startsWith(one)) || (path.endsWith('/') && one.startsWith(path)));
+  // A folder too big to list is named for the files in it: either way it is the same change.
+  const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
+  const isHeld = path => now.some(one => one === path || isIn(path, one) || isIn(one, path));
   const still = run.ownerFiles.filter(isHeld);
   if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
-  const known = new Set([...run.leftFiles, ...run.ownerFiles]);
-  return { ...run, ownerFiles: [...still, ...now.filter(path => !known.has(path))] };
+  return { ...run, ownerFiles: [...still, ...unknownFiles(run, now)] };
 }
 
 // Stops that came after a hand-off: its note is current, and nothing is left half done.
@@ -332,7 +343,7 @@ const STOPS = {
   interrupted: 'its turn was interrupted',
   refused: 'the model refused the turn',
   context: 'its context is full',
-  error: 'three API errors in a row',
+  error: 'five API errors in a row',
   lines: 'a session ended without saying why',
   progress: 'a session handed off with nothing new built',
   cap: 'it reached its last allowed session',
@@ -356,6 +367,9 @@ export function stopWords(run, now) {
 /** What a waiting run waits for. */
 export const waitWords = run => WAITS[run.waitingFor] ?? 'a dialog is open';
 
+/** What a run that tries again after an API error says, `retryAt` the time it does. */
+export const retryWords = (retryAt, now) => `API error, tries again in ${duration(retryAt - now + 1000) || 'under a minute'}`;
+
 /** "session 2 of 3", or "session 4 (3 planned)" past the plan. */
 export function sessionWords(run) {
   const n = run.sessions.length;
@@ -372,10 +386,11 @@ export function earlierAgents(run) {
 
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
-/** The line under the prompt while a run exists. */
-export function statusText(run, choices, now) {
+/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error. */
+export function statusText(run, choices, now, retryAt = null) {
   if (run.state === 'waiting') return `dforge auto run waits for you: ${waitWords(run)}`;
   if (run.state === 'stopped') return run.kind === 'owner' ? 'dforge auto run stopped by you' : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
+  if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;
 }

@@ -195,8 +195,11 @@ phase up.
 
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
-stopped, but for a file its last session left half done. Once you commit or
-stash such a file, Go on lets the run change it. It asks nothing: where a choice
+stopped, but for a file its last session left half done. When that session died
+before it could say which files those are (a killed terminal, a crash), Go on
+names every uncommitted file it does not know and asks: `The run's work` hands
+them to the next session, `Mine` leaves them alone. Once you commit or
+stash a file of yours, Go on lets the run change it. A run asks nothing: where a choice
 is yours it takes the option it would recommend, writes it in the plan's log,
 and the report opens with
 every choice, why, and what it affected. It works in your permission mode, so
@@ -209,7 +212,9 @@ The Plans card and a line under the prompt say what it is doing; a notification
 says when it stops, finishes, or has waited on you for a minute. It stops when
 a session needs something only you have, when you interrupt it, clear the
 conversation or close the terminal, when the session leaves the run's checkout, at
-a usage limit, and at three sessions more than planned. `x` (Stop) or `/dforge:cockpit stop` starts no further
+a usage limit, at the fifth API error in a row, and at three sessions more than
+planned. After each of the first four errors it waits, 1, 5, 15 and 30 minutes,
+and tries again; the line and the card say when. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. When the cockpit cannot take the run's next step, because its storage
 stays locked or nothing has moved for some minutes, it stops the run and tells

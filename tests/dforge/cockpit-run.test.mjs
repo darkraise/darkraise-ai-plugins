@@ -8,6 +8,7 @@ import { choicesOf, parsePlan } from '../../plugins/dforge/hooks/cockpit/model.m
 import {
   NUDGE,
   RETRY,
+  RETRY_WAITS,
   STALE_MS,
   advance,
   cannotBuild,
@@ -53,7 +54,7 @@ test('D4: every row of the table, the first that fits', () => {
     ['refused', { reason: 'refusal' }, { act: 'stop', kind: 'refused' }],
     ['a full usage window', { reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + 1 } }, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1 }],
     ['a full context', { reason: 'error', isContextFull: true }, { act: 'stop', kind: 'context' }],
-    ['another API error', { reason: 'error' }, { act: 'retry' }],
+    ['another API error', { reason: 'error' }, { act: 'retry', wait: 60_000 }],
     ['the session stops it', { answer: 'I need the key.\n\nAuto run stopped: Phase 3 needs the S3 key.' }, { act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }],
     ['a hand-off', { answer: READY }, { act: 'relay' }],
     ['a hand-off, the head alone moved', { answer: READY, phasesDone: 0 }, { act: 'relay' }],
@@ -70,18 +71,36 @@ test('D4: a full window is a limit only when the turn did not end in an answer',
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
 });
 
-test('D4: the third API error in a row and the second turn with neither line stop it; an answer starts the count again', () => {
+test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, and the fifth stops it; an answer starts the count again', () => {
+  assert.deepEqual(RETRY_WAITS.map(wait => wait / 60_000), [1, 5, 15, 30]);
   let now = run();
-  for (const want of ['retry', 'retry', 'stop']) {
+  for (const wait of RETRY_WAITS) {
     const step = decide(now, seen({ reason: 'error' }));
-    assert.equal(step.act, want);
+    assert.deepEqual(step, { act: 'retry', wait });
     now = advance(now, step, NOW);
+    assert.equal('wait' in now, false, 'the record does not change');
   }
-  assert.equal(now.kind, 'error');
+  assert.deepEqual(decide(now, seen({ reason: 'error' })), { act: 'stop', kind: 'error' });
+  assert.equal(stopWords({ kind: 'error' }, NOW), 'five API errors in a row');
   const once = advance(run(), { act: 'nudge' }, NOW);
   assert.deepEqual(decide(once, seen()), { act: 'stop', kind: 'lines' });
   const retried = advance(run(), { act: 'retry' }, NOW);
   assert.equal(advance(retried, { act: 'nudge' }, NOW).retries, 0);
+});
+
+test('U2: the line says when the next try comes, while the run is live', () => {
+  const line = (ms, over = {}) => statusText(run(over), 2, NOW, NOW + ms);
+  assert.equal(line(15 * 60_000), 'dforge auto run · API error, tries again in 15m');
+  assert.equal(line(15 * 60_000 - 20), 'dforge auto run · API error, tries again in 15m', 'a moment later');
+  assert.equal(line(14 * 60_000), 'dforge auto run · API error, tries again in 14m');
+  assert.equal(line(30_000), 'dforge auto run · API error, tries again in under a minute');
+  assert.equal(line(60_000, { state: 'stopped', kind: 'owner' }), 'dforge auto run stopped by you');
+  assert.equal(statusText(run(), 0, NOW, null), 'dforge auto run · session 1 of 3');
+});
+
+test('D7: a folder the record names covers the files in it', () => {
+  const left = run({ state: 'stopped', leftFiles: ['web/'], ownerFiles: [] });
+  assert.deepEqual(withOwnerEdits(left, ['web/a.ts', 'src/b.ts']).ownerFiles, ['src/b.ts']);
 });
 
 test('D4: the session cap is the planned sessions plus 3', () => {
