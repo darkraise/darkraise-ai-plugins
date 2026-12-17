@@ -32,6 +32,9 @@ type World = {
   detect: unknown
   status: unknown
   untracked: string[] | null
+  /** Holds the answer of a file's read, as it was when asked for. */
+  holdRead: ((path: string) => Promise<void> | undefined) | null
+  storeGets: number
   failVcs: boolean
   stored: Record<string, unknown>
   sessionId: string
@@ -261,6 +264,8 @@ function world(on: any, given: Given = {}): World {
     status: DIRTY,
     failVcs: false,
     untracked: null,
+    holdRead: null,
+    storeGets: 0,
     stored: {},
     sessionId: 's1',
     startedAt: NOW - 3_600_000,
@@ -433,13 +438,15 @@ function world(on: any, given: Given = {}): World {
     }
     return { value: [...names.values()] }
   })
-  on('fs.read', (_: unknown, e: any) => {
+  on('fs.read', async (_: unknown, e: any) => {
     const path = norm(e.path)
     if (path.endsWith('/.claude-plugin/plugin.json') && w.manifest !== null) return { value: w.manifest }
     w.calls.push(`read ${path}`)
     if (!(path in w.files)) throw new Error('ENOENT')
     if (w.failRead.has(path)) throw new Error('EACCES')
-    return { value: w.files[path]!.text }
+    const { text } = w.files[path]!
+    await w.holdRead?.(path)
+    return { value: text }
   })
   on('fs.write', (_: unknown, e: any) => {
     w.calls.push(`write ${norm(e.path)}`)
@@ -457,6 +464,7 @@ function world(on: any, given: Given = {}): World {
     }
   }
   on('store.get', (_: unknown, e: any) => {
+    w.storeGets += 1
     if (e.isVersioned) locks(undefined, true)
     return { value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }
   })
@@ -1506,6 +1514,97 @@ test('P1: a file that could not be read is read again the next second, its time 
   w.failRead.clear()
   await w.clock.advance(1000)
   expect(await place(pane)).toBe('1 of 2')
+})
+
+// ---- D10, D11: what an idle pane reads, and a reading that a newer one overtakes ----
+
+/** The folder's listings, the store's reads and the repository's over some time. */
+async function readsOver(w: World, ms: number) {
+  const [calls, gets] = [w.calls.length, w.storeGets]
+  await w.clock.advance(ms)
+  const since = w.calls.slice(calls)
+  return { lists: since.filter(call => call === `list /repo/${FOLDER}`).length, gets: w.storeGets - gets, status: since.filter(call => call === 'vcs.status').length }
+}
+const atMost = (reads: Awaited<ReturnType<typeof readsOver>>, lists: number, gets: number, status: number) => expect({ ...reads, isFew: reads.lists <= lists && reads.gets <= gets && reads.status <= status }).toEqual({ ...reads, isFew: true })
+
+test('D10: an idle pane reads little; a turn, a press, a refresh or a new session bring the full pace back', async ($, on) => {
+  const w = world(on, { status: CLEAN })
+  const pane = await opened($)
+  atMost(await readsOver(w, 60_000), 61, 62, 13)
+  await w.clock.advance(5000)
+  atMost(await readsOver(w, 60_000), 12, 12, 2)
+  const isFull = async () => expect((await readsOver(w, 10_000)).lists >= 9).toBe(true)
+  const isSlow = async () => {
+    await w.clock.advance(60_000)
+    atMost(await readsOver(w, 10_000), 2, 2, 1)
+  }
+  await mainStep($)
+  await isFull()
+  await w.clock.advance(120_000)
+  await isFull()
+  await turnEnd($, TURN)
+  atMost(await readsOver(w, 60_000), 60, 60, 12)
+  await isSlow()
+  await pane.press({ key: 'plans-title' })
+  await isFull()
+  await isSlow()
+  await pane.press({ key: 'pane-refresh' })
+  await isFull()
+  await isSlow()
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  await isFull()
+  await isSlow()
+  w.sessionRoot = '/other'
+  w.detect = detect({ root: '/other' })
+  for (const dir of ['/other', '/other/.git', `/other/${FOLDER}`]) w.dirs.add(dir)
+  await w.clock.advance(1000)
+  const before = w.calls.length
+  await w.clock.advance(10_000)
+  expect(w.calls.slice(before).filter(call => call === `list /other/${FOLDER}`).length >= 9).toBe(true)
+})
+
+test('D10: a live run of any session keeps the full pace', async ($, on) => {
+  const w = world(on, { status: CLEAN })
+  await opened($)
+  await w.clock.advance(70_000)
+  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  await w.clock.advance(5000)
+  expect((await readsOver(w, 10_000)).lists >= 9).toBe(true)
+})
+
+for (const order of ['the older one ends last', 'the older one ends first'] as const) {
+  test(`D11: of two readings of the folder the newer one stays: ${order}`, async ($, on) => {
+    const w = world(on, { status: CLEAN })
+    const pane = await opened($)
+    const releases: (() => void)[] = []
+    w.holdRead = path => (path.endsWith(D1) ? new Promise(resolve => releases.push(resolve)) : undefined)
+    const titled = (title: string, mtimeMs: number) => (w.files[`/repo/${D1}`] = { text: PLAN_TEXT.replace(/^# .*/, `# ${title}`), mtimeMs })
+    titled('Older title', NOW + 1000)
+    await w.clock.advance(1000)
+    titled('Newer title', NOW + 2000)
+    await w.clock.advance(3000)
+    // One reading a listing: the ticks in between do not start it again.
+    expect(releases.length).toBe(2)
+    w.holdRead = null
+    for (const release of order === 'the older one ends last' ? releases.reverse() : releases) {
+      release()
+      await w.clock.advance(0)
+    }
+    expect((await rowText(pane, 'plans'))[0]).toBe('Newer title')
+    await w.clock.advance(60_000)
+    expect((await rowText(pane, 'plans'))[0]).toBe('Newer title')
+  })
+}
+
+test('D11: a repository read that never answers does not hold the Plans card', async ($, on) => {
+  const w = world(on, { status: CLEAN })
+  const pane = await opened($)
+  w.hold = new Promise(() => {})
+  await w.clock.advance(6000)
+  w.files[`/repo/${D1}`] = { text: PLAN_TEXT.replace(/^# .*/, '# A new title'), mtimeMs: NOW + 1000 }
+  await w.clock.advance(2000)
+  expect((await rowText(pane, 'plans'))[0]).toBe('A new title')
 })
 
 test('P2: a repository that is slow to read is read less often, 20 times what its last read took', async ($, on) => {
