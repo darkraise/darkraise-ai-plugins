@@ -564,7 +564,7 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
   assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
-  assert.match(flatText('skills/verifying/SKILL.md'), /ask after the message how its branch lands[^.]*\. An auto run asks nothing, leaves the branch and says where it is/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask after the message how its branch lands[^.]*\. Write the message before the dialog, never the dialog in its place\. An auto run asks nothing, leaves the branch and says where it is/);
 });
 
 test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
@@ -1024,6 +1024,7 @@ test('ask 1: Verify ends the report and its message with `## Next`, from three s
   assert.match(four, /`## Next` has no `\?` outside backticks/);
   assert.match(four, /ask about each in the message, above `## Next`/);
   assert.match(four, /ask after the message how its branch lands, in the host's question dialog, header `Land`/);
+  assert.match(four, /Write the message before the dialog, never the dialog in its place/);
 });
 
 test('ask 1: the template ends with `## Next`, and its example ending a last message is no handoff, stop or question', async () => {
