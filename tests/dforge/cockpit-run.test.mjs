@@ -260,6 +260,7 @@ test('the words of a stop and of the line under the prompt, a reset counted down
   assert.equal(statusText(run({ sessions: [{ id: 'a' }, { id: 'b' }] }), 1, NOW), 'dforge auto run · session 2 of 3 · 1 choice');
   assert.equal(statusText(run({ sessions: [1, 2, 3, 4].map(id => ({ id })) }), 0, NOW), 'dforge auto run · session 4 (3 planned)');
   assert.equal(statusText(run({ state: 'waiting', waitingFor: 'permission prompt' }), 0, NOW), 'dforge auto run waits for you: a permission prompt is open');
+  assert.equal(statusText(run({ state: 'waiting', waitingFor: 'you' }), 0, NOW), 'dforge auto run waits: you are talking in its session · type go on, or press a in the cockpit');
   assert.equal(statusText(run({ state: 'stopped', kind: 'owner' }), 0, NOW), 'dforge auto run stopped by you');
   assert.equal(statusText(run({ state: 'finished' }), 2, NOW), 'dforge auto run finished · 2 choices made for you, in the report');
   assert.equal(statusText(run({ state: 'finished' }), 0, NOW), 'dforge auto run finished');
@@ -635,6 +636,7 @@ test('D2: then: kept through a stop and a Go on, started once the run finishes, 
   assert.equal(first.then, NEW);
   assert.deepEqual(first.ownerFiles, ['src/a.ts', 'docs/dforge/work/2026-12-18-1153-next/'], "the new plan's folder is the owner's to the old run");
   assert.deepEqual(withThen(oldRun(), PLAN).ownerFiles, [PLAN]);
+  assert.deepEqual(withThen(first, NEW).ownerFiles, first.ownerFiles, 'kept again at a Go on, it is named once');
   const on = advance(first, { act: 'fresh' }, NOW, { session: 's2' });
   assert.equal(on.then, NEW);
   const stopped = advance(on, { act: 'stop', kind: 'context' }, NOW);
