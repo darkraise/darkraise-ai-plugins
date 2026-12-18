@@ -1823,7 +1823,8 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
 /** A native notification, or a line in the transcript where no channel sends one (D9, D4). */
 async function tellOwner($: any, text: string): Promise<void> {
   const sent = await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
-  if (!sent?.isSent) say($, text)
+  // The engine draws `dforge: ` ahead of a log line: the status words lose their own.
+  if (!sent?.isSent) say($, text.replace(/^dforge /, ''))
 }
 
 /** Each minute: the run this process follows, and what it owes to any. */

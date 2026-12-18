@@ -3989,7 +3989,7 @@ test('run: waiting on the owner shows at once and notifies after a minute, by a 
   await w.clock.advance(59_000)
   expect(w.toasts).toEqual([])
   await w.clock.advance(1000)
-  expect(w.logs).toEqual(['dforge auto run waits for you: a permission prompt is open'])
+  expect(w.logs).toEqual(['auto run waits for you: a permission prompt is open'])
   await says($, w, 'busy')
   expect([record(w).state, record(w).waitingFor, w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3'])
   await says($, w, 'waiting', 'input needed')
