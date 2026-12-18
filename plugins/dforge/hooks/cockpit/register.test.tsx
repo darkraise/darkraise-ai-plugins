@@ -3568,8 +3568,10 @@ test('start question: plan mode and dontAsk wait, and a typed prompt drops the p
 test('start question: plan mode: the pick waits, and starts once the mode is off', async ($, on) => {
   const w = await runSession($, on)
   w.mode = 'plan'
-  await picks($, w, 'Auto run')
-  await turn($, w, 'The cockpit starts it.')
+  const picked = await picks($, w, 'Auto run')
+  // The model is told that it waits, not that it starts when the turn ends.
+  expect(picked.context).toEqual(['dforge: the auto run waits until plan mode is off; then the cockpit starts it, or tells the owner itself why it could not. A prompt the owner types cancels it. End the turn now, in one line that says no more than that.'])
+  await turn($, w, 'The cockpit starts it once plan mode is off.')
   await w.clock.advance(60_000)
   expect([w.clears, w.line]).toEqual([0, 'dforge auto run starts once plan mode is off · type to cancel'])
   w.mode = 'auto'
@@ -5962,6 +5964,21 @@ test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop d
   expect([record(w)?.state, record(w)?.then]).toEqual(['running', D1])
   expect(await answered($, 'stop')).toBe(`Auto run stopped. ${D1} no longer follows it.`)
   expect([record(w)?.state, record(w)?.kind, record(w)?.then]).toEqual(['stopped', 'owner', undefined])
+})
+
+test('old run: then: Dismiss drops the plan to follow with its line, and so does setting the run aside', async ($, on) => {
+  const THIRD = `${WORK}/2026-12-18-0900-third/plan.md`
+  const w = await oldRunSession($, on)
+  w.stored.runs = { '/repo': { ...OLD_RUN, then: D1 } }
+  expect(await answered($, 'stop')).toBe(`Auto run dismissed. ${D1} no longer follows it.`)
+  expect(w.stored.runs).toEqual({})
+  // Set aside for another plan than the one kept to follow it: that one follows it no more, and the line says so.
+  w.stored.runs = { '/repo': { ...OLD_RUN, then: THIRD } }
+  w.cockpitSays = 'Set it aside'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect([record(w)?.plan, (w.stored.runs as any)[ASIDE]?.then]).toEqual([D1, undefined])
+  expect(w.logs.at(-1)).toBe(`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts. ${THIRD} no longer follows it.`)
 })
 
 test('old run: put back: a clear that fails puts the old record back as it was; one that went on meanwhile is not touched', async ($, on) => {
