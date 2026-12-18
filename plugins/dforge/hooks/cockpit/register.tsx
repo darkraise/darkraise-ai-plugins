@@ -3089,7 +3089,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
   const at = isHeldMeant ? held!.root : here
   wish = null
-  // A wait for a limit's reset is stopped, not dismissed (D7).
+  // A wait for a limit's reset is stopped by Stop and the command, and forgotten by Dismiss (D7).
   const isStoppable = (run: CockpitRun | null): boolean => isLive(run) || (run !== null && isLimitWait(run))
   if (only === undefined) {
     const shown = await readRun($, at)
@@ -3104,10 +3104,11 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     hasStopped = false
     then = now?.then
     isTurnOn = !isHeld(now, at) || isBusy()
-    if (now === null || (only !== undefined && (only === 'stop') !== isStoppable(now))) return undefined
+    if (now === null || (only === 'stop' && !isStoppable(now)) || (only === 'dismiss' && isLive(now))) return undefined
     // Stopped by you, the wait keeps its sessions, head and files.
-    hasStopped = isLive(now) || isLimitWait(now)
-    if (!isLive(now) && isLimitWait(now)) return { ...advance(now, { act: 'stop', kind: 'owner' }, time), ...(now.leftFiles === undefined ? {} : { leftFiles: now.leftFiles }) }
+    const isWaitStopped = !isLive(now) && isLimitWait(now) && only !== 'dismiss'
+    hasStopped = isLive(now) || isWaitStopped
+    if (isWaitStopped) return { ...advance(now, { act: 'stop', kind: 'owner' }, time), ...(now.leftFiles === undefined ? {} : { leftFiles: now.leftFiles }) }
     return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
   })
   if (!hasRun) return 'No auto run here.'
