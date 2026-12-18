@@ -17,7 +17,7 @@ export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
 
 /** The auto run as Plans shows it: one the plan can have, or the plan's own. */
-export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean; retryAt?: number | null }
+export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean; retryAt?: number | null; isAside?: boolean }
 
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>

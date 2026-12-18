@@ -11,10 +11,15 @@ import {
   RETRY_WAITS,
   STALE_MS,
   advance,
+  asideKey,
+  asideRuns,
   cannotBuild,
+  checkQuestion,
+  countDenials,
   cannotRun,
   refusalWords,
   decide,
+  dueThen,
   earlierAgents,
   freshPrompt,
   fullLimit,
@@ -28,14 +33,20 @@ import {
   modeRefusal,
   newRun,
   newSessionPrompt,
+  oldRunAsk,
+  ownRecords,
   ownerFilesOf,
   plannedSessions,
+  questionPlan,
   runFrom,
+  setAside,
   standsWords,
   startPick,
   statusText,
   stopWords,
+  takeBack,
   withOwnerEdits,
+  withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -249,6 +260,8 @@ test('the words of a stop and of the line under the prompt, a reset counted down
   assert.equal(statusText(run({ sessions: [{ id: 'a' }, { id: 'b' }] }), 1, NOW), 'dforge auto run · session 2 of 3 · 1 choice');
   assert.equal(statusText(run({ sessions: [1, 2, 3, 4].map(id => ({ id })) }), 0, NOW), 'dforge auto run · session 4 (3 planned)');
   assert.equal(statusText(run({ state: 'waiting', waitingFor: 'permission prompt' }), 0, NOW), 'dforge auto run waits for you: a permission prompt is open');
+  assert.equal(statusText(run({ state: 'waiting', waitingFor: 'you' }), 0, NOW), 'dforge auto run waits: you are talking in its session · type go on, or press a in the cockpit');
+  assert.equal(statusText(run({ state: 'stopped', kind: 'session', reason: 'it needs a key', then: 'docs/dforge/work/x/plan.md' }), 0, NOW, null, 'Next plan'), 'dforge auto run stopped: it needs a key · then "Next plan"');
   assert.equal(statusText(run({ state: 'stopped', kind: 'owner' }), 0, NOW), 'dforge auto run stopped by you');
   assert.equal(statusText(run({ state: 'finished' }), 2, NOW), 'dforge auto run finished · 2 choices made for you, in the report');
   assert.equal(statusText(run({ state: 'finished' }), 0, NOW), 'dforge auto run finished');
@@ -474,4 +487,212 @@ test("D19: the agents of a run's earlier sessions, this one left out, and none w
   assert.deepEqual(of(agents(3, 30, 3), {}, agents(2, 20, 2), agents(9, 90, 9)), { count: 5, input: 50, output: 5 });
   assert.equal(of({ tokens: 10 }, {}), null);
   assert.equal(of({ agents: { count: 'x' } }, {}), null);
+});
+
+// Plan 2026-12-18-1153-auto-run-start: the Build question checked before the owner sees it (D1), the old run's question (D2), the owner's turns (D6).
+const FACTS = { approved: '2026-12-18', isClosed: false, hasReport: false, building: [], stands: 'here', worktree: null, branch: null, blocker: null, liveElsewhere: null, aside: false, isLinked: false };
+const BUILD = `How should ${PLAN} be built?`;
+const WHERE_Q = `Where should ${PLAN} be built?`;
+const dialog = ({ question = BUILD, labels = LABELS, where = ['This checkout', 'New worktree'], whereQuestion = WHERE_Q, header = 'Build' } = {}) => ({
+  questions: [
+    { header, question, options: labels.map(label => ({ label, description: 'x' })) },
+    ...(where === null ? [] : [{ header: 'Where', question: whereQuestion, options: where.map(label => ({ label, description: 'x' })) }]),
+  ],
+});
+
+test('D1: a Build question the cockpit can carry out passes, and other questions are not looked at', () => {
+  assert.equal(checkQuestion(dialog(), FACTS), null);
+  assert.equal(checkQuestion(dialog({ labels: ['Auto run (Recommended)', 'This session', 'New session'] }), FACTS), null);
+  assert.equal(checkQuestion(dialog({ where: null }), FACTS), null, 'Where is left out in a linked worktree');
+  assert.equal(checkQuestion({ questions: [{ header: 'Deploy', question: 'How should it ship?', options: [{ label: 'Now' }, { label: 'Later' }] }] }, { ...FACTS, approved: null }), null);
+  assert.equal(checkQuestion(undefined, FACTS), null);
+  assert.equal(questionPlan(dialog()), PLAN);
+  assert.equal(questionPlan(dialog({ question: `How should the plan **D:\\repo\\${PLAN.replaceAll('/', '\\')}** be built? It has 3 sessions.` })), PLAN, 'found anywhere in it');
+  assert.equal(questionPlan(dialog({ header: 'Start', question: 'Shall I build it?', where: null })), null, 'no plan named: nothing to say it in');
+});
+
+test('D1: a dialog in other words is sent back with the exact words, a reason in the Auto run description', () => {
+  for (const input of [
+    dialog({ question: `${BUILD} It has 3 sessions.` }),
+    dialog({ question: `How should the plan **${PLAN}** be built?` }),
+    dialog({ labels: [...LABELS, 'Later'] }),
+    dialog({ header: 'Start' }),
+    dialog({ where: ['Here', 'New worktree'] }),
+  ]) {
+    const sent = checkQuestion(input, FACTS);
+    assert.ok(sent, JSON.stringify(input.questions[0]));
+    for (const words of [`"${BUILD}"`, '"Auto run", "This session" and "New session"', `"${WHERE_Q}"`, '"This checkout" and "New worktree"', 'with no word of it to the owner', `"Auto run" option's description, never in the question`]) assert.ok(sent.deny.includes(words), words);
+  }
+  const linked = checkQuestion(dialog({ question: `${BUILD} Three sessions.`, where: null }), { ...FACTS, isLinked: true });
+  assert.ok(!linked.deny.includes('Where'), 'no Where question in a linked worktree');
+});
+
+test('D1: an unapproved plan is sent back to write its Approved line', () => {
+  const sent = checkQuestion(dialog(), { ...FACTS, approved: null });
+  assert.match(sent.deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  assert.ok(sent.deny.includes(PLAN));
+});
+
+test('D1: half built, a report: Auto run left out, This session says why; a run of its own here is not refused', () => {
+  for (const [facts, why] of [
+    [{ building: [3] }, 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.'],
+    [{ hasReport: true }, 'It has a report.'],
+  ]) {
+    const sent = checkQuestion(dialog(), { ...FACTS, ...facts });
+    assert.ok(sent.deny.includes(why), why);
+    assert.ok(sent.deny.includes('"This session" and "New session"'));
+    assert.match(sent.deny, /description of "This session" says why there is no "Auto run"/);
+    assert.equal(checkQuestion(dialog({ labels: ['This session', 'New session'] }), { ...FACTS, ...facts }), null, 'the corrected dialog passes');
+  }
+  assert.equal(checkQuestion(dialog(), { ...FACTS, building: [3], aside: true }), null, 'its half-built phases are that run\'s');
+});
+
+test('D1: closed, built elsewhere: neither Auto run nor New session, Not now in their place', () => {
+  for (const [facts, why] of [
+    [{ isClosed: true }, 'It is closed.'],
+    [{ stands: 'elsewhere', branch: 'feat/x' }, 'Built on feat/x: start it there.'],
+    [{ stands: 'gone', worktree: '.claude/worktrees/x' }, 'Its worktree is gone: say Continue 2026-12-10-export-csv.'],
+  ]) {
+    const sent = checkQuestion(dialog(), { ...FACTS, ...facts });
+    assert.ok(sent.deny.includes(why), why);
+    assert.ok(sent.deny.includes('"This session" and "Not now"'));
+    assert.equal(checkQuestion(dialog({ labels: ['This session', 'Not now'], where: null }), { ...FACTS, ...facts }), null);
+    assert.ok(checkQuestion(dialog({ labels: ['This session', 'New session'] }), { ...FACTS, ...facts }), 'New session cannot be carried out either');
+  }
+});
+
+test('D1: another plan in the way, or a run live in another session: Where offers New worktree and Not now alone, naming it', () => {
+  for (const [facts, said] of [
+    [{ blocker: 'Export\u001b[2J CSV' }, '"Export CSV" is being built in this checkout.'],
+    [{ liveElsewhere: 'Studio roadmap' }, 'An auto run of "Studio roadmap" is on in another session in this checkout.'],
+  ]) {
+    for (const facts2 of [facts, { ...facts, isLinked: true }]) {
+      const sent = checkQuestion(dialog(), { ...FACTS, ...facts2 });
+      assert.ok(sent.deny.includes(said), said);
+      assert.ok(sent.deny.includes(`"${said} ${WHERE_Q}"`), 'the Where question names it');
+      assert.ok(sent.deny.includes('"New worktree" and "Not now", nothing else'));
+      assert.ok(checkQuestion(dialog({ where: null }), { ...FACTS, ...facts2 }), 'no Where question at all');
+    }
+    assert.equal(checkQuestion(dialog({ where: ['New worktree (Recommended)', 'Not now'], whereQuestion: `${said} ${WHERE_Q}` }), { ...FACTS, ...facts }), null);
+    assert.equal(checkQuestion(dialog({ labels: ['This session', 'Not now'], where: null }), { ...FACTS, ...facts }), null, 'nothing to start: nothing in the way');
+  }
+});
+
+test('F23: the third dialog for one path in a turn passes as it is; a passing dialog starts the count again', () => {
+  let counts = {};
+  const bad = dialog({ question: `${BUILD} Three sessions.` });
+  for (const expected of [true, true, false, true]) {
+    const sent = checkQuestion(bad, FACTS, counts[PLAN] ?? 0);
+    assert.equal(sent !== null, expected);
+    if (expected) assert.ok(counts[PLAN] === undefined || counts[PLAN] === 1);
+    counts = countDenials(counts, PLAN, sent !== null);
+  }
+  assert.equal(counts[PLAN], 1, 'the third passed, and the count started again');
+  assert.deepEqual(countDenials(counts, PLAN, false), {});
+  assert.deepEqual(countDenials({ a: 1 }, PLAN, true), { a: 1, [PLAN]: 1 });
+});
+
+const OLD = 'docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md';
+const NEW = 'docs/dforge/work/2026-12-18-1153-next/plan.md';
+const oldRun = (over = {}) => ({ ...newRun({ plan: OLD, owner: 's0', now: NOW, planned: 5, phasesDone: 6, head: 'ccc', ownerFiles: [] }), ...over });
+
+test('D2: the old run\'s question names its stop, the two plans, and its files', () => {
+  const stopped = oldRun({ state: 'stopped', kind: 'session', reason: 'phases 7 to 22 are built; phase 23 needs you' });
+  const { question, options } = oldRunAsk(stopped, 'gamed-studio: the whole roadmap', 'Next plan', NOW);
+  assert.deepEqual(options, ['Set it aside', 'Go on with it first', 'Not now']);
+  assert.equal(
+    question,
+    'The auto run of "gamed-studio: the whole roadmap" stopped: phases 7 to 22 are built; phase 23 needs you. Its plan stays open. Set it aside: "Next plan" starts now; gamed-studio keeps its run and goes on when you pick Auto run for it. Go on with it first: it goes on now, and "Next plan" starts by itself once it finishes.',
+  );
+  assert.match(oldRunAsk(stopped, 'Studio', 'Next plan', NOW, 1).question, /Studio keeps its run and its 1 uncommitted file and goes on/);
+  assert.match(oldRunAsk(stopped, 'Studio', 'Next plan', NOW, 3).question, /its 3 uncommitted files and goes on/);
+  assert.match(oldRunAsk(oldRun({ state: 'stopped', kind: 'context' }), 'Studio', 'Next', NOW).question, /^The auto run of "Studio" stopped: its context is full\./);
+  assert.match(oldRunAsk(oldRun({ state: 'stopped', kind: 'owner' }), 'Studio', 'Next', NOW).question, /^The auto run of "Studio" was stopped by you\./);
+  const limit = oldRunAsk(oldRun({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 3_600_000 }), 'Studio', 'Next', NOW).question;
+  assert.match(limit, /stopped: 5-hour limit reached, resets in 1h/);
+  const unread = oldRunAsk(stopped, null, 'Next plan', NOW).question;
+  assert.match(unread, new RegExp(`^The auto run of ${OLD} stopped: phases 7 to 22 are built; phase 23 needs you; its plan cannot be read here\\. Set it aside: "Next plan" starts now; 2026-12-17-1905-studio-roadmap keeps its run`));
+  const live = oldRunAsk(oldRun({ sessions: [{ id: 'a' }, { id: 'b' }, { id: 's0' }] }), 'Studio', 'Next plan', NOW).question;
+  assert.equal(
+    live,
+    'The auto run of "Studio" is on in this session, session 3 of 5. Its plan stays open. Set it aside: it stops, and "Next plan" starts once this turn ends; Studio keeps its run and goes on when you pick Auto run for it. Go on with it first: it goes on here once this turn ends, and "Next plan" starts by itself once it finishes.',
+  );
+  assert.ok(!oldRunAsk(stopped, 'A\u001b[2J title', 'B\u0007', NOW).question.includes('\u001b'), 'no control characters');
+});
+
+test('D6: a turn that answers the owner is never nudged nor counted: the run waits for them', () => {
+  assert.deepEqual(decide(run(), seen({ isOwnerTurn: true })), { act: 'wait' });
+  assert.deepEqual(decide(run({ nudged: true }), seen({ isOwnerTurn: true })), { act: 'wait' }, 'a nudge before counts for nothing');
+  assert.deepEqual(decide(run(), seen({ isOwnerTurn: true, answer: READY })), { act: 'relay' }, 'its line still counts');
+  assert.equal(decide(run(), seen({ isOwnerTurn: true, reason: 'aborted' })).kind, 'interrupted', 'Esc stops it');
+  assert.deepEqual(decide(run(), seen()), { act: 'nudge' });
+  const waits = advance(run({ nudged: true, retries: 2 }), { act: 'wait' }, NOW + 5);
+  assert.deepEqual([waits.state, waits.waitingFor, waits.nudged, waits.retries, waits.stampedAt], ['waiting', 'you', false, 0, NOW + 5]);
+  const on = advance(waits, { act: 'nudge' }, NOW + 9);
+  assert.deepEqual([on.state, on.waitingFor, on.nudged], ['running', undefined, true], 'its Go on sends the nudge');
+});
+
+test('D2: then: kept through a stop and a Go on, started once the run finishes, dropped by your stop and by setting it aside', () => {
+  const first = withThen(oldRun({ state: 'stopped', kind: 'session', reason: 'r', ownerFiles: ['src/a.ts'] }), NEW);
+  assert.equal(first.then, NEW);
+  assert.deepEqual(first.ownerFiles, ['src/a.ts', 'docs/dforge/work/2026-12-18-1153-next/'], "the new plan's folder is the owner's to the old run");
+  assert.deepEqual(withThen(oldRun(), PLAN).ownerFiles, [PLAN]);
+  assert.deepEqual(withThen(first, NEW).ownerFiles, first.ownerFiles, 'kept again at a Go on, it is named once');
+  const on = advance(first, { act: 'fresh' }, NOW, { session: 's2' });
+  assert.equal(on.then, NEW);
+  const stopped = advance(on, { act: 'stop', kind: 'context' }, NOW);
+  assert.deepEqual([stopped.then, dueThen(stopped)], [NEW, null], 'a stop waits for Go on');
+  const done = advance(on, { act: 'finish' }, NOW);
+  assert.equal(dueThen(done), NEW);
+  assert.equal(advance(on, { act: 'stop', kind: 'owner' }, NOW).then, undefined);
+  assert.equal(dueThen(oldRun({ state: 'finished' })), null);
+});
+
+test('D2, D3: a run set aside goes under its own key in the same value, out of every reader\'s sight, and comes back whole', () => {
+  const ROOT = 'D:/repo';
+  const old = oldRun({ state: 'stopped', kind: 'session', reason: 'r', leftFiles: ['src/b.ts'], ownerFiles: ['src/a.ts'], then: PLAN });
+  const fresh = newRun({ plan: NEW, owner: 's9', now: NOW, planned: 2, phasesDone: 0, head: 'ddd', ownerFiles: [] });
+  const runs = { [ROOT]: old, 'E:/other': fresh };
+  const swapped = setAside(runs, ROOT, fresh);
+  assert.equal(asideKey(ROOT, OLD), `${ROOT}#aside:${OLD}`);
+  assert.deepEqual(Object.keys(swapped).sort(), [ROOT, `${ROOT}#aside:${OLD}`, 'E:/other'].sort());
+  const { then, ...kept } = old;
+  assert.deepEqual(swapped[asideKey(ROOT, OLD)], kept, 'whole, then aside');
+  assert.equal(swapped[ROOT], fresh);
+  assert.deepEqual(Object.keys(ownRecords(swapped)).sort(), [ROOT, 'E:/other'], 'no reader sees an aside key');
+  assert.deepEqual(asideRuns(swapped, ROOT), { [OLD]: kept });
+  assert.deepEqual(asideRuns(swapped, 'E:/other'), {});
+  assert.deepEqual(asideRuns({ 'D:/repo-2#aside:x': kept }, ROOT), {}, 'another root that begins alike');
+  const back = takeBack(swapped, ROOT, OLD);
+  assert.deepEqual(back, { [ROOT]: kept, 'E:/other': fresh }, 'its record at the root again, the aside key gone');
+  assert.equal(takeBack(swapped, ROOT, NEW), null, 'nothing set aside for it');
+});
+
+test('D2, D3: a run set aside at a commit comes back at the commit it is taken back at, its own commits named apart from another plan\'s', () => {
+  const ROOT = 'D:/repo';
+  const old = oldRun({ state: 'stopped', kind: 'session', reason: 'r', head: 'aaa', leftFiles: [], ownerFiles: [] });
+  const fresh = newRun({ plan: NEW, owner: 's9', now: NOW, planned: 2, phasesDone: 0, head: 'bbb', ownerFiles: [] });
+  const swapped = setAside({ [ROOT]: old }, ROOT, fresh, 'bbb');
+  assert.equal(swapped[asideKey(ROOT, OLD)].asideAt, 'bbb');
+  // Put back after a start that failed: as it was.
+  assert.deepEqual(takeBack(swapped, ROOT, OLD), { [ROOT]: old });
+  const back = takeBack(swapped, ROOT, OLD, 'ccc')[ROOT];
+  assert.deepEqual([back.head, back.back, back.asideAt], ['ccc', { from: 'aaa', to: 'bbb' }, undefined]);
+  const prompt = freshPrompt(back, NOTE);
+  assert.match(prompt, /ended early\. Commits after aaa up to bbb and every other uncommitted change are its work/);
+  assert.doesNotMatch(prompt, /Commits after (aaa|bbb) and/, 'never the other plan\'s commits as its own');
+  assert.match(prompt, /This run was set aside at bbb: the commits after it, up to ccc, are another plan's, made meanwhile\. They are not its work: build on them as they are\./);
+  // No commit of its own; and nothing committed while it was aside.
+  const still = takeBack(setAside({ [ROOT]: { ...old, head: 'bbb' } }, ROOT, fresh, 'bbb'), ROOT, OLD, 'ccc')[ROOT];
+  assert.match(freshPrompt(still, null), /ended early\. Every uncommitted change is its work/);
+  const same = takeBack(swapped, ROOT, OLD, 'bbb')[ROOT];
+  assert.doesNotMatch(freshPrompt(same, null), /another plan's/);
+  // A stop after a hand-off has no early end, but the other plan's commits are still named.
+  const handed = takeBack(setAside({ [ROOT]: { ...old, kind: 'cap' } }, ROOT, fresh, 'bbb'), ROOT, OLD, 'ccc')[ROOT];
+  assert.deepEqual([/ended early/.test(freshPrompt(handed, null)), /another plan's/.test(freshPrompt(handed, null))], [false, true]);
+  // Its next session forgets the mark, and counts its own work from the commit it was taken back at.
+  const on = advance(back, { act: 'fresh' }, NOW, { session: 's2' });
+  assert.deepEqual([on.head, on.back], ['ccc', undefined]);
+  // A HEAD that cannot be read: the record comes back as it was.
+  assert.deepEqual(takeBack(swapped, ROOT, OLD, null), { [ROOT]: old });
 });
