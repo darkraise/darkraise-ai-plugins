@@ -104,6 +104,8 @@ type World = {
   onMode: (() => void) | null
   /** The draft in the prompt box. */
   draft: string
+  /** Why each main request stops, as `turn.step` answers it. */
+  stopReason: string | null
   /** Every write of what an unanswered question hangs on. */
   awaySets: { value: any; lasts: unknown }[]
   /** The agents as the engine lists them, and how often it was asked. */
@@ -310,6 +312,7 @@ function world(on: any, given: Given = {}): World {
     answer: () => {},
     onMode: null,
     draft: '',
+    stopReason: null,
     awaySets: [],
     agents: [],
     listed: 0,
@@ -380,7 +383,7 @@ function world(on: any, given: Given = {}): World {
   on('turn.step', async function* (_: unknown, e: any) {
     w.saidAtRequest.push(w.said().length)
     if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage, stopReason: e.agentId === undefined ? w.stopReason : null }
   })
   on('session.attach', (_: unknown, e: any) => ({ clientId: e.clientId }))
   on('session.detach', (_: unknown, e: any) => ({ clientId: e.clientId }))
@@ -495,6 +498,7 @@ function world(on: any, given: Given = {}): World {
   })
   on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
   on('classic.Stop', () => ({}))
+  on('classic.StopFailure', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
   on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
   // /clear as the engine runs it: a new session id, and a session.end of the one left.
@@ -4044,29 +4048,212 @@ test('run: a stop during the minute before a retry sends none', async ($, on) =>
   expect([record(w).kind, w.prompts.length]).toEqual(['owner', 1])
 })
 
-test('run: a usage limit stops it, its line counts down with the pane closed, and its reset notifies once', async ($, on) => {
+/** The usage windows with one at 100 %, resetting `left` from now. */
+const fullAt = (w: World, kind: string, left: number) => (w.limits = [{ kind, percentUsed: 100, resetsAt: new Date(w.clock.now() + left).toISOString() }])
+
+/** A main turn that fails, the main loop's StopFailure heard before its end, as Phase 1 saw (c8); `agent_id` for a sub-agent's. */
+async function failsWith($: any, w: World, error: string | null, agentId?: string) {
+  await says($, w, 'busy')
+  await mainStep($)
+  if (error !== null) await $.classic.StopFailure({ error, ...(agentId === undefined ? {} : { agent_id: agentId }) } as any)
+  await turnEnd($, { ...TURN, answer: '', reason: 'error', isAborted: false })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+
+const WAIT_LINE = /^dforge auto run waits for the 5-hour limit · goes on by itself in \dm$/
+
+test('limit: waited out: no press, a fresh session from the note at the first beat past the reset, once (D6, D7)', async ($, on) => {
   const w = await started($, on)
-  w.limits = [{ kind: 'five_hour', percentUsed: 100, resetsAt: new Date(w.clock.now() + 4 * 60_000).toISOString() }]
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  const resetsAt = w.clock.now() + 4 * MINUTE
+  await turn($, w, '', 'error', () => builds(w))
+  expect(record(w)).toMatchObject({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt, auto: true, waitsIn: record(w).owner })
+  expect(w.line).toMatch(WAIT_LINE)
+  expect([w.notices, w.logs]).toEqual([[], []])
+  // Stamped each minute, so that no other session reads it as gone.
+  const stamped = record(w).stampedAt
+  await w.clock.advance(2 * MINUTE)
+  expect(record(w).stampedAt).toBeGreaterThan(stamped)
+  expect(record(w).stoppedAt).toBe(stamped)
+  expect([w.clears, prompts(w).length]).toEqual([1, 1])
+  await w.clock.advance(3 * MINUTE)
+  expect([record(w).state, record(w).takenUp, record(w).auto, record(w).sessions.length, w.clears, w.notices]).toEqual(['running', resetsAt, undefined, 2, 2, []])
+  expect(prompts(w).at(-1)).toContain(NEXT_PROMPT)
+  expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
+  expect(w.line).toBe('dforge auto run · session 2 of 3')
+  // The window reports its old reset, now past: no limit, an API error.
   await turn($, w, '', 'error')
-  expect([record(w).kind, record(w).limit]).toEqual(['limit', 'five_hour'])
-  const first = w.line
-  expect(first).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm$/)
-  expect(w.notices).toEqual([first])
-  await w.clock.advance(120_000)
-  expect(w.line).toMatch(/resets in \dm$/)
-  expect(w.line).not.toBe(first)
-  expect(w.notices.length).toBe(1)
-  await w.clock.advance(6 * 60_000)
-  expect(w.line).toBe('dforge auto run stopped: the 5-hour limit has reset')
-  expect(w.notices).toEqual([first, 'dforge auto run stopped: the 5-hour limit has reset'])
-  expect(w.isPaneUp).toBe(false)
+  expect([record(w).state, record(w).retries, w.clears, w.notices]).toEqual(['running', 1, 2, []])
 })
 
-test('run: a full context stops it', async ($, on) => {
+test('limit: waited out, the owner typed in the session since the stop: the reset is told once, and the run waits for them (D7)', async ($, on) => {
   const w = await started($, on)
-  w.tokens = 990_000
+  fullAt(w, 'five_hour', 4 * MINUTE)
   await turn($, w, '', 'error')
-  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'context'])
+  await ownerTypes($, 'what now?')
+  await turn($, w, 'It waits for the limit.')
+  await w.clock.advance(6 * MINUTE)
+  expect([record(w).state, record(w).auto, w.clears]).toEqual(['stopped', undefined, 1])
+  expect(w.notices).toEqual(['The 5-hour limit has reset: go on with /dforge:cockpit run'])
+  await w.clock.advance(10 * MINUTE)
+  expect(w.notices.length).toBe(1)
+})
+
+test('limit: waited out, held while the composer has words or the session works; taken up once they go (D6)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'seven_day', 4 * MINUTE)
+  await turn($, w, '', 'error')
+  expect(w.line).toMatch(/^dforge auto run waits for the 7-day limit · goes on by itself in \dm$/)
+  w.draft = 'half a thought'
+  await w.clock.advance(6 * MINUTE)
+  expect([record(w).state, record(w).auto, w.clears]).toEqual(['stopped', true, 1])
+  w.draft = ''
+  await says($, w, 'busy')
+  await w.clock.advance(2 * MINUTE)
+  expect(w.clears).toBe(1)
+  await says($, w, 'idle')
+  await w.clock.advance(MINUTE + SETTLE)
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+for (const [what, given] of [
+  ['a spend limit', ['spend_limit', 4 * MINUTE]],
+  ['a reset unknown', null],
+] as const) {
+  test(`limit: no wait for ${what}: a plain stop, told, and nothing goes on by itself (D7, F4)`, async ($, on) => {
+    const w = await started($, on)
+    if (given === null) w.limits = [{ kind: 'five_hour', percentUsed: 100 }]
+    else fullAt(w, given[0], given[1])
+    await turn($, w, '', 'error')
+    expect([record(w).state, record(w).kind, record(w).auto]).toEqual(['stopped', 'limit', undefined])
+    expect(w.notices.length).toBe(1)
+    await w.clock.advance(10 * MINUTE)
+    expect(w.clears).toBe(1)
+  })
+}
+
+test('limit: no wait for a full window whose reset is past: an API error, retried (D7, F2)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', -MINUTE)
+  await turn($, w, '', 'error')
+  expect([record(w).state, record(w).retries]).toEqual(['running', 1])
+})
+
+test('limit: a rate limit failure with no full window is an API error, retried (D7, F1)', async ($, on) => {
+  const w = await started($, on)
+  await failsWith($, w, 'rate_limit')
+  expect([record(w).state, record(w).retries]).toEqual(['running', 1])
+})
+
+test('limit: waited out, a refused take-up writes one line and leaves a plain stop (D6)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  await turn($, w, '', 'error')
+  w.mode = 'plan'
+  await w.clock.advance(6 * MINUTE)
+  expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
+  expect(w.logs).toEqual(['the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'])
+  expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset')
+  await w.clock.advance(10 * MINUTE)
+  expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 0, 1])
+})
+
+test('limit: waited out, Stop pressed while the take-up reads leaves it stopped by you (D6)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  await turn($, w, '', 'error')
+  let release = () => {}
+  w.onMode = () => {
+    w.onMode = null
+    w.hold = new Promise<void>(resolve => (release = resolve))
+  }
+  await w.clock.advance(5 * MINUTE)
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  w.hold = null
+  release()
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'owner', 1])
+})
+
+test('limit: Stop on a wait makes it a stop by you that keeps its sessions and files; R5e draws its buttons (D7)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', 2 * HOUR)
+  await turn($, w, '', 'error')
+  expect(w.line).toBe('dforge auto run waits for the 5-hour limit · goes on by itself in 1h59m')
+  const before = record(w)
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect(record(w)).toMatchObject({ state: 'stopped', kind: 'owner', sessions: before.sessions, head: before.head, leftFiles: before.leftFiles })
+  expect(record(w).auto).toBe(undefined)
+  // Past the reset, nothing goes on by itself.
+  for (let n = 0; n < 13; n += 1) await w.clock.advance(10 * MINUTE)
+  expect([record(w).kind, w.clears]).toEqual(['owner', 1])
+})
+
+test('limit: a wait unstamped for 3 minutes reads as a plain stop in another session', async ($, on) => {
+  const wait = { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 2 * HOUR, auto: true, waitsIn: 's1', stoppedAt: NOW - 10 * MINUTE, stampedAt: NOW - 4 * MINUTE }
+  const w = await withRun($, on, wait)
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  const runRows = async () => (await rowText(pane, 'plans')).filter(row => row.includes('auto run') || row.startsWith('  ')).map(row => row.trimEnd()).filter(Boolean)
+  expect(await runRows()).toEqual(['■ auto run stopped', '  5-hour limit reached, resets in 2h0m'])
+  // Stamped again by its session: the wait it is.
+  w.stored.runs = { '/repo': { ...RUN, ...wait, stampedAt: w.clock.now() } }
+  await w.clock.advance(1000)
+  expect(await runRows()).toEqual(['▲ auto run waits for the 5-hour limit', '  goes on by itself in 2h0m'])
+})
+
+test('context: once: a step stopped by a full window goes on in a fresh session with no row or notice; twice in a row stops (D8)', async ($, on) => {
+  const w = await started($, on)
+  w.stopReason = 'model_context_window_exceeded'
+  await turn($, w, 'Half of the step.', 'answer', () => builds(w))
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).renewed, record(w).sessions.length, w.clears, w.notices, w.logs, w.said()]).toEqual(['running', true, 2, 2, [], [], []])
+  expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
+  await turn($, w, '', 'error')
+  expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'context', undefined, 2])
+  expect(w.notices).toEqual(['dforge auto run stopped: its context is full'])
+})
+
+test('context: once, a relay clears it; a failed request at 95 % renews when it was refused as invalid (D8, F5)', async ($, on) => {
+  const w = await started($, on)
+  w.stopReason = 'model_context_window_exceeded'
+  await turn($, w, '', 'error')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).renewed, w.clears]).toEqual(['running', true, 2])
+  w.stopReason = null
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).renewed, w.clears]).toEqual(['running', undefined, 3])
+  w.tokens = 970_000
+  await failsWith($, w, 'invalid_request')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).renewed, w.clears]).toEqual(['running', true, 4])
+})
+
+for (const [what, error, agentId] of [
+  ['an overloaded API', 'overloaded'],
+  ['a failed sign-in', 'authentication_failed'],
+  ['no failure heard, after 5 s', null],
+  ["a sub-agent's invalid request", 'invalid_request', 'a1'],
+] as const) {
+  test(`context: once, not for ${what} at 97 %: an API error, retried (D8, F5)`, async ($, on) => {
+    const w = await started($, on)
+    w.tokens = 970_000
+    await failsWith($, w, error, agentId)
+    await w.clock.advance(5000)
+    expect([record(w).state, record(w).retries, w.clears]).toEqual(['running', 1, 1])
+  })
+}
+
+test('context: once, held while the composer has words (D6)', async ($, on) => {
+  const w = await started($, on)
+  w.draft = 'wait'
+  w.stopReason = 'model_context_window_exceeded'
+  await turn($, w, '', 'error')
+  expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'context', true, 1])
+  w.draft = ''
+  await w.clock.advance(MINUTE + SETTLE)
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
 
 test('run: waiting on the owner shows at once and notifies after a minute, by a toast where no channel sends it', async ($, on) => {
@@ -5142,6 +5329,7 @@ for (const [key, what, over, files] of [
   ['R5', 'stopped by the session', { state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
   ['R5a', 'stopped, the longest reason', { state: 'stopped', kind: 'session', reason: REASON }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 11) }],
   ['R5b', 'stopped at a usage limit', { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
+  ['R5e', 'waiting for a usage limit to reset', { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true, waitsIn: 's1' }, { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) }],
   ['R6', 'finished, with choices', { state: 'finished', sessions: [{ id: 'a' }, { id: 'b' }, { id: 's1' }] }, { [D1]: withChoices(BUILT(PLAN_TEXT), 2), [REPORT]: FAILED_GATE }],
   ['R6b', 'finished, with many', { state: 'finished', sessions: Array.from({ length: 14 }, (_, i) => ({ id: `s${i}` })) }, { [D1]: withChoices(BUILT(PLAN_TEXT), 5), [REPORT]: FAILED_GATE }],
   ['R7', 'a run in another session', { owner: 'else' }, MIDWAY],

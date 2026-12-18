@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
-import { choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { choiceWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -581,6 +581,11 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   if (record.state === 'finished') return { mark: '✓', words: ['auto run finished', counted(record.sessions.length, 'session')], color: 'green', why: null };
   if (record.state === 'running' && retryAt !== null) return { mark: '▲', words: ['auto run', sessionWords(record), ...chosen], color: 'yellow', why: retryWords(retryAt, now) };
   if (record.state === 'running') return { mark: '●', words: ['auto run', sessionWords(record), ...chosen], color: 'green', why: null };
+  // A usage limit waited out: it goes on by itself at the reset (plan 2026-12-18-2202-cockpit-run-stops, D7).
+  if (isLimitWait(record)) {
+    const [what, when] = limitWaitWords(record, now);
+    return { mark: '▲', words: [`auto run ${what}`, ...chosen], color: 'yellow', why: when };
+  }
   if (record.kind !== 'owner') return { mark: '■', words: ['auto run stopped', ...chosen], color: 'red', why: stopWords(record, now) };
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
@@ -594,6 +599,8 @@ export function runButtons(autoRun) {
   // The owner talked in its session: Go on sends the nudge (D6).
   if (record.state === 'waiting' && record.waitingFor === 'you') return ['Go on', 'Stop'];
   if (record.state === 'running' || record.state === 'waiting') return ['Stop'];
+  // A wait for a limit's reset can be stopped too: it is then the owner's (D7).
+  if (isLimitWait(record)) return canGoOn ? ['Go on', 'Stop', 'Dismiss'] : ['Stop', 'Dismiss'];
   return record.state === 'stopped' && canGoOn ? ['Go on', 'Dismiss'] : ['Dismiss'];
 }
 
@@ -631,6 +638,7 @@ function runHeadline(autoRun) {
   const { mark, words, color } = runState(autoRun, 0, 0);
   const { record } = autoRun;
   if (autoRun.isAside) return [run(`${mark} run set aside`, loud(color))];
+  if (isLimitWait(record)) return [run(`${mark} auto run waits`, loud(color))];
   if (record.state === 'stopped') return [run(`${mark} auto run stopped`, loud(color))];
   if (record.state !== 'running') return [run(`${mark} ${words[0]}`, loud(color))];
   const n = record.sessions.length;

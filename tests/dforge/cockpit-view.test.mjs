@@ -525,6 +525,7 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R5', 'stopped by the session', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' })],
   ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
   ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
+  ['R5e', 'waiting for a usage limit to reset', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true })],
   ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
   ['R5d', 'stopped, a plan kept to follow it', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.', then: 'docs/dforge/work/2026-12-18-0900-next/plan.md' })],
   ['R8', 'a run set aside', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { isAside: true })],
@@ -545,6 +546,7 @@ test('a collapsed Plans carries every state of the run, beside its title at any 
   const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1) }).headline);
   assert.equal(head({ state: 'waiting' }), '▲ auto run waits for you');
   assert.equal(head({ state: 'stopped', kind: 'owner' }), '■ auto run stopped');
+  assert.equal(head({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1, auto: true }), '▲ auto run waits', 'a limit waited out (D7)');
   assert.equal(head({ state: 'finished' }), '✓ auto run finished');
   assert.equal(head({ planned: 12, sessions: sessions(14) }), '● auto run · session 14');
   assert.equal(head({}, { isElsewhere: true }), 'auto run elsewhere');

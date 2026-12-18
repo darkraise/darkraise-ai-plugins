@@ -19,11 +19,16 @@ export type Seen = {
   head: string | null
   /** The turn answered a prompt the owner typed: it is never nudged (D6). */
   isOwnerTurn?: boolean
+  /** Why the turn's last step stopped, as the engine says it (plan 2026-12-18-2202-cockpit-run-stops, D8). */
+  stopReason?: string | null
+  /** The main loop's StopFailure of the turn, its `error` (D8). */
+  failure?: string | null
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify' }
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify'; auto?: true }
 /** A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
 export type Step = { act: 'finish' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
-export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
+/** `isAuto`: the cockpit's own Go on, of a stop it carries on by itself (D6). */
+export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
 export const STALE_MS: number
 export const MORE_SESSIONS: number
@@ -35,7 +40,7 @@ export function plannedSessions(plan: Plan): number
 export function newRun(input: { plan: string; owner: string; now: number; planned: number; phasesDone: number; head: string | null; ownerFiles: string[] }): Run
 export function runFrom(value: unknown, now: number): Run | null
 export function isTurnElsewhere(run: Run, now: number): boolean
-export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[]): { kind: string; resetsAt: number | null } | null
+export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[], now?: number): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
 export function handoffPrompt(note: string, step: string | null): string
 export function hasPrompt(answer: string, path: string): boolean
@@ -60,6 +65,9 @@ export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
 export function stopWords(run: Run, now: number): string
+export function isLimitWait(run: Run): boolean
+export function limitWaitWords(run: Run, now: number): [string, string]
+export function resetWords(run: Run): string
 export function waitWords(run: Run): string
 export function retryWords(retryAt: number, now: number): string
 export function sessionWords(run: Run): string

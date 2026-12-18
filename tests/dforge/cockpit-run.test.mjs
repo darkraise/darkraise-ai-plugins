@@ -64,8 +64,9 @@ test('D4: every row of the table, the first that fits', () => {
     ['a report finishes it, whatever else stands', { hasReport: true, answer: READY }, { act: 'finish' }],
     ['interrupted', { reason: 'aborted', answer: READY }, { act: 'stop', kind: 'interrupted' }],
     ['refused', { reason: 'refusal' }, { act: 'stop', kind: 'refused' }],
-    ['a full usage window', { reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + 1 } }, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1 }],
-    ['a full context', { reason: 'error', isContextFull: true }, { act: 'stop', kind: 'context' }],
+    ['a full usage window', { reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + 1 } }, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1, auto: true }],
+    ['a full context', { reason: 'error', stopReason: 'model_context_window_exceeded' }, { act: 'stop', kind: 'context', auto: true }],
+    ['95 % with no failure heard', { reason: 'error', isContextFull: true }, { act: 'retry', wait: 60_000 }],
     ['another API error', { reason: 'error' }, { act: 'retry', wait: 60_000 }],
     ['the session stops it', { answer: 'I need the key.\n\nAuto run stopped: Phase 3 needs the S3 key.' }, { act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }],
     ['a hand-off', { answer: READY }, { act: 'relay' }],
@@ -319,7 +320,7 @@ test('D10: plannedSessions reads a Sessions table', () => {
 test('the words of a stop and of the line under the prompt, a reset counted down and passed', () => {
   const limit = run({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 });
   assert.equal(stopWords(limit, NOW), '5-hour limit reached, resets in 2h10m');
-  assert.equal(stopWords(limit, NOW + 7_800_000), 'the 5-hour limit has reset');
+  assert.equal(stopWords(limit, NOW + 7_800_000), '5-hour limit reached, has reset');
   assert.equal(stopWords({ ...limit, limit: 'seven_day', resetsAt: null }, NOW), '7-day limit reached');
   assert.equal(stopWords(run({ state: 'stopped', kind: 'session', reason: 'Needs the key.' }), NOW), 'Needs the key.');
   assert.equal(statusText(limit, 1, NOW), 'dforge auto run stopped: 5-hour limit reached, resets in 2h10m');
@@ -761,4 +762,76 @@ test('D2, D3: a run set aside at a commit comes back at the commit it is taken b
   assert.deepEqual([on.head, on.back], ['ccc', undefined]);
   // A HEAD that cannot be read: the record comes back as it was.
   assert.deepEqual(takeBack(swapped, ROOT, OLD, null), { [ROOT]: old });
+});
+
+// ---- Plan 2026-12-18-2202-cockpit-run-stops, D6, D7, D8, D8b ----
+
+const H = 3_600_000;
+const waiting = (over = {}) => advance(run({ owner: 's1' }), { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true }, NOW, over);
+
+test('limit: waited out (D7): only a 5-hour or 7-day window whose reset is ahead, and once', () => {
+  const full = (kind, resetsAt, percent = 100) => ({ kind, percent, resetsAt });
+  assert.deepEqual(fullLimit([full('five_hour', NOW - 1)], NOW), null, 'a window whose reset is past is not full');
+  assert.deepEqual(fullLimit([full('five_hour', NOW - 1), full('seven_day', NOW + H)], NOW), { kind: 'seven_day', resetsAt: NOW + H });
+  assert.deepEqual(fullLimit([full('five_hour', null)], NOW), { kind: 'five_hour', resetsAt: null });
+  const error = limit => decide(run(), seen({ reason: 'error', limit }));
+  assert.deepEqual(error({ kind: 'five_hour', resetsAt: NOW + H }), { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + H, auto: true });
+  assert.deepEqual(error({ kind: 'seven_day', resetsAt: NOW + 80 * H }), { act: 'stop', kind: 'limit', limit: 'seven_day', resetsAt: NOW + 80 * H, auto: true });
+  assert.deepEqual(error({ kind: 'spend_limit', resetsAt: NOW + H }), { act: 'stop', kind: 'limit', limit: 'spend_limit', resetsAt: NOW + H }, 'a spend limit is never waited out');
+  assert.deepEqual(error({ kind: 'five_hour', resetsAt: null }), { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: null }, 'no reset time: nothing to wait for');
+  const taken = run({ takenUp: NOW + H });
+  assert.deepEqual(decide(taken, seen({ reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + H } })), { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + H }, 'the same reset again');
+  assert.equal(decide(taken, seen({ reason: 'error', limit: { kind: 'five_hour', resetsAt: NOW + 2 * H } })).auto, true, 'a later one');
+  assert.deepEqual(decide(run(), seen({ reason: 'error', failure: 'rate_limit' })), { act: 'retry', wait: 60_000 }, 'a rate limit with no full window is an API error');
+});
+
+test('limit: the wait is a stop that knows its session and when it stopped; stale elsewhere, it is a plain stop', () => {
+  const wait = waiting();
+  assert.deepEqual([wait.state, wait.kind, wait.auto, wait.waitsIn, wait.stoppedAt], ['stopped', 'limit', true, 's1', NOW]);
+  assert.equal(advance(run(), { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + H }, NOW).auto, undefined);
+  assert.equal(runFrom(wait, NOW + STALE_MS).auto, true);
+  const stale = runFrom(wait, NOW + STALE_MS + 1);
+  assert.deepEqual([stale.state, stale.kind, stale.auto, stale.waitsIn], ['stopped', 'limit', undefined, undefined]);
+  assert.equal(runFrom(wait, 0).auto, true, 'the holder never reads its own as stale');
+  const runs = setAside({ '/repo': wait }, '/repo', run({ plan: 'other' }));
+  assert.equal(runs[asideKey('/repo', PLAN)].auto, undefined, 'a wait set aside is not taken up');
+});
+
+test('limit: its words, waiting and after its reset', () => {
+  const wait = waiting();
+  assert.equal(statusText(wait, 1, NOW), 'dforge auto run waits for the 5-hour limit · goes on by itself in 2h10m');
+  assert.equal(statusText({ ...wait, limit: 'seven_day', resetsAt: NOW + 76 * H }, 0, NOW), 'dforge auto run waits for the 7-day limit · goes on by itself in 3d4h');
+  const { auto, ...plain } = wait;
+  assert.equal(statusText(plain, 0, NOW), 'dforge auto run stopped: 5-hour limit reached, resets in 2h10m');
+  assert.equal(statusText(plain, 0, NOW + 7_800_000), 'dforge auto run stopped: 5-hour limit reached, has reset');
+});
+
+test('limit: taken up by the auto Go on, once; the counts kept, where the owner\'s Go on clears them (D8b)', () => {
+  const wait = { ...waiting(), still: 1, after: 1, renewed: true };
+  const auto = advance(wait, { act: 'fresh', isAuto: true }, NOW + 1, { session: 's2' });
+  assert.deepEqual([auto.state, auto.owner, auto.takenUp, auto.still, auto.after, auto.renewed, auto.auto, auto.kind, auto.stoppedAt], ['running', 's2', NOW + 7_800_000, 1, 1, true, undefined, undefined, undefined]);
+  const owners = advance(wait, { act: 'fresh' }, NOW + 1, { session: 's2' });
+  assert.deepEqual([owners.still, owners.after, owners.renewed, owners.takenUp], [undefined, undefined, undefined, undefined]);
+  const here = advance(wait, { act: 'here' }, NOW + 1);
+  assert.deepEqual([here.state, here.still, here.after, here.renewed, here.auto], ['running', undefined, undefined, undefined, undefined]);
+  assert.equal(advance(auto, { act: 'stop', kind: 'error' }, NOW + 2).takenUp, NOW + 7_800_000, 'kept through the run');
+});
+
+test('context: once (D8): a step stopped by a full window goes on in a fresh session, the second in a row stops', () => {
+  const full = over => decide(run(), seen({ stopReason: 'model_context_window_exceeded', ...over }));
+  assert.deepEqual(full({}), { act: 'stop', kind: 'context', auto: true }, 'a turn that ended as an answer');
+  assert.deepEqual(full({ reason: 'error', answer: '' }), { act: 'stop', kind: 'context', auto: true }, 'one that failed');
+  assert.deepEqual(full({ answer: READY }), { act: 'relay' }, 'a hand-off is a hand-off');
+  assert.deepEqual(full({ isMoved: true }), { act: 'stop', kind: 'moved' });
+  assert.deepEqual(full({ reason: 'error', isMoved: true }), { act: 'stop', kind: 'moved' }, 'moved and full is moved');
+  const error = over => decide(run(), seen({ reason: 'error', answer: '', isContextFull: true, ...over }));
+  assert.deepEqual(error({ failure: 'invalid_request' }), { act: 'stop', kind: 'context', auto: true });
+  assert.deepEqual(error({ failure: 'invalid_request', isContextFull: false }), { act: 'retry', wait: 60_000 });
+  for (const failure of ['overloaded', 'authentication_failed', 'billing_error', 'model_not_found', undefined]) assert.deepEqual(error({ failure }), { act: 'retry', wait: 60_000 }, String(failure));
+  const renewed = advance(run(), full({}), NOW);
+  assert.deepEqual([renewed.state, renewed.kind, renewed.auto, renewed.renewed, renewed.stoppedAt], ['stopped', 'context', true, true, NOW]);
+  const again = advance(renewed, { act: 'fresh', isAuto: true }, NOW + 1, { session: 's2' });
+  assert.equal(again.renewed, true);
+  assert.deepEqual(decide(again, seen({ stopReason: 'model_context_window_exceeded' })), { act: 'stop', kind: 'context' }, 'twice in a row: for the owner');
+  assert.equal(advance(again, { act: 'relay' }, NOW + 2, { session: 's3', phasesDone: 2, head: 'ccc' }).renewed, undefined, 'a relay clears it');
 });

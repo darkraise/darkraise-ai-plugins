@@ -220,6 +220,16 @@ export type CockpitRun = {
   after?: number
   /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5). */
   why?: 'still' | 'verify'
+  /** A stop the cockpit carries on by itself: a usage limit's reset waited for, a full context renewed (D6, D7, D8). */
+  auto?: true
+  /** When an auto stop was made: only the owner's acts and a new stop change it, never a wait's stamp (D6). */
+  stoppedAt?: number
+  /** The session that stamps a wait for a limit's reset, and takes it up (D7). */
+  waitsIn?: string
+  /** The reset of the limit this run took up by itself: a later one no later than it is a plain stop (D7). */
+  takenUp?: number
+  /** A fresh session went on by itself after a full context since the last hand-off (D8). */
+  renewed?: true
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
   then?: string
   /** The commit a run set aside was set aside at: kept under its aside key alone (D2). */
