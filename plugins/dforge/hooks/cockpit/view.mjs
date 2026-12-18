@@ -831,8 +831,8 @@ export function askRows(ask, width) {
   return done();
 }
 
-/** The row under an answer that left a handoff note and not the prompt to go on with: what to do, then the prompt, whole and alone. */
-export const promptRows = (prompt, isWorking) => [
-  { text: isWorking ? 'Next session, once the work here has ended: /clear, then' : 'Next session: /clear, then', dim: true },
+/** The row under an answer that handed off and did not end with the prompt to go on with, once the work here has ended: what to do, then the prompt, whole and alone. */
+export const promptRows = prompt => [
+  { text: 'Next session: /clear, then', dim: true },
   { text: prompt, color: 'suggestion' },
 ];

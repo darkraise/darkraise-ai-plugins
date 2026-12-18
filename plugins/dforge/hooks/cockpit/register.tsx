@@ -682,6 +682,8 @@ let notesSince = 0
 let questionAt: number | null = null
 /** The owner typed while a turn ran: their prompt counts once it has ended. */
 let hasOwnerQueued = false
+/** An answer named the note it wrote and did not end with the prompt: the row is shown once nothing runs here (D14); `isOver` as showPrompt's. */
+let rowDue: { isOver: boolean } | null = null
 
 function nameNotes(e: unknown): void {
   // As JSON, with its escapes undone: the `n` of a line's end is no part of a name.
@@ -691,6 +693,7 @@ function nameNotes(e: unknown): void {
 
 async function forgetNotes($: any): Promise<void> {
   notesNamed.clear()
+  rowDue = null
   hasOwnerQueued = false
   questionAt = null
   notesSince = await $.clock.now()
@@ -717,9 +720,34 @@ async function writtenNote($: any): Promise<{ path: string; text: string; mtimeM
 async function showPrompt($: any, answer: string, isOver: boolean): Promise<void> {
   const note = await writtenNote($)
   if (note === null || hasPrompt(answer, note.path)) return
-  if (!isOver && questionAt !== null && questionAt >= note.mtimeMs) return
+  await appendPrompt($, note, isOver)
+}
+
+async function appendPrompt($: any, note: { path: string; text: string; mtimeMs: number }, isOver: boolean): Promise<boolean> {
+  if (!isOver && questionAt !== null && questionAt >= note.mtimeMs) return false
   const text = handoffPrompt(note.path, parseHandoff(note.text)?.step ?? null)
-  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }], data: { isWorking: left.length > 0 } } })
+  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }] } })
+  return true
+}
+
+/**
+ * At a main turn's end: an answer that names the note this conversation wrote
+ * hands off, and its row is due unless the answer ends with the prompt; one
+ * that does not name it hands nothing off (D14). Then the due row, if nothing runs.
+ */
+async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
+  const note = await writtenNote($)
+  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) rowDue = hasPrompt(answer, note.path) ? null : { isOver }
+  await showDue($)
+}
+
+/** The due row, once: no turn runs, and no work of this conversation, agents included. */
+async function showDue($: any): Promise<void> {
+  if (rowDue === null || isTurnLive || otherWork().length > 0) return
+  if (agentTotals(await agentsNow($)).running.length > 0) return
+  const note = await writtenNote($)
+  if (note === null) return void (rowDue = null)
+  if (await appendPrompt($, note, rowDue.isOver)) rowDue = null
 }
 
 // ---- The agents' count (D19) and what the session waits for (D20) ----
@@ -728,8 +756,10 @@ async function showPrompt($: any, answer: string, isOver: boolean): Promise<void
 const openCalls = new Map<string, Work>()
 /** When each piece of background work began, by the engine's id for it: from the call that started it, else from when it was first heard of. */
 const beganAt = new Map<string, number>()
-/** The work the last main turn left running in the background, agents included, until the next one's first request (D9). */
-let left: Work[] = []
+/** The work the last main turn left running in the background, agents included, by the engine's id: until its end is heard, or the next main turn's first request (D9, D13). */
+let left: (Work & { id: string })[] = []
+/** How the engine's notification row says a task ended (D13). */
+const ENDED = ['completed', 'failed', 'killed']
 // A person is at this session, in a terminal or on the desktop.
 let isInteractive = false
 /** The timer that looks at the prompt cache of a session that waits, and how often it was woken since its owner last wrote or answered. */
@@ -3091,7 +3121,7 @@ export const register: Register = on => {
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (!isJudged) {
         if (asksOwner(e.answer)) questionAt = await $.clock.now()
-        await showPrompt($, e.answer, (await awayNow($)).isTold).catch(() => undefined)
+        await handOff($, e.answer, (await awayNow($)).isTold).catch(() => undefined)
       }
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) await forgetNotes($)
@@ -3209,14 +3239,27 @@ export const register: Register = on => {
 
   // Just before a main turn's turn.complete, the engine says what it leaves running (D9).
   on('classic.Stop', async ($, e, next) => {
-    const tasks = e.background_tasks ?? []
+    const tasks = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status))
     const now = await $.clock.now()
     const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
     beganAt.clear()
     for (const [id, since] of began) beganAt.set(id, since)
-    left = tasks.map(one => ({ kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
+    left = tasks.map(one => ({ id: one.id, kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
     return next(e)
   }).catch(($, e, next) => next(e))
+
+  // The engine's row of a task that ended: it leaves what the session waits for (D13). Between turns, the due row may come with it (D14).
+  on('ui.render', { component: 'UserMessage', plugin: '*' }, async ($, e, next) => {
+    const task = (e.props as { task?: { id?: string; status?: string } }).task
+    if (task?.id !== undefined && ENDED.includes(task.status ?? '') && left.some(one => one.id === task.id)) {
+      left = left.filter(one => one.id !== task.id)
+      later($, async () => {
+        await showWaiting($)
+        if (doing.status === 'idle') await showDue($)
+      })
+    }
+    return next(e)
+  })
 
   on('session.state', async ($, e, next) => {
     doing = { status: e.status, ...(e.waitingFor === undefined ? {} : { waitingFor: e.waitingFor }) }
@@ -3355,7 +3398,7 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e) as any
     return (
       <Box flexDirection="column">
-        {promptRows(e.props.text, e.props.data?.isWorking === true).map((row, index) => (
+        {promptRows(e.props.text).map((row, index) => (
           <Text key={`next-${index}`} color={row.color} dimColor={row.dim}>
             {row.text}
           </Text>

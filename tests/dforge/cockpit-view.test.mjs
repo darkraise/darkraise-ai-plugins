@@ -808,6 +808,7 @@ test("D6: the pane's own chip can be read, dark and light", () => {
 
 test('the handoff prompt stands alone on its line, whole, under a dim line that says what to do first', () => {
   const prompt = 'Continue from docs/dforge/plans/2026-12-16-export.handoff.md: phase 3, write the CSV test.';
-  assert.deepEqual(promptRows(prompt, false), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
-  assert.deepEqual(promptRows(prompt, true), [{ text: 'Next session, once the work here has ended: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  assert.deepEqual(promptRows(prompt), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  // Shown only once the work here has ended (D14): no words for work that still runs.
+  assert.deepEqual(promptRows(prompt, true), promptRows(prompt));
 });
