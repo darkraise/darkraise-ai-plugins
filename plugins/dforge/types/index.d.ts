@@ -188,7 +188,7 @@ export type CockpitRun = {
   /** When that session last said it is there. */
   stampedAt: number
   state: 'running' | 'waiting' | 'stopped' | 'finished'
-  /** What a waiting run waits for, in the engine's words. */
+  /** What a waiting run waits for, in the engine's words, or `you` when the owner talks in its session (D6). */
   waitingFor?: string
   kind?: CockpitRunStop
   /** The session's own reason, cut and cleaned: shown, never put in a prompt. */
@@ -212,6 +212,8 @@ export type CockpitRun = {
   ownerFiles: string[]
   retries: number
   nudged: boolean
+  /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
+  then?: string
 }
 
 /** The repository's auto run as the pane draws it. */
