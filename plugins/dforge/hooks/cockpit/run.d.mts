@@ -74,5 +74,5 @@ export function dueThen(run: Run): string | null
 export function asideKey(root: string, plan: string): string
 export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string, T>
 export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
-export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run): Record<string, unknown>
-export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string): Record<string, unknown> | null
+export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run, head?: string | null): Record<string, unknown>
+export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string, head?: string | null): Record<string, unknown> | null

@@ -2541,13 +2541,18 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
     )
   } else {
     // The old record goes aside whole, and the new run claims the checkout, in one write (D2).
+    let isTurnOn = false
     hasClaimed = await changeRuns($, (runs, time) => {
       const now = checkedRun(runs[at], at, time)
       if (isOver() || owed.has(at) || !isOldOne(now, old, at) || Object.hasOwn(runs, asideKey(at, old.plan))) return undefined
+      // Its last turn still runs in its own session: that turn's files would be counted as yours (as Go on waits).
+      isTurnOn = isTurnOnElsewhere(now, at, time)
+      if (isTurnOn) return undefined
       claimed = make(current, time)
-      return setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, claimed)
+      return setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, claimed, head)
     })
     if (isOver()) return
+    if (isTurnOn) return void notStarted($, OLD_TURN_ON)
     if (!hasClaimed) return void $.ui.log(`the auto run of "${titleOf(plan.plan.title)}" was not started: the run this checkout held went on or changed meanwhile, so nothing was set aside.`)
     $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of "${titleOf(plan.plan.title)}" starts.`)
   }
@@ -2568,6 +2573,10 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
 
 const titleOf = (title: string): string => String(withoutControls(title))
 type StartWish = Extract<Wish, { from: string | null }>
+
+/** Whether a stopped run's last turn still runs in another session (D2, as Go on's TURN_ELSEWHERE). */
+const isTurnOnElsewhere = (run: CockpitRun, at: string, now: number): boolean => !isHeld(run, at) && isTurnElsewhere(run, now)
+const OLD_TURN_ON = 'the run this checkout holds still finishes its turn in its own session, so nothing was set aside. Pick Auto run again once that turn ends.'
 
 /** Whether `run` is still the record the owner settled: its plan, session and count, stopped, or live in this session. */
 function isOldOne(run: CockpitRun | null, old: Pick<Old, 'plan' | 'owner' | 'sessions'>, at: string): run is CockpitRun {
@@ -2681,16 +2690,22 @@ async function settleOld($: any, at: string, due: StartWish, old: Old, step: Ste
 async function takeUp($: any, at: string, plan: string, old: Old | null, step: Step): Promise<void> {
   const isOver = () => step.isOver
   let back = null as CockpitRun | null
+  let isTurnOn = false
+  const head = await headAt($, at, null)
+  if (isOver()) return
   const isTaken = await changeRuns($, (runs, time) => {
     const now = checkedRun(runs[at], at, time)
     const isFree = old === null ? now === null || now.state === 'finished' : isOldOne(now, old, at) && !Object.hasOwn(runs, asideKey(at, old.plan))
     const record = runFrom(runs[asideKey(at, plan)], 0)
     if (isOver() || owed.has(at) || !isFree || record === null) return undefined
+    isTurnOn = old !== null && isTurnOnElsewhere(now!, at, time)
+    if (isTurnOn) return undefined
     back = record
-    const base = old === null || now === null ? runs : setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, record)
-    return takeBack(base, at, plan) ?? undefined
+    const base = old === null || now === null ? runs : setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, record, head)
+    return takeBack(base, at, plan, head) ?? undefined
   })
   if (isOver()) return
+  if (isTurnOn) return void notStarted($, OLD_TURN_ON)
   if (!isTaken || back === null) return void $.ui.log(`the auto run of ${plan} was not taken up: the run this checkout holds went on or changed meanwhile.`)
   if (old !== null) $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of ${plan}, set aside before, goes on.`)
   return goOnWith($, at, back, step)

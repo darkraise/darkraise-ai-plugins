@@ -136,7 +136,7 @@ export function decide(run, seen) {
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', back: undefined, kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
 const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
@@ -232,10 +232,17 @@ export function freshPrompt(run, note) {
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
   }
+  // Taken back from aside, its own commits end where it was set aside (D2).
+  const { back } = run;
   if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
+    const from = back === undefined ? run.head : back.from;
+    const commits = back !== undefined && back.from === back.to ? null : `${from === null ? 'Every commit' : `Commits after ${from}`}${back === undefined ? '' : ` up to ${back.to}`}`;
     rows.push(
-      `The last session of this run ended early. ${run.head === null ? 'Every commit' : `Commits after ${run.head}`} and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
+      `The last session of this run ended early. ${commits === null ? 'Every uncommitted change is' : `${commits} and every other uncommitted change are`} its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
     );
+  }
+  if (back !== undefined && back.to !== run.head) {
+    rows.push(`This run was set aside at ${back.to}: the commits after it, up to ${run.head}, are another plan's, made meanwhile. They are not its work: build on them as they are.`);
   }
   return rows.join('\n');
 }
@@ -531,16 +538,22 @@ export const ownRecords = runs => Object.fromEntries(Object.entries(runs).filter
 export const asideRuns = (runs, root) =>
   Object.fromEntries(Object.entries(runs).filter(([key]) => key.startsWith(`${root}${ASIDE}`)).map(([key, record]) => [key.slice(root.length + ASIDE.length), record]));
 
-/** The run at `root` set aside whole, its `then` dropped, and `next` in its place. */
-export function setAside(runs, root, next) {
+/** The run at `root` set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
+export function setAside(runs, root, next, head = null) {
   const { then, ...old } = runs[root];
-  return { ...runs, [asideKey(root, old.plan)]: old, [root]: next };
+  return { ...runs, [asideKey(root, old.plan)]: head === null ? old : { ...old, asideAt: head }, [root]: next };
 }
 
-/** The run of `plan` set aside, back at `root`; null when none is. */
-export function takeBack(runs, root, plan) {
+/**
+ * The run of `plan` set aside, back at `root`; null when none is. Taken back
+ * at `head`, its head is that commit and `back` keeps its own commits apart
+ * from those made while it was aside; put back with no head, it is as it was.
+ */
+export function takeBack(runs, root, plan, head = null) {
   const key = asideKey(root, plan);
   if (!Object.hasOwn(runs, key)) return null;
   const { [key]: record, ...rest } = runs;
-  return { ...rest, [root]: record };
+  const { asideAt, ...run } = record;
+  const isMoved = head !== null && asideAt !== undefined;
+  return { ...rest, [root]: isMoved ? { ...run, head, back: { from: run.head, to: asideAt } } : run };
 }
