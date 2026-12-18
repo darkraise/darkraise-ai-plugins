@@ -74,15 +74,29 @@ phase can be finished while its item is still only half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
 demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
-accepted.
+accepted: ask about each in the message, above `## Next`.
+
+End the report and the message with `## Next`: a numbered list, not bullets, of
+at most three lines, the recommended one first, each `<n>. <step> — <why> · `
+and then the exact prompt or command that starts it, in backticks; the first
+step begins `**Recommended:**`. Draw them, in this order, from what only the owner can settle to close the plan (a gap or not
+verified row, an `Owner choice`, how a `dforge/…` branch lands); a fix worth
+making before it lands (a confirmed Low that changes what the owner sees or
+reads); the next piece (the design's next roadmap part, another open plan or
+design here, a follow-up from "Not in scope, noticed"). With none, one line
+says so. Prompts take the skills' forms: `Plan <design.md> with
+dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
+a `git` or `gh` command. Verify starts none of them. `## Next` has no `?`
+outside backticks: the cockpit would take it for a question to the owner.
 
 Once the report is written, delete the plan's handoff note, and the questions
 note this work started from if there is one: the report says everything they did.
 Their `.gitignore` goes too when no other note is there. A clean report, every
 asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
-plan was built on a `dforge/…` branch, ask then how its branch lands; an auto run asks
-nothing, leaves the branch and says where it is. On their answer, read
-dforge:planning's worktree.md and take the steps of "Close it" yourself,
+plan was built on a `dforge/…` branch, ask in the message's text, above
+`## Next`, how its branch lands: a merge, a pull request or leaving it; never
+in a dialog, which takes the message's place. An auto run asks nothing, leaves the branch and says where it is. On their
+answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself,
 `ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
 plan's ignored files.

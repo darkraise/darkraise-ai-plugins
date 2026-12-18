@@ -564,7 +564,7 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
   assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
-  assert.match(flatText('skills/verifying/SKILL.md'), /ask then how its branch lands; an auto run asks nothing, leaves the branch and says where it is/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask in the message's text, above `## Next`, how its branch lands[^.]*\. An auto run asks nothing, leaves the branch and says where it is/);
 });
 
 test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
@@ -943,7 +943,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   for (const rel of ['skills/planning/worktree.md', 'skills/handoff/reconcile.md']) assert.match(flatText(rel), /an old plan's file name without `\.md`/, rel);
   // A session told to merge may read the plan and load no skill: the plan says it too.
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
-  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, accepting, closing or merging any piece of work in a project that uses dforge - /);
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
@@ -1009,4 +1009,57 @@ test('the README says what the folder, the branch and the line are', () => {
   const text = flatText('README.md');
   for (const words of ['`docs/dforge/work`', '`design.md`', '`**Branch:**`', 'until you write or answer', 'is being built in this checkout']) assert.ok(text.includes(words), words);
   assert.doesNotMatch(text, /it writes no document|until you write again/);
+});
+
+// ---- The next step after a plan's run (suggest-next-step) ----
+
+test('ask 1: Verify ends the report and its message with `## Next`, from three sources in order, and starts none of it', () => {
+  const four = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
+  assert.match(four, /End the report and the message with `## Next`/);
+  const sources = ['what only the owner can settle to close the plan', 'a fix worth making before it lands', 'the next piece'].map(source => four.indexOf(source));
+  assert.ok(sources.every(at => at >= 0) && sources[0] < sources[1] && sources[1] < sources[2], `the sources in order: ${sources}`);
+  // One real Verify read no template and wrote bullets with no why: the shape is in §4's own words.
+  assert.match(four, /a numbered list, not bullets, of at most three lines, the recommended one first, each `<n>\. <step> — <why> · ` and then the exact prompt or command that starts it, in backticks; the first step begins `\*\*Recommended:\*\*`/);
+  assert.match(four, /Verify starts none of them/);
+  assert.match(four, /`## Next` has no `\?` outside backticks/);
+  assert.match(four, /ask about each in the message, above `## Next`/);
+  // Two real Verifies went from the report straight to a `Land` dialog and wrote no message: the landing is asked in the text.
+  assert.match(four, /ask in the message's text, above `## Next`, how its branch lands: a merge, a pull request or leaving it; never in a dialog, which takes the message's place/);
+  assert.doesNotMatch(four, /header `Land`/);
+});
+
+test('ask 1: the template ends with `## Next`, and its example ending a last message is no handoff, stop or question', async () => {
+  const template = read('skills/verifying/report-template.md');
+  const next = template.split('\n## Next\n')[1];
+  assert.ok(next !== undefined && !next.includes('\n## '), '`## Next` is the last section');
+  const steps = next.split('\n').filter(line => /^\d\. /.test(line));
+  assert.ok(steps.length >= 1 && steps.length <= 3, `${steps.length} steps`);
+  assert.match(steps[0], /^1\. \*\*Recommended:\*\* [^—]+ — [^·]+ · `[^`]+`$/);
+  for (const line of steps.slice(1)) assert.match(line, /^\d\. [^—*]+ — [^·]+ · `[^`]+`$/);
+  // A real report copied the example's prompts: each is one of the forms §4 lists.
+  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+ with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
+  const { decide, newRun } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
+  const answer = `Every asked item is done and checked.\n\n## Next\n\n${steps.join('\n')}`;
+  const run = newRun({ plan: 'docs/dforge/work/2026-05-02-0930-export/plan.md', owner: 's1', now: 0, planned: 1, phasesDone: 1, head: 'aaa', ownerFiles: [] });
+  const step = decide(run, { reason: 'answer', answer, hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, head: 'aaa' });
+  assert.ok(!['relay', 'stop'].includes(step.act), `read as ${JSON.stringify(step)}`);
+  assert.equal(asksOwner(answer), false, 'no question to the owner');
+  assert.equal(asksOwner(next), false, 'the section as written asks nothing');
+});
+
+test('ask 1: the README says Verify gives the next step', () => {
+  assert.match(flatText('README.md'), /\| Verify \| `dforge:verifying` \| [^|]*, and the next step, with the prompt that starts it\. \|/);
+});
+
+test('ask 2: the Build row of using-dforge sends an approved plan to planning §5', () => {
+  // Three real sessions told only that a plan is approved loaded no skill: the description is what they see.
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /, and before asking how an approved plan is built - /);
+  assert.match(read('skills/using-dforge/SKILL.md'), /^\| Build \| the plan is approved \| dforge:planning §5 asks how, then the rules below \|$/m);
+});
+
+test('ask 3: §5 offers Auto run with a phase half built, and says why', () => {
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1].split('## Red flags')[0];
+  const offer = five.indexOf("Offer `Auto run` with a phase half built too: the plan's own stopped or set-aside run goes on, and the cockpit sends back a dialog it cannot start.");
+  assert.ok(offer > five.indexOf('- `New session`') && offer < five.indexOf('Beside it ask'), 'after the options');
 });
