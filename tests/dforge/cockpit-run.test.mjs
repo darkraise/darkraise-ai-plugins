@@ -261,6 +261,7 @@ test('the words of a stop and of the line under the prompt, a reset counted down
   assert.equal(statusText(run({ sessions: [1, 2, 3, 4].map(id => ({ id })) }), 0, NOW), 'dforge auto run · session 4 (3 planned)');
   assert.equal(statusText(run({ state: 'waiting', waitingFor: 'permission prompt' }), 0, NOW), 'dforge auto run waits for you: a permission prompt is open');
   assert.equal(statusText(run({ state: 'waiting', waitingFor: 'you' }), 0, NOW), 'dforge auto run waits: you are talking in its session · type go on, or press a in the cockpit');
+  assert.equal(statusText(run({ state: 'stopped', kind: 'session', reason: 'it needs a key', then: 'docs/dforge/work/x/plan.md' }), 0, NOW, null, 'Next plan'), 'dforge auto run stopped: it needs a key · then "Next plan"');
   assert.equal(statusText(run({ state: 'stopped', kind: 'owner' }), 0, NOW), 'dforge auto run stopped by you');
   assert.equal(statusText(run({ state: 'finished' }), 2, NOW), 'dforge auto run finished · 2 choices made for you, in the report');
   assert.equal(statusText(run({ state: 'finished' }), 0, NOW), 'dforge auto run finished');

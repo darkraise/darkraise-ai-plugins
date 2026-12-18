@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/plans/2026-12-16-dforge-cockpit-tidy.mockgen/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -508,10 +508,13 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R3b', 'running, the worst case', running({ planned: 12, cap: 15, sessions: sessions(14) }), 11],
   ['R3c', 'running, Plans collapsed', running(), 1, D1, { isCollapsed: true }],
   ['R4', 'waiting on the owner', running({ state: 'waiting', waitingFor: 'permission prompt' })],
+  ['R4b', 'waiting: the owner talks in its session', running({ state: 'waiting', waitingFor: 'you' })],
   ['R5', 'stopped by the session', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' })],
   ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
   ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
   ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
+  ['R5d', 'stopped, a plan kept to follow it', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.', then: 'docs/dforge/work/2026-12-18-0900-next/plan.md' })],
+  ['R8', 'a run set aside', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { isAside: true })],
   ['R6', 'finished, with choices', running({ state: 'finished', sessions: sessions(3) }), 2, D3a, VERIFIED],
   ['R6b', 'finished, with many', running({ state: 'finished', sessions: sessions(14) }), 5, D3a, VERIFIED],
   ['R7', 'a run in another session', running({}, { isElsewhere: true })],
@@ -520,7 +523,8 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
     assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, run, choices: chosen(choices), now: NOW, ...over })] }));
     const status = MOCK[key]['56'].find(one => one.kind === 'status');
     // The longest reason is cut by each in its own words.
-    if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW), status.text);
+    // The plan kept to follow a run is named by its title, which the plan says.
+    if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW, null, run.record.then === undefined ? null : 'Next plan'), status.text);
   });
 }
 
@@ -561,6 +565,7 @@ for (const [key, ask] of [
   ['R2e', { ...GO_ON, ways: { here: true, fresh: true }, kind: 'session' }],
   ['R2f', GO_ON],
   ['R2g', { ...GO_ON, kind: 'cap', sessions: 6 }],
+  ['R2h', { ...ASK, notStarted: 'the conversation could not be cleared.' }],
 ]) {
   test(`${key}: the auto run's question`, () => {
     for (const outer of [56, 40]) {

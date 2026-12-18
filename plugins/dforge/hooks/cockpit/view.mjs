@@ -573,8 +573,10 @@ function gateRows({ gatesPass, gatesOnCi, gatesTotal }, width) {
 const counted = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // The state of a run: its glyph, its words and their colour, and why.
-function runState({ record, isTurnRunning, retryAt = null }, choices, now) {
+function runState({ record, isTurnRunning, retryAt = null, isAside = false }, choices, now) {
   const chosen = choices > 0 ? [choiceWords(choices)] : [];
+  // A run set aside for another plan's (D2): it goes on when Auto run is picked for its plan.
+  if (isAside) return { mark: '■', words: ['run set aside', ...chosen], color: 'gray', why: stopWords(record, now) };
   if (record.state === 'waiting') return { mark: '▲', words: ['auto run waits for you', ...chosen], color: 'yellow', why: waitWords(record) };
   if (record.state === 'finished') return { mark: '✓', words: ['auto run finished', counted(record.sessions.length, 'session')], color: 'green', why: null };
   if (record.state === 'running' && retryAt !== null) return { mark: '▲', words: ['auto run', sessionWords(record), ...chosen], color: 'yellow', why: retryWords(retryAt, now) };
@@ -586,8 +588,11 @@ function runState({ record, isTurnRunning, retryAt = null }, choices, now) {
 /** The run's buttons in Plans: none where another session has it. */
 export function runButtons(autoRun) {
   if (autoRun === 'offer') return ['Auto run'];
-  const { record, isElsewhere, canGoOn } = autoRun;
+  const { record, isElsewhere, canGoOn, isAside = false } = autoRun;
   if (isElsewhere) return [];
+  if (isAside) return ['Dismiss'];
+  // The owner talked in its session: Go on sends the nudge (D6).
+  if (record.state === 'waiting' && record.waitingFor === 'you') return ['Go on', 'Stop'];
   if (record.state === 'running' || record.state === 'waiting') return ['Stop'];
   return record.state === 'stopped' && canGoOn ? ['Go on', 'Dismiss'] : ['Dismiss'];
 }
@@ -625,6 +630,7 @@ function runHeadline(autoRun) {
   if (autoRun.isElsewhere) return [dim('auto run elsewhere')];
   const { mark, words, color } = runState(autoRun, 0, 0);
   const { record } = autoRun;
+  if (autoRun.isAside) return [run(`${mark} run set aside`, loud(color))];
   if (record.state === 'stopped') return [run(`${mark} auto run stopped`, loud(color))];
   if (record.state !== 'running') return [run(`${mark} ${words[0]}`, loud(color))];
   const n = record.sessions.length;
@@ -820,6 +826,8 @@ export function askRows(ask, width) {
   }
   const buttons = isFirst ? ['Start'] : isWhose(ask) ? ["The run's work", 'Mine'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session'];
   rows.push([], ...buttonRows([...buttons, 'Cancel'], width));
+  // A press that started nothing says why, until the next press (D4).
+  if (ask.notStarted) add(`Not started: ${ask.notStarted}`, tone('yellow'));
   return done();
 }
 

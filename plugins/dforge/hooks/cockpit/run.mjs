@@ -409,10 +409,11 @@ export function earlierAgents(run) {
 
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
-/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error. */
-export function statusText(run, choices, now, retryAt = null) {
+/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one. */
+export function statusText(run, choices, now, retryAt = null, then = null) {
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
-  if (run.state === 'stopped') return run.kind === 'owner' ? 'dforge auto run stopped by you' : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}`;
+  const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
+  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;

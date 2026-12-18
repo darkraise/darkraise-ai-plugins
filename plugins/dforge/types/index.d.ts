@@ -56,6 +56,8 @@ export type CockpitAsk = {
   unlisted: string[] | null
   /** How many files each folder in it holds that is too big to list. */
   folders: Record<string, number>
+  /** Why the last press in it started nothing, shown as its last row until the next press (D4); absent when none. */
+  notStarted?: string
 }
 
 /** A choice an auto run took for the owner, as the plan's Log names it. */
@@ -268,6 +270,7 @@ declare module 'claude-code' {
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
+      aside: Record<string, CockpitRun>
     }
   }
 }
