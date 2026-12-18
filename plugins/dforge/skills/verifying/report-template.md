@@ -46,6 +46,6 @@
 
 <at most three steps, the recommended one first: what only the owner can settle to close the plan, a fix worth making before it lands, the next piece; one line when there is none. No question mark outside backticks. Verify starts none of them; the message ends with this section too>
 
-1. **Recommended:** Try A3's demo, or accept it as not verified — the plan stays open until you settle it · `Accept A3 of docs/dforge/work/2026-05-02-0930-export/plan.md as not verified.`
-2. Land the branch — the plan is built on `dforge/2026-05-02-0930-export` · `Land docs/dforge/work/2026-05-02-0930-export/plan.md (dforge:using-dforge, "Closing a plan").`
+1. **Recommended:** Try A3's demo, or accept it as not verified — the plan stays open until you settle it · `Continue docs/dforge/work/2026-05-02-0930-export/plan.md`
+2. Push the branch for a pull request — the plan is built on `dforge/2026-05-02-0930-export` · `git push -u origin dforge/2026-05-02-0930-export`
 3. Plan the import — the design's roadmap has it as part 2 · `Plan docs/dforge/work/2026-05-02-0930-export/design.md with dforge:planning.`
