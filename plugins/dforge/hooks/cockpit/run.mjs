@@ -6,7 +6,7 @@ import { PLANS_FOLDER, WORK_FOLDER, currentPhase, namesNote, phaseWords, pieceNa
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
-/** How far the session cap lies past the plan, and how far each Go on at the cap moves it. */
+/** How far the session cap lies past the plan: written for an older dforge's reader alone, since no run stops at it (plan 2026-12-18-2202-cockpit-run-stops, D4). */
 export const MORE_SESSIONS = 3;
 /** How long after each API error in a row the turn is tried again; the error after the last one stops the run (D12). */
 export const RETRY_WAITS = [1, 5, 15, 30].map(minutes => minutes * 60_000);
@@ -105,6 +105,20 @@ export function hasPrompt(answer, path) {
 
 // The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
 const MOVED = { act: 'stop', kind: 'moved' };
+/** Hand-offs in a row that finish no phase, and Verify's hand-offs without its report, after which a run stops (D5). */
+const STILL_SESSIONS = 2;
+const VERIFY_SESSIONS = 3;
+
+// A hand-off that moved something: how far the run went (D5). Nothing new is a stop of its own.
+function onward(run, seen) {
+  if (seen.phasesDone > run.phasesDone) return { act: 'relay' };
+  if (seen.isBuilt) {
+    const after = (run.after ?? 0) + 1;
+    return after >= VERIFY_SESSIONS ? { act: 'stop', kind: 'progress', why: 'verify' } : { act: 'relay', after };
+  }
+  const still = (run.still ?? 0) + 1;
+  return still >= STILL_SESSIONS ? { act: 'stop', kind: 'progress', why: 'still' } : { act: 'relay', still };
+}
 
 /**
  * What follows a main turn that ended, the session idle (D4): the first rule
@@ -130,14 +144,14 @@ export function decide(run, seen) {
   if (isHanded) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
-    return run.sessions.length >= run.cap ? { act: 'stop', kind: 'cap' } : { act: 'relay' };
+    return onward(run, seen);
   }
   if (seen.isOwnerTurn) return { act: 'wait' };
   return run.nudged ? { act: 'stop', kind: 'lines' } : { act: 'nudge' };
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', back: undefined, kind: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
 const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
@@ -159,12 +173,14 @@ export function advance(run, step, now, at = {}) {
   if (step.act === 'retry') return { ...stamped, retries: run.retries + 1 };
   // A nudge also ends a wait for the owner: their Go on sends it (D6).
   if (step.act === 'nudge') return without({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, nudged: true });
-  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined() });
+  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), still: step.still, after: step.after });
+  // The owner's Go on: they have looked, so the counts of sessions with nothing done start again (D8b).
+  const looked = { still: undefined, after: undefined };
   if (step.act === 'fresh') {
     const cap = run.kind === 'cap' ? run.cap + MORE_SESSIONS : run.cap;
-    return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), cap });
+    return without({ ...stamped, ...RUNNING, ...looked, owner: at.session, sessions: joined(), cap });
   }
-  return without({ ...stamped, ...RUNNING });
+  return without({ ...stamped, ...RUNNING, ...(step.act === 'here' ? looked : {}) });
 }
 
 const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit', 'moved'];
@@ -376,7 +392,7 @@ const STOPS = {
   context: 'its context is full',
   error: 'five API errors in a row',
   lines: 'a session ended without saying why',
-  progress: 'a session handed off with nothing new built',
+  progress: 'a session handed off with nothing new',
   cap: 'it reached its last allowed session',
   closed: 'its session closed',
   cleared: 'its conversation was cleared',
@@ -385,9 +401,13 @@ const STOPS = {
   owner: 'by you',
 };
 
+// Which progress stop it was (D5).
+const PROGRESS = { still: 'two sessions in a row finished no phase', verify: 'Verify handed off three times without its report' };
+
 /** Why a run stopped, in one line; a limit counts down to its reset. */
 export function stopWords(run, now) {
   if (run.kind === 'session') return run.reason;
+  if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
   const name = LIMITS[run.limit] ?? 'usage limit';
   if (typeof run.resetsAt !== 'number') return `${name} reached`;

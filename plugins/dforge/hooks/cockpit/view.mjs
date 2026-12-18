@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
-import { MORE_SESSIONS, choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -753,8 +753,9 @@ const CLEARED_WORDS = 'This conversation is cleared first; /resume brings it bac
 const HERE_WORDS = 'The stopped session is still open. Go on here keeps its conversation; Fresh session clears it and works from the note, the commits and the changes.';
 
 // Why a stopped run goes on in a fresh session only.
-function freshWords({ kind, sessions }) {
-  if (kind === 'cap') return `The run reached its ${sessions} sessions. Going on allows ${MORE_SESSIONS} more, each one fresh.`;
+function freshWords({ kind }) {
+  // A run an older dforge stopped at its session cap (plan 2026-12-18-2202-cockpit-run-stops, D4).
+  if (kind === 'cap') return 'This dforge has no session cap: the run goes on to its report.';
   if (kind === 'context') return "The stopped session's context is full: only a fresh one can go on.";
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';

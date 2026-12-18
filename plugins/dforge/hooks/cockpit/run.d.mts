@@ -14,12 +14,15 @@ export type Seen = {
   /** The session stands in another checkout than the run's. */
   isMoved: boolean
   phasesDone: number
+  /** Every phase of the plan is marked done (D5). */
+  isBuilt: boolean
   head: string | null
   /** The turn answered a prompt the owner typed: it is never nudged (D6). */
   isOwnerTurn?: boolean
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true }
-export type Step = { act: 'finish' | 'relay' | 'nudge' | 'wait' } | { act: 'retry'; wait: number } | Stop
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify' }
+/** A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
+export type Step = { act: 'finish' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
 
 export const STALE_MS: number

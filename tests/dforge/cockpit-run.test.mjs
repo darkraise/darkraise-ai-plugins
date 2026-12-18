@@ -54,7 +54,7 @@ const PLAN = 'docs/dforge/plans/2026-12-10-export-csv.md';
 const NOTE = 'docs/dforge/plans/2026-12-10-export-csv.handoff.md';
 const D1 = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/export-csv.md', import.meta.url)), 'utf8');
 const run = (over = {}) => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: [] }), ...over });
-const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, head: 'bbb', ...over });
+const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, isBuilt: false, head: 'bbb', ...over });
 const READY = `Phase 1 is built.\n\n\`Continue from ${NOTE}: phase 2, write the CSV test.\``;
 // What a session ended with under dforge 6.6 and before.
 const OLD_READY = `Phase 1 is built.\n\nHandoff ready: ${NOTE}`;
@@ -69,7 +69,7 @@ test('D4: every row of the table, the first that fits', () => {
     ['another API error', { reason: 'error' }, { act: 'retry', wait: 60_000 }],
     ['the session stops it', { answer: 'I need the key.\n\nAuto run stopped: Phase 3 needs the S3 key.' }, { act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }],
     ['a hand-off', { answer: READY }, { act: 'relay' }],
-    ['a hand-off, the head alone moved', { answer: READY, phasesDone: 0 }, { act: 'relay' }],
+    ['a hand-off, the head alone moved', { answer: READY, phasesDone: 0 }, { act: 'relay', still: 1 }],
     ['a hand-off, a phase alone marked', { answer: READY, head: 'aaa' }, { act: 'relay' }],
     ['a hand-off with nothing new', { answer: READY, phasesDone: 0, head: 'aaa' }, { act: 'stop', kind: 'progress' }],
     ['a hand-off with an old note', { answer: READY, isNoteFresh: false }, { act: 'stop', kind: 'progress' }],
@@ -122,10 +122,66 @@ test("D7: where the owner's files are named by their folders, the session's own 
   assert.doesNotMatch(freshPrompt({ ...left, ownerFiles: ['web/m1.ts'] }, null), /Not among them/);
 });
 
-test('D4: the session cap is the planned sessions plus 3', () => {
-  const at = n => run({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}` })) });
-  assert.deepEqual(decide(at(5), seen({ answer: READY })), { act: 'relay' });
-  assert.deepEqual(decide(at(6), seen({ answer: READY })), { act: 'stop', kind: 'cap' });
+test('no cap (2026-12-18, D4): a hand-off relays however many sessions came before', () => {
+  const at = (n, over = {}) => run({ sessions: Array.from({ length: n }, (_, i) => ({ id: `s${i}` })), ...over });
+  for (const n of [5, 6, 7, 40]) assert.deepEqual(decide(at(n), seen({ answer: READY })), { act: 'relay' }, `${n} sessions`);
+  // A record written now keeps a finite cap, for an older dforge's reader alone.
+  const written = advance(at(7), { act: 'relay' }, NOW, { session: 's7', phasesDone: 1, head: 'bbb' });
+  assert.ok(Number.isFinite(written.cap) && Number.isFinite(written.planned));
+  assert.deepEqual(runFrom(written, NOW), written);
+  // growth's record as it stands in the store: stopped at its cap, every phase built.
+  const growth = runFrom(at(8, { state: 'stopped', kind: 'cap', planned: 2, cap: 8, phasesDone: 10, head: 'ggg' }), NOW);
+  assert.deepEqual(goOn(growth, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
+  const on = advance(growth, { act: 'fresh' }, NOW, { session: 's9' });
+  assert.deepEqual([on.state, on.kind, on.sessions.length], ['running', undefined, 9]);
+  assert.deepEqual(decide(on, seen({ answer: READY, phasesDone: 10, isBuilt: true, head: 'hhh' })), { act: 'relay', after: 1 });
+});
+
+test('progress: across sessions (D5): two hand-offs in a row with no phase, three of Verify without its report', () => {
+  const handOff = (record, over) => decide(record, seen({ answer: READY, ...over }));
+  // A phase done clears both counts; so does the hand-off that finishes the last phase.
+  assert.deepEqual(handOff(run({ still: 1 }), { phasesDone: 1 }), { act: 'relay' });
+  assert.deepEqual(handOff(run({ phasesDone: 3, after: 2 }), { phasesDone: 4, isBuilt: true }), { act: 'relay' });
+  // No phase done, not every phase built: one session may pass, the second in a row stops.
+  assert.deepEqual(handOff(run(), { phasesDone: 0 }), { act: 'relay', still: 1 });
+  assert.deepEqual(handOff(run({ still: 1 }), { phasesDone: 0 }), { act: 'stop', kind: 'progress', why: 'still' });
+  // A done mark taken back and set again counts once: the record keeps the highest count.
+  assert.deepEqual(handOff(run({ phasesDone: 3 }), { phasesDone: 2 }), { act: 'relay', still: 1 });
+  assert.deepEqual(handOff(run({ phasesDone: 3, still: 1 }), { phasesDone: 3 }), { act: 'stop', kind: 'progress', why: 'still' });
+  // Every phase built: a commit counts, and the third Verify hand-off without the report stops.
+  const built = over => run({ phasesDone: 4, ...over });
+  assert.deepEqual(handOff(built(), { phasesDone: 4, isBuilt: true }), { act: 'relay', after: 1 });
+  assert.deepEqual(handOff(built({ after: 1 }), { phasesDone: 4, isBuilt: true }), { act: 'relay', after: 2 });
+  assert.deepEqual(handOff(built({ after: 2 }), { phasesDone: 4, isBuilt: true }), { act: 'stop', kind: 'progress', why: 'verify' });
+  assert.deepEqual(handOff(built({ after: 2 }), { phasesDone: 4, isBuilt: true, hasReport: true }), { act: 'finish' });
+  // Nothing new at all stops at once, as before.
+  assert.deepEqual(handOff(built(), { phasesDone: 4, isBuilt: true, head: 'aaa' }), { act: 'stop', kind: 'progress' });
+  assert.deepEqual(handOff(run({ still: 1 }), { isNoteFresh: false }), { act: 'stop', kind: 'progress' });
+  // Each stop says which.
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'progress' }), NOW), 'a session handed off with nothing new');
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'progress', why: 'still' }), NOW), 'two sessions in a row finished no phase');
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'progress', why: 'verify' }), NOW), 'Verify handed off three times without its report');
+});
+
+test('progress: the counts are written by a relay, kept across sessions, and cleared by the owner\'s Go on (D5, D8b)', () => {
+  const relayed = advance(run(), { act: 'relay', still: 1 }, NOW, { session: 's2', phasesDone: 0, head: 'bbb' });
+  assert.deepEqual([relayed.still, relayed.after, relayed.head, relayed.sessions.length], [1, undefined, 'bbb', 2]);
+  const onward = advance(relayed, { act: 'relay' }, NOW, { session: 's3', phasesDone: 1, head: 'ccc' });
+  assert.equal('still' in onward, false, 'a phase done clears it');
+  const verifying = advance(run({ phasesDone: 4 }), { act: 'relay', after: 2 }, NOW, { session: 's2', phasesDone: 4, head: 'bbb' });
+  assert.equal(verifying.after, 2);
+  // A progress stop of still or verify follows a hand-off: its phases and head are the record's.
+  const stopped = advance(relayed, { act: 'stop', kind: 'progress', why: 'still' }, NOW, { phasesDone: 0, head: 'ccc' });
+  assert.deepEqual([stopped.state, stopped.kind, stopped.why, stopped.head], ['stopped', 'progress', 'still', 'ccc']);
+  for (const step of [{ act: 'fresh' }, { act: 'here' }]) {
+    const on = advance({ ...stopped, after: 1 }, step, NOW + 1, { session: 's4' });
+    for (const key of ['still', 'after', 'why', 'kind']) assert.equal(key in on, false, `${step.act}: ${key}`);
+    // The next hand-off is measured from the stop's head.
+    assert.deepEqual(decide(on, seen({ answer: READY, phasesDone: 0, head: 'ccc' })), { act: 'stop', kind: 'progress' }, step.act);
+    assert.deepEqual(decide(on, seen({ answer: READY, phasesDone: 0, head: 'ddd' })), { act: 'relay', still: 1 }, step.act);
+  }
+  // A nudge, a retry or a wait keeps them.
+  for (const step of [{ act: 'nudge' }, { act: 'retry' }, { act: 'wait' }]) assert.equal(advance(relayed, step, NOW).still, 1, step.act);
 });
 
 test('the last lines are read through a model\'s dressing, and only as the last line', () => {
@@ -287,7 +343,7 @@ test('choicesOf reads the Log\'s Owner choice lines by number, and nothing outsi
 });
 
 test('a stop that came after a hand-off moves the base on, so the next session is told of its own commits alone', () => {
-  const capped = advance(run(), { act: 'stop', kind: 'cap' }, NOW, { phasesDone: 2, head: 'ccc' });
+  const capped = advance(run(), { act: 'stop', kind: 'progress', why: 'still' }, NOW, { phasesDone: 2, head: 'ccc' });
   assert.deepEqual([capped.state, capped.phasesDone, capped.head], ['stopped', 2, 'ccc']);
   const fresh = advance(capped, { act: 'fresh' }, NOW + 7, { session: 's9' });
   assert.deepEqual([fresh.head, fresh.sessions.at(-1)], ['ccc', { id: 's9', startedAt: NOW + 7 }]);

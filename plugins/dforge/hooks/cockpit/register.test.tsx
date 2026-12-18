@@ -3433,12 +3433,34 @@ test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when t
   expect([record(w).state, w.said()]).toEqual(['stopped', [ROW]])
 })
 
-test('prompt: a run that reached its last session leaves the prompt, whatever the session said', async ($, on) => {
+test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
   ;(w.stored.runs as any)['/repo'].cap = 1
   await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
   await turn($, w, `Handoff ready: ${NOTE}`, 'answer', () => builds(w))
-  expect([record(w).kind, w.clears, w.said()]).toEqual(['cap', 1, [ROW]])
+  expect([record(w).state, record(w).kind, record(w).sessions.length, w.clears, w.said()]).toEqual(['running', undefined, 2, 2, []])
+  expect(prompts(w).at(-1)).toBe(NEXT_PROMPT)
+})
+
+test('progress: across sessions, through real relays: the counts kept across clears, a mark taken back counted once (D5)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).phasesDone, record(w).still, w.clears]).toEqual(['running', 2, undefined, 2])
+  // A commit and no phase: the session may pass once.
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).still, w.clears]).toEqual(['running', 1, 3])
+  // A done mark taken back: no phase above the record's, which keeps its count; the second in a row stops.
+  await turn($, w, READY, 'answer', () => builds(w, UNMARKED))
+  const head = (w.detect as any).revision
+  expect([record(w).state, record(w).kind, record(w).why, record(w).phasesDone, record(w).head, w.clears]).toEqual(['stopped', 'progress', 'still', 2, head, 3])
+  expect(w.line).toBe('dforge auto run stopped: two sessions in a row finished no phase')
+  // The owner's Go on starts the count again, from the stop's head.
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).still]).toEqual(['running', 1])
 })
 
 test('next row: waits for a hand-off and the work', async ($, on) => {
@@ -3923,7 +3945,7 @@ test('run: the report finishes it, with the choices counted and a notification',
 
 for (const [answer, reason, why] of [
   ['I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.', 'answer', 'Phase 3 needs the S3 key.'],
-  [READY, 'answer', 'a session handed off with nothing new built'],
+  [READY, 'answer', 'a session handed off with nothing new'],
   ['', 'aborted', 'its turn was interrupted'],
   ['', 'refusal', 'the model refused the turn'],
 ] as const) {
@@ -4657,12 +4679,13 @@ test('go on: with no list, changes that cannot be read ask nothing and start not
   expect([w.clears, record(w).state]).toEqual([0, 'stopped'])
 })
 
-test('go on: at the session cap only a fresh session can, and the cap moves on by 3', async ($, on) => {
+test('no cap: a run an older dforge stopped at its cap goes on in a fresh session, the question saying there is none (D4)', async ($, on) => {
   const w = await started($, on)
-  w.stored.runs = { '/repo': { ...record(w), cap: 1 } }
-  await turn($, w, READY, 'answer', () => builds(w))
-  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cap'])
+  // As growth's record stands in the store: stopped at its cap, a note written.
+  builds(w)
+  w.stored.runs = { '/repo': { ...record(w), state: 'stopped', kind: 'cap', cap: 1, planned: 2 } }
   const pane = await asked($, w)
+  expect((await askText(pane)).join(' ')).toContain('This dforge has no session cap: the run goes on to its report.')
   expect(await pane.find({ key: 'run-here' })).toBe(undefined)
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
