@@ -219,6 +219,61 @@ test('a session of parallel phases is told from one that builds them in order', 
   assert.deepEqual(sessionOf(sessions, 3), { k: 2, of: 3, phases: [2, 3, 4], parallel: true });
 });
 
+// ---- D10: "## Sessions" is read as a line or a table (2026-12-18, asked 2) ----
+
+const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
+const sessionsOf = body => parsePlan(`# T\n\n## Phases\n\n### Phase 1: a\n### Phase 2: b\n\n## Sessions\n\n${body}\n\n## Log\n`);
+
+test('D10: a "| Session | Phases |" table is read one session a row, its ranges with any dash', () => {
+  for (const text of [fixture('sessions-table.md'), crlf(fixture('sessions-table.md'))]) {
+    const plan = parsePlan(text);
+    assert.deepEqual(plan.sessions, [
+      { k: 1, phases: [1, 2], parallel: false },
+      { k: 2, phases: [3], parallel: false },
+      { k: 3, phases: [4], parallel: false },
+      { k: 4, phases: [5], parallel: false },
+      { k: 5, phases: [6], parallel: false },
+      { k: 6, phases: [7], parallel: false },
+      { k: 7, phases: [8], parallel: false },
+      { k: 8, phases: [9, 10], parallel: false },
+      { k: 9, phases: 'verify', parallel: false },
+    ]);
+    assert.deepEqual(plan.problems, []);
+    assert.deepEqual(sessionOf(plan.sessions, 7), { k: 6, of: 9, phases: [7], parallel: false });
+    assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 9, of: 9, phases: 'verify', parallel: false });
+  }
+  assert.deepEqual(sessionsOf('| session | phases | note |\n|:-|:-|-|\n| 1 | phases 1 – 2 | x |\n| 2 | 3-4 in parallel | |\n| 3 | Verify | |').sessions, [
+    { k: 1, phases: [1, 2], parallel: false },
+    { k: 2, phases: [3, 4], parallel: true },
+    { k: 3, phases: 'verify', parallel: false },
+  ]);
+  assert.deepEqual(sessionsOf('Sessions, one a row:\n\n| Session | Phases |\n|---|---|\n| 1 | 1 |\n| 2 | Verify |').sessions.length, 2, 'the first table, text above it');
+});
+
+test('D10: a Sessions line keeps a dash between two numbers, and its ranges take any dash', () => {
+  assert.deepEqual(sessionsOf('Session 1: phases 1 — 2 · Session 2: Verify').sessions, [
+    { k: 1, phases: [1, 2], parallel: false },
+    { k: 2, phases: 'verify', parallel: false },
+  ]);
+  assert.deepEqual(sessionsOf('Session 1: phases 1–2 · Session 2: phases 3—4 · Session 3: Verify — each ends with a handoff note').sessions, [
+    { k: 1, phases: [1, 2], parallel: false },
+    { k: 2, phases: [3, 4], parallel: false },
+    { k: 3, phases: 'verify', parallel: false },
+  ]);
+  assert.deepEqual(sessionsOf('Session 1: phases 1-2 · Session 2: Verify — 2 notes').sessions.length, 2, 'the dash after Verify still ends the line');
+});
+
+test('D10: a Sessions section with text and no session read is a plan problem; none, or no section, is not', () => {
+  for (const body of ['Two sessions, then Verify.', '| Step | Phases |\n|---|---|\n| 1 | 1-2 |', '| Session | Phases |\n|---|---|']) {
+    const plan = sessionsOf(body);
+    assert.deepEqual(plan.sessions, [], body);
+    assert.deepEqual(plan.problems, [SESSIONS_NOT_READ], body);
+  }
+  assert.deepEqual(sessionsOf('').problems, []);
+  assert.deepEqual(parsePlan('# T\n\n## Phases\n\n### Phase 1: a\n').problems, []);
+  assert.deepEqual(parsePlan(fixture('older-format.md')).problems, ['No "## Phases" heading: phases not shown.']);
+});
+
 test('the 92-character title and the CRLF importer plan read whole', () => {
   const plan = parsePlan(crlf(fixture('importer-rework.md')));
   assert.ok(plan.title.length >= 92);
@@ -696,6 +751,22 @@ test('a Sessions line gives its first 500 phase numbers in all, ranges together'
     { k: 2, phases: [7, 8], parallel: true },
     { k: 3, phases: 'verify', parallel: false },
   ]);
+});
+
+test('a Sessions table gives its first 500 phase numbers in all, and a hostile one is read in under a second', () => {
+  const table = rows => `| Session | Phases |\n|---|---|\n${rows}`;
+  const read = sessions => quick(sessions.slice(0, 40), () => parsePlan(planWith({ sessions }))).sessions;
+  const many = read(table(Array.from({ length: 5000 }, (_, i) => `| ${i + 1} | 1–999 |`).join('\n')));
+  assert.equal(many.length, 5000);
+  assert.equal(many.reduce((sum, one) => sum + one.phases.length, 0), 500);
+  for (const text of Object.values(HOSTILE)) {
+    read(table(`| 1 | ${text} |`));
+    read(table(`| ${text} | 1 |`));
+    read(`| Session | Phases ${text}`);
+  }
+  read(table('| 1 — 2 '.repeat(MB / 8)));
+  read(`Session 1: phases ${'1 — '.repeat(MB / 4)}2`);
+  read(`Session 1: phases 1${' '.repeat(MB)}— 2 —${' '.repeat(MB)}3`);
 });
 
 test('the one-pass readers read what the patterns did', () => {

@@ -247,7 +247,17 @@ test('plannedSessions: those left from the current phase on, Verify included', (
   assert.equal(plannedSessions(plan), 2);
   assert.equal(plannedSessions(parsePlan(D1.replace(/ \(done\)/g, ''))), 3);
   assert.equal(plannedSessions(parsePlan(D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)'))), 1);
-  assert.equal(plannedSessions({ ...plan, sessions: [] }), 2, 'no Sessions line: a build and a Verify');
+  assert.equal(plannedSessions({ ...plan, sessions: [] }), 3, 'no Sessions read: one session a phase left, then Verify');
+  assert.equal(plannedSessions({ ...parsePlan(D1.replace(/ \(done\)/g, '')), sessions: [] }), 5);
+  assert.equal(plannedSessions({ ...plan, phases: null, sessions: [] }), 2, 'no phases either: a build and a Verify');
+  assert.equal(plannedSessions({ ...plan, phases: [], sessions: [] }), 2);
+});
+
+test('D10: plannedSessions reads a Sessions table', () => {
+  const table = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/sessions-table.md', import.meta.url)), 'utf8');
+  assert.equal(plannedSessions(parsePlan(table)), 4, 'phase 7 is in session 6 of 9');
+  assert.equal(plannedSessions(parsePlan(table.replace(/(### Phase (?:7|8|9|10): [^\n]+)/g, '$1 (done)'))), 1);
+  assert.equal(plannedSessions(parsePlan(table.replace(/\| Session \| Phases \|/, '| Step | Phases |'))), 5, 'not read: phases 7-10, then Verify');
 });
 
 test('the words of a stop and of the line under the prompt, a reset counted down and passed', () => {

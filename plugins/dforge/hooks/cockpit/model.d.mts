@@ -23,6 +23,8 @@ export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; r
 
 export function isPlan(name: string, head: string): boolean
 export function parsePlan(text: string): Plan
+/** The plan problem of a `## Sessions` with text and no session read. */
+export const SESSIONS_NOT_READ: string
 export function buildingPhases(phases: Phase[] | null): number[]
 export function currentPhases(phases: Phase[] | null): number[]
 export function currentPhase(phases: Phase[] | null): Current

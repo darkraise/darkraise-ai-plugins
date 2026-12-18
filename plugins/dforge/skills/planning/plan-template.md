@@ -38,6 +38,8 @@ Delivers: asked <n>, … · Changes: <files or areas>
 
 Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends with a handoff note
 
+<the cockpit reads this line or a `| Session | Phases |` table, one session a row; any other form counts one session a phase>
+
 ## Acceptance
 
 - A1 (asked 1): <how the finished result shows it> — `<command>` | test `<name>` | flow <name> in the running app | demo

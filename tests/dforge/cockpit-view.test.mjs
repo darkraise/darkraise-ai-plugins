@@ -191,6 +191,19 @@ test('C5: an unmarked plan, and an older one with no phases, not approved', () =
   }));
 });
 
+test('C5s: a Sessions section not read is a problem row, wrapped whole at the width (D10)', () => {
+  const prose = D1.replace(/(## Sessions\n\n)[^\n]*/, '$1Two sessions, then Verify.');
+  assertState('C5s', width => ({ cards: [plans(prose, width)] }));
+  for (const [, width] of SIZES) {
+    const rows = plans(prose, width).rows.map(row => row.map(one => one.text).join(''));
+    const at = rows.findIndex(row => row.startsWith('× '));
+    const end = rows.findIndex((row, i) => i > at && !row.startsWith('  '));
+    assert.equal(rows.slice(at, end).map(row => row.slice(2)).join(' '), '"## Sessions" not read: one session a phase', `${width}`);
+    assert.ok(rows.slice(at, end).every(row => !row.includes('…')), `${width}: nothing cut`);
+    assert.equal(end - at, width < 40 ? 2 : 1, `${width}: rows`);
+  }
+});
+
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
     header: place(0, 2, width),

@@ -482,7 +482,7 @@ function leftRows(plan, path, width) {
 function planRows(plan, path, { isReported, isLeft, stands }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
-  rows.push(...plan.problems.map(problem => [run('× ', loud('red')), run(problem)]));
+  rows.push(...plan.problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)])));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
   rows.push(rule('magenta', width));
   if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width)];
