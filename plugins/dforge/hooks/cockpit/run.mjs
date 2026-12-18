@@ -262,11 +262,30 @@ export function withOwnerEdits(run, now) {
   return { ...run, ownerFiles: [...still, ...unknownFiles(run, now)] };
 }
 
-// Stops that came after a hand-off: its note is current, and nothing is left half done.
-const HANDED_OFF = ['cap', 'progress'];
+/** The commit a note was written at: the last part of its `**Where:**` line; null outside Git, or with no such line. */
+export function noteHead(text) {
+  const where = /^\*\*Where:\*\*(.*)$/m.exec(text ?? '')?.[1] ?? '';
+  const parts = where.split(' · ');
+  const last = parts.length < 2 ? '' : parts.at(-1).trim();
+  return /^[0-9a-f]{7,40}$/i.test(last) ? last : null;
+}
 
-/** The first prompt of a fresh session (D5, D13): from the note, or from the plan when there is none. */
-export function freshPrompt(run, note) {
+/**
+ * Whether a stopped run is clean at Go on (plan 2026-12-18-2202-cockpit-run-stops,
+ * D3): its note was written at the checkout's head, no phase is marked
+ * building, and nothing the run's sessions left is uncommitted beside the
+ * owner's files. A note written at today's head is the last word on it.
+ */
+export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
+  const at = noteHead(note);
+  if (at === null || typeof head !== 'string' || !head.toLowerCase().startsWith(at.toLowerCase())) return false;
+  if (building.length > 0 || leftFiles === undefined) return false;
+  const folders = ownerFiles.filter(path => path.endsWith('/'));
+  return leftFiles.every(path => ownerFiles.includes(path) || folders.some(folder => isIn(path, folder)));
+}
+
+/** The first prompt of a fresh session (D5, D13): from the note, or from the plan when there is none; `isClean`, a stop judged clean at Go on (D3). */
+export function freshPrompt(run, note, isClean = false) {
   const rows = [
     note === null
       ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
@@ -277,7 +296,7 @@ export function freshPrompt(run, note) {
   }
   // Taken back from aside, its own commits end where it was set aside (D2).
   const { back } = run;
-  if (run.state === 'stopped' && !HANDED_OFF.includes(run.kind)) {
+  if (run.state === 'stopped' && !isClean) {
     const from = back === undefined ? run.head : back.from;
     const commits = back !== undefined && back.from === back.to ? null : `${from === null ? 'Every commit' : `Commits after ${from}`}${back === undefined ? '' : ` up to ${back.to}`}`;
     rows.push(
@@ -287,8 +306,12 @@ export function freshPrompt(run, note) {
   if (back !== undefined && back.to !== run.head) {
     rows.push(`This run was set aside at ${back.to}: the commits after it, up to ${run.head}, are another plan's, made meanwhile. They are not its work: build on them as they are.`);
   }
+  // The owner's Go on after a stop the session asked for: what it asked is done. Its words stay out, as all the model wrote (D2).
+  if (run.state === 'stopped' && run.kind === 'session') rows.push(SESSION_DONE);
   return rows.join('\n');
 }
+
+const SESSION_DONE = "The owner went on after the stop this run's last session asked for: what it asked of them is done.";
 
 /** The first prompt of the attended build the start question's New session starts (D14). */
 export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
@@ -443,6 +466,38 @@ export function stopWords(run, now) {
   return `${name} reached, resets in ${duration(run.resetsAt - now) || 'under a minute'}`;
 }
 
+// The way on that every stop but yours and a wait shows (plan 2026-12-18-2202-cockpit-run-stops, D1).
+const GO_ON = ' · go on with /dforge:cockpit run';
+const WAY = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+/** The row under a later hand-off while the run in the checkout stays stopped (D1). */
+export const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const two = n => String(n).padStart(2, '0');
+
+/** The local clock time of `at`, with its day when that is not the day of `now`: a transcript row does not change. */
+function clockWords(at, now) {
+  const when = new Date(at);
+  const time = `${two(when.getHours())}:${two(when.getMinutes())}`;
+  return new Date(now).toDateString() === when.toDateString() ? time : `${DAYS[when.getDay()]} ${time}`;
+}
+
+/**
+ * The row a stop leaves in the transcript (D1): why, empty where the session's
+ * own line says it, and the way on; null for none: a clear or a closed session,
+ * whose conversation is gone, and a stop the cockpit carries on by itself, but
+ * for a limit's wait. `root` is the run's checkout.
+ */
+export function stopRow(run, now, root) {
+  if (run.state !== 'stopped' || run.kind === 'cleared' || run.kind === 'closed') return null;
+  if (isLimitWait(run)) return { why: `Auto run waits for the ${limitName(run)}: it goes on by itself at ${clockWords(run.resetsAt, now)}, unless you type here.`, way: 'Go on now: /dforge:cockpit run, or press a in the cockpit · Stop: x' };
+  if (run.auto === true) return null;
+  if (run.kind === 'owner') return { why: '', way: 'Auto run stopped by you. Go on: /dforge:cockpit run' };
+  if (run.kind === 'session') return { why: '', way: WAY };
+  // A limit's countdown would be wrong a minute later.
+  const why = `Auto run stopped: ${run.kind === 'limit' ? `${limitName(run)} reached` : stopWords(run, now)}.`;
+  return { why, way: run.kind === 'moved' ? `Go on from ${withoutControls(root)}: /dforge:cockpit run` : WAY };
+}
+
 /** Whether a stopped run waits for a usage limit's reset, to go on by itself (D7). */
 export const isLimitWait = run => run.state === 'stopped' && run.kind === 'limit' && run.auto === true && typeof run.resetsAt === 'number';
 
@@ -479,7 +534,7 @@ export function statusText(run, choices, now, retryAt = null, then = null) {
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
   if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
-  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}`;
+  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;

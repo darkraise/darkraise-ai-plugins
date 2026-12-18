@@ -11,11 +11,11 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isLimitWait, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
+import { EARLIER, NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, stopRows, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -682,8 +682,8 @@ let notesSince = 0
 let questionAt: number | null = null
 /** The owner typed while a turn ran: their prompt counts once it has ended. */
 let hasOwnerQueued = false
-/** An answer named the note it wrote and did not end with the prompt: the row is shown once nothing runs here (D14); `isOver` as showPrompt's. */
-let rowDue: { isOver: boolean } | null = null
+/** An answer named the note it wrote and did not end with the prompt, or it hands off while the run of the note's plan is stopped: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1). */
+let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
 
 function nameNotes(e: unknown): void {
   // As JSON, with its escapes undone: the `n` of a line's end is no part of a name.
@@ -723,11 +723,31 @@ async function showPrompt($: any, answer: string, isOver: boolean): Promise<void
   await appendPrompt($, note, isOver)
 }
 
-async function appendPrompt($: any, note: { path: string; text: string; mtimeMs: number }, isOver: boolean): Promise<boolean> {
+async function appendPrompt($: any, note: { path: string; text: string; mtimeMs: number }, isOver: boolean, isStop = false, hasLine = false): Promise<boolean> {
   if (!isOver && questionAt !== null && questionAt >= note.mtimeMs) return false
+  if (isStop && (await stoppedFor($, note.path)) !== null) {
+    await appendStop($, { why: '', way: EARLIER })
+    return true
+  }
+  // The run went on meanwhile: the plain row, unless the answer ended with the prompt.
+  if (hasLine) return true
   const text = handoffPrompt(note.path, parseHandoff(note.text)?.step ?? null)
   await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }] } })
   return true
+}
+
+/** The run of the checkout, stopped, whose plan's note is at `path`; null for none, and for a stop of the owner's own, who works by hand (D1). */
+async function stoppedFor($: any, path: string): Promise<CockpitRun | null> {
+  const at = await currentRoot($)
+  const run = await readRun($, at).catch(() => null)
+  if (run === null || run.state !== 'stopped' || run.kind === 'owner') return null
+  return slash(`${at}/${placeOf(run.plan).note}`) === slash(path) ? run : null
+}
+
+/** A stop's row in the transcript (D1): why, dim, then the way on. */
+async function appendStop($: any, { why, way }: { why: string; way: string }): Promise<void> {
+  const text = why === '' ? way : `${why}\n${way}`
+  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }], data: { stop: true, way } } }).catch(() => undefined)
 }
 
 /**
@@ -737,7 +757,12 @@ async function appendPrompt($: any, note: { path: string; text: string; mtimeMs:
  */
 async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
   const note = await writtenNote($)
-  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) rowDue = hasPrompt(answer, note.path) ? null : { isOver }
+  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
+    // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
+    const isStop = (await stoppedFor($, note.path)) !== null
+    const hasLine = hasPrompt(answer, note.path)
+    rowDue = isStop || !hasLine ? { isOver, isStop, hasLine } : null
+  }
   await showDue($)
 }
 
@@ -747,7 +772,7 @@ async function showDue($: any): Promise<void> {
   if (agentTotals(await agentsNow($)).running.length > 0) return
   const note = await writtenNote($)
   if (note === null) return void (rowDue = null)
-  if (await appendPrompt($, note, rowDue.isOver)) rowDue = null
+  if (await appendPrompt($, note, rowDue.isOver, rowDue.isStop, rowDue.hasLine)) rowDue = null
 }
 
 // ---- The agents' count (D19) and what the session waits for (D20) ----
@@ -1859,6 +1884,13 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
   return !hasRun && startedAt !== undefined && shown.mtimeMs < startedAt
 }
 
+/** A stop, told: a native notification where a channel sends one, and its row in the transcript, which says how to go on (D1); a stop the cockpit carries on by itself is nobody's news, but for a limit's wait, whose row says when (D6, D7). */
+async function tellStop($: any, run: CockpitRun, at: string, text: string): Promise<void> {
+  if (run.auto !== true) await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+  const row = stopRow(run, await $.clock.now(), at)
+  if (row !== null) await appendStop($, row)
+}
+
 /** A native notification, or a line in the transcript where no channel sends one (D9, D4). */
 async function tellOwner($: any, text: string): Promise<void> {
   const sent = await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
@@ -2104,10 +2136,10 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   if (run.state === 'stopped' && run.then !== undefined) say($, `the auto run stopped; "${await thenTitle($, at, run.then)}" follows it once it goes on and finishes: Go on keeps it.`)
   // The owner hears of it before the files are listed: what they change from here on is theirs. A stop the cockpit carries on by itself is nobody's news (D6).
   const text = await showRun($, run)
-  const isAuto = run.state === 'stopped' && run.auto === true
-  if (!isAuto) await tellOwner($, text)
+  if (run.state === 'stopped') await tellStop($, run, at, text)
+  else await tellOwner($, text)
   if (run.state === 'stopped') await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
-  if (isAuto) await carryOn($).catch(() => undefined)
+  if (run.state === 'stopped' && run.auto === true) await carryOn($).catch(() => undefined)
 }
 
 const withoutAuto = ({ auto: _, ...stop }: Stop): Stop => stop
@@ -2125,9 +2157,11 @@ async function oweEnd($: any, end: End, { base = {}, keep = run => run, choices 
   owe($, at, owner, since, (run, now) => advance(keep(run), why, now, base))
   isRunOn = false
   const { act, ...words } = why
-  const text = statusText({ ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun, choices, since)
+  const told = { ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
+  const text = statusText(told, choices, since)
   showLine($, text)
-  await tellOwner($, text)
+  if (act === 'stop') await tellStop($, told, at, text)
+  else await tellOwner($, text)
   if (act === 'stop') await listOwed($, at, owner, plan)
   await showRunRow($).catch(() => undefined)
 }
@@ -2230,8 +2264,10 @@ async function act($: any): Promise<void> {
       ended = null
       await judge($, due, step)
       if (step.isOver) return
-      // The run goes on by itself, or it left a note that nobody takes up.
-      if (due.isJudged && !isAutoWish() && !(held !== null && isLive(await readRun($, held.root)))) await showPrompt($, due.answer, true).catch(() => undefined)
+      // The run goes on by itself, or it left a note that nobody takes up; a stop has shown its own row, which says how it goes on (D1), but for yours.
+      const now = held === null ? null : await readRun($, held.root).catch(() => null)
+      const isOn = isLive(now) || (now?.state === 'stopped' && now.kind !== 'owner')
+      if (due.isJudged && !isAutoWish() && !isOn) await showPrompt($, due.answer, true).catch(() => undefined)
     }
   } finally {
     if (!step.isOver) {
@@ -2364,7 +2400,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
       note: plan?.note ?? null,
       join: (now, time, session) => advance(now, step, time, { session, ...base }),
       putBack: (now, time) => advance(now, NOT_STARTED, time, base),
-      words: `${statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0)}. Go on with /dforge:cockpit run.`,
+      words: statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0),
     })
     if (!isOn) await endRun($, NOT_STARTED, { isOver })
   }
@@ -2390,10 +2426,12 @@ type Next = {
   /** What the record becomes when the store will not take the join, and what the owner is told then. */
   putBack: Owed['change']
   words: string
+  /** A stop judged clean at Go on: its session is told of no early end (D3). */
+  isClean?: boolean
 }
 
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
-async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words }: Next): Promise<boolean> {
+async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words, isClean = false }: Next): Promise<boolean> {
   const left = await $.session.id()
   const session = await clearConversation($)
   if (isOver()) return true
@@ -2428,7 +2466,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   }
   follow($, at, session, run.plan)
   await showRun($, run)
-  await drive($, freshPrompt(from, note))
+  await drive($, freshPrompt(from, note, isClean))
   return true
 }
 
@@ -2549,6 +2587,9 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     await showRun($, run)
     return drive($, herePrompt(before, going.ownerFiles.filter(path => !before.ownerFiles.includes(path))))
   }
+  // Clean when its note was written at today's head, nothing is building and only the owner's files are uncommitted (D3).
+  const isClean = await isCleanAt($, at, plan, from, going.ownerFiles)
+  if (isOver()) return
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
   let hasClaimed = false
@@ -2570,10 +2611,18 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     undone,
     putBack: () => undone,
     words: `Auto run not started: ${STORE_BUSY}`,
+    isClean,
   })
   if (isOn || !(await unclaim($, at, current, undone))) return
   if (held !== null) await showRun($, undone)
   await refuse(NOT_CLEARED)
+}
+
+/** Whether the stopped run `from` is clean at Go on (D3): read now, from its note, the head and its plan. */
+async function isCleanAt($: any, at: string, plan: PlanAt | null, from: CockpitRun, ownerFiles: readonly string[]): Promise<boolean> {
+  if (plan === null || plan.note === null) return false
+  const [note, head] = await Promise.all([$.fs.read(`${at}/${plan.note}`).catch(() => null), headAt($, at, null)])
+  return isCleanStop({ note, head, building: buildingPhases(plan.plan.phases), leftFiles: from.leftFiles, ownerFiles })
 }
 
 /** Takes a claim back after a clear that was refused. False when the store would not have it: then it is owed, and the owner told. */
@@ -3048,13 +3097,16 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   }
   let hasRun = false
   let isTurnOn = false
+  let hasStopped = false
   let then: string | undefined
   const run = await changeRun($, at, (now, time) => {
     hasRun = now !== null
+    hasStopped = false
     then = now?.then
     isTurnOn = !isHeld(now, at) || isBusy()
     if (now === null || (only !== undefined && (only === 'stop') !== isStoppable(now))) return undefined
     // Stopped by you, the wait keeps its sessions, head and files.
+    hasStopped = isLive(now) || isLimitWait(now)
     if (!isLive(now) && isLimitWait(now)) return { ...advance(now, { act: 'stop', kind: 'owner' }, time), ...(now.leftFiles === undefined ? {} : { leftFiles: now.leftFiles }) }
     return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
   })
@@ -3066,6 +3118,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     await showRunRow($)
     return `Auto run dismissed.${dropped}`
   }
+  // Stopped by you, the row says how it goes on (D1).
+  if (hasStopped && run.kind === 'owner') await appendStop($, stopRow(run, await $.clock.now(), at)!)
   if (!isHeld(run, at)) {
     await showRunRow($)
     return `Auto run stopped.${dropped}`
@@ -3514,12 +3568,15 @@ export const register: Register = on => {
     return {}
   })
 
-  // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along.
+  // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along; a stop's, why and the way on (D1).
   on('ui.render', { plugin: 'dforge', component: 'next' }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e) as any
+    const data = (e.props as any).data
+    const isStop = data?.stop === true && typeof data.way === 'string'
+    const rows = isStop ? stopRows(e.props.text.endsWith(data.way) ? e.props.text.slice(0, -data.way.length).trim() : '', data.way) : promptRows(e.props.text)
     return (
       <Box flexDirection="column">
-        {promptRows(e.props.text).map((row, index) => (
+        {rows.map((row, index) => (
           <Text key={`next-${index}`} color={row.color} dimColor={row.dim}>
             {row.text}
           </Text>

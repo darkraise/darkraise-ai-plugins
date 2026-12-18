@@ -46,7 +46,12 @@ export function handoffPrompt(note: string, step: string | null): string
 export function hasPrompt(answer: string, path: string): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
-export function freshPrompt(run: Run, note: string | null): string
+export function freshPrompt(run: Run, note: string | null, isClean?: boolean): string
+export function noteHead(text: string | null | undefined): string | null
+export function isCleanStop(input: { note: string | null; head: string | null; building: readonly number[]; leftFiles: readonly string[] | undefined; ownerFiles: readonly string[] }): boolean
+export const EARLIER: string
+/** The rows a stop leaves in the transcript: why (empty where the session's own line says it) and the way on; null for none. */
+export function stopRow(run: Run, now: number, root: string): { why: string; way: string } | null
 export function herePrompt(run: Run, edits?: readonly string[]): string
 export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function unknownFiles(run: Run, now: readonly string[]): string[]

@@ -3401,7 +3401,8 @@ test('prompt: a stopped auto run whose last line asks shows it', async ($, on) =
   const w = await started($, on, { shellAnswer: DONE })
   await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
   await turn($, w, 'Auto run stopped: which key is the right one?', 'answer', () => builds(w))
-  expect([record(w).state, w.said()]).toEqual(['stopped', [ROW]])
+  // The stop's own row says how it goes on, in place of the Continue from row (plan 2026-12-18-2202-cockpit-run-stops, D1).
+  expect([record(w).state, w.said()]).toEqual(['stopped', [WAY]])
 })
 
 test('prompt: a step of sixty words over three lines is in the row whole', async ($, on) => {
@@ -3434,7 +3435,7 @@ test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when t
   await turn($, w, '', 'error')
   expect([record(w).state, w.said()]).toEqual(['running', []])
   await turn($, w, 'Auto run stopped: Phase 3 needs the key.')
-  expect([record(w).state, w.said()]).toEqual(['stopped', [ROW]])
+  expect([record(w).state, w.said()]).toEqual(['stopped', [WAY]])
 })
 
 test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {
@@ -3457,12 +3458,13 @@ test('progress: across sessions, through real relays: the counts kept across cle
   await turn($, w, READY, 'answer', () => builds(w, UNMARKED))
   const head = (w.detect as any).revision
   expect([record(w).state, record(w).kind, record(w).why, record(w).phasesDone, record(w).head, w.clears]).toEqual(['stopped', 'progress', 'still', 2, head, 3])
-  expect(w.line).toBe('dforge auto run stopped: two sessions in a row finished no phase')
+  expect(w.line).toBe('dforge auto run stopped: two sessions in a row finished no phase · go on with /dforge:cockpit run')
   // The owner's Go on starts the count again, from the stop's head.
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
-  expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
+  // Its note has no head to judge it clean by: the prompt goes on with the reconcile line (D3).
+  expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, record(w).still]).toEqual(['running', 1])
 })
@@ -3956,7 +3958,7 @@ for (const [answer, reason, why] of [
   test(`run: stopped, "${why}", it says so, starts nothing more and can be dismissed`, async ($, on) => {
     const w = await started($, on)
     await turn($, w, answer, reason)
-    expect([record(w).state, w.line, w.notices]).toEqual(['stopped', `dforge auto run stopped: ${why}`, [`dforge auto run stopped: ${why}`]])
+    expect([record(w).state, w.line, w.notices]).toEqual(['stopped', `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`, [`dforge auto run stopped: ${why} · go on with /dforge:cockpit run`]])
     await turn($, w, 'The owner asked something.')
     expect([w.prompts.length, w.clears]).toEqual([1, 1])
     expect(await answered($, 'stop')).toBe('Auto run dismissed.')
@@ -4005,7 +4007,7 @@ test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fi
     expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([index + 2, 'Continue.', 'dforge auto run · session 1 of 3'])
   }
   await turn($, w, '', 'error')
-  expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row'])
+  expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row · go on with /dforge:cockpit run'])
   await w.clock.advance(31 * 60_000)
   expect(w.prompts.length).toBe(5)
 })
@@ -4154,7 +4156,7 @@ test('limit: waited out, a refused take-up writes one line and leaves a plain st
   await w.clock.advance(6 * MINUTE)
   expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
   expect(w.logs).toEqual(['the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'])
-  expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset')
+  expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset · go on with /dforge:cockpit run')
   await w.clock.advance(10 * MINUTE)
   expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 0, 1])
 })
@@ -4212,7 +4214,7 @@ test('context: once: a step stopped by a full window goes on in a fresh session 
   expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
   await turn($, w, '', 'error')
   expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'context', undefined, 2])
-  expect(w.notices).toEqual(['dforge auto run stopped: its context is full'])
+  expect(w.notices).toEqual(['dforge auto run stopped: its context is full · go on with /dforge:cockpit run'])
 })
 
 test('context: once, a relay clears it; a failed request at 95 % renews when it was refused as invalid (D8, F5)', async ($, on) => {
@@ -4525,7 +4527,7 @@ test("go on: a fresh session after a stop before any hand-off still names the ow
   await w.clock.advance(SETTLE)
   expect(w.clears).toBe(2)
   expect(prompts(w).at(-1)).toBe(
-    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.`,
+    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.\n${SESSION_DONE}`,
   )
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])
@@ -4868,9 +4870,11 @@ test('go on: with no list, changes that cannot be read ask nothing and start not
 
 test('no cap: a run an older dforge stopped at its cap goes on in a fresh session, the question saying there is none (D4)', async ($, on) => {
   const w = await started($, on)
-  // As growth's record stands in the store: stopped at its cap, a note written.
+  // As growth's record stands in the store: stopped at its cap, its note written at the head, its list kept: a clean stop (D3).
   builds(w)
-  w.stored.runs = { '/repo': { ...record(w), state: 'stopped', kind: 'cap', cap: 1, planned: 2 } }
+  w.detect = detect({ revision: HEX })
+  w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
+  w.stored.runs = { '/repo': { ...record(w), state: 'stopped', kind: 'cap', cap: 1, planned: 2, leftFiles: [] } }
   const pane = await asked($, w)
   expect((await askText(pane)).join(' ')).toContain('This dforge has no session cap: the run goes on to its report.')
   expect(await pane.find({ key: 'run-here' })).toBe(undefined)
@@ -4918,7 +4922,7 @@ test('the cockpit writes no file and runs no process in a run either', async ($,
 
 // ---- The auto run when the store is busy, and its backstop ----
 
-const COULD_NOT = 'dforge auto run stopped: the cockpit could not start its next step'
+const COULD_NOT = 'dforge auto run stopped: the cockpit could not start its next step · go on with /dforge:cockpit run'
 const BUSY = "the cockpit's store is busy. Ask again."
 const always = () => true
 /** Fails the write of a record in one of these states, and all that follows. */
@@ -4987,7 +4991,7 @@ test('busy store: failing at the write of a stop, it is owed with its reason', a
   w.failStore = writing('stopped')
   await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
   await w.clock.advance(TRIES)
-  expect([w.notices, record(w).state]).toEqual([['dforge auto run stopped: Phase 3 needs the S3 key.'], 'running'])
+  expect([w.notices, record(w).state]).toEqual([['dforge auto run stopped: Phase 3 needs the S3 key. · go on with /dforge:cockpit run'], 'running'])
   await storeIsBack(w)
   expect([record(w).state, record(w).kind, record(w).reason]).toEqual(['stopped', 'session', 'Phase 3 needs the S3 key.'])
 })
@@ -5031,7 +5035,7 @@ test("busy store: right after the relay's clear the run is stopped, and the clea
   await turn($, w, READY, 'answer', () => builds(w))
   await w.clock.advance(TRIES)
   expect([w.clears, w.prompts.length, w.line]).toEqual([2, 1, undefined])
-  expect(w.notices).toEqual([`${COULD_NOT}. Go on with /dforge:cockpit run.`])
+  expect(w.notices).toEqual([COULD_NOT])
   await storeIsBack(w)
   expect(record(w)).toMatchObject({ state: 'stopped', kind: 'cockpit', owner: 'n1', phasesDone: 2, leftFiles: [] })
   const pane = await asked($, w)
@@ -5644,7 +5648,7 @@ test("D16: a session that left the run's checkout stops the run; only a fresh se
     stands(w, '/repo')
   })
   expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual([1, 'stopped', 'moved'])
-  expect(w.line).toBe("dforge auto run stopped: its session left the run's checkout")
+  expect(w.line).toBe("dforge auto run stopped: its session left the run's checkout · go on with /dforge:cockpit run")
   // Here the words are about this checkout's plan, and nothing is started.
   expect(await answered($, 'run')).toBe(START_THERE)
   expect(record(w)).toBe(null)
@@ -6233,7 +6237,7 @@ test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop d
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
   await settles($, w, 'Auto run stopped: phase 3 needs a key.')
-  expect([record(w)?.state, record(w)?.then, w.line, w.logs.at(-1)]).toEqual(['stopped', D1, `dforge auto run stopped: phase 3 needs a key. · then "${CSV}"`, `the auto run stopped; "${CSV}" follows it once it goes on and finishes: Go on keeps it.`])
+  expect([record(w)?.state, record(w)?.then, w.line, w.logs.at(-1)]).toEqual(['stopped', D1, `dforge auto run stopped: phase 3 needs a key. · then "${CSV}" · go on with /dforge:cockpit run`, `the auto run stopped; "${CSV}" follows it once it goes on and finishes: Go on keeps it.`])
   const pane = await asked($, w)
   await pane.press({ key: 'run-here' })
   await w.clock.advance(SETTLE)
@@ -6446,3 +6450,119 @@ test('lines: a Stop, a Go on and a Dismiss pressed in the pane each write a line
   await w.clock.advance(SETTLE)
   expect([record(w), w.logs.at(-1), w.toasts]).toEqual([null, 'Auto run dismissed.', []])
 })
+
+// ---- Plan 2026-12-18-2202-cockpit-run-stops, Phase 6: the way on after a stop (D1, D3) ----
+
+const WAY = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d'
+const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run, or press a in the cockpit · Dismiss: d'
+const SESSION_DONE = "The owner went on after the stop this run's last session asked for: what it asked of them is done."
+const GO_ON = ' · go on with /dforge:cockpit run'
+const bare = (text: string) => text.replace(/\\/g, '/').replace(/(^|\s)[A-Za-z]:(?=\/)/g, '$1')
+/** The stop rows of the transcript, as their text and the way on their data carries. */
+const stopRowsOf = (w: World) => (w.rows() as any[]).filter(row => row.message.data?.stop === true).map(row => [bare(row.message.content.map((block: any) => block.text).join('')), bare(row.message.data.way)])
+const notesNote = ($: any) => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
+
+for (const [kind, make, why, way] of [
+  ['session', async ($: any, w: World) => { await notesNote($); await turn($, w, 'I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w)) }, '', WAY],
+  ['progress', async ($: any, w: World) => turn($, w, READY), 'Auto run stopped: a session handed off with nothing new.', WAY],
+  ['interrupted', async ($: any, w: World) => turn($, w, '', 'aborted'), 'Auto run stopped: its turn was interrupted.', WAY],
+  ['lines', async ($: any, w: World) => { await turn($, w, 'Done.'); await turn($, w, 'Done again.') }, 'Auto run stopped: a session ended without saying why.', WAY],
+  ['moved', async ($: any, w: World) => { moved(w, '/wt'); await turn($, w, READY, 'answer', () => builds(w)) }, "Auto run stopped: its session left the run's checkout.", 'Go on from /repo: /dforge:cockpit run'],
+  ['owner', async ($: any, w: World) => { await answered($, 'stop'); await w.clock.advance(SETTLE) }, '', 'Auto run stopped by you. Go on: /dforge:cockpit run'],
+  ['cleared', async ($: any, w: World) => { await $.session.end({ reason: 'clear', sessionId: w.sessionId, resume: { id: w.sessionId } } as any); await w.clock.advance(0) }, null, null],
+  ['closed', async ($: any, w: World) => { await $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } } as any); await w.clock.advance(0) }, null, null],
+  ['cockpit, owed to a busy store', async ($: any, w: World) => { w.failStore = always; await turn($, w, READY, 'answer', () => builds(w)); await w.clock.advance(TRIES) }, 'Auto run stopped: the cockpit could not start its next step.', WAY],
+] as [string, ($: any, w: World) => Promise<void>, string | null, string | null][]) {
+  test(`way on: every stop's row: ${kind} (A1)`, async ($, on) => {
+    const w = await started($, on, { shellAnswer: DONE })
+    w.hasChannel = false
+    await make($, w)
+    expect(stopRowsOf(w)).toEqual(why === null ? [] : [[why === '' ? way : `${why}\n${way}`, way]])
+    // No Continue from row in its place, and no dforge: line that says it again.
+    expect(w.said().filter(text => text.startsWith('Continue from'))).toEqual([])
+    expect(w.logs.filter(text => /stopped/i.test(text))).toEqual([])
+  })
+}
+
+test('way on: the row draws why dim, then the way on in the suggestion color; a notification still says the stop (A1)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY)
+  expect(w.notices).toEqual([`dforge auto run stopped: a session handed off with nothing new${GO_ON}`])
+  const [row] = (w.rows() as any[]).filter(one => one.message.data?.stop === true)
+  const node = await $.ui.render({ surface: 'terminal', plugin: 'dforge', component: 'next', requestId: 'row:r1', props: { text: row.message.content[0].text, data: row.message.data } } as any)
+  expect(runsIn(node)).toEqual([['Auto run stopped: a session handed off with nothing new.', 'd'], [WAY, 'suggestion']])
+})
+
+test("way on: a limit wait's row names the clock time it goes on at, and no other row (A1, D7)", async ($, on) => {
+  const w = await started($, on)
+  const resetsAt = w.clock.now() + 2 * HOUR + 5 * MINUTE
+  w.limits = [{ kind: 'five_hour', percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() }]
+  await turn($, w, 'You have hit your limit.', 'error')
+  const when = new Date(resetsAt)
+  const time = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+  const at = new Date(w.clock.now()).toDateString() === when.toDateString() ? time : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][when.getDay()]} ${time}`
+  const go = 'Go on now: /dforge:cockpit run, or press a in the cockpit · Stop: x'
+  expect(stopRowsOf(w)).toEqual([[`Auto run waits for the 5-hour limit: it goes on by itself at ${at}, unless you type here.\n${go}`, go]])
+  expect([w.notices, w.said().length]).toEqual([[], 1])
+})
+
+test('way on: after the stop, a typed turn in its session that hands off gets the row under its prompt; Go on relays the run (A2)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE })
+  await notesNote($)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w))
+  expect(w.said()).toEqual([WAY])
+  await ownerTypes($)
+  await says($, w, 'busy')
+  await mainStep($)
+  await notesNote($)
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, w.said()]).toEqual(['stopped', [WAY, EARLIER]])
+  // Go on, from the pane, relays it to its next session as a run.
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).sessions.length, w.clears, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', 2, 2, NEXT_PROMPT])
+})
+
+for (const [what, kind, answer, want] of [
+  ['a session stop', 'session', READY, [EARLIER]],
+  ['a cleared one', 'cleared', READY, [EARLIER]],
+  ['one stopped by you', 'owner', `Handed off: ${NOTE}.`, [ROW]],
+] as const) {
+  test(`way on: after the stop, ${what}: an attended session in the checkout that hands off gets ${kind === 'owner' ? 'the plain row' : 'the stop row, whatever its last line'} (A2)`, async ($, on) => {
+    const w = await handsOff($, on)
+    w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind, stampedAt: NOW, ...(kind === 'session' ? { reason: 'Needs the key.' } : {}) } }
+    await writesNote($, w)
+    await turnSays($, answer)
+    expect(w.said()).toEqual(want)
+  })
+}
+
+const HEX = 'abc1234def5678901234'
+const WHERE_NOTE = NOTE_TEXT.replace('\n\n## Done', '\n**Where:** /repo · feat/export-csv · abc1234\n\n## Done')
+
+for (const [what, atStop, afterStop, isClean] of [
+  ["clean: the note at the head, nothing building, only the owner's files uncommitted", () => {}, () => {}, true],
+  ['a commit after the note', () => {}, (w: World) => (w.detect = detect({ revision: 'fff0000aaaa' })), false],
+  ['a phase marked building', () => {}, (w: World) => (w.files[`/repo/${D1}`] = { text: HALF_BUILT, mtimeMs: NOW + 50 * 86_400_000 }), false],
+  ["a file of the run's left", (w: World) => (w.status = changed('src/a.ts', 'src/b.ts')), () => {}, false],
+] as [string, (w: World) => void, (w: World) => void, boolean][]) {
+  test(`way on: clean Go on: ${what} (A3)`, async ($, on) => {
+    const w = await started($, on, { status: changed('src/a.ts'), shellAnswer: DONE })
+    w.detect = detect({ revision: HEX })
+    await notesNote($)
+    await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => {
+      w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
+      atStop(w)
+    })
+    afterStop(w)
+    const pane = await asked($, w)
+    await pane.press({ key: 'run-fresh' })
+    await w.clock.advance(SETTLE)
+    const prompt = prompts(w).at(-1)!
+    expect([record(w).state, prompt.split('\n')[0], prompt.includes('ended early'), prompt.split('\n').at(-1)]).toEqual(['running', NEXT_PROMPT, !isClean, SESSION_DONE])
+  })
+}
