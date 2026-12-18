@@ -8,7 +8,7 @@ import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayTe
 import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
 import { NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
@@ -2223,6 +2223,7 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
     isMoved: (await currentRoot($)) !== at,
     phasesDone: plan?.phasesDone ?? run.phasesDone,
+    isBuilt: plan !== null && currentPhase(plan.plan.phases) === 'built',
     head: await headAt($, at, run.head),
   }
   const spent = await spentNow($, figures)
@@ -2238,8 +2239,9 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
   }
   // A turn that answers the owner's own prompt is never nudged: the run waits for them (D6).
   const step = decide(run, { ...seen, isOwnerTurn: hasOwnerTyped })
-  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'cap')
-  const base = isHandedOff ? { phasesDone: seen.phasesDone, head: seen.head } : {}
+  // A progress stop that counted sessions follows a hand-off as a relay does; the record keeps the most phases seen done (D5).
+  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'progress' && step.why !== undefined)
+  const base = isHandedOff ? { phasesDone: Math.max(run.phasesDone, seen.phasesDone), head: seen.head } : {}
   failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length }
 
   if (step.act === 'stop' || step.act === 'finish') {
@@ -2255,7 +2257,9 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
       if (isOver() || now === null || now.owner !== owner || now.state === 'stopped') return undefined
       const { waitingFor, ...rest } = keep(now)
       const running: CockpitRun = { ...rest, state: 'running' }
-      return step.act === 'relay' ? { ...running, ...base, stampedAt: time } : advance(running, step, time)
+      if (step.act !== 'relay') return advance(running, step, time)
+      const { still, after, ...counted } = running
+      return { ...counted, ...base, ...(step.still === undefined ? {} : { still: step.still }), ...(step.after === undefined ? {} : { after: step.after }), stampedAt: time }
     },
     PATIENT_WAITS,
   )

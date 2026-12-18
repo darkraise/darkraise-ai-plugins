@@ -598,6 +598,7 @@ test('the question opens on Cancel, on Go on here, or on Back when it is refused
 test('the question says why only a fresh session can go on', () => {
   const say = kind => askRows({ ...GO_ON, kind }, 200)[6].map(one => one.text).join('');
   assert.equal(say('context'), "The stopped session's context is full: only a fresh one can go on.");
+  assert.equal(say('cap'), 'This dforge has no session cap: the run goes on to its report.', 'a run stopped at the cap of an older dforge');
   assert.equal(say('progress'), 'The last session handed off with nothing new built. A fresh one tries again from its note.');
   assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
   for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
