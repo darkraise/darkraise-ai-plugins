@@ -4192,6 +4192,18 @@ test('limit: Stop on a wait makes it a stop by you that keeps its sessions and f
   expect([record(w).kind, w.clears]).toEqual(['owner', 1])
 })
 
+test('limit: Dismiss on a wait forgets the run, and nothing goes on by itself past the reset (D7)', async ($, on) => {
+  const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 30 * MINUTE, auto: true, waitsIn: 's1' }, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(item => !Array.isArray(item)).map((item: any) => item.button)).toEqual(['Go on', 'Stop', 'Dismiss'])
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(SETTLE)
+  expect([record(w), w.logs.at(-1)]).toEqual([null, 'Auto run dismissed.'])
+  for (let n = 0; n < 4; n += 1) await w.clock.advance(10 * MINUTE)
+  expect([record(w), w.clears, w.prompts.length]).toEqual([null, 0, 0])
+})
+
 test('limit: a wait unstamped for 3 minutes reads as a plain stop in another session', async ($, on) => {
   const wait = { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 2 * HOUR, auto: true, waitsIn: 's1', stoppedAt: NOW - 10 * MINUTE, stampedAt: NOW - 4 * MINUTE }
   const w = await withRun($, on, wait)
