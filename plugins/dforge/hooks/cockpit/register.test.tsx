@@ -4180,27 +4180,27 @@ test('limit: waited out, Stop pressed while the take-up reads leaves it stopped 
 
 test('limit: Stop on a wait makes it a stop by you that keeps its sessions and files; R5e draws its buttons (D7)', async ($, on) => {
   const w = await started($, on)
-  fullAt(w, 'five_hour', 2 * HOUR)
+  fullAt(w, 'five_hour', 25 * MINUTE)
   await turn($, w, '', 'error')
-  expect(w.line).toBe('dforge auto run waits for the 5-hour limit · goes on by itself in 1h59m')
+  expect(w.line).toBe('dforge auto run waits for the 5-hour limit · goes on by itself in 24m')
   const before = record(w)
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect(record(w)).toMatchObject({ state: 'stopped', kind: 'owner', sessions: before.sessions, head: before.head, leftFiles: before.leftFiles })
   expect(record(w).auto).toBe(undefined)
   // Past the reset, nothing goes on by itself.
-  for (let n = 0; n < 13; n += 1) await w.clock.advance(10 * MINUTE)
+  for (let n = 0; n < 3; n += 1) await w.clock.advance(10 * MINUTE)
   expect([record(w).kind, w.clears]).toEqual(['owner', 1])
 })
 
 test('limit: Dismiss on a wait forgets the run, and nothing goes on by itself past the reset (D7)', async ($, on) => {
-  const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 30 * MINUTE, auto: true, waitsIn: 's1' }, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
+  const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 5 * MINUTE, auto: true, waitsIn: 's1' }, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
   const pane = await paneOf($)
   await w.clock.advance(1000)
   expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(item => !Array.isArray(item)).map((item: any) => item.button)).toEqual(['Go on', 'Stop', 'Dismiss'])
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(SETTLE)
   expect([record(w), w.logs.at(-1)]).toEqual([null, 'Auto run dismissed.'])
-  for (let n = 0; n < 4; n += 1) await w.clock.advance(10 * MINUTE)
+  await w.clock.advance(10 * MINUTE)
   expect([record(w), w.clears, w.prompts.length]).toEqual([null, 0, 0])
 })
 
