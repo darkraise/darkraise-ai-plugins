@@ -2334,6 +2334,9 @@ const PICKED = {
   auto: 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
   new: 'dforge: the cockpit starts the new session once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
 }
+/** What the model reads after an Auto run pick that waits for the mode (D5). */
+const modeContext = (mode: string): string =>
+  `dforge: the auto run waits until ${MODE_NAMES[mode] ?? `${mode} mode`} is off; then the cockpit starts it, or tells the owner itself why it could not. A prompt the owner types cancels it. End the turn now, in one line that says no more than that.`
 const OLD_CONTEXT = 'dforge: once your turn ends the cockpit settles with the owner the auto run that this checkout holds, then starts this one or says why not. End the turn now, in one line that says no more than that.'
 const MISSED_CONTEXT = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
 const MISSED = {
@@ -2542,9 +2545,11 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   } else {
     // The old record goes aside whole, and the new run claims the checkout, in one write (D2).
     let isTurnOn = false
+    let then: string | undefined
     hasClaimed = await changeRuns($, (runs, time) => {
       const now = checkedRun(runs[at], at, time)
       if (isOver() || owed.has(at) || !isOldOne(now, old, at) || Object.hasOwn(runs, asideKey(at, old.plan))) return undefined
+      then = now.then
       // Its last turn still runs in its own session: that turn's files would be counted as yours (as Go on waits).
       isTurnOn = isTurnOnElsewhere(now, at, time)
       if (isTurnOn) return undefined
@@ -2554,7 +2559,7 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
     if (isOver()) return
     if (isTurnOn) return void notStarted($, OLD_TURN_ON)
     if (!hasClaimed) return void $.ui.log(`the auto run of "${titleOf(plan.plan.title)}" was not started: the run this checkout held went on or changed meanwhile, so nothing was set aside.`)
-    $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of "${titleOf(plan.plan.title)}" starts.`)
+    $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of "${titleOf(plan.plan.title)}" starts.${noLongerFollows(then, path)}`)
   }
   if (isOver()) return
   if (!hasClaimed || claimed === null) return void notStarted($, 'A run is on in another session.')
@@ -2576,6 +2581,8 @@ type StartWish = Extract<Wish, { from: string | null }>
 
 /** Whether a stopped run's last turn still runs in another session (D2, as Go on's TURN_ELSEWHERE). */
 const isTurnOnElsewhere = (run: CockpitRun, at: string, now: number): boolean => !isHeld(run, at) && isTurnElsewhere(run, now)
+/** The words for a plan kept to follow a run that is set aside, and so follows it no more (D2); none when it is the plan that starts. */
+const noLongerFollows = (then: string | undefined, starts: string): string => (then === undefined || then === starts ? '' : ` ${then} no longer follows it.`)
 const OLD_TURN_ON = 'the run this checkout holds still finishes its turn in its own session, so nothing was set aside. Pick Auto run again once that turn ends.'
 
 /** Whether `run` is still the record the owner settled: its plan, session and count, stopped, or live in this session. */
@@ -2691,6 +2698,7 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
   const isOver = () => step.isOver
   let back = null as CockpitRun | null
   let isTurnOn = false
+  let then: string | undefined
   const head = await headAt($, at, null)
   if (isOver()) return
   const isTaken = await changeRuns($, (runs, time) => {
@@ -2700,6 +2708,7 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
     if (isOver() || owed.has(at) || !isFree || record === null) return undefined
     isTurnOn = old !== null && isTurnOnElsewhere(now!, at, time)
     if (isTurnOn) return undefined
+    then = old === null ? undefined : now?.then
     back = record
     const base = old === null || now === null ? runs : setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, record, head)
     return takeBack(base, at, plan, head) ?? undefined
@@ -2707,7 +2716,7 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
   if (isOver()) return
   if (isTurnOn) return void notStarted($, OLD_TURN_ON)
   if (!isTaken || back === null) return void $.ui.log(`the auto run of ${plan} was not taken up: the run this checkout holds went on or changed meanwhile.`)
-  if (old !== null) $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of ${plan}, set aside before, goes on.`)
+  if (old !== null) $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of ${plan}, set aside before, goes on.${noLongerFollows(then, plan)}`)
   return goOnWith($, at, back, step)
 }
 
@@ -3266,7 +3275,10 @@ export const register: Register = on => {
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true, from: picked.isWorktree ? await currentRoot($) : null }
       const missed = missedPick(e, called.result)
       if (missed !== null) say($, MISSED[missed])
-      const said = picked !== null ? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick]) : missed !== null ? MISSED_CONTEXT : null
+      // A pick in plan mode or dontAsk waits for the mode first (D5), whatever the checkout holds.
+      const mode = picked?.pick === 'auto' ? await permissionMode($) : undefined
+      const waits = modeRefusal(mode) === null ? null : modeContext(mode!)
+      const said = picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
       if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called
