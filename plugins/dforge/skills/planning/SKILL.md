@@ -5,8 +5,7 @@ description: Use before building anything that is more than a small, obvious cha
 
 # Planning
 
-One document per piece of work, sized to it: a feature gets a page, a
-product a few pages. Write it with [plan-template.md](plan-template.md) as
+One document per piece of work, sized to it. Write it with [plan-template.md](plan-template.md) as
 `plan.md` into the work's folder, `docs/dforge/work/<date-time>-<short-name>/`:
 its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
 
@@ -16,8 +15,8 @@ If the work has a `design.md`, look first for a `plan.md` in the same folder of
 the other worktrees (`git worktree list`). One there means it is planned: say
 where and stop.
 
-Read the code and docs the work touches before you write a line: what exists,
-what can be reused, what blocks the ask. The plan's first section says it. When
+Read the code and docs the work touches first: what exists, what can be
+reused, what blocks the ask; the plan's first section says it. When
 the work is on a game, read dforge:game-development-studio before the acceptance
 lines.
 
@@ -50,7 +49,7 @@ the plan.
 
 ## 3. The panel
 
-Review the plan before the owner sees it. Dispatch one reviewer
+Dispatch one reviewer
 (`dforge:judge-fable`) with the plan's path and [panel.md](panel.md), naming
 the lenses it reads the plan through in turn: `requirements`,
 `design`, `feasibility`, `verification`, plus `risk` when the work touches
@@ -93,6 +92,9 @@ description:
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 
+Offer `Auto run` with a phase half built too: the plan's own stopped or
+set-aside run goes on, and the cockpit sends back a dialog it cannot start.
+
 Beside it ask, header `Where`, `Where should <the plan's path> be built?`:
 `This checkout`, or `New worktree`, recommended when the checkout has
 uncommitted changes. Leave it out in a linked worktree and outside Git. When
@@ -113,5 +115,4 @@ dforge:using-dforge.
 
 ## Red flags
 
-- A phase that delivers no asked item, or an asked item no phase delivers.
 - An acceptance line that says "works" with no way to see it.
