@@ -128,6 +128,15 @@ test('the plan template carries what the four steps read', () => {
   }
 });
 
+test('D11: the template names the two forms of "## Sessions" the cockpit reads, and the feasibility lens checks them', () => {
+  const sessions = read('skills/planning/plan-template.md').split('## Sessions')[1].split('\n## ')[0];
+  assert.match(sessions, /^Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends with a handoff note$/m);
+  assert.match(sessions, /the cockpit reads (this|that) line or a `\| Session \| Phases \|` table/);
+  const feasibility = read('skills/planning/panel.md').split('## feasibility')[1].split('\n## ')[0];
+  assert.match(feasibility, /`## Sessions`/);
+  assert.match(feasibility, /`\| Session \| Phases \|` table/);
+});
+
 test('the verification report gives every asked item one of the three rows the skill names', () => {
   const rows = ['done and checked', 'not verified', 'gap'];
   const skill = read('skills/verifying/SKILL.md').toLowerCase();

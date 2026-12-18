@@ -134,7 +134,7 @@ function phaseNumbers(text, room) {
     let last = null;
     for (const { 0: digits, index } of part.matchAll(/\d+/g)) {
       first ??= Number(digits);
-      const range = /\s*-\s*(\d+)/y;
+      const range = /\s*[-–—]\s*(\d+)/y;
       range.lastIndex = index + digits.length;
       const end = range.exec(part);
       if (end === null) continue;
@@ -149,25 +149,64 @@ function phaseNumbers(text, room) {
   return out;
 }
 
-// A Sessions line up to the dash after its last session, the first one with a space before it.
+// Whether a digit stands next to `at`, spaces passed over, before it (`step` -1) or after it (1).
+function isDigitBeside(line, at, step) {
+  let i = at + step;
+  while (/\s/.test(line[i] ?? '')) i += step;
+  return /\d/.test(line[i] ?? '');
+}
+
+// A Sessions line up to the dash after its last session: the first one with a space before it and
+// not between two numbers, which is a range (`phases 1 — 2`).
 function beforeDash(line) {
-  for (let at = line.indexOf('—'); at >= 0; at = line.indexOf('—', at + 1)) if (/\s/.test(line[at - 1] ?? '')) return line.slice(0, at).trimEnd();
+  for (let at = line.indexOf('—'); at >= 0; at = line.indexOf('—', at + 1)) {
+    if (!/\s/.test(line[at - 1] ?? '')) continue;
+    if (isDigitBeside(line, at, -1) && isDigitBeside(line, at, 1)) continue;
+    return line.slice(0, at).trimEnd();
+  }
   return line;
 }
 
-function parseSessions(rows) {
-  const body = section(rows, 'Sessions');
-  const line = body?.find(row => row.trim() !== '');
-  if (line === undefined) return [];
-  let room = PHASES_READ;
-  return beforeDash(line).split('·').flatMap(part => {
-    const match = /Session (\d+):([^]*)$/.exec(part);
-    if (!match) return [];
-    const phases = /verify/i.test(match[2]) ? 'verify' : phaseNumbers(match[2], room);
-    if (phases !== 'verify') room -= phases.length;
-    return [{ k: Number(match[1]), phases, parallel: /\bin parallel\b/i.test(match[2]) }];
+// The first two cells of a table row: only those are read, however many it has.
+function firstCells(row) {
+  const text = row.trim();
+  return (text.startsWith('|') ? text.slice(1) : text).split('|', 3).slice(0, 2).map(cell => cell.trim());
+}
+
+const isTableRow = row => row.trimStart().startsWith('|');
+
+// The section's first table, when its header is `| Session | Phases |`: one session a row, its number then its phases.
+function sessionsTable(body) {
+  const at = body.findIndex(isTableRow);
+  if (at < 0) return null;
+  const [first, second] = firstCells(body[at]);
+  if (!/^sessions?$/i.test(first ?? '') || !/^phases?$/i.test(second ?? '')) return null;
+  const end = body.findIndex((row, index) => index > at && !isTableRow(row));
+  return body.slice(at + 1, end < 0 ? body.length : end).flatMap(row => {
+    const [number, phases = ''] = firstCells(row);
+    const k = /^(?:session\s+)?(\d+)$/i.exec(number ?? '');
+    return k === null ? [] : [{ k: Number(k[1]), what: phases }];
   });
 }
+
+// The sessions of `## Sessions`: its table, else its first line, `Session 1: phases 1-2 · Session 2: Verify`.
+function parseSessions(body) {
+  const line = body?.find(row => row.trim() !== '');
+  if (line === undefined) return [];
+  const parts = sessionsTable(body) ?? beforeDash(line).split('·').flatMap(part => {
+    const match = /Session (\d+):([^]*)$/.exec(part);
+    return match ? [{ k: Number(match[1]), what: match[2] }] : [];
+  });
+  let room = PHASES_READ;
+  return parts.map(({ k, what }) => {
+    const phases = /verify/i.test(what) ? 'verify' : phaseNumbers(what, room);
+    if (phases !== 'verify') room -= phases.length;
+    return { k, phases, parallel: /\bin parallel\b/i.test(what) };
+  });
+}
+
+/** The plan problem of a `## Sessions` with text and no session read: the cockpit counts one session a phase. */
+export const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
 
 /** Everything the Plans card reads from a plan. */
 export function parsePlan(text) {
@@ -175,6 +214,9 @@ export function parsePlan(text) {
   const title = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
   const phases = parsePhases(rows);
   const problems = phases === null ? ['No "## Phases" heading: phases not shown.'] : [];
+  const sessionRows = section(rows, 'Sessions');
+  const sessions = parseSessions(sessionRows);
+  if (sessions.length === 0 && (sessionRows ?? []).some(row => row.trim() !== '')) problems.push(SESSIONS_NOT_READ);
   // A plan's fields stand above its first section; the same words further down are its text.
   const body = rows.findIndex(line => /^## /.test(line));
   const top = body < 0 ? rows : rows.slice(0, body);
@@ -188,7 +230,7 @@ export function parsePlan(text) {
     branch: parseBranch(field(top, 'Branch')),
     phases,
     marked: isMarked(phases),
-    sessions: parseSessions(rows),
+    sessions,
     problems,
   };
 }

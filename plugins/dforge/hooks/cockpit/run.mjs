@@ -26,7 +26,8 @@ export function plannedSessions(plan) {
   const { sessions } = plan;
   const current = currentPhase(plan.phases);
   if (current === 'built') return 1;
-  if (sessions.length === 0) return 2;
+  // No session read: one a phase still to build, then Verify; a plan with no phases, a build and a Verify.
+  if (sessions.length === 0) return (plan.phases?.length ?? 0) === 0 ? 2 : plan.phases.filter(phase => !phase.done).length + 1;
   const at = sessionOf(sessions, current);
   return at === null ? sessions.length : sessions.length - sessions.findIndex(one => one.k === at.k);
 }
