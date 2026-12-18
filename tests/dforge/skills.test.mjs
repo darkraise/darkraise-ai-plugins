@@ -424,6 +424,13 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
   assert.match(auto, /under `bypassPermissions` only its rules stop a push or a deletion/);
 });
 
+test('D1, D4: a Build dialog the cockpit sends back is asked again in its words, and the answer ends the turn on its note', () => {
+  const skill = flatText('skills/planning/SKILL.md');
+  assert.match(skill, /the question `How should <the plan's path> be built\?` and no other word/);
+  assert.match(skill, /Ask a dialog it sends back again at once, as its words say/);
+  assert.match(skill, /After either answer, say in one line what its note says, then end the turn/);
+});
+
 test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
   assert.match(flatText('skills/handoff/auto-run.md'), /Never both: the second ends the run, whatever stands under it/);
   const rules = flatText('skills/handoff/auto-run.md');
