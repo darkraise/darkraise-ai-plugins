@@ -5884,12 +5884,14 @@ test('old run: aside and back', async ($, on) => {
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks).toEqual([{ question: oldAsked(' and its 1 uncommitted file'), options: OLD_OPTIONS, header: 'Auto run' }])
   expect([w.clears, prompts(w), record(w)?.plan, record(w)?.owner, record(w)?.state]).toEqual([1, [`${START_PROMPT}\n${owners('src/a.ts', 'src/half.ts')}`], D1, 'n1', 'running'])
-  expect((w.stored.runs as any)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session' })
+  expect((w.stored.runs as any)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session', asideAt: 'a1b2c3d4e5f60718' })
   expect(w.toasts).toEqual([])
   expect(w.logs).toEqual([`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts.`])
 
   // The new run finishes; the old one is taken back and goes on in a fresh session, its sessions and files its own.
   put(w, REPORT, REPORT_TEXT)
+  // The new run commits.
+  w.detect = detect({ revision: 'b0b' })
   await settles($, w, 'Verified.')
   expect(record(w)?.state).toBe('finished')
   const back = await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
@@ -5898,7 +5900,38 @@ test('old run: aside and back', async ($, on) => {
   expect(w.asks.length).toBe(1)
   expect([w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.state, record(w)?.sessions.map((one: any) => one.id), record(w)?.cap, record(w)?.leftFiles]).toEqual([2, undefined, SECOND, 'running', ['g1', 'gone', 'n2'], 5, undefined])
   expect(prompts(w).at(-1)).toMatch(new RegExp(`^Build ${SECOND} as an auto run .*\\nThese files have uncommitted changes of the owner's, made outside the run: src/a.ts\\.`))
+  // Its own commits end where it was set aside; the new run's commit is not its work, and its head is the commit it came back at.
+  expect(prompts(w).at(-1)).toContain('ended early. Commits after aaa up to a1b2c3d4e5f60718 and every other uncommitted change are its work')
+  expect(prompts(w).at(-1)).toContain('This run was set aside at a1b2c3d4e5f60718: the commits after it, up to b0b, are another plan\'s, made meanwhile.')
+  expect([record(w)?.head, record(w)?.back]).toEqual(['b0b', undefined])
   expect(w.toasts).toEqual([])
+})
+
+test('old run: turn elsewhere: a run whose last turn still runs in its own session is not set aside, nor swapped out', async ($, on) => {
+  const TURN_SAID = 'Auto run not started: the run this checkout holds still finishes its turn in its own session, so nothing was set aside. Pick Auto run again once that turn ends.'
+  const w = await oldRunSession($, on)
+  const busy = () => ({ ...OLD_RUN, owner: 'else', isTurnOn: true, stampedAt: w.clock.now() })
+  w.cockpitSays = 'Set it aside'
+  w.stored.runs = { '/repo': busy() }
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.asks.length).toBe(1)
+  expect([w.clears, Object.keys(w.stored.runs as any), record(w)?.owner, record(w)?.isTurnOn]).toEqual([0, ['/repo'], 'else', true])
+  expect(w.logs.at(-1)).toBe(TURN_SAID)
+  // The plan picked has a run set aside itself: the two do not change places either.
+  const mine = { ...OLD_RUN, plan: D1, head: 'aaa' }
+  const runs = { '/repo': busy(), [`/repo#aside:${D1}`]: mine }
+  w.stored.runs = runs
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.asks.length).toBe(2)
+  expect([w.clears, w.stored.runs]).toEqual([0, runs])
+  expect(w.logs.at(-1)).toBe(TURN_SAID)
+  // Once that turn has ended, it is set aside.
+  w.stored.runs = { '/repo': { ...busy(), isTurnOn: undefined } }
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect([w.clears, record(w)?.plan, (w.stored.runs as any)[ASIDE]?.owner]).toEqual([1, D1, 'else'])
 })
 test('old run: then: Go on with it first goes on with the old run, and the new plan starts by itself once it finishes', async ($, on) => {
   const w = await oldRunSession($, on)

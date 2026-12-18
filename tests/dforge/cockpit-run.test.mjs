@@ -667,3 +667,32 @@ test('D2, D3: a run set aside goes under its own key in the same value, out of e
   assert.deepEqual(back, { [ROOT]: kept, 'E:/other': fresh }, 'its record at the root again, the aside key gone');
   assert.equal(takeBack(swapped, ROOT, NEW), null, 'nothing set aside for it');
 });
+
+test('D2, D3: a run set aside at a commit comes back at the commit it is taken back at, its own commits named apart from another plan\'s', () => {
+  const ROOT = 'D:/repo';
+  const old = oldRun({ state: 'stopped', kind: 'session', reason: 'r', head: 'aaa', leftFiles: [], ownerFiles: [] });
+  const fresh = newRun({ plan: NEW, owner: 's9', now: NOW, planned: 2, phasesDone: 0, head: 'bbb', ownerFiles: [] });
+  const swapped = setAside({ [ROOT]: old }, ROOT, fresh, 'bbb');
+  assert.equal(swapped[asideKey(ROOT, OLD)].asideAt, 'bbb');
+  // Put back after a start that failed: as it was.
+  assert.deepEqual(takeBack(swapped, ROOT, OLD), { [ROOT]: old });
+  const back = takeBack(swapped, ROOT, OLD, 'ccc')[ROOT];
+  assert.deepEqual([back.head, back.back, back.asideAt], ['ccc', { from: 'aaa', to: 'bbb' }, undefined]);
+  const prompt = freshPrompt(back, NOTE);
+  assert.match(prompt, /ended early\. Commits after aaa up to bbb and every other uncommitted change are its work/);
+  assert.doesNotMatch(prompt, /Commits after (aaa|bbb) and/, 'never the other plan\'s commits as its own');
+  assert.match(prompt, /This run was set aside at bbb: the commits after it, up to ccc, are another plan's, made meanwhile\. They are not its work: build on them as they are\./);
+  // No commit of its own; and nothing committed while it was aside.
+  const still = takeBack(setAside({ [ROOT]: { ...old, head: 'bbb' } }, ROOT, fresh, 'bbb'), ROOT, OLD, 'ccc')[ROOT];
+  assert.match(freshPrompt(still, null), /ended early\. Every uncommitted change is its work/);
+  const same = takeBack(swapped, ROOT, OLD, 'bbb')[ROOT];
+  assert.doesNotMatch(freshPrompt(same, null), /another plan's/);
+  // A stop after a hand-off has no early end, but the other plan's commits are still named.
+  const handed = takeBack(setAside({ [ROOT]: { ...old, kind: 'cap' } }, ROOT, fresh, 'bbb'), ROOT, OLD, 'ccc')[ROOT];
+  assert.deepEqual([/ended early/.test(freshPrompt(handed, null)), /another plan's/.test(freshPrompt(handed, null))], [false, true]);
+  // Its next session forgets the mark, and counts its own work from the commit it was taken back at.
+  const on = advance(back, { act: 'fresh' }, NOW, { session: 's2' });
+  assert.deepEqual([on.head, on.back], ['ccc', undefined]);
+  // A HEAD that cannot be read: the record comes back as it was.
+  assert.deepEqual(takeBack(swapped, ROOT, OLD, null), { [ROOT]: old });
+});

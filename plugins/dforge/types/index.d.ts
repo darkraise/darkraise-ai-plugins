@@ -216,6 +216,10 @@ export type CockpitRun = {
   nudged: boolean
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
   then?: string
+  /** The commit a run set aside was set aside at: kept under its aside key alone (D2). */
+  asideAt?: string
+  /** A run taken back from aside, until its next session: its own commits, after `from` up to `to`; those after `to` are another plan's (D2). */
+  back?: { from: string | null; to: string }
 }
 
 /** The repository's auto run as the pane draws it. */
