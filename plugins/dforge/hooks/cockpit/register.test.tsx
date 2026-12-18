@@ -5,6 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
+import { NUDGE } from './run.mjs'
 
 // The engine beneath the cockpit. Paths are compared without a drive letter
 // and with forward slashes: on Windows the kit hands hooks `C:\repo\…`, and
@@ -125,6 +126,11 @@ type World = {
   manifest: string | null
   /** The test's engine, for the events the kit does not raise by itself. */
   engine: any
+  /** The cockpit's own questions ($.ui.ask), and what the owner answers them: a label, null to dismiss, 'hold' to leave one open. */
+  asks: { question: string; options: string[]; header?: string }[]
+  cockpitSays: string | null
+  /** The lines the cockpit wrote into the transcript ($.ui.log). */
+  logs: string[]
 }
 
 const PLAN_TEXT = `# Export orders to CSV
@@ -316,6 +322,9 @@ function world(on: any, given: Given = {}): World {
     shellAnswer: null,
     manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
     engine: null,
+    asks: [],
+    cockpitSays: null,
+    logs: [],
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
@@ -521,7 +530,20 @@ function world(on: any, given: Given = {}): World {
     if (w.hasChannel) w.notices.push(e.text)
     return { value: w.hasChannel ? { isSent: true, channel: 'kitty' } : { isSent: false, reason: 'no-channel' } }
   })
-  on('tool.call', { tool: 'AskUserQuestion' }, () => (w.isDialogHeld ? new Promise(resolve => (w.answer = (result = { answers: {} }, over = {}) => resolve({ result, ...over }))) : { result: w.dialog }))
+  // The cockpit's own question comes through here as the engine's dialog, which it does not hear itself.
+  on('tool.call', { tool: 'AskUserQuestion' }, (_: unknown, e: any, next: any) => {
+    if (next?.origin?.plugin === 'dforge') {
+      const [one] = e.questions
+      w.asks.push({ question: one.question, options: one.options.map((option: any) => option.label), ...(one.header === undefined ? {} : { header: one.header }) })
+      if (w.cockpitSays === 'hold') return new Promise(() => undefined)
+      return w.cockpitSays === null ? { deny: 'dismissed' } : { result: { questions: e.questions, answers: { [one.question]: w.cockpitSays } } }
+    }
+    return w.isDialogHeld ? new Promise(resolve => (w.answer = (result = { answers: {} }, over = {}) => resolve({ result, ...over }))) : { result: w.dialog }
+  })
+  on('ui.log', (_: unknown, e: any) => {
+    w.logs.push(e.text)
+    return { value: undefined }
+  })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   on('store.delete', (_: unknown, e: any) => {
     delete w.stored[e.key]
@@ -3531,9 +3553,12 @@ test('start question: plan mode and dontAsk are refused with a toast; an unappro
   w.stored.runs = { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
   await sentBack('An auto run of "Other plan" is on in another session in this checkout.')
   expect(record(w).owner).toBe('else')
-  // Four minutes without a stamp: its session is gone, and the run waits for the owner's word.
+  // Four minutes without a stamp: its session is gone, and the cockpit asks the owner what becomes of it (D2).
   await w.clock.advance(4 * 60_000)
-  await refused(`The auto run of ${SECOND} is stopped: go on with it or dismiss it first.`)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'Done.')
+  await w.clock.advance(SETTLE)
+  expect([w.asks.length, w.clears, record(w).owner, w.logs.at(-1)]).toEqual([1, 0, 'else', `the auto run of "${CSV}" was not started: the question about the run this checkout holds was closed.`])
 })
 
 test('start question: uncommitted changes that cannot be read start no run, and clear nothing', async ($, on) => {
@@ -3850,15 +3875,12 @@ test('start question: a turn that ends with no words after the pick still starts
   expect([w.clears, record(w)?.state]).toEqual([1, 'running'])
 })
 
-test('run: one nudge for a turn with neither line, a second such turn stops it; a prompt of the owner starts the count again', async ($, on) => {
+test('run: one nudge for a turn with neither line, a second such turn stops it', async ($, on) => {
   const w = await started($, on)
   await turn($, w, 'Done.')
-  expect(prompts(w).at(-1)).toMatch(/^This is an auto run, and nobody is at the prompt\./)
-  await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)
-  await turn($, w, 'Half way.')
-  expect([record(w).state, w.prompts.length]).toEqual(['running', 3])
+  expect(prompts(w).at(-1)).toBe(NUDGE)
   await turn($, w, 'Done again.')
-  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 3])
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 2])
 })
 
 const WAITS = [1, 5, 15, 30]
@@ -5813,4 +5835,220 @@ test('start question: sent back for what cannot be carried out: unapproved, half
   w.dialog = { questions: [buildAsked(second), way], answers: { [`How should ${second} be built?`]: 'Auto run', [way.question]: 'Not now' } }
   await says($, w, 'busy')
   expect(((await $.tool.call({ tool: 'AskUserQuestion', questions: [buildAsked(second), way] })) as any).deny).toBeUndefined()
+})
+
+// Plan 2026-12-18-1153-auto-run-start, D2, D3, D6, D7: the old run in this checkout is settled after the pick, by the cockpit's own question once the turn is over.
+const OLD_REASON = 'phases 1 to 2 are built; phase 3 needs you'
+const OLD_RUN = { plan: SECOND, owner: 'gone', stampedAt: NOW - 600_000, state: 'stopped', kind: 'session', reason: OLD_REASON, planned: 2, cap: 5, sessions: [{ id: 'g1', startedAt: 1 }, { id: 'gone', startedAt: 2 }], phasesDone: 1, head: 'aaa', ownerFiles: ['src/a.ts'], leftFiles: ['src/half.ts'], retries: 0, nudged: false }
+const OLD_SAID = 'dforge: once your turn ends the cockpit settles with the owner the auto run that this checkout holds, then starts this one or says why not. End the turn now, in one line that says no more than that.'
+const oldAsked = (files: string) =>
+  `The auto run of "Other plan" stopped: ${OLD_REASON}. Its plan stays open. Set it aside: "${CSV}" starts now; Other plan keeps its run${files} and goes on when you pick Auto run for it. Go on with it first: it goes on now, and "${CSV}" starts by itself once it finishes.`
+const OLD_OPTIONS = ['Set it aside', 'Go on with it first', 'Not now']
+const ASIDE = `/repo#aside:${SECOND}`
+
+/** A session whose checkout holds the stopped run of another plan, Other plan, with one file of its own and one of the owner's. */
+async function oldRunSession($: any, on: any, given: Given = {}) {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, status: changed('src/a.ts', 'src/half.ts'), ...given })
+  w.stored.runs = { '/repo': OLD_RUN }
+  return w
+}
+
+/** The turn ends, the cockpit asks its question once the session is idle, and acts on the answer. */
+async function settles($: any, w: World, answer: string) {
+  await turn($, w, answer)
+  await w.clock.advance(SETTLE)
+}
+
+test('old run: aside and back', async ($, on) => {
+  const w = await oldRunSession($, on)
+  w.cockpitSays = 'Set it aside'
+  const picked = await picks($, w, 'Auto run')
+  expect([picked.deny, picked.context]).toEqual([undefined, [OLD_SAID]])
+  expect(w.asks).toEqual([])
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.asks).toEqual([{ question: oldAsked(' and its 1 uncommitted file'), options: OLD_OPTIONS, header: 'Auto run' }])
+  expect([w.clears, prompts(w), record(w)?.plan, record(w)?.owner, record(w)?.state]).toEqual([1, [`${START_PROMPT}\n${owners('src/a.ts', 'src/half.ts')}`], D1, 'n1', 'running'])
+  expect((w.stored.runs as any)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session' })
+  expect(w.toasts).toEqual([])
+  expect(w.logs).toEqual([`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts.`])
+
+  // The new run finishes; the old one is taken back and goes on in a fresh session, its sessions and files its own.
+  put(w, REPORT, REPORT_TEXT)
+  await settles($, w, 'Verified.')
+  expect(record(w)?.state).toBe('finished')
+  const back = await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  expect([back.deny, back.context]).toEqual([undefined, [PICKED_AUTO]])
+  await settles($, w, 'The cockpit starts it.')
+  expect(w.asks.length).toBe(1)
+  expect([w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.state, record(w)?.sessions.map((one: any) => one.id), record(w)?.cap, record(w)?.leftFiles]).toEqual([2, undefined, SECOND, 'running', ['g1', 'gone', 'n2'], 5, undefined])
+  expect(prompts(w).at(-1)).toMatch(new RegExp(`^Build ${SECOND} as an auto run .*\\nThese files have uncommitted changes of the owner's, made outside the run: src/a.ts\\.`))
+  expect(w.toasts).toEqual([])
+})
+test('old run: then: Go on with it first goes on with the old run, and the new plan starts by itself once it finishes', async ($, on) => {
+  const w = await oldRunSession($, on)
+  w.cockpitSays = 'Go on with it first'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect([w.asks.length, w.clears, record(w)?.plan, record(w)?.state, record(w)?.owner, record(w)?.then, (w.stored.runs as any)[ASIDE]]).toEqual([1, 1, SECOND, 'running', 'n1', D1, undefined])
+  // The new plan's own file is the owner's to the old run.
+  expect(record(w).ownerFiles).toEqual(['src/a.ts', D1])
+  expect(w.logs).toEqual([`the auto run of "Other plan" goes on first; the auto run of ${D1} starts by itself once it finishes.`])
+  put(w, `${FOLDER}/2026-12-01-other.verify.md`, REPORT_TEXT.replace(D1, SECOND))
+  await settles($, w, 'Verified.')
+  expect([w.clears, record(w)?.plan, record(w)?.state, record(w)?.owner, prompts(w).at(-1)?.split('\n')[0]]).toEqual([2, D1, 'running', 'n2', START_PROMPT])
+  expect(w.logs.at(-1)).toBe(`the auto run finished; the auto run of ${D1}, kept to follow it, starts.`)
+  expect(w.toasts).toEqual([])
+})
+
+test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop drops it', async ($, on) => {
+  const w = await oldRunSession($, on)
+  w.cockpitSays = 'Go on with it first'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  await settles($, w, 'Auto run stopped: phase 3 needs a key.')
+  expect([record(w)?.state, record(w)?.then]).toEqual(['stopped', D1])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect([record(w)?.state, record(w)?.then]).toEqual(['running', D1])
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([record(w)?.state, record(w)?.kind, record(w)?.then]).toEqual(['stopped', 'owner', undefined])
+})
+
+test('old run: put back: a clear that fails puts the old record back as it was; one that went on meanwhile is not touched', async ($, on) => {
+  const w = await oldRunSession($, on)
+  w.cockpitSays = 'Set it aside'
+  w.failClears = 2
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  // The clear is tried a second time two seconds on.
+  await w.clock.advance(2000)
+  expect([w.clears, w.stored.runs]).toEqual([0, { '/repo': OLD_RUN }])
+  expect(w.toasts).toEqual(['Auto run not started: the conversation could not be cleared.'])
+
+  // Another terminal goes on with it while the question is answered.
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit settles the old run first.')
+  expect(w.asks.length).toBe(2)
+  const onward = { ...OLD_RUN, sessions: [...OLD_RUN.sessions, { id: 'else', startedAt: 3 }], owner: 'else', state: 'running', stampedAt: w.clock.now(), kind: undefined, reason: undefined }
+  w.stored.runs = { '/repo': onward }
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.stored.runs]).toEqual([0, { '/repo': onward }])
+  expect(w.logs.at(-1)).toBe(`the auto run of "${CSV}" was not started: the run this checkout held went on or changed meanwhile, so nothing was set aside.`)
+})
+
+test('old run: aside readers: a run set aside is no run of its checkout, and its plan half built is gone on with', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, status: changed('src/a.ts', 'src/half.ts') })
+  w.stored.runs = { [ASIDE]: OLD_RUN }
+  // The checkout holds no run: the pane offers a start for the shown plan.
+  expect(await answered($, 'run')).toBe('Cockpit opened.')
+  expect(record(w)).toBeNull()
+  put(w, SECOND, OTHER('Other plan').replace('### Phase 2: Last', '### Phase 2: Last (building from aaa)'))
+  const sent = await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  expect([sent.deny, sent.context]).toEqual([undefined, [PICKED_AUTO]])
+  await settles($, w, 'The cockpit starts it.')
+  expect([w.asks, w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.sessions.length]).toEqual([[], 1, undefined, SECOND, 3])
+})
+
+test('old run: dismissed, left open: nothing starts, and a log line says so', LONG, async ($, on) => {
+  const w = await oldRunSession($, on)
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect([w.asks.length, w.clears, w.stored.runs]).toEqual([1, 0, { '/repo': OLD_RUN }])
+  expect(w.logs).toEqual([`the auto run of "${CSV}" was not started: the question about the run this checkout holds was closed.`])
+  w.cockpitSays = 'Not now'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.logs.at(-1)).toBe(`the auto run of "${CSV}" was not started: you picked Not now.`)
+  // Left open, it stands: nothing starts, and a second pick asks no second question.
+  w.cockpitSays = 'hold'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  await picks($, w, 'Auto run')
+  await settles($, w, 'Asked again.')
+  await w.clock.advance(70 * 60_000)
+  expect([w.asks.length, w.clears, w.stored.runs, w.toasts]).toEqual([3, 0, { '/repo': OLD_RUN }, []])
+})
+
+test('old run: held, after a typed turn: the count leaves out the new plan\'s folder, and Set it aside is first', async ($, on) => {
+  const w = await runSession($, on, { files: { [SECOND]: OTHER('Other plan'), [PIECE_PLAN]: STUDIO(UNMARKED) } })
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await settles($, w, 'The cockpit starts it.')
+  w.status = changed('src/half.ts')
+  await settles($, w, `Auto run stopped: ${OLD_REASON}`)
+  expect([record(w)?.state, record(w)?.leftFiles]).toEqual(['stopped', ['src/half.ts']])
+  await ownerTypes($, 'Plan the studio roadmap.')
+  // The turn writes the new plan's folder, then asks how to build it.
+  await says($, w, 'busy')
+  await mainStep($)
+  w.status = { changes: [{ path: 'src/half.ts', state: 'modified' }, { path: `${WORK}/${PIECE}/`, state: 'untracked' }], unpublished: 0 }
+  w.untracked = [PIECE_PLAN]
+  w.cockpitSays = 'Not now'
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${PIECE_PLAN} be built?`)
+  await turnEnd($, { ...TURN, answer: 'The cockpit settles the old run first.' })
+  await says($, w, 'idle')
+  await w.clock.advance(2 * SETTLE)
+  expect(w.asks).toEqual([{ question: oldAsked(' and its 1 uncommitted file').replaceAll(`"${CSV}"`, '"Studio roadmap"'), options: OLD_OPTIONS, header: 'Auto run' }])
+})
+
+test('old run: live here, set aside: it stops as yours first, and the new plan starts', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') } })
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await settles($, w, 'The cockpit starts it.')
+  expect([record(w)?.plan, record(w)?.state]).toEqual([SECOND, 'running'])
+  await ownerTypes($, 'Plan the export too.')
+  w.cockpitSays = 'Set it aside'
+  const picked = await picks($, w, 'Auto run')
+  expect(picked.context).toEqual([OLD_SAID])
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.asks[0]!.question).toMatch(/^The auto run of "Other plan" is on in this session, session 1 of 2\. Its plan stays open\. Set it aside: it stops, and "Export orders to CSV" starts once this turn ends;/)
+  expect([(w.stored.runs as any)[ASIDE]?.state, (w.stored.runs as any)[ASIDE]?.kind, record(w)?.plan, record(w)?.state, w.clears]).toEqual(['stopped', 'owner', D1, 'running', 2])
+})
+
+test('old run: closed, reported, unreadable: the first two go with no question, the last is asked about', async ($, on) => {
+  const cases: [string, () => void][] = [
+    ['closed', () => put(w, SECOND, OTHER('Other plan').replace('**Approved:** 2026-12-01', '**Approved:** 2026-12-01\n**Closed:** 2026-12-18 — given up'))],
+    ['reported', () => put(w, `${FOLDER}/2026-12-01-other.verify.md`, REPORT_TEXT.replace(D1, SECOND))],
+  ]
+  const w = await oldRunSession($, on)
+  for (const [what, given] of cases) {
+    w.stored.runs = { '/repo': OLD_RUN }
+    put(w, SECOND, OTHER('Other plan'))
+    delete w.files[`/repo/${FOLDER}/2026-12-01-other.verify.md`]
+    given()
+    w.clears = 0
+    w.sessionId = 's1'
+    await picks($, w, 'Auto run')
+    await settles($, w, 'The cockpit starts it.')
+    expect([what, w.asks.length, record(w)?.plan, w.clears, (w.stored.runs as any)[ASIDE]]).toEqual([what, 0, D1, 1, undefined])
+    expect([what, w.logs.at(-1)]).toEqual([what, `the stopped auto run of "Other plan" was dismissed: its plan is ${what === 'closed' ? 'closed' : 'verified'}.`])
+    await answered($, 'stop')
+    await answered($, 'stop')
+  }
+  w.stored.runs = { '/repo': OLD_RUN }
+  delete w.files[`/repo/${SECOND}`]
+  w.cockpitSays = 'Not now'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(w.asks.map(one => one.question.split('. Set it aside')[0])).toEqual([`The auto run of ${SECOND} stopped: ${OLD_REASON}; its plan cannot be read here`])
+})
+
+// D6: typing never stops a run.
+test("UX-6: the owner's turns are never nudged: the run waits for them, past the backstop, until Go on sends the nudge", async ($, on) => {
+  const w = await started($, on)
+  await ownerTypes($, 'How far are you?')
+  await turn($, w, 'Half way.')
+  expect([record(w).state, record(w).waitingFor, w.prompts.length]).toEqual(['waiting', 'you', 1])
+  await ownerTypes($, 'And the tests?')
+  await turn($, w, 'They pass.')
+  expect([record(w).state, record(w).waitingFor, w.prompts.length]).toEqual(['waiting', 'you', 1])
+  await w.clock.advance(5 * 60_000)
+  expect([record(w).state, record(w).waitingFor, w.prompts.length, w.notices]).toEqual(['waiting', 'you', 1, []])
+  expect(w.line).toBe('dforge auto run waits: you are talking in its session · type go on, or press a in the cockpit')
+  expect(await answered($, 'run')).toBe('The auto run goes on.')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).nudged, prompts(w).at(-1)]).toEqual(['running', true, NUDGE])
+  // A turn of the run's own with neither line after the nudge stops it, as before.
+  await turn($, w, 'Done.')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'lines'])
 })

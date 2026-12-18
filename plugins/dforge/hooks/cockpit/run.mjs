@@ -359,7 +359,9 @@ export function herePrompt(run, edits = []) {
 }
 
 const LIMITS = { five_hour: '5-hour limit', seven_day: '7-day limit' };
-const WAITS = { 'permission prompt': 'a permission prompt is open', 'input needed': 'it asked a question' };
+const WAITS = { 'permission prompt': 'a permission prompt is open', 'input needed': 'it asked a question', you: 'you are talking in its session' };
+// Where the owner talks in the run's session, the run waits for their word (D6).
+const TALKING = 'dforge auto run waits: you are talking in its session · type go on, or press a in the cockpit';
 const STOPS = {
   interrupted: 'its turn was interrupted',
   refused: 'the model refused the turn',
@@ -409,7 +411,7 @@ export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
 /** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error. */
 export function statusText(run, choices, now, retryAt = null) {
-  if (run.state === 'waiting') return `dforge auto run waits for you: ${waitWords(run)}`;
+  if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   if (run.state === 'stopped') return run.kind === 'owner' ? 'dforge auto run stopped by you' : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
@@ -507,10 +509,11 @@ export function oldRunAsk(run, oldTitle, newTitle, now, files = 0) {
   return { question: `${opening} ${aside} ${first}`, options: ['Set it aside', 'Go on with it first', 'Not now'] };
 }
 
-/** Go on with it first: the run keeps the plan that starts once it finishes, and that plan's own files are the owner's to it. */
+/** Go on with it first: the run keeps the plan that starts once it finishes, and that plan's own files are the owner's to it, once. */
 export function withThen(run, plan) {
   const { folder, isOld } = placeOf(plan);
-  return { ...run, then: plan, ownerFiles: [...run.ownerFiles, isOld ? plan : `${folder}/`] };
+  const own = isOld ? plan : `${folder}/`;
+  return { ...run, then: plan, ownerFiles: run.ownerFiles.includes(own) ? run.ownerFiles : [...run.ownerFiles, own] };
 }
 
 /** The plan that starts now that this run finished; null for none. */

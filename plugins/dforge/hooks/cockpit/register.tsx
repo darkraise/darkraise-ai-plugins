@@ -11,7 +11,7 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, questionPlan, refusalWords, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
+import { NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -1405,7 +1405,12 @@ type Held = { root: string; owner: string; plan: string }
  * stopped run is of; `left`: which uncommitted files are its session's, by the
  * owner's word, when that session left no list (D7).
  */
-type Wish = { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null } | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number }
+type Wish =
+  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null; old?: Old }
+  | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number }
+  | { kind: 'nudge'; root: string; owner: string }
+/** The run this checkout held when the owner settled it (D2): the record the answer is for, and what they picked. */
+type Old = { plan: string; title: string; owner: string; sessions: number; act: 'aside' | 'first' }
 
 // Whether a person is at a terminal's prompt here: only there can a mod clear the conversation.
 let isTerminal = false
@@ -1509,6 +1514,32 @@ async function changeRun($: any, at: string, change: (run: CockpitRun | null, no
         if (known !== undefined && owed.get(at) === known) owed.delete(at)
         return next
       }
+      if (written !== null) {
+        misses += 1
+        continue
+      }
+    }
+    if (failures === waits.length) break
+    await $.clock.sleep(waits[failures]!)
+    failures += 1
+  }
+  throw new Error('the auto run record is busy')
+}
+
+/**
+ * Changes the whole `runs` value with compare-and-set, for what moves a record
+ * between keys (D2): `change` answers the new value, or undefined to leave it.
+ * Whether it was written; a store that rejects throws, as changeRun does.
+ */
+async function changeRuns($: any, change: (runs: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[] = PATIENT_WAITS): Promise<boolean> {
+  let misses = 0
+  for (let failures = 0; misses < WRITE_TRIES; ) {
+    const kept = await $.store.get('runs', { isVersioned: true }).catch(() => null)
+    if (kept !== null) {
+      const next = change(recordsFrom(kept.value), await $.clock.now())
+      if (next === undefined) return false
+      const written = await $.store.set('runs', next, { ifVersion: kept.version }).catch(() => null)
+      if (written?.isSet) return true
       if (written !== null) {
         misses += 1
         continue
@@ -1816,6 +1847,8 @@ function turnOver(run: CockpitRun): CockpitRun {
 function asDoing(run: LiveRun, time: number): LiveRun | undefined {
   const { status, waitingFor } = doing
   const isWaiting = status === 'waiting'
+  // A run that waits for the owner who talks in its session goes on only by a turn or by their word (D6).
+  if (status === 'idle' && run.state === 'waiting' && run.waitingFor === 'you') return undefined
   if (isWaiting ? run.state === 'waiting' && run.waitingFor === waitingFor : run.state === 'running') return undefined
   const { waitingFor: _, ...rest } = run
   return isWaiting ? { ...rest, state: 'waiting', stampedAt: time, ...(waitingFor === undefined ? {} : { waitingFor }) } : { ...rest, state: 'running', stampedAt: time }
@@ -1844,7 +1877,10 @@ async function isStuck($: any): Promise<boolean> {
     return true
   }
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
-  if (isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
+  // A run that waits for its owner is not stuck: they are at the prompt (D6).
+  const kept = await readRun($, held.root).catch(() => null)
+  const isTalking = kept?.state === 'waiting' && kept.waitingFor === 'you'
+  if (isTalking || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
     quietSince = null
     return false
   }
@@ -1928,6 +1964,12 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
     return
   }
   if (!hasEnded || run === null) return
+  // The plan kept to follow a finished run starts as a first auto run (D2).
+  const then = dueThen(run)
+  if (then !== null) {
+    wish = { kind: 'start', plan: then, isPicked: false, from: null }
+    $.ui.log(`the auto run finished; the auto run of ${then}, kept to follow it, starts.`)
+  }
   // The owner hears of it before the files are listed: what they change from here on is theirs.
   await tellOwner($, await showRun($, run))
   if (run.state === 'stopped') await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
@@ -2121,7 +2163,8 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
     if (!isOver()) await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
     return
   }
-  const step = decide(hasOwnerTyped ? { ...run, nudged: false } : run, seen)
+  // A turn that answers the owner's own prompt is never nudged: the run waits for them (D6).
+  const step = decide(run, { ...seen, isOwnerTurn: hasOwnerTyped })
   const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'cap')
   const base = isHandedOff ? { phasesDone: seen.phasesDone, head: seen.head } : {}
   failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length }
@@ -2241,6 +2284,7 @@ const PICKED = {
   auto: 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
   new: 'dforge: the cockpit starts the new session once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
 }
+const OLD_CONTEXT = 'dforge: once your turn ends the cockpit settles with the owner the auto run that this checkout holds, then starts this one or says why not. End the turn now, in one line that says no more than that.'
 const MISSED_CONTEXT = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
 const MISSED = {
   auto: `Auto run not started: ${UNREAD} Start it with /dforge:cockpit run.`,
@@ -2249,11 +2293,12 @@ const MISSED = {
 
 /** The owner's word, carried out: a first start, Go on in its two forms, or the attended new session (D12, D14). */
 async function grant($: any, due: Wish, step: Step): Promise<void> {
-  ended = null
+  // The last turn of a run is still judged after a pick that starts and settles nothing (D7).
   const isOver = () => step.isOver
   const refuse = (why: string): void => {
     if (!isOver()) notStarted($, why)
   }
+  if (due.kind === 'nudge') return nudgeRun($, due, step)
   // A start is for the checkout the session stands in, whatever run it still holds (D16).
   const here = await currentRoot($)
   const isUnmade = 'from' in due && due.from === here
@@ -2271,7 +2316,11 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     await submit($, newSessionPrompt(due.plan))
     return
   }
-  if ('from' in due) return isUnmade ? refuse(NOT_MADE) : startRun($, here, due.plan, step)
+  if ('from' in due) {
+    if (isUnmade) return refuse(NOT_MADE)
+    // Only Auto run picked for this checkout touches the run it holds (D2, D3).
+    return due.isPicked && due.from === null ? startPicked($, here, due, step) : startRun($, here, due.plan, step)
+  }
 
   const at = due.root
   const before = await readRun($, at)
@@ -2300,7 +2349,9 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const isOther = isAnswered && before.sessions.length !== due.sessions
   if (isOther || (before.leftFiles === undefined && !isAnswered && !isHeld(before, at))) return refuse('its files are no longer as you were asked. Ask again.')
   const answered = isAnswered ? { ...before, leftFiles: due.left! } : before
-  const going = withOwnerEdits(answered, changes)
+  const edited = withOwnerEdits(answered, changes)
+  // The plan kept to follow the run stays the owner's to it, uncommitted or not (D2).
+  const going = edited.then === undefined ? edited : withThen(edited, edited.then)
   // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
   const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
@@ -2309,6 +2360,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance({ ...now, ownerFiles: going.ownerFiles }, { act: 'here' }, time) : undefined), PATIENT_WAITS)
     if (!isLive(run)) return
+    ended = null
     isResetTold = false
     leftList = null
     await showRun($, run)
@@ -2364,12 +2416,13 @@ async function permissionMode($: any): Promise<string | undefined> {
 const standsOf = (plan: PlanAt | null): string | null => (plan === null ? null : standsWords(placed(plan)))
 
 /** Why no run can start on a plan here, the permission mode aside; null when one can. */
-async function refusalOf($: any, at: string, path: string, plan: PlanAt | null): Promise<string | null> {
+async function refusalOf($: any, at: string, path: string, plan: PlanAt | null, isSetAside = false): Promise<string | null> {
   if (plan === null) return `${path} cannot be read.`
   // This session may still build in the checkout it left for this one.
   const other = held === null || held.root === at ? null : await readRun($, held.root)
   if (isLive(other)) return `The auto run is on: ${sessionWords(other)}.`
-  const run = await readRun($, at)
+  // The run the owner sets aside stands in no way (D2).
+  const run = isSetAside ? null : await readRun($, at)
   if (isLive(run)) return isHeld(run, at) ? `The auto run is on: ${sessionWords(run)}.` : 'A run is on in another session.'
   if (run?.state === 'stopped') return `The auto run of ${run.plan} is stopped: go on with it or dismiss it first.`
   return cannotRun({ ...placed(plan), isTerminal, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, building: buildingPhases(plan.plan.phases), blocker: await blockerAt($, at, plan) })
@@ -2408,10 +2461,10 @@ async function questionFacts($: any, path: string): Promise<QuestionFacts | null
   }
 }
 
-async function startRun($: any, at: string, path: string, step: Step): Promise<void> {
+async function startRun($: any, at: string, path: string, step: Step, old?: Old): Promise<void> {
   const isOver = () => step.isOver
   const plan = await planNow($, at, path)
-  const why = (await refusalOf($, at, path, plan)) ?? modeRefusal(await permissionMode($))
+  const why = (await refusalOf($, at, path, plan, old !== undefined)) ?? modeRefusal(await permissionMode($))
   if (isOver()) return
   if (plan === null || why !== null) return void notStarted($, why ?? '')
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
@@ -2421,15 +2474,29 @@ async function startRun($: any, at: string, path: string, step: Step): Promise<v
   const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
   // Claimed before the clear: two sessions that start at once make one run.
   let hasClaimed = false
-  const claimed = await changeRun(
-    $,
-    at,
-    (now, time) => {
-      hasClaimed = !isOver() && (now === null || now.state === 'finished')
-      return hasClaimed ? make(current, time) : undefined
-    },
-    PATIENT_WAITS,
-  )
+  let claimed = null as CockpitRun | null
+  if (old === undefined) {
+    claimed = await changeRun(
+      $,
+      at,
+      (now, time) => {
+        hasClaimed = !isOver() && (now === null || now.state === 'finished')
+        return hasClaimed ? make(current, time) : undefined
+      },
+      PATIENT_WAITS,
+    )
+  } else {
+    // The old record goes aside whole, and the new run claims the checkout, in one write (D2).
+    hasClaimed = await changeRuns($, (runs, time) => {
+      const now = checkedRun(runs[at], at, time)
+      if (isOver() || owed.has(at) || !isOldOne(now, old, at) || Object.hasOwn(runs, asideKey(at, old.plan))) return undefined
+      claimed = make(current, time)
+      return setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, claimed)
+    })
+    if (isOver()) return
+    if (!hasClaimed) return void $.ui.log(`the auto run of "${titleOf(plan.plan.title)}" was not started: the run this checkout held went on or changed meanwhile, so nothing was set aside.`)
+    $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of "${titleOf(plan.plan.title)}" starts.`)
+  }
   if (isOver()) return
   if (!hasClaimed || claimed === null) return void notStarted($, 'A run is on in another session.')
   const isOn = await nextSession($, isOver, {
@@ -2440,7 +2507,177 @@ async function startRun($: any, at: string, path: string, step: Step): Promise<v
     putBack: () => null,
     words: `Auto run not started: ${STORE_BUSY}`,
   })
-  if (!isOn && (await unclaim($, at, current, null))) await notStarted($, NOT_CLEARED)
+  if (isOn) return
+  // A refused clear leaves the checkout as it was: the old record back in its place.
+  if (await (old === undefined ? unclaim($, at, current, null) : putBackAside($, at, current, old.plan))) await notStarted($, NOT_CLEARED)
+}
+
+const titleOf = (title: string): string => String(withoutControls(title))
+type StartWish = Extract<Wish, { from: string | null }>
+
+/** Whether `run` is still the record the owner settled: its plan, session and count, stopped, or live in this session. */
+function isOldOne(run: CockpitRun | null, old: Pick<Old, 'plan' | 'owner' | 'sessions'>, at: string): run is CockpitRun {
+  return run !== null && run.plan === old.plan && run.owner === old.owner && run.sessions.length === old.sessions && (run.state === 'stopped' || (isLive(run) && isHeld(run, at)))
+}
+
+/** Whether a pick would be settled with the owner first: Auto run for this checkout, which holds a run of another plan, stopped or live here (D2). */
+async function holdsOld($: any, picked: { pick: string; plan: string; isWorktree: boolean }): Promise<boolean> {
+  if (picked.pick !== 'auto' || picked.isWorktree) return false
+  const at = await currentRoot($)
+  const run = await readRun($, at)
+  return run !== null && run.plan !== picked.plan && (run.state === 'stopped' || (isLive(run) && isHeld(run, at)))
+}
+
+/**
+ * Auto run picked for this checkout (D2, D3): the plan's own stopped run, or
+ * the one set aside, goes on; a run of another plan, stopped or live here, is
+ * settled with the owner first, and one whose plan is closed or reported is
+ * dismissed with no question.
+ */
+async function startPicked($: any, at: string, due: StartWish, step: Step): Promise<void> {
+  const isOver = () => step.isOver
+  if (due.old !== undefined) return settleOld($, at, due, due.old, step)
+  const [run, runs] = await Promise.all([readRun($, at), $.store.get('runs')])
+  if (isOver()) return
+  if (run?.state === 'stopped' && run.plan === due.plan) return goOnWith($, at, run, step)
+  if (run !== null && run.plan !== due.plan && (run.state === 'stopped' || (isLive(run) && isHeld(run, at)))) {
+    const old = await planNow($, at, run.plan)
+    if (isOver()) return
+    if (run.state !== 'stopped' || old === null || !(old.isClosed || old.hasReport)) return askAboutOld($, at, due, run, old)
+    const left = await changeRun($, at, now => (isOldOne(now, { ...run, sessions: run.sessions.length }, at) && now.state === 'stopped' ? null : undefined), PATIENT_WAITS)
+    if (isOver()) return
+    if (left !== null) return void $.ui.log(`the auto run of ${due.plan} was not started: the run this checkout holds went on or changed meanwhile.`)
+    $.ui.log(`the stopped auto run of "${titleOf(old.plan.title)}" was dismissed: its plan is ${old.isClosed ? 'closed' : 'verified'}.`)
+  }
+  if (Object.hasOwn(asideRuns(recordsFrom(runs), at), due.plan)) return takeUp($, at, due.plan, null, step)
+  return startRun($, at, due.plan, step)
+}
+
+/** Whether the cockpit's question about the checkout's run stands open. */
+let isAskingOld = false
+
+/** How many uncommitted files are the old run's own: the new plan's folder and the owner's files left out (D2). */
+async function oldFiles($: any, at: string, run: CockpitRun, plan: string): Promise<number> {
+  const files = await ownerFilesAt($, at, plan, run.leftFiles ?? [])
+  if (files === null) return 0
+  const isUnder = (path: string, list: readonly string[]) => list.some(one => one === path || (one.endsWith('/') && path.startsWith(one)))
+  return files.filter(path => (run.leftFiles === undefined ? !isUnder(path, run.ownerFiles) : isUnder(path, run.leftFiles))).length
+}
+
+/**
+ * Asks the owner what becomes of the checkout's run, once the turn is over
+ * (Owner choice 2): the question is the cockpit's own and stays open until it
+ * is answered or dismissed, outside any step. The answer comes back as a wish.
+ */
+async function askAboutOld($: any, at: string, due: StartWish, run: CockpitRun, old: PlanAt | null): Promise<void> {
+  if (isAskingOld) return
+  isAskingOld = true
+  try {
+    const [files, plan] = await Promise.all([oldFiles($, at, run, due.plan), planNow($, at, due.plan)])
+    const newTitle = plan === null ? due.plan : titleOf(plan.plan.title)
+    const oldTitle = old === null ? null : old.plan.title
+    const { question, options } = oldRunAsk(run, oldTitle, newTitle, await $.clock.now(), files)
+    void (async () => {
+      let answer: string | null = null
+      try {
+        answer = await $.ui.ask(question, { options, header: 'Auto run' })
+      } catch {
+        // Dismissed: nothing starts.
+      } finally {
+        isAskingOld = false
+      }
+      const act = answer === 'Set it aside' ? 'aside' : answer === 'Go on with it first' ? 'first' : null
+      if (act === null) return void $.ui.log(`the auto run of "${newTitle}" was not started: ${answer === null ? 'the question about the run this checkout holds was closed' : 'you picked Not now'}.`)
+      wish = { ...due, old: { plan: run.plan, title: oldTitle ?? run.plan, owner: run.owner, sessions: run.sessions.length, act } }
+      wake($)
+    })()
+  } catch (error) {
+    isAskingOld = false
+    throw error
+  }
+}
+
+/** The owner's answer about the checkout's run, carried out: set aside for the new plan, or gone on with first and the new plan kept to follow it (D2). */
+async function settleOld($: any, at: string, due: StartWish, old: Old, step: Step): Promise<void> {
+  const isOver = () => step.isOver
+  if (old.act === 'aside') {
+    const runs = recordsFrom(await $.store.get('runs'))
+    // The new plan has a run set aside itself: the two change places, and it goes on (D3).
+    if (Object.hasOwn(asideRuns(runs, at), due.plan)) return takeUp($, at, due.plan, old, step)
+    return startRun($, at, due.plan, step, old)
+  }
+  let isKept = false
+  const run = await changeRun(
+    $,
+    at,
+    now => {
+      isKept = !isOver() && isOldOne(now, old, at)
+      return isKept ? withThen(now!, due.plan) : undefined
+    },
+    PATIENT_WAITS,
+  )
+  if (isOver()) return
+  if (!isKept || run === null) return void $.ui.log(`the auto run of ${due.plan} was not started: the run this checkout holds went on or changed meanwhile.`)
+  $.ui.log(`the auto run of "${titleOf(old.title)}" goes on first; the auto run of ${due.plan} starts by itself once it finishes.`)
+  if (isLive(run)) return nudgeRun($, { root: at, owner: run.owner }, step, true)
+  return goOnWith($, at, run, step)
+}
+
+/** The run of `plan` set aside comes back to the checkout and goes on (D3); `old`, when the owner set the checkout's run aside for it, goes aside in its place. */
+async function takeUp($: any, at: string, plan: string, old: Old | null, step: Step): Promise<void> {
+  const isOver = () => step.isOver
+  let back = null as CockpitRun | null
+  const isTaken = await changeRuns($, (runs, time) => {
+    const now = checkedRun(runs[at], at, time)
+    const isFree = old === null ? now === null || now.state === 'finished' : isOldOne(now, old, at) && !Object.hasOwn(runs, asideKey(at, old.plan))
+    const record = runFrom(runs[asideKey(at, plan)], 0)
+    if (isOver() || owed.has(at) || !isFree || record === null) return undefined
+    back = record
+    const base = old === null || now === null ? runs : setAside({ ...runs, [at]: isLive(now) ? advance(now, { act: 'stop', kind: 'owner' }, time) : now }, at, record)
+    return takeBack(base, at, plan) ?? undefined
+  })
+  if (isOver()) return
+  if (!isTaken || back === null) return void $.ui.log(`the auto run of ${plan} was not taken up: the run this checkout holds went on or changed meanwhile.`)
+  if (old !== null) $.ui.log(`the auto run of "${titleOf(old.title)}" was set aside; the auto run of ${plan}, set aside before, goes on.`)
+  return goOnWith($, at, back, step)
+}
+
+/** A stopped run goes on in a fresh session, as Go on does (D3): when its files were never listed, the pane asks whose they are first. */
+async function goOnWith($: any, at: string, run: CockpitRun, step: Step): Promise<void> {
+  if (run.leftFiles !== undefined || isHeld(run, at)) return grant($, { kind: 'fresh', root: at, left: null, sessions: run.sessions.length }, step)
+  const said = await askForRun($).catch(() => `Auto run not started: ${STORE_BUSY}`)
+  $.ui.log(said === OPENED ? `the auto run of ${run.plan} goes on once you say in the cockpit whose its uncommitted files are.` : said)
+}
+
+/** Puts the record set aside back after a start that did not happen; false when the store would not have it, and the owner is told. */
+async function putBackAside($: any, at: string, claimer: string, plan: string): Promise<boolean> {
+  try {
+    await changeRuns($, runs => ((runs[at] as CockpitRun | undefined)?.owner === claimer ? (takeBack(runs, at, plan) ?? undefined) : undefined))
+    return true
+  } catch {
+    await notStarted($, STORE_BUSY)
+    return false
+  }
+}
+
+/** The run that waits for its owner goes on: the nudge their Go on sends (D6); `isAny` nudges a live run whatever it does. */
+async function nudgeRun($: any, due: { root: string; owner: string }, step: Step, isAny = false): Promise<void> {
+  const isOver = () => step.isOver
+  let isNudged = false
+  const run = await changeRun(
+    $,
+    due.root,
+    (now, time) => {
+      isNudged = !isOver() && isLive(now) && now.owner === due.owner && isHeld(now, due.root) && (isAny || now.waitingFor === 'you')
+      return isNudged ? advance(now!, { act: 'nudge' }, time) : undefined
+    },
+    PATIENT_WAITS,
+  )
+  if (!isNudged || !isLive(run) || isOver()) return
+  ended = null
+  hasOwnerTyped = false
+  await showRun($, run)
+  await drive($, NUDGE, isOver)
 }
 
 /** The session's state moved: a run waits on its owner, or goes on (R4). */
@@ -2496,6 +2733,12 @@ async function askForRun($: any): Promise<string> {
   // A run this session builds is on wherever the session stands; one that is over is its checkout's.
   const at = held !== null && isLive(await readRun($, held.root)) ? held.root : here
   const run = await readRun($, at)
+  // A run that waits for the owner who talked in its session: Go on sends the nudge (D6).
+  if (isLive(run) && isHeld(run, at) && run.state === 'waiting' && run.waitingFor === 'you') {
+    wish = { kind: 'nudge', root: at, owner: run.owner }
+    wake($)
+    return 'The auto run goes on.'
+  }
   let ask: CockpitAsk
   if (run?.state === 'stopped') {
     if (!isTerminal) return 'Only in the terminal.'
@@ -2648,7 +2891,7 @@ export const register: Register = on => {
     // A question asked before a resume, or before this load, still stands.
     if ((await awayNow($)).askedAt !== null) later($, () => keepCache($))
     later($, async () => {
-      if (Object.keys(recordsFrom(await $.store.get('runs'))).length === 0) return
+      if (Object.keys(ownRecords(recordsFrom(await $.store.get('runs')))).length === 0) return
       const id = await $.session.id()
       const at = await currentRoot($)
       await changeRun(
@@ -2872,7 +3115,7 @@ export const register: Register = on => {
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true, from: picked.isWorktree ? await currentRoot($) : null }
       const missed = missedPick(e, called.result)
       if (missed !== null) await $.ui.toast(MISSED[missed])
-      const said = picked !== null ? PICKED[picked.pick] : missed !== null ? MISSED_CONTEXT : null
+      const said = picked !== null ? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick]) : missed !== null ? MISSED_CONTEXT : null
       if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called
