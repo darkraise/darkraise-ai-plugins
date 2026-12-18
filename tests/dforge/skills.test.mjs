@@ -564,7 +564,7 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
   assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
-  assert.match(flatText('skills/verifying/SKILL.md'), /ask after the message how its branch lands[^.]*\. Write the message before the dialog, never the dialog in its place\. An auto run asks nothing, leaves the branch and says where it is/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask in the message's text, above `## Next`, how its branch lands[^.]*\. An auto run asks nothing, leaves the branch and says where it is/);
 });
 
 test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
@@ -1023,8 +1023,9 @@ test('ask 1: Verify ends the report and its message with `## Next`, from three s
   assert.match(four, /Verify starts none of them/);
   assert.match(four, /`## Next` has no `\?` outside backticks/);
   assert.match(four, /ask about each in the message, above `## Next`/);
-  assert.match(four, /ask after the message how its branch lands, in the host's question dialog, header `Land`/);
-  assert.match(four, /Write the message before the dialog, never the dialog in its place/);
+  // Two real Verifies went from the report straight to a `Land` dialog and wrote no message: the landing is asked in the text.
+  assert.match(four, /ask in the message's text, above `## Next`, how its branch lands: a merge, a pull request or leaving it; never in a dialog, which takes the message's place/);
+  assert.doesNotMatch(four, /header `Land`/);
 });
 
 test('ask 1: the template ends with `## Next`, and its example ending a last message is no handoff, stop or question', async () => {
@@ -1035,6 +1036,8 @@ test('ask 1: the template ends with `## Next`, and its example ending a last mes
   assert.ok(steps.length >= 1 && steps.length <= 3, `${steps.length} steps`);
   assert.match(steps[0], /^1\. \*\*Recommended:\*\* [^—]+ — [^·]+ · `[^`]+`$/);
   for (const line of steps.slice(1)) assert.match(line, /^\d\. [^—*]+ — [^·]+ · `[^`]+`$/);
+  // A real report copied the example's prompts: each is one of the forms §4 lists.
+  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+ with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
   const { decide, newRun } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
   const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
   const answer = `Every asked item is done and checked.\n\n## Next\n\n${steps.join('\n')}`;

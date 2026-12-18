@@ -94,11 +94,9 @@ note this work started from if there is one: the report says everything they did
 Their `.gitignore` goes too when no other note is there. A clean report, every
 asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
-plan was built on a `dforge/…` branch, ask after the message how its branch
-lands, in the host's question dialog, header `Land`, options a merge, a pull
-request, leaving the branch; with no dialog, in the message above `## Next`.
-Write the message before the dialog, never the dialog in its place. An auto
-run asks nothing, leaves the branch and says where it is. On their
+plan was built on a `dforge/…` branch, ask in the message's text, above
+`## Next`, how its branch lands: a merge, a pull request or leaving it; never
+in a dialog, which takes the message's place. An auto run asks nothing, leaves the branch and says where it is. On their
 answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself,
 `ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
 plan's ignored files.
