@@ -943,7 +943,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   for (const rel of ['skills/planning/worktree.md', 'skills/handoff/reconcile.md']) assert.match(flatText(rel), /an old plan's file name without `\.md`/, rel);
   // A session told to merge may read the plan and load no skill: the plan says it too.
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
-  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, accepting, closing or merging any piece of work in a project that uses dforge - /);
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
@@ -1018,8 +1018,8 @@ test('ask 1: Verify ends the report and its message with `## Next`, from three s
   assert.match(four, /End the report and the message with `## Next`/);
   const sources = ['what only the owner can settle to close the plan', 'a fix worth making before it lands', 'the next piece'].map(source => four.indexOf(source));
   assert.ok(sources.every(at => at >= 0) && sources[0] < sources[1] && sources[1] < sources[2], `the sources in order: ${sources}`);
-  assert.match(four, /the recommended one first, marked `\*\*Recommended:\*\*`, and at most two others/);
-  assert.match(four, /the exact prompt or command that starts it, in backticks/);
+  // One real Verify read no template and wrote bullets with no why: the shape is in §4's own words.
+  assert.match(four, /a numbered list, not bullets, of at most three lines, the recommended one first, each `<n>\. <step> — <why> · ` and then the exact prompt or command that starts it, in backticks; the first step begins `\*\*Recommended:\*\*`/);
   assert.match(four, /Verify starts none of them/);
   assert.match(four, /`## Next` has no `\?` outside backticks/);
   assert.match(four, /ask about each in the message, above `## Next`/);
@@ -1050,6 +1050,8 @@ test('ask 1: the README says Verify gives the next step', () => {
 });
 
 test('ask 2: the Build row of using-dforge sends an approved plan to planning §5', () => {
+  // Three real sessions told only that a plan is approved loaded no skill: the description is what they see.
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /, and before asking how an approved plan is built - /);
   assert.match(read('skills/using-dforge/SKILL.md'), /^\| Build \| the plan is approved \| dforge:planning §5 asks how, then the rules below \|$/m);
 });
 

@@ -76,10 +76,10 @@ demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
 accepted: ask about each in the message, above `## Next`.
 
-End the report and the message with `## Next`: steps, the recommended one first,
-marked `**Recommended:**`, and at most two others, as the template shows; each
-the step, why in a clause, and the exact prompt or command that starts it, in
-backticks. Draw them, in this order, from what only the owner can settle to close the plan (a gap or not
+End the report and the message with `## Next`: a numbered list, not bullets, of
+at most three lines, the recommended one first, each `<n>. <step> — <why> · `
+and then the exact prompt or command that starts it, in backticks; the first
+step begins `**Recommended:**`. Draw them, in this order, from what only the owner can settle to close the plan (a gap or not
 verified row, an `Owner choice`, how a `dforge/…` branch lands); a fix worth
 making before it lands (a confirmed Low that changes what the owner sees or
 reads); the next piece (the design's next roadmap part, another open plan or
