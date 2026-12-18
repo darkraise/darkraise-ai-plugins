@@ -564,7 +564,7 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
   assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
-  assert.match(flatText('skills/verifying/SKILL.md'), /ask then how its branch lands; an auto run asks nothing, leaves the branch and says where it is/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask after the message how its branch lands[^.]*\. An auto run asks nothing, leaves the branch and says where it is/);
 });
 
 test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
@@ -1009,4 +1009,41 @@ test('the README says what the folder, the branch and the line are', () => {
   const text = flatText('README.md');
   for (const words of ['`docs/dforge/work`', '`design.md`', '`**Branch:**`', 'until you write or answer', 'is being built in this checkout']) assert.ok(text.includes(words), words);
   assert.doesNotMatch(text, /it writes no document|until you write again/);
+});
+
+// ---- The next step after a plan's run (suggest-next-step) ----
+
+test('ask 1: Verify ends the report and its message with `## Next`, from three sources in order, and starts none of it', () => {
+  const four = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
+  assert.match(four, /End the report and the message with `## Next`/);
+  const sources = ['what only the owner can settle to close the plan', 'a fix worth making before it lands', 'the next piece'].map(source => four.indexOf(source));
+  assert.ok(sources.every(at => at >= 0) && sources[0] < sources[1] && sources[1] < sources[2], `the sources in order: ${sources}`);
+  assert.match(four, /the recommended one first, marked `\*\*Recommended:\*\*`, and at most two others/);
+  assert.match(four, /the exact prompt or command that starts it, in backticks/);
+  assert.match(four, /Verify starts none of them/);
+  assert.match(four, /`## Next` has no `\?` outside backticks/);
+  assert.match(four, /ask about each in the message, above `## Next`/);
+  assert.match(four, /ask after the message how its branch lands, in the host's question dialog, header `Land`/);
+});
+
+test('ask 1: the template ends with `## Next`, and its example ending a last message is no handoff, stop or question', async () => {
+  const template = read('skills/verifying/report-template.md');
+  const next = template.split('\n## Next\n')[1];
+  assert.ok(next !== undefined && !next.includes('\n## '), '`## Next` is the last section');
+  const steps = next.split('\n').filter(line => /^\d\. /.test(line));
+  assert.ok(steps.length >= 1 && steps.length <= 3, `${steps.length} steps`);
+  assert.match(steps[0], /^1\. \*\*Recommended:\*\* [^—]+ — [^·]+ · `[^`]+`$/);
+  for (const line of steps.slice(1)) assert.match(line, /^\d\. [^—*]+ — [^·]+ · `[^`]+`$/);
+  const { decide, newRun } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
+  const answer = `Every asked item is done and checked.\n\n## Next\n\n${steps.join('\n')}`;
+  const run = newRun({ plan: 'docs/dforge/work/2026-05-02-0930-export/plan.md', owner: 's1', now: 0, planned: 1, phasesDone: 1, head: 'aaa', ownerFiles: [] });
+  const step = decide(run, { reason: 'answer', answer, hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, head: 'aaa' });
+  assert.ok(!['relay', 'stop'].includes(step.act), `read as ${JSON.stringify(step)}`);
+  assert.equal(asksOwner(answer), false, 'no question to the owner');
+  assert.equal(asksOwner(next), false, 'the section as written asks nothing');
+});
+
+test('ask 1: the README says Verify gives the next step', () => {
+  assert.match(flatText('README.md'), /\| Verify \| `dforge:verifying` \| [^|]*, and the next step, with the prompt that starts it\. \|/);
 });
