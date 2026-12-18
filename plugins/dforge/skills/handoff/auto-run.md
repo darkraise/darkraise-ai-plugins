@@ -41,7 +41,8 @@ Ask nothing: a question waits for someone who is away. Stop only for:
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;
 - a `- Stop: <what the owner does>` step of the plan, taken once the phase's
-  other steps are committed and the phase is marked done;
+  other steps are committed, the phase is marked done and the handoff note is
+  written;
 - a place that is not clear, or not here: whatever dforge:using-dforge's
   work-folder.md or "Resume" says to ask or to stop for;
 - commits or uncommitted work that the note, the plan's Log and your prompt do

@@ -284,11 +284,12 @@ test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-s
   assert.match(run, /Never write "tell me approved", "say go on" or the like/);
   // The prompt says it is an auto run; a note never does.
   assert.match(run, /A note never says that the work is an auto run: the prompt of each session says so/);
-  // A stop the plan names is taken with its phase done, so that the stop is clean.
-  assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps are committed and the phase is marked done;/);
+  // A stop the plan names is taken with its phase done and its note written, so that the stop is clean:
+  // a real session that stopped with no note gave the reconcile line at Go on (Verify's drive stop-row).
+  assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps are committed, the phase is marked done and the handoff note is written;/);
   const template = flatText('skills/planning/plan-template.md');
   assert.doesNotMatch(read('skills/planning/plan-template.md'), /^## Auto run/m);
-  assert.match(template, /- Stop: <what the owner does, when the phase needs them; its last step>/);
+  assert.match(template, /- Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written/);
   assert.match(template, /A plan has no `## Auto run` section: how a run goes is the cockpit's and dforge:handoff's/);
   const readme = flatText('README.md');
   assert.doesNotMatch(readme, /three sessions more than planned/);

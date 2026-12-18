@@ -30,7 +30,7 @@
 Delivers: asked <n>, … · Changes: <files or areas>
 - <step>
 - Check: `<the short command or screenshot that ends the phase>`
-- Stop: <what the owner does, when the phase needs them; its last step>
+- Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written
 
 ### Phase 2: <name>
 …
