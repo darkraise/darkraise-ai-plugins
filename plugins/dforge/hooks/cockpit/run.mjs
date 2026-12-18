@@ -131,6 +131,7 @@ export function decide(run, seen) {
     if (!isOnward) return { act: 'stop', kind: 'progress' };
     return run.sessions.length >= run.cap ? { act: 'stop', kind: 'cap' } : { act: 'relay' };
   }
+  if (seen.isOwnerTurn) return { act: 'wait' };
   return run.nudged ? { act: 'stop', kind: 'lines' } : { act: 'nudge' };
 }
 
@@ -150,10 +151,13 @@ export function advance(run, step, now, at = {}) {
   if (step.act === 'finish') return without({ ...stamped, ...RUNNING, state: 'finished' });
   if (step.act === 'stop') {
     const { act, ...why } = step;
-    return without({ ...stamped, ...RUNNING, state: 'stopped', ...why });
+    // Your own stop drops the plan that was to follow it (D2).
+    return without({ ...stamped, ...RUNNING, state: 'stopped', ...why, ...(step.kind === 'owner' ? { then: undefined } : {}) });
   }
+  if (step.act === 'wait') return without({ ...stamped, ...RUNNING, state: 'waiting', waitingFor: 'you' });
   if (step.act === 'retry') return { ...stamped, retries: run.retries + 1 };
-  if (step.act === 'nudge') return { ...stamped, retries: 0, nudged: true };
+  // A nudge also ends a wait for the owner: their Go on sends it (D6).
+  if (step.act === 'nudge') return without({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, nudged: true });
   if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined() });
   if (step.act === 'fresh') {
     const cap = run.kind === 'cap' ? run.cap + MORE_SESSIONS : run.cap;
@@ -410,4 +414,129 @@ export function statusText(run, choices, now, retryAt = null) {
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;
+}
+
+// The Build question, checked before the owner sees it (plan 2026-12-18-1153-auto-run-start, D1).
+const START_PICKS = ['auto', 'new'];
+const PLAN_IN = /docs\/dforge\/(?:plans\/[^/\s`"'*]+\.md|work\/(?!\.+\/)[^/\s`"'*]+\/plan\.md)/;
+const isStartDialog = input => (input?.questions ?? []).some(one => one.header === 'Build' || (one.options ?? []).some(option => START_PICKS.includes(pickOf(option.label))));
+
+/** The plan a start dialog names, anywhere in its questions; null for any other dialog, and for one that names none. */
+export function questionPlan(input) {
+  if (!isStartDialog(input)) return null;
+  for (const one of input.questions) {
+    const found = PLAN_IN.exec(String(one.question ?? '').replace(/\\/g, '/'));
+    if (found) return found[0];
+  }
+  return null;
+}
+
+// Whether startPick reads the dialog, whatever is picked in it.
+function isReadable(input) {
+  const asked = buildQuestion(input);
+  const path = asked && /^How should [`"']?(.+?)[`"']? be built\?$/.exec(asked.question.trim())?.[1].replace(/\\/g, '/');
+  if (!path || !PLAN_PATH.test(path)) return false;
+  const where = input.questions.find(one => one.header === 'Where');
+  return where === undefined || (where.options ?? []).every(option => Object.hasOwn(PLACES, labelOf(option.label)));
+}
+
+const quoted = labels => labels.map(label => `"${label}"`).join(labels.length === 2 ? ' and ' : ', ').replace(/, ([^,]+)$/, ' and $1');
+const labelsIn = input => new Set((input?.questions ?? []).flatMap(one => (one.options ?? []).map(option => labelOf(option.label))));
+
+/**
+ * A start dialog that offers what the cockpit cannot carry out (D1): the deny
+ * that sends it back, with the exact dialog to ask instead; null when it
+ * passes. `denials` is how often this plan's dialog was sent back in the turn:
+ * the third one passes as it is (F23).
+ */
+export function checkQuestion(input, facts, denials = 0) {
+  const path = questionPlan(input);
+  if (path === null || denials >= 2) return null;
+  const sentBack = words => ({ deny: `dforge sent this question back: ${words}` });
+  if (facts.approved === null) return sentBack(`${path} is not approved: write its **Approved:** line first, then ask it again.`);
+  const offered = labelsIn(input);
+  const offers = label => offered.has(label);
+  const noBuild = cannotBuild({ ...facts, path, blocker: null });
+  const noRun = noBuild ?? (facts.hasReport ? 'It has a report.' : facts.aside ? null : cannotRun({ ...facts, path, isTerminal: true, blocker: null }));
+  const inTheWay = noBuild !== null ? null : facts.blocker !== null ? `"${withoutControls(facts.blocker)}" is being built in this checkout.` : facts.liveElsewhere !== null ? `An auto run of "${withoutControls(facts.liveElsewhere)}" is on in another session in this checkout.` : null;
+  const startsAny = offers('Auto run') || offers('New session');
+  const where = input.questions.find(one => one.header === 'Where');
+  const whereLabels = new Set((where?.options ?? []).map(option => labelOf(option.label)));
+  const isWayOut = where !== undefined && whereLabels.size === 2 && whereLabels.has('New worktree') && whereLabels.has('Not now');
+  const isUnreadable = startsAny && !isReadable(input);
+  const whys = [];
+  if (isUnreadable) whys.push('the cockpit reads only the words below.');
+  if (noRun !== null && offers('Auto run')) whys.push(`Auto run cannot start: ${noRun}`);
+  if (noBuild !== null && offers('New session')) whys.push(`No session can build it here: ${noBuild}`);
+  if (inTheWay !== null && startsAny && !isWayOut) whys.push(inTheWay);
+  if (whys.length === 0) return null;
+  const picks = noBuild !== null ? ['This session', 'Not now'] : noRun !== null ? ['This session', 'New session'] : LABELS_OF_BUILD;
+  const rows = [`- Header "Build", the question "How should ${path} be built?", the options ${quoted(picks)}${picks === LABELS_OF_BUILD ? ' with their descriptions from dforge:planning §5, the recommended one first.' : `; the description of "This session" says why there is no "Auto run": ${noRun}`}`];
+  if (noBuild === null && inTheWay !== null) rows.push(`- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options "New worktree" and "Not now", nothing else.`);
+  else if (noBuild === null && !facts.isLinked) rows.push(`- Header "Where", the question "Where should ${path} be built?", the options "This checkout" and "New worktree".`);
+  if (isUnreadable) rows.push(`A reason of yours goes in the "Auto run" option's description, never in the question.`);
+  return sentBack(`${whys.join(' ')} Ask it again at once as below, with no word of it to the owner.\n${rows.join('\n')}`);
+}
+const LABELS_OF_BUILD = ['Auto run', 'This session', 'New session'];
+
+/** A plan path's count of dialogs sent back in this turn: one more when this one was, none when it passed. */
+export function countDenials(counts, path, isDenied) {
+  const { [path]: was = 0, ...rest } = counts;
+  return isDenied ? { ...rest, [path]: was + 1 } : rest;
+}
+
+// The old run in this checkout, settled after the pick by the cockpit's own question (D2).
+const shortTitle = title => withoutControls(title).split(':')[0].trim();
+const fileWords = n => `${n} uncommitted ${n === 1 ? 'file' : 'files'}`;
+
+/**
+ * The cockpit's question about the run this checkout holds, asked once Auto
+ * run is picked for another plan: `oldTitle` null when its plan cannot be read,
+ * `files` the uncommitted files that stay its own.
+ */
+export function oldRunAsk(run, oldTitle, newTitle, now, files = 0) {
+  const isLive = run.state === 'running' || run.state === 'waiting';
+  const name = oldTitle === null ? run.plan : `"${withoutControls(oldTitle)}"`;
+  const short = oldTitle === null ? pieceName(run.plan) : shortTitle(oldTitle);
+  const next = `"${withoutControls(newTitle)}"`;
+  const state = isLive ? `is on in this session, ${sessionWords(run)}` : run.kind === 'owner' ? 'was stopped by you' : `stopped: ${stopWords(run, now).replace(/\.$/, '')}`;
+  const opening = `The auto run of ${name} ${state}${oldTitle === null ? '; its plan cannot be read here.' : '. Its plan stays open.'}`;
+  const keeps = `${short} keeps its run${files > 0 ? ` and its ${fileWords(files)}` : ''} and goes on when you pick Auto run for it.`;
+  const aside = isLive ? `Set it aside: it stops, and ${next} starts once this turn ends; ${keeps}` : `Set it aside: ${next} starts now; ${keeps}`;
+  const first = `Go on with it first: it goes on ${isLive ? 'here once this turn ends' : 'now'}, and ${next} starts by itself once it finishes.`;
+  return { question: `${opening} ${aside} ${first}`, options: ['Set it aside', 'Go on with it first', 'Not now'] };
+}
+
+/** Go on with it first: the run keeps the plan that starts once it finishes, and that plan's own files are the owner's to it. */
+export function withThen(run, plan) {
+  const { folder, isOld } = placeOf(plan);
+  return { ...run, then: plan, ownerFiles: [...run.ownerFiles, isOld ? plan : `${folder}/`] };
+}
+
+/** The plan that starts now that this run finished; null for none. */
+export const dueThen = run => (run.state === 'finished' ? (run.then ?? null) : null);
+
+// A run set aside lives in the same `runs` value, under its root and plan (D2).
+const ASIDE = '#aside:';
+export const asideKey = (root, plan) => `${root}${ASIDE}${plan}`;
+
+/** The records of `runs` by root, the ones set aside left out: what every reader of runs goes by. */
+export const ownRecords = runs => Object.fromEntries(Object.entries(runs).filter(([key]) => !key.includes(ASIDE)));
+
+/** The runs set aside in a checkout, by plan. */
+export const asideRuns = (runs, root) =>
+  Object.fromEntries(Object.entries(runs).filter(([key]) => key.startsWith(`${root}${ASIDE}`)).map(([key, record]) => [key.slice(root.length + ASIDE.length), record]));
+
+/** The run at `root` set aside whole, its `then` dropped, and `next` in its place. */
+export function setAside(runs, root, next) {
+  const { then, ...old } = runs[root];
+  return { ...runs, [asideKey(root, old.plan)]: old, [root]: next };
+}
+
+/** The run of `plan` set aside, back at `root`; null when none is. */
+export function takeBack(runs, root, plan) {
+  const key = asideKey(root, plan);
+  if (!Object.hasOwn(runs, key)) return null;
+  const { [key]: record, ...rest } = runs;
+  return { ...rest, [root]: record };
 }

@@ -15,9 +15,11 @@ export type Seen = {
   isMoved: boolean
   phasesDone: number
   head: string | null
+  /** The turn answered a prompt the owner typed: it is never nudged (D6). */
+  isOwnerTurn?: boolean
 }
 export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true }
-export type Step = { act: 'finish' | 'relay' | 'nudge' } | { act: 'retry'; wait: number } | Stop
+export type Step = { act: 'finish' | 'relay' | 'nudge' | 'wait' } | { act: 'retry'; wait: number } | Stop
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
 
 export const STALE_MS: number
@@ -61,3 +63,16 @@ export function sessionWords(run: Run): string
 export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number, retryAt?: number | null): string
+/** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside. */
+export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean }
+export function questionPlan(input: unknown): string | null
+export function checkQuestion(input: unknown, facts: QuestionFacts, denials?: number): { deny: string } | null
+export function countDenials(counts: Readonly<Record<string, number>>, path: string, isDenied: boolean): Record<string, number>
+export function oldRunAsk(run: Run, oldTitle: string | null, newTitle: string, now: number, files?: number): { question: string; options: string[] }
+export function withThen(run: Run, plan: string): Run
+export function dueThen(run: Run): string | null
+export function asideKey(root: string, plan: string): string
+export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string, T>
+export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
+export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run): Record<string, unknown>
+export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string): Record<string, unknown> | null
