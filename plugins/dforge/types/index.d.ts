@@ -56,6 +56,8 @@ export type CockpitAsk = {
   unlisted: string[] | null
   /** How many files each folder in it holds that is too big to list. */
   folders: Record<string, number>
+  /** Why the last press in it started nothing, shown as its last row until the next press (D4); absent when none. */
+  notStarted?: string
 }
 
 /** A choice an auto run took for the owner, as the plan's Log names it. */
@@ -188,7 +190,7 @@ export type CockpitRun = {
   /** When that session last said it is there. */
   stampedAt: number
   state: 'running' | 'waiting' | 'stopped' | 'finished'
-  /** What a waiting run waits for, in the engine's words. */
+  /** What a waiting run waits for, in the engine's words, or `you` when the owner talks in its session (D6). */
   waitingFor?: string
   kind?: CockpitRunStop
   /** The session's own reason, cut and cleaned: shown, never put in a prompt. */
@@ -212,6 +214,12 @@ export type CockpitRun = {
   ownerFiles: string[]
   retries: number
   nudged: boolean
+  /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
+  then?: string
+  /** The commit a run set aside was set aside at: kept under its aside key alone (D2). */
+  asideAt?: string
+  /** A run taken back from aside, until its next session: its own commits, after `from` up to `to`; those after `to` are another plan's (D2). */
+  back?: { from: string | null; to: string }
 }
 
 /** The repository's auto run as the pane draws it. */
@@ -266,6 +274,7 @@ declare module 'claude-code' {
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
+      aside: Record<string, CockpitRun>
     }
   }
 }

@@ -27,16 +27,15 @@ lines.
   yet goes to dforge:brainstorming first; after it, start from its `design.md`,
   and set its `**Status:**`: `planned — plan.md`, or as "The status" there says.
   Nothing in the plan that no item asks for; no item without a phase.
-- **Design decisions.** Each with your recommendation and its reason. Name the
-  honest constraints (what the tools or APIs cannot do) here, not after the
-  build.
+- **Design decisions.** Each with your recommendation and its reason. Name what
+  the tools or APIs cannot do here, not after the build.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and the
   check that ends it, of a minute at most.
 - **Sessions.** Group the phases into sessions, each small enough to read,
-  build and check in a fresh context; Verify is often one of its own. A session
-  ends with a handoff note (dforge:handoff).
+  build and check in a fresh context and ended by a handoff note
+  (dforge:handoff); Verify is often one of its own.
   Propose `phases 2-4 in parallel` only where dforge:using-dforge's
   parallel.md, "When", allows it.
 - **Acceptance.** One line per asked item: how the finished result will show it
@@ -53,7 +52,7 @@ the plan.
 
 Review the plan before the owner sees it. Dispatch one reviewer
 (`dforge:judge-fable`) with the plan's path and [panel.md](panel.md), naming
-the lenses it reads the plan through, one after another: `requirements`,
+the lenses it reads the plan through in turn: `requirements`,
 `design`, `feasibility`, `verification`, plus `risk` when the work touches
 security, data, money or a migration, and `ui` when it has a user interface.
 Where the host has no such agent, read [no-agents.md](no-agents.md).
@@ -80,10 +79,10 @@ the plan?" Approval covers the whole plan; record it as `**Approved:** <date>`.
 
 ## 5. How to build it
 
-Once the plan is approved, ask one question before any build work, in the
-host's question dialog: header `Build`, the question `How should <the plan's
-path> be built?`, and these options, each with the whole text below as its
-description, no clause left out:
+Once the plan is approved, ask before any build work, in the host's dialog:
+header `Build`, the question `How should <the plan's path> be built?` and no
+other word, and these options, each with the whole text below as its
+description:
 
 - `Auto run`: fresh sessions one after another to the verification report,
   with no more questions. Its rules are never to push or merge, and to take
@@ -102,14 +101,15 @@ another plan is in the way (work-folder.md, "Start a build"), say which and offe
 nothing starts. For a worktree take the steps of [worktree.md](worktree.md) first.
 
 Put the recommended one first: `Auto run` for a plan of more than one session,
-else `This session`. The text says nothing of the handoff limit: every session
-finds it by itself.
+else `This session`. The text says nothing of the handoff limit.
 
 The cockpit carries out `Auto run` and `New session`, and says so in a line
-under this skill: after either answer, end the turn. Without the cockpit's
-line, leave `Auto run` out, and on `New session` give the owner `Build <the
-plan's path> (dforge:using-dforge).` to start it with. On `This session`, and
-where nothing can be asked, build under the rules in dforge:using-dforge.
+under this skill. Ask a dialog it sends back again at once, as its words say.
+After either answer, say in one line what its note says, then end the turn.
+Without the cockpit's line, leave `Auto run` out, and on `New session` give the
+owner `Build <the plan's path> (dforge:using-dforge).` to start it with. On
+`This session`, and where nothing can be asked, build under the rules in
+dforge:using-dforge.
 
 ## Red flags
 
