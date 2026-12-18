@@ -64,15 +64,22 @@ export function runFrom(value, now) {
     Array.isArray(value.ownerFiles);
   if (!isSound) return null;
   const isLive = value.state === 'running' || value.state === 'waiting';
-  return isLive && now - value.stampedAt > STALE_MS ? { ...value, state: 'stopped', kind: 'closed' } : value;
+  const isStale = now - value.stampedAt > STALE_MS;
+  if (isLive && isStale) return { ...value, state: 'stopped', kind: 'closed' };
+  // A wait its session no longer stamps promises nothing: a plain stop (plan 2026-12-18-2202-cockpit-run-stops, D7).
+  if (value.state === 'stopped' && value.auto === true && isStale) {
+    const { auto, waitsIn, ...plain } = value;
+    return plain;
+  }
+  return value;
 }
 
 /** Whether a stopped run's last turn still runs in the session that holds it, by what that session last said. */
 export const isTurnElsewhere = (run, now) => run.state === 'stopped' && run.isTurnOn === true && now - run.stampedAt <= STALE_MS;
 
-/** The usage window that is full, the one that resets last when several are; null when none is. */
-export function fullLimit(limits) {
-  const full = limits.filter(one => one.percent >= 100).sort((a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0));
+/** The usage window that is full, the one that resets last when several are; null when none is. A window whose reset is past at `now` is full no more (D7, F2). */
+export function fullLimit(limits, now = -Infinity) {
+  const full = limits.filter(one => one.percent >= 100 && !(typeof one.resetsAt === 'number' && one.resetsAt <= now)).sort((a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0));
   return full.length === 0 ? null : { kind: full[0].kind, resetsAt: full[0].resetsAt };
 }
 
@@ -108,6 +115,18 @@ const MOVED = { act: 'stop', kind: 'moved' };
 /** Hand-offs in a row that finish no phase, and Verify's hand-offs without its report, after which a run stops (D5). */
 const STILL_SESSIONS = 2;
 const VERIFY_SESSIONS = 3;
+/** The plan's own usage windows: a run waits for their reset by itself, once (D7). A spend limit is never waited out. */
+const WAITED = ['five_hour', 'seven_day'];
+const CONTEXT_EXCEEDED = 'model_context_window_exceeded';
+
+// A full limit stops the run; it waits for a reset ahead of the plan's own windows, one not taken up already (D7).
+function limitStop(run, { kind, resetsAt }) {
+  const isWaited = WAITED.includes(kind) && typeof resetsAt === 'number' && !(resetsAt <= (run.takenUp ?? -Infinity));
+  return { act: 'stop', kind: 'limit', limit: kind, resetsAt, ...(isWaited ? { auto: true } : {}) };
+}
+
+// A full context: once since the last hand-off a fresh session goes on by itself, twice it is the owner's (D8).
+const contextStop = run => (run.renewed === true ? { act: 'stop', kind: 'context' } : { act: 'stop', kind: 'context', auto: true });
 
 // A hand-off that moved something: how far the run went (D5). Nothing new is a stop of its own.
 function onward(run, seen) {
@@ -128,10 +147,12 @@ export function decide(run, seen) {
   if (seen.hasReport) return { act: 'finish' };
   if (seen.reason === 'aborted') return { act: 'stop', kind: 'interrupted' };
   if (seen.reason === 'refusal') return { act: 'stop', kind: 'refused' };
+  // A step stopped by a full window, or a request refused at 95 % of it (D8, F5).
+  const isFull = seen.stopReason === CONTEXT_EXCEEDED || (seen.reason !== 'answer' && seen.failure === 'invalid_request' && seen.isContextFull);
   if (seen.reason !== 'answer') {
-    if (seen.limit !== null) return { act: 'stop', kind: 'limit', limit: seen.limit.kind, resetsAt: seen.limit.resetsAt };
-    if (seen.isContextFull) return { act: 'stop', kind: 'context' };
+    if (seen.limit !== null) return limitStop(run, seen.limit);
     if (seen.isMoved) return MOVED;
+    if (isFull) return contextStop(run);
     const wait = RETRY_WAITS[run.retries];
     return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
   }
@@ -146,12 +167,13 @@ export function decide(run, seen) {
     if (!isOnward) return { act: 'stop', kind: 'progress' };
     return onward(run, seen);
   }
+  if (isFull) return contextStop(run);
   if (seen.isOwnerTurn) return { act: 'wait' };
   return run.nudged ? { act: 'stop', kind: 'lines' } : { act: 'nudge' };
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
 const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
@@ -166,19 +188,23 @@ export function advance(run, step, now, at = {}) {
   if (step.act === 'finish') return without({ ...stamped, ...RUNNING, state: 'finished' });
   if (step.act === 'stop') {
     const { act, ...why } = step;
+    // A stop the cockpit carries on by itself knows when it was made, and a wait the session that stamps it (D6, D7); a full context, that it was renewed (D8).
+    const auto = step.auto === true ? { stoppedAt: now, ...(step.kind === 'limit' ? { waitsIn: run.owner } : {}), ...(step.kind === 'context' ? { renewed: true } : {}) } : {};
     // Your own stop drops the plan that was to follow it (D2).
-    return without({ ...stamped, ...RUNNING, state: 'stopped', ...why, ...(step.kind === 'owner' ? { then: undefined } : {}) });
+    return without({ ...stamped, ...RUNNING, state: 'stopped', ...why, ...auto, ...(step.kind === 'owner' ? { then: undefined } : {}) });
   }
   if (step.act === 'wait') return without({ ...stamped, ...RUNNING, state: 'waiting', waitingFor: 'you' });
   if (step.act === 'retry') return { ...stamped, retries: run.retries + 1 };
   // A nudge also ends a wait for the owner: their Go on sends it (D6).
   if (step.act === 'nudge') return without({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, nudged: true });
-  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), still: step.still, after: step.after });
-  // The owner's Go on: they have looked, so the counts of sessions with nothing done start again (D8b).
-  const looked = { still: undefined, after: undefined };
+  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), still: step.still, after: step.after, renewed: undefined });
+  // The owner's Go on: they have looked, so the counts of sessions with nothing done start again (D8b). The cockpit's own keeps them.
+  const looked = step.isAuto === true ? {} : { still: undefined, after: undefined, renewed: undefined };
   if (step.act === 'fresh') {
     const cap = run.kind === 'cap' ? run.cap + MORE_SESSIONS : run.cap;
-    return without({ ...stamped, ...RUNNING, ...looked, owner: at.session, sessions: joined(), cap });
+    // A limit is taken up once: the record keeps its reset through the run (D7).
+    const taken = step.isAuto === true && run.kind === 'limit' && typeof run.resetsAt === 'number' ? { takenUp: run.resetsAt } : {};
+    return without({ ...stamped, ...RUNNING, ...looked, ...taken, owner: at.session, sessions: joined(), cap });
   }
   return without({ ...stamped, ...RUNNING, ...(step.act === 'here' ? looked : {}) });
 }
@@ -404,16 +430,27 @@ const STOPS = {
 // Which progress stop it was (D5).
 const PROGRESS = { still: 'two sessions in a row finished no phase', verify: 'Verify handed off three times without its report' };
 
+const limitName = run => LIMITS[run.limit] ?? 'usage limit';
+
 /** Why a run stopped, in one line; a limit counts down to its reset. */
 export function stopWords(run, now) {
   if (run.kind === 'session') return run.reason;
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
-  const name = LIMITS[run.limit] ?? 'usage limit';
+  const name = limitName(run);
   if (typeof run.resetsAt !== 'number') return `${name} reached`;
-  if (run.resetsAt <= now) return `the ${name} has reset`;
+  if (run.resetsAt <= now) return `${name} reached, has reset`;
   return `${name} reached, resets in ${duration(run.resetsAt - now) || 'under a minute'}`;
 }
+
+/** Whether a stopped run waits for a usage limit's reset, to go on by itself (D7). */
+export const isLimitWait = run => run.state === 'stopped' && run.kind === 'limit' && run.auto === true && typeof run.resetsAt === 'number';
+
+/** A wait's two halves: what it waits for, and when it goes on (D7). */
+export const limitWaitWords = (run, now) => [`waits for the ${limitName(run)}`, `goes on by itself in ${duration(run.resetsAt - now) || 'under a minute'}`];
+
+/** The line the owner reads once a limit has reset and the run is theirs to go on with (D7). */
+export const resetWords = run => `The ${limitName(run)} has reset: go on with /dforge:cockpit run`;
 
 /** What a waiting run waits for. */
 export const waitWords = run => WAITS[run.waitingFor] ?? 'a dialog is open';
@@ -441,6 +478,7 @@ export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 export function statusText(run, choices, now, retryAt = null, then = null) {
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
+  if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
   if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
@@ -561,7 +599,8 @@ export const asideRuns = (runs, root) =>
 
 /** The run at `root` set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
 export function setAside(runs, root, next, head = null) {
-  const { then, ...old } = runs[root];
+  // A wait set aside is not taken up (D7): it is a plain stop.
+  const { then, auto, waitsIn, ...old } = runs[root];
   return { ...runs, [asideKey(root, old.plan)]: head === null ? old : { ...old, asideAt: head }, [root]: next };
 }
 
