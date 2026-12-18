@@ -97,7 +97,8 @@ owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
 plan was built on a `dforge/…` branch, ask after the message how its branch
 lands, in the host's question dialog, header `Land`, options a merge, a pull
 request, leaving the branch; with no dialog, in the message above `## Next`.
-An auto run asks nothing, leaves the branch and says where it is. On their
+Write the message before the dialog, never the dialog in its place. An auto
+run asks nothing, leaves the branch and says where it is. On their
 answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself,
 `ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
 plan's ignored files.
