@@ -11,8 +11,8 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, cannotBuild, cannotRun, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, refusalWords, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
-import type { Stop } from './run.mjs'
+import { NUDGE, RETRY, advance, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, ownerFilesOf, plannedSessions, questionPlan, refusalWords, runFrom, sessionWords, standsWords, startPick, statusText, stopWords, unknownFiles, withOwnerEdits } from './run.mjs'
+import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
@@ -1413,6 +1413,8 @@ let isTerminal = false
 let held: Held | null = null
 /** What the owner asked for, carried out once the session is idle. */
 let wish: Wish | null = null
+/** How often each plan's start dialog was sent back in the main turn in hand (D1, F23). */
+let denials: Record<string, number> = {}
 /** How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn. */
 let ended: { reason: string; answer: string; dueAt: number; isJudged: boolean } | null = null
 let isTurnLive = false
@@ -2234,6 +2236,12 @@ const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once tha
 const notStarted = ($: any, why: string) => $.ui.toast(`Auto run not started: ${why}`)
 const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
 const UNREAD = 'the question was not in the words the cockpit reads.'
+// What the model reads after the pick (D4): what the cockpit does next, so that it says no more.
+const PICKED = {
+  auto: 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
+  new: 'dforge: the cockpit starts the new session once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
+}
+const MISSED_CONTEXT = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
 const MISSED = {
   auto: `Auto run not started: ${UNREAD} Start it with /dforge:cockpit run.`,
   new: `New session not started: ${UNREAD} Type /clear, then ask for the plan to be built.`,
@@ -2365,6 +2373,39 @@ async function refusalOf($: any, at: string, path: string, plan: PlanAt | null):
   if (isLive(run)) return isHeld(run, at) ? `The auto run is on: ${sessionWords(run)}.` : 'A run is on in another session.'
   if (run?.state === 'stopped') return `The auto run of ${run.plan} is stopped: go on with it or dismiss it first.`
   return cannotRun({ ...placed(plan), isTerminal, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, building: buildingPhases(plan.plan.phases), blocker: await blockerAt($, at, plan) })
+}
+
+/** The deny that sends a start dialog back (D1), counted for its plan; null when it goes to the owner. */
+async function sendBack($: any, e: unknown): Promise<{ deny: string } | null> {
+  const path = questionPlan(e)
+  if (path === null) return null
+  const facts = await questionFacts($, path)
+  if (facts === null) return null
+  const sent = checkQuestion(e, facts, denials[path] ?? 0)
+  denials = countDenials(denials, path, sent !== null)
+  return sent
+}
+
+/** What the checkout tells of a plan a start dialog names; null when the plan cannot be read, which the start then says. */
+async function questionFacts($: any, path: string): Promise<QuestionFacts | null> {
+  const here = await currentRoot($)
+  const plan = await planNow($, here, path)
+  if (plan === null) return null
+  const [copy, blocker, run, runs] = await Promise.all([$.vcs.detect({ path: here }).catch(() => null), blockerAt($, here, plan), readRun($, here), $.store.get('runs').catch(() => null)])
+  const liveElsewhere = isLive(run) && !isHeld(run, here) ? ((await planNow($, here, run.plan))?.plan.title ?? run.plan) : null
+  const isLinked = typeof copy?.mainRoot === 'string' && typeof copy?.root === 'string' && slash(copy.mainRoot) !== slash(copy.root)
+  return {
+    ...placed(plan),
+    approved: plan.plan.approved,
+    isClosed: plan.isClosed,
+    hasReport: plan.hasReport,
+    building: buildingPhases(plan.plan.phases),
+    blocker,
+    liveElsewhere,
+    // Its own stopped run, or one set aside: a pick goes on with it, half-built phases and all (D3).
+    aside: (run?.state === 'stopped' && run.plan === path) || Object.hasOwn(asideRuns(recordsFrom(runs), here), path),
+    isLinked,
+  }
 }
 
 async function startRun($: any, at: string, path: string, step: Step): Promise<void> {
@@ -2650,6 +2691,7 @@ export const register: Register = on => {
       const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
       openCalls.clear()
       isTurnLive = false
+      denials = {}
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (!isJudged) {
@@ -2817,13 +2859,21 @@ export const register: Register = on => {
 
   // The start question (D14): the pick is read from the dialog's own result.
   // One that the owner leaves open is closed before the prompt cache expires.
+  // A start dialog that offers what cannot be carried out goes back to the model first, with the words to ask in (D1).
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    const isMain = isTerminal && e.agentId === undefined && next.origin?.plugin === 'engine'
+    if (isMain) {
+      const sent = await sendBack($, e).catch(() => null)
+      if (sent !== null) return sent
+    }
     const called = await askOwner($, e, next)
-    if (isTerminal && e.agentId === undefined && called.deny === undefined && !called.isError) {
+    if (isMain && called.deny === undefined && !called.isError) {
       const picked = startPick(e, called.result)
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true, from: picked.isWorktree ? await currentRoot($) : null }
       const missed = missedPick(e, called.result)
       if (missed !== null) await $.ui.toast(MISSED[missed])
+      const said = picked !== null ? PICKED[picked.pick] : missed !== null ? MISSED_CONTEXT : null
+      if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called
   })
