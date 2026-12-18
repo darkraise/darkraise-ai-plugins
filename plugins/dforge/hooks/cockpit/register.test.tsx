@@ -2399,6 +2399,39 @@ test("waiting: a cleared conversation waits for nothing of the last one's", asyn
   expect(await waitText(pane)).toEqual([])
 })
 
+/** The engine draws its row of a task that ended (D13). */
+const taskEnds = ($: any, id: string, status = 'completed') => $.ui.render({ surface: 'terminal', component: 'UserMessage', requestId: `n-${id}`, props: { text: '<task-notification>', isExpanded: false, task: { id, status } } } as any)
+
+test('waiting: an ended task leaves', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await leaves($, w, [background('b1', 'npm test'), background('b2', 'npm run dev')])
+  await w.clock.advance(1000)
+  expect((await waitText(pane))[0]).toBe('◷ waiting 0s · 2 shells')
+  await taskEnds($, 'b2')
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 0s · shell: npm test'])
+  // A row of a task this session does not wait for changes nothing.
+  await taskEnds($, 'b9')
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 5s · shell: npm test'])
+  await taskEnds($, 'b1', 'killed')
+  await w.clock.advance(1000)
+  expect([await waitText(pane), w.waitingSets.at(-1)?.value]).toEqual([[], null])
+  // The engine's list with an ended task in it: that one is not waited for.
+  await leaves($, w, [{ ...background('b3', 'npm test'), status: 'completed' }])
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual([])
+})
+
+test('waiting: an ended task wakes nothing', LONG, async ($, on) => {
+  const w = await waitsFor($, on, {}, [SERVER, background('b2', 'npm test')])
+  await taskEnds($, 'b1', 'failed')
+  await taskEnds($, 'b2', 'killed')
+  await w.clock.advance(12 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+})
+
 test("waiting: a command's text is never stored", async ($, on) => {
   const w = world(on)
   const pane = await opened($)
@@ -3186,13 +3219,13 @@ async function turnSays($: any, answer: string, over: Record<string, unknown> = 
   await clock.advance(0)
 }
 
-test('prompt: a turn that wrote a note and does not say the prompt gets it as a row', async ($, on) => {
-  const answers = ['Phase 2 is committed and the note is written.', `Handoff ready: ${NOTE}`, `\`${ROW}\`\n\nLaunch it the same way as before.`, '']
+test('prompt: a turn that wrote a note and names it, not ending with the prompt, gets it as a row; one that does not name it hands nothing off', async ($, on) => {
+  const answers: [string, number][] = [['Phase 2 is committed and the note is written.', 0], [`Handoff ready: ${NOTE}`, 1], [`\`${ROW}\`\n\nLaunch it the same way as before.`, 2], ['', 2], [`Handoff ready: C:\\repo\\${NOTE.replace(/\//g, '\\')}`, 3]]
   const w = await handsOff($, on)
-  for (const [n, answer] of answers.entries()) {
+  for (const [answer, n] of answers) {
     await writesNote($, w)
     await turnSays($, answer)
-    expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => ROW) })
+    expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n }, () => ROW) })
     await ownerTypes($)
     await w.clock.advance(MINUTE)
     await mainStep($)
@@ -3207,15 +3240,18 @@ test('prompt: no row when the answer ends with the prompt, in backticks or a fen
   expect(w.said()).toEqual([])
 })
 
-test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an interrupted turn shows it too', async ($, on) => {
+test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an interrupted turn names none', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w, NOTE, { tool: 'Bash', command: `cat > "$PLAN.handoff.md" <<'E'\n…\nE`, timeout: 1000 })
   await turnSays($, '', { reason: 'aborted', isAborted: true })
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  await turnSays($, `Handed off: ${NOTE}.`)
   expect(w.said()).toEqual([ROW])
   await ownerTypes($)
   await w.clock.advance(MINUTE)
   await writesNote($, w, ROOT_NOTE, { tool: 'Edit', file_path: 'C:\\repo\\HANDOFF.md', old_string: 'a', new_string: 'b' })
-  await turnSays($, 'Done.')
+  await turnSays($, 'Handed off: C:\\repo\\HANDOFF.md.')
   expect(w.said().at(-1)).toBe('Continue from /repo/HANDOFF.md: Phase 3: write the streaming writer test.')
 })
 
@@ -3261,7 +3297,7 @@ test('prompt: a name that a variable begins, or that begins a line, is the note 
   const name = NOTE.split('/').pop()!
   for (const command of ['cat > "${P}.handoff.md"', `cat > "docs/$DAY${name.slice(10)}"`, "Set-Content ($plan + '.handoff.md')", `cat > "$DAY"${name.slice(10)}`, `cd docs/dforge/plans && cat > \\\n${name}`, `cat HANDOFF.md ${OTHER_NOTE}; cat > "$P.handoff.md"`]) {
     await writesNote($, w, NOTE, { tool: 'Bash', command, description: 'Write the handoff.md note', timeout: 1000 })
-    await turnSays($, 'Done.')
+    await turnSays($, `Handed off: ${NOTE}.`)
     rows.push(ROW)
     expect({ command, rows: w.said() }).toEqual({ command, rows })
     await ownerTypes($)
@@ -3275,22 +3311,22 @@ test('prompt: of two new notes, the one this session named', async ($, on) => {
   await writesNote($, w)
   await w.clock.advance(MINUTE)
   w.files[`/repo/${OTHER_NOTE}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${NOTE}.`)
   expect(w.said()).toEqual([ROW])
 })
 
-test('prompt: again after a later turn that background work started, until the owner writes', async ($, on) => {
+test('prompt: none after an answer that ended with the prompt, nor in the turns after it', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
   await turnSays($, READY)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await mainStep($)
   await turnSays($, 'The CI run is green.')
-  expect(w.said()).toEqual([ROW])
+  expect(w.said()).toEqual([])
   await ownerTypes($)
   await mainStep($)
   await turnSays($, 'Here is the answer.')
-  expect(w.said()).toEqual([ROW])
+  expect(w.said()).toEqual([])
 })
 
 test('prompt: what the owner types while the turn still runs does not take its row away', async ($, on) => {
@@ -3298,7 +3334,7 @@ test('prompt: what the owner types while the turn still runs does not take its r
   await writesNote($, w)
   await w.clock.advance(1000)
   await ownerTypes($, 'and be quick')
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${NOTE}.`)
   expect(w.said()).toEqual([ROW])
   await mainStep($)
   await turnSays($, 'Quick enough?')
@@ -3323,7 +3359,7 @@ for (const skill of [true, false]) {
     // A turn that writes the note later hands off.
     await mainStep($)
     await writesNote($, w)
-    await turnSays($, 'Handed off.')
+    await turnSays($, `Handed off: ${NOTE}.`)
     expect(w.said()).toEqual([ROW])
   })
 }
@@ -3337,11 +3373,11 @@ test('prompt: the owner\'s answer in a dialog answers what stood open', async ($
   await opens($, w)
   w.answer({ answers: { x: 'Comma' } })
   await w.clock.advance(0)
-  await turnSays($, 'Noted for the next session.')
+  await turnSays($, `Noted for the next session in ${NOTE}.`)
   expect(w.said()).toEqual([ROW])
 })
 
-test('prompt: the handoff of an owner who is away shows it, though its answer asks, and so does each turn after it', LONG, async ($, on) => {
+test('prompt: the handoff of an owner who is away shows it once, though its answer asks', LONG, async ($, on) => {
   const w = await handsOff($, on, { ttl: '1h', life: 15 })
   await usesSkill($)
   await endsWith($, 'Comma or semicolon?')
@@ -3350,11 +3386,11 @@ test('prompt: the handoff of an owner who is away shows it, though its answer as
   await mainStep($)
   await writesNote($, w)
   await w.clock.advance(1000)
-  await turnSays($, 'Handed off. The question is still open: comma or semicolon?')
+  await turnSays($, `Handed off: ${NOTE}. The question is still open: comma or semicolon?`)
   expect(w.said()).toEqual([ROW])
   await mainStep($)
   await turnSays($, 'The CI run is green. Shall I go on?')
-  expect(w.said()).toEqual([ROW, ROW])
+  expect(w.said()).toEqual([ROW])
 })
 
 test('prompt: a stopped auto run whose last line asks shows it', async ($, on) => {
@@ -3369,7 +3405,7 @@ test('prompt: a step of sixty words over three lines is in the row whole', async
   const said = (from: number) => Array.from({ length: 20 }, (_, i) => `word${from + i}`).join(' ')
   await writesNote($, w)
   w.files[`/repo/${NOTE}`]!.text = NOTE_TEXT.replace('1. Phase 3: write the streaming writer test', `1. **${said(1)}**\n   ${said(21)}\n   ${said(41)}.\n2. Then rest.`)
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${NOTE}.`)
   expect(w.said()).toEqual([`Continue from /repo/${NOTE}: ${said(1)} ${said(21)} ${said(41)}.`])
 })
 
@@ -3405,13 +3441,42 @@ test('prompt: a run that reached its last session leaves the prompt, whatever th
   expect([record(w).kind, w.clears, w.said()]).toEqual(['cap', 1, [ROW]])
 })
 
-test('prompt: the row says when the turn left work running', async ($, on) => {
+test('next row: waits for a hand-off and the work', async ($, on) => {
   const w = await handsOff($, on)
+  // A turn that names the note and leaves a shell running: no row until the shell's end is heard.
   await writesNote($, w)
-  await turnSays($, 'Done.')
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [SERVER] } as any)
-  await turnSays($, 'Waiting for the CI run.')
-  expect((w.rows() as any[]).map(row => [row.message.type, row.message.name, row.message.data])).toEqual([['system', 'dforge.next', { isWorking: false }], ['system', 'dforge.next', { isWorking: true }]])
+  await turnSays($, `Handed off: ${NOTE}.`)
+  await w.clock.advance(5000)
+  expect(w.said()).toEqual([])
+  await taskEnds($, 'b1')
+  await w.clock.advance(1000)
+  expect((w.rows() as any[]).map(row => [row.message.type, row.message.name, row.message.data])).toEqual([['system', 'dforge.next', undefined]])
+  // Once: the turn its end starts shows it no more.
+  await mainStep($)
+  await turnSays($, 'The CI run is green.')
+  expect(w.said()).toEqual([ROW])
+  // Left running and ended by a turn of its own: the row comes at that turn's end.
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  await writesNote($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SERVER] } as any)
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([ROW])
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as any)
+  await turnSays($, 'The CI run is green.')
+  expect(w.said()).toEqual([ROW, ROW])
+  // A note written and not named hands nothing off, and an answer after it brings no row.
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  await writesNote($, w)
+  await turnSays($, 'Phase 2 is committed and the note is written.')
+  await mainStep($)
+  await turnSays($, 'The CI run is green.')
+  expect(w.said()).toEqual([ROW, ROW])
 })
 
 // ---- The auto run: the mod starts the next session, the skills do the work ----
@@ -5692,7 +5757,7 @@ test('prompt: a note in its piece\'s folder gets the row with its full path, and
   const w = await handsOff($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
   put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
   await writesNote($, w, PIECE_NOTE)
-  for (const [n, answer] of ['Done.', `Continue from /repo/${OTHER_PIECE}: phase 3.`].entries()) {
+  for (const [n, answer] of [`Handed off: ${PIECE_NOTE}.`, `Handed off: ${PIECE_NOTE}.\n\nContinue from /repo/${OTHER_PIECE}: phase 3.`].entries()) {
     await turnSays($, answer)
     expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => PIECE_ROW) })
   }
@@ -5704,14 +5769,14 @@ test('prompt: work with no plan, and the note for an owner who is away beside an
   const w = await handsOff($, on, { files: {} })
   put(w, PIECE_NOTE, NOTE_TEXT)
   await writesNote($, w, PIECE_NOTE)
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
   await ownerTypes($)
   await w.clock.advance(MINUTE)
   put(w, PIECE_NOTE, NOTE_TEXT)
   const questions = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
   await writesNote($, w, questions, { tool: 'Write', file_path: `C:\\repo\\${questions.replace(/\//g, '\\')}`, content: NOTE_TEXT })
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${questions}.`)
   expect(w.said()).toEqual([PIECE_ROW, PIECE_ROW.replace('handoff.md', 'questions.handoff.md')])
 })
 
@@ -5720,13 +5785,13 @@ test('prompt: a note named through a variable is the single new one, and none of
   put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
   const shellNote = () => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 })
   await shellNote()
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
   await ownerTypes($)
   await w.clock.advance(MINUTE)
   await shellNote()
   put(w, OTHER_PIECE, NOTE_TEXT)
-  await turnSays($, 'Done.')
+  await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
 })
 

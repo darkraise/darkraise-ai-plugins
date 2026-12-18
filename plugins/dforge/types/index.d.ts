@@ -249,7 +249,7 @@ declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
       /** The prompt that starts the next session, under an answer that left it out. */
-      next: { text: string; data?: { isWorking: boolean } }
+      next: { text: string }
     }
   }
   interface PluginState {
