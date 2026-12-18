@@ -231,6 +231,22 @@ uncommitted changes. A plan with a phase marked building gets no first run: the
 card says so when that was before this session, and `Continue <plan>` takes the
 phase up.
 
+The cockpit reads dforge:planning's question before you see it. One that
+offers what it cannot carry out here (a plan not approved, a phase half built,
+a report, another plan built in this checkout, a run on in another session) or
+that is not in the words it reads goes back to the model with the question to
+ask instead, and the model asks that one at once; Claude Code shows the refused
+one as an error line. Auto run picked in plan mode or `dontAsk` waits: the line
+under the prompt says so, the run starts once the mode allows one, and a prompt
+you type drops it. When this checkout holds the run of another plan, stopped or
+on in this session, the cockpit asks once the turn is over, with that run's
+reason for stopping: `Set it aside` starts the new run and keeps the old one,
+its sessions and its files, until you pick Auto run for its plan, which goes on
+with it; `Go on with it first` goes on with the old run and starts the new one
+by itself once that finishes; `Not now` starts nothing. A run set aside shows
+in the Plans card with Dismiss. Auto run picked for the plan of a stopped run
+goes on with that run.
+
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
 stopped, but for a file its last session left half done. When that session died
@@ -247,9 +263,15 @@ rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` only its rules stop a push.
 
 The Plans card and a line under the prompt say what it is doing; a notification
-says when it stops, finishes, or has waited on you for a minute. It stops when
-a session needs something only you have, when you interrupt it, clear the
-conversation or close the terminal, when the session leaves the run's checkout, at
+says when it stops, finishes, or has waited on you for a minute. What you must
+read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
+line in the transcript, never a toast; a press the pane refuses shows as a row
+there until the next press. Typing in a run's session never stops it: when a
+turn that answers you ends without a session's closing line, the run waits for
+you, with no notification, until a turn ends with that line, you type go on, or
+you press `a` (Go on) in the Plans card. It stops when a session needs
+something only you have, when you interrupt it with Esc, clear the conversation
+or close the terminal, when the session leaves the run's checkout, at
 a usage limit, at the fifth API error in a row, and at three sessions more than
 planned. After each of the first four errors it waits, 1, 5, 15 and 30 minutes,
 and tries again; the line and the card say when. `x` (Stop) or `/dforge:cockpit stop` starts no further
@@ -266,10 +288,12 @@ It needs the Claude Code terminal, with the process open and the machine awake:
 the desktop app and Codex have none. One run at a time in a checkout: plans in two
 worktrees can each have one.
 
-The cockpit does only this for a run: it clears the conversation, submits one
-fixed prompt a session, and keeps a small record of the run in the plugin's own
-storage. It writes no project file, runs no process, and never changes your
-permission mode or answers a prompt for you.
+The cockpit does only this for a run: it sends back a build question it cannot
+carry out, asks its own question about an old run in the checkout, clears the
+conversation, submits one fixed prompt a session, writes its `dforge:` lines
+into the transcript, and keeps a small record of the run, and of each run set
+aside, in the plugin's own storage. It writes no project file, runs no process,
+and never changes your permission mode or answers a prompt for you.
 
 ## Install
 
