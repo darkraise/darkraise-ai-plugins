@@ -2660,7 +2660,7 @@ test('away, dialog: answered in time its answer is the one read, the start quest
   const result = { questions, answers: { [QUESTION]: 'Auto run' } }
   w.answer(result)
   await w.clock.advance(0)
-  expect(call.result).toEqual({ result })
+  expect(call.result).toEqual({ result, context: [PICKED_AUTO] })
   await says($, w, 'busy')
   await turnEnd($, { ...TURN, answer: 'The cockpit starts it.' })
   await says($, w, 'idle')
@@ -3437,13 +3437,18 @@ function builds(w: World, text = PLAN_TEXT) {
   w.detect = detect({ revision: `head-${builtNo}` })
 }
 
-async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build', question = QUESTION) {
-  const questions = [{ question, header, multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }]
+/** The model asks the start question and the owner picks `label`: what the mod answers the call with, a deny when it sends the dialog back (D1). */
+async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build', question = QUESTION, labels: readonly string[] = LABELS): Promise<any> {
+  const questions = [{ question, header, multiSelect: false, options: labels.map(one => ({ label: one, description: 'x' })) }]
   w.dialog = { questions, answers: { [question]: label }, ...over }
   await says($, w, 'busy')
-  await $.tool.call({ tool: 'AskUserQuestion', questions })
+  const called = await $.tool.call({ tool: 'AskUserQuestion', questions })
   await w.clock.advance(0)
+  return called
 }
+
+/** Whether a call was sent back with words that hold `why`. */
+const isSentBack = (called: any, why: string) => typeof called?.deny === 'string' && called.deny.startsWith('dforge sent this question back: ') && called.deny.includes(why)
 
 async function started($: any, on: any, given: Given = {}) {
   const w = await runSession($, on, given)
@@ -3502,7 +3507,7 @@ test('start question: a turn the owner interrupts after the pick starts nothing'
   expect([w.clears, record(w)]).toEqual([0, null])
 })
 
-test('start question: plan mode, dontAsk, an unapproved plan and a run elsewhere are refused with a toast', async ($, on) => {
+test('start question: plan mode and dontAsk are refused with a toast; an unapproved plan and a run elsewhere are sent back', async ($, on) => {
   const w = await runSession($, on)
   const refused = async (why: string) => {
     await picks($, w, 'Auto run')
@@ -3514,11 +3519,17 @@ test('start question: plan mode, dontAsk, an unapproved plan and a run elsewhere
   w.mode = 'dontAsk'
   await refused('dontAsk mode denies what needs a prompt. Change it with shift+tab, then ask again.')
   w.mode = 'default'
+  const sentBack = async (why: string) => {
+    expect(isSentBack(await picks($, w, 'Auto run'), why)).toBe(true)
+    await turn($, w, 'Asked again.')
+    expect(w.clears).toBe(0)
+  }
   w.files[`/repo/${D1}`] = { text: UNMARKED.replace('**Approved:** 2026-12-10', '**Approved:** <filled at approval>'), mtimeMs: NOW + 1 }
-  await refused('Not approved.')
+  await sentBack(`${D1} is not approved: write its **Approved:** line first, then ask it again.`)
   w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + 2 }
+  w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 2 }
   w.stored.runs = { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
-  await refused('A run is on in another session.')
+  await sentBack('An auto run of "Other plan" is on in another session in this checkout.')
   expect(record(w).owner).toBe('else')
   // Four minutes without a stamp: its session is gone, and the run waits for the owner's word.
   await w.clock.advance(4 * 60_000)
@@ -3560,13 +3571,18 @@ test('start question: New session for a plan that is not there clears nothing, a
 test('start question: a pick in a question the cockpit cannot read says so', async ($, on) => {
   const w = await runSession($, on)
   const drifted = `${QUESTION} It has 3 sessions.`
-  await picks($, w, 'Auto run', {}, 'Build', drifted)
+  // Sent back twice in a turn, the third passes as it is (D1).
+  const thrice = async (label: string) => {
+    for (const n of [1, 2]) expect(isSentBack(await picks($, w, label, {}, 'Build', drifted), 'the cockpit reads only the words below.')).toBe(true)
+    expect((await picks($, w, label, {}, 'Build', drifted)).deny).toBeUndefined()
+  }
+  await thrice('Auto run')
   await turn($, w, 'The cockpit starts it.')
   expect(w.toasts).toEqual(['Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.'])
-  await picks($, w, 'New session', {}, 'Build', drifted)
+  await thrice('New session')
   await turn($, w, 'The cockpit starts it.')
   expect(w.toasts.at(-1)).toBe('New session not started: the question was not in the words the cockpit reads. Type /clear, then ask for the plan to be built.')
-  await picks($, w, 'This session', {}, 'Build', drifted)
+  await thrice('This session')
   await turn($, w, 'Building.')
   expect([w.toasts.length, w.clears, record(w)]).toEqual([2, 0, null])
 })
@@ -4049,11 +4065,11 @@ test('D5: a plan with a phase marked building gets no first run, from the pane, 
   const why = 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.'
   const w = await runSession($, on, { files: { [D1]: HALF_BUILT } })
   expect(await answered($, 'run')).toBe(why)
-  await picks($, w, 'Auto run')
-  await turn($, w, 'The cockpit starts it.')
-  expect([w.toasts, w.clears, record(w)]).toEqual([[`Auto run not started: ${why}`], 0, null])
+  expect(isSentBack(await picks($, w, 'Auto run'), `Auto run cannot start: ${why}`)).toBe(true)
+  await turn($, w, 'Asked again.')
+  expect([w.toasts, w.clears, record(w)]).toEqual([[], 0, null])
   // An attended session may take it up.
-  await picks($, w, 'New session')
+  await picks($, w, 'New session', {}, 'Build', QUESTION, ['This session', 'New session'])
   await turn($, w, 'The cockpit starts it.')
   expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
 })
@@ -4085,9 +4101,9 @@ test('D2: a closed plan gets no run and no new session', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up') } })
   expect(await answered($, 'run')).toBe('No open plan in docs/dforge.')
   for (const label of ['Auto run', 'New session']) {
-    await picks($, w, label)
-    await turn($, w, 'The cockpit starts it.')
-    expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: It is closed.`, 0])
+    expect(isSentBack(await picks($, w, label), 'It is closed.')).toBe(true)
+    await turn($, w, 'Asked again.')
+    expect([w.toasts, w.clears]).toEqual([[], 0])
   }
 })
 
@@ -5266,9 +5282,9 @@ test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the
   for (const why of [START_THERE, GONE]) {
     expect(await answered($, 'run')).toBe(why)
     for (const label of ['Auto run', 'New session']) {
-      await picks($, w, label)
-      await turn($, w, 'The cockpit starts it.')
-      expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: ${why}`, 0])
+      expect(isSentBack(await picks($, w, label), `No session can build it here: ${why}`)).toBe(true)
+      await turn($, w, 'Asked again.')
+      expect([w.toasts, w.clears]).toEqual([[], 0])
     }
     losesWorktree(w)
   }
@@ -5510,9 +5526,9 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
   expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([[], false])
   expect(await answered($, 'run')).toBe(why)
   for (const label of ['Auto run', 'New session']) {
-    await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`)
-    await turn($, w, 'The cockpit starts it.')
-    expect([w.toasts.at(-1), w.clears]).toEqual([`${label} not started: ${why}`, 0])
+    expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`), `No session can build it here: ${why}`)).toBe(true)
+    await turn($, w, 'Asked again.')
+    expect([w.toasts, w.clears]).toEqual([[], 0])
   }
   expect(w.said()).toEqual([])
   w.detect = detect({ branch: 'feat/gamed-studio' })
@@ -5546,9 +5562,9 @@ for (const [layout, first] of [['work', PIECE_PLAN], ['plans', D1]] as const) {
     await pane.press({ key: 'run-ask' })
     expect(w.toasts.at(-1)).toBe(why)
     for (const label of ['Auto run', 'New session']) {
-      await picks($, w, label, {}, 'Build', `How should ${second} be built?`)
-      await turn($, w, 'The cockpit starts it.')
-      expect([w.toasts.at(-1), w.clears]).toEqual([why.replace('Auto run', label), 0])
+      expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${second} be built?`), `"${CSV}" is being built in this checkout.`)).toBe(true)
+      await turn($, w, 'Asked again.')
+      expect([w.toasts.at(-1), w.clears]).toEqual([why, 0])
     }
     // The first goes on, for it is in hand.
     await picks($, w, 'New session', {}, 'Build', `How should ${first} be built?`)
@@ -5718,4 +5734,83 @@ test('D24: an idle minute lists two folders and the open pieces alone; the rest 
   put(w, `${WORK}/2026-12-18-0900-new/plan.md`, OTHER('New'))
   await w.clock.advance(1000)
   expect(await place(pane)).toBe('1 of 7')
+})
+
+// Plan 2026-12-18-1153-auto-run-start, D1 and D4: the start dialog checked before the owner sees it, and what the model reads after it.
+const buildAsked = (path: string, question = `How should ${path} be built?`, labels: readonly string[] = LABELS) => ({ question, header: 'Build', multiSelect: false, options: labels.map(label => ({ label, description: 'x' })) })
+const PICKED_AUTO = 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.'
+const MISSED_SAID = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
+
+/** The model sends a start dialog: what the mod answers it with; `pick` is the owner's, should it open. */
+async function sends($: any, w: World, questions: any[], pick = 'Auto run'): Promise<any> {
+  w.dialog = { questions, answers: { [questions[0].question]: pick } }
+  await says($, w, 'busy')
+  const result = await $.tool.call({ tool: 'AskUserQuestion', questions })
+  await w.clock.advance(0)
+  return result
+}
+
+test('start question: sent back: a reason in the question goes back with the exact words, and the corrected dialog starts the run', async ($, on) => {
+  const w = await runSession($, on)
+  const drifted = await sends($, w, [buildAsked(D1, `${QUESTION} It has 3 sessions.`)])
+  expect(drifted.deny).toContain(`the question "${QUESTION}", the options "Auto run", "This session" and "New session"`)
+  expect(drifted.deny).toContain(`A reason of yours goes in the "Auto run" option's description, never in the question.`)
+  expect(drifted.deny).toContain('with no word of it to the owner')
+  const right = await sends($, w, [buildAsked(D1)])
+  expect([right.deny, right.context]).toEqual([undefined, [PICKED_AUTO]])
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, record(w)?.plan, w.toasts]).toEqual([1, D1, []])
+})
+
+test('start question: unreadable: the third dialog of a path in a turn passes and its pick is told; the next turn counts again', async ($, on) => {
+  const w = await runSession($, on)
+  const drifted = () => [buildAsked(D1, `How should the plan **${D1}** be built?`)]
+  for (const n of [1, 2]) expect(typeof (await sends($, w, drifted())).deny).toBe('string')
+  const third = await sends($, w, drifted())
+  expect([third.deny, third.context]).toEqual([undefined, [MISSED_SAID]])
+  await turn($, w, 'Nothing starts.')
+  expect([w.clears, w.toasts]).toEqual([0, ['Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.']])
+  expect(typeof (await sends($, w, drifted())).deny).toBe('string')
+  // A dialog that passes starts its count again, within the turn too.
+  expect((await sends($, w, [buildAsked(D1)], 'This session')).deny).toBeUndefined()
+  for (const n of [1, 2]) expect(typeof (await sends($, w, drifted())).deny).toBe('string')
+  // Another question, and a plan that cannot be read, are not looked at.
+  expect((await sends($, w, [{ ...buildAsked(D1), header: 'Deploy', question: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }] }], 'Yes')).deny).toBeUndefined()
+  expect((await sends($, w, [buildAsked(`${FOLDER}/missing.md`, `How should ${FOLDER}/missing.md be built? Soon.`)])).deny).toBeUndefined()
+})
+
+test('start question: context: only a pick the cockpit carries out tells the model it starts', async ($, on) => {
+  const w = await runSession($, on)
+  expect((await sends($, w, [buildAsked(D1)], 'This session')).context).toBeUndefined()
+  expect((await sends($, w, [buildAsked(D1)], 'New session')).context).toEqual([PICKED_AUTO.replace('this auto run', 'the new session')])
+})
+
+test('start question: sent back for what cannot be carried out: unapproved, half built, a report, closed, built elsewhere, in the way, live elsewhere', async ($, on) => {
+  const second = `${WORK}/2026-12-18-0900-second/plan.md`
+  const cases: [string, () => void, string, string][] = [
+    ['unapproved', () => put(w, D1, UNMARKED.replace(/\*\*Approved:\*\* [^\n]*\n/, '')), D1, `${D1} is not approved: write its **Approved:** line first`],
+    ['half built', () => put(w, D1, UNMARKED.replace('### Phase 3: Streaming writer', '### Phase 3: Streaming writer (building from 1a2b3c4)')), D1, 'Auto run cannot start: Phase 3 is half built'],
+    ['a report', () => (put(w, D1, BUILT(PLAN_TEXT)), put(w, REPORT, REPORT_TEXT)), D1, 'Auto run cannot start: It has a report.'],
+    ['closed', () => put(w, D1, CLOSED(UNMARKED, '2026-12-18 — given up')), D1, 'No session can build it here: It is closed.'],
+    ['built elsewhere', () => put(w, PIECE_PLAN, STUDIO(ON('feat/gamed-studio', UNMARKED))), PIECE_PLAN, 'No session can build it here: Built on feat/gamed-studio: start it there.'],
+    ['in the way', () => (put(w, D1, ON(HERE, PLAN_TEXT)), put(w, second, OTHER('Second piece').replace(' (done)', ''))), second, `"${CSV}" is being built in this checkout.`],
+    ['live elsewhere', () => (put(w, D1, UNMARKED), put(w, second, OTHER('Second piece').replace(' (done)', '')), (w.stored.runs = { '/repo': { ...RUN, owner: 'other', stampedAt: w.clock.now() } })), second, `An auto run of "${CSV}" is on in another session in this checkout.`],
+  ]
+  const w = await runSession($, on)
+  for (const [what, given, path, said] of cases) {
+    for (const key of Object.keys(w.files)) if (key.startsWith('/repo/docs/')) delete w.files[key]
+    w.stored.runs = {}
+    given()
+    const sent = await sends($, w, [buildAsked(path)])
+    expect([what, typeof sent.deny === 'string' && sent.deny.includes(said)]).toEqual([what, true])
+    await turn($, w, 'Asked again.')
+    expect([what, w.clears]).toEqual([what, 0])
+  }
+  // In the way: the dialog with New worktree and Not now alone passes, whatever its words before the question.
+  put(w, D1, ON(HERE, PLAN_TEXT))
+  put(w, second, OTHER('Second piece').replace(' (done)', ''))
+  const way = { question: `"${CSV}" is being built in this checkout. Where should ${second} be built?`, header: 'Where', multiSelect: false, options: ['New worktree', 'Not now'].map(label => ({ label, description: 'x' })) }
+  w.dialog = { questions: [buildAsked(second), way], answers: { [`How should ${second} be built?`]: 'Auto run', [way.question]: 'Not now' } }
+  await says($, w, 'busy')
+  expect(((await $.tool.call({ tool: 'AskUserQuestion', questions: [buildAsked(second), way] })) as any).deny).toBeUndefined()
 })
