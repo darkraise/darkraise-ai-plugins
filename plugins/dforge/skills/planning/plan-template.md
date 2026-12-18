@@ -30,6 +30,7 @@
 Delivers: asked <n>, … · Changes: <files or areas>
 - <step>
 - Check: `<the short command or screenshot that ends the phase>`
+- Stop: <what the owner does, when the phase needs them; its last step>
 
 ### Phase 2: <name>
 …
@@ -38,7 +39,7 @@ Delivers: asked <n>, … · Changes: <files or areas>
 
 Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends with a handoff note
 
-<the cockpit reads this line or a `| Session | Phases |` table, one session a row; any other form counts one session a phase>
+<the cockpit reads this line or a `| Session | Phases |` table, one session a row; any other form counts one session a phase. A plan has no `## Auto run` section: how a run goes is the cockpit's and dforge:handoff's>
 
 ## Acceptance
 

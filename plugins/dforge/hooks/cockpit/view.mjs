@@ -845,3 +845,6 @@ export const promptRows = prompt => [
   { text: 'Next session: /clear, then', dim: true },
   { text: prompt, color: 'suggestion' },
 ];
+
+/** The rows a stop leaves in the transcript (plan 2026-12-18-2202-cockpit-run-stops, D1): why, dim, then the way on; the way alone where there is no why. */
+export const stopRows = (why, way) => [...(why === '' ? [] : [{ text: why, dim: true }]), { text: way, color: 'suggestion' }];

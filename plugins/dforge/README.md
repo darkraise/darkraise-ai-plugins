@@ -269,12 +269,20 @@ line in the transcript, never a toast; a press the pane refuses shows as a row
 there until the next press. Typing in a run's session never stops it: when a
 turn that answers you ends without a session's closing line, the run waits for
 you, with no notification, until a turn ends with that line, you type go on, or
-you press `a` (Go on) in the Plans card. It stops when a session needs
-something only you have, when you interrupt it with Esc, clear the conversation
-or close the terminal, when the session leaves the run's checkout, at
-a usage limit, at the fifth API error in a row, and at three sessions more than
-planned. After each of the first four errors it waits, 1, 5, 15 and 30 minutes,
-and tries again; the line and the card say when. `x` (Stop) or `/dforge:cockpit stop` starts no further
+you press `a` (Go on) in the Plans card. It has no session cap: it stops only
+for you. It stops when a session needs something only you have, or reaches a
+step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
+conversation or close the terminal; when the session leaves the run's checkout;
+at a spend limit, at the fifth API error in a row, after a hand-off with
+nothing new, after two sessions in a row that finish no phase, and after
+three Verify sessions without the report. After each of the first four errors
+it waits, 1, 5, 15 and 30 minutes, and tries again; the line and the card say
+when. It waits out a 5-hour or 7-day usage limit by itself, once, and goes on
+from the note in a fresh session at its reset, unless you typed in the session
+meanwhile; a full context goes on once in a fresh session by itself, and a
+second in a row stops. At every stop the row under the stop says how to go
+on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
+prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. When the cockpit cannot take the run's next step, because its storage
 stays locked or nothing has moved for some minutes, it stops the run and tells
