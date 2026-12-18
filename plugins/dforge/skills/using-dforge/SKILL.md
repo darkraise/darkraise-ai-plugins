@@ -15,7 +15,7 @@ coming out. The build between them is yours, under a short set of rules.
 | First, talk it through | what to build is not settled yet | dforge:brainstorming |
 | Plan | anything that is more than a small, obvious change | dforge:planning |
 | UI mockup | the work has a user interface | dforge:ui |
-| Build | the plan is approved | the rules below |
+| Build | the plan is approved | dforge:planning §5 asks how, then the rules below |
 | Verify | every phase is built | dforge:verifying |
 
 Also: dforge:debugging for a bug, a failing test or a surprise;

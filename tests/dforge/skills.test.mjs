@@ -1047,3 +1047,13 @@ test('ask 1: the template ends with `## Next`, and its example ending a last mes
 test('ask 1: the README says Verify gives the next step', () => {
   assert.match(flatText('README.md'), /\| Verify \| `dforge:verifying` \| [^|]*, and the next step, with the prompt that starts it\. \|/);
 });
+
+test('ask 2: the Build row of using-dforge sends an approved plan to planning §5', () => {
+  assert.match(read('skills/using-dforge/SKILL.md'), /^\| Build \| the plan is approved \| dforge:planning §5 asks how, then the rules below \|$/m);
+});
+
+test('ask 3: §5 offers Auto run with a phase half built, and says why', () => {
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1].split('## Red flags')[0];
+  const offer = five.indexOf("Offer `Auto run` with a phase half built too: the plan's own stopped or set-aside run goes on, and the cockpit sends back a dialog it cannot start.");
+  assert.ok(offer > five.indexOf('- `New session`') && offer < five.indexOf('Beside it ask'), 'after the options');
+});
