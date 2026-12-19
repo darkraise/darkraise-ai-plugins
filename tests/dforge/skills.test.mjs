@@ -356,7 +356,7 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   assert.match(closing, /On their word/);
   assert.match(closing, /When Git ignores its folder they stay until the copy of step 3/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
-  assert.match(closing, /before the branch is pushed/);
+  assert.match(closing, /`pull request, before the push` \(step 1, then/);
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
   assert.match(closing, /one by one: `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the install made/);
   assert.match(closing, /Never force a removal/);
@@ -379,7 +379,6 @@ test('asked 1: Where first, a line to start there', () => {
   assert.ok(making.includes("`cd '<the worktree's absolute path>'; claude 'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`"));
   assert.ok(making.includes("`Ask how <the plan's path> is built (dforge:planning §5).`"), 'the folder and the prompt on another host');
   assert.match(making, /the same in PowerShell and bash/);
-  assert.match(making, /single quotes keep a `\$` or a backtick as it is/);
   assert.match(making, /the last line of your message, alone, in backticks/);
   assert.doesNotMatch(read('skills/planning/worktree.md'), /EnterWorktree|ExitWorktree/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
@@ -388,14 +387,20 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(closing, /not on the default branch, has a build in hand, or has uncommitted changes in the way[^.]*stop and tell the owner which/);
   assert.ok(closing.includes("`**Landed:** <date> <the commit on the default branch>, from <the branch's last commit>`"));
   assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
+  // Verify review F1: the four landings D4 names, and the line a pull request's second Close takes.
+  for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
+  inOrder(closing, ['`pull request, before the push` (step 1, then the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
+  // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
+  assert.match(closing, /the branch the Log says it was made from, or for a stacked part the default branch, the merge/);
   const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
   for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) {
     assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
-    assert.ok(flatText(rel).includes(close) || flatText(rel).includes("claude 'Close <the plan's absolute path in the worktree>: <the landing the owner picks>.'"), rel);
+    assert.ok(flatText(rel).includes(close) || flatText(rel).includes("claude 'Close <the plan's absolute path in the worktree>: <landing>.'"), rel);
   }
   assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /A worktree's plan is closed by a session in the main checkout/);
   const verify = flatText('skills/verifying/SKILL.md');
-  assert.ok(verify.includes("`cd '<the main checkout>'; claude 'Close <the plan's absolute path in the worktree>: <the landing the owner picks>.'`"));
+  assert.ok(verify.includes("`cd '<the main checkout>'; claude 'Close <the plan's absolute path in the worktree>: <landing>.'`"));
+  assert.doesNotMatch(verify, /the landing the owner picks/);
   assert.match(verify, /on another host the folder and the `Close …` prompt/);
   const readme = flatText('README.md');
   assert.match(readme, /gives you the line to start there/);
@@ -447,7 +452,8 @@ test('asked 2: one design, several plans', () => {
 
 // Plan 2026-12-19-1044-multi-plan-skills, asked 3 (D7, D8): a plan stops for the owner to try it.
 const TRY_STOP = "- Stop: Try <what>, findings in <feedback.md's absolute path in the live plan's folder>: <what you do, where>; it works when <what you see>.";
-const TRY_AFTER = "- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else as a new design that follows this plan (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.";
+// Drive try-it: a real session logged the owner's new idea and wrote no design; the step itself now carries the design's form.
+const TRY_AFTER = "- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else into a new folder's `design.md` with `**Follows:** <this plan's path>`, `**Status:** not planned` and the owner's words under `## Asked` (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.";
 test('asked 3: Try it', () => {
   const tryIt = read('skills/using-dforge/try-it.md');
   const flat = flatText('skills/using-dforge/try-it.md');
@@ -1085,7 +1091,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   // A session told to merge may read the plan and load no skill: the plan says it too.
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
   assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
-  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
+  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the handoff note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
   // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.

@@ -97,5 +97,5 @@ in a dialog, which takes the message's place. An auto run asks nothing, leaves t
 answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself:
 a bare `git merge` and `git worktree remove` lose the plan's ignored files. In a
 worktree, end instead with `cd '<the main checkout>'; claude 'Close <the plan's
-absolute path in the worktree>: <the landing the owner picks>.'`, on another host
+absolute path in the worktree>: <landing>.'`, on another host
 the folder and the `Close …` prompt; an auto run writes those words as they are.
