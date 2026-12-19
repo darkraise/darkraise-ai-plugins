@@ -79,6 +79,7 @@ Nothing checks these while you build; the Verify step does.
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
+- **`Try it` phases** stop as [try-it.md](try-it.md) says.
 - **Commit each phase** with a normal commit message, and in the same commit
   put `(done)` in the place of the mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the

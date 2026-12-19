@@ -32,7 +32,8 @@ lines.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and the
-  check that ends it, of a minute at most.
+  check that ends it, of a minute at most. A phase for the owner to try the
+  product takes [try-it.md](../using-dforge/try-it.md).
 - **Sessions.** Group the phases into sessions, each small enough to read,
   build and check in a fresh context and ended by a handoff note
   (dforge:handoff); Verify is often one of its own.

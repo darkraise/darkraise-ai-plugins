@@ -32,7 +32,14 @@ Delivers: asked <n>, … · Changes: <files or areas>
 - Check: `<the short command or screenshot that ends the phase>`
 - Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written
 
-### Phase 2: <name>
+### Phase 2: Try it — <what>
+Delivers: asked <n> · Changes: what the owner's findings need, none when there are none
+- Stop: Try <what>, findings in <feedback.md's absolute path in the live plan's folder>: <what you do, where>; it works when <what you see>.
+- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else as a new design that follows this plan (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.
+
+<a `Try it` phase only where later phases depend on what the owner finds (dforge:using-dforge's try-it.md)>
+
+### Phase 3: <name>
 …
 
 ## Sessions
