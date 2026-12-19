@@ -2674,7 +2674,7 @@ async function questionFacts($: any, path: string): Promise<QuestionFacts | null
   const here = await currentRoot($)
   const plan = await planNow($, here, path)
   if (plan === null) return null
-  const [copy, blocker, run, runs] = await Promise.all([$.vcs.detect({ path: here }).catch(() => null), blockerAt($, here, plan), readRun($, here), $.store.get('runs').catch(() => null)])
+  const [copy, blocker, run, runs, text] = await Promise.all([$.vcs.detect({ path: here }).catch(() => null), blockerAt($, here, plan), readRun($, here), $.store.get('runs').catch(() => null), $.fs.read(`${here}/${path}`).catch(() => '')])
   const liveElsewhere = isLive(run) && !isHeld(run, here) ? ((await planNow($, here, run.plan))?.plan.title ?? run.plan) : null
   const isLinked = typeof copy?.mainRoot === 'string' && typeof copy?.root === 'string' && slash(copy.mainRoot) !== slash(copy.root)
   return {
@@ -2688,6 +2688,8 @@ async function questionFacts($: any, path: string): Promise<QuestionFacts | null
     // Its own stopped run, or one set aside: a pick goes on with it, half-built phases and all (D3).
     aside: (run?.state === 'stopped' && run.plan === path) || Object.hasOwn(asideRuns(recordsFrom(runs), here), path),
     isLinked,
+    // A design's part: its Where has Background first (Verify F9).
+    isPart: /^\*\*Design:\*\*/m.test(String(text).split(/^## /m)[0] ?? ''),
   }
 }
 

@@ -14,7 +14,9 @@ session starts nothing.
 3. **The message.** Say that the plan is built in the background once the line
    runs, then:
    - the profile, when the cockpit names one: the lines start that profile's
-     `claude`; a plain `claude` may start another, and the run with it;
+     `claude`; a plain `claude` may start another, and the run with it:
+     `claude agents`, `claude attach` and `claude stop` too need that profile,
+     set as the lines set it;
    - watch it with `claude agents`, or `claude agents --json --cwd '<the main
      checkout>'`;
    - answer it, or go on after a stop with `a`, in `claude attach <its id>`;

@@ -388,7 +388,7 @@ export function backgroundWords({ mainRoot, plan, mode, profile }) {
   const rest = `--bg --name '${piece}' --permission-mode ${LINE_MODES.has(mode) ? mode : 'manual'} '/dforge:cockpit run ${plan}'`;
   const dir = profile ? slashed(profile) : null;
   if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest}`;
-  const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it`;
+  const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
   const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest}`;
   const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest}`;
   return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
@@ -641,13 +641,17 @@ export function checkQuestion(input, facts, denials = 0) {
   const hasBackground = !isMain || (where?.options ?? []).some(isBackground);
   const wayLabels = isMain ? ['Background', 'New worktree', 'Not now'] : ['New worktree', 'Not now'];
   const isWayOut = where !== undefined && hasBackground && whereLabels.size === wayLabels.length && wayLabels.every(label => whereLabels.has(label));
-  const placesWords = `the recommended one first, as dforge:planning §5 says; "Background" with the description "${BACKGROUND_WHY}", word for word.`;
+  // A design's part, or another plan in the way, has Background first and recommended (D1): checked, as the model may not (Verify F9).
+  const firstWhy = !isMain ? null : inTheWay !== null ? BACKGROUND_FIRST_WAY : facts.isPart ? BACKGROUND_FIRST_PART : null;
+  const isFirst = labelOf(where?.options?.[0]?.label ?? '') === 'Background';
+  const described = `"Background" with the description "${BACKGROUND_WHY}", word for word.`;
+  const placesWords = firstWhy !== null ? `"Background" first, the recommended one; ${described}` : `the recommended one first, as dforge:planning §5 says: "Background" with uncommitted changes; ${described}`;
   // Where is asked first and alone, in a main checkout or with another plan in the way; Build only after This checkout (D3).
   const whereRow =
     inTheWay !== null
       ? `- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options ${quoted(wayLabels)}, nothing else${isMain ? `, ${placesWords}` : '.'}`
       : isMain
-        ? `- Header "Where", the question "Where should ${path} be built?", the options "This checkout", "New worktree" and "Background", ${placesWords}`
+        ? `- Header "Where", the question "Where should ${path} be built?", the options ${quoted(firstWhy !== null ? ['Background', 'This checkout', 'New worktree'] : ['This checkout', 'New worktree', 'Background'])}, ${placesWords}`
         : null;
   const isUnreadable = where === undefined && startsAny && !isReadable(input);
   const whys = [];
@@ -659,6 +663,7 @@ export function checkQuestion(input, facts, denials = 0) {
     if (inTheWay !== null && !isWayOut) whys.push(inTheWay);
     else if (inTheWay === null && whereRow !== null && ![...whereLabels].every(label => Object.hasOwn(PLACES, label))) whys.push(READS_ONLY);
     else if (inTheWay === null && whereRow !== null && !(hasBackground && whereLabels.has('This checkout') && whereLabels.has('New worktree'))) whys.push(NO_BACKGROUND);
+    else if (firstWhy !== null && !isFirst) whys.push(firstWhy);
     if (whereRow === null) whys.push('In a linked worktree ask "Build" alone.');
     else if (hasBuild) whys.push('Ask "Build" only after "This checkout".');
     asksWhere = whereRow !== null;
@@ -678,6 +683,8 @@ export function checkQuestion(input, facts, denials = 0) {
 }
 const READS_ONLY = 'the cockpit reads only the words below.';
 const NO_BACKGROUND = 'With the cockpit "Where" also offers "Background", in the words below.';
+const BACKGROUND_FIRST_PART = 'For a design\'s part "Background" comes first, the recommended one.';
+const BACKGROUND_FIRST_WAY = 'With another plan in the way "Background" comes first, the recommended one.';
 const LABELS_OF_BUILD = ['Auto run', 'This session', 'New session'];
 
 /** A plan path's count of dialogs sent back in this turn: one more when this one was, none when it passed. */
