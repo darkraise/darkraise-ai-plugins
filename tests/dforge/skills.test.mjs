@@ -426,7 +426,7 @@ test('asked 1: Background', async () => {
   inOrder(background, [
     '1. **A part waits for its parents.**', '`Depends on`', "its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout", 'gets no worktree',
     '2. **The worktree.**', '"Make it", steps 1-4',
-    '3. **The message.**', 'built in the background once the line runs', 'a plain `claude` may start another', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
+    '3. **The message.**', 'built in the background once the line runs', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
     "4. **The cockpit's line, last.**", 'bash, then PowerShell',
   ]);
   assert.match(background, /this session starts nothing/);
@@ -436,7 +436,7 @@ test('asked 1: Background', async () => {
   const step5 = flatText('skills/planning/worktree.md').split('## Close it')[0].split('5. ')[1];
   assert.match(step5, /^The last line of your message, alone, in backticks: on `Background` background\.md's; on Claude Code `cd/);
   const readme = flatText('README.md');
-  for (const part of ['`Background`', 'background session', '`claude agents --json --cwd', '`claude attach <id>`', '`claude stop`', '`claude rm`', '`CLAUDE_CONFIG_DIR`', "one account's usage limits", '`/dforge:cockpit run <plan>`']) assert.ok(readme.includes(part), part);
+  for (const part of ['`Background`', 'background session', '`claude agents --json --cwd', '`claude attach <id>`', '`claude stop`', '`claude rm`', '`CLAUDE_CONFIG_DIR`', 'set as the lines set it', "one account's usage limits", '`/dforge:cockpit run <plan>`']) assert.ok(readme.includes(part), part);
   assert.match(readme, /the permission mode of the session that planned it, or `manual`/);
 });
 

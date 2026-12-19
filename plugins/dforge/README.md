@@ -97,7 +97,9 @@ or `manual` where that one cannot build (`default`, `plan`, `dontAsk`); change i
 in the line if you want another. In `manual` the run waits at each prompt until
 you answer it. When the session runs under a profile of its own
 (`CLAUDE_CONFIG_DIR`), a plain `claude` may start another profile, so the session
-names it and gives two lines, bash and PowerShell, that start this one. Several
+names it and gives two lines, bash and PowerShell, that start this one;
+`claude agents`, `claude attach` and `claude stop` too need that profile, set as
+the lines set it. Several
 plans run at once this way, each in its own worktree with its own run: `claude
 agents` lists them (`claude agents --json --cwd '<the main checkout>'`), and
 `claude attach <id>` answers a prompt, goes on after a stop with `a`, or shows

@@ -660,9 +660,11 @@ test('D1: another plan in the way, or a run live in another session: Where offer
 
 // Plan 2026-12-19-1044-multi-plan-skills, D3: Where is asked first and alone, and a worktree pick starts nothing here.
 const whereAlone = (labels = PLACES3, question = WHERE_Q, why = BACKGROUND_WHY) => ({ questions: [{ header: 'Where', question, options: labels.map(label => placeOption(label, why)) }] });
-const ROW_PLACES = `the recommended one first, as dforge:planning §5 says; "Background" with the description "${BACKGROUND_WHY}", word for word.`;
+const ROW_PLACES = `the recommended one first, as dforge:planning §5 says: "Background" with uncommitted changes; "Background" with the description "${BACKGROUND_WHY}", word for word.`;
+// Verify F9: a design's part, or another plan in the way, has Background first and recommended, which the cockpit checks.
+const FIRST_PLACES = `"Background" first, the recommended one; "Background" with the description "${BACKGROUND_WHY}", word for word.`;
 const WHERE_ROW = `- Header "Where", the question "${WHERE_Q}", the options "This checkout", "New worktree" and "Background", ${ROW_PLACES}`;
-const wayRow = said => `- Header "Where", the question "${said} ${WHERE_Q}", the options "Background", "New worktree" and "Not now", nothing else, ${ROW_PLACES}`;
+const wayRow = said => `- Header "Where", the question "${said} ${WHERE_Q}", the options "Background", "New worktree" and "Not now", nothing else, ${FIRST_PLACES}`;
 const AFTER = 'Ask "Build" only after "This checkout".';
 
 test('worktree: Where first: Build and Where together go back as Where alone, in both its forms', () => {
@@ -754,6 +756,27 @@ test('background: Where and run <plan> — a main checkout\'s Where offers Backg
   assert.equal(missedPick(whereAlone(), { answers: { [WHERE_Q]: 'Background' } }), null);
 });
 
+test('background: Where and run <plan> — a design\'s part, or another plan in the way, asks Background first (Verify F9)', () => {
+  const part = { ...FACTS, isPart: true };
+  const partRow = `- Header "Where", the question "${WHERE_Q}", the options "Background", "This checkout" and "New worktree", ${FIRST_PLACES}`;
+  assert.equal(checkQuestion(whereAlone(['Background (Recommended)', 'This checkout', 'New worktree']), part), null);
+  for (const labels of [PLACES3, ['This checkout (Recommended)', 'Background', 'New worktree'], ['New worktree', 'This checkout', 'Background']]) {
+    const sent = checkQuestion(whereAlone(labels), part);
+    assert.ok(sent?.deny.includes('For a design\'s part "Background" comes first, the recommended one.'), labels.join());
+    assert.ok(sent.deny.includes(partRow), labels.join());
+  }
+  assert.ok(checkQuestion(whereAlone(['This checkout', 'New worktree']), part).deny.includes(partRow), 'without Background, its row puts it first');
+  assert.equal(checkQuestion(whereAlone(), FACTS), null, 'no part: the order is the model\'s, from §5');
+  assert.ok(!checkQuestion(whereAlone(PLACES3), { ...part, isLinked: true }).deny.includes('comes first'), 'a linked worktree asks Build alone, as before');
+  const said = '"Export CSV" is being built in this checkout.';
+  for (const way of [{ ...FACTS, blocker: 'Export CSV' }, { ...part, blocker: 'Export CSV' }]) {
+    const sent = checkQuestion(whereAlone(['New worktree', 'Background', 'Not now'], `${said} ${WHERE_Q}`), way);
+    assert.ok(sent?.deny.includes('With another plan in the way "Background" comes first, the recommended one.'));
+    assert.ok(sent.deny.includes(wayRow(said)));
+  }
+  assert.equal(checkQuestion(whereAlone(['New worktree', 'Not now'], `${said} ${WHERE_Q}`), { ...FACTS, blocker: 'Export CSV', isLinked: true }), null);
+});
+
 test('background: Where and run <plan> — the line: the worktree, the piece, the mode never wider, and the profile', () => {
   const words = (over = {}) => backgroundWords({ mainRoot: 'D:\\work\\shop', plan: BG_PLAN, mode: 'bypassPermissions', profile: null, ...over });
   assert.equal(words(), `${SAY_REST} end your message with this line, last and alone in backticks, and say the rest as background.md says.\ncd '${BG_WT}'; claude ${bgLine()}`);
@@ -763,7 +786,7 @@ test('background: Where and run <plan> — the line: the worktree, the piece, th
   const profiled = words({ profile: 'C:\\Users\\me\\.claude-work' });
   assert.equal(
     profiled,
-    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it.\ncd '${BG_WT}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${bgLine()}\ncd '${BG_WT}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${bgLine()}`,
+    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it.\ncd '${BG_WT}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${bgLine()}\ncd '${BG_WT}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${bgLine()}`,
   );
   // The old layout: the piece is the plan's file name.
   assert.ok(words({ plan: PLAN, mainRoot: '/home/me/shop' }).endsWith(`cd '/home/me/shop/.claude/worktrees/2026-12-10-export-csv'; claude --bg --name '2026-12-10-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run ${PLAN}'`));

@@ -5671,12 +5671,25 @@ test('background: Where and run <plan> — a Background pick sets no wish and gi
   }
 })
 
+test('background: Where and run <plan> — a design\'s part has Background first: another order goes back, Background first passes (Verify F9)', async ($, on) => {
+  const w = await runSession($, on)
+  w.files[`/repo/${D1}`] = { text: PLAN_TEXT.replace('**Approved:** 2026-12-10', '**Design:** docs/dforge/work/2026-12-09-orders/design.md · part 1 of 2\n**Approved:** 2026-12-10'), mtimeMs: NOW + 1 }
+  const plain = ['This checkout (Recommended)', 'New worktree', 'Background']
+  w.dialog = { questions: [{ ...WHERE_ASKED, options: plain.map(optionOf) }], answers: { [WHERE]: 'This checkout (Recommended)' } }
+  await says($, w, 'busy')
+  const sent = await $.tool.call({ tool: 'AskUserQuestion', questions: [{ ...WHERE_ASKED, options: plain.map(optionOf) }] })
+  expect(isSentBack(sent, 'For a design\'s part "Background" comes first, the recommended one.')).toBe(true)
+  await turn($, w, 'Asked again.')
+  const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  expect([called.deny, (called.context ?? []).map(undriven)[0]?.startsWith(BG_HEAD)]).toEqual([undefined, true])
+})
+
 test('background: Where and run <plan> — with CLAUDE_CONFIG_DIR set the words name the profile and give a line for each shell', async ($, on) => {
   const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
   w.mode = 'bypassPermissions'
   const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
   const [said, bash, ps] = undriven(called.context?.[0]).split('\n')
-  expect(said).toBe(`${BG_HEAD} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it.`)
+  expect(said).toBe(`${BG_HEAD} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it.`)
   expect([bash, ps]).toEqual([
     `cd '/repo/.claude/worktrees/${BG_PIECE}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${BG_REST('bypassPermissions')}`,
     `cd '/repo/.claude/worktrees/${BG_PIECE}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${BG_REST('bypassPermissions')}`,
