@@ -480,6 +480,8 @@ test('asked 3: Try it', () => {
   assert.ok(tryIt.length <= 3000);
   const run = flatText('skills/handoff/auto-run.md');
   assert.match(run, /a `Try it` phase's stop is its first step, taken with the phase unmarked once the earlier phases are committed and the note written/);
+  // Drive try-it-defect: a real session put the stop in its own words; auto-run.md, which every run reads, says it too.
+  assert.match(run, /its stop line is `Auto run stopped: ` and the `- Stop:` step's words as they are, word for word/);
   assert.match(flatText('skills/planning/worktree.md').split('## Close it')[0], /Rewrite every absolute path into the plan's folder in that copy to the worktree's/);
   assert.match(flatText('skills/planning/SKILL.md').split('## 3. The panel')[0], /A phase for the owner to try the product takes \[try-it\.md\]\(\.\.\/using-dforge\/try-it\.md\)/);
   assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[0], /\*\*`Try it` phases\*\* stop as \[try-it\.md\]\(try-it\.md\) says/);
