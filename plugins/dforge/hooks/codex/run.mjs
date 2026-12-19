@@ -27,10 +27,15 @@ export function placeOfPlan(planPath) {
   return { note: `${stem}.handoff.md`, report: `${stem}.verify.md` };
 }
 
+// A path as plans are compared: forward slashes, lower-cased on Windows.
+function pathKey(path, platform = process.platform) {
+  const slashed = path.replace(/\\/g, '/');
+  return platform === 'win32' ? slashed.toLowerCase() : slashed;
+}
+
 /** The name of a plan's owner record: the sha1 of its resolved path, forward slashes, lower-cased on Windows. */
 export function ownerKey(planPath, platform = process.platform) {
-  const slashed = planPath.replace(/\\/g, '/');
-  return createHash('sha1').update(platform === 'win32' ? slashed.toLowerCase() : slashed).digest('hex');
+  return createHash('sha1').update(pathKey(planPath, platform)).digest('hex');
 }
 
 /** Why a start is refused, in the cockpit's words; null when the plan can be run. */
@@ -97,11 +102,27 @@ function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
 const MAX_COUNTED = 20;
 const STOP_LINE = /^\s*`?Auto run stopped: (.*)$/m;
 
+// A fence line alone: three backticks or three tildes, the opening one with an info string of no space or fence mark.
+const FENCE_OPEN = /^(?:```|~~~)[^\s`~]*$/;
+
+// Whether a line is this run's own start line: its path, relative, with `./` or whole, names the run's plan.
+function isOwnStart(line, planPath) {
+  const named = parseStart(line);
+  if (named === null) return false;
+  const start = pathKey(named).replace(/^\.\//, '');
+  const plan = pathKey(planPath);
+  return start !== '' && (plan === start || plan.endsWith(`/${start}`));
+}
+
 // A waiting run talks with the owner, who may ask how a stop is written: there the stop line counts only where
-// codex-run.md puts it, the message's last line or the one above a last start line, either bare or in backticks.
-function endingStopReason(message) {
+// codex-run.md puts it, the message's last line or the one above this run's own last start line, the stop line bare
+// or in backticks, the start line bare, in backticks or alone in a closed fence. Another plan's start line or a
+// placeholder is not dropped, and a stop line inside a fence is not read.
+function endingStopReason(message, planPath) {
   const lines = String(message ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
-  if (lines.length > 1 && parseStart(lines.at(-1)) !== null) lines.pop();
+  const n = lines.length;
+  if (n > 3 && FENCE_OPEN.test(lines[n - 3]) && lines[n - 1] === lines[n - 3].slice(0, 3) && isOwnStart(lines[n - 2], planPath)) lines.splice(-3);
+  else if (n > 1 && isOwnStart(lines[n - 1], planPath)) lines.pop();
   const last = lines.at(-1) ?? '';
   const reason = /^(`?)Auto run stopped: (.+)\1$/.exec(last)?.[2].trim();
   return reason && reason !== '<reason>' ? reason : null;
@@ -130,7 +151,7 @@ export function decideStop({ input, run, owner, plan, note, reportExists }) {
   const waiting = run.state === 'waiting';
   const stopped = reason => ({ answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${reason}` });
   if (waiting) {
-    const reason = endingStopReason(input.last_assistant_message);
+    const reason = endingStopReason(input.last_assistant_message, run.plan);
     if (reason !== null) return stopped(reason);
   }
   if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
