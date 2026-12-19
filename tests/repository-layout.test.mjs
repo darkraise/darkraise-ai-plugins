@@ -16,11 +16,11 @@ test('Codex root discovery offers only supported plugins', () => {
   assert.deepEqual(json('.agents/plugins/marketplace.json').plugins.map(p => p.name).sort(),
     ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dforge']);
 });
-test('Codex explicitly suppresses inherited Claude hooks', () => {
-  for (const path of ['plugins/dforge/.codex-plugin/plugin.json', 'plugins/dagents/.codex-plugin/plugin.json']) {
-    assert.ok(existsSync(resolve(root, path)), `${path} is required`);
-    assert.deepEqual(json(path).hooks, {});
-  }
+test('Codex never reads the Claude Code hooks: each workflow manifest names its own, dforge its Codex run hooks', () => {
+  for (const path of ['plugins/dforge/.codex-plugin/plugin.json', 'plugins/dagents/.codex-plugin/plugin.json']) assert.ok(existsSync(resolve(root, path)), `${path} is required`);
+  assert.equal(json('plugins/dforge/.codex-plugin/plugin.json').hooks, './hooks/codex/hooks.json');
+  assert.ok(existsSync(resolve(root, 'plugins/dforge/hooks/codex/hooks.json')));
+  assert.deepEqual(json('plugins/dagents/.codex-plugin/plugin.json').hooks, {});
 });
 
 test('repository validator rejects broken distribution contracts', async t => {
@@ -32,7 +32,9 @@ test('repository validator rejects broken distribution contracts', async t => {
     ['duplicate name', c => { c.plugins.push(c.plugins[0]); }, /duplicate/],
     ['name mismatch', c => { c.plugins[0].name = 'wrong'; }, /name|membership/],
     ['client version mismatch', c => { c.version = '0.9.0'; }, /version mismatch/, 'plugins/dforge/.codex-plugin/plugin.json'],
-    ['implicit Claude hooks', c => { delete c.hooks; }, /empty Codex hooks/, 'plugins/dforge/.codex-plugin/plugin.json'],
+    ['implicit Claude hooks', c => { delete c.hooks; }, /Codex hooks must be \{\} or a file of their own/, 'plugins/dforge/.codex-plugin/plugin.json'],
+    ['Codex hooks naming the Claude Code mod', c => { c.hooks = './hooks/hooks.json'; }, /Codex hooks must be \{\} or a file of their own/, 'plugins/dforge/.codex-plugin/plugin.json'],
+    ['Codex hooks file missing', c => { c.hooks = './hooks/codex/none.json'; }, /Codex hooks file \.\/hooks\/codex\/none\.json missing/, 'plugins/dforge/.codex-plugin/plugin.json'],
     ['missing bundled reference', (c, dir) => { rmSync(resolve(dir, 'plugins/dforge/skills/planning/panel.md')); }, /missing bundled reference/],
     ['legacy name reference', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'superpowers:brainstorming\n'); }, /legacy plugin-name reference/],
     ['pre-2.0 plugin prefix', (c, dir) => { writeFileSync(resolve(dir, 'plugins/dforge/stray.md'), 'see dr-superpowers:brainstorming\n'); }, /legacy plugin-name reference/],

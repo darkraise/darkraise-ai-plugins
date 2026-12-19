@@ -1,0 +1,151 @@
+// What dforge's Codex hooks decide for an auto run in one long Codex session
+// (dforge:handoff's codex-run.md). Pure: hook.mjs reads the files and writes
+// what comes back. Every decision takes ({ input, run, owner, plan, note,
+// reportExists, now }) and gives { answer, run, owner, log }: `answer` is what
+// the hook prints (null for nothing), `run` the session's file, `owner` the
+// plan's owner record and `log` the line for runs.log (null for none).
+import { createHash } from 'node:crypto';
+
+import { parseHandoff, parsePlan, WORK_FOLDER } from '../cockpit/model.mjs';
+
+/** The plan's path in the owner's start line, `Auto run <plan> (dforge:handoff).`; null for any other prompt. */
+export function parseStart(prompt) {
+  const match = /^Auto run\s+`?([^`]+?)`?\s+\(dforge:handoff\)\.?$/.exec(String(prompt ?? '').trim());
+  return match ? match[1] : null;
+}
+
+/** Where a plan's note and report are: beside a work-folder plan, or `<plan>.handoff.md` and `<plan>.verify.md` beside an old one. */
+export function placeOfPlan(planPath) {
+  const folder = planPath.slice(0, Math.max(0, planPath.lastIndexOf('/')));
+  if (planPath.endsWith('/plan.md') && folder.slice(0, folder.lastIndexOf('/')).endsWith(WORK_FOLDER)) return { note: `${folder}/handoff.md`, report: `${folder}/verify.md` };
+  const stem = planPath.replace(/\.md$/, '');
+  return { note: `${stem}.handoff.md`, report: `${stem}.verify.md` };
+}
+
+/** The name of a plan's owner record: the sha1 of its resolved path, forward slashes, lower-cased on Windows. */
+export function ownerKey(planPath, platform = process.platform) {
+  const slashed = planPath.replace(/\\/g, '/');
+  return createHash('sha1').update(platform === 'win32' ? slashed.toLowerCase() : slashed).digest('hex');
+}
+
+/** Why a start is refused, in the cockpit's words; null when the plan can be run. */
+export function refuseStart(planText, planPath) {
+  if (planText === null) return `${planPath} cannot be read.`;
+  const plan = parsePlan(planText);
+  if (plan.phases === null || plan.phases.length === 0) return 'No "## Phases" read.';
+  if (plan.closed !== null) return 'It is closed.';
+  if (plan.approved === null) return 'Not approved.';
+  return null;
+}
+
+const NOTHING = run => ({ answer: null, run, owner: null, log: null });
+const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+const doneCount = plan => (plan.phases ?? []).filter(phase => phase.done).length;
+
+// Whether this event is the bound session's own: its transcript, and no sub-agent's.
+const isOwn = (input, run) => run !== null && !input.agent_id && input.transcript_path === run.transcript;
+
+// A bound session whose plan's owner record names another session lets every turn end from now on.
+function superseded(run, owner) {
+  if (owner === null || owner.session === run.session) return null;
+  if (run.state === 'superseded') return { answer: null, run, owner: null, log: null };
+  return { answer: null, run: { ...run, state: 'superseded' }, owner: null, log: `superseded by ${owner.session}` };
+}
+
+const WAITING = 'The owner wrote during the auto run: answer them. The run waits until they write go on; if they ask to stop it, stop it as codex-run.md says.';
+
+/** UserPromptSubmit: the owner's start line binds this session; another prompt of theirs is D4's. */
+export function decidePrompt({ input, run, owner, plan, note, reportExists, now, planPath = null }) {
+  if (input.agent_id) return NOTHING(run);
+  if (parseStart(input.prompt) !== null && planPath !== null) return start({ input, owner, plan, note, reportExists, now, planPath, run });
+  if (!isOwn(input, run)) return NOTHING(run);
+  const taken = superseded(run, owner);
+  if (taken !== null) return taken;
+  if (run.state === 'on') return { answer: context('UserPromptSubmit', WAITING), run: { ...run, state: 'waiting' }, owner: null, log: 'waiting: the owner wrote' };
+  if (run.state !== 'waiting') return NOTHING(run);
+  if (/^go on\b/i.test(String(input.prompt ?? '').trim())) {
+    const text = `dforge auto run of ${run.plan}: the run goes on from the note's \`## Next\` (${run.note}).`;
+    return { answer: context('UserPromptSubmit', text), run: { ...run, state: 'on', counted: 0, lastReason: null }, owner: null, log: 'on: go on' };
+  }
+  return { answer: context('UserPromptSubmit', WAITING), run, owner: null, log: 'waiting: the owner wrote' };
+}
+
+function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
+  const why = refuseStart(plan, planPath);
+  if (why !== null) return { answer: context('UserPromptSubmit', `Auto run not started: ${why}`), run, owner: null, log: `Auto run not started: ${why}` };
+  const place = placeOfPlan(planPath);
+  const bound = {
+    session: input.session_id, plan: planPath, transcript: input.transcript_path ?? null, note: place.note, report: place.report,
+    since: now, state: reportExists ? 'finished' : 'on', counted: 0, done: doneCount(parsePlan(plan)), noteText: note, lastReason: null,
+  };
+  let text = `dforge's Codex hooks hold this auto run of ${planPath}: read dforge:handoff's codex-run.md; the note is ${place.note}.`;
+  if (owner !== null && owner.session !== input.session_id) text += ` ${owner.session} held this run; it stops at its next turn end.`;
+  return { answer: context('UserPromptSubmit', text), run: bound, owner: { session: input.session_id }, log: `start ${planPath}` };
+}
+
+const MAX_COUNTED = 20;
+const STOP_LINE = /^\s*`?Auto run stopped: (.*)$/m;
+
+// What the bound session's plan leaves: null when the hooks let every turn end (closed, or the report is there).
+function leftOf(plan, note, reportExists) {
+  const parsed = parsePlan(plan);
+  if (parsed.closed !== null || reportExists) return null;
+  const phases = parsed.phases ?? [];
+  const left = phases.filter(phase => !phase.done);
+  const first = left[0];
+  const next = (note === null ? null : parseHandoff(note)?.next) ?? (first ? `Phase ${first.n}: ${first.name}` : 'run dforge:verifying');
+  return { parsed, left: left.length, next: next.replace(/\.$/, '') };
+}
+
+/** Stop: an `on` run with a phase or the report left is sent on, with D7's cap; a stop line or the report ends it. */
+export function decideStop({ input, run, owner, plan, note, reportExists }) {
+  if (!isOwn(input, run)) return NOTHING(run);
+  const taken = superseded(run, owner);
+  if (taken !== null) return taken;
+  if (run.state !== 'on') return NOTHING(run);
+  if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
+  const stopLine = STOP_LINE.exec(String(input.last_assistant_message ?? ''));
+  if (stopLine !== null) return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${stopLine[1].replace(/`+$/, '').trim()}` };
+  if (reportExists) return { answer: null, run: { ...run, state: 'finished' }, owner: null, log: 'finished: the report is written' };
+  const left = leftOf(plan, note, reportExists);
+  if (left === null) return { answer: null, run, owner: null, log: 'let end: the plan is closed' };
+  if (run.lastReason === 'no progress') return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: 'stopped: no progress' };
+  const done = doneCount(left.parsed);
+  const progress = done > run.done || note !== run.noteText;
+  const counted = progress ? 0 : run.counted + 1;
+  const next = { ...run, done, noteText: note, counted };
+  if (counted > MAX_COUNTED) {
+    const reason = `dforge auto run of ${run.plan}: ${MAX_COUNTED} turns ended in a row with no phase done and no note rewritten. Now set the Run line stopped, write the note, and end with \`Auto run stopped: no progress\`.`;
+    return { answer: { decision: 'block', reason }, run: { ...next, lastReason: 'no progress' }, owner: null, log: 'block: no progress, the last reason' };
+  }
+  const what = left.left === 0 ? 'every phase built, the report not written' : `${left.left} phase${left.left === 1 ? '' : 's'} left`;
+  const reason = `dforge auto run of ${run.plan}: ${what}. Read ${run.note} and ${run.plan} again and go on from the note's \`## Next\`: ${left.next}. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`;
+  return { answer: { decision: 'block', reason }, run: { ...next, lastReason: null }, owner: null, log: `block: ${what} (counted ${counted})` };
+}
+
+/** SessionStart after a compaction: the rules again, under Stop's conditions. */
+export function decideStart({ input, run, owner, plan, note, reportExists }) {
+  if (input.source !== 'compact' || !isOwn(input, run)) return NOTHING(run);
+  const taken = superseded(run, owner);
+  if (taken !== null) return taken;
+  if (run.state !== 'on') return NOTHING(run);
+  if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
+  if (leftOf(plan, note, reportExists) === null) return NOTHING(run);
+  const text = [
+    `dforge auto run of ${run.plan}, after a compaction (dforge:handoff's codex-run.md):`,
+    `1. Read the note ${run.note} and the plan ${run.plan} again, and go on from the note's \`## Next\`.`,
+    '2. Do not end your turn while a phase or the report is left, and ask nothing: "phase done, shall I go on?" is no stop.',
+    '3. At each phase end commit and rewrite the note; never push, merge or release.',
+    '4. Stop only for what auto-run.md\'s "What to stop for" names: write the note and end with `Auto run stopped: <reason>`.',
+  ].join('\n');
+  return { answer: context('SessionStart', text), run, owner: null, log: 'compact: the rules again' };
+}
+
+/** Interrupt (Esc): an `on` run waits for the owner. */
+export function decideInterrupt({ input, run, owner }) {
+  if (!isOwn(input, run)) return NOTHING(run);
+  const taken = superseded(run, owner);
+  if (taken !== null) return taken;
+  if (run.state !== 'on') return NOTHING(run);
+  return { answer: null, run: { ...run, state: 'waiting' }, owner: null, log: 'waiting: Esc' };
+}
