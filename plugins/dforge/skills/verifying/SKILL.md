@@ -13,8 +13,9 @@ background; the review and the UI go on beside them.
 
 Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
 <file>`; the base is where the plan's work started: the Log says what its branch
-was made from; a design's part first merges the default branch in and takes its
-base from [parts.md](../planning/parts.md)). One reviewer reads up to about 3,000
+was made from). A plan with a `**Design:** … · part` line takes
+[parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a landed
+parent's commits, merges the default branch in and names the base. One reviewer reads up to about 3,000
 changed lines; more are split by area among reviewers dispatched in one message.
 
 The reviewer is `dforge:judge-opus`, or `dforge:judge-fable` when the plan's
@@ -68,7 +69,7 @@ Every asked item gets exactly one row:
   would take.
 
 Hold every row against the item's words, not the plan's phases: a phase can
-be done with its item half met. Then report to
+be done, its item half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
 demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
@@ -85,7 +86,7 @@ design here, a follow-up from "Not in scope, noticed"). With none, one line
 says so. Prompts take the skills' forms: `Plan <design.md> with
 dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
 a `git` or `gh` command; in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`. Verify starts none of them. `## Next` has no `?`
-outside backticks: the cockpit would take it for a question to the owner.
+outside backticks.
 
 Once the report is written, delete the plan's handoff note, and the questions
 note this work started from if there is one. Their `.gitignore` goes too when no other note is there. A clean report, every

@@ -417,7 +417,7 @@ test('asked 2: one design, several plans', () => {
     'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>`",
     "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
     'has its report, whatever the dependency is for',
-    'decided when its branch is made, never at planning', '`**Stacked on:** dforge/<piece>; lands after it, into the default branch`',
+    'decided when its branch is made, never at planning', '`**Stacked on:** dforge/<piece>; lands after it, into the default branch; its Verify takes dforge:planning\'s parts.md first`',
     "merges the parent's branch, never the default branch", 'rebase --onto <default>', 'Never after a merge of the default branch',
     '`git fetch` and `origin/<default>` where a remote exists', '`git merge --abort`, then stop', '`git diff <default>...HEAD`',
     'runs its Gates again, not the review', "runs the plans' Gates once on the default branch in the main checkout",
@@ -439,7 +439,9 @@ test('asked 2: one design, several plans', () => {
   assert.match(closing, /drop the parent's commits first/);
   assert.match(closing, /When every other part of its design has landed, run the plans' Gates once on the default branch here/);
   const verify = flatText('skills/verifying/SKILL.md');
-  assert.match(verify.split('## 2. Gates')[0], /a design's part first merges the default branch in and takes its base from \[parts\.md\]\(\.\.\/planning\/parts\.md\)/);
+  // Drive parts-land: a real Verify read past the rule in a parenthetical and opened no parts.md; it is a sentence of its own, and the plan's line says it too.
+  assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it drops a landed parent's commits, merges the default branch in and names the base\./);
+  assert.match(parts.split('## Before its Verify')[1], /^ A stacked part whose parent has landed drops its commits first \("Stacked parts"\)\. Then it merges the default branch in/);
   assert.match(verify.split('## 2. Gates')[0], /One reviewer reads up to about 3,000 changed lines; more are split by area among reviewers dispatched in one message/);
   assert.ok(verify.split('End the report and the message with `## Next`')[1].includes("in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`"));
   const run = flatText('skills/handoff/auto-run.md');
