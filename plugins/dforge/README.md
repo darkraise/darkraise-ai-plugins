@@ -67,16 +67,23 @@ in the same second are not caught, nor is a build that uses neither the skills n
 the cockpit.
 
 A plan can be built in a Git worktree of its own, so that your checkout stays
-yours: the question that asks how to build it also asks where, and recommends
-`New worktree` when you have uncommitted changes. When another plan is being built
-here, a worktree or `Not now` is all it offers. The session makes
+yours: once the plan is approved the session first asks where, and recommends
+`New worktree` when you have uncommitted changes; how to build it is asked only
+after `This checkout`. When another plan is being built here, a worktree or
+`Not now` is all it offers. The session makes
 `.claude/worktrees/<the folder's name>` on the branch `dforge/<the folder's name>`,
-installs the project there, gives it ports and a database of its own where the
-project has them, and moves into it; your uncommitted changes stay behind. The plan
+installs the project there and gives it ports and a database of its own where the
+project has them; your uncommitted changes stay behind. It builds nothing itself
+and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
+<the plan> is built (dforge:planning §5).'`, which starts the host's plain `claude`
+in PowerShell and in bash; the session it opens asks how to build it. The plan
 and its note live there from then on, and the copy in the main checkout only says
 where. Remove a worktree through dforge: `git worktree remove` by hand takes an
-ignored note with it and says nothing. Once you accept the report you choose a merge, a pull request or leaving the branch, and
-the worktree goes after you have seen which ignored files go with it.
+ignored note with it and says nothing. Once you accept the report you choose a
+merge, a pull request or leaving the branch, and a session in your main checkout
+closes it, started with the `cd '<the main checkout>'; claude 'Close …'` line the
+report ends with: the branch lands in the default branch, and the worktree goes
+after you have seen which ignored files go with it.
 
 Phases are built in order unless the plan says otherwise. When two or three share
 no file and need nothing from each other, planning may propose to build them at
