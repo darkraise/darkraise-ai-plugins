@@ -284,12 +284,20 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
   return leftFiles.every(path => ownerFiles.includes(path) || folders.some(folder => isIn(path, folder)));
 }
 
+/**
+ * The run's own rules, on the first row of every fresh prompt (Verify finding F10 of plan
+ * 2026-12-19-1336-parallel-bg-sessions): a session that reads no skill file, in a background session under
+ * bypassPermissions, has them still.
+ */
+export const RUN_RULES =
+  'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.';
+
 /** The first prompt of a fresh session (D5, D13): from the note, or from the plan when there is none; `isClean`, a stop judged clean at Go on (D3). */
 export function freshPrompt(run, note, isClean = false) {
   const rows = [
     note === null
-      ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
-      : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`,
+      ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
+      : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
   ];
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
