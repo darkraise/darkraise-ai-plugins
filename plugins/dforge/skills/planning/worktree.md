@@ -27,16 +27,15 @@ under it, also one made from another worktree.
    worktree's. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
-   worktree its own ports, database and data folder in its copy. Name what
+   worktree its own ports, database and data folder. Name what
    cannot be doubled: only one checkout runs it at a time.
-4. Delete the note in the checkout you came from, and its `.gitignore` when no
+4. Delete the handoff note in the checkout you came from, and its `.gitignore` when no
    other note is there.
 5. The line to start there is the last line of your message, alone, in
    backticks: on Claude Code `cd '<the worktree's absolute path>'; claude 'Ask
    how <the plan's path in the worktree> is built (dforge:planning §5).'`, the
-   same in PowerShell and bash (single quotes keep a `$` or a backtick as it is);
-   on another host the folder, then `Ask how <the plan's path> is built
-   (dforge:planning §5).` The session opened there builds it.
+   same in PowerShell and bash; on another host the folder, then `Ask how <the plan's path> is built
+   (dforge:planning §5).`
 
 Commit nothing on the owner's branch. Tell them their uncommitted changes stay
 behind. When step 1 itself fails, remove nothing: a folder or branch of
@@ -49,8 +48,10 @@ stop: it is not built in the main checkout instead.
 
 When the owner has accepted the report, they pick: a merge, a pull request, or
 leaving the branch. A session in the main checkout closes it, told `Close <the
-plan's absolute path in the worktree>: <landing>.` Until it is merged the copy
-left behind keeps its lines.
+plan's absolute path in the worktree>: <landing>.`: `merge`; `pull request,
+before the push` (step 1, then the `Close …: pull request, merged.` line);
+`pull request, merged` (the others, `git pull` in place of the merge); or `leave
+the branch` (step 1). Until it is merged the copy left behind keeps its lines.
 
 1. A note in the worktree says what is left to do: ask before it goes. Take the Worktree, Branch and Landing lines out of the live
    plan. When Git ignores its folder they stay until the copy of step 3.
@@ -81,11 +82,10 @@ left behind keeps its lines.
    <folder>` and `git branch -d dforge/<piece>`. Never force a removal Git refuses
    unless they know what it takes.
 
-For a pull request take step 1 before the branch is pushed, and the others once
-it is merged, with `git pull` in place of the merge. After a squash `-d` refuses:
+After a squash `-d` refuses:
 `git branch -D` then, once the merged pull request's last commit is the branch's.
 
 A plan built on `dforge/<piece>` without a worktree closes the same way in its own
 checkout: the Branch line out and committed, `git switch` to the branch the Log
-says it was made from, the merge, `git branch -d`. A build on the owner's own
+says it was made from, or for a stacked part the default branch, the merge, `git branch -d`. A build on the owner's own
 branch has nothing to land.

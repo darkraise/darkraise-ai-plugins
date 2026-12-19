@@ -13,7 +13,7 @@ A phase of its own, its steps in this order:
 ### Phase <n>: Try it — <what>
 Delivers: asked <n> · Changes: what the owner's findings need, none when there are none
 - Stop: Try <what>, findings in <feedback.md's absolute path in the live plan's folder>: <what you do, where>; it works when <what you see>.
-- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else as a new design that follows this plan (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.
+- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else into a new folder's `design.md` with `**Follows:** <this plan's path>`, `**Status:** not planned` and the owner's words under `## Asked` (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.
 ```
 
 The `- Stop:` is one sentence under 200 characters, the path in its first part, so
