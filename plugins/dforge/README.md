@@ -123,12 +123,15 @@ Go on when you are done: with no file, or an empty one, nothing is wrong and the
 run goes on. A defect against what the plan asked is fixed in that phase; anything
 new becomes a new design that follows the plan, for a plan of its own.
 
-Phases are built in order unless the plan says otherwise. When two or three share
-no file and need nothing from each other, planning may propose to build them at
-once, and you approve that with the plan: its Sessions line then reads `phases
-2-4 in parallel`. The session starts one agent a phase, each in a worktree of
-its own on a `dforge-phase/` branch, merges them one by one, checks the merged
-code after each and once more at the end, and removes the worktrees. Where the
+On Claude Code phases are always built in order, a group the plan names `in
+parallel` too, one phase after another, and its Log says so; there several plans
+run at once instead, as background sessions. On other hosts phases are built in
+order unless the plan says otherwise: when two or three share no file and need
+nothing from each other, planning may propose to build them at once, and you
+approve that with the plan: its Sessions line then reads `phases 2-4 in
+parallel`. The session starts one agent a phase, each in a worktree of its own
+on a `dforge-phase/` branch, merges them one by one, checks the merged code after
+each and once more at the end, and removes the worktrees. Where the
 host has no such agents, or there is any doubt, it builds them in order. Agents
 use the session's own model, unless the plan names another.
 

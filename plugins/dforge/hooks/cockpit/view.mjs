@@ -104,7 +104,8 @@ function panelPart(panel) {
   return [run('◇ ', tone('magenta')), run('panel '), run(`${panel.confirmed} fixed`, tone('green')), dim(' · '), run(`${panel.refuted} refuted`, tone('gray'))];
 }
 
-const sessionWhat = ({ phases, parallel }) => (phases === 'verify' ? 'Verify' : `${phaseWords(phases)}${parallel ? ' in parallel' : ''}`);
+// A group `in parallel` is built in order, so a session is its phases (plan 2026-12-19-1336-parallel-bg-sessions, D8).
+const sessionWhat = ({ phases }) => (phases === 'verify' ? 'Verify' : phaseWords(phases));
 
 /** The phases shown: at most 7, the current one with 3 before and 3 after. */
 export function phaseWindow(phases, current) {
@@ -305,10 +306,8 @@ export function dueLines(plan, report) {
   if (plan.approved === null || plan.closed !== null || report !== null) return null;
   const current = currentPhase(plan.phases);
   if (current === 'built') return ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.'];
-  // Phases built in parallel are handed off as one (D18).
-  const session = sessionOf(plan.sessions, current);
-  const phases = session?.parallel ? session.phases : [current];
-  return [current === null ? 'Hand off at the end of this phase.' : `Hand off after ${phaseWords(phases)}.`, 'Commit, then run dforge:handoff.'];
+  // Each phase is handed off at its end, a group `in parallel` too (D8).
+  return [current === null ? 'Hand off at the end of this phase.' : `Hand off after ${phaseWords([current])}.`, 'Commit, then run dforge:handoff.'];
 }
 
 /**

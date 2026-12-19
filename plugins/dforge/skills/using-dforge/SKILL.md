@@ -42,16 +42,16 @@ Nothing checks these while you build; the Verify step does.
   `(building from <sha7>)`, the commit its work starts from. The mark is not
   committed by itself. Uncommitted changes in the checkout at that moment are
   the owner's: name them in the plan's Log as `Owner's files: <paths>`.
-- **Phases in parallel.** When the plan's Sessions line has a group `in parallel`,
-  build it as [parallel.md](parallel.md) says: an agent a phase, each in its
-  own worktree, merged here. Read it before you start the first of them.
+- **Phases in parallel.** On Claude Code a group `in parallel` is built in
+  order, phase by phase, and the plan's Log says so; elsewhere as
+  [parallel.md](parallel.md) says: an agent a phase, each in its own worktree,
+  merged here. Read it before the first one.
 - **Test first where a test is cheap.** Write it, see it fail for the reason you
   expect, then make it pass.
 - **The general behaviour.** Never hard-code a value or branch on a test's input
   to pass it.
 - **The simplest code that passes.** No speculative abstraction.
-- **Only what the phase needs.** Report adjacent problems; do not fix them on
-  the way.
+- **Only what the phase needs.** Report adjacent problems; do not fix them.
 - **The project's rules.** Follow its `CLAUDE.md`, `AGENTS.md` and the docs the
   plan names.
 - **Short checks, each once.** Each phase ends with the check the plan gives
@@ -81,7 +81,7 @@ Nothing checks these while you build; the Verify step does.
   dforge:handoff's auto-run.md says).
 - **`Try it` phases** stop as [try-it.md](try-it.md) says.
 - **Commit each phase** with a normal commit message, and in the same commit
-  put `(done)` in the place of the mark on the phase's heading.
+  put `(done)` in place of the mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
