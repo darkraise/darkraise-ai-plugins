@@ -85,6 +85,15 @@ closes it, started with the `cd '<the main checkout>'; claude 'Close …'` line 
 report ends with: the branch lands in the default branch, and the worktree goes
 after you have seen which ignored files go with it.
 
+A design too big for one plan is split into parts, each a plan of its own that
+lands and is useful alone. Its roadmap names each part's asks, the areas it
+changes, the parts it `Depends on` and its folder; a part is planned in your main
+checkout and starts once the parts it depends on have their reports. A part made
+while the part it depends on has a report but has not landed is stacked on that
+part's branch and lands after it, into the default branch. Before its Verify a
+part merges the default branch in and is reviewed against it, and the last part
+to land runs the plans' Gates once on the default branch.
+
 Phases are built in order unless the plan says otherwise. When two or three share
 no file and need nothing from each other, planning may propose to build them at
 once, and you approve that with the plan: its Sessions line then reads `phases

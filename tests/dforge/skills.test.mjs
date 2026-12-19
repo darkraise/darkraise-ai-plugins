@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -401,6 +401,48 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(readme, /gives you the line to start there/);
   assert.match(readme, /a session in your main checkout closes it/);
   assert.match(readme, /starts the host's plain `claude`/);
+});
+
+// Plan 2026-12-19-1044-multi-plan-skills, asked 2 (D5, D6): one design, several plans.
+test('asked 2: one design, several plans', () => {
+  const parts = flatText('skills/planning/parts.md');
+  for (const rule of [
+    'lands and is useful alone, or when later parts need what it teaches', 'size alone is no reason', 'is planned once that one is built',
+    '| Part | Asks | Areas it changes | Depends on | Folder |', 'No state column', '`**Closed:**` is no sign that it landed', 'the same editor, port or build',
+    'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>`",
+    "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
+    'has its report, whatever the dependency is for',
+    'decided when its branch is made, never at planning', '`**Stacked on:** dforge/<piece>; lands after it, into the default branch`',
+    "merges the parent's branch, never the default branch", 'rebase --onto <default>', 'Never after a merge of the default branch',
+    '`git fetch` and `origin/<default>` where a remote exists', '`git merge --abort`, then stop', '`git diff <default>...HEAD`',
+    'runs its Gates again, not the review', "runs the plans' Gates once on the default branch in the main checkout",
+  ]) assert.ok(parts.includes(rule), rule);
+  inOrder(parts, ['## When a part is its own plan', '## The roadmap', '## Planning a part', '## Stacked parts', '## Before its Verify', '## The last part to land']);
+  const roadmap = flatText('skills/brainstorming/SKILL.md').split('## Roadmap')[1];
+  assert.ok(roadmap.includes('| Part | Asks | Areas it changes | Depends on | Folder |'));
+  assert.match(roadmap, /a part is its own plan when it lands and is useful alone, or later parts need what it teaches, not for its size/);
+  assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` is planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
+  const branch = workFolder().split('## Start a build')[1];
+  assert.match(branch, /a design's part stacked on that piece is made from its branch, as \[parts\.md\]\(\.\.\/planning\/parts\.md\) says/);
+  assert.match(workFolder().split('## The branch')[0], /named in the design's roadmap \(\[parts\.md\]\(\.\.\/planning\/parts\.md\)\)/);
+  const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
+  assert.match(making, /that branch for a design's part stacked on that piece, with the `\*\*Stacked on:\*\*` line \(\[parts\.md\]\(parts\.md\)\)/);
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /A stacked part lands after its parent: stop while the parent has no `\*\*Landed:\*\*` line/);
+  assert.match(closing, /drop the parent's commits first/);
+  assert.match(closing, /When every other part of its design has landed, run the plans' Gates once on the default branch here/);
+  const verify = flatText('skills/verifying/SKILL.md');
+  assert.match(verify.split('## 2. Gates')[0], /a design's part first merges the default branch in and takes its base from \[parts\.md\]\(\.\.\/planning\/parts\.md\)/);
+  assert.match(verify.split('## 2. Gates')[0], /One reviewer reads up to about 3,000 changed lines; more are split by area among reviewers dispatched in one message/);
+  assert.ok(verify.split('End the report and the message with `## Next`')[1].includes("in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`"));
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /the default branch, or a parent's branch, merged into a design's part before its Verify/);
+  assert.match(run, /a conflict there is a stop/);
+  const readme = flatText('README.md');
+  assert.match(readme, /A design too big for one plan is split into parts/);
+  assert.match(readme, /`Depends on`/);
+  assert.match(readme, /stacked on/);
+  assert.ok(read('skills/planning/parts.md').length <= 4000);
 });
 
 test("D16, D17: the worktrees' folder hides itself from git, with no write into .git that a host would ask about", () => {

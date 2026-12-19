@@ -13,7 +13,8 @@ its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
 
 If the work has a `design.md`, look first for a `plan.md` in the same folder of
 the other worktrees (`git worktree list`). One there means it is planned: say
-where and stop.
+where and stop. A design with a `## Roadmap` is planned one part at a time, as
+[parts.md](parts.md) says.
 
 Read the code and docs the work touches first: what exists, what can be
 reused, what blocks the ask; the plan's first section says it. When

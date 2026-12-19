@@ -1,0 +1,63 @@
+# One design, several plans
+
+A design whose asks take more than one plan has a roadmap, and each of its parts
+is a plan of its own, in a folder of its own
+([work-folder.md](../using-dforge/work-folder.md)).
+
+## When a part is its own plan
+
+A part is its own plan when it lands and is useful alone, or when later parts need
+what it teaches; size alone is no reason. A part that needs what an earlier one
+teaches is planned once that one is built.
+
+## The roadmap
+
+In `design.md`, under `## Roadmap`, one row a part:
+
+`| Part | Asks | Areas it changes | Depends on | Folder |`
+
+No state column: planned, built and landed are read from each part's `plan.md`,
+`verify.md` and `**Landed:**` line (worktree.md, "Close it"); `**Closed:**` is no
+sign that it landed. Parts whose areas overlap, or that need the same editor, port
+or build, get a `Depends on`.
+
+## Planning a part
+
+A part is planned only in the main checkout, never in a worktree: planning there
+writes the roadmap, the part's Folder and the design's `**Status:**`. A part's plan
+opens with `**Design:** <the design's path relative to the main checkout> · part
+<n> of <m>`. No session in a worktree writes to the main checkout: a Verify there
+gives the next part as `cd '<the main checkout>'; claude 'Plan <the design's path>
+part <n> with dforge:planning.'`, on another host the folder and the prompt.
+
+A part starts only once every part it `Depends on` has its report, whatever the
+dependency is for.
+
+## Stacked parts
+
+Whether a part is stacked is decided when its branch is made, never at planning.
+work-folder.md's "Its branch" and worktree.md's "Make it" step 1 make it from its
+parent's `dforge/…` branch when the parent has a report and no `**Landed:**` line,
+and write `**Stacked on:** dforge/<piece>; lands after it, into the default branch`
+under `**Approved:**` then; from the default branch, with no such line, when the
+parent has landed.
+
+While its parent has not landed, a stacked part merges the parent's branch, never
+the default branch. Once the parent has landed, the part's first step, before any
+merge of the default branch and before Verify, drops the parent's commits:
+`git -C <worktree> rebase --onto <default> <the commit the parent's **Landed:**
+line names after "from">`. Never after a merge of the default branch.
+
+## Before its Verify
+
+A part merges the default branch in first: `git fetch` and `origin/<default>` where
+a remote exists, else the local one. On a conflict, `git merge --abort`, then stop,
+and the stop names the files. The review diffs against the default branch (`git
+diff <default>...HEAD`), or against the parent's branch while the parent has not
+landed. When the default branch moves after Verify, the part merges it again and
+runs its Gates again, not the review.
+
+## The last part to land
+
+The "Close it" of the design's last part to land, every other part `**Landed:**`,
+runs the plans' Gates once on the default branch in the main checkout.

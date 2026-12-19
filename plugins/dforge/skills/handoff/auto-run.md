@@ -36,7 +36,9 @@ Ask nothing: a question waits for someone who is away. Stop only for:
 
 - a push, a merge or a release. Never push, merge or release in a run. Merging
   a parallel phase's `dforge-phase/…` branch is part of the build, and so is the
-  branch a build starts on;
+  branch a build starts on, and the default branch, or a parent's branch, merged
+  into a design's part before its Verify (dforge:planning's parts.md): a
+  conflict there is a stop;
 - what you cannot undo, or what reaches outside the repository: deleting data,
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;
