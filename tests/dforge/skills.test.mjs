@@ -575,21 +575,20 @@ test('asked 1: phases in order', () => {
   assert.match(readme, /On Claude Code phases are always built in order, a group the plan names `in parallel` too/);
 });
 
+// Plan 2026-12-19-2149-codex-auto-run, asked 2 (D13): the session makes each worktree, and a sub-agent with none of the conversation builds in it.
 test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {
   const text = read('skills/using-dforge/parallel.md').split('## Build it')[1];
   assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
   const steps = text.replace(/\s+/g, ' ');
-  const order = ['commit the marks', 'in one message', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove', 'goes back to its agent once', 'After the last merge'].map(step => steps.indexOf(step));
-  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), String(order));
-  assert.match(steps, /one `general-purpose` agent a phase/);
-  assert.match(steps, /`isolation: "worktree"`/);
-  assert.match(steps, /name no model/);
-  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<piece>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
+  inOrder(steps, ['.claude/worktrees/.gitignore', 'commit the marks', '`git worktree add .claude/worktrees/<piece>-p<n> -b dforge-phase/<piece>/p<n> <sha>`', 'in one message', 'Then wait for them.', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove` its folder and `git branch -d` its branch', 'goes back to its agent once', 'After the last merge']);
+  assert.match(steps, /Make each phase's worktree yourself, since a host's sub-agent may get no folder of its own/);
+  assert.match(steps, /Start one sub-agent a phase, in one message, given none of this conversation; name no model unless the plan does/);
+  for (const part of ["the plan's absolute path", "its worktree's absolute path, the only place it works and runs commands", '`dforge-phase/<piece>/p<n>`', 'prove that its `HEAD` is `<sha>`', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed', 'end with the branch, the check\'s result and the decisions made']) assert.ok(steps.includes(part), part);
   assert.match(steps, /`<piece>` is the work's name, as \[work-folder\.md\]\(work-folder\.md\) gives it/);
-  assert.ok(steps.indexOf('.claude/worktrees/.gitignore') > 0 && steps.indexOf('.claude/worktrees/.gitignore') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
   assert.match(steps, /git merge --abort/);
-  assert.match(steps, /the `worktree-agent-…` one the host made/);
   assert.match(steps, /Hand off only after the whole group/);
+  // Host-neutral (A21): no host's tool or its branch names.
+  assert.doesNotMatch(steps, /general-purpose|isolation|worktree-agent/);
 });
 
 test('D6: what a dead session left of parallel phases is kept, merged or finished here', () => {

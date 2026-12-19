@@ -24,25 +24,27 @@ that the phases are independent, and say which in the Log.
 `<piece>` is the work's name, as [work-folder.md](work-folder.md) gives it.
 
 1. When `git check-ignore .claude/worktrees/x` knows no rule, write `*` to
-   `.claude/worktrees/.gitignore`, which hides itself too: the agents' worktrees
-   go there. Mark each phase building and commit the marks when Git tracks the
-   plan. `HEAD` is then `<sha>`.
-2. Dispatch one `general-purpose` agent a phase, in one message, in the
-   background, with `isolation: "worktree"`; name no model unless the plan
-   does. Each prompt says:
+   `.claude/worktrees/.gitignore`, which hides itself too: the phases'
+   worktrees go there. Mark each phase building and commit the marks when Git
+   tracks the plan. `HEAD` is then `<sha>`. Make each phase's worktree
+   yourself, since a host's sub-agent may get no folder of its own:
+   `git worktree add .claude/worktrees/<piece>-p<n> -b dforge-phase/<piece>/p<n> <sha>`.
+2. Start one sub-agent a phase, in one message, given none of this
+   conversation; name no model unless the plan does. Each brief says:
    - the plan's absolute path, its phase, and the rules in dforge:using-dforge;
-   - first `git switch -c dforge-phase/<piece>/p<n> <sha>`, and prove that
-     `HEAD` is that commit: the worktree may start from another;
+   - its worktree's absolute path, the only place it works and runs commands,
+     on `dforge-phase/<piece>/p<n>`; first prove that its `HEAD` is `<sha>`;
    - then the project's install and the ignored files the plan names;
    - its own ports and data;
    - commands run in the foreground, with a time limit;
    - no edit to the plan, no push, everything worth keeping committed;
    - end with the branch, the check's result and the decisions made.
+
+   Then wait for them.
 3. As each reports, merge its branch with `--no-ff` and run its phase's check on
    the merged code. Then put `(done)` on its heading and its decisions in the
    Log, in a commit after the merge when Git tracks the plan. Then `git worktree
-   remove` its folder, and `git branch -d` its branch and the `worktree-agent-…`
-   one the host made with the folder.
+   remove` its folder and `git branch -d` its branch.
 4. A phase that fails its check goes back to its agent once; after that build it
    yourself. On a conflict, `git merge --abort`, then do that merge by hand.
 5. After the last merge run the project's build and every check of the group
