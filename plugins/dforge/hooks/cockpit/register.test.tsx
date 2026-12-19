@@ -5,7 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
-import { NUDGE } from './run.mjs'
+import { BACKGROUND_WHY, NUDGE } from './run.mjs'
 
 // The engine beneath the cockpit. Paths are compared without a drive letter
 // and with forward slashes: on Windows the kit hands hooks `C:\repo\…`, and
@@ -1810,7 +1810,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run | stop]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -3557,13 +3557,16 @@ function builds(w: World, text = PLAN_TEXT) {
 
 /** The model asks the start question and the owner picks `label`: what the mod answers the call with, a deny when it sends the dialog back (D1). */
 async function picks($: any, w: World, label: string, over: Record<string, unknown> = {}, header = 'Build', question = QUESTION, labels: readonly string[] = LABELS): Promise<any> {
-  const questions = [{ question, header, multiSelect: false, options: labels.map(one => ({ label: one, description: 'x' })) }]
+  const questions = [{ question, header, multiSelect: false, options: labels.map(optionOf) }]
   w.dialog = { questions, answers: { [question]: label }, ...over }
   await says($, w, 'busy')
   const called = await $.tool.call({ tool: 'AskUserQuestion', questions })
   await w.clock.advance(0)
   return called
 }
+
+/** An option of a start dialog: Background with the cockpit's own words for it (plan 2026-12-19-1336-parallel-bg-sessions, D1). */
+const optionOf = (label: string) => ({ label, description: label.replace(/\s*\(Recommended\)$/, '') === 'Background' ? BACKGROUND_WHY : 'x' })
 
 /** Whether a call was sent back with words that hold `why`. */
 const isSentBack = (called: any, why: string) => typeof called?.deny === 'string' && called.deny.startsWith('dforge sent this question back: ') && called.deny.includes(why)
@@ -4488,7 +4491,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run | stop]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -5506,7 +5509,8 @@ function stands(w: World, at: string) {
 }
 const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
 const WHERE = `Where should ${D1} be built?`
-const WHERE_ASKED = { question: WHERE, header: 'Where', multiSelect: false, options: ['This checkout', 'New worktree'].map(one => ({ label: one, description: 'x' })) }
+const PLACES = ['This checkout', 'New worktree', 'Background']
+const WHERE_ASKED = { question: WHERE, header: 'Where', multiSelect: false, options: PLACES.map(optionOf) }
 const ELSEWHERE_SAID = "dforge: nothing starts in this session for a new worktree: make it as dforge:planning's worktree.md says, and give the owner the line to start there. End the turn once the line is given."
 /** The model asks Build and Where together, and asks again as it is until the third dialog passes (F23): what the mod answers each call with. */
 async function picksWhere($: any, w: World, label: string, where: string): Promise<any[]> {
@@ -5606,7 +5610,7 @@ test('worktree: Where first: Build and Where together go back as Where alone; a 
 test('worktree: Where first: Where alone passes and starts nothing; Build alone after This checkout starts here, New session in the worktree builds there', async ($, on) => {
   const w = await runSession($, on)
   for (const where of ['This checkout', 'New worktree']) {
-    const called = await picks($, w, where, {}, 'Where', WHERE, ['This checkout', 'New worktree'])
+    const called = await picks($, w, where, {}, 'Where', WHERE, PLACES)
     expect([called.deny, called.context]).toEqual([undefined, undefined])
   }
   await turn($, w, 'Asked.')
@@ -5627,6 +5631,107 @@ test('worktree: Where first: New session picked in a session opened in the workt
   await picks($, w, 'New session')
   await turn($, w, 'The cockpit starts it.')
   expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+})
+
+// Plan 2026-12-19-1336-parallel-bg-sessions: Background, a third answer to Where (D1-D4), and /dforge:cockpit run <plan> (D5, D7).
+const BG_PIECE = '2026-12-10-export-csv'
+const BG_REST = (mode: string) => `--bg --name '${BG_PIECE}' --permission-mode ${mode} '/dforge:cockpit run ${D1}'`
+const BG_HEAD = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end your message with"
+// The kit may hand a Windows folder: the line is compared without its drive letter.
+const undriven = (said: unknown) => String(said).replace(/cd '[A-Za-z]:\//g, "cd '/")
+const BG_PLACES = ['Background (Recommended)', 'This checkout', 'New worktree']
+
+test('background: Where and run <plan> — a Background pick sets no wish and gives the model the line, in this session\'s mode', async ($, on) => {
+  const w = await runSession($, on)
+  const modes: [string, string][] = [['bypassPermissions', 'bypassPermissions'], ['acceptEdits', 'acceptEdits'], ['auto', 'auto'], ['default', 'manual'], ['plan', 'manual'], ['dontAsk', 'manual']]
+  for (const [mode, as] of modes) {
+    w.mode = mode
+    const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+    expect([mode, called.deny, (called.context ?? []).map(undriven)]).toEqual([mode, undefined, [`${BG_HEAD} this line, last and alone in backticks, and say the rest as background.md says.\ncd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST(as)}`]])
+    await turn($, w, `cd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST(as)}`)
+    expect([w.clears, w.prompts, w.logs, w.toasts, w.stored.runs ?? {}]).toEqual([0, [], [], [], {}])
+  }
+  // Asked with Build at the third dialog, which passes as it is: Background still starts nothing.
+  w.mode = 'bypassPermissions'
+  const questions = [{ question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(optionOf) }, { ...WHERE_ASKED, options: BG_PLACES.map(optionOf) }]
+  w.dialog = { questions, answers: { [QUESTION]: 'Auto run', [WHERE]: 'Background (Recommended)' } }
+  await says($, w, 'busy')
+  const calls: any[] = []
+  for (let n = 0; n < 3; n += 1) calls.push(await $.tool.call({ tool: 'AskUserQuestion', questions }))
+  expect([typeof calls[0].deny, calls[2].deny, (calls[2].context ?? []).map(undriven)[0]?.startsWith(BG_HEAD)]).toEqual(['string', undefined, true])
+  await turn($, w, 'The line.')
+  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  // A Where without Background, or with other words for it, goes back with the cockpit's.
+  for (const options of [['This checkout', 'New worktree'].map(optionOf), BG_PLACES.map(label => ({ label, description: 'x' }))]) {
+    w.dialog = { questions: [{ ...WHERE_ASKED, options }], answers: { [WHERE]: 'This checkout' } }
+    await says($, w, 'busy')
+    const sent = await $.tool.call({ tool: 'AskUserQuestion', questions: [{ ...WHERE_ASKED, options }] })
+    expect(isSentBack(sent, `"Background" with the description "${BACKGROUND_WHY}", word for word.`)).toBe(true)
+    await turn($, w, 'Asked again.')
+  }
+})
+
+test('background: Where and run <plan> — with CLAUDE_CONFIG_DIR set the words name the profile and give a line for each shell', async ($, on) => {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
+  w.mode = 'bypassPermissions'
+  const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  const [said, bash, ps] = undriven(called.context?.[0]).split('\n')
+  expect(said).toBe(`${BG_HEAD} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it.`)
+  expect([bash, ps]).toEqual([
+    `cd '/repo/.claude/worktrees/${BG_PIECE}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${BG_REST('bypassPermissions')}`,
+    `cd '/repo/.claude/worktrees/${BG_PIECE}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${BG_REST('bypassPermissions')}`,
+  ])
+})
+
+for (const isBusy of [false, true]) {
+  test(`background: Where and run <plan> — /dforge:cockpit run <plan> as a first prompt starts that plan's run with no model turn, the session ${isBusy ? 'idle only after it' : 'idle'}`, async ($, on) => {
+    const w = await runSession($, on)
+    if (isBusy) await says($, w, 'busy')
+    expect(await answered($, `run ${D1}`)).toBe(`Auto run starting: ${D1}.`)
+    await w.clock.advance(SETTLE)
+    if (isBusy) {
+      expect([w.clears, record(w)]).toEqual([0, null])
+      await says($, w, 'idle')
+      await w.clock.advance(SETTLE)
+    }
+    expect([isBusy, w.clears, prompts(w), w.logs]).toEqual([isBusy, 1, [START_PROMPT], []])
+    expect(record(w)).toMatchObject({ plan: D1, state: 'running' })
+  })
+}
+
+test('background: Where and run <plan> — the command refuses as the pick does, and plain run is as it was', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED.replace('**Approved:** 2026-12-10\n', '') } })
+  expect(await answered($, `run ${D1}`)).toBe('Auto run not started: Not approved.')
+  put(w, D1, CLOSED(UNMARKED, '2026-12-14 — given up'))
+  expect(await answered($, `run ${D1}`)).toBe('Auto run not started: It is closed.')
+  put(w, D1, UNMARKED)
+  makesWorktree(w)
+  expect(await answered($, `run ${D1}`)).toBe(`Auto run not started: ${START_THERE}`)
+  expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+})
+
+test('background: Where and run <plan> — two sessions in two checkouts write their run records in turn, and both stand (D7)', async ($, on) => {
+  const other = '/repo/.claude/worktrees/2026-12-19-1400-other'
+  const theirs = { ...RUN, plan: `${WORK}/2026-12-19-1400-other/plan.md`, owner: 'other', sessions: [{ id: 'other' }] }
+  const w = await runSession($, on)
+  w.stored.runs = { [other]: theirs }
+  // The other session writes its record between this one's read and its write: this write is lost, read again and made.
+  let isWritten = false
+  w.failStore = (value: any, isRead: boolean) => {
+    if (!isRead && !isWritten && value?.['/repo'] !== undefined) {
+      isWritten = true
+      w.stored.runs = { ...(w.stored.runs as any), [other]: { ...theirs, phasesDone: 3 } }
+      w.versions.runs = (w.versions.runs ?? 0) + 1
+    }
+    return false
+  }
+  expect(await answered($, `run ${D1}`)).toBe(`Auto run starting: ${D1}.`)
+  await w.clock.advance(SETTLE)
+  expect(isWritten).toBe(true)
+  expect([recordAt(w, other)?.phasesDone, recordAt(w, other)?.owner, record(w)?.plan, record(w)?.state]).toEqual([3, 'other', D1, 'running'])
 })
 
 test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the command and the question', async ($, on) => {
@@ -5952,7 +6057,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
   const w = await runSession($, on, { files: { [D1]: ON(HERE, PLAN_TEXT), [second]: OTHER('Second piece').replace(' (done)', '') } })
   const where = `"${CSV}" is being built in this checkout. Where should ${second} be built?`
   for (const answer of ['Not now', 'New worktree']) {
-    const called = await picks($, w, answer, {}, 'Where', where, ['New worktree', 'Not now'])
+    const called = await picks($, w, answer, {}, 'Where', where, ['Background', 'New worktree', 'Not now'])
     expect(called.deny).toBeUndefined()
     await turn($, w, 'Nothing starts here.')
     expect([w.clears, w.toasts, w.stored.runs ?? {}]).toEqual([0, [], {}])
@@ -6153,10 +6258,10 @@ test('start question: sent back for what cannot be carried out: unapproved, half
     await turn($, w, 'Asked again.')
     expect([what, w.clears]).toEqual([what, 0])
   }
-  // In the way: Where asked alone with New worktree and Not now passes, whatever its words before the question.
+  // In the way: Where asked alone with Background, New worktree and Not now passes, whatever its words before the question.
   put(w, D1, ON(HERE, PLAN_TEXT))
   put(w, second, OTHER('Second piece').replace(' (done)', ''))
-  const way = { question: `"${CSV}" is being built in this checkout. Where should ${second} be built?`, header: 'Where', multiSelect: false, options: ['New worktree', 'Not now'].map(label => ({ label, description: 'x' })) }
+  const way = { question: `"${CSV}" is being built in this checkout. Where should ${second} be built?`, header: 'Where', multiSelect: false, options: ['Background', 'New worktree', 'Not now'].map(optionOf) }
   w.dialog = { questions: [way], answers: { [way.question]: 'Not now' } }
   await says($, w, 'busy')
   expect(((await $.tool.call({ tool: 'AskUserQuestion', questions: [way] })) as any).deny).toBeUndefined()

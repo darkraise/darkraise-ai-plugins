@@ -11,7 +11,7 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { EARLIER, NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
+import { EARLIER, NUDGE, RETRY, advance, asideKey, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runPlanOf, sessionWords, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -3020,6 +3020,28 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
   }
 }
 
+/**
+ * `/dforge:cockpit run <plan>` (plan 2026-12-19-1336-parallel-bg-sessions, D5): an Auto run pick of that plan, as a
+ * background session's first prompt gives it. Granted once the session is idle, with the pick's own checks.
+ */
+async function runPlanned($: any, path: string): Promise<string> {
+  const facts = await questionFacts($, path)
+  const why = facts === null ? `${path} cannot be read.` : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal })
+  if (why !== null) return `Auto run not started: ${why}`
+  wish = { kind: 'start', plan: path, isPicked: true }
+  wake($)
+  return `Auto run starting: ${path}.`
+}
+
+/** What the model reads after a Background pick (D4): the line, the mode of this session (D3) and its profile (D2). */
+async function backgroundSaid($: any, plan: string): Promise<string> {
+  const here = await currentRoot($)
+  const copy = await $.vcs.detect({ path: here }).catch(() => null)
+  const mainRoot = typeof copy?.mainRoot === 'string' ? copy.mainRoot : here
+  const profile = String((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => '')) || '')
+  return backgroundWords({ mainRoot, plan, mode: await permissionMode($), profile: profile || null })
+}
+
 /** Auto run, Go on and `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
 const askRun = ($: any): Promise<string> => askForRun($).catch(() => `Auto run not started: ${STORE_BUSY}`)
 
@@ -3497,7 +3519,9 @@ export const register: Register = on => {
       // A pick in plan mode or dontAsk waits for the mode first (D5), whatever the checkout holds.
       const mode = picked?.pick === 'auto' ? await permissionMode($) : undefined
       const waits = modeRefusal(mode) === null ? null : modeContext(mode!)
-      const said = isElsewhere ? ELSEWHERE_CONTEXT : picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
+      // Background starts nothing here either: the model gets the line the owner runs (plan 2026-12-19-1336-parallel-bg-sessions, D2-D4).
+      const background = backgroundPick(e, called.result)
+      const said = background !== null ? await backgroundSaid($, background) : isElsewhere ? ELSEWHERE_CONTEXT : picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
       if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called
@@ -3522,7 +3546,9 @@ export const register: Register = on => {
     }
     if (args === 'run') return { text: await askRun($) }
     if (args === 'stop') return { text: await stopRun($) }
-    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run | stop]' }
+    const planned = runPlanOf(args)
+    if (typeof planned === 'string') return { text: await runPlanned($, planned).catch(() => `Auto run not started: ${STORE_BUSY}`) }
+    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop]' }
 
     if (await isPlaced($)) {
       await $.ui.close({ id: PANE })

@@ -58,6 +58,11 @@ export function unknownFiles(run: Run, now: readonly string[]): string[]
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
+/** Background's description, which a main checkout's Where gives word for word (plan 2026-12-19-1336-parallel-bg-sessions, D1). */
+export const BACKGROUND_WHY: string
+export function backgroundPick(input: unknown, result: unknown): string | null
+export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }): string
+export function runPlanOf(args: string | undefined): string | null | undefined
 /** A plan's path, and where it is built as its Branch and Worktree lines say. */
 type Place = { path: string; stands: Stands; worktree: string | null; branch: string | null }
 /** `blocker`: the title of the plan in its way; null for none. */
