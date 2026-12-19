@@ -46,7 +46,8 @@ Ask nothing: a question waits for someone who is away. Stop only for:
   other steps are committed, the phase is marked done and the handoff note is
   written; a `Try it` phase's stop is its first step, taken with the phase
   unmarked once the earlier phases are committed and the note written
-  (dforge:using-dforge's try-it.md);
+  (dforge:using-dforge's try-it.md). Either way its stop line is `Auto run
+  stopped: ` and the `- Stop:` step's words as they are, word for word;
 - a place that is not clear, or not here: whatever dforge:using-dforge's
   work-folder.md or "Resume" says to ask or to stop for;
 - commits or uncommitted work that the note, the plan's Log and your prompt do
