@@ -91,7 +91,13 @@ export function validateRepository(root, { names = maintained } = {}) {
       if (client === 'codex') {
         if (entry.policy?.installation !== 'AVAILABLE') errors.push(`${entry.name}: installation must be AVAILABLE`);
         if (manifest.skills !== './skills/' || !existsSync(resolve(pluginRoot, 'skills'))) errors.push(`${entry.name}: skills path missing`);
-        if (WORKFLOW.includes(entry.name) && (JSON.stringify(manifest.hooks) !== '{}')) errors.push(`${entry.name}: explicit empty Codex hooks required`);
+        // A workflow plugin's Codex manifest names its hooks itself, {} or its own file, so that Codex never
+        // reads hooks/hooks.json, the Claude Code mod's manifest, which it takes when the field is missing.
+        if (WORKFLOW.includes(entry.name)) {
+          const own = typeof manifest.hooks === 'string' && manifest.hooks.replace(/^(\.\/)+/, '') !== 'hooks/hooks.json';
+          if (JSON.stringify(manifest.hooks) !== '{}' && !own) errors.push(`${entry.name}: Codex hooks must be {} or a file of their own, never ./hooks/hooks.json`);
+          else if (own && !existsSync(resolve(pluginRoot, manifest.hooks))) errors.push(`${entry.name}: Codex hooks file ${manifest.hooks} missing`);
+        }
       }
     }
   }

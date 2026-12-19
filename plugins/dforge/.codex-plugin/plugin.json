@@ -12,5 +12,5 @@
     "displayName": "dforge",
     "developerName": "Darkraise"
   },
-  "hooks": {}
+  "hooks": "./hooks/codex/hooks.json"
 }

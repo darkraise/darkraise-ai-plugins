@@ -27,27 +27,24 @@ lines.
   yet goes to dforge:brainstorming first; after it, start from its `design.md`,
   and set its `**Status:**`: `planned — plan.md`, or as "The status" there says.
   Nothing in the plan that no item asks for; no item without a phase.
-- **Design decisions.** Each with your recommendation and its reason. Name what
-  the tools or APIs cannot do here, before the build.
+- **Design decisions.** Each with your recommendation and its reason. Name
+  what the tools cannot do here.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and its
   closing check, of a minute at most. A phase for the owner to try the
   product takes [try-it.md](../using-dforge/try-it.md).
-- **Sessions.** Group the phases into sessions, each small enough to read,
-  build and check in a fresh context, ended by a handoff note
+- **Sessions.** Group the phases into sessions, each ended by a handoff note
   (dforge:handoff); Verify often has its own. On Claude Code phases are
   built in order: propose no `in parallel` group; elsewhere `phases 2-4
   in parallel` only where dforge:using-dforge's parallel.md, "When", allows it.
-- **Acceptance.** One line per asked item: how the result will show it is met:
-  a test, a command, a flow driven in the running app, or a demo for
-  the owner. Mark UI lines `UI`.
+- **Acceptance.** One line per asked item: how the result will show it is met.
+  Mark UI lines `UI`.
 - **Gates.** The long checks Verify runs once, each with a time budget: those
   the files the work changes and the project's rules call for, not every suite.
   One CI runs on the push is listed as `on CI`.
 
-When the work has a UI, run dforge:ui now: the mockups belong to
-the plan.
+When the work has a UI, run dforge:ui now.
 
 ## 3. The panel
 
@@ -110,7 +107,9 @@ else `This session`. The text says nothing of the handoff limit.
 The cockpit carries out `Auto run` and `New session`, as its line under this
 skill says. Ask a dialog it sends back again at once, as its words say.
 After either answer, say in one line what its note says, then end the turn.
-Without the cockpit's line, leave `Auto run` out, and on `New session` give the
-owner `Build <the plan's path> (dforge:using-dforge).` to start it with. On
+Without the cockpit's line, leave `Auto run` out, but in Codex: there
+[codex-run.md](../handoff/codex-run.md) gives its description and what follows.
+On `New session` give the owner `Build <the plan's path> (dforge:using-dforge).`
+to start it with. On
 `This session`, and where nothing can be asked, build under the rules in
 dforge:using-dforge.

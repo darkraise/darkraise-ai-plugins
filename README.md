@@ -74,7 +74,8 @@ Markdown and name no host's tools, so they read the same on both clients.
 ### Requirements
 
 dforge needs nothing beyond the client: it is skills and agents, and a cockpit
-mod that Claude Code loads by itself. Its game skills alone use a CLI of their
+mod that Claude Code loads by itself; in Codex, the hooks of an
+[auto run](plugins/dforge/README.md#auto-run-in-codex) need Node on PATH. Its game skills alone use a CLI of their
 own ([Games](plugins/dforge/README.md#games)). dagents needs
 Bash, Git and `jq` (on Windows, Git for Windows provides Bash), and Node 22 or
 newer on PATH for `scripts/auto-run` and `scripts/next-step`. The Claude Code
