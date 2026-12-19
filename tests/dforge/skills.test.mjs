@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/codex-run.md': 3500, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -72,10 +72,12 @@ test('the plugin holds no script or settings: Markdown, its manifests, and the c
   assert.match(manifest.version, /^6\./);
 });
 
-test('the mod reaches Claude Code only: Codex loads the skills and no hooks', () => {
+test('the mod reaches Claude Code only: Codex loads the skills and its own run hooks', () => {
   const codex = JSON.parse(read('.codex-plugin/plugin.json'));
   assert.equal(codex.skills, './skills/');
-  assert.deepEqual(codex.hooks, {});
+  assert.equal(codex.hooks, './hooks/codex/hooks.json');
+  assert.deepEqual(Object.keys(JSON.parse(read('hooks/codex/hooks.json')).hooks).sort(), ['Interrupt', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  assert.deepEqual(JSON.parse(read('hooks/hooks.json')).modules, ['./cockpit/register.tsx']);
 });
 
 test('every relative link in the plugin resolves', () => {
@@ -553,6 +555,8 @@ test('D17: planning proposes a parallel group, off Claude Code, in the words the
   for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
   assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
   assert.match(when, /the session that builds does not weigh their size again/);
+  // Plan 2026-12-19-2149-codex-auto-run, asked 2: Codex starts sub-agents only when asked; the drive's session stopped without this.
+  assert.match(when, /That approval is also the owner's explicit ask for one sub-agent a phase, on a host that starts them only when asked\./);
 });
 
 test('D17: the rules for the build send a parallel group to parallel.md, off Claude Code', () => {
@@ -573,21 +577,20 @@ test('asked 1: phases in order', () => {
   assert.match(readme, /On Claude Code phases are always built in order, a group the plan names `in parallel` too/);
 });
 
+// Plan 2026-12-19-2149-codex-auto-run, asked 2 (D13): the session makes each worktree, and a sub-agent with none of the conversation builds in it.
 test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {
   const text = read('skills/using-dforge/parallel.md').split('## Build it')[1];
   assert.deepEqual([...text.matchAll(/^(\d)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5']);
   const steps = text.replace(/\s+/g, ' ');
-  const order = ['commit the marks', 'in one message', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove', 'goes back to its agent once', 'After the last merge'].map(step => steps.indexOf(step));
-  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), String(order));
-  assert.match(steps, /one `general-purpose` agent a phase/);
-  assert.match(steps, /`isolation: "worktree"`/);
-  assert.match(steps, /name no model/);
-  for (const part of ["the plan's absolute path", '`git switch -c dforge-phase/<piece>/p<n> <sha>`', 'prove that `HEAD` is that commit', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed']) assert.ok(steps.includes(part), part);
+  inOrder(steps, ['.claude/worktrees/.gitignore', 'commit the marks', '`git worktree add .claude/worktrees/<piece>-p<n> -b dforge-phase/<piece>/p<n> <sha>`', 'in one message', 'Then wait for them.', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove` its folder and `git branch -d` its branch', 'goes back to its agent once', 'After the last merge']);
+  assert.match(steps, /Make each phase's worktree yourself, since a host's sub-agent may get no folder of its own/);
+  assert.match(steps, /Start one sub-agent a phase, in one message, given none of this conversation; name no model unless the plan does/);
+  for (const part of ["the plan's absolute path", "its worktree's absolute path, the only place it works and runs commands", '`dforge-phase/<piece>/p<n>`', 'prove that its `HEAD` is `<sha>`', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed', 'end with the branch, the check\'s result and the decisions made']) assert.ok(steps.includes(part), part);
   assert.match(steps, /`<piece>` is the work's name, as \[work-folder\.md\]\(work-folder\.md\) gives it/);
-  assert.ok(steps.indexOf('.claude/worktrees/.gitignore') > 0 && steps.indexOf('.claude/worktrees/.gitignore') < steps.indexOf('in one message'), 'the worktrees are out of git\'s sight first');
   assert.match(steps, /git merge --abort/);
-  assert.match(steps, /the `worktree-agent-…` one the host made/);
   assert.match(steps, /Hand off only after the whole group/);
+  // Host-neutral (A21): no host's tool or its branch names.
+  assert.doesNotMatch(steps, /general-purpose|isolation|worktree-agent/);
 });
 
 test('D6: what a dead session left of parallel phases is kept, merged or finished here', () => {
@@ -1159,7 +1162,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
 });
 
 test('D17: a resume looks where the work is before anything else', () => {
-  assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /^Use when a prompt says to continue a piece of work \("Continue from <note>", "Continue <plan>"\), before anything is read or changed/);
+  assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /^Use when a prompt says to continue a piece of work \("Continue from <note>", "Continue <plan>", "Auto run <plan>"\), before anything is read or changed/);
   assert.match(flatText('skills/handoff/SKILL.md').split('## When to hand off')[0], /Read \[work-folder\.md\]\(\.\.\/using-dforge\/work-folder\.md\) first, to write a note and to resume from one/);
   const part = flatText('skills/handoff/SKILL.md').split('## Resume')[1];
   assert.match(part, /"Before you build", and "Start a build" when no phase is begun: either way the plan has its `\*\*Branch:\*\*` line then/);
@@ -1258,4 +1261,102 @@ test('ask 3: §5 offers Auto run with a phase half built, and says why', () => {
   const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1].split('## Red flags')[0];
   const offer = five.indexOf('Offer `Auto run` with a phase half built too.');
   assert.ok(offer > five.indexOf('- `New session`') && offer < five.indexOf('Put the recommended one first'), 'after the options');
+});
+
+// ---- Plan 2026-12-19-2149-codex-auto-run, asked 1 (D2, D4, D5, D9, D11, D12): a Codex auto run is one session the rules keep going ----
+
+test('asked 1: a Codex auto run', async () => {
+  const { parseStart } = await import('../../plugins/dforge/hooks/codex/run.mjs');
+  const START = "`Auto run <the plan's path> (dforge:handoff).`";
+  const codex = flatText('skills/handoff/codex-run.md');
+  // D9's rules, in phase 3's order: start, the Run line, the turn, the phase end and the note, the owner's words, the stop and the way on, the finish, the hooks and an update.
+  inOrder(codex, [
+    'one session that builds on through Codex\'s compaction to the verification report: no fresh session and no handoff budget',
+    `The owner sends ${START}, in a new session or this one`,
+    '`**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under `**Approved:**`, beside `**Branch:**`',
+    'A plan with no note yet is no stop: build from its first phase not done, and write the note at that phase\'s end',
+    'Do not end your turn while a phase or the report is left, but for a stop of auto-run.md\'s "What to stop for" or the owner\'s word',
+    '"Phase done, shall I go on?" is no stop, and nothing is asked',
+    // Asked 2: the drive's session read codex-run.md and never using-dforge, and built the group in order.
+    'A group that the plan\'s `## Sessions` line builds `in parallel` is built as dforge:using-dforge\'s parallel.md says, one sub-agent a phase: the owner\'s approval of the plan is the ask for them',
+    'Each phase end commits and rewrites the note',
+    '"after a compaction, read this note and the plan again and go on from `## Next`."',
+    'A break of the plan\'s `## Sessions` only rewrites the note',
+    'A prompt of the owner comes first, Esc too: answer it, and say that the run waits until they write go on',
+    'On "stop" the run stops',
+    '`stopped <YYYY-MM-DD HH:MM> — <reason>`',
+    'ends the message with `Auto run stopped: <reason>` and then, alone in backticks, the start line: the way on',
+    'The report (dforge:verifying) ends the run',
+    '`finished <YYYY-MM-DD HH:MM>`',
+    'With no such line the hooks did not answer: say so once, in your first message',
+    'not trusted (Codex asks in its start screen after an install or update of dforge; `codex exec` never asks), no Node, or an error in `<PLUGIN_DATA>/runs.log`',
+    'The run then goes by these rules alone',
+    'A dforge update during a run stops the hooks until they are trusted again: then the owner sends the start line again',
+  ]);
+  assert.ok(codex.includes('[auto-run.md](auto-run.md) holds too, but for its "How a session ends"'));
+  // The start line the text gives is the one the hooks bind (D2, D3).
+  const line = /`(Auto run <the plan's path> \(dforge:handoff\)\.)`/.exec(codex)[1].replace("<the plan's path>", 'docs/dforge/work/2026-12-19-0900-x/plan.md');
+  assert.equal(parseStart(line), 'docs/dforge/work/2026-12-19-0900-x/plan.md');
+  // The hooks' own words, which the text tells the session to look for.
+  const hooks = fs.readFileSync(path.join(PLUGIN, 'hooks/codex/run.mjs'), 'utf8');
+  for (const words of ["dforge's Codex hooks hold this auto run", 'Auto run not started: ']) {
+    assert.ok(codex.includes(words), words);
+    assert.ok(hooks.includes(words), `run.mjs: ${words}`);
+  }
+  // D11: the Auto run option's description in Codex, and only the owner's prompt starts a run.
+  assert.ok(codex.includes("its description is: \"This session builds on to the verification report through Codex's compaction, with no more questions. It never pushes or merges, takes the recommended option on a choice that is the owner's and reports it, and waits at each prompt the approval mode raises; with approvals off only its rules stop a push or a deletion. dforge's Codex hooks keep it going once trusted in Codex's start screen.\""));
+  assert.match(codex, /On that pick, give the line for the owner to send, alone in backticks, and end the turn: only their prompt starts a run/);
+  // D2: the start line in handoff's description; D12: the budget sentence whole, with Codex's exception.
+  assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /"Auto run <plan>"/);
+  const handoff = flatText('skills/handoff/SKILL.md');
+  assert.ok(handoff.includes("past the handoff budget: half the window unless the cockpit's note names another, even if the plan put the break later — none in a Codex auto run ([codex-run.md](codex-run.md));"));
+  const using = flatText('skills/using-dforge/SKILL.md');
+  assert.ok(using.includes("past the handoff budget: half the window unless the cockpit's note names another, run dforge:handoff and stop — none in a Codex auto run (dforge:handoff's codex-run.md)."));
+  // D11: §5's Codex clause, and its pinned sentences still there.
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
+  assert.ok(five.includes("Without the cockpit's line, leave `Auto run` out, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives its description and what follows."));
+  assert.match(five, /The text says nothing of the handoff limit\./);
+  // D12: auto-run.md's Codex line and Claude Code's answer to the start line; no-agents.md.
+  const run = flatText('skills/handoff/auto-run.md');
+  inOrder(run, [
+    'In Codex this is one session: read [codex-run.md](codex-run.md) too; "How a session ends" below is Claude Code\'s.',
+    `On Claude Code the start line ${START} is answered with \`/dforge:cockpit run <the plan's path>\`, alone in backticks, for the owner to type, and nothing more; a plan's \`**Run:**\` line says nothing there.`,
+    '## How a session ends',
+  ]);
+  assert.match(flatText('skills/planning/no-agents.md'), /Codex and other hosts load the skills, and Codex dforge's run hooks\./);
+});
+
+// Plan 2026-12-19-2149-codex-auto-run, asked 1 and 2 (D15): the README's Codex part.
+test('asked 1, 2: the README says how a Codex auto run starts, keeps going, waits and stops', () => {
+  const readme = flatText('README.md');
+  const codex = flatText('README.md').split('### Auto run in Codex')[1].split('## Install')[0];
+  for (const line of [
+    "one long session that builds on through Codex's own compaction to the report: no fresh sessions, no handoff budget, no cockpit",
+    '`Auto run <the plan\'s path> (dforge:handoff).`',
+    'a pick in a dialog does not',
+    '`**Run:** auto run in Codex since …`',
+    '(`hooks/codex/hooks.json`)',
+    'after 20 turn ends in a row with no phase done and no note rewritten',
+    "They run only once you trust them in Codex's start screen, after every install or update of dforge, and need Node on the `PATH`",
+    // F2: a plain `codex exec` runs them once they are trusted; the bypass is for automation only.
+    '`codex exec` never asks: there they run once trusted in the start screen, or, for automation that vets them, with `--dangerously-bypass-hook-trust`',
+    'An update during a run stops them until you trust them again: then send the start line again',
+    "When the hooks do not answer, the session's first message says so",
+    '`runs.log`',
+    '`<CODEX_HOME>/plugins/data/dforge-<marketplace>/`',
+    'the run waits until you write `go on`; Esc makes it wait the same way',
+    'and then the start line, which you send to go on',
+    'a session that held it before stops at its next turn end, so end that session first',
+    'A session that never got the start line is never sent on',
+    'never pushes, merges or releases',
+    "`.git` in `[sandbox_workspace_write] writable_roots`",
+    'write `.git/config` and `.git/hooks`, which run outside the sandbox at your next git command',
+  ]) assert.ok(codex.includes(line), line);
+  assert.match(readme, /the desktop app has none, and Codex has \[its own\]\(#auto-run-in-codex\)/);
+  assert.match(readme, /Codex loads the skills, and dforge's hooks for an \[auto run in Codex\]\(#auto-run-in-codex\)/);
+  assert.doesNotMatch(readme, /Codex have none|Codex loads the skills alone/);
+  // asked 2: the parallel paragraph's Codex sentence.
+  assert.match(readme, /The session makes a worktree a phase under `\.claude\/worktrees\/`, on a `dforge-phase\/` branch, and starts one sub-agent a phase in it, with none of the conversation; in Codex these are its own sub-agents, started in one turn/);
+  const root = fs.readFileSync(path.join(PLUGIN, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(root, /in Codex, the hooks of an \[auto run\]\(plugins\/dforge\/README\.md#auto-run-in-codex\) need Node on PATH/);
 });

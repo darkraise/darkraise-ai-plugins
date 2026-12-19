@@ -1,0 +1,9 @@
+{
+  "description": "dforge's Codex hooks: they keep an auto run that the owner started with `Auto run <plan> (dforge:handoff).` going in one Codex session, through Codex's compaction, until the verification report or a stop (dforge:handoff's codex-run.md). Codex runs them once the owner trusts them at its start, after every install or update of dforge. Claude Code reads hooks/hooks.json only.",
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/codex/hook.mjs\" UserPromptSubmit", "timeout": 30 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/codex/hook.mjs\" Stop", "timeout": 30 }] }],
+    "SessionStart": [{ "matcher": "compact", "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/codex/hook.mjs\" SessionStart", "timeout": 30 }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "node \"${PLUGIN_ROOT}/hooks/codex/hook.mjs\" Interrupt", "timeout": 3 }] }]
+  }
+}

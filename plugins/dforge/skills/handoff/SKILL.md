@@ -1,11 +1,9 @@
 ---
 name: handoff
-description: Use when a prompt says to continue a piece of work ("Continue from <note>", "Continue <plan>"), before anything is read or changed; when a session ends before the plan is done (the context is filling, the owner stops); or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next fresh session, resumes from one, or takes up what a dead session left.
+description: Use when a prompt says to continue a piece of work ("Continue from <note>", "Continue <plan>", "Auto run <plan>"), before anything is read or changed; when a session ends before the plan is done (the context is filling, the owner stops); or when a build was interrupted in the middle of a phase - writes the plan's handoff note for the next session, resumes from one, or takes up what a dead session left.
 ---
 
 # Handoff and resume
-
-Long work runs as a chain of fresh sessions, each handing off to the next.
 
 Read [work-folder.md](../using-dforge/work-folder.md) first, to write a note and
 to resume from one: it has the folder, the branch and the `.gitignore`.
@@ -16,7 +14,8 @@ At the end of a phase, never in the middle of one, when:
 
 - the plan's `## Sessions` line ends this session here;
 - the context is past the handoff budget: half the window unless the
-  cockpit's note names another, even if the plan put the break later;
+  cockpit's note names another, even if the plan put the break later — none
+  in a Codex auto run ([codex-run.md](codex-run.md));
 - the owner stops, or the work waits on something outside the session.
 
 Commit the phase first, so the note points at a clean head.

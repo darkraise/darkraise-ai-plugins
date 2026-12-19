@@ -1,5 +1,11 @@
 # In an auto run
 
+In Codex this is one session: read [codex-run.md](codex-run.md) too; "How a
+session ends" below is Claude Code's. On Claude Code the start line
+`Auto run <the plan's path> (dforge:handoff).` is answered with
+`/dforge:cockpit run <the plan's path>`, alone in backticks, for the owner to
+type, and nothing more; a plan's `**Run:**` line says nothing there.
+
 The owner started this plan as an auto run: a chain of fresh sessions with
 nobody at the prompt. Your prompt says so; without it none of this applies.
 Build under dforge:using-dforge as always, and hand off at the plan's session

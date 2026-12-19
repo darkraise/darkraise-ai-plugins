@@ -1,8 +1,8 @@
 # A host without the reviewers
 
 `dforge:judge-fable` and `dforge:judge-opus` are agents of the Claude Code
-plugin. Codex and other hosts load the skills alone. The plan and the diff are
-reviewed there all the same:
+plugin. Codex and other hosts load the skills, and Codex dforge's run hooks.
+The plan and the diff are reviewed there all the same:
 
 1. **The host can start an agent.** Dispatch a fresh general agent on the
    strongest model there is, with the instructions that the skill gives the

@@ -131,9 +131,11 @@ run at once instead, as background sessions. On other hosts phases are built in
 order unless the plan says otherwise: when two or three share no file and need
 nothing from each other, planning may propose to build them at once, and you
 approve that with the plan: its Sessions line then reads `phases 2-4 in
-parallel`. The session starts one agent a phase, each in a worktree of its own
-on a `dforge-phase/` branch, merges them one by one, checks the merged code after
-each and once more at the end, and removes the worktrees. Where the
+parallel`. The session makes a worktree a phase under `.claude/worktrees/`, on a
+`dforge-phase/` branch, and starts one sub-agent a phase in it, with none of the
+conversation; in Codex these are its own sub-agents, started in one turn. It
+merges them one by one, checks the merged code after each and once more at the
+end, and removes the worktrees. Where the
 host has no such agents, or there is any doubt, it builds them in order. Agents
 use the session's own model, unless the plan names another.
 
@@ -234,7 +236,7 @@ lasts with the conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
 repository's status: it writes no file and runs no process. Codex loads the
-skills alone.
+skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
 ### Long waits
 
@@ -345,7 +347,7 @@ its turn on a command still running in the background is waited for, 20 minutes
 at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app and Codex have none. One run at a time in a checkout: plans in two
+the desktop app has none, and Codex has [its own](#auto-run-in-codex). One run at a time in a checkout: plans in two
 worktrees can each have one.
 
 The cockpit does only this for a run: it sends back a build question it cannot
@@ -354,6 +356,46 @@ conversation, submits one fixed prompt a session, writes its `dforge:` lines
 into the transcript, and keeps a small record of the run, and of each run set
 aside, in the plugin's own storage. It writes no project file, runs no process,
 and never changes your permission mode or answers a prompt for you.
+
+### Auto run in Codex
+
+In Codex an auto run is one long session that builds on through Codex's own
+compaction to the report: no fresh sessions, no handoff budget, no cockpit.
+Pick `Auto run` in the question dforge:planning asks once you approve a plan,
+and send the line it gives you: `Auto run <the plan's path> (dforge:handoff).`
+That line, sent by you, starts or resumes a run in that session, new or not;
+a pick in a dialog does not. The session writes `**Run:** auto run in Codex
+since …` in the plan, then `stopped … — <reason>` or `finished …`.
+
+dforge's Codex plugin ships hooks (`hooks/codex/hooks.json`) that hold the
+run: when a turn ends with a phase or the report left, they send the session
+on; after a compaction they restate its rules; after 20 turn ends in a row with
+no phase done and no note rewritten, they stop it with `Auto run stopped: no
+progress`. They run only once you trust them in Codex's start screen, after
+every install or update of dforge, and need Node on the `PATH`. `codex exec`
+never asks: there they run once trusted in the start screen, or, for
+automation that vets them, with `--dangerously-bypass-hook-trust`. An
+update during a run stops them until you trust them again: then send the start
+line again. When the hooks do not answer, the session's first message says so,
+and the run goes by its rules alone, which may stop after a phase or two. Each
+decision of the hooks is a line in `runs.log`, in the plugin's data folder
+(`<CODEX_HOME>/plugins/data/dforge-<marketplace>/`), their errors too.
+
+What you type during a run comes first: the session answers you, and the run
+waits until you write `go on`; Esc makes it wait the same way, and asked to
+stop, it stops. A stop writes the note and ends with `Auto run stopped:
+<reason>` and then the start line, which you send to go on. The newest start
+line holds a plan: a session that held it before stops at its next turn end, so
+end that session first. A session that never got the start line is never sent
+on.
+
+A run never pushes, merges or releases, takes the option it would recommend on
+a choice of yours and reports it, and waits at each prompt your approval mode
+raises; with approvals off only its rules stop a push or a deletion. Under
+`workspace-write`, `.git` is read-only, so commits and worktrees need `.git` in
+`[sandbox_workspace_write] writable_roots`. That also lets the sandboxed model
+write `.git/config` and `.git/hooks`, which run outside the sandbox at your
+next git command.
 
 ## Install
 

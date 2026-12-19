@@ -1,0 +1,398 @@
+// dforge's Codex hooks (part D of the multi-plan design): the pure decisions of
+// hooks/codex/run.mjs, and hook.mjs end to end over a temporary PLUGIN_DATA.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import {
+  decideInterrupt,
+  decidePrompt,
+  decideStart,
+  decideStop,
+  ownerKey,
+  parseStart,
+  placeOfPlan,
+  refuseStart,
+} from '../../plugins/dforge/hooks/codex/run.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const CODEX = path.join(ROOT, 'plugins/dforge/hooks/codex');
+const NOW = '2026-12-19T22:00:00.000Z';
+
+const PLAN_PATH = 'D:/repo/docs/dforge/work/2026-12-19-0900-toy/plan.md';
+const NOTE_PATH = 'D:/repo/docs/dforge/work/2026-12-19-0900-toy/handoff.md';
+const TRANSCRIPT = 'C:/codex/sessions/rollout-main.jsonl';
+
+function planText({ approved = '2026-12-19, "approve"', closed = '-', done = 0, phases = 3, noPhases = false } = {}) {
+  const heads = Array.from({ length: phases }, (_, i) => `### Phase ${i + 1}: Step ${i + 1}${i < done ? ' (done)' : ''}\n- work\n`);
+  return [
+    '# Toy plan',
+    '',
+    '**Asked:** 1. "a toy"',
+    `**Approved:** ${approved}`,
+    `**Closed:** ${closed}`,
+    '',
+    noPhases ? '## Steps\n' : `## Phases\n\n${heads.join('\n')}`,
+    '## Sessions',
+    '',
+    'Session 1: phases 1-3 · Session 2: Verify',
+    '',
+  ].join('\n');
+}
+const NOTE = '# Toy plan handoff 1 — 2026-12-19\n\n## Next\n\n1. Phase 2, write the parser test.\n';
+
+const input = (over = {}) => ({ session_id: 'S1', turn_id: 'T1', transcript_path: TRANSCRIPT, cwd: 'D:/repo', ...over });
+const bound = (over = {}) => ({
+  session: 'S1', plan: PLAN_PATH, transcript: TRANSCRIPT, note: NOTE_PATH, report: 'D:/repo/docs/dforge/work/2026-12-19-0900-toy/verify.md',
+  since: NOW, state: 'on', counted: 0, done: 0, noteText: NOTE, lastReason: null, ...over,
+});
+const ctx = answer => answer?.hookSpecificOutput?.additionalContext ?? null;
+
+test('parseStart reads the owner\'s start line and nothing else', () => {
+  assert.equal(parseStart('Auto run docs/dforge/work/x/plan.md (dforge:handoff).'), 'docs/dforge/work/x/plan.md');
+  assert.equal(parseStart('  Auto run `D:/r/docs/dforge/plans/a.md` (dforge:handoff)\n'), 'D:/r/docs/dforge/plans/a.md');
+  assert.equal(parseStart('Please Auto run x.md (dforge:handoff).'), null);
+  assert.equal(parseStart('Auto run x.md'), null);
+  assert.equal(parseStart('go on'), null);
+  // F1: the line as the session gives it, alone in backticks, and the line followed by more of the owner's words.
+  assert.equal(parseStart('`Auto run docs/dforge/work/x/plan.md (dforge:handoff).`'), 'docs/dforge/work/x/plan.md');
+  assert.equal(parseStart('Auto run docs/dforge/work/x/plan.md (dforge:handoff).\nEnd your turn after each step.'), 'docs/dforge/work/x/plan.md');
+  assert.equal(parseStart('Some words first.\nAuto run docs/dforge/work/x/plan.md (dforge:handoff).'), null);
+});
+
+test('placeOfPlan: the note and report beside a work-folder plan and beside an old one', () => {
+  assert.deepEqual(placeOfPlan(PLAN_PATH), { note: NOTE_PATH, report: 'D:/repo/docs/dforge/work/2026-12-19-0900-toy/verify.md' });
+  assert.deepEqual(placeOfPlan('D:/repo/docs/dforge/plans/2026-12-01-old.md'), { note: 'D:/repo/docs/dforge/plans/2026-12-01-old.handoff.md', report: 'D:/repo/docs/dforge/plans/2026-12-01-old.verify.md' });
+});
+
+test('ownerKey: the plan\'s resolved path, forward slashes, lower-cased on Windows', () => {
+  assert.equal(ownerKey('D:\\Repo\\plan.md', 'win32'), ownerKey('d:/repo/plan.md', 'win32'));
+  assert.notEqual(ownerKey('/Repo/plan.md', 'linux'), ownerKey('/repo/plan.md', 'linux'));
+  assert.match(ownerKey('/a', 'linux'), /^[0-9a-f]{40}$/);
+});
+
+test('refuseStart says what the cockpit says', () => {
+  assert.equal(refuseStart(null, PLAN_PATH), `${PLAN_PATH} cannot be read.`);
+  assert.equal(refuseStart(planText({ noPhases: true }), PLAN_PATH), 'No "## Phases" read.');
+  assert.equal(refuseStart(planText({ approved: '-' }), PLAN_PATH), 'Not approved.');
+  assert.equal(refuseStart(planText({ closed: '2026-12-19 — done' }), PLAN_PATH), 'It is closed.');
+  assert.equal(refuseStart(planText(), PLAN_PATH), null);
+});
+
+test('the start line binds the session, answers its context and takes the plan\'s owner record', () => {
+  const out = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW, planPath: PLAN_PATH });
+  assert.deepEqual(out.owner, { session: 'S1' });
+  assert.equal(out.run.state, 'on');
+  assert.equal(out.run.plan, PLAN_PATH);
+  assert.equal(out.run.transcript, TRANSCRIPT);
+  assert.equal(out.run.note, NOTE_PATH);
+  assert.equal(out.run.done, 1);
+  assert.equal(out.run.counted, 0);
+  assert.equal(ctx(out.answer), `dforge's Codex hooks hold this auto run of ${PLAN_PATH}: read dforge:handoff's codex-run.md; the note is ${NOTE_PATH}.`);
+  assert.match(out.log, /^start /);
+});
+
+test('with no note yet, no hook sends the session to read one: a missing note is no stop, the build starts from the plan', () => {
+  const start = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText(), note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
+  assert.equal(ctx(start.answer), `dforge's Codex hooks hold this auto run of ${PLAN_PATH}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's first phase not done, and write the note at ${NOTE_PATH} at its end.`);
+  const stop = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW });
+  assert.equal(stop.answer.reason, `dforge auto run of ${PLAN_PATH}: 3 phases left. Read ${PLAN_PATH} again and go on (there is no note yet): Phase 1: Step 1. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`);
+  const compact = ctx(decideStart({ input: input({ source: 'compact' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW }).answer);
+  assert.match(compact, /^1\. Read the plan \S+ again, and go on from its first phase not done \(there is no note yet\)\.$/m);
+  assert.ok(!compact.includes(NOTE_PATH), compact);
+  const goOn = ctx(decidePrompt({ input: input({ prompt: 'go on' }), run: bound({ state: 'waiting' }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW }).answer);
+  assert.equal(goOn, `dforge auto run of ${PLAN_PATH}: the run goes on from the plan's first phase not done (there is no note yet).`);
+});
+
+test('a start line for a plan another session held says that session stops at its next turn end', () => {
+  const out = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: { session: 'S0' }, plan: planText(), note: NOTE, reportExists: false, now: NOW, planPath: PLAN_PATH });
+  assert.deepEqual(out.owner, { session: 'S1' });
+  assert.match(ctx(out.answer), /S0 held this run; it stops at its next turn end\.$/);
+});
+
+test('a refused start binds nothing and says why', () => {
+  for (const [plan, why] of [[null, `${PLAN_PATH} cannot be read.`], [planText({ noPhases: true }), 'No "## Phases" read.'], [planText({ approved: '-' }), 'Not approved.'], [planText({ closed: '2026-12-19 — given up' }), 'It is closed.']]) {
+    const out = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan, note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
+    assert.equal(out.run, null);
+    assert.equal(out.owner, null);
+    assert.equal(ctx(out.answer), `Auto run not started: ${why}`);
+    assert.equal(out.log, `Auto run not started: ${why}`);
+  }
+});
+
+test('an event with another transcript or an agent_id changes nothing', () => {
+  const run = bound();
+  const args = over => ({ run, owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW, ...over });
+  for (const other of [input({ transcript_path: 'C:/codex/sessions/rollout-sub.jsonl' }), input({ agent_id: 'A1', agent_type: 'default' })]) {
+    for (const out of [
+      decidePrompt(args({ input: { ...other, prompt: 'hello' } })),
+      ...(other.agent_id ? [decidePrompt(args({ input: { ...other, prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }, planPath: PLAN_PATH }))] : []),
+      decideStop(args({ input: { ...other, last_assistant_message: 'done' } })),
+      decideStart(args({ input: { ...other, source: 'compact' } })),
+      decideInterrupt(args({ input: other })),
+    ]) {
+      assert.equal(out.answer, null);
+      assert.equal(out.run, run);
+      assert.equal(out.log, null);
+    }
+  }
+});
+
+test('a session with no file is never sent on and never told it is a run', () => {
+  const args = { run: null, owner: { session: 'S0' }, plan: planText(), note: NOTE, reportExists: false, now: NOW };
+  for (const out of [decidePrompt({ ...args, input: input({ prompt: 'hi' }) }), decideStop({ ...args, input: input({ last_assistant_message: 'x' }) }), decideStart({ ...args, input: input({ source: 'compact' }) }), decideInterrupt({ ...args, input: input() })]) {
+    assert.deepEqual([out.answer, out.run, out.log], [null, null, null]);
+  }
+});
+
+test('the owner\'s words: D4\'s transitions from each of the five states', () => {
+  const args = (state, prompt) => ({ input: input({ prompt }), run: bound({ state }), owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW });
+  let out = decidePrompt(args('on', 'What phase are you on?'));
+  assert.equal(out.run.state, 'waiting');
+  assert.equal(ctx(out.answer), 'The owner wrote during the auto run: answer them. The run waits until they write go on; if they ask to stop it, stop it as codex-run.md says.');
+  out = decidePrompt(args('waiting', 'go on'));
+  assert.equal(out.run.state, 'on');
+  assert.match(ctx(out.answer), /the run goes on from the note's `## Next`/);
+  out = decidePrompt(args('waiting', 'Go on, please'));
+  assert.equal(out.run.state, 'on');
+  out = decidePrompt(args('waiting', 'and the tests?'));
+  assert.equal(out.run.state, 'waiting');
+  for (const state of ['stopped', 'finished', 'superseded']) {
+    out = decidePrompt(args(state, 'go on'));
+    assert.equal(out.run.state, state);
+    assert.equal(out.answer, null);
+  }
+});
+
+test('the owner\'s go on starts the no-progress count anew', () => {
+  const out = decidePrompt({ input: input({ prompt: 'go on' }), run: bound({ state: 'waiting', counted: 7 }), owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW });
+  assert.equal(out.run.counted, 0);
+});
+
+test('a session whose plan another session took is superseded at its next event and lets every turn end', () => {
+  const args = { run: bound(), owner: { session: 'S2' }, plan: planText(), note: NOTE, reportExists: false, now: NOW };
+  const out = decideStop({ ...args, input: input({ last_assistant_message: 'phase 1 done' }) });
+  assert.equal(out.answer, null);
+  assert.equal(out.run.state, 'superseded');
+  assert.match(out.log, /superseded by S2/);
+  const later = decideStop({ ...args, run: out.run, input: input({ last_assistant_message: 'x' }) });
+  assert.equal(later.answer, null);
+  assert.equal(decideStart({ ...args, input: input({ source: 'compact' }) }).answer, null);
+  assert.equal(decidePrompt({ ...args, input: input({ prompt: 'go on' }) }).run.state, 'superseded');
+});
+
+test('Stop blocks with the note\'s next step while a phase is left', () => {
+  const out = decideStop({ input: input({ last_assistant_message: 'Phase 1 committed.' }), run: bound({ done: 0, noteText: 'old' }), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
+  assert.equal(out.answer.decision, 'block');
+  assert.equal(out.answer.reason, `dforge auto run of ${PLAN_PATH}: 2 phases left. Read ${NOTE_PATH} and ${PLAN_PATH} again and go on from the note's \`## Next\`: Phase 2, write the parser test. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`);
+  assert.equal(out.run.done, 1);
+  assert.equal(out.run.counted, 0);
+  assert.match(out.log, /^block: 2 phases left/);
+});
+
+test('Stop names the first phase not done when there is no note', () => {
+  const out = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText({ done: 2 }), note: null, reportExists: false, now: NOW });
+  assert.match(out.answer.reason, /: 1 phase left\. .*: Phase 3: Step 3\. End your turn/);
+});
+
+test('Stop says the report is not written when every phase is done: a work-folder plan and an old one', () => {
+  const out = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ done: 3 }), owner: { session: 'S1' }, plan: planText({ done: 3 }), note: '# n\n## Next\n\n1. Run dforge:verifying.\n', reportExists: false, now: NOW });
+  assert.match(out.answer.reason, /: every phase built, the report not written\. .*: Run dforge:verifying\. End your turn/);
+  const old = 'D:/repo/docs/dforge/plans/2026-12-01-old.md';
+  const place = placeOfPlan(old);
+  const run = bound({ plan: old, note: place.note, report: place.report, done: 3 });
+  const blocked = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: '# n\n## Next\n\n1. Run dforge:verifying.\n', reportExists: false, now: NOW });
+  assert.match(blocked.answer.reason, /every phase built, the report not written\. Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.handoff\.md and .*: Run dforge:verifying\./);
+  const noNote = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: null, reportExists: false, now: NOW });
+  assert.match(noNote.answer.reason, /every phase built, the report not written\. Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.md again and go on \(there is no note yet\): run dforge:verifying\./);
+  const ended = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: null, reportExists: true, now: NOW });
+  assert.equal(ended.answer, null);
+  assert.equal(ended.run.state, 'finished');
+});
+
+test('Stop lets end and records stopped on a stop line, finished on a report', () => {
+  const args = { run: bound(), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, now: NOW };
+  const stopped = decideStop({ ...args, reportExists: false, input: input({ last_assistant_message: 'The note is written.\n\nAuto run stopped: phase 2 needs the owner\'s API key.\n\n`Auto run x (dforge:handoff).`' }) });
+  assert.equal(stopped.answer, null);
+  assert.equal(stopped.run.state, 'stopped');
+  assert.match(stopped.log, /^stopped: phase 2 needs the owner's API key\./);
+  const finished = decideStop({ ...args, reportExists: true, input: input({ last_assistant_message: 'Report written.' }) });
+  assert.equal(finished.answer, null);
+  assert.equal(finished.run.state, 'finished');
+});
+
+test('Stop lets end on Closed, waiting and superseded', () => {
+  const args = over => ({ input: input({ last_assistant_message: 'x' }), run: bound(), owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW, ...over });
+  assert.equal(decideStop(args({ plan: planText({ closed: '2026-12-19 — accepted' }) })).answer, null);
+  assert.equal(decideStop(args({ run: bound({ state: 'waiting' }) })).answer, null);
+  assert.equal(decideStop(args({ run: bound({ state: 'superseded' }) })).answer, null);
+  assert.equal(decideStop(args({ run: bound({ state: 'stopped' }) })).answer, null);
+});
+
+test('D7: the count resets on a new (done), the report and a note rewrite, not on a plan edit', () => {
+  const args = (run, over = {}) => ({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW, ...over });
+  let out = decideStop(args(bound({ done: 1, counted: 5 })));
+  assert.equal(out.run.counted, 6, 'nothing new: counted');
+  out = decideStop(args(bound({ done: 1, counted: 5 }), { plan: `${planText({ done: 1 })}\n## Log\n\n- an edit\n` }));
+  assert.equal(out.run.counted, 6, 'a plan edit is no progress');
+  out = decideStop(args(bound({ done: 0, counted: 5 })));
+  assert.equal(out.run.counted, 0, 'a new (done)');
+  out = decideStop(args(bound({ done: 1, counted: 5, noteText: 'older note' })));
+  assert.equal(out.run.counted, 0, 'a note rewrite');
+  assert.equal(out.run.noteText, NOTE);
+});
+
+test('D7: after 20 counted continuations one last reason, then stopped', () => {
+  const args = run => ({ input: input({ last_assistant_message: 'nothing to do yet' }), run, owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
+  let run = bound({ done: 1 });
+  for (let i = 1; i <= 20; i += 1) {
+    const out = decideStop(args(run));
+    assert.equal(out.answer.decision, 'block');
+    assert.doesNotMatch(out.answer.reason, /no progress/);
+    run = out.run;
+    assert.equal(run.counted, i);
+  }
+  const last = decideStop(args(run));
+  assert.equal(last.answer.decision, 'block');
+  assert.match(last.answer.reason, /set the Run line stopped, write the note, and end with `Auto run stopped: no progress`/);
+  assert.equal(last.run.lastReason, 'no progress');
+  const end = decideStop(args(last.run));
+  assert.equal(end.answer, null);
+  assert.equal(end.run.state, 'stopped');
+  assert.match(end.log, /^stopped: no progress/);
+});
+
+test('SessionStart answers on compact under Stop\'s conditions', () => {
+  const args = over => ({ input: input({ source: 'compact' }), run: bound(), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW, ...over });
+  const out = decideStart(args());
+  const text = ctx(out.answer);
+  assert.equal(out.answer.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.ok(text.includes(PLAN_PATH) && text.includes(NOTE_PATH), text);
+  assert.equal(text.split('\n').filter(line => /^\d\. /.test(line)).length, 4, text);
+  assert.match(text, /Auto run stopped: <reason>/);
+  assert.equal(decideStart(args({ input: input({ source: 'startup' }) })).answer, null);
+  assert.equal(decideStart(args({ input: input({ source: 'resume' }) })).answer, null);
+  assert.equal(decideStart(args({ run: bound({ state: 'waiting' }) })).answer, null);
+  assert.equal(decideStart(args({ plan: planText({ closed: '2026-12-19 — done' }) })).answer, null);
+  assert.equal(decideStart(args({ plan: planText({ done: 3 }), reportExists: true })).answer, null);
+  assert.equal(decideStart(args({ run: bound({ transcript: 'other' }) })).answer, null);
+});
+
+test('Interrupt sets on to waiting and nothing else', () => {
+  const args = state => ({ input: input(), run: bound({ state }), owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW });
+  const out = decideInterrupt(args('on'));
+  assert.equal(out.run.state, 'waiting');
+  assert.equal(out.answer, null);
+  assert.match(out.log, /waiting/);
+  for (const state of ['waiting', 'stopped', 'finished']) assert.equal(decideInterrupt(args(state)).run.state, state);
+});
+
+// End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.
+
+function toy() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-codex-hooks-'));
+  const folder = path.join(dir, 'docs/dforge/work/2026-12-19-0900-toy');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'plan.md'), planText({ done: 1 }));
+  fs.writeFileSync(path.join(folder, 'handoff.md'), NOTE);
+  fs.mkdirSync(path.join(dir, 'data'));
+  return { dir, data: path.join(dir, 'data'), plan: path.join(folder, 'plan.md'), folder };
+}
+function hook(t, event, payload) {
+  const out = spawnSync(process.execPath, [path.join(CODEX, 'hook.mjs'), event], { input: JSON.stringify(payload), env: { ...process.env, PLUGIN_DATA: t.data }, encoding: 'utf8', timeout: 20000 });
+  assert.equal(out.status, 0, out.stderr);
+  return out.stdout === '' ? null : JSON.parse(out.stdout);
+}
+const runsLog = t => (fs.existsSync(path.join(t.data, 'runs.log')) ? fs.readFileSync(path.join(t.data, 'runs.log'), 'utf8') : '');
+const sessionFile = (t, id = 'S1') => path.join(t.data, 'runs', `${id}.json`);
+
+test('hook.mjs end to end: start, stop, compact, interrupt and an unbound session', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  const base = { session_id: 'S1', turn_id: 'T1', transcript_path: path.join(toyDir.dir, 'rollout.jsonl'), cwd: toyDir.dir };
+  const started = hook(toyDir, 'UserPromptSubmit', { ...base, hook_event_name: 'UserPromptSubmit', prompt: 'Auto run docs/dforge/work/2026-12-19-0900-toy/plan.md (dforge:handoff).' });
+  assert.match(started.hookSpecificOutput.additionalContext, /dforge's Codex hooks hold this auto run of .*plan\.md: read dforge:handoff's codex-run\.md/);
+  const file = JSON.parse(fs.readFileSync(sessionFile(toyDir), 'utf8'));
+  assert.equal(file.state, 'on');
+  assert.equal(file.plan, toyDir.plan.replace(/\\/g, '/'));
+  const owners = fs.readdirSync(path.join(toyDir.data, 'plans'));
+  assert.equal(owners.length, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(toyDir.data, 'plans', owners[0]), 'utf8')), { session: 'S1' });
+  const blocked = hook(toyDir, 'Stop', { ...base, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'Phase 1 done.' });
+  assert.equal(blocked.decision, 'block');
+  assert.match(blocked.reason, /2 phases left/);
+  const compact = hook(toyDir, 'SessionStart', { ...base, hook_event_name: 'SessionStart', source: 'compact' });
+  assert.match(compact.hookSpecificOutput.additionalContext, /after a compaction/);
+  assert.equal(hook(toyDir, 'Interrupt', { ...base, hook_event_name: 'Interrupt' }), null);
+  assert.equal(JSON.parse(fs.readFileSync(sessionFile(toyDir), 'utf8')).state, 'waiting');
+  assert.equal(hook(toyDir, 'Stop', { ...base, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'Answered.' }), null);
+  // Another session in the same checkout with no start line.
+  assert.equal(hook(toyDir, 'Stop', { ...base, session_id: 'S9', transcript_path: 'other.jsonl', hook_event_name: 'Stop', last_assistant_message: 'x' }), null);
+  assert.equal(fs.existsSync(sessionFile(toyDir, 'S9')), false);
+  const log = runsLog(toyDir);
+  assert.match(log, /S1 UserPromptSubmit start /);
+  assert.match(log, /S1 Stop block: 2 phases left/);
+  assert.match(log, /S1 Interrupt waiting/);
+  assert.doesNotMatch(log, /S9/);
+});
+
+test('hook.mjs: a refused start is a line in runs.log and writes no session file', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.writeFileSync(toyDir.plan, planText({ approved: '-' }));
+  const out = hook(toyDir, 'UserPromptSubmit', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'UserPromptSubmit', prompt: `Auto run ${toyDir.plan} (dforge:handoff).` });
+  assert.equal(out.hookSpecificOutput.additionalContext, 'Auto run not started: Not approved.');
+  assert.match(runsLog(toyDir), /Auto run not started: Not approved\./);
+  assert.equal(fs.existsSync(sessionFile(toyDir)), false);
+});
+
+test('hook.mjs: a refused start before the data folder exists still answers, and makes the folder for runs.log (F3)', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.rmSync(toyDir.data, { recursive: true });
+  fs.writeFileSync(toyDir.plan, planText({ approved: '-' }));
+  const out = hook(toyDir, 'UserPromptSubmit', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'UserPromptSubmit', prompt: `Auto run ${toyDir.plan} (dforge:handoff).` });
+  assert.equal(out?.hookSpecificOutput?.additionalContext, 'Auto run not started: Not approved.');
+  assert.match(runsLog(toyDir), /Auto run not started: Not approved\./);
+});
+
+test('hook.mjs: a broken session file and a missing plan give a line in runs.log, exit 0 and nothing on stdout', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(toyDir.data, 'runs'));
+  fs.writeFileSync(sessionFile(toyDir), '{ broken');
+  assert.equal(hook(toyDir, 'Stop', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'Stop', last_assistant_message: 'x' }), null);
+  assert.match(runsLog(toyDir), /S1 Stop error: /);
+  fs.writeFileSync(sessionFile(toyDir), JSON.stringify(bound({ plan: path.join(toyDir.dir, 'gone/plan.md').replace(/\\/g, '/'), transcript: 'r.jsonl' })));
+  assert.equal(hook(toyDir, 'Stop', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'Stop', last_assistant_message: 'x' }), null);
+  assert.match(runsLog(toyDir), /S1 Stop error: .*gone\/plan\.md cannot be read/);
+});
+
+test('hook.mjs without PLUGIN_DATA exits 0 and prints nothing', () => {
+  const env = { ...process.env };
+  delete env.PLUGIN_DATA;
+  const out = spawnSync(process.execPath, [path.join(CODEX, 'hook.mjs'), 'Stop'], { input: '{}', env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(out.status, 0);
+  assert.equal(out.stdout, '');
+});
+
+test('the Codex hooks start no process: no child_process in hooks/codex', () => {
+  for (const name of fs.readdirSync(CODEX).filter(one => one.endsWith('.mjs'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(CODEX, name), 'utf8'), /child_process|\bexecFile(Sync)?\(|\bspawn(Sync)?\(|process\.binding/, name);
+  }
+});
+
+test('hooks.json names the four events, Interrupt with Codex\'s 3 s cap, each through node and hook.mjs', () => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(CODEX, 'hooks.json'), 'utf8'));
+  assert.deepEqual(Object.keys(hooks).sort(), ['Interrupt', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  assert.equal(hooks.SessionStart[0].matcher, 'compact');
+  for (const [event, [entry]] of Object.entries(hooks)) {
+    const [one] = entry.hooks;
+    assert.equal(one.command, `node "\${PLUGIN_ROOT}/hooks/codex/hook.mjs" ${event}`);
+    assert.equal(one.timeout, event === 'Interrupt' ? 3 : 30);
+  }
+});
