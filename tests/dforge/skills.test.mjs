@@ -1272,6 +1272,7 @@ test('asked 1: a Codex auto run', async () => {
     'one session that builds on through Codex\'s compaction to the verification report: no fresh session and no handoff budget',
     `The owner sends ${START}, in a new session or this one`,
     '`**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under `**Approved:**`, beside `**Branch:**`',
+    'A plan with no note yet is no stop: build from its first phase not done, and write the note at that phase\'s end',
     'Do not end your turn while a phase or the report is left, but for a stop of auto-run.md\'s "What to stop for" or the owner\'s word',
     '"Phase done, shall I go on?" is no stop, and nothing is asked',
     'Each phase end commits and rewrites the note',
@@ -1333,7 +1334,8 @@ test('asked 1, 2: the README says how a Codex auto run starts, keeps going, wait
     '(`hooks/codex/hooks.json`)',
     'after 20 turn ends in a row with no phase done and no note rewritten',
     "They run only once you trust them in Codex's start screen, after every install or update of dforge, and need Node on the `PATH`",
-    '`--dangerously-bypass-hook-trust`',
+    // F2: a plain `codex exec` runs them once they are trusted; the bypass is for automation only.
+    '`codex exec` never asks: there they run once trusted in the start screen, or, for automation that vets them, with `--dangerously-bypass-hook-trust`',
     'An update during a run stops them until you trust them again: then send the start line again',
     "When the hooks do not answer, the session's first message says so",
     '`runs.log`',
