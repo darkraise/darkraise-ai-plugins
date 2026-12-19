@@ -1277,6 +1277,8 @@ test('asked 1: a Codex auto run', async () => {
     'A plan with no note yet is no stop: build from its first phase not done, and write the note at that phase\'s end',
     'Do not end your turn while a phase or the report is left, but for a stop of auto-run.md\'s "What to stop for" or the owner\'s word',
     '"Phase done, shall I go on?" is no stop, and nothing is asked',
+    // Asked 2: the drive's session read codex-run.md and never using-dforge, and built the group in order.
+    'A group that the plan\'s `## Sessions` line builds `in parallel` is built as dforge:using-dforge\'s parallel.md says, one sub-agent a phase: the owner\'s approval of the plan is the ask for them',
     'Each phase end commits and rewrites the note',
     '"after a compaction, read this note and the plan again and go on from `## Next`."',
     'A break of the plan\'s `## Sessions` only rewrites the note',

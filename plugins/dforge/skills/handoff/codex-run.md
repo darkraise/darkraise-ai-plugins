@@ -27,6 +27,10 @@ Do not end your turn while a phase or the report is left, but for a stop of
 auto-run.md's "What to stop for" or the owner's word. "Phase done, shall I go
 on?" is no stop, and nothing is asked.
 
+A group that the plan's `## Sessions` line builds `in parallel` is built as
+dforge:using-dforge's parallel.md says, one sub-agent a phase: the owner's
+approval of the plan is the ask for them.
+
 ## The phase end and the note
 
 Each phase end commits and rewrites the note. Its `**Resume:**` line adds:
