@@ -543,7 +543,9 @@ export function statusText(run, choices, now, retryAt = null, then = null) {
 // The Build question, checked before the owner sees it (plan 2026-12-18-1153-auto-run-start, D1).
 const START_PICKS = ['auto', 'new'];
 const PLAN_IN = /docs\/dforge\/(?:plans\/[^/\s`"'*]+\.md|work\/(?!\.+\/)[^/\s`"'*]+\/plan\.md)/;
-const isStartDialog = input => (input?.questions ?? []).some(one => one.header === 'Build' || (one.options ?? []).some(option => START_PICKS.includes(pickOf(option.label))));
+const namesPlan = one => PLAN_IN.test(String(one.question ?? '').replace(/\\/g, '/'));
+// Where, asked first and alone, is a start dialog too (plan 2026-12-19-1044-multi-plan-skills, D3).
+const isStartDialog = input => (input?.questions ?? []).some(one => one.header === 'Build' || (one.header === 'Where' && namesPlan(one)) || (one.options ?? []).some(option => START_PICKS.includes(pickOf(option.label))));
 
 /** The plan a start dialog names, anywhere in its questions; null for any other dialog, and for one that names none. */
 export function questionPlan(input) {
@@ -568,7 +570,8 @@ const quoted = labels => labels.map(label => `"${label}"`).join(labels.length ==
 const labelsIn = input => new Set((input?.questions ?? []).flatMap(one => (one.options ?? []).map(option => labelOf(option.label))));
 
 /**
- * A start dialog that offers what the cockpit cannot carry out (D1): the deny
+ * A start dialog that offers what the cockpit cannot carry out (D1), or asks
+ * Build where Where comes first and alone (plan 2026-12-19-1044, D3): the deny
  * that sends it back, with the exact dialog to ask instead; null when it
  * passes. `denials` is how often this plan's dialog was sent back in the turn:
  * the third one passes as it is (F23).
@@ -585,22 +588,43 @@ export function checkQuestion(input, facts, denials = 0) {
   const inTheWay = noBuild !== null ? null : facts.blocker !== null ? `"${withoutControls(facts.blocker)}" is being built in this checkout.` : facts.liveElsewhere !== null ? `An auto run of "${withoutControls(facts.liveElsewhere)}" is on in another session in this checkout.` : null;
   const startsAny = offers('Auto run') || offers('New session');
   const where = input.questions.find(one => one.header === 'Where');
+  const hasBuild = input.questions.some(one => one !== where);
   const whereLabels = new Set((where?.options ?? []).map(option => labelOf(option.label)));
   const isWayOut = where !== undefined && whereLabels.size === 2 && whereLabels.has('New worktree') && whereLabels.has('Not now');
-  const isUnreadable = startsAny && !isReadable(input);
+  // Where is asked first and alone, in a main checkout or with another plan in the way; Build only after This checkout (D3).
+  const whereRow =
+    inTheWay !== null
+      ? `- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options "New worktree" and "Not now", nothing else.`
+      : !facts.isLinked
+        ? `- Header "Where", the question "Where should ${path} be built?", the options "This checkout" and "New worktree".`
+        : null;
+  const isUnreadable = where === undefined && startsAny && !isReadable(input);
   const whys = [];
-  if (isUnreadable) whys.push('the cockpit reads only the words below.');
-  if (noRun !== null && offers('Auto run')) whys.push(`Auto run cannot start: ${noRun}`);
-  if (noBuild !== null && offers('New session')) whys.push(`No session can build it here: ${noBuild}`);
-  if (inTheWay !== null && startsAny && !isWayOut) whys.push(inTheWay);
+  let asksWhere = false;
+  if (noBuild !== null) {
+    if (offers('Auto run')) whys.push(`Auto run cannot start: ${noBuild}`);
+    if (offers('New session') || where !== undefined) whys.push(`No session can build it here: ${noBuild}`);
+  } else if (where !== undefined) {
+    if (inTheWay !== null && !isWayOut) whys.push(inTheWay);
+    else if (inTheWay === null && whereRow !== null && ![...whereLabels].every(label => Object.hasOwn(PLACES, label))) whys.push(READS_ONLY);
+    if (whereRow === null) whys.push('In a linked worktree ask "Build" alone.');
+    else if (hasBuild) whys.push('Ask "Build" only after "This checkout".');
+    asksWhere = whereRow !== null;
+  } else {
+    if (isUnreadable) whys.push(READS_ONLY);
+    if (noRun !== null && offers('Auto run')) whys.push(`Auto run cannot start: ${noRun}`);
+    if (inTheWay !== null && startsAny) whys.push(inTheWay);
+    asksWhere = inTheWay !== null && startsAny;
+  }
   if (whys.length === 0) return null;
   const picks = noBuild !== null ? ['This session', 'Not now'] : noRun !== null ? ['This session', 'New session'] : LABELS_OF_BUILD;
-  const rows = [`- Header "Build", the question "How should ${path} be built?", the options ${quoted(picks)}${picks === LABELS_OF_BUILD ? ' with their descriptions from dforge:planning §5, the recommended one first.' : `; the description of "This session" says why there is no "Auto run": ${noRun}`}`];
-  if (noBuild === null && inTheWay !== null) rows.push(`- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options "New worktree" and "Not now", nothing else.`);
-  else if (noBuild === null && !facts.isLinked) rows.push(`- Header "Where", the question "Where should ${path} be built?", the options "This checkout" and "New worktree".`);
-  if (isUnreadable) rows.push(`A reason of yours goes in the "Auto run" option's description, never in the question.`);
+  const rows = asksWhere
+    ? [whereRow]
+    : [`- Header "Build", the question "How should ${path} be built?", the options ${quoted(picks)}${picks === LABELS_OF_BUILD ? ' with their descriptions from dforge:planning §5, the recommended one first.' : `; the description of "This session" says why there is no "Auto run": ${noRun}`}`];
+  if (isUnreadable && !asksWhere) rows.push(`A reason of yours goes in the "Auto run" option's description, never in the question.`);
   return sentBack(`${whys.join(' ')} Ask it again at once as below, with no word of it to the owner.\n${rows.join('\n')}`);
 }
+const READS_ONLY = 'the cockpit reads only the words below.';
 const LABELS_OF_BUILD = ['Auto run', 'This session', 'New session'];
 
 /** A plan path's count of dialogs sent back in this turn: one more when this one was, none when it passed. */
