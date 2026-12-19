@@ -1032,7 +1032,7 @@ const closedPlans = (...dates: string[]) =>
   Object.fromEntries(dates.map((date, i) => [`${FOLDER}/closed-${i + 1}.md`, { text: OTHER(`Closed ${i + 1}`).replace('**Approved:** 2026-12-01', `**Approved:** 2026-12-01\n**Closed:** ${date} — done`), mtimeMs: NOW - 99_000 }]))
 
 for (const surface of SURFACES) {
-  test(`P1 on ${surface}: finished phases dim, two building in parallel, the closed plans not counted`, async ($, on) => {
+  test(`P1 on ${surface}: finished phases dim, two marked building, the closed plans not counted`, async ($, on) => {
     world(on, { files: { [`${FOLDER}/2026-12-14-export-formats.md`]: PARALLEL, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 }, ...closedPlans('2026-12-01', '2026-12-02', '2026-12-03') } })
     await start($, surface)
     await expectState($, surface, 'P1')

@@ -546,18 +546,31 @@ test('D16: a plan is built only where it lives, and a lost worktree is the owner
 
 // ---- Parallel phases ----
 
-test('D17: planning proposes a parallel group in the words the cockpit reads, and parallel.md says when', () => {
+test('D17: planning proposes a parallel group, off Claude Code, in the words the cockpit reads, and parallel.md says when', () => {
   const planning = flatText('skills/planning/SKILL.md');
-  assert.match(planning, /\*\*Sessions\.\*\*[^*]*`phases 2-4 in parallel`[^*]*parallel\.md/);
+  assert.match(planning, /\*\*Sessions\.\*\*[^*]*On Claude Code[^*]*elsewhere `phases 2-4 in parallel`[^*]*parallel\.md/);
   const when = flatText('skills/using-dforge/parallel.md').split('## Build it')[0];
   for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
   assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
   assert.match(when, /the session that builds does not weigh their size again/);
 });
 
-test('D17: the rules for the build send a parallel group to parallel.md', () => {
+test('D17: the rules for the build send a parallel group to parallel.md, off Claude Code', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
-  assert.match(rules, /`in parallel`[^*]*\[parallel\.md\]\(parallel\.md\)/);
+  assert.match(rules, /`in parallel`[^*]*elsewhere as \[parallel\.md\]\(parallel\.md\)/);
+});
+
+// Plan 2026-12-19-1336-parallel-bg-sessions, asked 1 (D8, D10): on Claude Code phases are built in order; parallel.md is for the other hosts.
+test('asked 1: phases in order', () => {
+  assert.match(flatText('skills/planning/SKILL.md'), /On Claude Code phases are built in order: propose no `in parallel` group/);
+  const rules = flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1];
+  assert.match(rules, /\*\*Phases in parallel\.\*\* On Claude Code a group `in parallel` is built in order, phase by phase, and the plan's Log says so; elsewhere as \[parallel\.md\]\(parallel\.md\) says/);
+  assert.match(read('skills/using-dforge/parallel.md'), /^# Phases built in parallel\n\nNot on Claude Code: there phases are built in order\./);
+  // What an older session left of parallel phases is still taken up (F25).
+  assert.match(flatText('skills/handoff/reconcile.md'), /\*\*Parallel phases\.\*\*/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /`dforge-phase\/…` branch/);
+  const readme = flatText('README.md');
+  assert.match(readme, /On Claude Code phases are always built in order, a group the plan names `in parallel` too/);
 });
 
 test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {
