@@ -3509,8 +3509,10 @@ test('next row: waits for a hand-off and the work', async ($, on) => {
 
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
-const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
-const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run").`
+// Each fresh prompt carries the run's own rules (Verify finding F10): a session that reads no skill still has them.
+const RUN_RULES = 'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.'
+const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
+const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
 const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
 const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
 const LABELS = ['Auto run', 'This session', 'New session']
