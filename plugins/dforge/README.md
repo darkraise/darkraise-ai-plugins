@@ -94,6 +94,13 @@ part's branch and lands after it, into the default branch. Before its Verify a
 part merges the default branch in and is reviewed against it, and the last part
 to land runs the plans' Gates once on the default branch.
 
+A plan can stop for you to use the product, where later phases depend on what you
+find: a phase `Try it — <what>` whose first step is a stop line that says what to
+try, where, how you see that it works, and the `feedback.md` your findings go in.
+Go on when you are done: with no file, or an empty one, nothing is wrong and the
+run goes on. A defect against what the plan asked is fixed in that phase; anything
+new becomes a new design that follows the plan, for a plan of its own.
+
 Phases are built in order unless the plan says otherwise. When two or three share
 no file and need nothing from each other, planning may propose to build them at
 once, and you approve that with the plan: its Sessions line then reads `phases

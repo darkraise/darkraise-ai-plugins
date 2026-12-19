@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -443,6 +443,40 @@ test('asked 2: one design, several plans', () => {
   assert.match(readme, /`Depends on`/);
   assert.match(readme, /stacked on/);
   assert.ok(read('skills/planning/parts.md').length <= 4000);
+});
+
+// Plan 2026-12-19-1044-multi-plan-skills, asked 3 (D7, D8): a plan stops for the owner to try it.
+const TRY_STOP = "- Stop: Try <what>, findings in <feedback.md's absolute path in the live plan's folder>: <what you do, where>; it works when <what you see>.";
+const TRY_AFTER = "- After: read feedback.md (none, or empty: nothing is wrong, and the phase is done); fix in this phase what fails an asked item of this plan; write anything else as a new design that follows this plan (dforge:using-dforge's try-it.md); the files the trial wrote are the owner's.";
+test('asked 3: Try it', () => {
+  const tryIt = read('skills/using-dforge/try-it.md');
+  const flat = flatText('skills/using-dforge/try-it.md');
+  for (const text of [tryIt, read('skills/planning/plan-template.md')]) {
+    assert.ok(text.includes('### Phase <n>: Try it — <what>') || text.includes('### Phase 2: Try it — <what>'), 'the heading');
+    assert.ok(text.includes("Delivers: asked <n> · Changes: what the owner's findings need, none when there are none"), 'its Delivers line');
+    inOrder(text, [TRY_STOP, TRY_AFTER]);
+  }
+  for (const rule of [
+    'only where later phases depend on', "Verify's demo list does it",
+    'one sentence under 200 characters, the path in its first part', 'rewrites it in the worktree\'s copy',
+    "the phase's first step, taken with the phase unmarked once the earlier phases are committed and the handoff note written",
+    "The stop line is the plan's `- Stop:` word for word",
+    '`feedback.md` beside the plan', 'the owner types it, or the session writes it from what they say, before the run goes on',
+    'Go on means "no issue beyond what is in the file"', "goes on from the plan's `- After:` step, here or in a fresh session",
+    "marks the phase, takes the `- After:` step, commits and marks it done",
+    "`Owner's files: <paths>` and leave them", 'A defect against an asked item of this plan is fixed in this phase',
+    "`**Follows:** <this plan's path>`", '`**Status:** not planned`', "the owner's words under `## Asked`", 'the design lookup finds it',
+  ]) assert.ok(flat.includes(rule), rule);
+  assert.ok(tryIt.length <= 3000);
+  const run = flatText('skills/handoff/auto-run.md');
+  assert.match(run, /a `Try it` phase's stop is its first step, taken with the phase unmarked once the earlier phases are committed and the note written/);
+  assert.match(flatText('skills/planning/worktree.md').split('## Close it')[0], /Rewrite every absolute path into the plan's folder in that copy to the worktree's/);
+  assert.match(flatText('skills/planning/SKILL.md').split('## 3. The panel')[0], /A phase for the owner to try the product takes \[try-it\.md\]\(\.\.\/using-dforge\/try-it\.md\)/);
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[0], /\*\*`Try it` phases\*\* stop as \[try-it\.md\]\(try-it\.md\) says/);
+  const readme = flatText('README.md');
+  assert.match(readme, /`Try it — <what>`/);
+  assert.match(readme, /`feedback\.md`/);
+  assert.match(readme, /becomes a new design that follows the plan/);
 });
 
 test("D16, D17: the worktrees' folder hides itself from git, with no write into .git that a host would ask about", () => {

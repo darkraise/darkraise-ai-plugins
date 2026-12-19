@@ -23,7 +23,8 @@ under it, also one made from another worktree.
    removal lose this folder`. Note in its Log the commit the branch was made
    from. It points at the worktree from now on. Then copy the plan's files to
    the same folder there, the note and its `.gitignore` too: that copy is the live
-   plan. Write the copied note's `**Where:**` line anew.
+   plan. Rewrite every absolute path into the plan's folder in that copy to the
+   worktree's. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
    worktree its own ports, database and data folder in its copy. Name what
