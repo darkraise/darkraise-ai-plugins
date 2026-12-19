@@ -5506,23 +5506,25 @@ function stands(w: World, at: string) {
 }
 const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
 const WHERE = `Where should ${D1} be built?`
-async function picksWhere($: any, w: World, label: string, where: string) {
-  const questions = [
-    { question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) },
-    { question: WHERE, header: 'Where', multiSelect: false, options: ['This checkout', 'New worktree'].map(one => ({ label: one, description: 'x' })) },
-  ]
+const WHERE_ASKED = { question: WHERE, header: 'Where', multiSelect: false, options: ['This checkout', 'New worktree'].map(one => ({ label: one, description: 'x' })) }
+const ELSEWHERE_SAID = "dforge: nothing starts in this session for a new worktree: make it as dforge:planning's worktree.md says, and give the owner the line to start there. End the turn once the line is given."
+/** The model asks Build and Where together, and asks again as it is until the third dialog passes (F23): what the mod answers each call with. */
+async function picksWhere($: any, w: World, label: string, where: string): Promise<any[]> {
+  const questions = [{ question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }, WHERE_ASKED]
   w.dialog = { questions, answers: { [QUESTION]: label, [WHERE]: where } }
   await says($, w, 'busy')
-  await $.tool.call({ tool: 'AskUserQuestion', questions })
+  const calls: any[] = []
+  for (let n = 0; n < 3; n += 1) calls.push(await $.tool.call({ tool: 'AskUserQuestion', questions }))
   await w.clock.advance(0)
+  return calls
 }
-/** A run in the worktree, its first session at work. */
+/** A run in the worktree, started by Auto run in a session opened there (D3). */
 async function startedThere($: any, on: any) {
   const w = await runSession($, on)
-  await picksWhere($, w, 'Auto run', 'New worktree')
   makesWorktree(w)
   stands(w, WORKTREE)
-  await turn($, w, 'The worktree is made.')
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
   return w
 }
 
@@ -5570,7 +5572,7 @@ test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-
   expect(w.said()).toEqual([remind('560k', '500k', CSV)])
 })
 
-test('D16: New worktree with Auto run starts in the worktree the session moved to, and leaves the main checkout alone', async ($, on) => {
+test('worktree: Where first: Auto run picked in a session opened in the worktree starts there, and leaves the main checkout alone', async ($, on) => {
   const w = await startedThere($, on)
   expect(w.toasts).toEqual([])
   expect([w.clears, prompts(w)]).toEqual([1, [START_PROMPT]])
@@ -5584,28 +5586,47 @@ test('D16: New worktree with Auto run starts in the worktree the session moved t
   expect([prompts(w).at(-1), recordAt(w, WORKTREE).owner]).toEqual([NEXT_PROMPT, 'n2'])
 })
 
-test('D16: New worktree with New session builds there; picked and not made, nothing starts', async ($, on) => {
+test('worktree: Where first: Build and Where together go back as Where alone; a pick of New worktree that passes sets no wish and starts nothing', async ($, on) => {
   const w = await runSession($, on)
   for (const label of ['Auto run', 'New session']) {
-    await picksWhere($, w, label, 'New worktree')
-    await turn($, w, 'It could not be made.')
-    expect([w.logs.at(-1), w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([`${label} not started: the worktree was not made.`, 0, [], {}])
+    const [first, second, third] = await picksWhere($, w, label, 'New worktree')
+    for (const sent of [first, second]) expect([isSentBack(sent, 'Ask "Build" only after "This checkout".'), sent.deny.includes(`- Header "Where", the question "${WHERE}"`), sent.deny.includes('Header "Build"')]).toEqual([true, true, false])
+    expect([third.deny, third.context]).toEqual([undefined, [ELSEWHERE_SAID]])
+    await turn($, w, `cd '${WORKTREE}'; claude 'Ask how ${D1} is built (dforge:planning §5).'`)
+    expect([w.logs, w.toasts, w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([[], [], 0, [], {}])
   }
-  await picksWhere($, w, 'New session', 'New worktree')
+  // Made, and this session moved there all the same: still nothing starts from the pick.
+  await picksWhere($, w, 'Auto run', 'New worktree')
   makesWorktree(w)
   stands(w, WORKTREE)
   await turn($, w, 'The worktree is made.')
-  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
+  expect([w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([0, [], {}])
 })
 
-test('D16: This checkout starts here; an answer of the owner\'s own for where starts nothing and says so', async ($, on) => {
+test('worktree: Where first: Where alone passes and starts nothing; Build alone after This checkout starts here, New session in the worktree builds there', async ($, on) => {
   const w = await runSession($, on)
+  for (const where of ['This checkout', 'New worktree']) {
+    const called = await picks($, w, where, {}, 'Where', WHERE, ['This checkout', 'New worktree'])
+    expect([called.deny, called.context]).toEqual([undefined, undefined])
+  }
+  await turn($, w, 'Asked.')
+  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  // An answer of the owner's own for where, in the third dialog, starts nothing and says so.
   await picksWhere($, w, 'Auto run', 'in ../orders-2, please')
   await turn($, w, 'Done.')
   expect([w.clears, w.logs.at(-1)]).toEqual([0, 'Auto run not started: the question was not in the words the cockpit reads. Start it with /dforge:cockpit run.'])
-  await picksWhere($, w, 'Auto run', 'This checkout')
+  await picks($, w, 'Auto run')
   await turn($, w, 'Done.')
   expect([w.clears, record(w).state]).toEqual([1, 'running'])
+})
+
+test('worktree: Where first: New session picked in a session opened in the worktree builds there', async ($, on) => {
+  const w = await runSession($, on)
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await picks($, w, 'New session')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.clears, prompts(w)]).toEqual([1, [`Build ${D1} (dforge:using-dforge).`]])
 })
 
 test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the command and the question', async ($, on) => {
@@ -5638,7 +5659,6 @@ test("D16: a run finished here does not hold back one in a worktree, and each ch
   await turn($, w, 'Verified.', 'answer', () => (w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW }))
   expect(record(w).state).toBe('finished')
   delete w.files[`/repo/${REPORT}`]
-  await picksWhere($, w, 'Auto run', 'New worktree')
   makesWorktree(w)
   stands(w, WORKTREE)
   // There the plan has no run yet, whatever this session still holds.
@@ -5646,7 +5666,8 @@ test("D16: a run finished here does not hold back one in a worktree, and each ch
   await w.clock.advance(1000)
   const pane = await paneOf($)
   expect((await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))).toEqual(['Auto run'])
-  await turn($, w, 'The worktree is made.')
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
   expect([record(w).state, record(w).owner]).toEqual(['finished', 'n1'])
   expect(recordAt(w, WORKTREE)).toMatchObject({ state: 'running', owner: 'n2' })
   expect(w.line).toBe('dforge auto run · session 1 of 3')
@@ -5925,31 +5946,25 @@ test('D15: two builds in hand both go on, and a plan with no Branch line is in n
   expect([w.clears, prompts(w).at(-1)]).toEqual([3, `Build ${PIECE_PLAN} (dforge:using-dforge).`])
 })
 
-test('D15: New worktree starts the second build, for its branch is another', async ($, on) => {
+test('D15, D3: with another plan in the way Where is asked alone, and the session opened in the new worktree starts the second build', async ($, on) => {
   const second = `${WORK}/2026-12-18-0900-second/plan.md`
   const tree = '/repo/.claude/worktrees/2026-12-18-0900-second'
   const w = await runSession($, on, { files: { [D1]: ON(HERE, PLAN_TEXT), [second]: OTHER('Second piece').replace(' (done)', '') } })
-  const questions = [
-    { question: `How should ${second} be built?`, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) },
-    { question: 'Where?', header: 'Where', multiSelect: false, options: ['New worktree', 'Not now'].map(one => ({ label: one, description: 'x' })) },
-  ]
-  const answers = async (where: string) => {
-    w.dialog = { questions, answers: { [questions[0]!.question]: 'Auto run', 'Where?': where } }
-    await says($, w, 'busy')
-    await $.tool.call({ tool: 'AskUserQuestion', questions })
-    await w.clock.advance(0)
+  const where = `"${CSV}" is being built in this checkout. Where should ${second} be built?`
+  for (const answer of ['Not now', 'New worktree']) {
+    const called = await picks($, w, answer, {}, 'Where', where, ['New worktree', 'Not now'])
+    expect(called.deny).toBeUndefined()
+    await turn($, w, 'Nothing starts here.')
+    expect([w.clears, w.toasts, w.stored.runs ?? {}]).toEqual([0, [], {}])
   }
-  await answers('Not now')
-  await turn($, w, 'Nothing starts.')
-  expect([w.clears, w.toasts]).toEqual([0, []])
-  await answers('New worktree')
   // The worktree has the docs that Git tracks, the first plan with its line among them.
   put(w, `${tree}/${D1}`, ON(HERE, PLAN_TEXT))
   put(w, `${tree}/${second}`, ON('dforge/2026-12-18-0900-second', OTHER('Second piece').replace(' (done)', '')))
   w.dirs.add(`${tree}/.git`)
   w.sessionRoot = tree
   w.detect = detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' })
-  await turn($, w, 'The worktree is made.')
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${second} be built?`)
+  await turn($, w, 'The cockpit starts it.')
   expect([w.toasts, w.clears, recordAt(w, tree)?.plan]).toEqual([[], 1, second])
 })
 
@@ -6138,13 +6153,13 @@ test('start question: sent back for what cannot be carried out: unapproved, half
     await turn($, w, 'Asked again.')
     expect([what, w.clears]).toEqual([what, 0])
   }
-  // In the way: the dialog with New worktree and Not now alone passes, whatever its words before the question.
+  // In the way: Where asked alone with New worktree and Not now passes, whatever its words before the question.
   put(w, D1, ON(HERE, PLAN_TEXT))
   put(w, second, OTHER('Second piece').replace(' (done)', ''))
   const way = { question: `"${CSV}" is being built in this checkout. Where should ${second} be built?`, header: 'Where', multiSelect: false, options: ['New worktree', 'Not now'].map(label => ({ label, description: 'x' })) }
-  w.dialog = { questions: [buildAsked(second), way], answers: { [`How should ${second} be built?`]: 'Auto run', [way.question]: 'Not now' } }
+  w.dialog = { questions: [way], answers: { [way.question]: 'Not now' } }
   await says($, w, 'busy')
-  expect(((await $.tool.call({ tool: 'AskUserQuestion', questions: [buildAsked(second), way] })) as any).deny).toBeUndefined()
+  expect(((await $.tool.call({ tool: 'AskUserQuestion', questions: [way] })) as any).deny).toBeUndefined()
 })
 
 // Plan 2026-12-18-1153-auto-run-start, D2, D3, D6, D7: the old run in this checkout is settled after the pick, by the cockpit's own question once the turn is over.

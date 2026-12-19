@@ -571,9 +571,9 @@ const dialog = ({ question = BUILD, labels = LABELS, where = ['This checkout', '
 });
 
 test('D1: a Build question the cockpit can carry out passes, and other questions are not looked at', () => {
-  assert.equal(checkQuestion(dialog(), FACTS), null);
-  assert.equal(checkQuestion(dialog({ labels: ['Auto run (Recommended)', 'This session', 'New session'] }), FACTS), null);
-  assert.equal(checkQuestion(dialog({ where: null }), FACTS), null, 'Where is left out in a linked worktree');
+  assert.equal(checkQuestion(dialog({ where: null }), FACTS), null);
+  assert.equal(checkQuestion(dialog({ labels: ['Auto run (Recommended)', 'This session', 'New session'], where: null }), FACTS), null);
+  assert.equal(checkQuestion(dialog({ where: null }), { ...FACTS, isLinked: true }), null, 'Where is left out in a linked worktree');
   assert.equal(checkQuestion({ questions: [{ header: 'Deploy', question: 'How should it ship?', options: [{ label: 'Now' }, { label: 'Later' }] }] }, { ...FACTS, approved: null }), null);
   assert.equal(checkQuestion(undefined, FACTS), null);
   assert.equal(questionPlan(dialog()), PLAN);
@@ -583,16 +583,19 @@ test('D1: a Build question the cockpit can carry out passes, and other questions
 
 test('D1: a dialog in other words is sent back with the exact words, a reason in the Auto run description', () => {
   for (const input of [
-    dialog({ question: `${BUILD} It has 3 sessions.` }),
-    dialog({ question: `How should the plan **${PLAN}** be built?` }),
-    dialog({ labels: [...LABELS, 'Later'] }),
-    dialog({ header: 'Start' }),
-    dialog({ where: ['Here', 'New worktree'] }),
+    dialog({ question: `${BUILD} It has 3 sessions.`, where: null }),
+    dialog({ question: `How should the plan **${PLAN}** be built?`, where: null }),
+    dialog({ labels: [...LABELS, 'Later'], where: null }),
+    dialog({ header: 'Start', where: null }),
   ]) {
     const sent = checkQuestion(input, FACTS);
     assert.ok(sent, JSON.stringify(input.questions[0]));
-    for (const words of [`"${BUILD}"`, '"Auto run", "This session" and "New session"', `"${WHERE_Q}"`, '"This checkout" and "New worktree"', 'with no word of it to the owner', `"Auto run" option's description, never in the question`]) assert.ok(sent.deny.includes(words), words);
+    for (const words of [`"${BUILD}"`, '"Auto run", "This session" and "New session"', 'with no word of it to the owner', `"Auto run" option's description, never in the question`]) assert.ok(sent.deny.includes(words), words);
+    assert.ok(!sent.deny.includes('Where'), 'a Build dialog alone sent back gets no Where row');
   }
+  const where = checkQuestion({ questions: dialog({ where: ['Here', 'New worktree'] }).questions.slice(1) }, FACTS);
+  for (const words of ['the cockpit reads only the words below.', `"${WHERE_Q}"`, '"This checkout" and "New worktree"']) assert.ok(where.deny.includes(words), words);
+  assert.ok(!where.deny.includes('"Build"'));
   const linked = checkQuestion(dialog({ question: `${BUILD} Three sessions.`, where: null }), { ...FACTS, isLinked: true });
   assert.ok(!linked.deny.includes('Where'), 'no Where question in a linked worktree');
 });
@@ -608,13 +611,13 @@ test('D1: half built, a report: Auto run left out, This session says why; a run 
     [{ building: [3] }, 'Phase 3 is half built: finish it, or say Continue 2026-12-10-export-csv.'],
     [{ hasReport: true }, 'It has a report.'],
   ]) {
-    const sent = checkQuestion(dialog(), { ...FACTS, ...facts });
+    const sent = checkQuestion(dialog({ where: null }), { ...FACTS, ...facts });
     assert.ok(sent.deny.includes(why), why);
     assert.ok(sent.deny.includes('"This session" and "New session"'));
     assert.match(sent.deny, /description of "This session" says why there is no "Auto run"/);
-    assert.equal(checkQuestion(dialog({ labels: ['This session', 'New session'] }), { ...FACTS, ...facts }), null, 'the corrected dialog passes');
+    assert.equal(checkQuestion(dialog({ labels: ['This session', 'New session'], where: null }), { ...FACTS, ...facts }), null, 'the corrected dialog passes');
   }
-  assert.equal(checkQuestion(dialog(), { ...FACTS, building: [3], aside: true }), null, 'its half-built phases are that run\'s');
+  assert.equal(checkQuestion(dialog({ where: null }), { ...FACTS, building: [3], aside: true }), null, 'its half-built phases are that run\'s');
 });
 
 test('D1: closed, built elsewhere: neither Auto run nor New session, Not now in their place', () => {
@@ -643,9 +646,68 @@ test('D1: another plan in the way, or a run live in another session: Where offer
       assert.ok(sent.deny.includes('"New worktree" and "Not now", nothing else'));
       assert.ok(checkQuestion(dialog({ where: null }), { ...FACTS, ...facts2 }), 'no Where question at all');
     }
-    assert.equal(checkQuestion(dialog({ where: ['New worktree (Recommended)', 'Not now'], whereQuestion: `${said} ${WHERE_Q}` }), { ...FACTS, ...facts }), null);
+    assert.equal(checkQuestion({ questions: dialog({ where: ['New worktree (Recommended)', 'Not now'], whereQuestion: `${said} ${WHERE_Q}` }).questions.slice(1) }, { ...FACTS, ...facts }), null);
     assert.equal(checkQuestion(dialog({ labels: ['This session', 'Not now'], where: null }), { ...FACTS, ...facts }), null, 'nothing to start: nothing in the way');
   }
+});
+
+// Plan 2026-12-19-1044-multi-plan-skills, D3: Where is asked first and alone, and a worktree pick starts nothing here.
+const whereAlone = (labels = ['This checkout', 'New worktree'], question = WHERE_Q) => ({ questions: [{ header: 'Where', question, options: labels.map(label => ({ label, description: 'x' })) }] });
+const AFTER = 'Ask "Build" only after "This checkout".';
+
+test('worktree: Where first: Build and Where together go back as Where alone, in both its forms', () => {
+  const plain = checkQuestion(dialog(), FACTS);
+  for (const words of [AFTER, `- Header "Where", the question "${WHERE_Q}", the options "This checkout" and "New worktree".`, 'with no word of it to the owner']) assert.ok(plain.deny.includes(words), words);
+  assert.ok(!plain.deny.includes('Header "Build"'), 'no Build row');
+  const said = '"Export CSV" is being built in this checkout.';
+  const way = checkQuestion(dialog({ where: ['New worktree (Recommended)', 'Not now'], whereQuestion: `${said} ${WHERE_Q}` }), { ...FACTS, blocker: 'Export CSV' });
+  for (const words of [AFTER, `- Header "Where", the question "${said} ${WHERE_Q}", the options "New worktree" and "Not now", nothing else.`]) assert.ok(way.deny.includes(words), words);
+  assert.ok(!way.deny.includes('Header "Build"'), 'no Build row');
+  // A Build dialog alone that needed the in-the-way Where gets that Where alone.
+  const alone = checkQuestion(dialog({ where: null }), { ...FACTS, blocker: 'Export CSV' });
+  assert.ok(alone.deny.includes(`"${said} ${WHERE_Q}"`));
+  assert.ok(!alone.deny.includes('Header "Build"'), 'no Build row');
+  // The third dialog passes as it is.
+  assert.equal(checkQuestion(dialog(), FACTS, 2), null);
+});
+
+test('worktree: Where first: Where asked alone is a start dialog, checked as Build is before a worktree is made', () => {
+  assert.equal(questionPlan(whereAlone()), PLAN);
+  assert.equal(questionPlan({ questions: [{ header: 'Where', question: 'Where should it go?', options: [{ label: 'This checkout' }] }] }), null, 'no plan named');
+  assert.equal(checkQuestion(whereAlone(), FACTS), null);
+  assert.equal(checkQuestion(whereAlone(['New worktree (Recommended)', 'This checkout']), FACTS), null);
+  assert.match(checkQuestion(whereAlone(), { ...FACTS, approved: null }).deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  for (const [facts, why] of [
+    [{ isClosed: true }, 'It is closed.'],
+    [{ stands: 'elsewhere', branch: 'feat/x' }, 'Built on feat/x: start it there.'],
+    [{ stands: 'gone', worktree: '.claude/worktrees/x' }, 'Its worktree is gone: say Continue 2026-12-10-export-csv.'],
+  ]) {
+    const sent = checkQuestion(whereAlone(), { ...FACTS, ...facts });
+    assert.ok(sent.deny.includes(`No session can build it here: ${why}`), why);
+    assert.ok(sent.deny.includes('"This session" and "Not now"'));
+  }
+  const said = '"Export CSV" is being built in this checkout.';
+  const sent = checkQuestion(whereAlone(), { ...FACTS, blocker: 'Export CSV' });
+  assert.ok(sent.deny.includes(`- Header "Where", the question "${said} ${WHERE_Q}", the options "New worktree" and "Not now", nothing else.`));
+  assert.equal(checkQuestion(whereAlone(['New worktree', 'Not now'], `${said} ${WHERE_Q}`), { ...FACTS, blocker: 'Export CSV' }), null);
+  // Half built or reported: Where passes, and Build alone says why once it is asked.
+  assert.equal(checkQuestion(whereAlone(), { ...FACTS, building: [3] }), null);
+});
+
+test('worktree: Where first: a linked worktree asks Build alone; a Build pick of New worktree is still told apart', () => {
+  const linked = { ...FACTS, isLinked: true };
+  assert.equal(checkQuestion(dialog({ where: null }), linked), null);
+  for (const input of [dialog(), whereAlone()]) {
+    const sent = checkQuestion(input, linked);
+    assert.ok(sent.deny.includes('In a linked worktree ask "Build" alone.'));
+    assert.ok(sent.deny.includes(`- Header "Build", the question "${BUILD}"`));
+    assert.ok(!sent.deny.includes('Header "Where"'));
+  }
+  const answers = where => ({ answers: { [BUILD]: 'Auto run', [WHERE_Q]: where } });
+  assert.deepEqual(startPick(dialog(), answers('New worktree')), { pick: 'auto', plan: PLAN, isWorktree: true });
+  assert.deepEqual(startPick(dialog(), answers('This checkout')), { pick: 'auto', plan: PLAN, isWorktree: false });
+  assert.equal(startPick(whereAlone(), { answers: { [WHERE_Q]: 'New worktree' } }), null, 'Where alone picks no start');
+  assert.equal(missedPick(whereAlone(), { answers: { [WHERE_Q]: 'New worktree' } }), null);
 });
 
 test('F23: the third dialog for one path in a turn passes as it is; a passing dialog starts the count again', () => {
