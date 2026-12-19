@@ -31,7 +31,9 @@ gives the next part as `cd '<the main checkout>'; claude 'Plan <the design's pat
 part <n> with dforge:planning.'`, on another host the folder and the prompt.
 
 A part starts only once every part it `Depends on` has its report, whatever the
-dependency is for.
+dependency is for. Its report is its `verify.md` in its live folder: the worktree
+its main-checkout copy names in `**Worktree:**` while it has one, else the main
+checkout.
 
 ## Stacked parts
 

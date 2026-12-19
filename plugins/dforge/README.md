@@ -85,6 +85,28 @@ closes it, started with the `cd '<the main checkout>'; claude 'Close …'` line 
 report ends with: the branch lands in the default branch, and the worktree goes
 after you have seen which ignored files go with it.
 
+With the cockpit, `Where` in your main checkout offers `Background` as well, put
+first for a design's part, with uncommitted changes, or when another plan is
+being built here. The session makes the worktree as for `New worktree`, starts
+nothing itself, and ends with the line you run: `cd '<the worktree>'; claude --bg
+--name '<the folder's name>' --permission-mode <mode> '/dforge:cockpit run <the
+plan>'`. It starts a Claude Code background session in the worktree, which
+builds the plan as an auto run to its report, with no more questions, and never
+pushes or merges. The mode is the permission mode of the session that planned it,
+or `manual` where that one cannot build (`default`, `plan`, `dontAsk`); change it
+in the line if you want another. In `manual` the run waits at each prompt until
+you answer it. When the session runs under a profile of its own
+(`CLAUDE_CONFIG_DIR`), a plain `claude` may start another profile, so the session
+names it and gives two lines, bash and PowerShell, that start this one. Several
+plans run at once this way, each in its own worktree with its own run: `claude
+agents` lists them (`claude agents --json --cwd '<the main checkout>'`), and
+`claude attach <id>` answers a prompt, goes on after a stop with `a`, or shows
+why one sits idle with no run. `claude stop` and `claude rm` are yours: dforge
+stops and removes no background session. The runs share one account's usage
+limits. A design's part gets no worktree until the parts it depends on have
+their reports, read in their worktrees, and the session names the parts you can
+plan next.
+
 A design too big for one plan is split into parts, each a plan of its own that
 lands and is useful alone. Its roadmap names each part's asks, the areas it
 changes, the parts it `Depends on` and its folder; a part is planned in your main
@@ -250,7 +272,9 @@ the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
 plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
-uncommitted changes. A plan with a phase marked building gets no first run: the
+uncommitted changes. `/dforge:cockpit run <plan>`, the first prompt of a
+`Background` line, starts that plan's run as the `Auto run` answer does, or says
+why it cannot (`Auto run not started: Not approved.`). A plan with a phase marked building gets no first run: the
 card says so when that was before this session, and `Continue <plan>` takes the
 phase up.
 

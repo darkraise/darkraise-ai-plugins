@@ -35,9 +35,10 @@ reads?
 ## verification
 
 Can each acceptance line be checked by the named test, command or flow, and
-would that check fail if the item were not met? Are the gates named, each
-with a time budget? Does each phase end with a short check? For UI, does each
-UI line name the screen state and data it is checked with?
+would that check fail if the item were not met? Does any say "works" with no
+way to see it? Are the gates named, each with a time budget? Does each phase
+end with a short check? For UI, does each UI line name the screen state and
+data it is checked with?
 
 ## risk
 

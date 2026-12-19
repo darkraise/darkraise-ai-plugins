@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -382,7 +382,7 @@ test('asked 1: Where first, a line to start there', () => {
   assert.ok(making.includes("`cd '<the worktree's absolute path>'; claude 'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`"));
   assert.ok(making.includes("`Ask how <the plan's path> is built (dforge:planning §5).`"), 'the folder and the prompt on another host');
   assert.match(making, /the same in PowerShell and bash/);
-  assert.match(making, /the last line of your message, alone, in backticks/);
+  assert.match(making, /the last line of your message, alone, in backticks/i);
   assert.doesNotMatch(read('skills/planning/worktree.md'), /EnterWorktree|ExitWorktree/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A session in the main checkout closes it/);
@@ -409,6 +409,35 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(readme, /gives you the line to start there/);
   assert.match(readme, /a session in your main checkout closes it/);
   assert.match(readme, /starts the host's plain `claude`/);
+});
+
+// Plan 2026-12-19-1336-parallel-bg-sessions, asked 1 (D1, D2, D6, D10): with the cockpit Where offers Background, and the session ends with the line it gives.
+test('asked 1: Background', async () => {
+  const { BACKGROUND_WHY } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
+  // A sentence of its own, read before the dialog: only with the cockpit's line, in a main checkout, its order, and where to go on it.
+  inOrder(five, ['ask first, alone, header `Where`', "With the cockpit's line a main checkout's `Where` also offers `Background`, first for a design's part, with uncommitted changes or another plan in the way; on it take [background.md](background.md).", 'On `New worktree` take the steps of [worktree.md](worktree.md), "Make it"', 'ask nothing more']);
+  assert.doesNotMatch(five, /## Red flags/);
+  // The red flag lives in the verification lens, which asks the same.
+  assert.match(flatText('skills/planning/panel.md').split('## verification')[1].split('## risk')[0], /"works" with no way to see it/);
+  // Phase 4's words for §2, written with this phase for the room they take.
+  assert.match(flatText('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*[^*]*On Claude Code phases are built in order: propose no `in parallel` group; elsewhere `phases 2-4 in parallel` only where/);
+  const background = flatText('skills/planning/background.md');
+  inOrder(background, [
+    '1. **A part waits for its parents.**', '`Depends on`', "its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout", 'gets no worktree',
+    '2. **The worktree.**', '"Make it", steps 1-4',
+    '3. **The message.**', 'built in the background once the line runs', 'a plain `claude` may start another', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
+    "4. **The cockpit's line, last.**", 'bash, then PowerShell',
+  ]);
+  assert.match(background, /this session starts nothing/);
+  // The description the cockpit gives word for word says what the session asks no more.
+  assert.match(BACKGROUND_WHY, /with no more questions/);
+  assert.ok(flatText('skills/planning/parts.md').includes("Its report is its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout."));
+  const step5 = flatText('skills/planning/worktree.md').split('## Close it')[0].split('5. ')[1];
+  assert.match(step5, /^The last line of your message, alone, in backticks: on `Background` background\.md's; on Claude Code `cd/);
+  const readme = flatText('README.md');
+  for (const part of ['`Background`', 'background session', '`claude agents --json --cwd', '`claude attach <id>`', '`claude stop`', '`claude rm`', '`CLAUDE_CONFIG_DIR`', "one account's usage limits", '`/dforge:cockpit run <plan>`']) assert.ok(readme.includes(part), part);
+  assert.match(readme, /the permission mode of the session that planned it, or `manual`/);
 });
 
 // Plan 2026-12-19-1044-multi-plan-skills, asked 2 (D5, D6): one design, several plans.

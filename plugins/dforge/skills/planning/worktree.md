@@ -31,11 +31,11 @@ under it, also one made from another worktree.
    cannot be doubled: only one checkout runs it at a time.
 4. Delete the handoff note in the checkout you came from, and its `.gitignore` when no
    other note is there.
-5. The line to start there is the last line of your message, alone, in
-   backticks: on Claude Code `cd '<the worktree's absolute path>'; claude 'Ask
-   how <the plan's path in the worktree> is built (dforge:planning §5).'`, the
-   same in PowerShell and bash; on another host the folder, then `Ask how <the plan's path> is built
-   (dforge:planning §5).`
+5. The last line of your message, alone, in backticks: on `Background`
+   background.md's; on Claude Code `cd '<the worktree's absolute path>'; claude
+   'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`,
+   the same in PowerShell and bash; elsewhere the folder, then `Ask how <the
+   plan's path> is built (dforge:planning §5).`
 
 Commit nothing on the owner's branch. Tell them their uncommitted changes stay
 behind. When step 1 itself fails, remove nothing: a folder or branch of
