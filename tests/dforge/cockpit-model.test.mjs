@@ -71,9 +71,9 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
     ]);
     assert.equal(plan.marked, true);
     assert.deepEqual(plan.sessions, [
-      { k: 1, phases: [1, 2], parallel: false },
-      { k: 2, phases: [3, 4], parallel: false },
-      { k: 3, phases: 'verify', parallel: false },
+      { k: 1, phases: [1, 2] },
+      { k: 2, phases: [3, 4] },
+      { k: 3, phases: 'verify' },
     ]);
     assert.equal(plan.closed, null);
     assert.equal(plan.worktree, null);
@@ -134,17 +134,17 @@ test('currentPhase is the first phase not done, or built when every one is', () 
 
 test('sessionOf finds the session that holds the current phase, or the Verify session once built', () => {
   const plan = parsePlan(D1);
-  assert.deepEqual(sessionOf(plan.sessions, 3), { k: 2, of: 3, phases: [3, 4], parallel: false });
-  assert.deepEqual(sessionOf(plan.sessions, 1), { k: 1, of: 3, phases: [1, 2], parallel: false });
-  assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 3, of: 3, phases: 'verify', parallel: false });
+  assert.deepEqual(sessionOf(plan.sessions, 3), { k: 2, of: 3, phases: [3, 4] });
+  assert.deepEqual(sessionOf(plan.sessions, 1), { k: 1, of: 3, phases: [1, 2] });
+  assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 3, of: 3, phases: 'verify' });
   assert.equal(sessionOf(plan.sessions, null), null);
   assert.equal(sessionOf([], 3), null);
   const rework = parsePlan(fixture('importer-rework.md'));
-  assert.deepEqual(sessionOf(rework.sessions, 6), { k: 3, of: 5, phases: [5, 6, 7], parallel: false });
+  assert.deepEqual(sessionOf(rework.sessions, 6), { k: 3, of: 5, phases: [5, 6, 7] });
   assert.deepEqual(parsePlan('# T\n## Sessions\n\nSession 1: phase 1 · Session 2: phases 2, 3 · Session 3: Verify\n').sessions, [
-    { k: 1, phases: [1], parallel: false },
-    { k: 2, phases: [2, 3], parallel: false },
-    { k: 3, phases: 'verify', parallel: false },
+    { k: 1, phases: [1] },
+    { k: 2, phases: [2, 3] },
+    { k: 3, phases: 'verify' },
   ]);
 });
 
@@ -209,14 +209,15 @@ test('currentPhases: every phase marked building, else the first not done', () =
   assert.equal(currentPhase(phasesOf('A (building from 1a2b3c4)', 'B').phases), 1);
 });
 
-test('a session of parallel phases is told from one that builds them in order', () => {
+// Plan 2026-12-19-1336-parallel-bg-sessions, D8: a group `in parallel` is built in order, so its session is its phases.
+test('a session of a group in parallel is read as its phases, built in order', () => {
   const { sessions } = parsePlan('# T\n## Sessions\n\nSession 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: Verify — each ends with a handoff note\n');
   assert.deepEqual(sessions, [
-    { k: 1, phases: [1], parallel: false },
-    { k: 2, phases: [2, 3, 4], parallel: true },
-    { k: 3, phases: 'verify', parallel: false },
+    { k: 1, phases: [1] },
+    { k: 2, phases: [2, 3, 4] },
+    { k: 3, phases: 'verify' },
   ]);
-  assert.deepEqual(sessionOf(sessions, 3), { k: 2, of: 3, phases: [2, 3, 4], parallel: true });
+  assert.deepEqual(sessionOf(sessions, 3), { k: 2, of: 3, phases: [2, 3, 4] });
 });
 
 // ---- D10: "## Sessions" is read as a line or a table (2026-12-18, asked 2) ----
@@ -228,37 +229,37 @@ test('D10: a "| Session | Phases |" table is read one session a row, its ranges 
   for (const text of [fixture('sessions-table.md'), crlf(fixture('sessions-table.md'))]) {
     const plan = parsePlan(text);
     assert.deepEqual(plan.sessions, [
-      { k: 1, phases: [1, 2], parallel: false },
-      { k: 2, phases: [3], parallel: false },
-      { k: 3, phases: [4], parallel: false },
-      { k: 4, phases: [5], parallel: false },
-      { k: 5, phases: [6], parallel: false },
-      { k: 6, phases: [7], parallel: false },
-      { k: 7, phases: [8], parallel: false },
-      { k: 8, phases: [9, 10], parallel: false },
-      { k: 9, phases: 'verify', parallel: false },
+      { k: 1, phases: [1, 2] },
+      { k: 2, phases: [3] },
+      { k: 3, phases: [4] },
+      { k: 4, phases: [5] },
+      { k: 5, phases: [6] },
+      { k: 6, phases: [7] },
+      { k: 7, phases: [8] },
+      { k: 8, phases: [9, 10] },
+      { k: 9, phases: 'verify' },
     ]);
     assert.deepEqual(plan.problems, []);
-    assert.deepEqual(sessionOf(plan.sessions, 7), { k: 6, of: 9, phases: [7], parallel: false });
-    assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 9, of: 9, phases: 'verify', parallel: false });
+    assert.deepEqual(sessionOf(plan.sessions, 7), { k: 6, of: 9, phases: [7] });
+    assert.deepEqual(sessionOf(plan.sessions, 'built'), { k: 9, of: 9, phases: 'verify' });
   }
   assert.deepEqual(sessionsOf('| session | phases | note |\n|:-|:-|-|\n| 1 | phases 1 – 2 | x |\n| 2 | 3-4 in parallel | |\n| 3 | Verify | |').sessions, [
-    { k: 1, phases: [1, 2], parallel: false },
-    { k: 2, phases: [3, 4], parallel: true },
-    { k: 3, phases: 'verify', parallel: false },
+    { k: 1, phases: [1, 2] },
+    { k: 2, phases: [3, 4] },
+    { k: 3, phases: 'verify' },
   ]);
   assert.deepEqual(sessionsOf('Sessions, one a row:\n\n| Session | Phases |\n|---|---|\n| 1 | 1 |\n| 2 | Verify |').sessions.length, 2, 'the first table, text above it');
 });
 
 test('D10: a Sessions line keeps a dash between two numbers, and its ranges take any dash', () => {
   assert.deepEqual(sessionsOf('Session 1: phases 1 — 2 · Session 2: Verify').sessions, [
-    { k: 1, phases: [1, 2], parallel: false },
-    { k: 2, phases: 'verify', parallel: false },
+    { k: 1, phases: [1, 2] },
+    { k: 2, phases: 'verify' },
   ]);
   assert.deepEqual(sessionsOf('Session 1: phases 1–2 · Session 2: phases 3—4 · Session 3: Verify — each ends with a handoff note').sessions, [
-    { k: 1, phases: [1, 2], parallel: false },
-    { k: 2, phases: [3, 4], parallel: false },
-    { k: 3, phases: 'verify', parallel: false },
+    { k: 1, phases: [1, 2] },
+    { k: 2, phases: [3, 4] },
+    { k: 3, phases: 'verify' },
   ]);
   assert.deepEqual(sessionsOf('Session 1: phases 1-2 · Session 2: Verify — 2 notes').sessions.length, 2, 'the dash after Verify still ends the line');
 });
@@ -747,9 +748,9 @@ test('a Sessions line gives its first 500 phase numbers in all, ranges together'
   assert.equal(many.length, 5000);
   assert.equal(many.reduce((sum, one) => sum + one.phases.length, 0), 500);
   assert.deepEqual(read('Session 1: phases 1 - 3, 5 · Session 2: phases 7-8 in parallel · Session 3: Verify — each ends'), [
-    { k: 1, phases: [1, 2, 3, 5], parallel: false },
-    { k: 2, phases: [7, 8], parallel: true },
-    { k: 3, phases: 'verify', parallel: false },
+    { k: 1, phases: [1, 2, 3, 5] },
+    { k: 2, phases: [7, 8] },
+    { k: 3, phases: 'verify' },
   ]);
 });
 

@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -286,7 +286,10 @@ test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-s
   assert.match(run, /A note never says that the work is an auto run: the prompt of each session says so/);
   // A stop the plan names is taken with its phase done and its note written, so that the stop is clean:
   // a real session that stopped with no note gave the reconcile line at Go on (Verify's drive stop-row).
-  assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps are committed, the phase is marked done and the handoff note is written;/);
+  // Plan 2026-12-19-1336-parallel-bg-sessions, phase 1: a real session wrote its note before the commit, its Where line
+  // ending in "see git log", and Go on read the clean stop as one that ended early: the commit comes first, and the note names it.
+  assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps and its `\(done\)` mark are committed, and then the handoff note is written;/);
+  assert.match(run, /Write the note before either line and after the last commit: its `\*\*Where:\*\*` line ends in the head's sha7, never in other words, since the cockpit reads it to tell a clean stop from a session that ended early; and leave no agent or shell running\./);
   const template = flatText('skills/planning/plan-template.md');
   assert.doesNotMatch(read('skills/planning/plan-template.md'), /^## Auto run/m);
   assert.match(template, /- Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written/);
@@ -379,7 +382,7 @@ test('asked 1: Where first, a line to start there', () => {
   assert.ok(making.includes("`cd '<the worktree's absolute path>'; claude 'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`"));
   assert.ok(making.includes("`Ask how <the plan's path> is built (dforge:planning §5).`"), 'the folder and the prompt on another host');
   assert.match(making, /the same in PowerShell and bash/);
-  assert.match(making, /the last line of your message, alone, in backticks/);
+  assert.match(making, /the last line of your message, alone, in backticks/i);
   assert.doesNotMatch(read('skills/planning/worktree.md'), /EnterWorktree|ExitWorktree/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A session in the main checkout closes it/);
@@ -406,6 +409,35 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(readme, /gives you the line to start there/);
   assert.match(readme, /a session in your main checkout closes it/);
   assert.match(readme, /starts the host's plain `claude`/);
+});
+
+// Plan 2026-12-19-1336-parallel-bg-sessions, asked 1 (D1, D2, D6, D10): with the cockpit Where offers Background, and the session ends with the line it gives.
+test('asked 1: Background', async () => {
+  const { BACKGROUND_WHY } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
+  // A sentence of its own, read before the dialog: only with the cockpit's line, in a main checkout, its order, and where to go on it.
+  inOrder(five, ['ask first, alone, header `Where`', "With the cockpit's line a main checkout's `Where` also offers `Background`, first for a design's part, with uncommitted changes or another plan in the way; on it take [background.md](background.md).", 'On `New worktree` take the steps of [worktree.md](worktree.md), "Make it"', 'ask nothing more']);
+  assert.doesNotMatch(five, /## Red flags/);
+  // The red flag lives in the verification lens, which asks the same.
+  assert.match(flatText('skills/planning/panel.md').split('## verification')[1].split('## risk')[0], /"works" with no way to see it/);
+  // Phase 4's words for §2, written with this phase for the room they take.
+  assert.match(flatText('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*[^*]*On Claude Code phases are built in order: propose no `in parallel` group; elsewhere `phases 2-4 in parallel` only where/);
+  const background = flatText('skills/planning/background.md');
+  inOrder(background, [
+    '1. **A part waits for its parents.**', '`Depends on`', "its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout", 'gets no worktree',
+    '2. **The worktree.**', '"Make it", steps 1-4',
+    '3. **The message.**', 'built in the background once the line runs', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
+    "4. **The cockpit's line, last.**", 'bash, then PowerShell',
+  ]);
+  assert.match(background, /this session starts nothing/);
+  // The description the cockpit gives word for word says what the session asks no more.
+  assert.match(BACKGROUND_WHY, /with no more questions/);
+  assert.ok(flatText('skills/planning/parts.md').includes("Its report is its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout."));
+  const step5 = flatText('skills/planning/worktree.md').split('## Close it')[0].split('5. ')[1];
+  assert.match(step5, /^The last line of your message, alone, in backticks: on `Background` background\.md's; on Claude Code `cd/);
+  const readme = flatText('README.md');
+  for (const part of ['`Background`', 'background session', '`claude agents --json --cwd', '`claude attach <id>`', '`claude stop`', '`claude rm`', '`CLAUDE_CONFIG_DIR`', 'set as the lines set it', "one account's usage limits", '`/dforge:cockpit run <plan>`']) assert.ok(readme.includes(part), part);
+  assert.match(readme, /the permission mode of the session that planned it, or `manual`/);
 });
 
 // Plan 2026-12-19-1044-multi-plan-skills, asked 2 (D5, D6): one design, several plans.
@@ -514,18 +546,31 @@ test('D16: a plan is built only where it lives, and a lost worktree is the owner
 
 // ---- Parallel phases ----
 
-test('D17: planning proposes a parallel group in the words the cockpit reads, and parallel.md says when', () => {
+test('D17: planning proposes a parallel group, off Claude Code, in the words the cockpit reads, and parallel.md says when', () => {
   const planning = flatText('skills/planning/SKILL.md');
-  assert.match(planning, /\*\*Sessions\.\*\*[^*]*`phases 2-4 in parallel`[^*]*parallel\.md/);
+  assert.match(planning, /\*\*Sessions\.\*\*[^*]*On Claude Code[^*]*elsewhere `phases 2-4 in parallel`[^*]*parallel\.md/);
   const when = flatText('skills/using-dforge/parallel.md').split('## Build it')[0];
   for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
   assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
   assert.match(when, /the session that builds does not weigh their size again/);
 });
 
-test('D17: the rules for the build send a parallel group to parallel.md', () => {
+test('D17: the rules for the build send a parallel group to parallel.md, off Claude Code', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
-  assert.match(rules, /`in parallel`[^*]*\[parallel\.md\]\(parallel\.md\)/);
+  assert.match(rules, /`in parallel`[^*]*elsewhere as \[parallel\.md\]\(parallel\.md\)/);
+});
+
+// Plan 2026-12-19-1336-parallel-bg-sessions, asked 1 (D8, D10): on Claude Code phases are built in order; parallel.md is for the other hosts.
+test('asked 1: phases in order', () => {
+  assert.match(flatText('skills/planning/SKILL.md'), /On Claude Code phases are built in order: propose no `in parallel` group/);
+  const rules = flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1];
+  assert.match(rules, /\*\*Phases in parallel\.\*\* On Claude Code a group `in parallel` is built in order, phase by phase, and the plan's Log says so; elsewhere as \[parallel\.md\]\(parallel\.md\) says/);
+  assert.match(read('skills/using-dforge/parallel.md'), /^# Phases built in parallel\n\nNot on Claude Code: there phases are built in order\./);
+  // What an older session left of parallel phases is still taken up (F25).
+  assert.match(flatText('skills/handoff/reconcile.md'), /\*\*Parallel phases\.\*\*/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /`dforge-phase\/…` branch/);
+  const readme = flatText('README.md');
+  assert.match(readme, /On Claude Code phases are always built in order, a group the plan names `in parallel` too/);
 });
 
 test('D17: a group is marked, dispatched from one commit, merged one by one and checked together', () => {

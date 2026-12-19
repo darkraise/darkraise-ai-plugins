@@ -284,12 +284,20 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
   return leftFiles.every(path => ownerFiles.includes(path) || folders.some(folder => isIn(path, folder)));
 }
 
+/**
+ * The run's own rules, on the first row of every fresh prompt (Verify finding F10 of plan
+ * 2026-12-19-1336-parallel-bg-sessions): a session that reads no skill file, in a background session under
+ * bypassPermissions, has them still.
+ */
+export const RUN_RULES =
+  'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.';
+
 /** The first prompt of a fresh session (D5, D13): from the note, or from the plan when there is none; `isClean`, a stop judged clean at Go on (D3). */
 export function freshPrompt(run, note, isClean = false) {
   const rows = [
     note === null
-      ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").`
-      : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`,
+      ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
+      : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
   ];
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
@@ -318,7 +326,13 @@ export const newSessionPrompt = plan => `Build ${plan} (dforge:using-dforge).`;
 
 const PICKS = { 'Auto run': 'auto', 'This session': 'here', 'New session': 'new' };
 // Where another plan is being built in the checkout, Not now stands in the place of This checkout (D15).
-const PLACES = { 'This checkout': false, 'New worktree': true, 'Not now': null };
+// Background is a new worktree too, built there by a background session (plan 2026-12-19-1336-parallel-bg-sessions, D1).
+const PLACES = { 'This checkout': false, 'New worktree': true, Background: true, 'Not now': null };
+
+/** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
+export const BACKGROUND_WHY =
+  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in the permission mode its line names and waits at each prompt that mode raises, until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+const isBackground = option => labelOf(option?.label ?? '') === 'Background' && String(option?.description ?? '').replace(/\s+/g, ' ').trim() === BACKGROUND_WHY;
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
 const labelOf = label => String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim();
 const pickOf = label => PICKS[labelOf(label)];
@@ -356,6 +370,46 @@ export function startPick(input, result) {
  * its words or options not the skill's: the model has ended its turn on it, so
  * the owner is told. Null when there is none.
  */
+/** The plan a pick of Background in a Where question is for (D1, D4): nothing starts here; null for any other answer. */
+export function backgroundPick(input, result) {
+  const where = input?.questions?.find(one => one.header === 'Where');
+  if (where === undefined || !isAnswered(result) || labelOf(result.answers[where.question] ?? '') !== 'Background') return null;
+  return questionPlan(input);
+}
+
+// The modes a background session's line takes as they are; any other, or none, is manual: never wider than this session's (D3).
+const LINE_MODES = new Set(['acceptEdits', 'auto', 'bypassPermissions']);
+const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
+const pieceOf = plan => (plan.endsWith('/plan.md') ? plan.split('/').at(-2) : plan.split('/').at(-1).replace(/\.md$/, ''));
+const bashQuoted = text => `'${text.replace(/'/g, `'\\''`)}'`;
+const psQuoted = text => `'${text.replace(/'/g, "''")}'`;
+const BACKGROUND_SAID =
+  "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end your message with";
+
+/**
+ * What the model reads after a Background pick (D2, D4): the line that starts the plan's background session in its
+ * worktree, the same in both shells; one line per shell where this session's profile is named, or a quote needs it.
+ */
+export function backgroundWords({ mainRoot, plan, mode, profile }) {
+  const piece = pieceOf(plan);
+  const worktree = `${slashed(mainRoot)}/.claude/worktrees/${piece}`;
+  const rest = `--bg --name '${piece}' --permission-mode ${LINE_MODES.has(mode) ? mode : 'manual'} '/dforge:cockpit run ${plan}'`;
+  const dir = profile ? slashed(profile) : null;
+  if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest}`;
+  const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
+  const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest}`;
+  const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest}`;
+  return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
+}
+
+/** `/dforge:cockpit run <plan>`'s plan (D5): undefined for other words, null for a path that is no plan's. */
+export function runPlanOf(args) {
+  const found = /^run\s+(.+)$/s.exec(String(args ?? '').trim());
+  if (found === null) return undefined;
+  const path = found[1].trim().replace(/^(['"`])(.*)\1$/, '$2').replace(/\\/g, '/');
+  return PLAN_PATH.exec(path)?.[1] ?? null;
+}
+
 export function missedPick(input, result) {
   if (!isAnswered(result) || startPick(input, result) !== null || isWorktreePicked(input, result) === null) return null;
   for (const one of input?.questions ?? []) {
@@ -590,13 +644,22 @@ export function checkQuestion(input, facts, denials = 0) {
   const where = input.questions.find(one => one.header === 'Where');
   const hasBuild = input.questions.some(one => one !== where);
   const whereLabels = new Set((where?.options ?? []).map(option => labelOf(option.label)));
-  const isWayOut = where !== undefined && whereLabels.size === 2 && whereLabels.has('New worktree') && whereLabels.has('Not now');
+  // A main checkout's Where offers Background too, in the cockpit's words (plan 2026-12-19-1336-parallel-bg-sessions, D1, D4).
+  const isMain = !facts.isLinked;
+  const hasBackground = !isMain || (where?.options ?? []).some(isBackground);
+  const wayLabels = isMain ? ['Background', 'New worktree', 'Not now'] : ['New worktree', 'Not now'];
+  const isWayOut = where !== undefined && hasBackground && whereLabels.size === wayLabels.length && wayLabels.every(label => whereLabels.has(label));
+  // A design's part, or another plan in the way, has Background first and recommended (D1): checked, as the model may not (Verify F9).
+  const firstWhy = !isMain ? null : inTheWay !== null ? BACKGROUND_FIRST_WAY : facts.isPart ? BACKGROUND_FIRST_PART : null;
+  const isFirst = labelOf(where?.options?.[0]?.label ?? '') === 'Background';
+  const described = `"Background" with the description "${BACKGROUND_WHY}", word for word.`;
+  const placesWords = firstWhy !== null ? `"Background" first, the recommended one; ${described}` : `the recommended one first, as dforge:planning §5 says: "Background" with uncommitted changes; ${described}`;
   // Where is asked first and alone, in a main checkout or with another plan in the way; Build only after This checkout (D3).
   const whereRow =
     inTheWay !== null
-      ? `- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options "New worktree" and "Not now", nothing else.`
-      : !facts.isLinked
-        ? `- Header "Where", the question "Where should ${path} be built?", the options "This checkout" and "New worktree".`
+      ? `- Header "Where", the question "${inTheWay} Where should ${path} be built?", the options ${quoted(wayLabels)}, nothing else${isMain ? `, ${placesWords}` : '.'}`
+      : isMain
+        ? `- Header "Where", the question "Where should ${path} be built?", the options ${quoted(firstWhy !== null ? ['Background', 'This checkout', 'New worktree'] : ['This checkout', 'New worktree', 'Background'])}, ${placesWords}`
         : null;
   const isUnreadable = where === undefined && startsAny && !isReadable(input);
   const whys = [];
@@ -607,6 +670,8 @@ export function checkQuestion(input, facts, denials = 0) {
   } else if (where !== undefined) {
     if (inTheWay !== null && !isWayOut) whys.push(inTheWay);
     else if (inTheWay === null && whereRow !== null && ![...whereLabels].every(label => Object.hasOwn(PLACES, label))) whys.push(READS_ONLY);
+    else if (inTheWay === null && whereRow !== null && !(hasBackground && whereLabels.has('This checkout') && whereLabels.has('New worktree'))) whys.push(NO_BACKGROUND);
+    else if (firstWhy !== null && !isFirst) whys.push(firstWhy);
     if (whereRow === null) whys.push('In a linked worktree ask "Build" alone.');
     else if (hasBuild) whys.push('Ask "Build" only after "This checkout".');
     asksWhere = whereRow !== null;
@@ -625,6 +690,9 @@ export function checkQuestion(input, facts, denials = 0) {
   return sentBack(`${whys.join(' ')} Ask it again at once as below, with no word of it to the owner.\n${rows.join('\n')}`);
 }
 const READS_ONLY = 'the cockpit reads only the words below.';
+const NO_BACKGROUND = 'With the cockpit "Where" also offers "Background", in the words below.';
+const BACKGROUND_FIRST_PART = 'For a design\'s part "Background" comes first, the recommended one.';
+const BACKGROUND_FIRST_WAY = 'With another plan in the way "Background" comes first, the recommended one.';
 const LABELS_OF_BUILD = ['Auto run', 'This session', 'New session'];
 
 /** A plan path's count of dialogs sent back in this turn: one more when this one was, none when it passed. */

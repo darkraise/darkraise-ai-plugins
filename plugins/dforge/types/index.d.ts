@@ -14,7 +14,7 @@ export type Plan = {
   /** `building`: the commit the phase's work started from, or true when its mark names none. */
   phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
-  sessions: { k: number; phases: number[] | 'verify'; parallel: boolean }[]
+  sessions: { k: number; phases: number[] | 'verify' }[]
   problems: string[]
 }
 

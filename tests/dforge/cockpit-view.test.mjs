@@ -339,6 +339,10 @@ const ON_CI = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `n
 
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
   assertState('P1', width => ({ header: place(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
+  // Plan 2026-12-19-1336-parallel-bg-sessions, D8: the session of a group in parallel shows its phases, which are built in order.
+  const rows = plans(PARALLEL, 80, {}).rows.map(text);
+  assert.ok(rows.includes('◷ Session 2 of 4: phases 2-4'), rows.join('\n'));
+  assert.ok(rows.every(row => !row.includes('in parallel')));
 });
 
 test('P2: a phase left half built says so and how to take it up', () => {
@@ -669,7 +673,8 @@ test('dueLines: after the current phase, at the end of an unmarked one, before V
   assert.equal(due(D3a, parseReport(REPORT_TEXT)), null);
   assert.equal(due(D5), null);
   assert.equal(due(closedAs(D1, '2026-12-14 — given up')), null);
-  assert.deepEqual(due(PARALLEL), ['Hand off after phases 2-4.', 'Commit, then run dforge:handoff.']);
+  // Plan 2026-12-19-1336-parallel-bg-sessions, D8: a group in parallel is built in order, and handed off at each phase's end.
+  assert.deepEqual(due(PARALLEL), ['Hand off after phase 3.', 'Commit, then run dforge:handoff.']);
   assert.deepEqual(due(HALF), ['Hand off after phase 3.', 'Commit, then run dforge:handoff.']);
   // Approved with no phases: in flight by its note, so due at the end of the phase in hand.
   assert.deepEqual(dueLines({ ...parsePlan(D5), approved: '2026-12-10' }, null), ['Hand off at the end of this phase.', 'Commit, then run dforge:handoff.']);

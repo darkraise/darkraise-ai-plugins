@@ -58,6 +58,11 @@ export function unknownFiles(run: Run, now: readonly string[]): string[]
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
+/** Background's description, which a main checkout's Where gives word for word (plan 2026-12-19-1336-parallel-bg-sessions, D1). */
+export const BACKGROUND_WHY: string
+export function backgroundPick(input: unknown, result: unknown): string | null
+export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }): string
+export function runPlanOf(args: string | undefined): string | null | undefined
 /** A plan's path, and where it is built as its Branch and Worktree lines say. */
 type Place = { path: string; stands: Stands; worktree: string | null; branch: string | null }
 /** `blocker`: the title of the plan in its way; null for none. */
@@ -80,7 +85,7 @@ export function earlierAgents(run: Run): { count: number; input: number; output:
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null): string
 /** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside. */
-export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean }
+export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean }
 export function questionPlan(input: unknown): string | null
 export function checkQuestion(input: unknown, facts: QuestionFacts, denials?: number): { deny: string } | null
 export function countDenials(counts: Readonly<Record<string, number>>, path: string, isDenied: boolean): Record<string, number>
