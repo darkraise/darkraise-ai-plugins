@@ -128,6 +128,15 @@ test('the plan template carries what the four steps read', () => {
   }
 });
 
+test('D11: the template names the two forms of "## Sessions" the cockpit reads, and the feasibility lens checks them', () => {
+  const sessions = read('skills/planning/plan-template.md').split('## Sessions')[1].split('\n## ')[0];
+  assert.match(sessions, /^Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends with a handoff note$/m);
+  assert.match(sessions, /the cockpit reads (this|that) line or a `\| Session \| Phases \|` table/);
+  const feasibility = read('skills/planning/panel.md').split('## feasibility')[1].split('\n## ')[0];
+  assert.match(feasibility, /`## Sessions`/);
+  assert.match(feasibility, /`\| Session \| Phases \|` table/);
+});
+
 test('the verification report gives every asked item one of the three rows the skill names', () => {
   const rows = ['done and checked', 'not verified', 'gap'];
   const skill = read('skills/verifying/SKILL.md').toLowerCase();
@@ -266,6 +275,29 @@ test('A6: a plan has at most one note, and none once its report is written', () 
   assert.match(flatText('skills/using-dforge/SKILL.md'), /delete its handoff note/);
   const run = flatText('skills/handoff/auto-run.md');
   assert.match(run, /The session that writes the report ends the run by that alone: it needs neither a note nor one of these lines/);
+});
+
+test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-stops, D2)', () => {
+  const run = flatText('skills/handoff/auto-run.md');
+  // The stop line says what the owner does; how the run goes on is the cockpit's to say.
+  assert.match(run, /`Auto run stopped: <reason>`: one sentence that says what the owner has to do or settle, and nothing of how the run goes on: the cockpit shows that\./);
+  assert.match(run, /Never write "tell me approved", "say go on" or the like/);
+  // The prompt says it is an auto run; a note never does.
+  assert.match(run, /A note never says that the work is an auto run: the prompt of each session says so/);
+  // A stop the plan names is taken with its phase done and its note written, so that the stop is clean:
+  // a real session that stopped with no note gave the reconcile line at Go on (Verify's drive stop-row).
+  assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps are committed, the phase is marked done and the handoff note is written;/);
+  const template = flatText('skills/planning/plan-template.md');
+  assert.doesNotMatch(read('skills/planning/plan-template.md'), /^## Auto run/m);
+  assert.match(template, /- Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written/);
+  assert.match(template, /A plan has no `## Auto run` section: how a run goes is the cockpit's and dforge:handoff's/);
+  const readme = flatText('README.md');
+  assert.doesNotMatch(readme, /three sessions more than planned/);
+  assert.match(readme, /It has no session cap/);
+  assert.match(readme, /waits out a 5-hour or 7-day usage limit by itself, once, and goes on from the note in a fresh session/);
+  assert.match(readme, /a full context goes on once in a fresh session/);
+  assert.match(readme, /two sessions in a row that finish no phase/);
+  assert.match(readme, /the row under the stop says how to go on: `\/dforge:cockpit run`, or `a` in the cockpit/);
 });
 
 test('D3: a phase is marked when its work starts, from which commit, and whose files were open then', () => {

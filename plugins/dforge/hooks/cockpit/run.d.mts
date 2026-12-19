@@ -14,13 +14,21 @@ export type Seen = {
   /** The session stands in another checkout than the run's. */
   isMoved: boolean
   phasesDone: number
+  /** Every phase of the plan is marked done (D5). */
+  isBuilt: boolean
   head: string | null
   /** The turn answered a prompt the owner typed: it is never nudged (D6). */
   isOwnerTurn?: boolean
+  /** Why the turn's last step stopped, as the engine says it (plan 2026-12-18-2202-cockpit-run-stops, D8). */
+  stopReason?: string | null
+  /** The main loop's StopFailure of the turn, its `error` (D8). */
+  failure?: string | null
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true }
-export type Step = { act: 'finish' | 'relay' | 'nudge' | 'wait' } | { act: 'retry'; wait: number } | Stop
-export type OwnerStep = { act: 'fresh' | 'here' | 'unstop' }
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify'; auto?: true }
+/** A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
+export type Step = { act: 'finish' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
+/** `isAuto`: the cockpit's own Go on, of a stop it carries on by itself (D6). */
+export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
 export const STALE_MS: number
 export const MORE_SESSIONS: number
@@ -32,13 +40,18 @@ export function plannedSessions(plan: Plan): number
 export function newRun(input: { plan: string; owner: string; now: number; planned: number; phasesDone: number; head: string | null; ownerFiles: string[] }): Run
 export function runFrom(value: unknown, now: number): Run | null
 export function isTurnElsewhere(run: Run, now: number): boolean
-export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[]): { kind: string; resetsAt: number | null } | null
+export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[], now?: number): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
 export function handoffPrompt(note: string, step: string | null): string
 export function hasPrompt(answer: string, path: string): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
-export function freshPrompt(run: Run, note: string | null): string
+export function freshPrompt(run: Run, note: string | null, isClean?: boolean): string
+export function noteHead(text: string | null | undefined): string | null
+export function isCleanStop(input: { note: string | null; head: string | null; building: readonly number[]; leftFiles: readonly string[] | undefined; ownerFiles: readonly string[] }): boolean
+export const EARLIER: string
+/** The rows a stop leaves in the transcript: why (empty where the session's own line says it) and the way on; null for none. */
+export function stopRow(run: Run, now: number, root: string): { why: string; way: string } | null
 export function herePrompt(run: Run, edits?: readonly string[]): string
 export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function unknownFiles(run: Run, now: readonly string[]): string[]
@@ -57,6 +70,9 @@ export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
 export function stopWords(run: Run, now: number): string
+export function isLimitWait(run: Run): boolean
+export function limitWaitWords(run: Run, now: number): [string, string]
+export function resetWords(run: Run): string
 export function waitWords(run: Run): string
 export function retryWords(retryAt: number, now: number): string
 export function sessionWords(run: Run): string

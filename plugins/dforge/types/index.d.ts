@@ -205,7 +205,7 @@ export type CockpitRun = {
   planned: number
   cap: number
   sessions: { id: string; startedAt?: number; tokens?: number; usd?: number; agents?: { count: number; input: number; output: number } }[]
-  /** The phases marked done and the head at the last hand-off, or at the start. */
+  /** The most phases seen marked done, and the head, at the last hand-off, or at the start. */
   phasesDone: number
   head: string | null
   /** What was uncommitted when a stopped run's session last worked: anything since is the owner's. */
@@ -214,6 +214,22 @@ export type CockpitRun = {
   ownerFiles: string[]
   retries: number
   nudged: boolean
+  /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */
+  still?: number
+  /** Hand-offs since every phase was built, without the report (D5). */
+  after?: number
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5). */
+  why?: 'still' | 'verify'
+  /** A stop the cockpit carries on by itself: a usage limit's reset waited for, a full context renewed (D6, D7, D8). */
+  auto?: true
+  /** When an auto stop was made: only the owner's acts and a new stop change it, never a wait's stamp (D6). */
+  stoppedAt?: number
+  /** The session that stamps a wait for a limit's reset, and takes it up (D7). */
+  waitsIn?: string
+  /** The reset of the limit this run took up by itself: a later one no later than it is a plain stop (D7). */
+  takenUp?: number
+  /** A fresh session went on by itself after a full context since the last hand-off (D8). */
+  renewed?: true
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
   then?: string
   /** The commit a run set aside was set aside at: kept under its aside key alone (D2). */
@@ -249,7 +265,7 @@ declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
       /** The prompt that starts the next session, under an answer that left it out. */
-      next: { text: string; data?: { isWorking: boolean } }
+      next: { text: string }
     }
   }
   interface PluginState {

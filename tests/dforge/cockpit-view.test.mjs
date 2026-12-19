@@ -27,6 +27,7 @@ import {
   noPlansCard,
   plansCard,
   promptRows,
+  stopRows,
   repoCard,
   switcherText,
   tokenParts,
@@ -189,6 +190,19 @@ test('C5: an unmarked plan, and an older one with no phases, not approved', () =
   assertState('C5', width => ({
     cards: [plans(D1u, width), plans(D5, width, { path: 'docs/dforge/plans/2026-11-02-importer.md' })],
   }));
+});
+
+test('C5s: a Sessions section not read is a problem row, wrapped whole at the width (D10)', () => {
+  const prose = D1.replace(/(## Sessions\n\n)[^\n]*/, '$1Two sessions, then Verify.');
+  assertState('C5s', width => ({ cards: [plans(prose, width)] }));
+  for (const [, width] of SIZES) {
+    const rows = plans(prose, width).rows.map(row => row.map(one => one.text).join(''));
+    const at = rows.findIndex(row => row.startsWith('× '));
+    const end = rows.findIndex((row, i) => i > at && !row.startsWith('  '));
+    assert.equal(rows.slice(at, end).map(row => row.slice(2)).join(' '), '"## Sessions" not read: one session a phase', `${width}`);
+    assert.ok(rows.slice(at, end).every(row => !row.includes('…')), `${width}: nothing cut`);
+    assert.equal(end - at, width < 40 ? 2 : 1, `${width}: rows`);
+  }
 });
 
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
@@ -512,6 +526,7 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R5', 'stopped by the session', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' })],
   ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
   ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
+  ['R5e', 'waiting for a usage limit to reset', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true })],
   ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
   ['R5d', 'stopped, a plan kept to follow it', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.', then: 'docs/dforge/work/2026-12-18-0900-next/plan.md' })],
   ['R8', 'a run set aside', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { isAside: true })],
@@ -532,6 +547,7 @@ test('a collapsed Plans carries every state of the run, beside its title at any 
   const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1) }).headline);
   assert.equal(head({ state: 'waiting' }), '▲ auto run waits for you');
   assert.equal(head({ state: 'stopped', kind: 'owner' }), '■ auto run stopped');
+  assert.equal(head({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1, auto: true }), '▲ auto run waits', 'a limit waited out (D7)');
   assert.equal(head({ state: 'finished' }), '✓ auto run finished');
   assert.equal(head({ planned: 12, sessions: sessions(14) }), '● auto run · session 14');
   assert.equal(head({}, { isElsewhere: true }), 'auto run elsewhere');
@@ -585,6 +601,7 @@ test('the question opens on Cancel, on Go on here, or on Back when it is refused
 test('the question says why only a fresh session can go on', () => {
   const say = kind => askRows({ ...GO_ON, kind }, 200)[6].map(one => one.text).join('');
   assert.equal(say('context'), "The stopped session's context is full: only a fresh one can go on.");
+  assert.equal(say('cap'), 'This dforge has no session cap: the run goes on to its report.', 'a run stopped at the cap of an older dforge');
   assert.equal(say('progress'), 'The last session handed off with nothing new built. A fresh one tries again from its note.');
   assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
   for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
@@ -808,6 +825,17 @@ test("D6: the pane's own chip can be read, dark and light", () => {
 
 test('the handoff prompt stands alone on its line, whole, under a dim line that says what to do first', () => {
   const prompt = 'Continue from docs/dforge/plans/2026-12-16-export.handoff.md: phase 3, write the CSV test.';
-  assert.deepEqual(promptRows(prompt, false), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
-  assert.deepEqual(promptRows(prompt, true), [{ text: 'Next session, once the work here has ended: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  assert.deepEqual(promptRows(prompt), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  // Shown only once the work here has ended (D14): no words for work that still runs.
+  assert.deepEqual(promptRows(prompt, true), promptRows(prompt));
+});
+
+test('stopRows: why the run stopped, dim, then the way on in the suggestion color; the way alone where there is no why (plan 2026-12-18-2202-cockpit-run-stops, D1)', () => {
+  const way = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+  assert.deepEqual(stopRows('Auto run stopped: two sessions in a row finished no phase.', way), [
+    { text: 'Auto run stopped: two sessions in a row finished no phase.', dim: true },
+    { text: way, color: 'suggestion' },
+  ]);
+  assert.deepEqual(stopRows('', way), [{ text: way, color: 'suggestion' }]);
+  assert.deepEqual(stopRows('', 'Auto run stopped by you. Go on: /dforge:cockpit run'), [{ text: 'Auto run stopped by you. Go on: /dforge:cockpit run', color: 'suggestion' }]);
 });
