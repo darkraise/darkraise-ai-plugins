@@ -72,10 +72,12 @@ test('the plugin holds no script or settings: Markdown, its manifests, and the c
   assert.match(manifest.version, /^6\./);
 });
 
-test('the mod reaches Claude Code only: Codex loads the skills and no hooks', () => {
+test('the mod reaches Claude Code only: Codex loads the skills and its own run hooks', () => {
   const codex = JSON.parse(read('.codex-plugin/plugin.json'));
   assert.equal(codex.skills, './skills/');
-  assert.deepEqual(codex.hooks, {});
+  assert.equal(codex.hooks, './hooks/codex/hooks.json');
+  assert.deepEqual(Object.keys(JSON.parse(read('hooks/codex/hooks.json')).hooks).sort(), ['Interrupt', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  assert.deepEqual(JSON.parse(read('hooks/hooks.json')).modules, ['./cockpit/register.tsx']);
 });
 
 test('every relative link in the plugin resolves', () => {
