@@ -12,7 +12,9 @@ their shared interface in an earlier phase, and are each big enough to outweigh
 a merge. Migrations, lockfiles, generated files and files that list the others
 (an index, a registry) belong to a phase of their own. The owner approves the
 group with the plan, and with it that the phases are worth a merge: the session
-that builds does not weigh their size again.
+that builds does not weigh their size again. That approval is also the owner's
+explicit ask for one sub-agent a phase, on a host that starts them only when
+asked.
 
 Building the same phases in order is always right, but for an approved group it
 is the way out, not a choice of taste. Take it when the host has no such agents,

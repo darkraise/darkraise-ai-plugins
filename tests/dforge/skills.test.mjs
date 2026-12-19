@@ -555,6 +555,8 @@ test('D17: planning proposes a parallel group, off Claude Code, in the words the
   for (const part of ['Two or three phases', 'share no file', 'need nothing from each other', 'earlier phase', 'outweigh a merge', 'lockfiles', 'a phase of their own', 'Building the same phases in order is always right']) assert.ok(when.includes(part), part);
   assert.match(when, /the host has no such agents, the checkout has uncommitted changes in the group's files, or there is any doubt that the phases are independent/);
   assert.match(when, /the session that builds does not weigh their size again/);
+  // Plan 2026-12-19-2149-codex-auto-run, asked 2: Codex starts sub-agents only when asked; the drive's session stopped without this.
+  assert.match(when, /That approval is also the owner's explicit ask for one sub-agent a phase, on a host that starts them only when asked\./);
 });
 
 test('D17: the rules for the build send a parallel group to parallel.md, off Claude Code', () => {
