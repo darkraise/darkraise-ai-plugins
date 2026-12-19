@@ -373,7 +373,8 @@ on; after a compaction they restate its rules; after 20 turn ends in a row with
 no phase done and no note rewritten, they stop it with `Auto run stopped: no
 progress`. They run only once you trust them in Codex's start screen, after
 every install or update of dforge, and need Node on the `PATH`. `codex exec`
-never asks: there they run only with `--dangerously-bypass-hook-trust`. An
+never asks: there they run once trusted in the start screen, or, for
+automation that vets them, with `--dangerously-bypass-hook-trust`. An
 update during a run stops them until you trust them again: then send the start
 line again. When the hooks do not answer, the session's first message says so,
 and the run goes by its rules alone, which may stop after a phase or two. Each

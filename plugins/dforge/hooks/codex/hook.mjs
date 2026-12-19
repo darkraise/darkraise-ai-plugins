@@ -28,6 +28,8 @@ function writeJson(path, value) {
   renameSync(temporary, path);
 }
 function log(line) {
+  // Codex need not have made the data folder yet: a refused start writes no other file.
+  mkdirSync(data, { recursive: true });
   const who = typeof input.session_id === 'string' ? input.session_id : '-';
   appendFileSync(join(data, 'runs.log'), `${new Date().toISOString()} ${who} ${event} ${line.replace(/\s*\n\s*/g, ' ')}\n`);
 }
@@ -52,8 +54,9 @@ function main() {
   });
   if (out.run !== null && out.run !== run) writeJson(runPath, out.run);
   if (out.owner !== null) writeJson(ownerPath, out.owner);
-  if (out.log !== null) log(out.log);
+  // The answer first: a log that cannot be written does not take it away.
   if (out.answer !== null) process.stdout.write(JSON.stringify(out.answer));
+  if (out.log !== null) log(out.log);
 }
 
 try {
