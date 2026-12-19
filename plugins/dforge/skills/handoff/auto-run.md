@@ -13,12 +13,16 @@ The last line of your last message is one of these two, alone on its line:
   prompt every handoff ends with, its path whole. A fresh session is started for
   you.
 - `Auto run stopped: <reason>`: one sentence that says what the owner has to
-  do or settle. No prompt comes after it.
+  do or settle, and nothing of how the run goes on: the cockpit shows that.
+  Never write "tell me approved", "say go on" or the like. No prompt comes
+  after it.
 
 Never both: the second ends the run, whatever stands under it. A handoff stops
 nothing.
 
 Write the note before either line, and leave no agent or shell running. A
+note never says that the work is an auto run: the prompt of each session says
+so, and a session started by hand from the note is not one. A
 session that started from a `questions.handoff.md` deletes it as away.md says. After the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor
 one of these lines.
@@ -36,6 +40,9 @@ Ask nothing: a question waits for someone who is away. Stop only for:
 - what you cannot undo, or what reaches outside the repository: deleting data,
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;
+- a `- Stop: <what the owner does>` step of the plan, taken once the phase's
+  other steps are committed, the phase is marked done and the handoff note is
+  written;
 - a place that is not clear, or not here: whatever dforge:using-dforge's
   work-folder.md or "Resume" says to ask or to stop for;
 - commits or uncommitted work that the note, the plan's Log and your prompt do

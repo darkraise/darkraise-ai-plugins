@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
-import { MORE_SESSIONS, choiceWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { choiceWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -482,7 +482,7 @@ function leftRows(plan, path, width) {
 function planRows(plan, path, { isReported, isLeft, stands }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
-  rows.push(...plan.problems.map(problem => [run('× ', loud('red')), run(problem)]));
+  rows.push(...plan.problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)])));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
   rows.push(rule('magenta', width));
   if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width)];
@@ -581,6 +581,11 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   if (record.state === 'finished') return { mark: '✓', words: ['auto run finished', counted(record.sessions.length, 'session')], color: 'green', why: null };
   if (record.state === 'running' && retryAt !== null) return { mark: '▲', words: ['auto run', sessionWords(record), ...chosen], color: 'yellow', why: retryWords(retryAt, now) };
   if (record.state === 'running') return { mark: '●', words: ['auto run', sessionWords(record), ...chosen], color: 'green', why: null };
+  // A usage limit waited out: it goes on by itself at the reset (plan 2026-12-18-2202-cockpit-run-stops, D7).
+  if (isLimitWait(record)) {
+    const [what, when] = limitWaitWords(record, now);
+    return { mark: '▲', words: [`auto run ${what}`, ...chosen], color: 'yellow', why: when };
+  }
   if (record.kind !== 'owner') return { mark: '■', words: ['auto run stopped', ...chosen], color: 'red', why: stopWords(record, now) };
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
@@ -594,6 +599,8 @@ export function runButtons(autoRun) {
   // The owner talked in its session: Go on sends the nudge (D6).
   if (record.state === 'waiting' && record.waitingFor === 'you') return ['Go on', 'Stop'];
   if (record.state === 'running' || record.state === 'waiting') return ['Stop'];
+  // A wait for a limit's reset can be stopped too: it is then the owner's (D7).
+  if (isLimitWait(record)) return canGoOn ? ['Go on', 'Stop', 'Dismiss'] : ['Stop', 'Dismiss'];
   return record.state === 'stopped' && canGoOn ? ['Go on', 'Dismiss'] : ['Dismiss'];
 }
 
@@ -631,6 +638,7 @@ function runHeadline(autoRun) {
   const { mark, words, color } = runState(autoRun, 0, 0);
   const { record } = autoRun;
   if (autoRun.isAside) return [run(`${mark} run set aside`, loud(color))];
+  if (isLimitWait(record)) return [run(`${mark} auto run waits`, loud(color))];
   if (record.state === 'stopped') return [run(`${mark} auto run stopped`, loud(color))];
   if (record.state !== 'running') return [run(`${mark} ${words[0]}`, loud(color))];
   const n = record.sessions.length;
@@ -753,8 +761,9 @@ const CLEARED_WORDS = 'This conversation is cleared first; /resume brings it bac
 const HERE_WORDS = 'The stopped session is still open. Go on here keeps its conversation; Fresh session clears it and works from the note, the commits and the changes.';
 
 // Why a stopped run goes on in a fresh session only.
-function freshWords({ kind, sessions }) {
-  if (kind === 'cap') return `The run reached its ${sessions} sessions. Going on allows ${MORE_SESSIONS} more, each one fresh.`;
+function freshWords({ kind }) {
+  // A run an older dforge stopped at its session cap (plan 2026-12-18-2202-cockpit-run-stops, D4).
+  if (kind === 'cap') return 'This dforge has no session cap: the run goes on to its report.';
   if (kind === 'context') return "The stopped session's context is full: only a fresh one can go on.";
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
@@ -831,8 +840,11 @@ export function askRows(ask, width) {
   return done();
 }
 
-/** The row under an answer that left a handoff note and not the prompt to go on with: what to do, then the prompt, whole and alone. */
-export const promptRows = (prompt, isWorking) => [
-  { text: isWorking ? 'Next session, once the work here has ended: /clear, then' : 'Next session: /clear, then', dim: true },
+/** The row under an answer that handed off and did not end with the prompt to go on with, once the work here has ended: what to do, then the prompt, whole and alone. */
+export const promptRows = prompt => [
+  { text: 'Next session: /clear, then', dim: true },
   { text: prompt, color: 'suggestion' },
 ];
+
+/** The rows a stop leaves in the transcript (plan 2026-12-18-2202-cockpit-run-stops, D1): why, dim, then the way on; the way alone where there is no why. */
+export const stopRows = (why, way) => [...(why === '' ? [] : [{ text: why, dim: true }]), { text: way, color: 'suggestion' }];

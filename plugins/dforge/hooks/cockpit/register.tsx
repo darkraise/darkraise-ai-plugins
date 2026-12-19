@@ -8,14 +8,14 @@ import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayTe
 import type { Work } from './agents.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, inTheWay, isClosed, isInFlight, namedNote, noteNames, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
 import type { NoteName, Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
+import { EARLIER, NUDGE, RETRY, advance, asideKey, asideRuns, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, sessionWords, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, stopRows, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -682,6 +682,8 @@ let notesSince = 0
 let questionAt: number | null = null
 /** The owner typed while a turn ran: their prompt counts once it has ended. */
 let hasOwnerQueued = false
+/** An answer named the note it wrote and did not end with the prompt, or it hands off while the run of the note's plan is stopped: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1). */
+let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
 
 function nameNotes(e: unknown): void {
   // As JSON, with its escapes undone: the `n` of a line's end is no part of a name.
@@ -691,6 +693,7 @@ function nameNotes(e: unknown): void {
 
 async function forgetNotes($: any): Promise<void> {
   notesNamed.clear()
+  rowDue = null
   hasOwnerQueued = false
   questionAt = null
   notesSince = await $.clock.now()
@@ -717,9 +720,59 @@ async function writtenNote($: any): Promise<{ path: string; text: string; mtimeM
 async function showPrompt($: any, answer: string, isOver: boolean): Promise<void> {
   const note = await writtenNote($)
   if (note === null || hasPrompt(answer, note.path)) return
-  if (!isOver && questionAt !== null && questionAt >= note.mtimeMs) return
+  await appendPrompt($, note, isOver)
+}
+
+async function appendPrompt($: any, note: { path: string; text: string; mtimeMs: number }, isOver: boolean, isStop = false, hasLine = false): Promise<boolean> {
+  if (!isOver && questionAt !== null && questionAt >= note.mtimeMs) return false
+  if (isStop && (await stoppedFor($, note.path)) !== null) {
+    await appendStop($, { why: '', way: EARLIER })
+    return true
+  }
+  // The run went on meanwhile: the plain row, unless the answer ended with the prompt.
+  if (hasLine) return true
   const text = handoffPrompt(note.path, parseHandoff(note.text)?.step ?? null)
-  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }], data: { isWorking: left.length > 0 } } })
+  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }] } })
+  return true
+}
+
+/** The run of the checkout, stopped, whose plan's note is at `path`; null for none, and for a stop of the owner's own, who works by hand (D1). */
+async function stoppedFor($: any, path: string): Promise<CockpitRun | null> {
+  const at = await currentRoot($)
+  const run = await readRun($, at).catch(() => null)
+  if (run === null || run.state !== 'stopped' || run.kind === 'owner') return null
+  return slash(`${at}/${placeOf(run.plan).note}`) === slash(path) ? run : null
+}
+
+/** A stop's row in the transcript (D1): why, dim, then the way on. */
+async function appendStop($: any, { why, way }: { why: string; way: string }): Promise<void> {
+  const text = why === '' ? way : `${why}\n${way}`
+  await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }], data: { stop: true, way } } }).catch(() => undefined)
+}
+
+/**
+ * At a main turn's end: an answer that names the note this conversation wrote
+ * hands off, and its row is due unless the answer ends with the prompt; one
+ * that does not name it hands nothing off (D14). Then the due row, if nothing runs.
+ */
+async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
+  const note = await writtenNote($)
+  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
+    // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
+    const isStop = (await stoppedFor($, note.path)) !== null
+    const hasLine = hasPrompt(answer, note.path)
+    rowDue = isStop || !hasLine ? { isOver, isStop, hasLine } : null
+  }
+  await showDue($)
+}
+
+/** The due row, once: no turn runs, and no work of this conversation, agents included. */
+async function showDue($: any): Promise<void> {
+  if (rowDue === null || isTurnLive || otherWork().length > 0) return
+  if (agentTotals(await agentsNow($)).running.length > 0) return
+  const note = await writtenNote($)
+  if (note === null) return void (rowDue = null)
+  if (await appendPrompt($, note, rowDue.isOver, rowDue.isStop, rowDue.hasLine)) rowDue = null
 }
 
 // ---- The agents' count (D19) and what the session waits for (D20) ----
@@ -728,8 +781,10 @@ async function showPrompt($: any, answer: string, isOver: boolean): Promise<void
 const openCalls = new Map<string, Work>()
 /** When each piece of background work began, by the engine's id for it: from the call that started it, else from when it was first heard of. */
 const beganAt = new Map<string, number>()
-/** The work the last main turn left running in the background, agents included, until the next one's first request (D9). */
-let left: Work[] = []
+/** The work the last main turn left running in the background, agents included, by the engine's id: until its end is heard, or the next main turn's first request (D9, D13). */
+let left: (Work & { id: string })[] = []
+/** How the engine's notification row says a task ended (D13). */
+const ENDED = ['completed', 'failed', 'killed']
 // A person is at this session, in a terminal or on the desktop.
 let isInteractive = false
 /** The timer that looks at the prompt cache of a session that waits, and how often it was woken since its owner last wrote or answered. */
@@ -1430,7 +1485,7 @@ type Held = { root: string; owner: string; plan: string }
  */
 type Wish =
   | { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null; old?: Old }
-  | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number }
+  | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number; isAuto?: true }
   | { kind: 'nudge'; root: string; owner: string }
 /** The run this checkout held when the owner settled it (D2): the record the answer is for, and what they picked. */
 type Old = { plan: string; title: string; owner: string; sessions: number; act: 'aside' | 'first' }
@@ -1443,8 +1498,17 @@ let held: Held | null = null
 let wish: Wish | null = null
 /** How often each plan's start dialog was sent back in the main turn in hand (D1, F23). */
 let denials: Record<string, number> = {}
-/** How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn. */
-let ended: { reason: string; answer: string; dueAt: number; isJudged: boolean } | null = null
+/**
+ * How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn.
+ * `stopReason`: why its last step stopped; `failure`: the main loop's StopFailure (plan 2026-12-18-2202-cockpit-run-stops, D8).
+ */
+type Ended = { reason: string; answer: string; dueAt: number; isJudged: boolean; stopReason: string | null; failure: string | null }
+let ended: Ended | null = null
+/** The main loop's StopFailure of the turn in hand, and why its last step stopped: kept from the turn's first request (D8). */
+let failure: string | null = null
+let stepStop: string | null = null
+/** How long a failed turn at a full context waits for its StopFailure before it is judged without one (D8). */
+const FAILURE_MS = 5000
 let isTurnLive = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
 let hasWaited = false
@@ -1820,6 +1884,13 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
   return !hasRun && startedAt !== undefined && shown.mtimeMs < startedAt
 }
 
+/** A stop, told: a native notification where a channel sends one, and its row in the transcript, which says how to go on (D1); a stop the cockpit carries on by itself is nobody's news, but for a limit's wait, whose row says when (D6, D7). */
+async function tellStop($: any, run: CockpitRun, at: string, text: string): Promise<void> {
+  if (run.auto !== true) await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+  const row = stopRow(run, await $.clock.now(), at)
+  if (row !== null) await appendStop($, row)
+}
+
 /** A native notification, or a line in the transcript where no channel sends one (D9, D4). */
 async function tellOwner($: any, text: string): Promise<void> {
   const sent = await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
@@ -1944,7 +2015,8 @@ async function beat($: any): Promise<void> {
     (now, time) => {
       if (now === null || now.owner !== owner) return undefined
       if (isLive(now)) return { ...(asDoing(now, time) ?? now), stampedAt: time }
-      if (now.isTurnOn !== true) return undefined
+      // A stop it carries on by itself is stamped: another session reads it as gone without (D7).
+      if (now.isTurnOn !== true) return now.auto === true ? { ...now, stampedAt: time } : undefined
       // Another terminal that stops the run cannot tell whether a turn runs here.
       return isBusy() ? { ...now, stampedAt: time } : turnOver(now)
     },
@@ -1953,12 +2025,67 @@ async function beat($: any): Promise<void> {
   if (held === null || held.owner !== owner) return
   if (run === null || run.owner !== owner) return letGo($)
   if (!isBusy()) await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS)
-  const text = await showRun($, run)
-  if (run.state === 'stopped' && run.kind === 'limit' && typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()) && !isResetTold) {
+  await showRun($, run)
+  // A take-up in hand is not begun again.
+  if (run.state === 'stopped' && run.auto === true) {
+    if (acting === null) await carryOn($)
+  }
+  else if (run.state === 'stopped' && run.kind === 'limit' && typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()) && !isResetTold) {
     isResetTold = true
-    await tellOwner($, text)
+    await tellOwner($, resetWords(run))
   }
   if (wish !== null || ended !== null) wake($)
+}
+
+/** Whether the record is still the stop `before` was: the owner's Stop, Dismiss or Go on meanwhile wins (D6). */
+const isSameStop = (now: CockpitRun | null, before: CockpitRun): boolean =>
+  now?.state === 'stopped' && now.owner === before.owner && now.kind === before.kind && now.stoppedAt === before.stoppedAt && now.resetsAt === before.resetsAt
+
+/**
+ * A stop the cockpit carries on by itself (D6): a full context at once, a
+ * limit at its reset. Its wish is set only while nothing of the owner's waits
+ * and the session is idle with an empty composer; else the next beat looks
+ * again. The record stays the stop until the grant claims it, so that the
+ * owner's Stop, Dismiss or Go on meanwhile wins; a refused grant leaves a plain
+ * stop. A limit's take-up is once: the owner who typed in the session since
+ * the stop is told of the reset instead, and the stop is theirs (D7).
+ */
+async function carryOn($: any): Promise<void> {
+  if (held === null || wish !== null || isAskingOld || modeWait !== null) return
+  const { root: at, owner } = held
+  const run = await readRun($, at)
+  if (run === null || run.owner !== owner || run.state !== 'stopped' || run.auto !== true) return
+  const isLimit = run.kind === 'limit'
+  if (isLimit && !(typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()))) return
+  const isTold = isLimit && hasOwnerTyped
+  if (!isTold) {
+    const { state } = await $.session.info().catch(() => ({ state: undefined }))
+    if (isBusy() || (state ?? doing).status !== 'idle') return
+    const draft = await $.prompt.read().catch(() => null)
+    if (typeof draft?.text !== 'string' || draft.text.trim() !== '') return
+  }
+  if (isLimit) isResetTold = true
+  if (isTold) {
+    const plain = await plainStop($, at, run)
+    if (plain !== null) await showRun($, plain)
+    return tellOwner($, resetWords(run))
+  }
+  wish = { kind: 'fresh', root: at, left: null, sessions: run.sessions.length, isAuto: true }
+  if (acting === null) wake($)
+}
+
+/** The stop `before` with nothing the cockpit carries on by itself: a limit's reset taken up once (D7). Null when the record is another one by now. */
+async function plainStop($: any, at: string, before: CockpitRun): Promise<CockpitRun | null> {
+  return changeRun(
+    $,
+    at,
+    now => {
+      if (!isSameStop(now, before) || now!.auto !== true) return undefined
+      const { auto: _, waitsIn: __, ...plain } = now!
+      return plain.kind === 'limit' && typeof plain.resetsAt === 'number' ? { ...plain, takenUp: plain.resetsAt } : plain
+    },
+    PATIENT_WAITS,
+  ).catch(() => null)
 }
 
 const NOT_STARTED: Stop = { act: 'stop', kind: 'cockpit' }
@@ -2007,22 +2134,34 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
     $.ui.log(`the auto run finished; the auto run of ${then}, kept to follow it, starts.`)
   }
   if (run.state === 'stopped' && run.then !== undefined) say($, `the auto run stopped; "${await thenTitle($, at, run.then)}" follows it once it goes on and finishes: Go on keeps it.`)
-  // The owner hears of it before the files are listed: what they change from here on is theirs.
-  await tellOwner($, await showRun($, run))
+  // The owner hears of it before the files are listed: what they change from here on is theirs. A stop the cockpit carries on by itself is nobody's news (D6).
+  const text = await showRun($, run)
+  if (run.state === 'stopped') await tellStop($, run, at, text)
+  else await tellOwner($, text)
   if (run.state === 'stopped') await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
+  if (run.state === 'stopped' && run.auto === true) await carryOn($).catch(() => undefined)
 }
 
+const withoutAuto = ({ auto: _, ...stop }: Stop): Stop => stop
+
+/** Whether the wish in hand is the cockpit's own Go on (D6). */
+const isAutoWish = (): boolean => wish !== null && 'isAuto' in wish && wish.isAuto === true
+
 /** The end of the held run, kept until the store takes it. */
-async function oweEnd($: any, why: End, { base = {}, keep = run => run, choices = 0 }: Ending = {}): Promise<void> {
+async function oweEnd($: any, end: End, { base = {}, keep = run => run, choices = 0 }: Ending = {}): Promise<void> {
   if (held === null) return
+  // A stop the store would not take is the owner's: nothing carries it on by itself (D6).
+  const why: End = end.act === 'stop' ? withoutAuto(end) : end
   const { root: at, owner, plan } = held
   const since = await $.clock.now()
   owe($, at, owner, since, (run, now) => advance(keep(run), why, now, base))
   isRunOn = false
   const { act, ...words } = why
-  const text = statusText({ ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun, choices, since)
+  const told = { ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
+  const text = statusText(told, choices, since)
   showLine($, text)
-  await tellOwner($, text)
+  if (act === 'stop') await tellStop($, told, at, text)
+  else await tellOwner($, text)
   if (act === 'stop') await listOwed($, at, owner, plan)
   await showRunRow($).catch(() => undefined)
 }
@@ -2125,8 +2264,10 @@ async function act($: any): Promise<void> {
       ended = null
       await judge($, due, step)
       if (step.isOver) return
-      // The run goes on by itself, or it left a note that nobody takes up.
-      if (due.isJudged && !(held !== null && isLive(await readRun($, held.root)))) await showPrompt($, due.answer, true).catch(() => undefined)
+      // The run goes on by itself, or it left a note that nobody takes up; a stop has shown its own row, which says how it goes on (D1), but for yours.
+      const now = held === null ? null : await readRun($, held.root).catch(() => null)
+      const isOn = isLive(now) || (now?.state === 'stopped' && now.kind !== 'owner')
+      if (due.isJudged && !isAutoWish() && !isOn) await showPrompt($, due.answer, true).catch(() => undefined)
     }
   } finally {
     if (!step.isOver) {
@@ -2160,7 +2301,7 @@ const withSpent = (run: CockpitRun, spent: Spent): CockpitRun => ({
 })
 
 /** A main turn of the run ended and the session is idle: D4's table, and its answer carried out. */
-async function judge($: any, due: { reason: string; answer: string }, step: Step): Promise<void> {
+async function judge($: any, due: Ended, step: Step): Promise<void> {
   const turn = turnsBegun
   // A turn that has begun meanwhile is judged in this one's place.
   const isOver = () => step.isOver || turnsBegun !== turn
@@ -2175,7 +2316,13 @@ async function judge($: any, due: { reason: string; answer: string }, step: Step
 
 type Failing = { why: End; ending: Ending }
 
-async function judgeTurn($: any, { reason, answer }: { reason: string; answer: string }, taken: Step, isOver: () => boolean, failing: Failing): Promise<void> {
+/** Whether the context is at 95 % of the window or over: only there does a failed turn's StopFailure decide (D8). */
+async function isNearlyFull($: any): Promise<boolean> {
+  const { tokens, window } = (await $.session.usage().catch(() => null))?.context ?? {}
+  return typeof tokens === 'number' && typeof window === 'number' && tokens >= window * FULL
+}
+
+async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }: Ended, taken: Step, isOver: () => boolean, failing: Failing): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
   const run = await readRun($, at)
@@ -2188,11 +2335,14 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
     reason,
     answer,
     hasReport: plan?.hasReport ?? false,
-    limit: fullLimit(limitsFrom(figures)),
+    limit: fullLimit(limitsFrom(figures), await $.clock.now()),
     isContextFull: typeof tokens === 'number' && tokens >= window * FULL,
+    stopReason,
+    failure: heard,
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
     isMoved: (await currentRoot($)) !== at,
     phasesDone: plan?.phasesDone ?? run.phasesDone,
+    isBuilt: plan !== null && currentPhase(plan.plan.phases) === 'built',
     head: await headAt($, at, run.head),
   }
   const spent = await spentNow($, figures)
@@ -2208,8 +2358,9 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
   }
   // A turn that answers the owner's own prompt is never nudged: the run waits for them (D6).
   const step = decide(run, { ...seen, isOwnerTurn: hasOwnerTyped })
-  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'cap')
-  const base = isHandedOff ? { phasesDone: seen.phasesDone, head: seen.head } : {}
+  // A progress stop that counted sessions follows a hand-off as a relay does; the record keeps the most phases seen done (D5).
+  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && step.kind === 'progress' && step.why !== undefined)
+  const base = isHandedOff ? { phasesDone: Math.max(run.phasesDone, seen.phasesDone), head: seen.head } : {}
   failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length }
 
   if (step.act === 'stop' || step.act === 'finish') {
@@ -2225,7 +2376,9 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
       if (isOver() || now === null || now.owner !== owner || now.state === 'stopped') return undefined
       const { waitingFor, ...rest } = keep(now)
       const running: CockpitRun = { ...rest, state: 'running' }
-      return step.act === 'relay' ? { ...running, ...base, stampedAt: time } : advance(running, step, time)
+      if (step.act !== 'relay') return advance(running, step, time)
+      const { still, after, ...counted } = running
+      return { ...counted, ...base, ...(step.still === undefined ? {} : { still: step.still }), ...(step.after === undefined ? {} : { after: step.after }), stampedAt: time }
     },
     PATIENT_WAITS,
   )
@@ -2247,7 +2400,7 @@ async function judgeTurn($: any, { reason, answer }: { reason: string; answer: s
       note: plan?.note ?? null,
       join: (now, time, session) => advance(now, step, time, { session, ...base }),
       putBack: (now, time) => advance(now, NOT_STARTED, time, base),
-      words: `${statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0)}. Go on with /dforge:cockpit run.`,
+      words: statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0),
     })
     if (!isOn) await endRun($, NOT_STARTED, { isOver })
   }
@@ -2273,10 +2426,12 @@ type Next = {
   /** What the record becomes when the store will not take the join, and what the owner is told then. */
   putBack: Owed['change']
   words: string
+  /** A stop judged clean at Go on: its session is told of no early end (D3). */
+  isClean?: boolean
 }
 
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
-async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words }: Next): Promise<boolean> {
+async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words, isClean = false }: Next): Promise<boolean> {
   const left = await $.session.id()
   const session = await clearConversation($)
   if (isOver()) return true
@@ -2311,7 +2466,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   }
   follow($, at, session, run.plan)
   await showRun($, run)
-  await drive($, freshPrompt(from, note))
+  await drive($, freshPrompt(from, note, isClean))
   return true
 }
 
@@ -2348,8 +2503,16 @@ const MISSED = {
 async function grant($: any, due: Wish, step: Step): Promise<void> {
   // The last turn of a run is still judged after a pick that starts and settles nothing (D7).
   const isOver = () => step.isOver
-  const refuse = (why: string): void => {
-    if (!isOver()) notStarted($, why)
+  const isAuto = 'isAuto' in due && due.isAuto === true
+  const refuse = async (why: string): Promise<void> => {
+    if (isOver()) return
+    if (!isAuto) return notStarted($, why)
+    // The cockpit's own Go on says why in one line, and the stop is the owner's: nothing tries it again (D6).
+    say($, `the auto run did not go on by itself: ${why}`)
+    if (!('root' in due)) return
+    const now = await readRun($, due.root)
+    const plain = now === null ? null : await plainStop($, due.root, now)
+    if (plain !== null && held !== null) await showRun($, plain)
   }
   if (due.kind === 'nudge') return nudgeRun($, due, step)
   // A start is for the checkout the session stands in, whatever run it still holds (D16).
@@ -2418,11 +2581,15 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     if (!isLive(run)) return
     ended = null
     isResetTold = false
+    hasOwnerTyped = false
     leftList = null
     say($, 'the auto run goes on here.')
     await showRun($, run)
     return drive($, herePrompt(before, going.ownerFiles.filter(path => !before.ownerFiles.includes(path))))
   }
+  // Clean when its note was written at today's head, nothing is building and only the owner's files are uncommitted (D3).
+  const isClean = await isCleanAt($, at, plan, from, going.ownerFiles)
+  if (isOver()) return
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
   let hasClaimed = false
@@ -2430,24 +2597,32 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     $,
     at,
     (now, time) => {
-      hasClaimed = !isOver() && now?.state === 'stopped' && now.owner === before.owner && (isHeld(now, at) || !isTurnElsewhere(now, time))
+      hasClaimed = !isOver() && now?.state === 'stopped' && now.owner === before.owner && (isHeld(now, at) || !isTurnElsewhere(now, time)) && (!isAuto || isSameStop(now, before))
       return hasClaimed ? { ...undone, ownerFiles: going.ownerFiles, state: 'running', owner: current, stampedAt: time } : undefined
     },
     PATIENT_WAITS,
   )
-  if (!hasClaimed) return refuse('it is no longer stopped.')
+  if (!hasClaimed) return refuse(isAuto ? 'you stopped it or went on with it meanwhile.' : 'it is no longer stopped.')
   const isOn = await nextSession($, isOver, {
     at,
     from,
     note: plan?.note ?? null,
-    join: (_, time, session) => advance(going, { act: 'fresh' }, time, { session }),
+    join: (_, time, session) => advance(going, isAuto ? { act: 'fresh', isAuto } : { act: 'fresh' }, time, { session }),
     undone,
     putBack: () => undone,
     words: `Auto run not started: ${STORE_BUSY}`,
+    isClean,
   })
   if (isOn || !(await unclaim($, at, current, undone))) return
   if (held !== null) await showRun($, undone)
-  await notStarted($, NOT_CLEARED)
+  await refuse(NOT_CLEARED)
+}
+
+/** Whether the stopped run `from` is clean at Go on (D3): read now, from its note, the head and its plan. */
+async function isCleanAt($: any, at: string, plan: PlanAt | null, from: CockpitRun, ownerFiles: readonly string[]): Promise<boolean> {
+  if (plan === null || plan.note === null) return false
+  const [note, head] = await Promise.all([$.fs.read(`${at}/${plan.note}`).catch(() => null), headAt($, at, null)])
+  return isCleanStop({ note, head, building: buildingPhases(plan.plan.phases), leftFiles: from.leftFiles, ownerFiles })
 }
 
 /** Takes a claim back after a clear that was refused. False when the store would not have it: then it is owed, and the owner told. */
@@ -2914,15 +3089,26 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
   const at = isHeldMeant ? held!.root : here
   wish = null
-  if (only === undefined) doingWhat.isStop = (await readRun($, at))?.state !== 'stopped'
+  // A wait for a limit's reset is stopped by Stop and the command, and forgotten by Dismiss (D7).
+  const isStoppable = (run: CockpitRun | null): boolean => isLive(run) || (run !== null && isLimitWait(run))
+  if (only === undefined) {
+    const shown = await readRun($, at)
+    doingWhat.isStop = shown?.state !== 'stopped' || isStoppable(shown)
+  }
   let hasRun = false
   let isTurnOn = false
+  let hasStopped = false
   let then: string | undefined
   const run = await changeRun($, at, (now, time) => {
     hasRun = now !== null
+    hasStopped = false
     then = now?.then
     isTurnOn = !isHeld(now, at) || isBusy()
-    if (now === null || (only !== undefined && (only === 'stop') !== isLive(now))) return undefined
+    if (now === null || (only === 'stop' && !isStoppable(now)) || (only === 'dismiss' && isLive(now))) return undefined
+    // Stopped by you, the wait keeps its sessions, head and files.
+    const isWaitStopped = !isLive(now) && isLimitWait(now) && only !== 'dismiss'
+    hasStopped = isLive(now) || isWaitStopped
+    if (isWaitStopped) return { ...advance(now, { act: 'stop', kind: 'owner' }, time), ...(now.leftFiles === undefined ? {} : { leftFiles: now.leftFiles }) }
     return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
   })
   if (!hasRun) return 'No auto run here.'
@@ -2933,6 +3119,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     await showRunRow($)
     return `Auto run dismissed.${dropped}`
   }
+  // Stopped by you, the row says how it goes on (D1).
+  if (hasStopped && run.kind === 'owner') await appendStop($, stopRow(run, await $.clock.now(), at)!)
   if (!isHeld(run, at)) {
     await showRunRow($)
     return `Auto run stopped.${dropped}`
@@ -3091,7 +3279,7 @@ export const register: Register = on => {
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (!isJudged) {
         if (asksOwner(e.answer)) questionAt = await $.clock.now()
-        await showPrompt($, e.answer, (await awayNow($)).isTold).catch(() => undefined)
+        await handOff($, e.answer, (await awayNow($)).isTold).catch(() => undefined)
       }
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) await forgetNotes($)
@@ -3099,8 +3287,11 @@ export const register: Register = on => {
       if (e.reason === 'answer' && away.hasSkill && away.askedAt === null && asksOwner(e.answer)) await setAway($, { askedAt: await $.clock.now() }).catch(() => undefined)
       if (held !== null) {
         const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
-        // A turn that failed or was cut short is judged at once, whatever it left running.
-        ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : 0, isJudged }
+        // A turn that failed or was cut short is judged at once, whatever it left running; at a full context, once its failure is heard or a moment has passed (D8).
+        const isUnheard = reason === 'error' && failure === null && (await isNearlyFull($))
+        const failedAt = isUnheard ? (await $.clock.now()) + FAILURE_MS : 0
+        ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : failedAt, isJudged, stopReason: stepStop, failure }
+        if (isUnheard) $.clock.after(FAILURE_MS, () => wake($))
       }
       hasWaited = false
       const own = ownTurn
@@ -3136,6 +3327,8 @@ export const register: Register = on => {
         if (isOwnerNext && ownTurn === null) await setAway($, { askedAt: null }).catch(() => undefined)
         isOwnerNext = false
         turnsBegun += 1
+        failure = null
+        stepStop = null
       }
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
@@ -3148,6 +3341,7 @@ export const register: Register = on => {
     // Beside the request, not ahead of it: what is said here rides the next one anyway.
     const deciding = e.agentId === undefined ? stepped($, e).catch(() => undefined) : undefined
     const answered = yield* next(e)
+    if (e.agentId === undefined) stepStop = answered.stopReason ?? null
     await deciding
     await taking
     if (answered.usage) {
@@ -3209,14 +3403,39 @@ export const register: Register = on => {
 
   // Just before a main turn's turn.complete, the engine says what it leaves running (D9).
   on('classic.Stop', async ($, e, next) => {
-    const tasks = e.background_tasks ?? []
+    const tasks = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status))
     const now = await $.clock.now()
     const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
     beganAt.clear()
     for (const [id, since] of began) beganAt.set(id, since)
-    left = tasks.map(one => ({ kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
+    left = tasks.map(one => ({ id: one.id, kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
     return next(e)
   }).catch(($, e, next) => next(e))
+
+  // A main turn that failed: its error, heard before its turn.complete (plan 2026-12-18-2202-cockpit-run-stops, Phase 1, c8). A sub-agent's is not the run's (D8).
+  on('classic.StopFailure', async ($, e, next) => {
+    if (e.agent_id === undefined) {
+      failure = e.error
+      if (ended !== null && ended.reason === 'error' && ended.failure === null) {
+        ended = { ...ended, failure: e.error, dueAt: 0 }
+        wake($)
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The engine's row of a task that ended: it leaves what the session waits for (D13). Between turns, the due row may come with it (D14).
+  on('ui.render', { component: 'UserMessage', plugin: '*' }, async ($, e, next) => {
+    const task = (e.props as { task?: { id?: string; status?: string } }).task
+    if (task?.id !== undefined && ENDED.includes(task.status ?? '') && left.some(one => one.id === task.id)) {
+      left = left.filter(one => one.id !== task.id)
+      later($, async () => {
+        await showWaiting($)
+        if (doing.status === 'idle') await showDue($)
+      })
+    }
+    return next(e)
+  })
 
   on('session.state', async ($, e, next) => {
     doing = { status: e.status, ...(e.waitingFor === undefined ? {} : { waitingFor: e.waitingFor }) }
@@ -3350,12 +3569,15 @@ export const register: Register = on => {
     return {}
   })
 
-  // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along.
+  // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along; a stop's, why and the way on (D1).
   on('ui.render', { plugin: 'dforge', component: 'next' }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e) as any
+    const data = (e.props as any).data
+    const isStop = data?.stop === true && typeof data.way === 'string'
+    const rows = isStop ? stopRows(e.props.text.endsWith(data.way) ? e.props.text.slice(0, -data.way.length).trim() : '', data.way) : promptRows(e.props.text)
     return (
       <Box flexDirection="column">
-        {promptRows(e.props.text, e.props.data?.isWorking === true).map((row, index) => (
+        {rows.map((row, index) => (
           <Text key={`next-${index}`} color={row.color} dimColor={row.dim}>
             {row.text}
           </Text>

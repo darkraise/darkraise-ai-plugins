@@ -49,4 +49,5 @@ export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
 export function noPlansCard(input: { oldPlans: number }, width: number): Card
 export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card
-export function promptRows(prompt: string, isWorking: boolean): Run[]
+export function promptRows(prompt: string): Run[]
+export function stopRows(why: string, way: string): Run[]
