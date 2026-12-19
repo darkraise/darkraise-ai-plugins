@@ -34,12 +34,13 @@ export function ownerKey(planPath, platform = process.platform) {
 }
 
 /** Why a start is refused, in the cockpit's words; null when the plan can be run. */
-export function refuseStart(planText, planPath) {
+export function refuseStart(planText, planPath, reportExists = false) {
   if (planText === null) return `${planPath} cannot be read.`;
   const plan = parsePlan(planText);
   if (plan.phases === null || plan.phases.length === 0) return 'No "## Phases" read.';
   if (plan.closed !== null) return 'It is closed.';
   if (plan.approved === null) return 'Not approved.';
+  if (reportExists) return 'It has a report.';
   return null;
 }
 
@@ -78,12 +79,12 @@ export function decidePrompt({ input, run, owner, plan, note, reportExists, now,
 }
 
 function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
-  const why = refuseStart(plan, planPath);
+  const why = refuseStart(plan, planPath, reportExists);
   if (why !== null) return { answer: context('UserPromptSubmit', `Auto run not started: ${why}`), run, owner: null, log: `Auto run not started: ${why}` };
   const place = placeOfPlan(planPath);
   const bound = {
     session: input.session_id, plan: planPath, transcript: input.transcript_path ?? null, note: place.note, report: place.report,
-    since: now, state: reportExists ? 'finished' : 'on', counted: 0, done: doneCount(parsePlan(plan)), noteText: note, lastReason: null,
+    since: now, state: 'on', counted: 0, done: doneCount(parsePlan(plan)), noteText: note, lastReason: null,
   };
   // With no note yet a session told "the note is …" goes looking for it and stops: say there is none, and where it goes.
   let text = note === null
@@ -96,6 +97,16 @@ function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
 const MAX_COUNTED = 20;
 const STOP_LINE = /^\s*`?Auto run stopped: (.*)$/m;
 
+// A waiting run talks with the owner, who may ask how a stop is written: there the stop line counts only where
+// codex-run.md puts it, the message's last line or the one above a last start line, either bare or in backticks.
+function endingStopReason(message) {
+  const lines = String(message ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
+  if (lines.length > 1 && parseStart(lines.at(-1)) !== null) lines.pop();
+  const last = lines.at(-1) ?? '';
+  const reason = /^(`?)Auto run stopped: (.+)\1$/.exec(last)?.[2].trim();
+  return reason && reason !== '<reason>' ? reason : null;
+}
+
 // What the bound session's plan leaves: null when the hooks let every turn end (closed, or the report is there).
 function leftOf(plan, note, reportExists) {
   const parsed = parsePlan(plan);
@@ -107,16 +118,28 @@ function leftOf(plan, note, reportExists) {
   return { parsed, left: left.length, next: next.replace(/\.$/, '') };
 }
 
-/** Stop: an `on` run with a phase or the report left is sent on, with D7's cap; a stop line or the report ends it. */
+/**
+ * Stop: an `on` run with a phase or the report left is sent on, with D7's cap; a stop line or the report ends it.
+ * A `waiting` run is never sent on, but its stop line (the owner asked for the stop) and its report end it too.
+ */
 export function decideStop({ input, run, owner, plan, note, reportExists }) {
   if (!isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
-  if (run.state !== 'on') return NOTHING(run);
+  if (run.state !== 'on' && run.state !== 'waiting') return NOTHING(run);
+  const waiting = run.state === 'waiting';
+  const stopped = reason => ({ answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${reason}` });
+  if (waiting) {
+    const reason = endingStopReason(input.last_assistant_message);
+    if (reason !== null) return stopped(reason);
+  }
   if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
-  const stopLine = STOP_LINE.exec(String(input.last_assistant_message ?? ''));
-  if (stopLine !== null) return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${stopLine[1].replace(/`+$/, '').trim()}` };
+  if (!waiting) {
+    const stopLine = STOP_LINE.exec(String(input.last_assistant_message ?? ''));
+    if (stopLine !== null) return stopped(stopLine[1].replace(/`+$/, '').trim());
+  }
   if (reportExists) return { answer: null, run: { ...run, state: 'finished' }, owner: null, log: 'finished: the report is written' };
+  if (waiting) return NOTHING(run);
   const left = leftOf(plan, note, reportExists);
   if (left === null) return { answer: null, run, owner: null, log: 'let end: the plan is closed' };
   if (run.lastReason === 'no progress') return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: 'stopped: no progress' };
