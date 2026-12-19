@@ -18,7 +18,7 @@ when it is needed:
 
 Work that has a folder keeps it: what comes later goes in beside what is there.
 A design that gives several plans keeps its own folder, and each part gets one,
-named in the design's roadmap. The part's plan carries the asks it took over and
+named in the design's roadmap ([parts.md](../planning/parts.md)). The part's plan carries the asks it took over and
 names the design's folder; its worktree gets a copy of that `design.md` to read.
 
 **The old layout.** A plan in `docs/dforge/plans/` is read, built, handed off
@@ -80,7 +80,9 @@ line stands in nobody's way. Phases in parallel are one build.
 switch to it on the default branch, on a detached head, on another piece's
 `dforge/…` branch (its plan open or closed), and on one that another open plan
 names. Make it from the present commit, but on another piece's `dforge/…` branch
-from the default branch, so that it has none of that piece's commits; bring this
+from the default branch, so that it has none of that piece's commits (a design's
+part stacked on that piece is made from its branch, as
+[parts.md](../planning/parts.md) says); bring this
 work's folder along if it was committed there. On an owner's branch that another
 open plan names, say that the new one carries that plan's commits. The owner's
 uncommitted changes come along as they are; where Git refuses the switch for
