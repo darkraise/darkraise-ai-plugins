@@ -5,9 +5,6 @@ description: Use when starting, building, accepting, closing or merging any piec
 
 # Using dforge
 
-dforge puts the effort where it pays: a good plan going in, a verified result
-coming out. The build between them is yours, under a short set of rules.
-
 ## The four steps
 
 | Step | When | Skill |
@@ -85,8 +82,9 @@ Nothing checks these while you build; the Verify step does.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
-  stop. The next fresh session resumes from the note; do not lean on the
-  host's compaction to carry a long build.
+  stop — none in a Codex auto run (dforge:handoff's codex-run.md). The next
+  fresh session resumes from the note; do not lean on the host's compaction to
+  carry a long build.
 
 ## Closing a plan
 
