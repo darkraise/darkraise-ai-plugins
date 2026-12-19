@@ -291,6 +291,77 @@ test('Interrupt sets on to waiting and nothing else', () => {
   for (const state of ['waiting', 'stopped', 'finished']) assert.equal(decideInterrupt(args(state)).run.state, state);
 });
 
+test('F4: a stop line while the run waits records stopped, and later prompts add nothing', () => {
+  const START = `Auto run ${PLAN_PATH} (dforge:handoff).`;
+  const endings = [
+    'Auto run stopped: the owner asked.',
+    '`Auto run stopped: the owner asked.`',
+    `Auto run stopped: the owner asked.\n${START}`,
+    `Auto run stopped: the owner asked.\n\n\`${START}\``,
+    `\`Auto run stopped: the owner asked.\`\n\n\`${START}\`\n`,
+  ];
+  const waitBy = {
+    prompt: () => decidePrompt({ input: input({ prompt: 'Stop the auto run.' }), run: bound(), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW }),
+    Esc: () => decideInterrupt({ input: input(), run: bound(), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW }),
+  };
+  for (const [how, wait] of Object.entries(waitBy)) {
+    for (const plan of [planText({ done: 1 }), null]) {
+      for (const ending of endings) {
+        const what = `${how}, plan ${plan === null ? 'unreadable' : 'read'}, ${JSON.stringify(ending)}`;
+        const waiting = wait();
+        assert.equal(waiting.run.state, 'waiting', what);
+        const stop = decideStop({ input: input({ last_assistant_message: `The note is written.\n\n${ending}` }), run: waiting.run, owner: { session: 'S1' }, plan, note: NOTE, reportExists: false, now: NOW });
+        assert.equal(stop.answer, null, what);
+        assert.equal(stop.run.state, 'stopped', what);
+        assert.equal(stop.log, 'stopped: the owner asked.', what);
+        const later = decidePrompt({ input: input({ prompt: 'What is left?' }), run: stop.run, owner: { session: 'S1' }, plan, note: NOTE, reportExists: false, now: NOW });
+        assert.deepEqual([later.answer, later.run, later.log], [null, stop.run, null], what);
+      }
+    }
+  }
+});
+
+test('F4: a waiting run whose report is written is finished', () => {
+  const out = decideStop({ input: input({ last_assistant_message: 'Report written.' }), run: bound({ state: 'waiting' }), owner: { session: 'S1' }, plan: planText({ done: 3 }), note: NOTE, reportExists: true, now: NOW });
+  assert.equal(out.answer, null);
+  assert.equal(out.run.state, 'finished');
+  assert.equal(out.log, 'finished: the report is written');
+});
+
+test('F4 guards: a quoted or placeholder stop line keeps a run waiting; an ended run changes nothing; an on run with an unreadable plan logs the error', () => {
+  const args = (run, message, plan = planText({ done: 1 })) => ({ input: input({ last_assistant_message: message }), run, owner: { session: 'S1' }, plan, note: NOTE, reportExists: false, now: NOW });
+  for (const message of [
+    'To stop it, I end my message with\nAuto run stopped: the owner asked.\nand the start line under it. Shall I?',
+    'Auto run stopped: <reason>',
+    '`Auto run stopped: <reason>`',
+  ]) {
+    const run = bound({ state: 'waiting' });
+    const out = decideStop(args(run, message));
+    assert.deepEqual([out.answer, out.run, out.log], [null, run, null], message);
+  }
+  for (const state of ['stopped', 'finished', 'superseded']) {
+    const run = bound({ state });
+    const out = decideStop(args(run, 'Auto run stopped: the owner asked.'));
+    assert.deepEqual([out.answer, out.run, out.log], [null, run, null], state);
+  }
+  const on = bound();
+  const out = decideStop(args(on, 'Auto run stopped: the owner asked.', null));
+  assert.deepEqual([out.answer, out.run, out.log], [null, on, `error: ${PLAN_PATH} cannot be read`]);
+});
+
+test('F5: a start line for a plan with a report is refused', () => {
+  assert.equal(refuseStart(planText(), PLAN_PATH, true), 'It has a report.');
+  assert.equal(refuseStart(planText({ approved: '-' }), PLAN_PATH, true), 'Not approved.');
+  assert.equal(refuseStart(planText(), PLAN_PATH, false), null);
+  for (const owner of [null, { session: 'S0' }]) {
+    const out = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner, plan: planText({ done: 3 }), note: NOTE, reportExists: true, now: NOW, planPath: PLAN_PATH });
+    assert.equal(out.run, null);
+    assert.equal(out.owner, null);
+    assert.equal(ctx(out.answer), 'Auto run not started: It has a report.');
+    assert.equal(out.log, 'Auto run not started: It has a report.');
+  }
+});
+
 // End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.
 
 function toy() {
@@ -348,6 +419,18 @@ test('hook.mjs: a refused start is a line in runs.log and writes no session file
   assert.equal(out.hookSpecificOutput.additionalContext, 'Auto run not started: Not approved.');
   assert.match(runsLog(toyDir), /Auto run not started: Not approved\./);
   assert.equal(fs.existsSync(sessionFile(toyDir)), false);
+});
+
+test('hook.mjs F5: a start line for a plan with a report writes no session file and no owner record', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.writeFileSync(toyDir.plan, planText({ done: 3 }));
+  fs.writeFileSync(path.join(toyDir.folder, 'verify.md'), '# Report\n');
+  const out = hook(toyDir, 'UserPromptSubmit', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'UserPromptSubmit', prompt: `Auto run ${toyDir.plan} (dforge:handoff).` });
+  assert.equal(out.hookSpecificOutput.additionalContext, 'Auto run not started: It has a report.');
+  assert.match(runsLog(toyDir), /Auto run not started: It has a report\./);
+  assert.equal(fs.existsSync(sessionFile(toyDir)), false);
+  assert.equal(fs.existsSync(path.join(toyDir.data, 'plans')), false);
 });
 
 test('hook.mjs: a refused start before the data folder exists still answers, and makes the folder for runs.log (F3)', t => {
