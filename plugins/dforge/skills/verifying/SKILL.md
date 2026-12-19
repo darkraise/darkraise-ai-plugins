@@ -13,11 +13,10 @@ background; the review and the UI go on beside them.
 
 Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
 <file>`; the base is where the plan's work started: the Log says what its branch
-was made from). Size the review to it:
-
-- up to about 3,000 changed lines: one reviewer;
-- larger: split by area, one reviewer per part of at most about 3,000 lines,
-  all dispatched in one message.
+was made from). A plan with a `**Design:** … · part` line takes
+[parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a landed
+parent's commits, merges the default branch in and names the base. One reviewer reads up to about 3,000
+changed lines; more are split by area among reviewers dispatched in one message.
 
 The reviewer is `dforge:judge-opus`, or `dforge:judge-fable` when the plan's
 panel read it through the `risk` lens. Where the host has neither, read
@@ -25,8 +24,8 @@ panel read it through the `risk` lens. Where the host has neither, read
 
 Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff
 file and its part. Then one judge (`dforge:judge-opus`) rules every finding
-confirmed or refuted, as the plan panel's judge does, and corrects its
-severity where the reviewer graded it wrong. Fix each confirmed Blocker, High
+confirmed or refuted, as the plan panel's judge does, and corrects a wrong
+severity. Fix each confirmed Blocker, High
 and Medium finding, commit, and send the fix's diff to the judge once to
 confirm it. List each confirmed Low finding in the report and leave it, unless
 the owner asks for it.
@@ -69,8 +68,8 @@ Every asked item gets exactly one row:
 - **Gap:** what the result does not do that the item asks, and what closing it
   would take.
 
-Hold every row against the item's words, not against the plan's phases: a
-phase can be finished while its item is still only half met. Then report to
+Hold every row against the item's words, not the plan's phases: a phase can
+be done, its item half met. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
 demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
@@ -86,17 +85,18 @@ reads); the next piece (the design's next roadmap part, another open plan or
 design here, a follow-up from "Not in scope, noticed"). With none, one line
 says so. Prompts take the skills' forms: `Plan <design.md> with
 dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
-a `git` or `gh` command. Verify starts none of them. `## Next` has no `?`
-outside backticks: the cockpit would take it for a question to the owner.
+a `git` or `gh` command; in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`. Verify starts none of them. `## Next` has no `?`
+outside backticks.
 
 Once the report is written, delete the plan's handoff note, and the questions
-note this work started from if there is one: the report says everything they did.
-Their `.gitignore` goes too when no other note is there. A clean report, every
+note this work started from if there is one. Their `.gitignore` goes too when no other note is there. A clean report, every
 asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
 plan was built on a `dforge/…` branch, ask in the message's text, above
 `## Next`, how its branch lands: a merge, a pull request or leaving it; never
 in a dialog, which takes the message's place. An auto run asks nothing, leaves the branch and says where it is. On their
-answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself,
-`ExitWorktree` among them: a bare `git merge` and `git worktree remove` lose the
-plan's ignored files.
+answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself:
+a bare `git merge` and `git worktree remove` lose the plan's ignored files. In a
+worktree, end instead with `cd '<the main checkout>'; claude 'Close <the plan's
+absolute path in the worktree>: <landing>.'`, on another host
+the folder and the `Close …` prompt; an auto run writes those words as they are.

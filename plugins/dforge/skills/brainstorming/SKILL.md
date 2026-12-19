@@ -67,7 +67,11 @@ dforge:handoff's note carries it.
 
 ## Roadmap
 
-<only when it takes several plans: each part, the asks it takes, and its folder once it has one>
+<only when it takes several plans: a part is its own plan when it lands and is useful alone, or later parts need what it teaches, not for its size (dforge:planning's parts.md)>
+
+| Part | Asks | Areas it changes | Depends on | Folder |
+|---|---|---|---|---|
+| 1 | <the asks it takes> | <files, areas> | <parts, or -> | <its folder once it has one> |
 ```
 
 Before you show it, read it as the planner would, who was not in this talk: ask

@@ -1479,12 +1479,11 @@ async function drawSettings($: any, table: any, columns: number) {
 
 type Held = { root: string; owner: string; plan: string }
 /**
- * `from`: the checkout a new worktree was asked for in; `root`: the one the
- * stopped run is of; `left`: which uncommitted files are its session's, by the
- * owner's word, when that session left no list (D7).
+ * `root`: the checkout the stopped run is of; `left`: which uncommitted files
+ * are its session's, by the owner's word, when that session left no list (D7).
  */
 type Wish =
-  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; from: string | null; old?: Old }
+  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old }
   | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number; isAuto?: true }
   | { kind: 'nudge'; root: string; owner: string }
 /** The run this checkout held when the owner settled it (D2): the record the answer is for, and what they picked. */
@@ -2130,7 +2129,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   // The plan kept to follow a finished run starts as a first auto run (D2).
   const then = dueThen(run)
   if (then !== null) {
-    wish = { kind: 'start', plan: then, isPicked: false, from: null }
+    wish = { kind: 'start', plan: then, isPicked: false }
     $.ui.log(`the auto run finished; the auto run of ${then}, kept to follow it, starts.`)
   }
   if (run.state === 'stopped' && run.then !== undefined) say($, `the auto run stopped; "${await thenTitle($, at, run.then)}" follows it once it goes on and finishes: Go on keeps it.`)
@@ -2472,7 +2471,6 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
 
 const STORE_BUSY = "the cockpit's store is busy. Ask again."
 const NOT_CLEARED = 'the conversation could not be cleared.'
-const NOT_MADE = 'the worktree was not made.'
 const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once that ends.'
 /** A line the owner must read: it stays in the transcript, where a toast is gone in seconds (D4). The engine draws `dforge:` ahead of it. */
 const say = ($: any, text: string): void => $.ui.log(text)
@@ -2493,6 +2491,8 @@ const PICKED = {
 const modeContext = (mode: string): string =>
   `dforge: the auto run waits until ${MODE_NAMES[mode] ?? `${mode} mode`} is off; then the cockpit starts it, or tells the owner itself why it could not. A prompt the owner types cancels it. End the turn now, in one line that says no more than that.`
 const OLD_CONTEXT = 'dforge: once your turn ends the cockpit settles with the owner the auto run that this checkout holds, then starts this one or says why not. End the turn now, in one line that says no more than that.'
+// A pick of New worktree starts nothing here: the session opened in the worktree asks Build (plan 2026-12-19-1044-multi-plan-skills, D3).
+const ELSEWHERE_CONTEXT = "dforge: nothing starts in this session for a new worktree: make it as dforge:planning's worktree.md says, and give the owner the line to start there. End the turn once the line is given."
 const MISSED_CONTEXT = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
 const MISSED = {
   auto: `Auto run not started: ${UNREAD} Start it with /dforge:cockpit run.`,
@@ -2517,11 +2517,10 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   if (due.kind === 'nudge') return nudgeRun($, due, step)
   // A start is for the checkout the session stands in, whatever run it still holds (D16).
   const here = await currentRoot($)
-  const isUnmade = 'from' in due && due.from === here
   if (due.kind === 'new') {
     // The path is the model's words until a plan is found at it (D5).
     const plan = await planNow($, here, due.plan)
-    const why = isUnmade ? NOT_MADE : plan === null ? `${withoutControls(due.plan)} cannot be read.` : cannotBuild({ ...placed(plan), isClosed: plan.isClosed, blocker: await blockerAt($, here, plan) })
+    const why = plan === null ? `${withoutControls(due.plan)} cannot be read.` : cannotBuild({ ...placed(plan), isClosed: plan.isClosed, blocker: await blockerAt($, here, plan) })
     if (isOver()) return
     if (why !== null) return void say($, `New session not started: ${why}`)
     const session = await clearConversation($)
@@ -2532,13 +2531,12 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     await submit($, newSessionPrompt(due.plan))
     return
   }
-  if ('from' in due) {
-    if (isUnmade) return refuse(NOT_MADE)
+  if ('isPicked' in due) {
     // A pick in plan mode or dontAsk waits for the mode to change (D5).
     const mode = await permissionMode($)
     if (due.kind === 'start' && due.isPicked && modeRefusal(mode) !== null) return waitForMode($, due, mode!)
-    // Only Auto run picked for this checkout touches the run it holds (D2, D3).
-    return due.isPicked && due.from === null ? startPicked($, here, due, step) : startRun($, here, due.plan, step)
+    // Only Auto run picked touches the run the checkout holds (D2, D3).
+    return due.isPicked ? startPicked($, here, due, step) : startRun($, here, due.plan, step)
   }
 
   const at = due.root
@@ -2752,7 +2750,7 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
 }
 
 const titleOf = (title: string): string => String(withoutControls(title))
-type StartWish = Extract<Wish, { from: string | null }>
+type StartWish = Extract<Wish, { kind: 'start' | 'new' }>
 
 /** Whether a stopped run's last turn still runs in another session (D2, as Go on's TURN_ELSEWHERE). */
 const isTurnOnElsewhere = (run: CockpitRun, at: string, now: number): boolean => !isHeld(run, at) && isTurnElsewhere(run, now)
@@ -2766,8 +2764,8 @@ function isOldOne(run: CockpitRun | null, old: Pick<Old, 'plan' | 'owner' | 'ses
 }
 
 /** Whether a pick would be settled with the owner first: Auto run for this checkout, which holds a run of another plan, stopped or live here (D2). */
-async function holdsOld($: any, picked: { pick: string; plan: string; isWorktree: boolean }): Promise<boolean> {
-  if (picked.pick !== 'auto' || picked.isWorktree) return false
+async function holdsOld($: any, picked: { pick: string; plan: string }): Promise<boolean> {
+  if (picked.pick !== 'auto') return false
   const at = await currentRoot($)
   const run = await readRun($, at)
   return run !== null && run.plan !== picked.plan && (run.state === 'stopped' || (isLive(run) && isHeld(run, at)))
@@ -3175,7 +3173,7 @@ async function pressRun($: any, label: string): Promise<void> {
   if (label === 'Go on here' || label === 'Fresh session' || label === 'Start' || label === "The run's work" || label === 'Mine') {
     const ask = await read($, askAtom)
     if (ask === null) return
-    if (label === 'Start') return wishFor($, { kind: 'start', plan: ask.plan, isPicked: false, from: null })
+    if (label === 'Start') return wishFor($, { kind: 'start', plan: ask.plan, isPicked: false })
     // What is uncommitted and was not shown came after the question: it is the owner's.
     const left = ask.unlisted === null ? null : label === "The run's work" ? ask.unlisted : []
     return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root, left, sessions: ask.sessions })
@@ -3490,14 +3488,16 @@ export const register: Register = on => {
     }
     const called = await askOwner($, e, next)
     if (isMain && called.deny === undefined && !called.isError) {
-      const picked = startPick(e, called.result)
-      if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true, from: picked.isWorktree ? await currentRoot($) : null }
+      const found = startPick(e, called.result)
+      const isElsewhere = found?.isWorktree === true
+      const picked = isElsewhere ? null : found
+      if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true }
       const missed = missedPick(e, called.result)
       if (missed !== null) say($, MISSED[missed])
       // A pick in plan mode or dontAsk waits for the mode first (D5), whatever the checkout holds.
       const mode = picked?.pick === 'auto' ? await permissionMode($) : undefined
       const waits = modeRefusal(mode) === null ? null : modeContext(mode!)
-      const said = picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
+      const said = isElsewhere ? ELSEWHERE_CONTEXT : picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
       if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called

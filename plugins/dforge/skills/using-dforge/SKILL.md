@@ -71,14 +71,15 @@ Nothing checks these while you build; the Verify step does.
   45 minutes in the command itself, since the tool's own does not hold there:
   `timeout 45m gh run watch …`, in PowerShell a job and
   `Wait-Job -Timeout 2700`, and on macOS, which has perl and no `timeout`,
-  `perl -e '$t=shift; $p=fork//die; if(!$p){exec @ARGV or die} $SIG{ALRM}=sub{kill TERM=>$p; exit 124}; alarm $t; waitpid $p,0; exit($?&127 ? 128+($?&127) : $?>>8)' 2700 gh run watch …`. When it runs out, look, and start it again twice at
-  most, then tell the owner what hangs. A long job that a limit would throw away
+  [work-folder.md](work-folder.md)'s `perl` line. When it runs out, look, and
+  start it again twice at most, then tell the owner what hangs. A long job that a limit would throw away
   gets none, and neither does a server. The reason: on Claude Code an hour's
   silence costs the session its prompt cache.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
   in one line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
+- **`Try it` phases** stop as [try-it.md](try-it.md) says.
 - **Commit each phase** with a normal commit message, and in the same commit
   put `(done)` in the place of the mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the
@@ -93,9 +94,10 @@ When the owner accepts the report or gives the plan up, write
 `**Closed:** <date> — <why>` under `**Approved:**` in the plan and delete its
 handoff note if there is one. Only the owner closes a plan; one whose report is
 clean is closed without the line. To land its branch, read dforge:planning's
-worktree.md and take the steps of "Close it" yourself, `ExitWorktree` among
-them: a bare `git merge` and `git worktree remove` lose the plan's ignored
-files.
+worktree.md and take the steps of "Close it" yourself: a bare `git merge` and
+`git worktree remove` lose the plan's ignored files. A worktree's plan is closed
+by a session in the main checkout, told `Close <the plan's absolute path in the
+worktree>: <landing>.`
 
 ## Questions
 
