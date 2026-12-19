@@ -38,7 +38,7 @@ dependency is for.
 Whether a part is stacked is decided when its branch is made, never at planning.
 work-folder.md's "Its branch" and worktree.md's "Make it" step 1 make it from its
 parent's `dforge/…` branch when the parent has a report and no `**Landed:**` line,
-and write `**Stacked on:** dforge/<piece>; lands after it, into the default branch`
+and write `**Stacked on:** dforge/<piece>; lands after it, into the default branch; its Verify takes dforge:planning's parts.md first`
 under `**Approved:**` then; from the default branch, with no such line, when the
 parent has landed.
 
@@ -53,7 +53,8 @@ its plan (the first line of `git worktree list`): a worktree's copy has no
 
 ## Before its Verify
 
-A part merges the default branch in first: `git fetch` and `origin/<default>` where
+A stacked part whose parent has landed drops its commits first ("Stacked parts").
+Then it merges the default branch in: `git fetch` and `origin/<default>` where
 a remote exists, else the local one. On a conflict, `git merge --abort`, then stop,
 and the stop names the files. The review diffs against the default branch (`git
 diff <default>...HEAD`), or against the parent's branch while the parent has not
