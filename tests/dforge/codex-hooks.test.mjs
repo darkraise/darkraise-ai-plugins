@@ -299,6 +299,12 @@ test('F4: a stop line while the run waits records stopped, and later prompts add
     `Auto run stopped: the owner asked.\n${START}`,
     `Auto run stopped: the owner asked.\n\n\`${START}\``,
     `\`Auto run stopped: the owner asked.\`\n\n\`${START}\`\n`,
+    // This run's start line in a fence (D1), under the stop line bare and in backticks.
+    ...['Auto run stopped: the owner asked.', '`Auto run stopped: the owner asked.`'].flatMap(stop => [
+      `${stop}\n\n\`\`\`\n${START}\n\`\`\``,
+      `${stop}\n\n\`\`\`text\n${START}\n\`\`\`\n`,
+      `${stop}\n~~~\n${START}\n~~~`,
+    ]),
   ];
   const waitBy = {
     prompt: () => decidePrompt({ input: input({ prompt: 'Stop the auto run.' }), run: bound(), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW }),
@@ -334,6 +340,23 @@ test('F4 guards: a quoted or placeholder stop line keeps a run waiting; an ended
     'To stop it, I end my message with\nAuto run stopped: the owner asked.\nand the start line under it. Shall I?',
     'Auto run stopped: <reason>',
     '`Auto run stopped: <reason>`',
+    // The fence guards (D1): only this run's start line is unwrapped, and only from a strict, closed three-mark fence.
+    ...((STOP, START) => [
+      `\`\`\`\n${STOP}\n\`\`\``,
+      `\`\`\`\n${STOP}\n\`\`\`\n\n\`\`\`\n${START}\n\`\`\``,
+      `\`\`\`\n${STOP}\n${START}\n\`\`\``,
+      `${STOP}\n\`\`\`\nTo start it again:\n${START}\n\`\`\``,
+      `${STOP}\n\`\`\`\n${START}\n~~~`,
+      `${STOP}\n~~~\n${START}\n\`\`\``,
+      `${STOP}\n\`\`\`\`\n${START}\n\`\`\``,
+      `${STOP}\n\`\`\`~~~\n${START}\n\`\`\``,
+      `> ${STOP}\n>\n> \`\`\`\n> ${START}\n> \`\`\``,
+      `1. ${STOP}\n\n   \`\`\`\n   ${START}\n   \`\`\``,
+      `\`\`\`\`\n${STOP}\n\`\`\`\n${START}\n\`\`\`\n\`\`\`\``,
+      `> ${STOP}\n\n\`\`\`\n${START}\n\`\`\``,
+      `${STOP}\nTo start it again, send:\n\`\`\`\n${START}\n\`\`\``,
+      `${STOP}\n\`\`\`\n${START}\n\`\`\`\nThat is all.`,
+    ])('Auto run stopped: the owner asked.', `Auto run ${PLAN_PATH} (dforge:handoff).`),
   ]) {
     const run = bound({ state: 'waiting' });
     const out = decideStop(args(run, message));
@@ -347,6 +370,53 @@ test('F4 guards: a quoted or placeholder stop line keeps a run waiting; an ended
   const on = bound();
   const out = decideStop(args(on, 'Auto run stopped: the owner asked.', null));
   assert.deepEqual([out.answer, out.run, out.log], [null, on, `error: ${PLAN_PATH} cannot be read`]);
+});
+
+// Every form a start line ends a message in: bare, alone in backticks, and in a fence.
+const startForms = line => [line, `\`${line}\``, `\`\`\`\n${line}\n\`\`\``];
+const stopsWaiting = message => decideStop({ input: input({ last_assistant_message: message }), run: bound({ state: 'waiting' }), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
+
+test('F4 guards: an ending that is not this run\'s own stays waiting', () => {
+  const others = [
+    'Auto run <the plan\'s path> (dforge:handoff).',
+    'Auto run D:/repo/docs/dforge/work/2026-12-19-0800-other/plan.md (dforge:handoff).',
+    'Auto run 0900-toy/plan.md (dforge:handoff).',
+  ];
+  for (const stop of ['Auto run stopped: the owner asked.', '`Auto run stopped: the owner asked.`']) {
+    for (const other of others) {
+      for (const form of startForms(other)) {
+        const message = `To stop it, I end my message with:\n\n${stop}\n\n${form}`;
+        const out = stopsWaiting(message);
+        assert.deepEqual([out.answer, out.run.state, out.log], [null, 'waiting', null], message);
+      }
+    }
+  }
+});
+
+test('F4: this run\'s own start line in another form still ends it', async t => {
+  const relative = 'docs/dforge/work/2026-12-19-0900-toy/plan.md';
+  const ends = named => {
+    for (const form of startForms(`Auto run ${named} (dforge:handoff).`)) {
+      const out = stopsWaiting(`The note is written.\n\nAuto run stopped: the owner asked.\n\n${form}`);
+      assert.deepEqual([out.run.state, out.log], ['stopped', 'stopped: the owner asked.'], `${named}: ${form}`);
+    }
+  };
+  for (const named of [relative, `./${relative}`, relative.replace(/\//g, '\\'), `.\\${relative.replace(/\//g, '\\')}`]) ends(named);
+  await t.test('in other letter case, on win32', { skip: process.platform !== 'win32' && 'ownerKey lower-cases on win32 alone' }, () => {
+    ends('d:/Repo/Docs/dforge/work/2026-12-19-0900-TOY/plan.md');
+    ends('DOCS/dforge/work/2026-12-19-0900-toy/PLAN.md');
+  });
+});
+
+test('F4 accepted (D1): an example of the whole ending at the message\'s end, and a closing fence taken for an opening one, read as stopped', () => {
+  const START = `Auto run ${PLAN_PATH} (dforge:handoff).`;
+  for (const message of [
+    `To stop it, I end my message with:\n\n\`Auto run stopped: the owner asked.\`\n\n\`\`\`\n${START}\n\`\`\``,
+    `\`\`\`\nAuto run stopped: the owner asked.\n\`\`\`\n${START}\n\`\`\``,
+  ]) {
+    const out = stopsWaiting(message);
+    assert.deepEqual([out.run.state, out.log], ['stopped', 'stopped: the owner asked.'], message);
+  }
 });
 
 test('F5: a start line for a plan with a report is refused', () => {
