@@ -19,19 +19,22 @@ under it, also one made from another worktree.
    `**Approved:**`, nothing more on each: `**Branch:** dforge/<piece>`,
    `**Worktree:** .claude/worktrees/<piece>`, always relative to the main checkout,
    and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare merge and
-   removal lose this folder`. Note in its Log the branch and the checkout it was
-   made from. It points at the worktree from now on. Then copy the plan's files to
+   removal lose this folder`. Note in its Log the commit the branch was made
+   from. It points at the worktree from now on. Then copy the plan's files to
    the same folder there, the note and its `.gitignore` too: that copy is the live
    plan. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
    worktree its own ports, database and data folder in its copy. Name what
    cannot be doubled: only one checkout runs it at a time.
-4. `EnterWorktree` with the folder's path. On a host without it, or where it
-   refuses, give the owner the folder and the line to start there, `Build <the
-   plan's path> (dforge:using-dforge).`
-5. Delete the note in the checkout you came from, and its `.gitignore` when no
+4. Delete the note in the checkout you came from, and its `.gitignore` when no
    other note is there.
+5. The line to start there is the last line of your message, alone, in
+   backticks: on Claude Code `cd '<the worktree's absolute path>'; claude 'Ask
+   how <the plan's path in the worktree> is built (dforge:planning §5).'`, the
+   same in PowerShell and bash (single quotes keep a `$` or a backtick as it is);
+   on another host the folder, then `Ask how <the plan's path> is built
+   (dforge:planning §5).` The session opened there builds it.
 
 Commit nothing on the owner's branch. Tell them their uncommitted changes stay
 behind. When step 1 itself fails, remove nothing: a folder or branch of
@@ -43,16 +46,19 @@ stop: it is not built in the main checkout instead.
 ## Close it
 
 When the owner has accepted the report, they pick: a merge, a pull request, or
-leaving the branch. Until it is merged the copy left behind keeps its lines.
+leaving the branch. A session in the main checkout closes it, told `Close <the
+plan's absolute path in the worktree>: <landing>.` Until it is merged the copy
+left behind keeps its lines.
 
 1. Look for a note in the worktree: one that is there says what is left to do, so
    ask before it goes. Take the Worktree, Branch and Landing lines out of the live
    plan. When Git ignores its folder they stay until the copy of step 3.
    Unless Git ignores its folder, commit all the plan's files there, the report
-   and mockups too.
-2. `ExitWorktree` with `keep`. The rest is done in the checkout that has the branch
-   the Log says it was made from, the main one when it says none. When none has
-   it, ask, and never merge into another one.
+   and mockups too, with `git -C <worktree>`.
+2. It lands in the default branch in the main checkout, a stacked part's
+   too. When that checkout is not on the default branch, has a build in
+   hand, or has uncommitted changes in the way, stop and tell the owner which:
+   never switch it, and never merge into another branch.
 3. Move its copies of the plan's files aside, those alone that the branch brings
    (`git diff --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`.
    Delete the copies once it has succeeded. When it does not succeed, `git merge
@@ -60,7 +66,11 @@ leaving the branch. Until it is merged the copy left behind keeps its lines.
    in its way and stop. The plan's files the branch did not bring,
    all of them when Git ignores the folder, are copied from the worktree over the
    old ones. When the plan came from yet another checkout, its copy there is
-   replaced too.
+   replaced too. Copy each `docs/dforge/work/*/design.md` of the worktree whose
+   `**Follows:**` names this plan too, with its folder. Once merged, or pulled,
+   write `**Landed:** <date> <the commit on the default branch>, from <the
+   branch's last commit>` under `**Approved:**` in the plan here, and commit it
+   where Git tracks its folder.
 4. Name to the owner the other files that only the worktree holds, one by one:
    `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each
    folder the install made. They go with it. On their word, `git worktree remove

@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': 4900, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/reconcile.md': 3000, 'planning/no-agents.md': 3000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -338,21 +338,20 @@ test('D16: planning asks where to build beside how, in the words the cockpit hea
   assert.match(skill, /in a linked worktree[^.]*outside Git/);
 });
 
-test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the move', () => {
+test('D16: the worktree is made in order: the checkout, the line and the copy, the install, then the line to start there', () => {
   const text = flatText('skills/planning/worktree.md');
-  const steps = ['worktree add .claude/worktrees/<piece> -b dforge/<piece> <commit>', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<piece>`', "copy the plan's files", "the project's install", '`EnterWorktree`'].map(step => text.indexOf(step));
+  const steps = ['worktree add .claude/worktrees/<piece> -b dforge/<piece> <commit>', '`.claude/worktrees/.gitignore`', '`**Worktree:** .claude/worktrees/<piece>`', "copy the plan's files", "the project's install", "`cd '<the worktree's absolute path>'; claude"].map(step => text.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
   assert.match(text, /named `<piece>\.\*`, with the dot/);
   assert.match(text, /always relative to the main checkout/);
   assert.match(text, /finished before the turn ends/);
   assert.match(text, /Commit nothing on the owner's branch/);
-  assert.match(text, /Build <the plan's path> \(dforge:using-dforge\)\./);
 });
 
-test('D16: the worktree is closed from the checkout its branch came from, and nothing in it goes without the owner\'s word', () => {
+test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /a merge, a pull request, or leaving the branch/);
-  const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`ExitWorktree` with `keep`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
   assert.match(closing, /When Git ignores its folder they stay until the copy of step 3/);
@@ -366,9 +365,42 @@ test('D16: the worktree is closed from the checkout its branch came from, and no
 test('D16: the session itself lands an accepted worktree by the steps, and hands the owner no bare merge', () => {
   for (const skill of ['using-dforge', 'verifying']) {
     const text = flatText(`skills/${skill}/SKILL.md`);
-    assert.match(text, /read dforge:planning's worktree\.md and take the steps of "Close it" yourself, `ExitWorktree` among them/, skill);
+    assert.match(text, /read dforge:planning's worktree\.md and take the steps of "Close it" yourself/, skill);
     assert.match(text, /a bare `git merge` and `git worktree remove` lose the plan's ignored files/, skill);
   }
+});
+
+// Plan 2026-12-19-1044-multi-plan-skills, asked 1 (D1, D2, D4): Where first and alone, a line to start in the worktree, closed from the main checkout.
+test('asked 1: Where first, a line to start there', () => {
+  const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1].split('## Red flags')[0];
+  inOrder(five, ['ask first, alone, header `Where`', "`Where should <the plan's path> be built?` and no other word", 'On `New worktree` take the steps of [worktree.md](worktree.md), "Make it"', 'ask nothing more', 'On `This checkout`, in a linked worktree and outside Git, ask header `Build`', "`How should <the plan's path> be built?`"]);
+  assert.doesNotMatch(five, /Beside it/);
+  const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
+  assert.ok(making.includes("`cd '<the worktree's absolute path>'; claude 'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`"));
+  assert.ok(making.includes("`Ask how <the plan's path> is built (dforge:planning §5).`"), 'the folder and the prompt on another host');
+  assert.match(making, /the same in PowerShell and bash/);
+  assert.match(making, /single quotes keep a `\$` or a backtick as it is/);
+  assert.match(making, /the last line of your message, alone, in backticks/);
+  assert.doesNotMatch(read('skills/planning/worktree.md'), /EnterWorktree|ExitWorktree/);
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /A session in the main checkout closes it/);
+  assert.match(closing, /It lands in the default branch in the main checkout, a stacked part's too/);
+  assert.match(closing, /not on the default branch, has a build in hand, or has uncommitted changes in the way[^.]*stop and tell the owner which/);
+  assert.ok(closing.includes("`**Landed:** <date> <the commit on the default branch>, from <the branch's last commit>`"));
+  assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
+  const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
+  for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) {
+    assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
+    assert.ok(flatText(rel).includes(close) || flatText(rel).includes("claude 'Close <the plan's absolute path in the worktree>: <the landing the owner picks>.'"), rel);
+  }
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /A worktree's plan is closed by a session in the main checkout/);
+  const verify = flatText('skills/verifying/SKILL.md');
+  assert.ok(verify.includes("`cd '<the main checkout>'; claude 'Close <the plan's absolute path in the worktree>: <the landing the owner picks>.'`"));
+  assert.match(verify, /on another host the folder and the `Close …` prompt/);
+  const readme = flatText('README.md');
+  assert.match(readme, /gives you the line to start there/);
+  assert.match(readme, /a session in your main checkout closes it/);
+  assert.match(readme, /starts the host's plain `claude`/);
 });
 
 test("D16, D17: the worktrees' folder hides itself from git, with no write into .git that a host would ask about", () => {
@@ -819,8 +851,9 @@ const PERL = /`(perl -e '[^'`]+') 2700 gh run watch …`/;
 test('D14: the limit of a background command has a form for macOS beside timeout', () => {
   const text = read('skills/using-dforge/SKILL.md');
   assert.match(text, /`timeout 45m gh run watch …`/);
-  assert.match(text.replace(/\s+/g, ' '), /on macOS, which has perl and no `timeout`,/);
-  assert.match(text, PERL);
+  // The perl line lives at the end of work-folder.md, to give the skill room (plan 2026-12-19-1044, D6).
+  assert.match(text.replace(/\s+/g, ' '), /on macOS, which has perl and no `timeout`, \[work-folder\.md\]\(work-folder\.md\)'s `perl` line/);
+  assert.match(read('skills/using-dforge/work-folder.md'), PERL);
 });
 
 // A native Windows perl only imitates fork and signals: the line is for macOS, and runs under Git's perl as well.
@@ -828,7 +861,7 @@ const perlOn = spawnSync('perl', ['-e', 'print $^O'], { timeout: 10_000, encodin
 const hasPerl = Boolean(perlOn) && perlOn !== 'MSWin32';
 
 test('D14: the perl line ends a child that ignores the alarm, and passes an exit code on', { skip: !hasPerl && 'no perl with fork and signals here' }, () => {
-  const program = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/SKILL.md'))[1])[1];
+  const program = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/work-folder.md'))[1])[1];
   const limited = (seconds, child) => {
     const since = Date.now();
     const { status } = spawnSync('perl', ['-e', program, String(seconds), 'perl', '-e', child], { timeout: 20_000 });
@@ -976,21 +1009,19 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   // A session told to merge may read the plan and load no skill: the plan says it too.
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
   assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
-  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", '`EnterWorktree`', 'Delete the note in the checkout you came from']);
+  inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
   // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
   for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
   // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.
   inOrder(making, ['In the plan where it stands, before any copy, write', '`**Landing:**', 'It points at the worktree from now on', "Then copy the plan's files"]);
-  assert.match(making, /[Nn]ote in its Log the branch and the checkout it was made from/);
+  assert.match(making, /[Nn]ote in its Log the commit the branch was made from/);
   assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
   assert.match(making, /only one checkout runs it at a time/);
   assert.match(making, /default branch/);
-  assert.match(making, /without it, or where it refuses/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A plan built on `dforge\/<piece>` without a worktree/);
-  assert.match(closing, /in the checkout that has the branch the Log says it was made from/);
-  assert.match(closing, /When none has it, ask[^.]*never merge into another one/);
+  assert.match(closing, /never switch it, and never merge into another branch/);
   assert.match(closing, /came from yet another checkout, its copy there/);
 });
 
@@ -1092,6 +1123,6 @@ test('ask 2: the Build row of using-dforge sends an approved plan to planning §
 
 test('ask 3: §5 offers Auto run with a phase half built, and says why', () => {
   const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1].split('## Red flags')[0];
-  const offer = five.indexOf("Offer `Auto run` with a phase half built too: the plan's own stopped or set-aside run goes on, and the cockpit sends back a dialog it cannot start.");
-  assert.ok(offer > five.indexOf('- `New session`') && offer < five.indexOf('Beside it ask'), 'after the options');
+  const offer = five.indexOf('Offer `Auto run` with a phase half built too.');
+  assert.ok(offer > five.indexOf('- `New session`') && offer < five.indexOf('Put the recommended one first'), 'after the options');
 });

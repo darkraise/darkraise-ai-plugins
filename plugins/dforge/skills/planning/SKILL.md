@@ -56,10 +56,7 @@ the lenses it reads the plan through in turn: `requirements`,
 security, data, money or a migration, and `ui` when it has a user interface.
 Where the host has no such agent, read [no-agents.md](no-agents.md).
 
-Then one judge (`dforge:judge-opus`) reads every finding against the plan and
-the code, merges duplicates, and rules each confirmed or refuted with a
-reason. It raises no finding of its own, and names any lens the review left
-too thin for what the plan risks.
+Then one judge (`dforge:judge-opus`), as panel.md's "The judge" says.
 
 A further round is the exception: one reviewer for the lenses the judge named, or
 for a fix that reshaped the plan, with only those.
@@ -78,10 +75,18 @@ the plan?" Approval covers the whole plan; record it as `**Approved:** <date>`.
 
 ## 5. How to build it
 
-Once the plan is approved, ask before any build work, in the host's dialog:
-header `Build`, the question `How should <the plan's path> be built?` and no
-other word, and these options, each with the whole text below as its
-description:
+Once the plan is approved, ask before any build work, in the host's dialog.
+In a main checkout in Git ask first, alone, header `Where`, the question
+`Where should <the plan's path> be built?` and no other word: `This checkout`,
+or `New worktree`, recommended when the checkout has uncommitted changes. When
+another plan is in the way (work-folder.md), say which and offer `New worktree`
+and `Not now` alone, in a linked worktree too. On `Not now` nothing starts.
+On `New worktree` take the steps of [worktree.md](worktree.md), "Make it", and
+ask nothing more: the session opened there asks.
+
+On `This checkout`, in a linked worktree and outside Git, ask header `Build`,
+the question `How should <the plan's path> be built?` and no other word, and
+these options, each with the whole text below as its description:
 
 - `Auto run`: fresh sessions one after another to the verification report,
   with no more questions. Its rules are never to push or merge, and to take
@@ -92,15 +97,7 @@ description:
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 
-Offer `Auto run` with a phase half built too: the plan's own stopped or
-set-aside run goes on, and the cockpit sends back a dialog it cannot start.
-
-Beside it ask, header `Where`, `Where should <the plan's path> be built?`:
-`This checkout`, or `New worktree`, recommended when the checkout has
-uncommitted changes. Leave it out in a linked worktree and outside Git. When
-another plan is in the way (work-folder.md, "Start a build"), say which and offer
-`New worktree` and `Not now` alone, in a linked worktree too. On `Not now`
-nothing starts. For a worktree take the steps of [worktree.md](worktree.md) first.
+Offer `Auto run` with a phase half built too.
 
 Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`. The text says nothing of the handoff limit.
