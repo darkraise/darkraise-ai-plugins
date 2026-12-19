@@ -422,6 +422,8 @@ test('asked 2: one design, several plans', () => {
     '`git fetch` and `origin/<default>` where a remote exists', '`git merge --abort`, then stop', '`git diff <default>...HEAD`',
     'runs its Gates again, not the review', "runs the plans' Gates once on the default branch in the main checkout",
   ]) assert.ok(parts.includes(rule), rule);
+  // Drive parts-land: a Verify in the part's worktree read no **Landed:** line there and took the parent for unlanded.
+  assert.match(parts, /whether the parent has landed is read in the main checkout's copy of its plan[^.]*: a worktree's copy has no `\*\*Landed:\*\*` line/);
   inOrder(parts, ['## When a part is its own plan', '## The roadmap', '## Planning a part', '## Stacked parts', '## Before its Verify', '## The last part to land']);
   const roadmap = flatText('skills/brainstorming/SKILL.md').split('## Roadmap')[1];
   assert.ok(roadmap.includes('| Part | Asks | Areas it changes | Depends on | Folder |'));

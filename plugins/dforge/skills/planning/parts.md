@@ -46,7 +46,10 @@ While its parent has not landed, a stacked part merges the parent's branch, neve
 the default branch. Once the parent has landed, the part's first step, before any
 merge of the default branch and before Verify, drops the parent's commits:
 `git -C <worktree> rebase --onto <default> <the commit the parent's **Landed:**
-line names after "from">`. Never after a merge of the default branch.
+line names after "from">`. Never after a merge of the default branch. A session in
+a worktree too: whether the parent has landed is read in the main checkout's copy of
+its plan (the first line of `git worktree list`): a worktree's copy has no
+`**Landed:**` line.
 
 ## Before its Verify
 
