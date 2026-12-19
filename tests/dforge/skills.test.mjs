@@ -1320,3 +1320,37 @@ test('asked 1: a Codex auto run', async () => {
   ]);
   assert.match(flatText('skills/planning/no-agents.md'), /Codex and other hosts load the skills, and Codex dforge's run hooks\./);
 });
+
+// Plan 2026-12-19-2149-codex-auto-run, asked 1 and 2 (D15): the README's Codex part.
+test('asked 1, 2: the README says how a Codex auto run starts, keeps going, waits and stops', () => {
+  const readme = flatText('README.md');
+  const codex = flatText('README.md').split('### Auto run in Codex')[1].split('## Install')[0];
+  for (const line of [
+    "one long session that builds on through Codex's own compaction to the report: no fresh sessions, no handoff budget, no cockpit",
+    '`Auto run <the plan\'s path> (dforge:handoff).`',
+    'a pick in a dialog does not',
+    '`**Run:** auto run in Codex since …`',
+    '(`hooks/codex/hooks.json`)',
+    'after 20 turn ends in a row with no phase done and no note rewritten',
+    "They run only once you trust them in Codex's start screen, after every install or update of dforge, and need Node on the `PATH`",
+    '`--dangerously-bypass-hook-trust`',
+    'An update during a run stops them until you trust them again: then send the start line again',
+    "When the hooks do not answer, the session's first message says so",
+    '`runs.log`',
+    '`<CODEX_HOME>/plugins/data/dforge-<marketplace>/`',
+    'the run waits until you write `go on`; Esc makes it wait the same way',
+    'and then the start line, which you send to go on',
+    'a session that held it before stops at its next turn end, so end that session first',
+    'A session that never got the start line is never sent on',
+    'never pushes, merges or releases',
+    "`.git` in `[sandbox_workspace_write] writable_roots`",
+    'write `.git/config` and `.git/hooks`, which run outside the sandbox at your next git command',
+  ]) assert.ok(codex.includes(line), line);
+  assert.match(readme, /the desktop app has none, and Codex has \[its own\]\(#auto-run-in-codex\)/);
+  assert.match(readme, /Codex loads the skills, and dforge's hooks for an \[auto run in Codex\]\(#auto-run-in-codex\)/);
+  assert.doesNotMatch(readme, /Codex have none|Codex loads the skills alone/);
+  // asked 2: the parallel paragraph's Codex sentence.
+  assert.match(readme, /The session makes a worktree a phase under `\.claude\/worktrees\/`, on a `dforge-phase\/` branch, and starts one sub-agent a phase in it, with none of the conversation; in Codex these are its own sub-agents, started in one turn/);
+  const root = fs.readFileSync(path.join(PLUGIN, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(root, /in Codex, the hooks of an \[auto run\]\(plugins\/dforge\/README\.md#auto-run-in-codex\) need Node on PATH/);
+});
