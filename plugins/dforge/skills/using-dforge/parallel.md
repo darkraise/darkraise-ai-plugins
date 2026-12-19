@@ -1,5 +1,7 @@
 # Phases built in parallel
 
+Not on Claude Code: there phases are built in order.
+
 A session on the plan's Sessions line may read `phases 2-4 in parallel`: the
 session has an agent build each phase and merges the results.
 

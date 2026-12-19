@@ -201,7 +201,7 @@ function parseSessions(body) {
   return parts.map(({ k, what }) => {
     const phases = /verify/i.test(what) ? 'verify' : phaseNumbers(what, room);
     if (phases !== 'verify') room -= phases.length;
-    return { k, phases, parallel: /\bin parallel\b/i.test(what) };
+    return { k, phases };
   });
 }
 

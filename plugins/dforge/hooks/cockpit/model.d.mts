@@ -1,6 +1,6 @@
 /** `building` is the commit the phase's work started from, or true when its mark names none. */
 export type Phase = { n: number; name: string; done: boolean; building: string | true | null }
-export type Session = { k: number; phases: number[] | 'verify'; parallel: boolean }
+export type Session = { k: number; phases: number[] | 'verify' }
 export type Plan = {
   title: string
   asks: number
