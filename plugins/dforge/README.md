@@ -67,16 +67,39 @@ in the same second are not caught, nor is a build that uses neither the skills n
 the cockpit.
 
 A plan can be built in a Git worktree of its own, so that your checkout stays
-yours: the question that asks how to build it also asks where, and recommends
-`New worktree` when you have uncommitted changes. When another plan is being built
-here, a worktree or `Not now` is all it offers. The session makes
+yours: once the plan is approved the session first asks where, and recommends
+`New worktree` when you have uncommitted changes; how to build it is asked only
+after `This checkout`. When another plan is being built here, a worktree or
+`Not now` is all it offers. The session makes
 `.claude/worktrees/<the folder's name>` on the branch `dforge/<the folder's name>`,
-installs the project there, gives it ports and a database of its own where the
-project has them, and moves into it; your uncommitted changes stay behind. The plan
+installs the project there and gives it ports and a database of its own where the
+project has them; your uncommitted changes stay behind. It builds nothing itself
+and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
+<the plan> is built (dforge:planning §5).'`, which starts the host's plain `claude`
+in PowerShell and in bash; the session it opens asks how to build it. The plan
 and its note live there from then on, and the copy in the main checkout only says
 where. Remove a worktree through dforge: `git worktree remove` by hand takes an
-ignored note with it and says nothing. Once you accept the report you choose a merge, a pull request or leaving the branch, and
-the worktree goes after you have seen which ignored files go with it.
+ignored note with it and says nothing. Once you accept the report you choose a
+merge, a pull request or leaving the branch, and a session in your main checkout
+closes it, started with the `cd '<the main checkout>'; claude 'Close …'` line the
+report ends with: the branch lands in the default branch, and the worktree goes
+after you have seen which ignored files go with it.
+
+A design too big for one plan is split into parts, each a plan of its own that
+lands and is useful alone. Its roadmap names each part's asks, the areas it
+changes, the parts it `Depends on` and its folder; a part is planned in your main
+checkout and starts once the parts it depends on have their reports. A part made
+while the part it depends on has a report but has not landed is stacked on that
+part's branch and lands after it, into the default branch. Before its Verify a
+part merges the default branch in and is reviewed against it, and the last part
+to land runs the plans' Gates once on the default branch.
+
+A plan can stop for you to use the product, where later phases depend on what you
+find: a phase `Try it — <what>` whose first step is a stop line that says what to
+try, where, how you see that it works, and the `feedback.md` your findings go in.
+Go on when you are done: with no file, or an empty one, nothing is wrong and the
+run goes on. A defect against what the plan asked is fixed in that phase; anything
+new becomes a new design that follows the plan, for a plan of its own.
 
 Phases are built in order unless the plan says otherwise. When two or three share
 no file and need nothing from each other, planning may propose to build them at

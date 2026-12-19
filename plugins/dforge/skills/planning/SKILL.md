@@ -13,7 +13,8 @@ its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
 
 If the work has a `design.md`, look first for a `plan.md` in the same folder of
 the other worktrees (`git worktree list`). One there means it is planned: say
-where and stop.
+where and stop. A design with a `## Roadmap` is planned one part at a time, as
+[parts.md](parts.md) says.
 
 Read the code and docs the work touches first: what exists, what can be
 reused, what blocks the ask; the plan's first section says it. When
@@ -31,7 +32,8 @@ lines.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files or areas it changes and the
-  check that ends it, of a minute at most.
+  check that ends it, of a minute at most. A phase for the owner to try the
+  product takes [try-it.md](../using-dforge/try-it.md).
 - **Sessions.** Group the phases into sessions, each small enough to read,
   build and check in a fresh context and ended by a handoff note
   (dforge:handoff); Verify is often one of its own.
@@ -56,10 +58,7 @@ the lenses it reads the plan through in turn: `requirements`,
 security, data, money or a migration, and `ui` when it has a user interface.
 Where the host has no such agent, read [no-agents.md](no-agents.md).
 
-Then one judge (`dforge:judge-opus`) reads every finding against the plan and
-the code, merges duplicates, and rules each confirmed or refuted with a
-reason. It raises no finding of its own, and names any lens the review left
-too thin for what the plan risks.
+Then one judge (`dforge:judge-opus`), as panel.md's "The judge" says.
 
 A further round is the exception: one reviewer for the lenses the judge named, or
 for a fix that reshaped the plan, with only those.
@@ -78,10 +77,18 @@ the plan?" Approval covers the whole plan; record it as `**Approved:** <date>`.
 
 ## 5. How to build it
 
-Once the plan is approved, ask before any build work, in the host's dialog:
-header `Build`, the question `How should <the plan's path> be built?` and no
-other word, and these options, each with the whole text below as its
-description:
+Once the plan is approved, ask before any build work, in the host's dialog.
+In a main checkout in Git ask first, alone, header `Where`, the question
+`Where should <the plan's path> be built?` and no other word: `This checkout`,
+or `New worktree`, recommended when the checkout has uncommitted changes. When
+another plan is in the way (work-folder.md), say which and offer `New worktree`
+and `Not now` alone, in a linked worktree too. On `Not now` nothing starts.
+On `New worktree` take the steps of [worktree.md](worktree.md), "Make it", and
+ask nothing more: the session opened there asks.
+
+On `This checkout`, in a linked worktree and outside Git, ask header `Build`,
+the question `How should <the plan's path> be built?` and no other word, and
+these options, each with the whole text below as its description:
 
 - `Auto run`: fresh sessions one after another to the verification report,
   with no more questions. Its rules are never to push or merge, and to take
@@ -92,15 +99,7 @@ description:
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 
-Offer `Auto run` with a phase half built too: the plan's own stopped or
-set-aside run goes on, and the cockpit sends back a dialog it cannot start.
-
-Beside it ask, header `Where`, `Where should <the plan's path> be built?`:
-`This checkout`, or `New worktree`, recommended when the checkout has
-uncommitted changes. Leave it out in a linked worktree and outside Git. When
-another plan is in the way (work-folder.md, "Start a build"), say which and offer
-`New worktree` and `Not now` alone, in a linked worktree too. On `Not now`
-nothing starts. For a worktree take the steps of [worktree.md](worktree.md) first.
+Offer `Auto run` with a phase half built too.
 
 Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`. The text says nothing of the handoff limit.

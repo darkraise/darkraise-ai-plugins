@@ -36,13 +36,18 @@ Ask nothing: a question waits for someone who is away. Stop only for:
 
 - a push, a merge or a release. Never push, merge or release in a run. Merging
   a parallel phase's `dforge-phase/…` branch is part of the build, and so is the
-  branch a build starts on;
+  branch a build starts on, and the default branch, or a parent's branch, merged
+  into a design's part before its Verify (dforge:planning's parts.md): a
+  conflict there is a stop;
 - what you cannot undo, or what reaches outside the repository: deleting data,
   paid spending, sending anything;
 - what only the owner has: a key, an account, a device;
 - a `- Stop: <what the owner does>` step of the plan, taken once the phase's
   other steps are committed, the phase is marked done and the handoff note is
-  written;
+  written; a `Try it` phase's stop is its first step, taken with the phase
+  unmarked once the earlier phases are committed and the note written
+  (dforge:using-dforge's try-it.md). Either way its stop line is `Auto run
+  stopped: ` and the `- Stop:` step's words as they are, word for word;
 - a place that is not clear, or not here: whatever dforge:using-dforge's
   work-folder.md or "Resume" says to ask or to stop for;
 - commits or uncommitted work that the note, the plan's Log and your prompt do
