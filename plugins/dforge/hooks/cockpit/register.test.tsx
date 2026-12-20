@@ -84,6 +84,8 @@ type World = {
   /** How many of the next `/clear` runs reject, and how many went through. */
   failClears: number
   clears: number
+  /** How many times `/clear` was asked for, whatever came of it. */
+  clearCalls: number
   /** Runs while a `/clear` is under way, once. */
   onClear: (() => Promise<unknown>) | null
   /** The prompts the mod submitted. */
@@ -315,6 +317,7 @@ function world(on: any, given: Given = {}): World {
     mode: 'auto',
     failClears: 0,
     clears: 0,
+    clearCalls: 0,
     onClear: null,
     prompts: [],
     dropPrompts: false,
@@ -563,6 +566,7 @@ function world(on: any, given: Given = {}): World {
   on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
   // /clear as the engine runs it: a new session id, and a session.end of the one left.
   on('command.run', { command: 'clear' }, async () => {
+    w.clearCalls += 1
     if (w.doing.status !== 'idle') throw new Error('a turn is running')
     if (w.failClears > 0) {
       w.failClears -= 1
@@ -7180,6 +7184,27 @@ test('resume: refused, nothing of a turn that ran between the two tries of a cle
   expect([w.clears, w.logs, claims(w)]).toEqual([0, ['not resumed: this session is still working.'], []])
 })
 
+// The engine runs a /clear it is asked for in a turn once that turn is over: none may be asked for then.
+test('resume: refused, a prompt that is on its way to its turn: its first request has not come yet', async ($, on) => {
+  const w = await resumable($, on)
+  await answered($, 'resume')
+  w.doing = { status: 'busy' }
+  await ownerTypes($)
+  await w.clock.advance(SETTLE + 5000)
+  expect([w.clearCalls, w.logs, w.prompts, claims(w)]).toEqual([0, ['not resumed: this session is still working.'], [], []])
+})
+
+test('resume: refused, a prompt on its way between the two tries of a clear', async ($, on) => {
+  const w = await resumable($, on, { failClears: 1 })
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  expect(w.clearCalls).toBe(1)
+  w.doing = { status: 'busy' }
+  await ownerTypes($)
+  await w.clock.advance(5000)
+  expect([w.clearCalls, w.logs, w.prompts, claims(w)]).toEqual([1, ['not resumed: this session is still working.'], [], []])
+})
+
 test('resume: goes on from a note of a checkout in another spelling, of one worktree with no Where line, of a stopped run and beside a comment watch', async ($, on) => {
   const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('d:\\REPO', 'feat/export-csv') }, sessionRoot: 'D:/repo', detect: SPELLED })
   w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1 } }
@@ -7302,6 +7327,25 @@ test('resume: the command: the note this conversation wrote before the only othe
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW}`)
   expect([w.clears, prompts(w)]).toEqual([1, [ROW]])
 })
+
+// A note this conversation just wrote that no list holds is still the one meant, never the only other.
+const ODD_NOTE = `${WORK}/${PIECE}/phase-2.handoff.md`
+const ODD_ROW = ROW.replace(NOTE, ODD_NOTE)
+const UNLISTED: [string, string, Record<string, string>, string, string[]][] = [
+  ['its plan has a report', NOTE, { [REPORT]: REPORT_TEXT }, REFUSED('its plan has a report.'), []],
+  ['its plan is closed', NOTE, { [D1]: CLOSED(PLAN_TEXT, '2026-12-15 — done') }, REFUSED('its plan is closed.'), []],
+  ['its name is another', ODD_NOTE, {}, `Clearing, then: ${ODD_ROW}`, [ODD_ROW]],
+]
+for (const [name, path, files, said, sent] of UNLISTED) {
+  test(`resume: the command: the note just written though the list leaves it out, ${name}`, async ($, on) => {
+    const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT, ...files }, status: CLEAN })
+    await writesNote($, w, path)
+    await turnSays($, READY)
+    w.doing = { status: 'idle' }
+    expect(await resumes($, w)).toBe(said)
+    expect([w.clears, prompts(w)]).toEqual([sent.length, sent])
+  })
+}
 
 test("resume: a note in a folder of plans/ goes on, and not once the plan beside it is closed", async ($, on) => {
   const SUB = `${FOLDER}/2026-12-10-plant-physics`

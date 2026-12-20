@@ -2325,13 +2325,13 @@ async function leaveRun($: any, kind: 'cleared' | 'closed'): Promise<void> {
 }
 
 /** Clears the conversation as /clear does, tried twice unless it `isOver` meanwhile: the new session's id, or null when the engine would not. */
-async function clearConversation($: any, isOver: () => boolean = never): Promise<string | null> {
+async function clearConversation($: any, isOver: () => boolean | Promise<boolean> = never): Promise<string | null> {
   const left = await $.session.id()
   isOwnClear = true
   try {
     for (const wait of [0, CLEAR_RETRY_MS]) {
       if (wait > 0) await $.clock.sleep(wait)
-      if (isOver()) return null
+      if (await isOver()) return null
       await $.command.run({ command: 'clear' }).catch(() => undefined)
       const id = await $.session.id()
       if (id !== left) return id
@@ -3579,20 +3579,27 @@ async function dropStaleClaims($: any): Promise<void> {
 async function resume($: any, due: Resumed, step: Step): Promise<void> {
   const turn = turnsBegun
   const isTurnBegun = () => isTurnLive || turnsBegun !== turn
-  const isOver = () => step.isOver || isTurnBegun()
+  // A prompt on its way makes the engine busy before its turn's first request, and a clear asked for then would wait for that turn and take it away.
+  // The command that asked is over by now: no more is busy with that.
+  let isTaken = false
+  const isBusyNow = async () => {
+    const { state } = await $.session.info().catch(() => ({ state: undefined }))
+    return (isTaken = (state ?? doing).status === 'busy')
+  }
+  const isOver = async () => step.isOver || isTurnBegun() || (await isBusyNow()) || isTurnBegun()
   const refuse = async (why: string): Promise<void> => {
     if (step.isOver) return
     notResumed($, why)
     await readFiles($, true).catch(() => undefined)
   }
-  const why = isStarting(step) ? START_DUE : await resumeRefusal($, await currentRoot($), due)
+  const why = isStarting(step) ? START_DUE : ((await resumeRefusal($, await currentRoot($), due)) ?? ((await isBusyNow()) ? WORKING : null))
   if (why !== null) return refuse(why)
   const taken = due.target.kind === 'note' ? await takeNote($, due.target) : null
   if (taken !== null && 'why' in taken) return refuse(taken.why)
   const session = await clearConversation($, isOver)
   if (session === null) {
     if (taken !== null) await giveBack($, taken)
-    return refuse(isTurnBegun() ? WORKING : NOT_CLEARED)
+    return refuse(isTaken || isTurnBegun() ? WORKING : NOT_CLEARED)
   }
   ownSessions.add(session)
   if (taken !== null) await $.fs.write(taken.file, claimText(session, await $.clock.now()), { ifVersion: taken.version }).catch(() => undefined)
@@ -3618,19 +3625,29 @@ const resumedNote = (at: string, note: CockpitNote): Resumed => ({ target: { kin
 /** The step of an answer as a press sends it; null for a line that is only to copy. */
 const resumedStep = (at: string, next: CockpitNext): Resumed | null => (next.kind === 'copy' || next.path === null ? null : { target: { kind: next.kind, root: at, path: next.path, text: next.text }, drawnAt: null })
 
+/** A note this conversation wrote that the list does not hold, since its plan is over or its name is another: the press says what is in its way. */
+async function resumedFile($: any, at: string, { path, mtimeMs }: { path: string; mtimeMs: number }): Promise<Resumed> {
+  const place = path.indexOf('/docs/dforge/')
+  const root = path.startsWith(`${at}/`) ? at : place === -1 ? dirOf(path) : path.slice(0, place)
+  const text = await $.fs.read(path).catch(() => '')
+  return { target: { kind: 'note', root, path: path.slice(root.length + 1), text: handoffPrompt(path, parseHandoff(text)?.step ?? null) }, drawnAt: mtimeMs }
+}
+
 /** What this conversation ended with: the note written since the owner last wrote, else the step its last answer ended with, else an earlier note of its own (D8); null for none of them. */
 async function endedWith($: any, at: string, notes: readonly CockpitNote[]): Promise<Resumed | null> {
-  const own: { note: CockpitNote; isNew: boolean }[] = []
+  let earlier: CockpitNote | null = null
   for (const [path, { isNew }] of [...written].reverse()) {
-    const note = (await writtenAs($, path)) === null ? undefined : notes.find(one => `${at}/${one.path}` === path)
-    if (note !== undefined) own.push({ note, isNew })
+    const stands = await writtenAs($, path)
+    if (stands === null) continue
+    const note = notes.find(one => `${at}/${one.path}` === path)
+    // The one just handed off is the one meant, also when no list holds it: never another plan's in its place.
+    if (isNew) return note === undefined ? resumedFile($, at, stands) : resumedNote(at, note)
+    earlier ??= note ?? null
   }
-  const fresh = own.find(one => one.isNew)
-  if (fresh !== undefined) return resumedNote(at, fresh.note)
   const next = await read($, nextAtom)
   const step = next === null ? null : resumedStep(at, next)
   if (step !== null) return step
-  return own.length === 0 ? null : resumedNote(at, own[0]!.note)
+  return earlier === null ? null : resumedNote(at, earlier)
 }
 
 /** `/dforge:cockpit resume` (D8): what this conversation ended with, else the only note there is; of several the list. */
