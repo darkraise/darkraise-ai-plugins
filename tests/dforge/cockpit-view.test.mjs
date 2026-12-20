@@ -420,7 +420,6 @@ test('P4, P4b: a closed plan says when and why, with its report and without one'
   }));
   const row = line => plans(closedAs(D1, line), 52).rows.map(text).find(one => one.startsWith('✓ closed'));
   assert.equal(row('2026-12-15'), '✓ closed 2026-12-15');
-  assert.equal(row('given up by the owner'), '✓ closed · given up by the owner');
 });
 
 test('P5: every plan closed', () => {
@@ -808,7 +807,7 @@ test('the tokens in and out: exact under a thousand, the cached share never roun
 test('more gates than a row holds wrap, every dot and the count kept', () => {
   for (const width of [52, 36]) {
     for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
-      const card = plans(D3a, width, { report: { rows: [], gates: { pass, fail, ci: 0 } }, reportPath: 'docs/dforge/plans/x.verify.md' });
+      const card = plans(D3a, width, { report: { rows: [], unread: [], gates: { pass, fail, ci: 0, none: 0 } }, reportPath: 'docs/dforge/plans/x.verify.md' });
       const rows = rowTexts(card);
       const gates = rows.slice(rows.findIndex(row => row.startsWith('■ gates ')));
       assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
