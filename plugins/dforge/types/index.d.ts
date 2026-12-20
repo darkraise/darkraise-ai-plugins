@@ -79,6 +79,8 @@ export type CockpitAsk = {
   ways: { here: boolean; fresh: true } | null
   /** Why that run stopped, how many sessions it had, and the choices it took. */
   kind: CockpitRunStop | null
+  /** The session that held it: the answer is for that run alone; null for a first start. */
+  owner: string | null
   sessions: number
   choices: CockpitChoice[]
   /**

@@ -335,14 +335,16 @@ that is not in the words it reads goes back to the model with the question to
 ask instead, and the model asks that one at once; Claude Code shows the refused
 one as an error line. Auto run picked in plan mode or `dontAsk` waits: the line
 under the prompt says so, the run starts once the mode allows one, and a prompt
-you type drops it. When this checkout holds the run of another plan, stopped or
+you type, a Stop, `/clear` or `/resume` drops it. When this checkout holds the run of another plan, stopped or
 on in this session, and that plan is not over, the cockpit asks once the turn is over, with that run's
 reason for stopping: `Set it aside` starts the new run and keeps the old one,
 its sessions and its files, until you pick Auto run for its plan, which goes on
 with it; `Go on with it first` goes on with the old run and starts the new one
 by itself once that finishes; `Not now` starts nothing. A run set aside shows
 in the Plans card with Dismiss. Auto run picked for the plan of a stopped run
-goes on with that run.
+goes on with that run. Go on starts nothing when the plan is gone, closed or has
+its report by then, or when another run has taken the place of the one you were
+asked about.
 
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
