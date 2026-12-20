@@ -9291,7 +9291,7 @@ const TALK = `${WORK}/2026-12-15-0900-talk`
 const TALK_NOTE = `${TALK}/handoff.md`
 const PRESS = (plan: string | null, gaps = '') =>
   [
-    "Hand off now, with dforge:handoff: write this conversation's note, whole and anew, and start nothing else.",
+    "Hand off now, with dforge:handoff: write this conversation's note, whole and anew, and start nothing else. The owner pressed for it: that stands, whatever a reminder of the budget beside this says.",
     plan === null
       ? "It is on no plan: commit nothing, name every uncommitted file with whose it is, and give the work's design.md by its path or, with none, the asks and the decisions."
       : `It is on the plan ${plan}: commit what stands on its own, leave a phase that is not done marked \`(building from …)\`, and name every other uncommitted file with whose it is.`,
@@ -9484,7 +9484,7 @@ test('hand off: while the note is written e and a and the commands start nothing
   const { w, pane } = await attended($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
   await presses($, w)
   const WRITING = 'a handoff is being written.'
-  expect(await answered($, 'handoff')).toBe(`Not handed off: ${WRITING}`)
+  expect(await answered($, 'handoff')).toBe('A handoff is being written.')
   expect(await answered($, 'resume')).toBe(`Not resumed: ${WRITING}`)
   for (const args of ['run', `run ${D1}`]) expect(await answered($, args)).toBe(`Auto run not started: ${WRITING}`)
   await pane.press({ key: 'resume' })

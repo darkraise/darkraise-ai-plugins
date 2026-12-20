@@ -139,6 +139,8 @@ test('note: what it lacks is cut to three for the owner, and told whole to the s
   // The owner's press (D6): on its plan or on none, with what the note of the last press lacked and the transcript.
   const press = pressPrompt({ plan: PLAN, transcript: 'C:\\x\\s1.jsonl', gaps });
   assert.match(press, /^Hand off now, with dforge:handoff: [^\n]*\nIt is on the plan docs\/\S+plan\.md: commit what stands on its own/);
+  // The reminder of the turn before may travel with it, and says not to hand off by itself.
+  assert.match(press.split('\n')[0], /The owner pressed for it: that stands, whatever a reminder of the budget beside this says\.$/);
   assert.ok(press.includes(`The note before this one lacked\n${rows}\nAsk nothing: `));
   assert.match(press, /transcript, for the note: C:\/x\/s1\.jsonl$/);
   assert.equal(promptWork(press, ROOT), null, 'it starts no piece of work');
