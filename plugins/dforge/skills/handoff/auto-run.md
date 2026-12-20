@@ -29,7 +29,8 @@ nothing.
 Write the note before either line and after the last commit: its `**Where:**`
 line ends in the head's sha7, never in other words, since the cockpit reads it
 to tell a clean stop from a session that ended early; and leave no agent or
-shell running. A note never says that the work is an auto run: the prompt of each session says
+shell running. A command that has to run on gets a line above the last one:
+`Stays: <its id> — <why>`. A note never says that the work is an auto run: the prompt of each session says
 so, and a session started by hand from the note is not one. A
 session that started from a `questions.handoff.md` deletes it as away.md says. After the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor

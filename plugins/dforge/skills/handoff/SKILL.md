@@ -27,13 +27,13 @@ the middle of a phase and with nothing committed, as [away.md](away.md) says.
 
 ## Write the note
 
-At most one note per plan, so several can be in flight:
+At most one note per plan:
 `handoff.md` in the work's folder, or `<plan>.handoff.md` beside a plan in
 `docs/dforge/plans/`. Work with no plan gets a folder for it, also when it
 started from a note at the repository's root. In a Git repository a `.gitignore`
 goes beside it: `*handoff.md` and `.gitignore`, a line each, unless Git ignores
-the note already. Rewrite the whole note each time: it holds the current state, not a history; the plan's `## Log` keeps the
-decisions.
+the note already; one that is there stays (work-folder.md). Rewrite the whole
+note each time: it holds the current state, and the plan's `## Log` the decisions.
 
 ```markdown
 # <plan title> handoff <n> — <date>
@@ -50,7 +50,7 @@ decisions.
 
 ## Commands
 
-<build, run, test and drive-the-UI commands, exactly as they are typed>
+<build, run, test and drive-the-UI commands, exactly as typed>
 
 ## Done and checked
 
@@ -66,17 +66,20 @@ decisions.
 
 ## Gotchas
 
-<what will cost the next session time: tool quirks, failures that predate the work>
+<what will cost the next session time: tool quirks, known failures>
 
 ## Next
 
-1. <what the next session does first: one sentence, with nothing of what was done>
+1. <what the next session does first: one sentence, nothing of what was done>
 ```
 
-Keep it true: an item goes under "Done and checked" only with its check. Outside
-Git the Where line is the folder alone.
+"Done and checked" holds only what has its check. Outside Git the Where line is the
+folder alone.
 
 ## End with the prompt
+
+First stop what you left running in the background. What has to run on gets a
+line above the prompt, `Stays: <its id> — <why>`.
 
 A session that wrote a note ends its last message with the prompt that starts
 the next one: the last line, alone, in backticks, with the note's full path in
@@ -84,8 +87,8 @@ forward slashes and the whole first next step, never cut with "…":
 
 `Continue from D:/work/shop/docs/dforge/work/2026-05-02-0930-export/handoff.md: phase 3, write the CSV writer's test.`
 
-Nothing comes after it: the owner copies that line. Then stop. A later message of
-the same session, when a background task ends for instance, ends with it again.
+Nothing comes after it. Then stop. A later message of the same session ends
+with it again.
 
 A session asks or hands off, never both. While a question to the owner is open in
 this session, no message carries the prompt: not the one that asks, and not a
