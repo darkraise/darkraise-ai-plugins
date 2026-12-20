@@ -95,12 +95,20 @@ export function isPlan(name, head, isOwn = false) {
   return fieldAt(rows, 'Asked') !== null || headingAt(rows, 'Asked') >= 0 || (isOwn && fieldAt(topOf(rows), 'Approved') !== null);
 }
 
-// The lines that may hold the asks under a label: to a heading or another field, and once a number was read, to an empty line.
+// The lines that may hold the asks under a label: to a heading or another field, and once a number was read, to an empty line that neither an ask nor an indented line follows.
 function underLabel(rows, { at, value }) {
   const out = [value];
   let isStarted = /^\d+\.\s/.test(value) || /\s1\.\s/.test(value);
-  for (const line of rows.slice(at + 1)) {
-    if (line.startsWith('**') || /^#/.test(line) || isField(line) || (isStarted && line.trim() === '')) break;
+  const under = rows.slice(at + 1);
+  // Whether the list is past its last empty line, by the next line that says something, read from the end.
+  let goesOn = false;
+  const isGoing = under.map(() => false);
+  for (let i = under.length - 1; i >= 0; i -= 1) {
+    if (under[i].trim() !== '') goesOn = ASK.test(under[i]) || /^\s/.test(under[i]);
+    isGoing[i] = goesOn;
+  }
+  for (const [i, line] of under.entries()) {
+    if (line.startsWith('**') || /^#/.test(line) || isField(line) || (isStarted && line.trim() === '' && !isGoing[i])) break;
     isStarted ||= ASK.test(line);
     out.push(line);
   }

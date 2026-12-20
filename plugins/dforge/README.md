@@ -337,7 +337,8 @@ line `Stays: <id> — <why>`; what no line names the cockpit stops, and a `dforg
 line says which ran on and which were stopped. When a `Stays:` line names nothing on
 the list, nothing is stopped. The first answer stays the one that counts, also
 through a turn that the end of an agent's command starts; your prompt, your Escape
-and a stop line take its place.
+and a stop line take its place. So does a question, a next step or a hand-off in a
+turn that a command which ran on starts.
 
 A command that runs on is watched and no more: it holds back no next step and no
 Resume, and is not asked about again. One that no call of this conversation, or of

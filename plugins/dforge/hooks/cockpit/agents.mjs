@@ -226,17 +226,23 @@ export function leftoverText(work, now) {
 }
 
 const unmarked = text => withoutControls(String(text)).replace(/[`*]/g, '').replace(/\s+/g, ' ').trim();
-const STAYS = /^[\s>*_`-]*Stays[*_`]*:(.*)$/i;
+const STAYS = /^[\s>*_`-]*(?:\d+[.)][\s*_`]+)?Stays[*_`]*:(.*)$/i;
 // What ends a name, and what parts it from its reason.
-const ENDS = /^(?:$|[\s,:;.()–—])/;
+const ENDS = /^(?:$|[\s,:;.()/–—])/;
 const DASH = /\s[–—-]+\s|[:;]\s/;
+// A line that names nothing: it says so, or it is the form itself, quoted.
+const NAMELESS = /^(?:<(?:(?:its|the|an?)\s)?(?:id|name|command)s?\b[^<>]*>|<\W|[–—-]|(?:none|nothing|n\/a)\b)/i;
 
 // One Stays line's text: the keys it names, why, and the words that name nothing, null when all do.
 function readStays(text, keys) {
   const named = [];
   let rest = text;
+  const keyAt = said => keys.find(one => said.startsWith(one) && ENDS.test(said.slice(one.length)));
+  // The brackets of the form, left round a name.
+  const bare = said => said.replace(/^<([^<>]*)>/, '$1');
   for (;;) {
-    const key = keys.find(one => rest.startsWith(one) && ENDS.test(rest.slice(one.length)));
+    if (keyAt(rest) === undefined) rest = bare(rest);
+    const key = keyAt(rest);
     if (key === undefined) {
       // After a comma, words with no dash behind them are the reason.
       if (named.length > 0 && !DASH.test(rest)) return { named, why: rest, unknown: null };
@@ -248,8 +254,10 @@ function readStays(text, keys) {
     const aside = /^\(([^)]*)\)\s*/.exec(rest);
     if (aside !== null) rest = rest.slice(aside[0].length) || aside[1];
     const next = /^(?:,(?:\s*and\b)?|and\b|&)\s*/.exec(rest);
-    if (next === null) return { named, why: rest, unknown: null };
-    rest = rest.slice(next[0].length);
+    // After another mark, or none, only what is on the list is a name: the rest is the reason.
+    const after = rest.slice(next?.[0].length ?? /^[;/]?\s*/.exec(rest)[0].length);
+    if (next === null && keyAt(after) === undefined && keyAt(bare(after)) === undefined) return { named, why: rest, unknown: null };
+    rest = after;
   }
 }
 
@@ -272,7 +280,7 @@ export function settleLeftover(work, answer, before = '') {
   for (const { row, hasList } of rows) {
     const text = unmarked(STAYS.exec(row)?.[1] ?? '');
     const read = text === '' ? null : readStays(text, keys);
-    if (read === null || (read.named.length === 0 && /^(?:<|[–—-]|(?:none|nothing|n\/a)\b)/i.test(text))) continue;
+    if (read === null || (read.named.length === 0 && NAMELESS.test(text))) continue;
     for (const key of read.named) whys.set(key, nameOf(read.why.replace(/^[\s–—:;.-]+/, '').replace(/[\s.]+$/, '')));
     if (read.unknown !== null && hasList) unknown.push(nameOf(read.unknown));
   }

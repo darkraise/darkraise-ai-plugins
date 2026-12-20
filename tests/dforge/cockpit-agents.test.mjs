@@ -262,6 +262,18 @@ test('leftover: what a Stays line names by its id or its exact name runs on, the
   for (const none of ['Stays: none', 'Stays: nothing.', 'Stays: -', 'A line `Stays: <id> — <why>` keeps one.', 'Stays: <its id> — <why>']) assert.deepEqual(settled(none), { kept: [], stopped: LEFT.map(one => one.id), unknown: [] }, none);
 });
 
+test('leftover: a Stays line that keeps the brackets of its form, a number before it or another mark between its ids still names them', () => {
+  for (const line of ['Stays: <bsa6k8nt7> — it waits for CI', 'Stays: `<bsa6k8nt7>` — it waits for CI', 'Stays: <gh run watch> — it waits for CI', '1. Stays: bsa6k8nt7 — it waits for CI', '2) **Stays:** bsa6k8nt7 — it waits for CI', 'Stays: bsa6k8nt7; it waits for CI']) {
+    assert.deepEqual(settled(line), { kept: [['bsa6k8nt7', 'it waits for CI']], stopped: LEFT.map(one => one.id).filter(id => id !== 'bsa6k8nt7'), unknown: [] }, line);
+  }
+  for (const ids of ['bsa6k8nt7; b77', 'bsa6k8nt7 / b77', 'bsa6k8nt7/b77', 'bsa6k8nt7 b77', '<bsa6k8nt7>, <b77>', '<bsa6k8nt7, b77>']) {
+    const { kept, unknown } = settled(`Stays: ${ids} — both are in use`);
+    assert.deepEqual([kept.map(([id]) => id).sort(), unknown], [['b77', 'bsa6k8nt7'], []], ids);
+  }
+  // Brackets round what is on no list are a name too, not the form's own words.
+  assert.deepEqual(settled('Stays: <bj8o5ngel> — a gate').unknown, ['bj8o5ngel']);
+});
+
 test('leftover: a Stays line that names nothing on the list stops nothing, and says so', () => {
   for (const [answer, unknown] of [
     ['Stays: the render — it runs for hours', ['the render']],
