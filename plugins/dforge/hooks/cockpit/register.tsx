@@ -4,7 +4,7 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, nameOf, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isHeldFile, isJudge, isWatch, keepRunning, nameOf, plainPath, readingJudge, readingWords, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
@@ -25,11 +25,13 @@ import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
 // verification report and the repository. It reads files and asks the engine;
 // it runs no process, and the only files it writes are its claims on handoff
 // notes. Under an answer that left a handoff note and not the prompt to go on
-// with, it shows that prompt. It acts in five cases only: for an auto run the
+// with, it shows that prompt. It acts in seven cases only: for an auto run the
 // owner started it clears the conversation and submits the next prompt; at
 // their Resume it does so once; before its prompt cache expires it wakes an idle
 // session that waits for work, and has one whose owner has not answered hand
-// off; and it holds a shell in the foreground to two minutes.
+// off; it holds a shell in the foreground to two minutes; and while a judge
+// reads the checkout it refuses the session's changes to it, and ends a command
+// of the judge's at its limit.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -882,6 +884,26 @@ async function checkWritten($: any, e: { file_path: string }, next: any): Promis
   return said === null ? called : { ...called, context: [...(called.context ?? []), said] }
 }
 
+/** What refuses a change of the main session's to a file while a judge reads the checkout (plan 2026-12-20-1946-cockpit-bugs, D5); null when it may go in. */
+async function judgeHolds($: any, file: string): Promise<string | null> {
+  const reading = async () => readingJudge(await agentsNow($), await $.clock.now())
+  if ((await reading()) === null) return null
+  // One that died says nothing of its end.
+  await dropEnded($).catch(() => undefined)
+  const judge = await reading()
+  if (judge === null) return null
+  const at = await currentRoot($)
+  const whole = plainPath(/^(?:[A-Za-z]:)?[\\/]/.test(file) ? file : `${slash(await $.session.root())}/${file}`)
+  const real = `${await realOf($, dirOf(whole))}${whole.slice(whole.lastIndexOf('/'))}`
+  return isHeldFile(real, at) ? readingWords(judge) : null
+}
+
+/** A change of a file: the main session's waits for the judge that reads, and goes on to `write` else. */
+async function changeFile($: any, file: string, e: { agentId?: string }, write: () => Promise<any>): Promise<any> {
+  const held = e.agentId === undefined ? await judgeHolds($, file).catch(() => null) : null
+  return held === null ? write() : { deny: held }
+}
+
 /** The owner wrote: what was handed off before that is past. */
 function forgetNotes(): void {
   for (const one of written.values()) one.isNew = false
@@ -1034,19 +1056,35 @@ async function dropEnded($: any): Promise<void> {
 
 type ToolRun = { tool_use_id: string; agentId?: string; command?: string; description?: string }
 
-/** A call that runs: open until it answers, unless a subagent's; one that went to the background names its work. */
+/** A call that runs: open until it answers, unless a subagent's; one that went to the background names its work, but for a judge's, which is stopped there (plan 2026-12-20-1946-cockpit-bugs, D6). */
 async function heardRun<T extends object>($: any, kind: string, e: ToolRun, run: () => Promise<T>): Promise<T> {
   const since = await $.clock.now()
-  if (e.agentId === undefined) openCalls.set(e.tool_use_id, { kind, name: e.command ?? e.description ?? '', since })
+  if (e.agentId === undefined) openCalls.set(e.tool_use_id, { kind, name: kind === 'shell' ? shellName(e) : (e.description ?? ''), since })
   try {
-    const ran = await run()
-    const id = (ran as { result?: { backgroundTaskId?: unknown } }).result?.backgroundTaskId
-    if (typeof id === 'string') beganAt.set(id, since)
+    const ran: { result?: { backgroundTaskId?: unknown }; context?: string[] } & T = await run()
+    const id = ran.result?.backgroundTaskId
+    if (typeof id !== 'string') return ran
+    // Inside the call: once the judge has answered, its command's end would wake it and the session again.
+    if ((await isJudges($, e.agentId)) && (await stopTask($, id))) return { ...ran, context: [...(ran.context ?? []), JUDGE_STOPPED] }
+    beganAt.set(id, since)
     return ran
   } finally {
     openCalls.delete(e.tool_use_id)
   }
 }
+
+/** Whether a call is made by one of dforge's judges. */
+const isJudges = async ($: any, agentId: string | undefined): Promise<boolean> => agentId !== undefined && (await agentsNow($).catch(() => NO_AGENTS)).running.some(one => one.id === agentId && isJudge(one))
+
+/** Stops a background command; false for one that does not run any more. */
+async function stopTask($: any, id: string): Promise<boolean> {
+  const stopped = await $.tool.call({ tool: 'TaskStop', task_id: id }).catch(() => null)
+  return stopped !== null && stopped.deny === undefined && !stopped.isError
+}
+
+/** A background task's name (D8); the engine describes a command with no description by the command itself. */
+const taskName = (one: { command?: string; description: string; name?: string }): string =>
+  one.command === undefined ? (one.name ?? one.description) : shellName(one.description === one.command ? { command: one.command } : one)
 
 /** The background work but the agents, which the mod counts by itself. */
 const otherWork = () => left.filter(one => one.kind !== 'subagent')
@@ -1239,10 +1277,17 @@ let canMove = true
 const REVIEWED_MODES = ['auto', 'plan']
 const HELD = `dforge: a command in the foreground is held to 2 minutes, so that it does not block the session. Send it again with a timeout of ${HOLD_MS} at most: one that runs longer is moved to the background, goes on there, and you are told when it ends. Or run it in the background from the start.`
 
+const JUDGE_LIMIT = `dforge: a judge's command runs in the foreground, for two minutes at most. Send it again with a timeout of ${HOLD_MS} at most and nothing in the background, and search only in the folders your prompt names.`
+const JUDGE_STOPPED = 'dforge: this command reached its limit and was stopped; nothing of it runs any more, and no word of it will come. Narrow it: search only in the folders your prompt names.'
+
 type ShellCall = { agentId?: string; timeout?: number; run_in_background?: boolean }
 
-/** A shell call of the main agent that asks for more goes out with two minutes; the host then moves it to the background. */
+/** A shell call of the main agent that asks for more goes out with two minutes; the host then moves it to the background. A judge's is refused (plan 2026-12-20-1946-cockpit-bugs, D6). */
 async function holdShell($: any, e: ShellCall, next: (e: any) => Promise<any>): Promise<any> {
+  if (await isJudges($, e.agentId)) {
+    const limit = e.timeout ?? Number(await $.env.get('BASH_DEFAULT_TIMEOUT_MS'))
+    return e.run_in_background || limit > HOLD_MS ? { deny: JUDGE_LIMIT } : next(e)
+  }
   const isLong = e.agentId === undefined && !e.run_in_background && e.timeout !== undefined && e.timeout > HOLD_MS
   if (!isLong || !isInteractive || !canMove || (await $.env.get('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'))) return next(e)
   if (REVIEWED_MODES.includes((await permissionMode($)) ?? '')) return { deny: HELD }
@@ -4142,8 +4187,9 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'PowerShell' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
 
-  on('tool.call', { tool: 'Write' }, ($, e, next) => checkWritten($, e, next))
-  on('tool.call', { tool: 'Edit' }, ($, e, next) => checkWritten($, e, next))
+  on('tool.call', { tool: 'Write' }, ($, e, next) => changeFile($, e.file_path, e, () => checkWritten($, e, next)))
+  on('tool.call', { tool: 'Edit' }, ($, e, next) => changeFile($, e.file_path, e, () => checkWritten($, e, next)))
+  on('tool.call', { tool: 'NotebookEdit' }, ($, e, next) => changeFile($, e.notebook_path, e, () => next(e)))
 
   // A compaction of the main conversation that stands (not a precompute, not
   // a skip) forgets the note.
@@ -4184,7 +4230,7 @@ export const register: Register = on => {
     const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
     beganAt.clear()
     for (const [id, since] of began) beganAt.set(id, since)
-    left = tasks.map(one => ({ id: one.id, kind: one.type, name: one.command ?? one.name ?? one.description, since: beganAt.get(one.id) ?? now }))
+    left = tasks.map(one => ({ id: one.id, kind: one.type, name: taskName(one), since: beganAt.get(one.id) ?? now }))
     return next(e)
   }).catch(($, e, next) => next(e))
 

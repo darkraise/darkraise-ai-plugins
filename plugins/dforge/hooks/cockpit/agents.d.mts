@@ -14,6 +14,11 @@ export function endAgent(agents: Agents, id: string): Agents
 export function keepRunning(agents: Agents, list: readonly { id: string; status: string }[], askedAt: number): Agents
 export function agentTotals(agents: Agents): AgentTotals
 export function nameOf(text: string): string
+export function isJudge(agent: { type: string }): boolean
+export function readingJudge(agents: Agents, now: number): CockpitAgents['running'][number] | null
+export function plainPath(path: string): string
+export function isHeldFile(path: string, root: string): boolean
+export function readingWords(judge: { type: string }): string
 export function shellName(run: { description?: string; command?: string }): string
 /** A background command of this conversation or run, as it is listed at a hand-off (plan 2026-12-20-1946-cockpit-bugs, D7). */
 export type Leftover = { id: string; name: string; since: number }

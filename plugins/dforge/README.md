@@ -177,7 +177,7 @@ On Claude Code, dforge has a pane over the work in hand. It only reads, except
 for a [Resume](#resume) you press, an [auto run](#auto-run) you start and [three things it does by
 itself](#long-waits) while the session waits: it keeps the prompt cache, it has
 the session hand off when you leave a question open, and it holds a shell in the
-foreground to two minutes.
+foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -197,8 +197,9 @@ While the session waits, a row under the header says for what and for how long:
 for a shell, an agent or other work in the background once the turn is over, or
 in a turn for a command or an agent that has run in the foreground for ten
 seconds. With several, the three that wait longest get a row each. It shows with
-every card folded, and not while Claude Code asks you something. The command's
-text is drawn and never stored. What only watches, such as the comments on an
+every card folded, and not while Claude Code asks you something. A command goes
+by the description given with it, else by its program and first words, as in
+`gh run watch`; that is drawn and never stored. What only watches, such as the comments on an
 artifact, is no work: it has a dim `watching` row of its own, and neither the
 wake-ups below nor an auto run wait for it.
 
@@ -311,6 +312,19 @@ interactive session, with the pane open or closed. None has a switch.
   auto and plan mode, where a changed call is refused, the model is told to send
   it again itself. Subagents keep their limits, and so does everyone where
   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is set.
+
+### While a judge reads
+
+Two rules hold while one of dforge's judges works, in every session and with no
+switch.
+
+- **The files stay.** The session's own Write, Edit and NotebookEdit are refused
+  in the whole checkout, but for a work's `evidence/`, until the judge has
+  answered or is gone, 45 minutes at most. A change made with a shell command is
+  not caught.
+- **Its commands end.** A judge's command in the background, or one that asks for
+  more than two minutes, is refused. One that reaches its limit is stopped at
+  once, and the judge is told.
 
 ### Auto run
 

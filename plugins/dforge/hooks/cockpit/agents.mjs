@@ -3,6 +3,7 @@
 // prompt cache expires: it is woken while work runs, and hands off when its
 // owner has not answered. Pure.
 import { duration, withoutControls } from './meter.mjs';
+import { folderKey } from './model.mjs';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -181,6 +182,36 @@ export function shellName({ description, command }) {
   const programs = commandsIn(String(command ?? '').slice(0, READ)).map(fromProgram).filter(words => words.length > 0 && !ASIDE.has(words[0].toLowerCase()));
   return nameOf(programs.length === 0 ? (command ?? '') : wordsOf(programs[0]).join(' ')) || 'a background command';
 }
+
+// ---- A judge at work (plan 2026-12-20-1946-cockpit-bugs, D5, D6) ----
+
+// How long after its start a judge holds the files at most.
+const JUDGE_MS = 45 * MINUTE;
+
+/** Whether an agent is one of dforge's judges. */
+export const isJudge = agent => /^dforge[:]judge-/.test(agent.type);
+
+/** The judge that reads the checkout now, the one that started first; null for none. */
+export const readingJudge = (agents, now) => agents.running.find(one => isJudge(one) && now - one.startedAt < JUDGE_MS) ?? null;
+
+/** A whole path with its `.` and `..` taken out. */
+export function plainPath(path) {
+  const parts = [];
+  for (const part of path.replace(/\\/g, '/').split('/')) {
+    if (part === '..' && parts.length > 1) parts.pop();
+    else if (part !== '.' && part !== '..') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+/** Whether a file has to stay as it is while a judge reads the checkout at `root`: all of it but a work's `evidence/`. */
+export function isHeldFile(path, root) {
+  const [file, folder] = [folderKey(path), `${folderKey(root)}/`];
+  return file.startsWith(folder) && !/^docs\/dforge\/(?:.+\/)?evidence\//.test(file.slice(folder.length));
+}
+
+/** What the session reads when it would change such a file. */
+export const readingWords = judge => `dforge: ${judge.type.replace(/^dforge:/, '')} still reads this checkout. Change nothing in it until it has answered; evidence/ is free.`;
 
 // ---- What is left running at a hand-off, a stop or a report (plan 2026-12-20-1946-cockpit-bugs, D7) ----
 

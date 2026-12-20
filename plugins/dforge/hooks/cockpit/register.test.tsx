@@ -135,6 +135,9 @@ type World = {
   /** The calls as they reach their tool, and what each answers at once; null leaves one in the foreground open. */
   ran: { tool: string; timeout: unknown }[]
   shellAnswer: Record<string, unknown> | null
+  /** The background tasks the mod stopped, and whether the engine refuses to. */
+  killed: string[]
+  failKill: boolean
   /** What a tool changes as it runs, once; and what a Write or an Edit answers. */
   onRun: (() => void) | null
   writeAnswer: Record<string, unknown>
@@ -345,6 +348,8 @@ function world(on: any, given: Given = {}): World {
     life: 60,
     ran: [],
     shellAnswer: null,
+    killed: [],
+    failKill: false,
     onRun: null,
     writeAnswer: { result: {} },
     snapshot: null,
@@ -415,7 +420,12 @@ function world(on: any, given: Given = {}): World {
       return e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result })))
     })
   }
-  for (const tool of ['Write', 'Edit', 'Read']) {
+  on('tool.run', { tool: 'TaskStop' }, (_: unknown, e: any) => {
+    if (w.failKill) return { isError: true, result: `Error: Task ${e.task_id} is not running (status: completed)` }
+    w.killed.push(e.task_id)
+    return { result: { task_id: e.task_id } }
+  })
+  for (const tool of ['Write', 'Edit', 'NotebookEdit', 'Read']) {
     on('tool.run', { tool }, () => {
       runs()
       return w.writeAnswer
@@ -1156,6 +1166,8 @@ async function ends($: any, w: World, id: string, reason = 'answer') {
   await turnEnd($, { ...TURN, agentId: id, reason, isAborted: reason === 'aborted' })
 }
 const background = (id: string, command: string) => ({ id, type: 'shell', status: 'running', description: command, command })
+/** A command given with a description, as the engine lists it. */
+const described = (id: string, description: string, command = 'npm run all') => ({ ...background(id, command), description })
 /** A main turn that leaves `tasks` running. */
 async function leaves($: any, w: World, tasks: unknown[]) {
   await stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
@@ -1191,7 +1203,7 @@ for (const surface of SURFACES) {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     w.stored.collapsed = [...CARD_KEYS]
     await start($, surface)
-    await leaves($, w, [background('b1', 'node scripts/test-all.mjs')])
+    await leaves($, w, [described('b1', 'node scripts/test-all.mjs')])
     await w.clock.advance(200_000)
     await expectState($, surface, 'W1')
   })
@@ -1213,7 +1225,7 @@ for (const surface of SURFACES) {
   test(`W4 on ${surface}: woken once to keep the cache`, LONG, async ($, on) => {
     const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     await start($, surface, true)
-    const work = [background('b1', 'node scripts/test-all.mjs')]
+    const work = [described('b1', 'node scripts/test-all.mjs')]
     await leaves($, w, work)
     await w.clock.advance(50 * 60_000)
     await leaves($, w, work)
@@ -2507,7 +2519,7 @@ test("waiting: a command's text is never stored", async ($, on) => {
   const pane = await opened($)
   await leaves($, w, [background('b1', 'deploy --token s3cret')])
   await w.clock.advance(5000)
-  expect((await waitText(pane)).join('')).toContain('deploy --token s3cret')
+  expect((await waitText(pane)).join('')).toContain('deploy s3cret')
   expect(JSON.stringify([w.stored, w.agentSets, w.tokenSets])).not.toContain('s3cret')
   // The one value that holds it is the session's own: no write of it lasts.
   expect(JSON.stringify(w.waitingSets)).toContain('s3cret')
@@ -4059,7 +4071,7 @@ test('watch: it is no wait in the pane, and the handoff row shows beside it; a C
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI, WATCH] } as any)
   await turnSays($, `Handed off: ${NOTE}.`)
   await w.clock.advance(1000)
-  expect([await waitText(pane), w.said()]).toEqual([['◷ waiting 0s · monitor: gh run watch 1'], []])
+  expect([await waitText(pane), w.said()]).toEqual([['◷ waiting 0s · monitor: the CI run'], []])
   await mainStep($)
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
   await turnSays($, 'The CI run is green.')
@@ -7564,7 +7576,7 @@ test('watch: the watching row under the header, in a turn too and past a clear, 
   expect(await row()).toBe(null)
   await leaves($, w, [WATCH, CI])
   await w.clock.advance(1000)
-  expect([await row(), await waitText(pane)]).toEqual([[['◦ watching: comments on an artifact', 'd']], ['◷ waiting 0s · monitor: gh run watch 1']])
+  expect([await row(), await waitText(pane)]).toEqual([[['◦ watching: comments on an artifact', 'd']], ['◷ waiting 0s · monitor: the CI run']])
   await leaves($, w, [WATCH])
   await mainStep($)
   await w.clock.advance(1000)
@@ -8184,4 +8196,135 @@ test('finding: after a Resume from the list Plans shows the plan that goes on', 
   expect([w.clears, await first()]).toEqual([1, 'Studio roadmap'])
   // Kept for the checkout, as a plan that you pick is.
   expect(w.stored.plans).toEqual({ '/repo': PIECE_PLAN })
+})
+
+// ---- A judge at work (plan 2026-12-20-1946-cockpit-bugs, D5, D6), and a command's name (D8) ----
+
+const READS = 'dforge: judge-fable still reads this checkout. Change nothing in it until it has answered; evidence/ is free.'
+const JUDGE_LIMIT = `dforge: a judge's command runs in the foreground, for two minutes at most. Send it again with a timeout of 120000 at most and nothing in the background, and search only in the folders your prompt names.`
+const JUDGE_STOPPED = 'dforge: this command reached its limit and was stopped; nothing of it runs any more, and no word of it will come. Narrow it: search only in the folders your prompt names.'
+const judges = ($: any, w: World, id = 'j', type = 'dforge:judge-fable') => spawns($, w, id, 'Review the plan', type)
+/** What refuses a change of `path`, or undefined when it goes in. */
+async function changes($: any, path: string, over: Record<string, unknown> = {}): Promise<string | undefined> {
+  const file = over.tool === 'NotebookEdit' ? { notebook_path: path, new_source: 'x' } : { file_path: path, old_string: 'a', new_string: 'b' }
+  return (await $.tool.call({ tool: 'Edit', tool_use_id: `c${(stepNo += 1)}`, ...file, ...over })).deny
+}
+
+test('judge: the files stay while one reads, in the whole checkout but for evidence/', async ($, on) => {
+  const w = await closedSession($, on)
+  expect(await changes($, `/repo/${D1}`)).toBe(undefined)
+  await judges($, w)
+  await w.clock.advance(1000)
+  for (const path of [`/repo/${D1}`, '/repo/src/a.ts', 'src/a.ts', '/repo/evidence/a.md', '/repo/docs/dforge/work/x/evidence/../plan.md']) expect([path, await changes($, path)]).toEqual([path, READS])
+  expect(await changes($, '/repo/src/a.ts', { tool: 'Write', content: 'x' })).toBe(READS)
+  expect(await changes($, '/repo/src/a.ipynb', { tool: 'NotebookEdit' })).toBe(READS)
+  // These it does not read, and another agent's work is its own.
+  for (const path of ['/repo/docs/dforge/work/x/evidence/panel.md', '/repo/docs/dforge/work/x/evidence/drive/a.mjs', '/tmp/notes.md', '/repository/a.ts']) expect([path, await changes($, path)]).toEqual([path, undefined])
+  expect(await changes($, '/repo/src/a.ts', { agentId: 'b' })).toBe(undefined)
+})
+
+test('judge: the files stay until the last one has answered; another agent holds nothing', async ($, on) => {
+  const w = await closedSession($, on)
+  await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
+  await judges($, w, 'n', 'judge-fable')
+  await w.clock.advance(1000)
+  expect(await changes($, '/repo/a.ts')).toBe(undefined)
+  await judges($, w, 'j')
+  await judges($, w, 'k', 'dforge:judge-opus')
+  await w.clock.advance(1000)
+  expect(await changes($, '/repo/a.ts')).toBe(READS)
+  await ends($, w, 'j')
+  expect(await changes($, '/repo/a.ts')).toBe(READS.replace('fable', 'opus'))
+  await ends($, w, 'k', 'aborted')
+  expect(await changes($, '/repo/a.ts')).toBe(undefined)
+  // Asked again, it reads again.
+  await spawns($, w, 'j', 'Review the plan', 'dforge:judge-fable', { resume: { agentId: 'j' } })
+  expect(await changes($, '/repo/a.ts')).toBe(READS)
+})
+
+test('judge: the files stay no longer than it lives, whatever was heard of its end', async ($, on) => {
+  const w = await closedSession($, on)
+  await judges($, w)
+  await w.clock.advance(1000)
+  expect(await changes($, '/repo/a.ts')).toBe(READS)
+  w.agents = []
+  expect(await changes($, '/repo/a.ts')).toBe(undefined)
+})
+
+test('judge: the files stay for 45 minutes at most', LONG, async ($, on) => {
+  const w = await closedSession($, on)
+  await judges($, w)
+  await w.clock.advance(45 * MINUTE - 1000)
+  expect(await changes($, '/repo/a.ts')).toBe(READS)
+  await w.clock.advance(1000)
+  expect(await changes($, '/repo/a.ts')).toBe(undefined)
+})
+
+test("judge: its command in the background, or for more than two minutes, is refused; another agent's is not", async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE })
+  await judges($, w)
+  await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
+  for (const tool of ['Bash', 'PowerShell']) {
+    expect((await shell($, { tool, agentId: 'j', command: 'sleep 300', run_in_background: true, timeout: undefined })).deny).toBe(JUDGE_LIMIT)
+    expect((await shell($, { tool, agentId: 'j', timeout: 120_001 })).deny).toBe(JUDGE_LIMIT)
+  }
+  expect(w.ran).toEqual([])
+  await shell($, { agentId: 'j', timeout: 120_000 })
+  await shell($, { agentId: 'j', timeout: undefined })
+  await shell($, { agentId: 'a' })
+  await shell($, { agentId: 'a', run_in_background: true })
+  expect(w.ran.map(one => one.timeout)).toEqual([120_000, undefined, 600_000, 600_000])
+})
+
+test("judge: a command that names no limit is refused where the host's own is longer", async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, env: { HOME, CLAUDE_CONFIG_DIR: '', BASH_DEFAULT_TIMEOUT_MS: '600000' } })
+  await judges($, w)
+  expect((await shell($, { agentId: 'j', timeout: undefined })).deny).toBe(JUDGE_LIMIT)
+  expect((await shell($, { agentId: 'j', timeout: 60_000 })).deny).toBe(undefined)
+})
+
+test("judge: a command that reaches its limit is stopped at once and it is told; another agent's goes on", async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: { result: { backgroundTaskId: 'b7' } } })
+  await judges($, w)
+  await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
+  // What a hook here adds is in no `$.tool.call` of the kit's, so the run itself is asked.
+  const told = async (over: Record<string, unknown>) => ((await $.tool.run({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: 'find / -name x', timeout: 60_000, ...over })) as any).context ?? []
+  expect([await told({ agentId: 'j' }), w.killed]).toEqual([[JUDGE_STOPPED], ['b7']])
+  expect([await told({ agentId: 'j', tool: 'PowerShell' }), w.killed]).toEqual([[JUDGE_STOPPED], ['b7', 'b7']])
+  expect([await told({ agentId: 'a' }), await told({}), w.killed.length]).toEqual([[], [], 2])
+  // It ended by itself meanwhile: its own word of that comes.
+  w.failKill = true
+  expect(await told({ agentId: 'j' })).toEqual([])
+})
+
+const CI_WATCH = 'cd /d/x && FOO=1 timeout 45m gh run watch 12'
+
+test('name: the waiting row names a command by the description given with it, else by its program and first words', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const row = async (tasks: unknown[]) => {
+    await leaves($, w, tasks)
+    await w.clock.advance(1000)
+    return (await waitText(pane))[0]!.replace(/^◷ waiting \S+ · /, '')
+  }
+  expect(await row([described('b1', 'Run the plugin tests')])).toBe('shell: Run the plugin tests')
+  expect(await row([background('b2', CI_WATCH)])).toBe('shell: gh run watch')
+  expect(await row([described('b3', '', CI_WATCH)])).toBe('shell: gh run watch')
+  expect(await row([{ id: 'm1', type: 'monitor', status: 'running', description: 'CI of the branch' }])).toBe('monitor: CI of the branch')
+})
+
+test('name: a call in the foreground is named so too', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await mainStep($)
+  const named = $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'node ptest.mjs 20', description: 'Run the plugin tests' } as any)
+  await w.clock.advance(11_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: Run the plugin tests'])
+  w.finish['node ptest.mjs 20']!()
+  await named
+  const bare = $.tool.run({ tool: 'PowerShell', tool_use_id: 'u2', command: CI_WATCH } as any)
+  await w.clock.advance(11_000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: gh run watch'])
+  w.finish[CI_WATCH]!()
+  await bare
 })
