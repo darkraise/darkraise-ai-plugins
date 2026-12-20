@@ -1437,15 +1437,28 @@ test("finding: Verify's prompt for the next part names it", () => {
 
 test('skills: a phase is sized by what it reads (D1)', () => {
   const phases = flatText('skills/planning/SKILL.md').match(/- \*\*Phases\.\*\*.*?(?= - \*\*)/)[0];
-  assert.match(phases, /the text it has to read, 1 KB as 1k tokens/);
-  assert.match(phases, /over 15% of the window \(150 KB on 1M, 30 KB on 200k\) split it/);
+  assert.match(phases, /the text it has to read, 1 KB as 2k tokens/);
+  assert.match(phases, /over 15% of the window \(75 KB on 1M, 15 KB on 200k\) split it/);
   const template = read('skills/planning/plan-template.md');
   assert.match(template, /^Delivers: asked <n>, … · Changes: <files or areas> · about <n> KB to read$/m);
-  assert.match(template.replace(/\s+/g, ' '), /the files, or the parts of them, that the phase reads and changes/);
+  assert.match(template.replace(/\s+/g, ' '), /the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens/);
   const feasibility = flatText('skills/planning/panel.md').split('## feasibility')[1].split(' ## ')[0];
   assert.match(feasibility, /Add up the files it names/);
-  assert.match(feasibility, /over 150 KB on a 1M window, 30 KB on 200k, it has to be split/);
+  assert.match(feasibility, /over 75 KB on a 1M window, 15 KB on 200k, it has to be split/);
   assert.match(flatText('skills/using-dforge/SKILL.md'), /\*\*Read a big file in the parts you need\*\*, and not again what is already in the conversation/);
+});
+
+test('the README says where a session ends, what stops a run, and what a dropped idea leaves', () => {
+  const readme = flatText('README.md');
+  assert.match(readme, /each ending with a handoff note next to the plan, at a phase boundary or, far past the budget, inside a phase/);
+  inOrder(readme.split('It stops when a session needs something only you have')[1].split('After each of the first four errors')[0], [
+    'after two sessions in a row that finish no phase, leaving out those told to stop inside one',
+    'after two told so that wrote nothing',
+    'when one phase has filled three sessions',
+    'at a second note in one session that lacks something',
+    'after three Verify sessions without the report',
+  ]);
+  assert.match(readme, /or with "not worth building": a `design\.md` there is by then stays, marked dropped with the reason/);
 });
 
 test('skills: a build stops inside a phase only far past the budget (D4)', () => {

@@ -31,8 +31,8 @@ dforge:game-development-studio before the acceptance lines.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
 - **Phases.** In build order. Each names the files it changes, its closing check,
-  of a minute at most, and the text it has to read, 1 KB as 1k tokens: over 15%
-  of the window (150 KB on 1M, 30 KB on 200k) split it. A phase for the owner to
+  of a minute at most, and the text it has to read, 1 KB as 2k tokens: over 15%
+  of the window (75 KB on 1M, 15 KB on 200k) split it. A phase for the owner to
   try the product takes [try-it.md](../using-dforge/try-it.md).
 - **Sessions.** Group the phases into sessions, each ended by a handoff note;
   Verify often has its own. On Claude Code phases are
