@@ -4431,7 +4431,8 @@ let writing: Writing | null = null
 let lacking: NoteGap[] | null = null
 const WRITING = 'a handoff is being written.'
 const NOT_HANDED = 'not handed off'
-const notHanded = ($: any, why: string): void => say($, `${NOT_HANDED}: ${why}`)
+/** A second press while the note is written is no refusal of the first: it hears that alone. */
+const notHanded = ($: any, why: string): void => say($, why === WRITING ? why : `${NOT_HANDED}: ${why}`)
 
 /** Draws what Context says of a hand-off: the plan is looked at past the budget alone. */
 async function showHand($: any): Promise<void> {
@@ -4954,6 +4955,7 @@ export const register: Register = on => {
     if (args === 'handoff') {
       if (!isTerminal) return { text: ONLY_TERMINAL }
       const why = await pressHand($).catch(() => STORE_BUSY)
+      if (why === WRITING) return { text: 'A handoff is being written.' }
       return { text: why === null ? 'The session writes its note, then goes on from it in a cleared conversation.' : `Not handed off: ${why}` }
     }
     if (/^run\b/.test(args) && writing !== null) return { text: `Auto run not started: ${WRITING}` }
