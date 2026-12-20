@@ -8969,7 +8969,7 @@ test('phase end: a mark made by a shell counts as well, by the whole path or fro
   expect(context.length).toBe(1)
   expect((await buildsPhase($, w, 4, 61_000, 66_000, text, bash('sed -i s/x/y/ plan.md'))).context).toEqual([tooBig('66k', '20k', '70k')])
   await buildsPhase($, w, 4, 10_000, 60_000, text, bash(`sed ${PIECE_PLAN}`, { agentId: 'a' }))
-  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true }, 4: { tokens: 5000, done: true } } }])
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true }, 4: { tokens: 6000, done: true } } }])
 })
 
 test('size: a phase built over two sessions is kept with the sum of both, each from where it took it up', async ($, on) => {
@@ -8989,6 +8989,36 @@ test('size: a phase built over two sessions is kept with the sum of both, each f
   w.tokens = 35_000
   await edits($, w, PIECE_PLAN, DONE_TOO(3, PIECE_TEXT))
   expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 40_000, done: true } } }])
+})
+
+test('size: what is read between two phases is the next one\'s, marked before the reading or after it', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { text, context } = await buildsPhase($, w, 3, 40_000, 45_000)
+  expect(context).toEqual([])
+  // Its files read first, then the mark.
+  const after = await buildsPhase($, w, 4, 57_000, 59_000, text)
+  expect(after.context).toEqual([tooBig('59k', '14k', '70k')])
+  expect(sizesOf(w)[0].phases).toEqual({ 3: { tokens: 5000, done: true }, 4: { tokens: 14_000, done: true } })
+})
+
+test('size: a phase marked done alone, never as being built, is counted from the end of the one before it', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { text } = await buildsPhase($, w, 3, 40_000, 45_000)
+  w.tokens = 57_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(4, text))
+  expect(sizesOf(w)[0].phases[4]).toEqual({ tokens: 12_000, done: true })
+})
+
+test('size: after a compaction between two phases the next one is counted from its mark', async ($, on) => {
+  const w = await onPiece($, on)
+  const { text } = await buildsPhase($, w, 3, 40_000, 45_000)
+  await compacts($)
+  w.tokens = 50_000
+  await mainStep($)
+  await buildsPhase($, w, 4, 50_000, 52_000, text)
+  expect(sizesOf(w)[0].phases[4]).toEqual({ tokens: 2000, done: true })
 })
 
 test('size: a compaction inside a phase loses none of what came before it', async ($, on) => {
@@ -9182,7 +9212,7 @@ test('cut: a run stopped inside a phase goes on, and the next session hears wher
   })
   expect(w.said().at(-1)).toBe(stopInside('91k', '70k'))
   expect([w.clears, record(w).state, record(w).still, record(w).idle, record(w).cuts]).toEqual([2, 'running', undefined, undefined, { phase: 3, n: 1 }])
-  expect(prompts(w).at(-1)).toBe([NEXT_PROMPT, OWNERS, `${STARTS_INSIDE('phase 3')} Its uncommitted files: src/b.ts, src/d.ts, src/n.ipynb.`, NOT_KNOWN('src/c.ts')].join('\n'))
+  expect(prompts(w).at(-1)).toBe([NEXT_PROMPT, OWNERS, `${STARTS_INSIDE('phase 3')} Its uncommitted files, beside the plan's own: src/b.ts, src/d.ts, src/n.ipynb.`, NOT_KNOWN('src/c.ts')].join('\n'))
   // What that session left is the run's in the next one too, though only this one wrote it.
   await cutTurn($, w, async () => void (await edits($, w, 'src/e.ts', 'mine')))
   w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts')
@@ -9241,7 +9271,7 @@ test('cut: in Verify it says so and counts as one of its three; at a phase\'s en
     await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
     expect([record(w).state, record(w).after]).toEqual(['running', after])
   }
-  expect(prompts(w).at(-1)).toBe(`${NEXT_PROMPT}\n${STARTS_INSIDE('Verify')} It left no uncommitted file that is surely its own.`)
+  expect(prompts(w).at(-1)).toBe(`${NEXT_PROMPT}\n${STARTS_INSIDE('Verify')} Beside the plan's own files it left no uncommitted file that is surely its own.`)
   await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
   expect([record(w).state, record(w).why]).toEqual(['stopped', 'verify'])
 })
@@ -9265,7 +9295,7 @@ test('cut: a lacking note is told of there too, and the mended one goes on insid
   expect([w.clears, prompts(w).at(-1), record(w).cuts]).toEqual([2, MEND(NAMES_FILE('src/b.ts')), { phase: 3, n: 1 }])
   await turn($, w, READY, 'answer', () => writesWhole(w))
   expect([w.clears, record(w).cuts]).toEqual([3, { phase: 3, n: 2 }])
-  expect(prompts(w).at(-1)).toContain('Its uncommitted files: src/b.ts.')
+  expect(prompts(w).at(-1)).toContain("Its uncommitted files, beside the plan's own: src/b.ts.")
 })
 
 test('cut: what a stopped session of the run left is the run\'s too, once the one after Go on is cut', async ($, on) => {

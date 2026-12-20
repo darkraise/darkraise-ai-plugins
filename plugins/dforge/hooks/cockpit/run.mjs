@@ -430,7 +430,7 @@ function cutRows({ state, cutFiles: { phase, ours, unknown } }) {
   // A later session of the run stopped since: what it left is told below.
   if (state === 'stopped') return notKnown;
   const start = `You start inside ${phase === null ? 'Verify' : `phase ${phase}`}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`;
-  return [`${start} ${ours.length === 0 ? 'It left no uncommitted file that is surely its own.' : `Its uncommitted files: ${listed(ours)}.`}`, ...notKnown];
+  return [`${start} ${ours.length === 0 ? "Beside the plan's own files it left no uncommitted file that is surely its own." : `Its uncommitted files, beside the plan's own: ${listed(ours)}.`}`, ...notKnown];
 }
 
 const SESSION_DONE = "The owner went on after the stop this run's last session asked for: what it asked of them is done.";

@@ -35,10 +35,10 @@ result. If it had a design, set its status (dforge:brainstorming).
   at a time.
 - **Read a big file in the parts you need**, and not again what is already in the
   conversation: reading fills most of a session.
-- **Mark the phase you start.** End its heading in the plan with
+- **Mark the phase you start**, before you read for it: end its heading with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
-  committed by itself. Uncommitted changes in the checkout at that moment are
-  the owner's: name them in the plan's Log as `Owner's files: <paths>`.
+  committed by itself. Uncommitted changes at that moment are the owner's:
+  name them in the plan's Log as `Owner's files: <paths>`.
 - **Phases in parallel.** On Claude Code a group `in parallel` is built in
   order, phase by phase, and the plan's Log says so; elsewhere as
   [parallel.md](parallel.md) says: an agent a phase, each in its own worktree,
