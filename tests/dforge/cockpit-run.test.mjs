@@ -825,7 +825,7 @@ test('background: Where and run <plan> — the line: the worktree, the piece, th
   // run <plan>: a plan's path, either layout; anything else is no run of a plan.
   assert.equal(runPlanOf(`run ${BG_PLAN}`), BG_PLAN);
   assert.equal(runPlanOf(`run  '${PLAN}'`), PLAN);
-  assert.equal(runPlanOf('run D:\\work\\shop\\docs\\dforge\\work\\2026-12-19-1400-export\\plan.md'), BG_PLAN);
+  assert.equal(runPlanOf('run D:\\work\\shop\\docs\\dforge\\work\\2026-12-19-1400-export\\plan.md'), `D:/work/shop/${BG_PLAN}`);
   for (const args of ['run', 'settings', 'stop', '']) assert.equal(runPlanOf(args), undefined, args);
   assert.equal(runPlanOf('run notes.md'), null);
 });
@@ -1251,4 +1251,15 @@ test('leftover: of the answers a held turn gave, the first ending counts, and a 
     ['The report is written. Merge it?', PLAIN, 'The report is written. Merge it?'],
     ['The report is written.', STOP, STOP],
   ]) assert.equal(endingOf(first, second), judged, `${first} / ${second}`);
+});
+
+test("record: a run whose plan was closed while its turn ran is over, whatever the turn ended with; a report finishes it first (D4)", () => {
+  for (const over of [{ answer: READY }, { answer: 'Auto run stopped: it needs the key.' }, { reason: 'error' }, { reason: 'aborted' }, {}]) assert.deepEqual(decide(run(), seen({ ...over, isClosed: true })), { act: 'over' });
+  assert.deepEqual(decide(run(), seen({ isClosed: true, hasReport: true })), { act: 'finish' });
+});
+
+test("path: a start dialog for another checkout's plan goes back with that folder's name (D10)", () => {
+  const folder = '/work/other';
+  const sent = checkQuestion(dialog({ question: `How should ${folder}/${PLAN} be built?`, where: null }), { ...FACTS, folder });
+  assert.ok(sent.deny.includes(`Auto run cannot start: ${folder}/${PLAN} belongs to ${folder}: start it there.`), sent.deny);
 });

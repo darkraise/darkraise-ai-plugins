@@ -190,6 +190,8 @@ function onward(run, seen) {
  */
 export function decide(run, seen) {
   if (seen.hasReport) return { act: 'finish' };
+  // The owner closed its plan while the turn ran (plan 2026-12-20-1946-cockpit-bugs, D4).
+  if (seen.isClosed) return { act: 'over' };
   if (seen.reason === 'aborted') return { act: 'stop', kind: 'interrupted' };
   if (seen.reason === 'refusal') return { act: 'stop', kind: 'refused' };
   // A step stopped by a full window, or a request refused at 95 % of it (D8, F5).
@@ -470,12 +472,12 @@ export function backgroundWords({ mainRoot, plan, mode, profile }) {
   return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
 }
 
-/** `/dforge:cockpit run <plan>`'s plan (D5): undefined for other words, null for a path that is no plan's. */
+/** `/dforge:cockpit run <plan>`'s plan (D5), its path as it was written: planAt says whose it is. Undefined for other words, null for a path that is no plan's. */
 export function runPlanOf(args) {
   const found = /^run\s+(.+)$/s.exec(String(args ?? '').trim());
   if (found === null) return undefined;
   const path = found[1].trim().replace(/^(['"`])(.*)\1$/, '$2').replace(/\\/g, '/');
-  return PLAN_PATH.exec(path)?.[1] ?? null;
+  return PLAN_PATH.test(path) ? path : null;
 }
 
 export function missedPick(input, result) {
@@ -720,7 +722,8 @@ export function checkQuestion(input, facts, denials = 0) {
   if (facts.approved === null) return sentBack(`${path} is not approved: write its **Approved:** line first, then ask it again.`);
   const offered = labelsIn(input);
   const offers = label => offered.has(label);
-  const noBuild = cannotBuild({ ...facts, path, blocker: null });
+  const { folder = null } = facts;
+  const noBuild = folder === null ? cannotBuild({ ...facts, path, blocker: null }) : elsewhereWords(`${slashed(folder)}/${path}`, folder);
   const noRun = noBuild ?? (facts.hasReport ? 'It has a report.' : facts.aside ? null : cannotRun({ ...facts, path, isTerminal: true, blocker: null }));
   const inTheWay = noBuild !== null ? null : facts.blocker !== null ? `"${withoutControls(facts.blocker)}" is being built in this checkout.` : facts.liveElsewhere !== null ? `An auto run of "${withoutControls(facts.liveElsewhere)}" is on in another session in this checkout.` : null;
   const startsAny = offers('Auto run') || offers('New session');

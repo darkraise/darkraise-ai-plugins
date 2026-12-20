@@ -213,11 +213,17 @@ folded card warns. A progress bar goes from blue to green, and every state also
 has its own glyph or word. The pane never holds the session: it reads after a
 turn has ended and beside the model's requests.
 
+When a session writes a `plan.md`, a `design.md` or a `verify.md`, it is told
+once which lines the cockpit does not read, each with its right form; nothing is
+refused. The card shows those of a plan with `×`.
+
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
 asked item done and checked and every gate passed, and the cockpit no longer
-shows it; only while its auto run goes on, or is stopped and not dismissed, does
-it stay. With no open plan the card says `No plan.` For a plan built on another
+shows it; only while its auto run goes on does it stay. A stopped run whose plan
+is closed or has a report that can be read goes by itself, a finished one once
+its plan is closed, and a `dforge:` line says so; a run that goes on ends with
+its turn when you close its plan. With no open plan the card says `No plan.` For a plan built on another
 branch or in a worktree the card says where, or that the worktree is gone, and none
 of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
@@ -317,7 +323,8 @@ plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
 uncommitted changes. `/dforge:cockpit run <plan>`, the first prompt of a
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
-why it cannot (`Auto run not started: Not approved.`). A plan with a phase marked building gets no first run: the
+why it cannot (`Auto run not started: Not approved.`). A whole path into another
+checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
 card says so when that was before this session, and `Continue <plan>` takes the
 phase up.
 
@@ -329,7 +336,7 @@ ask instead, and the model asks that one at once; Claude Code shows the refused
 one as an error line. Auto run picked in plan mode or `dontAsk` waits: the line
 under the prompt says so, the run starts once the mode allows one, and a prompt
 you type drops it. When this checkout holds the run of another plan, stopped or
-on in this session, the cockpit asks once the turn is over, with that run's
+on in this session, and that plan is not over, the cockpit asks once the turn is over, with that run's
 reason for stopping: `Set it aside` starts the new run and keeps the old one,
 its sessions and its files, until you pick Auto run for its plan, which goes on
 with it; `Go on with it first` goes on with the old run and starts the new one
