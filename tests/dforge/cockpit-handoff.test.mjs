@@ -137,6 +137,26 @@ test('note: a path in a command names no file, under Commands or anywhere else',
   for (const body of all) assert.deepEqual(left(body), [], body);
 });
 
+test('note: what only looks like a command still names its files', () => {
+  const changes = ['scripts/a.sh', 'scripts/b.sh', 'src/a.ts'];
+  const left = (text, over) => lacks(text, { changes, ...over }).filter(one => one.kind === 'file').map(one => one.words);
+  const all = [
+    '```\n- src/a.ts (mine)\n- scripts/a.sh\n- scripts/b.sh\n```',
+    '`scripts/a.sh scripts/b.sh`, src/a.ts',
+    '```\nscripts/a.sh  mine\nscripts/b.sh  mine\nsrc/a.ts\n```',
+    "## Commands and files\n\n- scripts/, src/a.ts: the owner's",
+    '## Commands\n\n```npm test```\n\n## Uncommitted\n\nscripts/, src/a.ts',
+    'Checked: `node --test\nsrc/x.mjs` first, and src/a.ts is mine, `scripts/` too.',
+    'One stray ` here.\n- `scripts/` and src/a.ts, mine, `node x.mjs` passes.',
+  ];
+  for (const body of all) assert.deepEqual(left(note({ body })), [], body);
+  // A title that begins so is no Commands part.
+  const titled = note({ body: 'Uncommitted: scripts/, src/a.ts' }).replace(/^# .*/, '# Commands in the pane handoff 2');
+  assert.deepEqual(left(titled), []);
+  // A command wrapped over two rows is one all the same, and so is a Commands part by any of its names.
+  for (const body of ['`node --test scripts/*.sh\nsrc/a.ts` passes.', '## Commands:\n\nsrc/, scripts/', '## Commands (as typed)\n\nsrc/, scripts/']) assert.deepEqual(left(note({ body })), changes, body);
+});
+
 test("note: the plan's own files, the note and the owner's listed ones need no name", () => {
   const changes = [PLAN, NOTE, `${FOLDER}/evidence/a.txt`, 'notes/todo.md', 'drafts/x.md', 'src/a.ts'];
   const files = over => lacks(note(), { changes, ...over }).map(one => one.words);

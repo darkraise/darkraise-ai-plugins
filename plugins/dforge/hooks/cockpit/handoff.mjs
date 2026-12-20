@@ -21,7 +21,7 @@ function unbraced(token) {
 }
 
 // A program's name, a script run, a setting before it, a variable; with something after it.
-const COMMAND = /^(?:[\w-]+(?:\.\d+)?|\S+\.(?:sh|ps1|bat|cmd|exe)|\w+=\S*|\$\S+)\s+\S/i;
+const COMMAND = /^(?:\w[\w-]*(?:\.\d+)?|\S+\.(?:sh|ps1|bat|cmd|exe)|\w+=\S*|\$\S+)\s+\S/i;
 // `M src/a.ts` and `new file:   src/a.ts`, as Git lists them.
 const GIT_ROW = /^(?:[MADRCU?]{1,2}\s|new file:)/;
 
@@ -31,33 +31,43 @@ const GIT_ROW = /^(?:[MADRCU?]{1,2}\s|new file:)/;
  * file is. `files`, the changed ones: a path with a space in it is no command.
  */
 function withoutCommands(text, files, root) {
+  const isChanged = path => files.some(file => file === path || `${slashed(root)}/${file}` === path || file.startsWith(`${path}/`));
   const isOne = code => {
     const row = code.trim().replace(/^[$>]\s+/, '');
-    const path = slashed(row);
-    return COMMAND.test(row) && !GIT_ROW.test(row) && !files.some(file => file === path || `${slashed(root)}/${file}` === path || file.startsWith(`${path}/`));
+    return COMMAND.test(row) && !GIT_ROW.test(row) && !isChanged(slashed(row)) && !isChanged(slashed(row.split(/\s/, 1)[0]));
   };
   const rows = [];
+  // A code span may go on over a row's end, but not into the next item or paragraph.
+  let prose = [];
+  const flush = () => {
+    if (prose.length > 0) rows.push(prose.join('\n').replace(/`([^`]+)`/g, (span, code) => (isOne(code) ? ' ' : span)));
+    prose = [];
+  };
   let fence = null;
   let part = 0;
   let isGoingOn = false;
   for (const row of textLines(text)) {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(row)?.[1];
+    // A row that closes its backticks too is a code span, not a fence.
+    const mark = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(row)?.[1];
     if (mark !== undefined && (fence === null || mark.startsWith(fence))) {
+      flush();
       fence = fence === null ? mark : null;
       isGoingOn = false;
       continue;
     }
-    const level = fence === null ? (/^(#{1,6})\s/.exec(row)?.[1].length ?? 0) : 0;
-    if (level > 0 && (part === 0 || level <= part)) part = /^#+\s+commands\b/i.test(row) ? level : 0;
-    if (part > 0) continue;
     if (fence === null) {
-      rows.push(row.replace(/`([^`]+)`/g, (span, code) => (isOne(code) ? ' ' : span)));
+      const level = /^(#{1,6})\s/.exec(row)?.[1].length ?? 0;
+      if (level > 0 && (part === 0 || level <= part)) part = level > 1 && /^#+\s+commands\s*(?:$|[^\w\s])/i.test(row) ? level : 0;
+      if (level > 0 || row.trim() === '' || /^\s*(?:[-*+]|\d+[.)])\s/.test(row)) flush();
+      if (part === 0) prose.push(row);
       continue;
     }
+    if (part > 0) continue;
     const isCommand = isGoingOn || isOne(row);
     isGoingOn = isCommand && /[\\`]\s*$/.test(row);
     if (!isCommand) rows.push(row);
   }
+  flush();
   return rows.join('\n');
 }
 
