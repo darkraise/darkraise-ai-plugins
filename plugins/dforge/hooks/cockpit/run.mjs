@@ -216,6 +216,9 @@ function withNote(run, seen, step) {
   return lacks.isSoft ? step : { act: 'stop', kind: 'note', reason: cutText(lacks.words, REASON) };
 }
 
+/** Whether a hand-off is one inside its phase (plan 2026-12-20-2304-handoff-in-time, D4): the session was told to stop there, in a phase still in hand or in Verify, and not after all at a phase's end. */
+export const isInside = (run, seen) => seen.isCut === true && (seen.isBuilt ? seen.phasesDone === run.phasesDone : (seen.phase ?? null) !== null);
+
 /**
  * What follows a main turn that ended, the session idle (D4): the first rule
  * that fits. `seen` is the turn's ending and what stands beside the plan.
@@ -239,8 +242,7 @@ export function decide(run, seen) {
   if (stop !== null) return { act: 'stop', kind: 'session', reason: cutText(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
   if (isHanded) {
-    // Told to stop inside a phase that is still in hand, or inside Verify, and not after all at a phase's end.
-    const isCut = seen.isCut === true && (seen.isBuilt ? seen.phasesDone === run.phasesDone : (seen.phase ?? null) !== null);
+    const isCut = isInside(run, seen);
     const isOnward = seen.isNoteFresh && (isCut || seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
     return withNote(run, seen, isCut ? cut(run, seen) : onward(run, seen));
@@ -252,7 +254,8 @@ export function decide(run, seen) {
 
 // What a record forgets once the run goes on.
 const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, phase: undefined, retries: 0, nudged: false };
-const withoutUnset = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+/** A record without the fields that are undefined. */
+export const withoutUnset = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 /**
  * What a hand-off leaves in the record of the counts (plan

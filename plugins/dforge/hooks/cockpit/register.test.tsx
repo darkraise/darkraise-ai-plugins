@@ -596,6 +596,8 @@ function world(on: any, given: Given = {}): World {
     const left = w.sessionId
     w.clears += 1
     w.sessionId = `n${w.clears}`
+    // The new conversation's transcript keeps nothing yet.
+    w.isForgotten = true
     const during = w.onClear
     w.onClear = null
     await during?.()
@@ -3722,8 +3724,15 @@ let builtNo = 0
 function builds(w: World, text = PLAN_TEXT) {
   builtNo += 1
   w.files[`/repo/${D1}`] = { text, mtimeMs: NOW + builtNo }
-  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * 86_400_000 + builtNo }
-  w.detect = detect({ revision: `head-${builtNo}` })
+  w.detect = detect({ revision: (0xb000000 + builtNo).toString(16) })
+  w.files[`/repo/${NOTE}`] = { text: wholeNote(w), mtimeMs: NOW + 30 * 86_400_000 + builtNo }
+}
+
+/** A note that lacks nothing for the checkout as it stands: its place, its plan, and every uncommitted file. */
+function wholeNote(w: World, plan = D1, at = '/repo'): string {
+  const { branch, revision } = typeof w.detect === 'function' ? (w.detect as any)(at) : (w.detect as any)
+  const paths = ((w.status as any).changes ?? []).map((one: any) => `\`${one.path}\``)
+  return NOTE_TEXT.replace('\n\n', `\n**Where:** ${at} · ${branch ?? 'detached'} · ${revision.slice(0, 7)}\n**Resume:** with dforge:handoff.\n\n- The plan: ${plan}\n- Uncommitted: ${paths.join(', ')}\n\n`)
 }
 
 /** The model asks the start question and the owner picks `label`: what the mod answers the call with, a deny when it sends the dialog back (D1). */
@@ -4328,7 +4337,7 @@ test('limit: waited out: no press, a fresh session from the note at the first be
   const w = await started($, on)
   fullAt(w, 'five_hour', 4 * MINUTE)
   const resetsAt = w.clock.now() + 4 * MINUTE
-  await turn($, w, '', 'error', () => builds(w))
+  await turn($, w, '', 'error', () => (builds(w), commits(w)))
   expect(record(w)).toMatchObject({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt, auto: true, waitsIn: record(w).owner })
   expect(w.line).toMatch(WAIT_LINE)
   expect([w.notices, w.logs]).toEqual([[], []])
@@ -4479,7 +4488,7 @@ test('limit: a wait unstamped for 3 minutes reads as a plain stop in another ses
 test('context: once: a step stopped by a full window goes on in a fresh session with no row or notice; twice in a row stops (D8)', async ($, on) => {
   const w = await started($, on)
   w.stopReason = 'model_context_window_exceeded'
-  await turn($, w, 'Half of the step.', 'answer', () => builds(w))
+  await turn($, w, 'Half of the step.', 'answer', () => (builds(w), commits(w)))
   await w.clock.advance(SETTLE)
   expect([record(w).state, record(w).renewed, record(w).sessions.length, w.clears, w.notices, w.logs, w.said()]).toEqual(['running', true, 2, 2, [], [], []])
   expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
@@ -5838,7 +5847,7 @@ test('worktree: Where first: Auto run picked in a session opened in the worktree
   // Its hand-off stays there.
   await turn($, w, READY, 'answer', () => {
     w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
-    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: wholeNote(w, D1, WORKTREE), mtimeMs: NOW + 30 * DAY }
   })
   expect([prompts(w).at(-1), recordAt(w, WORKTREE).owner]).toEqual([NEXT_PROMPT, 'n2'])
 })
@@ -6350,8 +6359,8 @@ test('work: an auto run goes over three sessions to its report, its own files ne
   for (const [n, text] of built.entries()) {
     await turn($, w, `Built.\n\n\`Continue from /repo/${PIECE_NOTE}: go on.\``, 'answer', () => {
       put(w, PIECE_PLAN, text, NOW + n + 1)
-      put(w, PIECE_NOTE, NOTE_TEXT, NOW + 30 * DAY + n)
-      w.detect = detect({ revision: `piece-${n}` })
+      commits(w)
+      put(w, PIECE_NOTE, wholeNote(w, PIECE_PLAN), NOW + 30 * DAY + n)
     })
     expect([record(w).owner, record(w).state]).toEqual([`n${n + 2}`, 'running'])
     expect(prompts(w).at(-1)).toContain(`Continue from ${PIECE_NOTE} as an auto run`)
@@ -6844,6 +6853,7 @@ test('one checkout, two spellings: a session that moves to the other one has not
   await turn($, w, READY, 'answer', () => {
     builds(w)
     w.detect = SPELLED
+    put(w, NOTE, wholeNote(w, D1, 'D:/repo'), NOW + 30 * DAY)
   })
   expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['D:/repo', 'running', 'n2']]])
 })
@@ -7808,8 +7818,8 @@ test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from
   expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [START_PROMPT.replace(D1, SUB_PLAN)]])
   await turn($, w, READY.replace(NOTE, `${SUB_PIECE}/handoff.md`), 'answer', () => {
     put(w, SUB_PLAN, STUDIO(PLAN_TEXT))
-    put(w, `${SUB_PIECE}/handoff.md`, NOTE_TEXT, w.clock.now() + 1)
-    w.detect = detect({ revision: 'sub-1' })
+    commits(w)
+    put(w, `${SUB_PIECE}/handoff.md`, wholeNote(w, SUB_PLAN), w.clock.now() + 1)
   })
   expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT.replace(NOTE, `${SUB_PIECE}/handoff.md`)])
   await turn($, w, 'Verified.', 'answer', () => put(w, `${SUB_PIECE}/verify.md`, REPORT_TEXT))
@@ -8542,7 +8552,7 @@ test('leftover: a kept command is not listed at the next hand-off of the run, wh
   await mainStep($)
   await starts($, w, DEV)
   w.files[`/repo/${D1}`] = { text: BUILT(PLAN_TEXT), mtimeMs: NOW + 9999 }
-  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 40 * 86_400_000 }
+  w.files[`/repo/${NOTE}`] = { text: wholeNote(w), mtimeMs: NOW + 40 * 86_400_000 }
   const [list] = await heldTurn($, w, [GATE, DEV], READY, 'Nothing has to run on.')
   expect([list?.startsWith(listOf('b2 · Serve the app')), w.killed, w.clears]).toEqual([true, ['b2'], 3])
 })
@@ -9038,4 +9048,219 @@ test('compaction: a talk is told of its design, a session on nothing of nothing,
   expect(w.said()).toEqual([])
   await compacts($)
   expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
+})
+
+// ---- The auto run's own check of a note, and a hand-off inside a phase (plan 2026-12-20-2304-handoff-in-time, D7, D8) ----
+
+const uncommitted = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
+/** The note as the run's session leaves it, `change` taking something out of a whole one. */
+const writesWhole = (w: World, change: (text: string) => string = text => text) => put(w, NOTE, change(wholeNote(w)), NOW + 30 * DAY + (builtNo += 1))
+const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`
+const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder, with whose they are: ${path}`
+
+test('run: a lacking note is told of once, and the mended one starts the next session', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    w.status = uncommitted('src/b.ts')
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file').replace(/## Next[^]*/, ''))
+  })
+  expect([w.clears, record(w).state, record(w).mended]).toEqual([1, 'running', true])
+  expect(prompts(w).at(-1)).toBe(MEND(`${NAMES_FILE('src/b.ts')}\n- the next step: the first item under \`## Next\``))
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, prompts(w).at(-1), record(w).owner, record(w).phasesDone, record(w).mended]).toEqual([2, NEXT_PROMPT, 'n2', 2, undefined])
+})
+
+test('run: a lacking note that stays so stops the run with what it lacks, and a later session is told again first', async ($, on) => {
+  const w = await started($, on)
+  const lacking = () => {
+    builds(w)
+    w.status = uncommitted('src/b.ts')
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  }
+  await turn($, w, READY, 'answer', lacking)
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, record(w).owner]).toEqual([2, 'n2'])
+  await turn($, w, READY, 'answer', () => {
+    builds(w, BUILT(PLAN_TEXT))
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  })
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', MEND(NAMES_FILE('src/b.ts'))])
+  await turn($, w, READY, 'answer')
+  expect([w.clears, record(w).state, record(w).kind, record(w).reason, record(w).phasesDone, record(w).head]).toEqual([2, 'stopped', 'note', 'src/b.ts', 4, (w.detect as any).revision])
+  expect(w.line).toBe('dforge auto run stopped: its handoff note lacks src/b.ts · go on with /dforge:cockpit run')
+  // The owner's Go on starts a session with a clean count.
+  await turn($, w, 'Fine.')
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+})
+
+test('run: a lacking note with no commit in its Where line is told of, and stops nothing', async ($, on) => {
+  const w = await started($, on)
+  const lacking = () => writesWhole(w, text => text.replace(/ · [0-9a-f]{7}\n/, '\n'))
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    lacking()
+  })
+  expect([w.clears, prompts(w).at(-1)]).toEqual([1, MEND(`- its \`**Where:**\` line, which has to be: \`**Where:** /repo · feat/export-csv · ${(w.detect as any).revision}\``)])
+  await turn($, w, READY, 'answer', lacking)
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', NEXT_PROMPT])
+})
+
+test('run: a lacking note: the files the run lists as the owner\'s, and those the plan\'s Log does, need no name', async ($, on) => {
+  const w = await started($, on, { status: uncommitted('src/a.ts') })
+  await turn($, w, READY, 'answer', () => {
+    builds(w, `${PLAN_TEXT}- Owner's files: src/c.ts\n`)
+    w.status = uncommitted('src/a.ts', 'src/c.ts')
+    writesWhole(w, text => text.replace('`src/a.ts`, `src/c.ts`', 'none of mine'))
+  })
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', `${NEXT_PROMPT}\n${OWNERS}`])
+})
+
+for (const [what, unread] of [['Git fails', (w: World) => (w.failVcs = true)], ['the changes are not said', (w: World) => (w.status = { unknown: 'not a trusted workspace' })], ['the changes never come', (w: World) => (w.status = new Promise(() => undefined) as any)]] as const) {
+  test(`run: a lacking note is let be where ${what}: the run goes on`, async ($, on) => {
+    const w = await started($, on)
+    await turn($, w, READY, 'answer', () => {
+      builds(w)
+      writesWhole(w, text => text.replace('**Resume:**', ''))
+      unread(w)
+    })
+    await w.clock.advance(MINUTE)
+    expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', NEXT_PROMPT])
+  })
+}
+
+const IN_THREE = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from a1b2c3d)')
+/** One session of the run that is stopped at the second line inside phase 3, or where `text` stands; `act` is what it does in its turn. */
+async function cutTurn($: any, w: World, act: () => Promise<unknown> | void = () => undefined, text = IN_THREE) {
+  await says($, w, 'busy')
+  w.tokens = 91_000
+  await mainStep($)
+  await act()
+  put(w, D1, text, NOW + (builtNo += 1))
+  writesWhole(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  w.tokens = 20_000
+  await w.clock.advance(SETTLE)
+}
+async function cutRun($: any, on: any, given: Given = {}) {
+  const w = await started($, on, { window: 200_000, tokens: 20_000, ...given })
+  w.stored.budget = 35
+  return w
+}
+const STARTS_INSIDE = (what: string) => `You start inside ${what}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`
+const NOT_KNOWN = (files: string) => `Uncommitted too, and not known whose: ${files}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`
+const commits = (w: World) => (w.detect = detect({ revision: (0xc000000 + (builtNo += 1)).toString(16) }))
+
+test('cut: a run stopped inside a phase goes on, and the next session hears where it starts and whose the files are', async ($, on) => {
+  const w = await cutRun($, on, { status: uncommitted('src/a.ts') })
+  await cutTurn($, w, async () => {
+    await edits($, w, 'src/b.ts', 'mine')
+    await edits($, w, 'src/d.ts', 'a subagent\'s', { tool: 'Write', file_path: '/repo/src/d.ts', content: 'x', agentId: 'a' })
+    await edits($, w, 'src/n.ipynb', '{}', { tool: 'NotebookEdit', notebook_path: '/repo/src/n.ipynb', new_source: 'x' })
+    w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/n.ipynb')
+  })
+  expect(w.said().at(-1)).toBe(stopInside('91k', '70k'))
+  expect([w.clears, record(w).state, record(w).still, record(w).idle, record(w).cuts]).toEqual([2, 'running', undefined, undefined, { phase: 3, n: 1 }])
+  expect(prompts(w).at(-1)).toBe([NEXT_PROMPT, OWNERS, `${STARTS_INSIDE('phase 3')} Its uncommitted files: src/b.ts, src/d.ts, src/n.ipynb.`, NOT_KNOWN('src/c.ts')].join('\n'))
+  // What that session left is the run's in the next one too, though only this one wrote it.
+  await cutTurn($, w, async () => void (await edits($, w, 'src/e.ts', 'mine')))
+  w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts')
+  expect([w.clears, record(w).cuts, record(w).cutFiles]).toEqual([3, { phase: 3, n: 2 }, { phase: 3, ours: ['src/b.ts', 'src/d.ts', 'src/n.ipynb'], unknown: ['src/c.ts'] }])
+  // The phase done, the counts and the files are gone.
+  await turn($, w, READY, 'answer', () => builds(w, DONE_TOO(3, PLAN_TEXT)))
+  expect([w.clears, record(w).cuts, record(w).cutFiles, prompts(w).at(-1)]).toEqual([4, undefined, undefined, `${NEXT_PROMPT}\n${OWNERS}`])
+})
+
+test('cut: the third one inside the same phase stops the run, and Go on tells whose the files are', async ($, on) => {
+  const w = await cutRun($, on)
+  for (const n of [1, 2]) {
+    await cutTurn($, w, () => void commits(w))
+    expect([w.clears, record(w).cuts]).toEqual([n + 1, { phase: 3, n }])
+  }
+  await cutTurn($, w, async () => {
+    commits(w)
+    await edits($, w, 'src/b.ts', 'mine')
+    w.status = uncommitted('src/b.ts', 'src/c.ts')
+  })
+  expect([w.clears, record(w).state, record(w).kind, record(w).why, record(w).phase, record(w).head]).toEqual([3, 'stopped', 'progress', 'cuts', 3, (w.detect as any).revision])
+  expect(w.line).toBe('dforge auto run stopped: phase 3 filled three sessions · go on with /dforge:cockpit run')
+  expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['src/c.ts'] })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, record(w).cuts]).toEqual([4, 'running', undefined])
+  expect(prompts(w).at(-1)).toContain(NOT_KNOWN('src/c.ts'))
+})
+
+test('cut: two in a row that brought neither a commit nor a file stop the run; a file a command wrote is one', async ($, on) => {
+  const w = await cutRun($, on, { files: { [D1]: PLAN_TEXT } })
+  await cutTurn($, w)
+  expect([w.clears, record(w).idle]).toEqual([2, 1])
+  // Nothing wrote it with a tool: the disk says so.
+  await cutTurn($, w, () => {
+    w.status = uncommitted('src/made.ts')
+    put(w, 'src/made.ts', 'x', w.clock.now() + 1)
+  })
+  expect([w.clears, record(w).idle, record(w).cutFiles.unknown]).toEqual([3, undefined, ['src/made.ts']])
+  const other = PLAN_TEXT.replace('Download button', 'Download button (building from a1b2c3d)')
+  await cutTurn($, w, undefined, other)
+  expect([w.clears, record(w).idle]).toEqual([4, 1])
+  await cutTurn($, w, undefined, other)
+  expect([w.clears, record(w).state, record(w).why]).toEqual([4, 'stopped', 'idle'])
+  expect(w.line).toBe('dforge auto run stopped: two sessions in a row stopped inside a phase and wrote nothing · go on with /dforge:cockpit run')
+})
+
+test('cut: in Verify it says so and counts as one of its three; at a phase\'s end after all it is a plain hand-off', async ($, on) => {
+  const w = await cutRun($, on)
+  await cutTurn($, w, () => void commits(w), PLAN_TEXT)
+  expect([w.clears, record(w).phasesDone, record(w).cuts, record(w).cutFiles, prompts(w).at(-1)]).toEqual([2, 2, undefined, undefined, NEXT_PROMPT])
+  await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
+  expect(record(w).after).toBe(undefined)
+  for (const after of [1, 2]) {
+    await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
+    expect([record(w).state, record(w).after]).toEqual(['running', after])
+  }
+  expect(prompts(w).at(-1)).toBe(`${NEXT_PROMPT}\n${STARTS_INSIDE('Verify')} It left no uncommitted file that is surely its own.`)
+  await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
+  expect([record(w).state, record(w).why]).toEqual(['stopped', 'verify'])
+})
+
+test('cut: a lacking note is told of there too, and the mended one goes on inside the phase', async ($, on) => {
+  const w = await cutRun($, on)
+  await cutTurn($, w, async () => {
+    await edits($, w, 'src/b.ts', 'mine')
+    w.status = { unknown: 'later' }
+  })
+  expect([w.clears, record(w).cutFiles]).toEqual([2, { phase: 3, ours: [], unknown: [] }])
+  await says($, w, 'busy')
+  w.tokens = 91_000
+  await mainStep($)
+  await edits($, w, 'src/b.ts', 'mine')
+  w.status = uncommitted('src/b.ts')
+  writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w).at(-1), record(w).cuts]).toEqual([2, MEND(NAMES_FILE('src/b.ts')), { phase: 3, n: 1 }])
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, record(w).cuts]).toEqual([3, { phase: 3, n: 2 }])
+  expect(prompts(w).at(-1)).toContain('Its uncommitted files: src/b.ts.')
+})
+
+test('cut: what a stopped session of the run left is the run\'s too, once the one after Go on is cut', async ($, on) => {
+  const w = await cutRun($, on)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the key.', 'answer', () => {
+    w.status = uncommitted('src/b.ts')
+  })
+  expect([record(w).state, record(w).leftFiles]).toEqual(['stopped', ['src/b.ts']])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).state).toBe('running')
+  await cutTurn($, w, () => {
+    w.status = uncommitted('src/b.ts', 'src/c.ts')
+  })
+  expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['src/c.ts'] })
 })
