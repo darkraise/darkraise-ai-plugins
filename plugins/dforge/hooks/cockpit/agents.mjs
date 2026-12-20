@@ -102,6 +102,162 @@ export function waitAge(ms) {
 // A command may be a script: one line of it, without its control characters.
 export const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
 
+// ---- A command's name (plan 2026-12-20-1946-cockpit-bugs, D8) ----
+
+// So much of a command is read for its name.
+const READ = 2000;
+// A line's end, what parts two commands, or a word with its quoted parts; a quote left open runs to the end.
+const TOKEN = /\n|&&|\|\|?|;|(?:"(?:[^"\\]|\\[^])*(?:"|$)|'[^']*(?:'|$)|[^\s"';|])+/g;
+const PARTS = new Set(['\n', '&&', '||', '|', ';']);
+// What stands before a program, its options and numbers with it.
+const BEFORE = new Set(['timeout', 'nohup', 'env', 'command', 'exec', 'sudo', 'nice', 'time', 'if', 'elif', 'while', 'until', 'then', 'do', 'else', '!', '&']);
+// What says nothing of the work where another command follows.
+const ASIDE = new Set(['cd', 'pushd', 'popd', 'set-location', 'export', 'set', 'unset', 'source', '.', 'for', 'case', 'trap', 'umask', 'echo', 'printf', 'sleep', 'mkdir', 'done', 'fi', 'esac']);
+const WORD = /^[A-Za-z][\w:.-]*$/;
+const WORDS = 3;
+
+// The commands of a script, each as its words, without the brackets around them and without comments.
+function commandsIn(script) {
+  const commands = [[]];
+  let isComment = false;
+  for (const [token] of script.matchAll(TOKEN)) {
+    if (token === '\n') isComment = false;
+    else if (token.startsWith('#')) isComment = true;
+    if (isComment) continue;
+    if (PARTS.has(token)) commands.push([]);
+    else {
+      const word = token.replace(/^[({]+/, '').replace(/[)}]+$/, '');
+      if (word !== '') commands.at(-1).push(word);
+    }
+  }
+  return commands;
+}
+
+const fileOf = path => path.replace(/^["']|["']$/g, '').split(/[\\/]/).pop();
+
+// A command's words from its program on; none for one that only sets a variable.
+function fromProgram(words) {
+  let at = 0;
+  while (at < words.length) {
+    const word = words[at];
+    if (BEFORE.has(word)) {
+      at += 1;
+      while (/^(?:-|\d)/.test(words[at] ?? '')) at += 1;
+    } else if (/^[A-Za-z_]\w*=/.test(word)) at += 1;
+    else if (/^\$\w+$/.test(word) && words[at + 1] === '=' && WORD.test(words[at + 2] ?? '')) at += 2;
+    else return word.startsWith('$') ? [] : words.slice(at);
+  }
+  return [];
+}
+
+// The program and the first words after it: options before them are passed over, and a file's name ends them.
+function wordsOf([first, ...rest]) {
+  const words = [fileOf(first).replace(/\.(?:exe|cmd|bat)$/i, '')];
+  // What the name takes when no word follows: a file that may be an option's value, then an option.
+  let file = null;
+  let option = null;
+  let isAfterOption = false;
+  for (const word of rest) {
+    if (words.length === WORDS || /^(?:\d*>|<|&)/.test(word)) break;
+    const isOption = word.startsWith('-');
+    const isPath = !isOption && /[\\/]/.test(word) && WORD.test(fileOf(word));
+    if (words.length > 1 && (isPath || !WORD.test(word))) break;
+    if (isOption && /^--?[A-Za-z][\w-]*$/.test(word)) option ??= word;
+    if (isPath && isAfterOption) file ??= fileOf(word);
+    else if (isPath || WORD.test(word)) {
+      words.push(fileOf(word));
+      if (isPath || /\.\w+$/.test(word)) break;
+    }
+    isAfterOption = isOption;
+  }
+  const other = file ?? option;
+  return words.length > 1 || other === null ? words : [...words, other];
+}
+
+/** A background command's name: the description given with it, else its program and first words, by rule; no model is asked. */
+export function shellName({ description, command }) {
+  const given = nameOf(description ?? '');
+  if (given !== '') return given;
+  const programs = commandsIn(String(command ?? '').slice(0, READ)).map(fromProgram).filter(words => words.length > 0 && !ASIDE.has(words[0].toLowerCase()));
+  return nameOf(programs.length === 0 ? (command ?? '') : wordsOf(programs[0]).join(' ')) || 'a background command';
+}
+
+// ---- What is left running at a hand-off, a stop or a report (plan 2026-12-20-1946-cockpit-bugs, D7) ----
+
+/** What the session reads, once, when it ends with commands of its own still running: each with its id, name and age. */
+export function leftoverText(work, now) {
+  const rows = work.map(one => `- ${one.id} · ${nameOf(one.name)} · ${waitAge(now - one.since)}`);
+  return [
+    'dforge: these commands of yours still run in the background:',
+    ...rows,
+    'Stop each with TaskStop. For one that has to run on write a line `Stays: <id> — <why>`; dforge stops what no such line names. Your answer stands: do not write it again, a line is enough.',
+  ].join('\n');
+}
+
+const unmarked = text => withoutControls(String(text)).replace(/[`*]/g, '').replace(/\s+/g, ' ').trim();
+const STAYS = /^[\s>*_`-]*Stays[*_`]*:(.*)$/i;
+// What ends a name, and what parts it from its reason.
+const ENDS = /^(?:$|[\s,:;.()–—])/;
+const DASH = /\s[–—-]+\s|[:;]\s/;
+
+// One Stays line's text: the keys it names, why, and the words that name nothing, null when all do.
+function readStays(text, keys) {
+  const named = [];
+  let rest = text;
+  for (;;) {
+    const key = keys.find(one => rest.startsWith(one) && ENDS.test(rest.slice(one.length)));
+    if (key === undefined) {
+      // After a comma, words with no dash behind them are the reason.
+      if (named.length > 0 && !DASH.test(rest)) return { named, why: rest, unknown: null };
+      return { named, why: '', unknown: rest.split(DASH)[0].trim() };
+    }
+    named.push(key);
+    rest = rest.slice(key.length).trim();
+    // The name beside its id.
+    const aside = /^\(([^)]*)\)\s*/.exec(rest);
+    if (aside !== null) rest = rest.slice(aside[0].length) || aside[1];
+    const next = /^(?:,(?:\s*and\b)?|and\b|&)\s*/.exec(rest);
+    if (next === null) return { named, why: rest, unknown: null };
+    rest = rest.slice(next[0].length);
+  }
+}
+
+/**
+ * What comes of the commands left running, by the `Stays: <id> — <why>` lines
+ * of an answer: the ones `kept`, each with its reason, and the ones to be
+ * `stopped`. A line counts by the id or the exact name. When one names nothing
+ * on the list nothing is stopped, since what was meant to stay cannot be
+ * brought back: all are kept, and `unknown` says what the line named.
+ */
+export function settleLeftover(work, answer) {
+  const keysOf = one => [one.id, unmarked(nameOf(one.name))].filter(key => key !== '');
+  // The longest first: a name may begin with another.
+  const keys = [...new Set(work.flatMap(keysOf))].sort((a, b) => b.length - a.length);
+  const whys = new Map();
+  const unknown = [];
+  for (const row of String(answer).split(/\r?\n/)) {
+    const text = unmarked(STAYS.exec(row)?.[1] ?? '');
+    const read = text === '' ? null : readStays(text, keys);
+    if (read === null || (read.named.length === 0 && /^(?:<|[–—-]|(?:none|nothing|n\/a)\b)/i.test(text))) continue;
+    for (const key of read.named) whys.set(key, nameOf(read.why.replace(/^[\s–—:;.-]+/, '').replace(/[\s.]+$/, '')));
+    if (read.unknown !== null) unknown.push(nameOf(read.unknown));
+  }
+  const isNamed = one => keysOf(one).some(key => whys.has(key));
+  const withWhy = one => ({ ...one, why: keysOf(one).map(key => whys.get(key)).find(why => why !== undefined) ?? '' });
+  const isAllKept = unknown.length > 0;
+  return { kept: work.filter(one => isAllKept || isNamed(one)).map(withWhy), stopped: work.filter(one => !isAllKept && !isNamed(one)), unknown };
+}
+
+/** The rows the owner reads of it; none when nothing was left. */
+export function leftoverRows({ kept, stopped, unknown }) {
+  const names = work => work.map(one => `${nameOf(one.name)}${one.why ? ` (${one.why})` : ''}`).join(', ');
+  return [
+    ...unknown.slice(0, 1).map(what => `nothing was stopped: "Stays: ${what}" names nothing on the list`),
+    ...(stopped.length === 0 ? [] : [`stopped what was left running: ${names(stopped)}`]),
+    ...(kept.length === 0 ? [] : [`left running: ${names(kept)}`]),
+  ];
+}
+
 const KINDS = ['agent', 'shell'];
 const rank = kind => (KINDS.includes(kind) ? KINDS.indexOf(kind) : KINDS.length);
 

@@ -432,6 +432,7 @@ test('asked 1: Background', async () => {
     "4. **The cockpit's line, last.**", 'bash, then PowerShell',
   ]);
   assert.match(background, /this session starts nothing/);
+  assert.match(background, /`Background` has the description that the cockpit's line under dforge:planning gives, word for word/);
   // The description the cockpit gives word for word says what the session asks no more.
   assert.match(BACKGROUND_WHY, /with no more questions/);
   assert.ok(flatText('skills/planning/parts.md').includes("Its report is its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout."));
