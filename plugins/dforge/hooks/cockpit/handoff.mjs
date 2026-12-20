@@ -317,6 +317,9 @@ export const isNextTooBig = ({ tokens, largest, line }) => largest > 0 && tokens
 export const phaseEndWords = ({ tokens, largest, line }) =>
   `dforge: the context is at ${kTokens(tokens)} and the largest phase of this plan so far took ${kTokens(largest)}: one more like it would pass the handoff budget (${kTokens(line)}). Commit this phase, start no other, run dforge:handoff and stop. ${NOTE_DUE}`;
 
+/** What goes with any of these in an auto run: a session told to stop there once wrote the line that ends the run. */
+export const RUN_GOES_ON = "This hands the auto run on, it does not stop it: end with the note's `Continue from …` line, and write no `Auto run stopped:` line.";
+
 /** What a session is told after a compaction it did not ask dforge for (D10), by the paths of what it was on; null with none. */
 export function compactedWords({ plan = null, note = null, design = null }) {
   const files = [plan === null ? null : `the plan ${clean(plan)}`, note === null ? null : `the handoff note ${clean(note)}`, design === null ? null : `the design ${clean(design)}`].filter(Boolean);

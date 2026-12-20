@@ -2213,6 +2213,8 @@ const NOTE_DUE = "When you write the note, dforge:handoff's note.md has what it 
 const remindOwn = (tokens: string, budget: string) => `${past(tokens, budget)} Finish the phase in hand, commit it, run dforge:handoff and stop. ${NOTE_DUE}`
 const stopInside = (tokens: string, budget: string) =>
   `dforge: the context is far past the handoff budget (${tokens} of ${budget}). Stop inside the phase now, do not finish it: commit what stands on its own, leave the phase marked \`(building from …)\`, name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop.`
+/** What a run's session hears with any of these: a hand-off is no stop. */
+const GOES_ON = "This hands the auto run on, it does not stop it: end with the note's `Continue from …` line, and write no `Auto run stopped:` line."
 const noted = (percent: number, tokens: string) => `dforge: the handoff budget is ${percent}% of the context window (${tokens}); hand off at a phase end past it.`
 const HALF = 'dforge: the handoff budget is back to half the window.'
 const CSV = 'Export orders to CSV'
@@ -4641,7 +4643,7 @@ test('run: its plan is in flight from its first session, so the budget reminder 
   const w = await started($, on)
   w.tokens = 560_000
   await mainStep($)
-  expect(w.said()).toEqual([remindOwn('560k', '500k')])
+  expect(w.said()).toEqual([`${remindOwn('560k', '500k')} ${GOES_ON}`])
 })
 
 test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts nothing', async ($, on) => {
@@ -9210,7 +9212,7 @@ test('cut: a run stopped inside a phase goes on, and the next session hears wher
     await edits($, w, 'src/n.ipynb', '{}', { tool: 'NotebookEdit', notebook_path: '/repo/src/n.ipynb', new_source: 'x' })
     w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/n.ipynb')
   })
-  expect(w.said().at(-1)).toBe(stopInside('91k', '70k'))
+  expect(w.said().at(-1)).toBe(`${stopInside('91k', '70k')} ${GOES_ON}`)
   expect([w.clears, record(w).state, record(w).still, record(w).idle, record(w).cuts]).toEqual([2, 'running', undefined, undefined, { phase: 3, n: 1 }])
   expect(prompts(w).at(-1)).toBe([NEXT_PROMPT, OWNERS, `${STARTS_INSIDE('phase 3')} Its uncommitted files, beside the plan's own: src/b.ts, src/d.ts, src/n.ipynb.`, NOT_KNOWN('src/c.ts')].join('\n'))
   // What that session left is the run's in the next one too, though only this one wrote it.
@@ -9220,6 +9222,19 @@ test('cut: a run stopped inside a phase goes on, and the next session hears wher
   // The phase done, the counts and the files are gone.
   await turn($, w, READY, 'answer', () => builds(w, DONE_TOO(3, PLAN_TEXT)))
   expect([w.clears, record(w).cuts, record(w).cutFiles, prompts(w).at(-1)]).toEqual([4, undefined, undefined, `${NEXT_PROMPT}\n${OWNERS}`])
+})
+
+test('cut: at a phase\'s end and past the budget too, a run\'s session hears that a hand-off is no stop', async ($, on) => {
+  const w = await cutRun($, on)
+  w.tokens = 71_000
+  await mainStep($)
+  expect(w.said().at(-1)).toBe(`${remindOwn('71k', '70k')} ${GOES_ON}`)
+  w.tokens = 30_000
+  await mainStep($)
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 30_000, done: true } } }] }
+  w.tokens = 60_000
+  const called = await edits($, w, D1, DONE_TOO(3, PLAN_TEXT))
+  expect((called.context ?? []).filter((one: string) => one.startsWith('dforge: the context is at'))).toEqual([`${tooBig('60k', '30k', '70k')} ${GOES_ON}`])
 })
 
 test('cut: the third one inside the same phase stops the run, and Go on tells whose the files are', async ($, on) => {
