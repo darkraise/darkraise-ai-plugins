@@ -1,11 +1,13 @@
 # Taking up an interrupted build
 
-A crash, a closed terminal or a killed process can end a session in the middle
-of a phase. The plan's mark, the commits and the files then say what the note
-could not. Take these steps in order, and build nothing before the fifth.
+A crash, a closed terminal, a killed process or a handoff inside the phase can
+end a session in the middle of one. The plan's mark, the commits and the files
+then say what a note does not. Take these steps in order, and build nothing
+before the fifth.
 
-Before them, dforge:using-dforge's work-folder.md, "Before you build": whose build
-it is. And a plan whose `**Worktree:**` line names a folder that is not there, or
+When the plan's `**Branch:**` line does not name this branch, take
+dforge:using-dforge's work-folder.md, "Before you build", first: whose build it
+is. And a plan whose `**Worktree:**` line names a folder that is not there, or
 has no `.git` in it: infer nothing and build nothing. Tell the owner what
 `git worktree list` and `git branch --list "dforge/*"` show, and that the live
 plan and its Log went with the folder: the copy here is from before the build.
@@ -19,10 +21,12 @@ Ask how to go on.
    an auto run stops for it.
 2. **Work.** The phase's own work is the commits since the commit its
    `(building from …)` mark names, and the uncommitted files less those on the
-   Log's `Owner's files` lines. Read it against the plan. Name the owner's
-   files too, and leave them as they are. With the owner there, tell them of
-   the uncommitted work before you build on it. Throw away or redo nothing
-   uncommitted without their word. In an auto run,
+   Log's `Owner's files` lines. After a handoff inside the phase the note says
+   whose each file is, and in an auto run the prompt too. One that neither the
+   note nor the prompt gives to this work is the owner's. Read the work against
+   the plan. Leave the owner's files as they are, and name them. With the owner
+   there, tell them of the uncommitted work before you build on it. Throw away or
+   redo nothing uncommitted without their word. In an auto run,
    [auto-run.md](auto-run.md) says what is whose.
 3. **Parallel phases.** `git worktree list` and `git branch --list
    "dforge-phase/<piece>/*"` show what their agents left; `<piece>` is the work's
