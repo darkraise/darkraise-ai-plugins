@@ -110,6 +110,33 @@ test('note: every uncommitted file is named by its path, a folder it is in, or a
   assert.deepEqual(left('**Uncommitted:** nothing.', { changes: ['a.ts'] }), ['a.ts'], 'bold is no glob');
 });
 
+test('note: a path in a command names no file, under Commands or anywhere else', () => {
+  const changes = ['src/ui/run.mjs', 'src/view.mjs', 'My Art/a b.png'];
+  const left = (body, over) => lacks(note({ body, ...over }), { changes }).filter(one => one.kind === 'file').map(one => one.words);
+  const none = [
+    '## Commands\n\n- Tests: node --test src/ui/*.mjs, and `claude plugin validate src`\n- src/view.mjs',
+    '## Commands\n\n```bash\n# the types, for src/\nnpx tsc -p src/\n```\n- src/',
+    '## Commands, as typed\n\n### Tests\n\nnode src/view.mjs; src/ui/run.mjs',
+    'Nothing is uncommitted: `node --test src/ui/*.mjs src/view.mjs` passes.',
+    'Run `SCRATCH=C:/tmp bash src/check.sh src/ui`, `./go.sh src/`, `$env:A = 1; node src/` or `cd src/ui && ls`.',
+    '```\n$ node --test src/ui/run.mjs\nnpx tsc \\\n  -p src/\n```',
+    '   ~~~sh\n   node src/view.mjs\n   ~~~',
+    '`git add "My Art/a b.png"`',
+  ];
+  for (const body of none) assert.deepEqual(left(body), changes, body);
+  assert.deepEqual(left('', { next: '1. Run `node --test src/ui/*.mjs src/view.mjs`.' }), changes);
+  // What is no command still names: a list in a fence, Git's own rows, a path with a space, several in one span.
+  const all = [
+    'Uncommitted, all mine:\n\n```\nsrc/ui/run.mjs\n M src/view.mjs\n?? My Art/a b.png\n```',
+    '```\nmodified:   src/ui/run.mjs\nnew file:   src/view.mjs\n```\nand `My Art/a b.png`',
+    '`src/ui/run.mjs src/view.mjs`, `My Art/`',
+    '`M src/ui/run.mjs`, `run.mjs view.mjs`, `D:/work/shop/My Art/a b.png`',
+    "## Commands\n\n`node src/`\n\n## Uncommitted\n\n- `src`, mine\n- My Art/a b.png, the owner's",
+    'Run `node src/view.mjs`. Uncommitted: src/ui/run.mjs, `src/view.mjs`, My Art/a b.png.',
+  ];
+  for (const body of all) assert.deepEqual(left(body), [], body);
+});
+
 test("note: the plan's own files, the note and the owner's listed ones need no name", () => {
   const changes = [PLAN, NOTE, `${FOLDER}/evidence/a.txt`, 'notes/todo.md', 'drafts/x.md', 'src/a.ts'];
   const files = over => lacks(note(), { changes, ...over }).map(one => one.words);
@@ -134,7 +161,7 @@ test('note: what it lacks is cut to three for the owner, and told whole to the s
   assert.equal(lacksWords(gaps), 'a.ts, b.ts, c.ts, +2 more');
   assert.equal(lacksWords(gaps.slice(0, 2)), 'a.ts, b.ts');
   const rows = lacksRows(gaps);
-  assert.match(rows, /does not name, by path or by folder, with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
+  assert.match(rows, /does not name, by path or by folder \(in a command does not count\), with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
   assert.match(mendPrompt(NOTE, gaps), /^The next session of this auto run has not started: the handoff note docs\/.*handoff\.md lacks\n- uncommitted files[\s\S]*end your last message with the note's `Continue from …` line again\.$/);
   // The owner's press (D6): on its plan or on none, with what the note of the last press lacked and the transcript.
   const press = pressPrompt({ plan: PLAN, transcript: 'C:\\x\\s1.jsonl', gaps });

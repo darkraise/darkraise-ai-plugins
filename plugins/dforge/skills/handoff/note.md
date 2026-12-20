@@ -69,7 +69,8 @@ each, unless Git ignores the note already; one that is there stays
 - With a plan or a `design.md` the note points there by path and repeats nothing:
   `## Asked` goes, and `## Decided` holds only what neither has yet. With
   neither, those two carry the talk.
-- Name every uncommitted file, by its path or a folder it is in, the owner's too.
+- Name every uncommitted file, by its path or a folder it is in, the owner's too;
+  one that only a command names does not count.
 - In Verify name the gates and the findings that are done, and those that are left.
 - The next session can open the transcript for what the note left out: to
   search it, never to read it whole. With no path from the cockpit the line goes.
