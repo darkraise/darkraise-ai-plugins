@@ -16,16 +16,21 @@ import {
   isInFlight,
   isPlan,
   namedNote,
+  nextPrompt,
   noteNames,
+  noteStands,
+  notesIn,
   parseHandoff,
   parsePlan,
   parseReport,
   piecesIn,
   placeOf,
   planOrder,
+  promptForm,
   reportSummary,
   sessionOf,
   standsIn,
+  whereOf,
   worktreeFolder,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { repoFrom, repoName } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
@@ -797,4 +802,142 @@ test('D8: the note names of a call, as the pattern before found them', () => {
 test('D8: a megabyte of any of it is looked through in under a second', () => {
   for (const [shape, text] of Object.entries({ ...HOSTILE, 'folders': 'a/'.repeat(MB / 2) + 'handoff.md', 'one folder': `${'a'.repeat(MB)}/handoff.md`, 'noted folders': 'a/handoff.md '.repeat(MB / 13), 'note names': 'handoff.md '.repeat(MB / 11), 'names in one word': 'handoff.md'.repeat(MB / 10), 'variables': '$a'.repeat(MB / 2) })) quick(shape, () => noteNames(text));
   assert.deepEqual(noteNames(`${'a'.repeat(MB)}-x.handoff.md`), [{ folder: null, name: `${'a'.repeat(187)}-x.handoff.md`, isEnd: true }], 'a name is at most 200 characters');
+});
+
+// ---- Resume: the notes, where one belongs, and the next step (plan 2026-12-20-1505-resume-button) ----
+
+test('notes: of plans, of a folder with none, the questions ones and those in a folder of plans/; none of a plan that is over', () => {
+  const work = (name, files) => ({ folder: `docs/dforge/work/${name}`, files: filesOf(files) });
+  const listings = [
+    work('2026-12-20-0930-csv', { 'plan.md': 1, 'handoff.md': 50, 'questions.handoff.md': 60 }),
+    work('2026-12-20-1000-nursery-characters', { 'design.md': 1, 'handoff.md': 40 }),
+    work('2026-12-20-1100-over', { 'plan.md': 1, 'handoff.md': 90 }),
+    work('2026-12-20-1200-unread', { 'plan.md': 1, 'handoff.md': 5 }),
+    { folder: 'docs/dforge/plans', files: filesOf({ '2026-12-10-old.md': 1, '2026-12-10-old.handoff.md': 30, '2026-12-10-old-questions.handoff.md': 35, '2026-12-10-plant-physics.handoff.md': 20, 'a-questions.md': 1, 'a-questions.handoff.md': 3, 'HANDOFF.md': 99, 'notes.md': 99 }) },
+    { folder: 'docs/dforge/plans/2026-12-01-nested', files: filesOf({ 'plan.md': 1, 'handoff.md': 10 }) },
+    { folder: 'docs/dforge/plans/2026-12-02-done', files: filesOf({ 'plan.md': 1, 'handoff.md': 80 }) },
+  ];
+  const plans = {
+    'docs/dforge/work/2026-12-20-0930-csv/plan.md': { title: 'Export CSV', isOver: false },
+    'docs/dforge/work/2026-12-20-1100-over/plan.md': { title: 'Over', isOver: true },
+    'docs/dforge/plans/2026-12-10-old.md': { title: 'Old', isOver: false },
+    'docs/dforge/plans/a-questions.md': { title: 'A questions', isOver: false },
+    'docs/dforge/plans/2026-12-01-nested/plan.md': { title: 'Nested', isOver: false },
+    'docs/dforge/plans/2026-12-02-done/plan.md': { title: 'Done', isOver: true },
+  };
+  const notes = notesIn(listings, plans);
+  assert.deepEqual(notes.map(one => [one.name, one.mtimeMs, one.isQuestions, one.plan === null]), [
+    ['Export CSV', 60, true, false],
+    ['Export CSV', 50, false, false],
+    ['nursery-characters', 40, false, true],
+    ['Old', 35, true, false],
+    ['Old', 30, false, false],
+    ['plant-physics', 20, false, true],
+    ['Nested', 10, false, false],
+    ['unread', 5, false, false],
+    ['A questions', 3, false, false],
+  ]);
+  assert.equal(notes[0].path, 'docs/dforge/work/2026-12-20-0930-csv/questions.handoff.md');
+  assert.equal(notes.at(-2).plan, 'docs/dforge/work/2026-12-20-1200-unread/plan.md', 'a plan that cannot be read is still its plan');
+  assert.deepEqual(piecesIn([{ ...listings[5], heads: { 'plan.md': D1 } }]), [], 'a folder in plans/ shows no plan');
+});
+
+test('whereOf: each part of the line by its kind, a missing one not guessed', () => {
+  const where = line => whereOf(`# X handoff 1 — 2026-12-20\n**Where:** ${line}\n**Resume:** with dforge:handoff.\n`);
+  const none = { folder: null, branch: null, isDetached: false, commit: null };
+  assert.deepEqual(where('D:/Repositories/darkraise-games/plant-tycoon · main · 3372efbd7'), { folder: 'D:/Repositories/darkraise-games/plant-tycoon', branch: 'main', isDetached: false, commit: '3372efbd7' });
+  assert.deepEqual(where('`D:\\work\\shop\\` · `dforge/x` · `abc1234`'), { folder: 'D:/work/shop', branch: 'dforge/x', isDetached: false, commit: 'abc1234' });
+  assert.deepEqual(where('/srv/shop · detached · abc1234'), { folder: '/srv/shop', branch: null, isDetached: true, commit: 'abc1234' });
+  assert.deepEqual(where('abc1234'), { ...none, commit: 'abc1234' });
+  assert.deepEqual(where('main'), { ...none, branch: 'main' });
+  assert.deepEqual(where('main · abc1234'), { ...none, branch: 'main', commit: 'abc1234' });
+  assert.deepEqual(where('/srv/shop'), { ...none, folder: '/srv/shop' });
+  assert.deepEqual(where('/srv/shop · not pushed yet'), { ...none, folder: '/srv/shop' }, 'words are no branch');
+  assert.deepEqual(where('~/shop · abc1234'), { ...none, commit: 'abc1234' }, 'a path from home is neither');
+  for (const text of ['# X handoff 1\n', '', null, undefined]) assert.deepEqual(whereOf(text), none);
+});
+
+test("noteStands: the folder, then the branch, the plan's before the note's, then the only worktree", () => {
+  const at = (line, over = {}) => noteStands({ where: whereOf(line === null ? '' : `**Where:** ${line}`), plan: null, root: 'D:/work/shop', branch: 'main', worktrees: 1, ...over });
+  const HERE = { kind: 'here' };
+  const UNKNOWN = { kind: 'unknown' };
+  assert.deepEqual(at('D:/work/shop · main · abc1234'), HERE);
+  assert.deepEqual(at('d:\\Work\\Shop · main · abc1234', { worktrees: 4 }), HERE, 'one folder, two spellings');
+  assert.deepEqual(at('D:/work/other · main · abc1234'), { kind: 'folder', folder: 'D:/work/other' });
+  assert.deepEqual(at('D:/work/shop · dforge/x · abc1234'), { kind: 'branch', branch: 'dforge/x', now: 'main' });
+  assert.deepEqual(at('D:/work/shop · dforge/x · abc1234', { branch: null }), { kind: 'branch', branch: 'dforge/x', now: null });
+  assert.deepEqual(at('D:/work/shop · detached · abc1234'), { kind: 'branch', branch: null, now: 'main' });
+  assert.deepEqual(at('D:/work/shop · detached · abc1234', { branch: null }), HERE);
+  // The plan's line wins over the note's, both ways.
+  const plan = branch => ({ branch, folder: null });
+  assert.deepEqual(at('D:/work/shop · old · abc1234', { plan: plan('main') }), HERE);
+  assert.deepEqual(at('D:/work/shop · detached · abc1234', { plan: plan('main') }), HERE);
+  assert.deepEqual(at('D:/work/shop · main · abc1234', { plan: plan('dforge/x') }), { kind: 'branch', branch: 'dforge/x', now: 'main' });
+  // No folder on the line, or no line: never another folder.
+  for (const line of ['abc1234', null]) {
+    assert.deepEqual(at(line), HERE);
+    assert.deepEqual(at(line, { worktrees: 4 }), UNKNOWN);
+    assert.deepEqual(at(line, { worktrees: 4, plan: plan(null) }), UNKNOWN);
+    assert.deepEqual(at(line, { worktrees: 4, plan: plan('main') }), HERE);
+    assert.deepEqual(at(line, { worktrees: 4, plan: plan('dforge/x') }), { kind: 'branch', branch: 'dforge/x', now: 'main' });
+  }
+  assert.deepEqual(at('main', { worktrees: 4 }), HERE, 'one worktree alone has a branch out');
+  assert.deepEqual(at('dforge/x'), { kind: 'branch', branch: 'dforge/x', now: 'main' });
+  // dforge 6.7 named the worktree alone.
+  assert.deepEqual(at(null, { plan: { branch: null, folder: 'D:/work/shop/.claude/worktrees/x' } }), { kind: 'folder', folder: 'D:/work/shop/.claude/worktrees/x' });
+  // Outside Git the folder alone counts.
+  assert.deepEqual(at('D:/work/shop', { branch: undefined, worktrees: 0 }), HERE);
+  assert.deepEqual(at(null, { branch: undefined, worktrees: 0 }), HERE);
+  assert.deepEqual(at('D:/work/other', { branch: undefined, worktrees: 0 }), { kind: 'folder', folder: 'D:/work/other' });
+});
+
+const VERIFY_ANSWER = `The branch is one commit ahead of main. It's left as it is, unpushed and unmerged.
+
+How should the branch land: push it for a pull request, or leave it?
+
+## Next
+
+1. **Recommended:** Plan the cockpit's small bugs — the design's next part, and it waits for nothing · \`Plan docs/dforge/work/2026-12-20-1032-owner-list-1220/design.md part A1 with dforge:planning.\`
+2. Push the branch for a pull request — CI is the one check left · \`git push -u origin dforge/2026-12-20-1505-resume-button\`
+`;
+
+test('nextPrompt: the last code of the first step under Next, else the last line alone', () => {
+  const plan = 'Plan docs/dforge/work/2026-12-20-1032-owner-list-1220/design.md part A1 with dforge:planning.';
+  assert.deepEqual(nextPrompt(VERIFY_ANSWER), { text: plan, isCode: true });
+  // Words of a real answer (2026-12-20): a step with code in its middle.
+  assert.equal(nextPrompt("Done.\n\n## Next\n\n1. **Recommended:** Fix F1 before this lands, so a `../` start line ends a waiting run as it did on main. · `Plan F1 of docs/dforge/work/x/verify.md with dforge:planning.`\n2. Push · `git push`").text, 'Plan F1 of docs/dforge/work/x/verify.md with dforge:planning.');
+  assert.equal(nextPrompt('## Next\n\n1. First,\n   then `git push`\n2. Last · `gh pr create`').text, 'git push', 'a step that wraps');
+  assert.equal(nextPrompt('## Next\n\n1. Wait for CI.\n2. Merge · `gh pr merge 1`'), null, 'the first step alone counts');
+  assert.deepEqual(nextPrompt('Ready.\n\n`Build docs/dforge/work/x/plan.md (dforge:using-dforge).`'), { text: 'Build docs/dforge/work/x/plan.md (dforge:using-dforge).', isCode: true });
+  assert.deepEqual(nextPrompt('Ready.\n\nContinue docs/dforge/work/x/plan.md\n'), { text: 'Continue docs/dforge/work/x/plan.md', isCode: false });
+  assert.deepEqual(nextPrompt('```\nContinue docs/dforge/work/x/plan.md\n```'), { text: 'Continue docs/dforge/work/x/plan.md', isCode: false });
+  assert.equal(nextPrompt(''), null);
+});
+
+test('promptForm: only the two forms, whole and under this checkout; the others are to copy, or nothing', () => {
+  const form = (text, isCode = true) => promptForm({ text, isCode }, 'D:/work/shop');
+  const design = 'docs/dforge/work/2026-12-20-1032-x/design.md';
+  const plan = 'docs/dforge/work/2026-12-20-1032-x/plan.md';
+  assert.deepEqual(form(`Plan ${design} part A1 with dforge:planning.`), { kind: 'plan', path: design });
+  assert.deepEqual(form(`Plan ${design} with dforge:planning.`, false), { kind: 'plan', path: design });
+  assert.deepEqual(form(`Plan d:\\Work\\shop\\${design.replace(/\//g, '\\')} with dforge:planning.`.replace('\\design.md', '/design.md')), { kind: 'plan', path: design });
+  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
+  for (const text of [
+    `Plan F2 and F3 of ${plan.replace('plan.md', 'verify.md')} with dforge:planning.`,
+    `Plan ${design} part A1 with dforge:planning. Then push it.`,
+    `Plan ${design} part A1 and B with dforge:planning.`,
+    `Please build ${plan}`,
+    `Continue ${plan} and push it`,
+    `Build D:/work/other/${plan}`,
+    'Build docs/dforge/work/../../../x/plan.md',
+    'Build docs/dforge/work/../plan.md',
+    'Build docs/plans/x/plan.md',
+    `Build ../shop/${plan}`,
+    'Brainstorm porting dforge with dforge:brainstorming.',
+    'rm -rf ~/toy',
+  ]) assert.equal(form(text), null, text);
+  for (const text of ['git push -u origin x', 'gh pr merge 102 --merge', "cd 'D:/work/shop'; claude 'Plan x'", `Close ${plan}: landed by PR #1.`]) {
+    assert.deepEqual(form(text), { kind: 'copy' }, text);
+    assert.equal(form(text, false), null, 'a sentence that begins so is no line to copy');
+  }
 });

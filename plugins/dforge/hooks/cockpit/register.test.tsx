@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
+import { claimName } from './claims.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE } from './run.mjs'
 
@@ -20,6 +21,8 @@ type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 type World = {
   files: Record<string, File>
   dirs: Set<string>
+  /** Where a folder really is, as the disk spells it; one that is not here cannot be resolved. */
+  real: Record<string, string>
   tokens?: number
   window: number
   compactAt?: number
@@ -50,6 +53,11 @@ type World = {
   toasts: string[]
   failList: Set<string>
   failRead: Set<string>
+  /** The files that cannot be looked at, though they are there. */
+  failStat: Set<string>
+  /** What each file the mod wrote stands at, and whether it may write none. */
+  fileVersions: Record<string, number>
+  failWrite: boolean
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
@@ -76,6 +84,8 @@ type World = {
   /** How many of the next `/clear` runs reject, and how many went through. */
   failClears: number
   clears: number
+  /** How many times `/clear` was asked for, whatever came of it. */
+  clearCalls: number
   /** Runs while a `/clear` is under way, once. */
   onClear: (() => Promise<unknown>) | null
   /** The prompts the mod submitted. */
@@ -102,8 +112,9 @@ type World = {
   answer: (result?: unknown, over?: Record<string, unknown>) => void
   /** Called as the permission mode is read. */
   onMode: (() => void) | null
-  /** The draft in the prompt box. */
+  /** The draft in the prompt box, and whether a box can take text. */
   draft: string
+  hasBox: boolean
   /** Why each main request stops, as `turn.step` answers it. */
   stopReason: string | null
   /** Every write of what an unanswered question hangs on. */
@@ -124,6 +135,11 @@ type World = {
   /** The calls as they reach their tool, and what each answers at once; null leaves one in the foreground open. */
   ran: { tool: string; timeout: unknown }[]
   shellAnswer: Record<string, unknown> | null
+  /** What a tool changes as it runs, once; and what a Write or an Edit answers. */
+  onRun: (() => void) | null
+  writeAnswer: Record<string, unknown>
+  /** The cockpit's last reading of the folders. */
+  snapshot: any
   /** The plugin's own manifest; null when it cannot be read. */
   manifest: string | null
   /** The test's engine, for the events the kit does not raise by itself. */
@@ -260,6 +276,7 @@ function world(on: any, given: Given = {}): World {
   if (!(ACCOUNT_FILE in files) && !('env' in given)) files[ACCOUNT_FILE] = fileOf(ACCOUNT)
   const w: World = {
     dirs: new Set(['/repo', '/repo/.git']),
+    real: {},
     window: 1_000_000,
     limits: LIMITS,
     env: { HOME, CLAUDE_CONFIG_DIR: '' },
@@ -285,6 +302,9 @@ function world(on: any, given: Given = {}): World {
     toasts: [],
     failList: new Set(),
     failRead: new Set(),
+    failStat: new Set(),
+    fileVersions: {},
+    failWrite: false,
     failUsage: false,
     hold: null,
     sets: [],
@@ -297,6 +317,7 @@ function world(on: any, given: Given = {}): World {
     mode: 'auto',
     failClears: 0,
     clears: 0,
+    clearCalls: 0,
     onClear: null,
     prompts: [],
     dropPrompts: false,
@@ -312,6 +333,7 @@ function world(on: any, given: Given = {}): World {
     answer: () => {},
     onMode: null,
     draft: '',
+    hasBox: true,
     stopReason: null,
     awaySets: [],
     agents: [],
@@ -323,6 +345,9 @@ function world(on: any, given: Given = {}): World {
     life: 60,
     ran: [],
     shellAnswer: null,
+    onRun: null,
+    writeAnswer: { result: {} },
+    snapshot: null,
     manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
     engine: null,
     asks: [],
@@ -357,25 +382,45 @@ function world(on: any, given: Given = {}): World {
     w.waitingSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
+  on('state.set', { plugin: 'dforge', key: 'snapshot' }, (_: unknown, e: any, next: any) => {
+    w.snapshot = e.value?.value ?? null
+    return next(e)
+  })
   on('state.set', { plugin: 'dforge', key: 'away' }, (_: unknown, e: any, next: any) => {
     w.awaySets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
   on('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
+  on('prompt.fill', (_: unknown, e: any) => {
+    if (!w.hasBox) return { isFilled: false, cause: 'dialog' }
+    w.draft = e.mode === 'append' ? w.draft + e.text : e.text
+    return { isFilled: true, text: w.draft, cursor: w.draft.length }
+  })
   on('agent.list', () => {
     w.listed += 1
     return { value: w.agents }
   })
   on('agent.spawn', (_: unknown, e: any) => (e.prompt === 'refused' ? { deny: 'no' } : { model: 'm', agentId: e.resume?.agentId ?? e.prompt }))
+  const runs = () => {
+    const act = w.onRun
+    w.onRun = null
+    act?.()
+  }
   // A command in the background answers at once, and every one by `shellAnswer`; any other is open until the test ends it.
   for (const tool of ['Bash', 'PowerShell', 'Agent']) {
     on('tool.run', { tool }, (_: unknown, e: any) => {
       w.ran.push({ tool, timeout: e.timeout })
+      runs()
       if (w.shellAnswer !== null) return w.shellAnswer
       return e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result })))
     })
   }
-  for (const tool of ['Write', 'Edit', 'Read']) on('tool.run', { tool }, () => ({ result: {} }))
+  for (const tool of ['Write', 'Edit', 'Read']) {
+    on('tool.run', { tool }, () => {
+      runs()
+      return w.writeAnswer
+    })
+  }
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -410,7 +455,7 @@ function world(on: any, given: Given = {}): World {
   on('vcs.detect', async (_: unknown, e: any) => {
     w.calls.push('vcs.detect')
     w.vcsPaths.push(norm(e.path))
-    const answer = w.detect
+    const answer = typeof w.detect === 'function' ? w.detect(e.path) : w.detect
     if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
     return answer
@@ -433,9 +478,12 @@ function world(on: any, given: Given = {}): World {
     return { value: w.dirs.has(norm(e.path)) || norm(e.path) in w.files }
   })
   on('fs.stat', (_: unknown, e: any) => {
-    const file = w.files[norm(e.path)]
-    if (file === undefined) throw new Error('ENOENT')
-    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false } }
+    const at = norm(e.path)
+    const real = w.real[at]
+    if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
+    const file = w.files[at]
+    if (file === undefined || w.failStat.has(at)) throw new Error(file === undefined ? 'ENOENT' : 'EACCES')
+    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
   })
   on('fs.list', (_: unknown, e: any) => {
     const dir = norm(e.path)
@@ -460,9 +508,24 @@ function world(on: any, given: Given = {}): World {
     await w.holdRead?.(path)
     return { value: text }
   })
+  // One caller alone creates a file at version 0; each write leaves another version.
+  const stands = (at: string) => (at in w.files ? (w.fileVersions[at] ?? 1) : 0)
   on('fs.write', (_: unknown, e: any) => {
-    w.calls.push(`write ${norm(e.path)}`)
-    return { value: undefined }
+    const at = norm(e.path)
+    w.calls.push(`write ${at}`)
+    if (w.failWrite) throw new Error('EPERM: not permitted')
+    if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isSet: false, version: stands(at) } }
+    w.fileVersions[at] = (w.fileVersions[at] ?? 1) + 1
+    w.files[at] = { text: e.text, mtimeMs: w.clock.now() }
+    for (let dir = at.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: w.fileVersions[at] } }
+  })
+  on('fs.remove', (_: unknown, e: any) => {
+    const at = norm(e.path)
+    w.calls.push(`remove ${at}`)
+    if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isDeleted: false, version: stands(at) } }
+    delete w.files[at]
+    return { value: e.ifVersion === undefined ? undefined : { isDeleted: true, version: 0 } }
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
@@ -503,6 +566,7 @@ function world(on: any, given: Given = {}): World {
   on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
   // /clear as the engine runs it: a new session id, and a session.end of the one left.
   on('command.run', { command: 'clear' }, async () => {
+    w.clearCalls += 1
     if (w.doing.status !== 'idle') throw new Error('a turn is running')
     if (w.failClears > 0) {
       w.failClears -= 1
@@ -1041,7 +1105,7 @@ for (const surface of SURFACES) {
   test(`P2 on ${surface}: a phase building since before this session`, async ($, on) => {
     world(on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
     await sessionStart($, { ...START, surface })
-    await expectState($, surface, 'P2')
+    await expectState($, surface, surface === 'terminal' ? 'P2r' : 'P2')
   })
 
   test(`P4 on ${surface}: closed with its report, then given up, while its stopped run is not dismissed`, async ($, on) => {
@@ -1441,7 +1505,9 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
   expect(await rowText(pane, 'context')).toEqual(context)
   expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases')
-  expect(await rowText(pane, 'plans')).toEqual(plans)
+  // The last reading is no text to send: the note has no Resume meanwhile.
+  expect(await buttonsOf(pane)).toEqual(['Auto run'])
+  expect((await rowText(pane, 'plans')).map(row => row.trim())).toEqual(plans.map(row => row.trim()))
   w.failRead.clear()
   w.failUsage = false
   await pane.press({ key: 'pane-refresh' })
@@ -1810,7 +1876,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -2491,6 +2557,12 @@ test('wake-up: one at 50 minutes, ten before the cache expires, with the pane cl
   // One that started no turn is not repeated.
   await w.clock.advance(12 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
+})
+
+test('watch: no wake-up for a comment watch alone', LONG, async ($, on) => {
+  const w = await waitsFor($, on, {}, [WATCH])
+  await w.clock.advance(20 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
 })
 
 test('wake-up: three in a row and no fourth, also when work that ended started a turn between them; from zero once the owner writes', LONG, async ($, on) => {
@@ -3200,13 +3272,24 @@ for (const mode of ['auto', 'plan']) {
 // ---- The handoff prompt: the mod shows it when the session does not ----
 
 const ROW = `Continue from /repo/${NOTE}: Phase 3: write the streaming writer test.`
+const GO_ON_LINE = 'Go on: Resume in the cockpit, or /dforge:cockpit resume'
 const ROOT_NOTE = 'HANDOFF.md'
 const OTHER_NOTE = `${FOLDER}/2026-12-01-other.handoff.md`
 
-/** The session writes a note with a tool: its call names the file, and the file is there. */
-async function writesNote($: any, w: World, path = NOTE, call: Record<string, unknown> = { tool: 'Write', file_path: `/repo/${path}`, content: NOTE_TEXT }) {
+// No two writes of a test leave a file at the same time.
+let writtenAt = 0
+/** The session writes a note with a tool: its call names the file and leaves it there. */
+async function writesNote($: any, w: World, path = NOTE, call: Record<string, unknown> = { tool: 'Write', file_path: `/repo/${path}`, content: NOTE_TEXT }, others: () => void = () => {}) {
+  w.onRun = () => {
+    put(w, path, NOTE_TEXT, (writtenAt = Math.max(w.clock.now(), writtenAt + 1)))
+    others()
+  }
   await $.tool.call({ tool_use_id: `c${(stepNo += 1)}`, ...call })
-  w.files[`/repo/${path}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+}
+/** A shell call that names the plan's note, and what it leaves. */
+async function shellWrites($: any, w: World, act: () => void = () => builds(w)) {
+  w.onRun = act
+  await $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
 }
 const ownerTypes = ($: any, text = 'go on') => $.prompt.submit({ text, origin: { kind: 'composer' } } as any)
 /** A session with no pane, some time after its start, that the owner gave a prompt and whose turn runs. */
@@ -3236,12 +3319,12 @@ test('prompt: a turn that wrote a note and names it, not ending with the prompt,
   }
 })
 
-test('prompt: no row when the answer ends with the prompt, in backticks or a fence', async ($, on) => {
+test('prompt: no prompt row when the answer ends with the prompt, in backticks or a fence: one line says that Resume exists', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
   await turnSays($, READY)
   await turnSays($, `Built.\n\n\`\`\`\nContinue from ${NOTE}: phase 3.\n\`\`\``)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE, GO_ON_LINE])
 })
 
 test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an interrupted turn names none', async ($, on) => {
@@ -3319,18 +3402,18 @@ test('prompt: of two new notes, the one this session named', async ($, on) => {
   expect(w.said()).toEqual([ROW])
 })
 
-test('prompt: none after an answer that ended with the prompt, nor in the turns after it', async ($, on) => {
+test('prompt: none but the line of Resume after an answer that ended with the prompt, nor in the turns after it', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
   await turnSays($, READY)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await mainStep($)
   await turnSays($, 'The CI run is green.')
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE])
   await ownerTypes($)
   await mainStep($)
   await turnSays($, 'Here is the answer.')
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE])
 })
 
 test('prompt: what the owner types while the turn still runs does not take its row away', async ($, on) => {
@@ -3399,8 +3482,8 @@ test('prompt: the handoff of an owner who is away shows it once, though its answ
 
 test('prompt: a stopped auto run whose last line asks shows it', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
-  await turn($, w, 'Auto run stopped: which key is the right one?', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Auto run stopped: which key is the right one?')
   // The stop's own row says how it goes on, in place of the Continue from row (plan 2026-12-18-2202-cockpit-run-stops, D1).
   expect([record(w).state, w.said()]).toEqual(['stopped', [WAY]])
 })
@@ -3425,12 +3508,11 @@ test('prompt: none of the conversation before a clear', async ($, on) => {
 
 test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when the run stops', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  const note = () => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
-  await note()
-  await turn($, w, READY, 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, READY)
   expect([w.clears, w.said()]).toEqual([2, []])
-  await note()
-  await turn($, w, 'Built.', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Built.')
   expect([prompts(w).at(-1)!.startsWith('This is an auto run'), w.said()]).toEqual([true, []])
   await turn($, w, '', 'error')
   expect([record(w).state, w.said()]).toEqual(['running', []])
@@ -3441,8 +3523,8 @@ test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when t
 test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
   ;(w.stored.runs as any)['/repo'].cap = 1
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
-  await turn($, w, `Handoff ready: ${NOTE}`, 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, `Handoff ready: ${NOTE}`)
   expect([record(w).state, record(w).kind, record(w).sessions.length, w.clears, w.said()]).toEqual(['running', undefined, 2, 2, []])
   expect(prompts(w).at(-1)).toBe(NEXT_PROMPT)
 })
@@ -3467,6 +3549,48 @@ test('progress: across sessions, through real relays: the counts kept across cle
   expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, record(w).still]).toEqual(['running', 1])
+})
+
+test('prompt: written here: not a note whose write failed or was refused, nor one the command names and leaves as it was', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const others = () => put(w, NOTE, NOTE_TEXT)
+  for (const [what, answer, act] of [
+    ['failed', { result: undefined, text: 'EACCES', isError: true }, () => {}],
+    ['failed while another session wrote it', { result: undefined, text: 'EACCES', isError: true }, others],
+    ['refused', { deny: 'no' }, () => {}],
+  ] as [string, Record<string, unknown>, () => void][]) {
+    w.writeAnswer = answer
+    w.onRun = act
+    await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/repo/${NOTE}`, content: NOTE_TEXT }).catch(() => undefined)
+    await turnSays($, `Handed off: ${NOTE}.`)
+    expect([what, w.said()]).toEqual([what, []])
+    await ownerTypes($)
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+  }
+  // A note of the same name in another checkout: the one here is as it was.
+  w.writeAnswer = { result: {} }
+  await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/other/${NOTE}`, content: NOTE_TEXT })
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  await shellWrites($, w, () => {})
+  // Another session writes it between this one's reading and its answer.
+  others()
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: written here: one that another session wrote anew since is theirs, and written here again it is ours', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  put(w, NOTE, NOTE_TEXT, (writtenAt += 1))
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  await writesNote($, w, NOTE, { tool: 'Edit', file_path: `/repo/${NOTE}`, old_string: 'a', new_string: 'b' })
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([ROW])
 })
 
 test('next row: waits for a hand-off and the work', async ($, on) => {
@@ -3911,6 +4035,91 @@ test("run: the record keeps each session's agents, and the card adds the earlier
   await spawns($, w, 'b', 'Look again')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect((await rowText(pane, 'agents')).at(-1)).toBe('earlier in this run: 1 agent · 5k in · 50 out')
+})
+
+// A comment watch as the engine told of it in a real session (evidence/probe/results.md of plan 2026-12-20-1505-resume-button), but for its id and its link.
+const WATCH = { id: 'w1', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/0000 (watch requested)' }
+const CI = { id: 'm1', type: 'monitor', status: 'running', description: 'the CI run', command: 'gh run watch 1' }
+
+test('watch: a comment watch holds no next step of a run, and a CI monitor still does', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [CI], READY)
+  expect(w.clears).toBe(1)
+  await mainStep($)
+  builds(w)
+  await turnWith($, w, [WATCH], READY)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('watch: it is no wait in the pane, and the handoff row shows beside it; a CI monitor is, and holds the row back', async ($, on) => {
+  const w = await handsOff($, on)
+  const pane = await paneOf($)
+  await answered($, '')
+  await writesNote($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI, WATCH] } as any)
+  await turnSays($, `Handed off: ${NOTE}.`)
+  await w.clock.advance(1000)
+  expect([await waitText(pane), w.said()]).toEqual([['◷ waiting 0s · monitor: gh run watch 1'], []])
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
+  await turnSays($, 'The CI run is green.')
+  await w.clock.advance(1000)
+  expect([await waitText(pane), w.said()]).toEqual([[], [ROW]])
+})
+
+/** The clock time of `at`, to the minute it is in or the next one, with its day when that is another. */
+function clockOf(w: World, at: number): string {
+  const when = new Date(Math.ceil(at / 60_000) * 60_000)
+  const time = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+  return new Date(w.clock.now()).toDateString() === when.toDateString() ? time : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][when.getDay()]} ${time}`
+}
+
+test('run: says what it waits for, and until when, in place of its session; then goes on by then (A13)', async ($, on) => {
+  const w = await started($, on)
+  const LINE = 'dforge auto run · session 1 of 3'
+  expect(w.line).toBe(LINE)
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL, CI, { ...SHELL, id: 'b2' }, { id: 'a1', type: 'subagent', status: 'running', description: 'Review' }, WATCH] } as any)
+  const by = w.clock.now() + 20 * 60_000
+  await turnEnd($, { ...TURN, answer: 'The gates run.' })
+  await says($, w, 'idle')
+  const waits = (what: string) => `dforge auto run waits for ${what} · goes on by ${clockOf(w, by)} at the latest`
+  expect(w.line).toBe(waits('1 agent, 2 shells, 1 monitor'))
+  // What ends is named no longer.
+  await taskEnds($, 'b2')
+  await w.clock.advance(MINUTE)
+  expect(w.line).toBe(waits('1 agent, 1 shell, 1 monitor'))
+  // The turn that an end starts shows the session again.
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(0)
+  expect(w.line).toBe(LINE)
+  await turnWith($, w, [CI], 'Still the CI.')
+  expect(w.line).toContain('dforge auto run waits for 1 monitor · goes on by ')
+  expect(w.prompts.length).toBe(1)
+  await w.clock.advance(20 * 60_000 + SETTLE)
+  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, NUDGE, LINE])
+})
+
+test('run: says what it waits for: never with a comment watch alone, nor after a turn that failed', async ($, on) => {
+  const w = await started($, on)
+  const lines: (string | undefined)[] = []
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  lines.push(w.line)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(NUDGE)
+  w.tokens = w.window
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI] } as any)
+  await turnEnd($, { ...TURN, answer: '', reason: 'error' })
+  lines.push(w.line)
+  expect(lines).toEqual(['dforge auto run · session 1 of 3', 'dforge auto run · session 1 of 3'])
 })
 
 test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
@@ -4493,7 +4702,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -5439,13 +5648,14 @@ test('UX-8: the row is on the run\'s own plan, and no other plan offers a run un
   const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
   expect(await buttons()).toEqual(['Stop'])
   await pane.press({ key: 'plan-next' })
-  expect(await buttons()).toEqual([])
+  // The other plan's note is one press away.
+  expect(await buttons()).toEqual(['Handoffs'])
   w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
   await w.clock.advance(1000)
-  expect(await buttons()).toEqual([])
+  expect(await buttons()).toEqual(['Handoffs'])
   w.stored.runs = { '/repo': { ...RUN, state: 'finished' } }
   await w.clock.advance(1000)
-  expect(await buttons()).toEqual(['Auto run'])
+  expect(await buttons()).toEqual(['Auto run', 'Handoffs'])
 })
 
 test('UX-9: Dismiss forgets the run, and a button does only what it says when the run moved under it', async ($, on) => {
@@ -5723,7 +5933,7 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   makesWorktree(w)
   expect(await answered($, `run ${D1}`)).toBe(`Auto run not started: ${START_THERE}`)
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
-  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
   await w.clock.advance(SETTLE)
   expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
 })
@@ -5996,7 +6206,8 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
   w.engine = $
   const pane = await opened($)
   const why = 'Built on feat/gamed-studio: start it there.'
-  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([[], false])
+  // Its note has a Resume, which says where the work is (plan 2026-12-20-1505-resume-button, D3).
+  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([['Resume'], false])
   expect(await answered($, 'run')).toBe(why)
   for (const label of ['Auto run', 'New session']) {
     expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`), `No session can build it here: ${why}`)).toBe(true)
@@ -6124,7 +6335,7 @@ test('prompt: a note in its piece\'s folder gets the row with its full path, and
     expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => PIECE_ROW) })
   }
   for (const answer of [`\`${PIECE_ROW}\``, `\`Continue from D:\\work\\${PIECE_NOTE.replace(/\//g, '\\')}: phase 3.\``]) await turnSays($, answer)
-  expect(w.said().length).toBe(2)
+  expect(w.said().slice(2)).toEqual([GO_ON_LINE, GO_ON_LINE])
 })
 
 test('prompt: work with no plan, and the note for an owner who is away beside another session\'s', async ($, on) => {
@@ -6145,16 +6356,86 @@ test('prompt: work with no plan, and the note for an owner who is away beside an
 test('prompt: a note named through a variable is the single new one, and none of two', async ($, on) => {
   const w = await handsOff($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
   put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
-  const shellNote = () => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 })
+  // `others`: what another session writes while the command runs.
+  const shellNote = (others = () => {}) => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 }, others)
   await shellNote()
   await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
   await ownerTypes($)
   await w.clock.advance(MINUTE)
-  await shellNote()
-  put(w, OTHER_PIECE, NOTE_TEXT)
+  await shellNote(() => put(w, OTHER_PIECE, NOTE_TEXT))
   await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
+})
+
+const listedNotes = (w: World) => (w.snapshot?.notes ?? []).map(({ path, name, n, plan, isQuestions }: any) => [path, name, n, plan, isQuestions])
+
+test('notes: those of open plans, of questions, of folders with no plan and in folders of plans/, the newest first; none of a plan that is closed or has a report', async ($, on) => {
+  const QUESTIONS = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
+  const IDEA = `${WORK}/2026-12-13-0800-nursery-characters/handoff.md`
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const at = (text: string, i: number): File => ({ text, mtimeMs: NOW - 60_000 * i })
+  const w = world(on, {
+    files: {
+      [D1]: PLAN_TEXT, [NOTE]: at(NOTE_TEXT, 1),
+      [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: at(NOTE_TEXT.replace('handoff 2', 'handoff 5'), 2), [QUESTIONS]: at(NOTE_TEXT, 3),
+      [IDEA]: at(NOTE_TEXT, 4),
+      [`${SUB}/plan.md`]: OTHER('Plant physics'), [`${SUB}/handoff.md`]: at('No heading here.\n', 5), [`${SUB}/2026-12-11-notes.md`]: 'x',
+      [SECOND]: CLOSED(OTHER('Closed one').replace('2026-12-01', '2026-12-10'), '2026-12-11 — done'), [OTHER_NOTE]: at(NOTE_TEXT, 6),
+      [`${WORK}/2026-12-01-0900-verified/plan.md`]: OTHER('Verified'), [`${WORK}/2026-12-01-0900-verified/verify.md`]: REPORT_TEXT, [`${WORK}/2026-12-01-0900-verified/handoff.md`]: at(NOTE_TEXT, 7),
+      // Nobody here wrote it.
+      [ROOT_NOTE]: at(NOTE_TEXT, 0),
+    },
+  })
+  await opened($)
+  const SUB_ROW = [`${SUB}/handoff.md`, 'Plant physics', null, `${SUB}/plan.md`, false]
+  const rows = [[NOTE, CSV, 2, D1, false], [PIECE_NOTE, 'Studio roadmap', 5, PIECE_PLAN, false], [QUESTIONS, 'Studio roadmap', 2, PIECE_PLAN, true], [IDEA, 'nursery-characters', 2, null, false], SUB_ROW]
+  expect(listedNotes(w)).toEqual(rows)
+  expect(w.snapshot.notes[0]).toEqual({ path: NOTE, mtimeMs: NOW - 60_000, name: CSV, n: 2, date: '2026-12-12', step: 'Phase 3: write the streaming writer test', plan: D1, isQuestions: false })
+  // The plan beside it is no plan of the cockpit's, and nothing else of its folder is read.
+  expect([w.snapshot.plans.includes(`${SUB}/plan.md`), w.calls.some(call => call.endsWith('2026-12-11-notes.md'))]).toEqual([false, false])
+  put(w, `${SUB}/plan.md`, OTHER('Plant physics').replace('**Approved:** 2026-12-01', '**Approved:** 2026-12-01\n**Closed:** 2026-12-14 — done'), NOW + 1)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual(rows.slice(0, -1))
+})
+
+test('notes: a folder with a note is listed at every look; one that goes leaves, and with no open plan they are still there', async ($, on) => {
+  const IDEA = `${WORK}/2026-12-13-0800-nursery-characters/handoff.md`
+  const w = world(on, { files: { [IDEA]: NOTE_TEXT, [`${WORK}/2026-12-13-0900-other/design.md`]: '# An idea\n' } })
+  await opened($)
+  expect([w.snapshot.shown, listedNotes(w).length]).toEqual([null, 1])
+  put(w, IDEA, NOTE_TEXT.replace('handoff 2', 'handoff 3'))
+  await w.clock.advance(1000)
+  expect(listedNotes(w)[0][2]).toBe(3)
+  const from = w.calls.length
+  await w.clock.advance(1000)
+  expect(listsOf(w, from).filter(one => one.startsWith(`${WORK}/`))).toEqual([`${WORK}/2026-12-13-0800-nursery-characters`])
+  delete w.files[`/repo/${IDEA}`]
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
+})
+
+test('notes: one that cannot be read is read again the next second, its time unchanged', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT }, failRead: new Set([`/repo/${PIECE_NOTE}`]) })
+  await opened($)
+  expect(listedNotes(w)).toEqual([[PIECE_NOTE, 'studio-roadmap', null, null, false]])
+  w.failRead.clear()
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([[PIECE_NOTE, 'studio-roadmap', 2, null, false]])
+})
+
+test("notes: HANDOFF.md at the root when this conversation wrote it, after the owner's next prompt too, until another session writes it", async ($, on) => {
+  const w = await handsOff($, on, { files: { [ROOT_NOTE]: NOTE_TEXT } })
+  await answered($, '')
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
+  await writesNote($, w, ROOT_NOTE)
+  await ownerTypes($)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([[ROOT_NOTE, ROOT_NOTE, 2, null, false]])
+  put(w, ROOT_NOTE, NOTE_TEXT, writtenAt + 1)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
 })
 
 /** Three open plans in folders, 40 closed ones and 20 folders with no plan. */
@@ -6443,6 +6724,85 @@ test('old run: aside readers: a run set aside is no run of its checkout, and its
   expect([w.asks, w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.sessions.length]).toEqual([[], 1, undefined, SECOND, 3])
 })
 
+const runsOf = (w: World) => w.stored.runs as Record<string, any>
+/** The checkout as the engine names it when it is asked by any spelling: by that one. */
+const SPELLED = (path: string) => ({ ...detect(), root: path })
+const LIVE_THERE = { ...OLD_RUN, owner: 'theirs', state: 'running', kind: undefined, reason: undefined, stoppedAt: undefined }
+
+test('one checkout, two spellings: a live run kept under the other blocks a start, and is stopped and dismissed under its own key', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { 'd:/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
+  await answered($, `run ${D1}`)
+  await w.clock.advance(SETTLE)
+  expect(w.logs).toEqual(['Auto run not started: A run is on in another session.'])
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect([w.stored.runs, w.clears]).toEqual([{}, 0])
+})
+
+test('one checkout, two spellings: of two records the live one is shown, else the latest, and the other once that is dismissed', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const mine = { ...OLD_RUN, plan: D1, stampedAt: NOW - 120_000 }
+  w.stored.runs = { 'D:/repo': mine, 'd:/repo': { ...LIVE_THERE, stampedAt: NOW - 60_000 } }
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([runsOf(w)['d:/repo'].state, runsOf(w)['D:/repo']]).toEqual(['stopped', mine])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect(w.stored.runs).toEqual({ 'D:/repo': mine })
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect(w.stored.runs).toEqual({})
+})
+
+test('one checkout, two spellings: a run set aside and taken back keeps the key it has', async ($, on) => {
+  const w = await oldRunSession($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { 'd:/repo': OLD_RUN }
+  w.cockpitSays = 'Set it aside'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state]).sort()).toEqual([['d:/repo', D1, 'running'], [`d:/repo#aside:${SECOND}`, SECOND, 'stopped']].sort())
+  put(w, REPORT, REPORT_TEXT)
+  await settles($, w, 'Verified.')
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await settles($, w, 'The cockpit starts it.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state])).toEqual([['d:/repo', SECOND, 'running']])
+})
+
+test('one checkout, two spellings: a run set aside under the other is dismissed in Plans, and goes when its plan is closed', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const key = `d:/repo#aside:${D1}`
+  w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
+  const pane = await opened($)
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(0)
+  expect(w.stored.runs).toEqual({})
+  w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
+  put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(2000)
+  expect(w.stored.runs).toEqual({})
+})
+
+test('one checkout, two spellings: the chosen plan is one for both, and the root is where the folder really is', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') }, sessionRoot: 'd:/link', detect: SPELLED, real: { '/link': 'D:\\repo' } })
+  w.dirs.add('/link').add('/link/.git')
+  w.stored.plans = { 'd:/repo': SECOND }
+  const pane = await opened($)
+  expect(await shownTitle(pane)).toBe('Other plan')
+  await pane.press({ key: 'plan-next' })
+  expect(await shownTitle(pane)).toBe(CSV)
+  expect(w.stored.plans).toEqual({ 'd:/repo': D1 })
+})
+
+test('one checkout, two spellings: a session that moves to the other one has not left its run', async ($, on) => {
+  const w = await started($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
+  expect(Object.keys(runsOf(w))).toEqual(['D:/repo'])
+  w.sessionRoot = 'd:/repo'
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    w.detect = SPELLED
+  })
+  expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['D:/repo', 'running', 'n2']]])
+})
+
 test('old run: dismissed, left open: nothing starts, and a log line says so', LONG, async ($, on) => {
   const w = await oldRunSession($, on)
   await picks($, w, 'Auto run')
@@ -6607,10 +6967,9 @@ const GO_ON = ' · go on with /dforge:cockpit run'
 const bare = (text: string) => text.replace(/\\/g, '/').replace(/(^|\s)[A-Za-z]:(?=\/)/g, '$1')
 /** The stop rows of the transcript, as their text and the way on their data carries. */
 const stopRowsOf = (w: World) => (w.rows() as any[]).filter(row => row.message.data?.stop === true).map(row => [bare(row.message.content.map((block: any) => block.text).join('')), bare(row.message.data.way)])
-const notesNote = ($: any) => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
 
 for (const [kind, make, why, way] of [
-  ['session', async ($: any, w: World) => { await notesNote($); await turn($, w, 'I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w)) }, '', WAY],
+  ['session', async ($: any, w: World) => { await shellWrites($, w); await turn($, w, 'I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.') }, '', WAY],
   ['progress', async ($: any, w: World) => turn($, w, READY), 'Auto run stopped: a session handed off with nothing new.', WAY],
   ['interrupted', async ($: any, w: World) => turn($, w, '', 'aborted'), 'Auto run stopped: its turn was interrupted.', WAY],
   ['lines', async ($: any, w: World) => { await turn($, w, 'Done.'); await turn($, w, 'Done again.') }, 'Auto run stopped: a session ended without saying why.', WAY],
@@ -6655,14 +7014,13 @@ test("way on: a limit wait's row names the clock time it goes on at, and no othe
 
 test('way on: after the stop, a typed turn in its session that hands off gets the row under its prompt; Go on relays the run (A2)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  await notesNote($)
-  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
   expect(w.said()).toEqual([WAY])
   await ownerTypes($)
   await says($, w, 'busy')
   await mainStep($)
-  await notesNote($)
-  builds(w)
+  await shellWrites($, w)
   await turnEnd($, { ...TURN, answer: READY })
   await says($, w, 'idle')
   await w.clock.advance(SETTLE)
@@ -6700,11 +7058,8 @@ for (const [what, atStop, afterStop, isClean] of [
   test(`way on: clean Go on: ${what} (A3)`, async ($, on) => {
     const w = await started($, on, { status: changed('src/a.ts'), shellAnswer: DONE })
     w.detect = detect({ revision: HEX })
-    await notesNote($)
-    await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => {
-      w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
-      atStop(w)
-    })
+    await shellWrites($, w, () => put(w, NOTE, WHERE_NOTE, NOW + 40 * 86_400_000))
+    await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => atStop(w))
     afterStop(w)
     const pane = await asked($, w)
     await pane.press({ key: 'run-fresh' })
@@ -6713,3 +7068,526 @@ for (const [what, atStop, afterStop, isClean] of [
     expect([record(w).state, prompt.split('\n')[0], prompt.includes('ended early'), prompt.split('\n').at(-1)]).toEqual(['running', NEXT_PROMPT, !isClean, SESSION_DONE])
   })
 }
+
+// ---- Resume: the conversation is cleared and goes on from a note (plan 2026-12-20-1505-resume-button) ----
+
+const CLAIMS = `${HOME}/.darkraise/dforge/claims`
+/** The claims of notes that stand, by their session. */
+const claims = (w: World) => Object.entries(w.files).filter(([path]) => path.startsWith(`${CLAIMS}/note-`)).map(([, file]) => (file.text === '' ? null : JSON.parse(file.text).session))
+
+/** A session with no pane whose plan has a note. */
+const resumable = ($: any, on: any, given: Given = {}) => runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, ...given })
+
+/** `/dforge:cockpit resume`, and the moment after it. */
+async function resumes($: any, w: World) {
+  const said = await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  return said
+}
+
+test('resume: clears and sends the whole prompt as the owner, once', async ($, on) => {
+  const w = await resumable($, on)
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${ROW}`)
+  // The engine refuses one command inside another: nothing is cleared before this one is over.
+  expect(w.clears).toBe(0)
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.prompts, w.logs, w.draft]).toEqual([1, [{ text: ROW, asUser: true }], [], ''])
+  expect(claims(w)).toEqual(['n1'])
+  await w.clock.advance(MINUTE)
+  expect([w.clears, w.prompts.length]).toEqual([1, 1])
+})
+
+/** A note that names its folder, its branch and its commit, a part that is null left out. */
+const NOTE_AT = (folder: string | null, branch: string | null, commit: string | null = 'a1b2c3d') => NOTE_TEXT.replace('\n\n', `\n**Where:** ${[folder, branch, commit].filter(one => one !== null).join(' · ')}\n\n`)
+const REFUSED = (why: string) => `Not resumed: ${why}`
+
+/** What stands in the way of each press, said at the press; `late` comes after it, and is said as the clearing is due. */
+const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?][] = [
+  ['a dialog', 'a dialog is open: answer it first.', {}, (_, w) => void (w.doing = { status: 'waiting', waitingFor: 'dialog' })],
+  ['a turn', 'this session is still working.', {}, $ => mainStep($)],
+  ['an agent', 'Map the code still runs.', {}, ($, w) => {
+    w.agents = [{ id: 'a1', status: 'running' }]
+    return spawns($, w, 'a1', 'Map the code')
+  }],
+  ['a background command', 'a background command still runs (npm test).', {}, ($, w) => leaves($, w, [SHELL])],
+  ['unsent text', 'the input holds text you have not sent.', {}, (_, w) => void (w.draft = 'and then')],
+  ['a run that is on elsewhere', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() } })],
+  ['a run that waits for you', 'the auto run of "Other plan" is on. Stop it first.', {}, (_, w) => {
+    put(w, SECOND, OTHER('Other plan'))
+    w.stored.runs = { '/repo': { ...LIVE_THERE, state: 'waiting', waitingFor: 'you', stampedAt: w.clock.now() } }
+  }],
+  ['a run that waits for a limit', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, kind: 'limit', auto: true, resetsAt: NOW + HOUR, stampedAt: w.clock.now() } })],
+  ['a stopped run whose turn goes on', 'its last session still finishes its turn elsewhere.', {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, isTurnOn: true, stampedAt: w.clock.now() } })],
+  ['an unread plan', 'its plan cannot be read.', { failRead: new Set([`/repo/${D1}`]) }],
+  ['another folder', `it belongs to another folder. Paste this: cd 'D:/work/shop'; claude '${ROW}'`, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('D:/work/shop', 'feat/export-csv') } }],
+  ['another branch', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('/repo', 'feat/other') } }],
+  ['the plan\'s branch before the note\'s', 'it belongs to branch feat/plan; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Branch:** feat/plan'), [NOTE]: NOTE_AT('/repo', 'feat/export-csv') } }],
+  ['a branch alone', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, 'feat/other', null) } }],
+  ['a commit alone, with more than one worktree', 'the note does not say which worktree it belongs to.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, null), '/repo/.git/worktrees/one/gitdir': 'D:/x/.git' } }],
+  ['a branch that cannot be read', 'the branch of this checkout cannot be read.', { failVcs: true }],
+]
+for (const [name, why, given, act] of REFUSALS) {
+  test(`resume: refused, ${name}`, async ($, on) => {
+    const w = await resumable($, on, given)
+    await act?.($, w)
+    await w.clock.advance(0)
+    expect(await resumes($, w)).toBe(REFUSED(why))
+    expect([w.clears, w.prompts, claims(w)]).toEqual([0, [], []])
+  })
+}
+
+// What comes after the press: the row in the transcript says it, and the claim is of nobody.
+const LATE: [string, string, ($: any, w: World) => unknown, Given?][] = [
+  ['the note is gone', 'the note is gone.', (_, w) => delete w.files[`/repo/${NOTE}`]],
+  ['the note is written anew', 'the note has changed: look again.', (_, w) => put(w, NOTE, NOTE_TEXT.replace('streaming', 'other'))],
+  ['the note cannot be looked at', 'the note cannot be read.', (_, w) => w.failStat.add(`/repo/${NOTE}`)],
+  ['the plan is closed', 'its plan is closed.', (_, w) => put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done'))],
+  ['the plan has a report', 'its plan has a report.', (_, w) => put(w, REPORT, REPORT_TEXT)],
+  ['a turn that begins first', 'this session is still working.', $ => mainStep($)],
+  ['text typed first', 'the input holds text you have not sent.', (_, w) => void (w.draft = 'and then')],
+  ['a dialog that opens first', 'a dialog is open: answer it first.', ($, w) => says($, w, 'waiting')],
+  ['the conversation will not clear', 'the conversation could not be cleared.', (_, w) => void (w.failClears = 2)],
+  ['the session moves to another checkout', `it belongs to another folder. Paste this: cd '/repo'; claude '${ROW}'`, (_, w) => moved(w, '/other')],
+]
+for (const [name, why, act, given] of LATE) {
+  test(`resume: refused, ${name} after the press`, async ($, on) => {
+    const w = await resumable($, on, given)
+    expect(await answered($, 'resume')).toBe(`Clearing, then: ${ROW}`)
+    await act($, w)
+    await w.clock.advance(SETTLE + 5000)
+    expect([w.logs, w.clears, w.prompts, claims(w)]).toEqual([[`not resumed: ${why}`], 0, [], []])
+    // The wish is gone with it.
+    await w.clock.advance(MINUTE)
+    expect([w.logs.length, w.clears]).toEqual([1, 0])
+  })
+}
+
+test('resume: refused, a start is on its way: a second press while the first is, and one while a pick waits for the mode', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: UNMARKED, [NOTE]: NOTE_TEXT } })
+  await answered($, 'resume')
+  expect(await answered($, 'resume')).toBe(REFUSED('a start is already on its way.'))
+  await w.clock.advance(SETTLE)
+  expect(w.clears).toBe(1)
+  w.mode = 'plan'
+  await picks($, w, 'Auto run')
+  await turn($, w, 'It waits for the mode.')
+  expect(await resumes($, w)).toBe(REFUSED('a start is already on its way.'))
+  expect(w.clears).toBe(1)
+})
+
+test('resume: refused, nothing of a turn that ran between the two tries of a clear', async ($, on) => {
+  const w = await resumable($, on, { failClears: 1 })
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'A short answer.')
+  await w.clock.advance(5000)
+  expect([w.clears, w.logs, claims(w)]).toEqual([0, ['not resumed: this session is still working.'], []])
+})
+
+// The engine runs a /clear it is asked for in a turn once that turn is over: none may be asked for then.
+test('resume: refused, a prompt that is on its way to its turn: its first request has not come yet', async ($, on) => {
+  const w = await resumable($, on)
+  await answered($, 'resume')
+  w.doing = { status: 'busy' }
+  await ownerTypes($)
+  await w.clock.advance(SETTLE + 5000)
+  expect([w.clearCalls, w.logs, w.prompts, claims(w)]).toEqual([0, ['not resumed: this session is still working.'], [], []])
+})
+
+test('resume: refused, a prompt on its way between the two tries of a clear', async ($, on) => {
+  const w = await resumable($, on, { failClears: 1 })
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  expect(w.clearCalls).toBe(1)
+  w.doing = { status: 'busy' }
+  await ownerTypes($)
+  await w.clock.advance(5000)
+  expect([w.clearCalls, w.logs, w.prompts, claims(w)]).toEqual([1, ['not resumed: this session is still working.'], [], []])
+})
+
+test('resume: goes on from a note of a checkout in another spelling, of one worktree with no Where line, of a stopped run and beside a comment watch', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('d:\\REPO', 'feat/export-csv') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1 } }
+  await leaves($, w, [WATCH])
+  await w.clock.advance(MINUTE)
+  expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
+  expect([w.clears, w.logs, w.stored.runs]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
+  // The command is answered while the engine says that the session is busy with it.
+  put(w, NOTE, NOTE_TEXT)
+  w.doing = { status: 'busy' }
+  w.draft = '/dforge:cockpit resume'
+  await answered($, 'resume')
+  w.doing = { status: 'idle' }
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([2, []])
+})
+
+test('resume: taken once: another session is told who and when, its second press goes on; a note written anew is free; your own second Resume asks nothing', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const file = `${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`
+  await resumes($, w)
+  expect([w.clears, claims(w), file in w.files]).toEqual([1, ['n1'], true])
+  await resumes($, w)
+  expect([w.clears, w.logs, claims(w)]).toEqual([2, [], ['n2']])
+
+  const at = new Date(NOW)
+  const when = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  const claimed = (text: string) => {
+    w.files[file] = { text, mtimeMs: w.clock.now() }
+    w.fileVersions[file] = (w.fileVersions[file] ?? 1) + 1
+  }
+  claimed(JSON.stringify({ session: '4f2a9c', at: NOW }))
+  await resumes($, w)
+  const TOLD = `not resumed: session 4f2a… took this note at ${when}. Press again to take it all the same.`
+  expect([w.clears, w.logs, claims(w)]).toEqual([2, [TOLD], ['4f2a9c']])
+  // A third session took it meanwhile: the owner is told of that one first.
+  claimed(JSON.stringify({ session: '77aa00', at: NOW }))
+  await resumes($, w)
+  expect([w.clears, w.logs.at(-1)]).toEqual([2, TOLD.replace('4f2a', '77aa')])
+  await resumes($, w)
+  expect([w.clears, w.logs.length, claims(w)]).toEqual([3, 2, ['n3']])
+
+  // Empty, or half written: the first press is told, the second takes it.
+  claimed('')
+  await resumes($, w)
+  expect([w.clears, w.logs.at(-1)]).toEqual([3, 'not resumed: another session is taking this note now. Press again to take it all the same.'])
+  await resumes($, w)
+  expect([w.clears, claims(w)]).toEqual([4, ['n4']])
+
+  claimed(JSON.stringify({ session: '4f2a9c', at: NOW }))
+  put(w, NOTE, `${NOTE_TEXT}\nOne line more.\n`)
+  await resumes($, w)
+  expect([w.clears, claims(w).sort()]).toEqual([5, ['4f2a9c', 'n5']])
+})
+
+test('resume: taken once: a clear that fails gives the claim back, whoever had it; one that cannot be written clears nothing and shows the line', async ($, on) => {
+  const w = await resumable($, on)
+  const file = `${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`
+  const text = JSON.stringify({ session: '4f2a9c', at: NOW })
+  w.files[file] = { text, mtimeMs: NOW }
+  await resumes($, w)
+  w.failClears = 2
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE + 3000)
+  expect([w.clears, w.files[file]?.text, w.logs.at(-1)]).toEqual([0, text, 'not resumed: the conversation could not be cleared.'])
+  delete w.files[file]
+  w.failWrite = true
+  await resumes($, w)
+  // The kit answers a write that throws in its own words.
+  expect([w.clears, w.logs.at(-1)?.replace(/\(.+?\)/, '(why)')]).toEqual([0, `not resumed: the claim cannot be written (why). Type /clear, then paste: ${ROW}`])
+})
+
+test('resume: taken once: the claims of notes older than thirty days go, and no other file', async ($, on) => {
+  const old = { text: '{}', mtimeMs: NOW - 31 * DAY }
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/note-old.json`]: old, [`${CLAIMS}/note-new.json`]: { ...old, mtimeMs: NOW - DAY }, [`${CLAIMS}/build-old.json`]: old } })
+  await resumes($, w)
+  expect(Object.keys(w.files).filter(path => path.startsWith(CLAIMS)).map(path => path.slice(CLAIMS.length + 1)).sort()).toEqual(['build-old.json', claimName(`/repo/${NOTE}`, NOTE_TEXT), 'note-new.json'].sort())
+})
+
+test('resume: the prompt is kept: in the input after what is typed there, else as a line to copy; for New session too', async ($, on) => {
+  const w = await resumable($, on, { dropPrompts: true })
+  await answered($, 'resume')
+  w.onClear = async () => void (w.draft = 'typed meanwhile')
+  await w.clock.advance(SETTLE)
+  const KEPT = 'the prompt did not go in. It is in your input.'
+  expect([w.clears, w.draft, w.logs]).toEqual([1, `typed meanwhile\n${ROW}`, [KEPT]])
+  w.draft = ''
+  w.hasBox = false
+  await resumes($, w)
+  expect([w.clears, w.draft, w.logs.at(-1)]).toEqual([2, '', `the prompt did not go in. Paste this: ${ROW}`])
+  const BUILD = `Build ${D1} (dforge:using-dforge).`
+  for (const [hasBox, draft, log] of [[true, BUILD, KEPT], [false, '', `the prompt did not go in. Paste this: ${BUILD}`]] as const) {
+    w.hasBox = hasBox
+    w.draft = ''
+    await picks($, w, 'New session')
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.draft, w.logs.at(-1)]).toEqual([draft, log])
+  }
+})
+
+test('resume: the command: the only note there is, with the pane closed; several open the list, none says so; only in the terminal', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT }, stored: { collapsed: ['plans'] } })
+  expect(await answered($, 'resume')).toBe('No handoff note here.')
+  put(w, NOTE, NOTE_TEXT)
+  put(w, PIECE_NOTE, NOTE_TEXT)
+  expect(await answered($, 'resume')).toBe('Cockpit opened.')
+  expect([w.isPaneUp, w.clears, w.stored.collapsed]).toEqual([true, 0, []])
+  await sessionStart($, { ...START, surface: 'desktop' })
+  expect(await answered($, 'resume')).toBe('Only in the terminal.')
+})
+
+test('resume: the command: the note this conversation wrote before the only other, and after the owner\'s next prompt too', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT }, status: CLEAN })
+  await writesNote($, w)
+  await turnSays($, READY)
+  await ownerTypes($)
+  await mainStep($)
+  await turnSays($, 'Yes, it is committed.')
+  w.doing = { status: 'idle' }
+  expect(await resumes($, w)).toBe(`Clearing, then: ${ROW}`)
+  expect([w.clears, prompts(w)]).toEqual([1, [ROW]])
+})
+
+// A note this conversation just wrote that no list holds is still the one meant, never the only other.
+const ODD_NOTE = `${WORK}/${PIECE}/phase-2.handoff.md`
+const ODD_ROW = ROW.replace(NOTE, ODD_NOTE)
+const UNLISTED: [string, string, Record<string, string>, string, string[]][] = [
+  ['its plan has a report', NOTE, { [REPORT]: REPORT_TEXT }, REFUSED('its plan has a report.'), []],
+  ['its plan is closed', NOTE, { [D1]: CLOSED(PLAN_TEXT, '2026-12-15 — done') }, REFUSED('its plan is closed.'), []],
+  ['its name is another', ODD_NOTE, {}, `Clearing, then: ${ODD_ROW}`, [ODD_ROW]],
+]
+for (const [name, path, files, said, sent] of UNLISTED) {
+  test(`resume: the command: the note just written though the list leaves it out, ${name}`, async ($, on) => {
+    const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT, ...files }, status: CLEAN })
+    await writesNote($, w, path)
+    await turnSays($, READY)
+    w.doing = { status: 'idle' }
+    expect(await resumes($, w)).toBe(said)
+    expect([w.clears, prompts(w)]).toEqual([sent.length, sent])
+  })
+}
+
+test("resume: a note in a folder of plans/ goes on, and not once the plan beside it is closed", async ($, on) => {
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const w = await runSession($, on, { files: { [`${SUB}/plan.md`]: PLAN_TEXT, [`${SUB}/handoff.md`]: NOTE_TEXT } })
+  const row = ROW.replace(NOTE, `${SUB}/handoff.md`)
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${row}`)
+  put(w, `${SUB}/plan.md`, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([0, ['not resumed: its plan is closed.']])
+  put(w, `${SUB}/plan.md`, PLAN_TEXT)
+  await resumes($, w)
+  expect(prompts(w)).toEqual([row])
+})
+
+// ---- After a finish: the next step the answer ends with (D9) ----
+
+const DESIGN = `${WORK}/2026-12-13-0900-owner-list/design.md`
+const PLAN_NEXT = `Plan ${DESIGN} part A1 with dforge:planning.`
+const VERIFIED = (code: string, question = '') => `The report is written.${question}\n\n## Next\n\n1. **Recommended:** plan the next part — it is the smallest · \`${code}\`\n2. Close this plan · \`Close ${D1}: accepted.\`\n`
+const next = async ($: any, w: World, answer: string) => {
+  await turn($, w, answer)
+  return resumes($, w)
+}
+
+test('resume: after a finish: the press clears and sends exactly the text in the backticks, with no claim', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [REPORT]: REPORT_TEXT, [DESIGN]: '# A list\n' } })
+  expect(await next($, w, VERIFIED(PLAN_NEXT, ' Shall I land it?'))).toBe(`Clearing, then: ${PLAN_NEXT}`)
+  expect([w.clears, w.prompts, claims(w)]).toEqual([1, [{ text: PLAN_NEXT, asUser: true }], []])
+  // The design went in the moment after the press.
+  await turn($, w, VERIFIED(PLAN_NEXT))
+  await answered($, 'resume')
+  delete w.files[`/repo/${DESIGN}`]
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([1, ['not resumed: the design it names is gone.']])
+})
+
+test('resume: only two forms: a line to copy, a file that is not there, more words, a closed plan, another branch and a worktree give none', async ($, on) => {
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [DESIGN]: '# A list\n' } })
+  const NONE = 'No handoff note here.'
+  const BUILD = `Continue ${PIECE_PLAN} (dforge:using-dforge)`
+  for (const text of [`Close ${D1}: accepted.`, 'cd /repo; claude', 'git push', 'gh pr create', `Plan ${WORK}/none/design.md with dforge:planning.`, 'Plan /etc/design.md with dforge:planning.', `${PLAN_NEXT} And then land it.`, `Build ${WORK}/none/plan.md`]) {
+    expect({ text, said: await next($, w, VERIFIED(text)) }).toEqual({ text, said: NONE })
+  }
+  const plan = (change: (text: string) => string) => put(w, PIECE_PLAN, change(PLAN_TEXT))
+  plan(text => CLOSED(text, '2026-12-15 — done'))
+  expect(await next($, w, VERIFIED(BUILD))).toBe(NONE)
+  plan(text => ON('feat/other', text))
+  expect(await next($, w, VERIFIED(BUILD))).toBe(NONE)
+  w.detect = detect({ mainRoot: '/main' })
+  expect(await next($, w, VERIFIED(PLAN_NEXT))).toBe(NONE)
+  expect(w.clears).toBe(0)
+  // Here and open, it goes in; a plain answer after it would have taken it away.
+  w.detect = detect()
+  plan(text => text)
+  await turn($, w, VERIFIED(BUILD))
+  expect(await next($, w, 'You are welcome.')).toBe(NONE)
+  expect(await next($, w, VERIFIED(BUILD))).toBe(`Clearing, then: ${BUILD}`)
+  expect(prompts(w)).toEqual([BUILD])
+})
+
+// ---- The handoffs in the pane (D8, D9, D12) ----
+
+/** A pane in a new conversation of a terminal, its repository clean. */
+async function panedWith($: any, on: any, given: Given = {}) {
+  const w = world(on, { status: CLEAN, ...given })
+  w.engine = $
+  await sessionStart($, START)
+  return { w, pane: await paneOf($) }
+}
+const hasKey = async (pane: any, key: string) => (await pane.find({ key })) !== undefined
+const PIECE_QUESTIONS = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
+
+test('resume: clears and sends from the pane: the note on show, with its whole next step', async ($, on) => {
+  const LONG_STEP = 'Phase 3: write the streaming writer test, then the writer, and drive the download button at both widths'
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT.replace('Phase 3: write the streaming writer test', LONG_STEP) } })
+  const rows = await rowText(pane, 'plans')
+  const at = rows.findIndex(row => row.startsWith('❯ '))
+  expect(rows.slice(at, at + 3).map(row => row.slice(2)).join(' ')).toBe(LONG_STEP)
+  expect((await pane.find({ key: 'resume' })).props.hotkey).toBe('e')
+  // A press that does nothing says why, and draws the note again (UX-5).
+  w.draft = 'and then'
+  put(w, NOTE, NOTE_TEXT)
+  await pane.press({ key: 'resume' })
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the streaming writer test')]).toEqual([0, ['not resumed: the input holds text you have not sent.'], true])
+  w.draft = ''
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w), w.logs.length]).toEqual([1, [ROW], 1])
+})
+
+test('resume: a note written anew since it was drawn is not sent, and is drawn as it is now', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  put(w, NOTE, NOTE_TEXT.replace('streaming writer', 'other'))
+  await pane.press({ key: 'resume' })
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the other test')]).toEqual([0, ['not resumed: the note has changed: look again.'], true])
+})
+
+test('resume: the list: a new conversation with two notes shows both with a button each; the arrow shows the first plan, Handoffs the list again', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_PLAN]: { text: STUDIO(PLAN_TEXT), mtimeMs: NOW - 90_000 }, [PIECE_NOTE]: { text: NOTE_TEXT.replace('Phase 3: write the streaming writer test', 'Phase 2: draw it'), mtimeMs: NOW - 2 * HOUR } } })
+  const heads = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
+  expect([await headline(pane, 'plans'), await place(pane), (await rowText(pane, 'plans'))[0], await heads()]).toEqual(['handoffs', '2 plans', '2 handoffs here', [`→ ${CSV} · 1m ago`, '→ Studio roadmap · 2h ago']])
+  await pane.press({ key: 'plan-next' })
+  expect([await place(pane), (await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['1 of 2', CSV, true])
+  expect((await rowText(pane, 'plans')).at(-1)).toContain('+1 other handoff')
+  await pane.press({ key: 'handoffs' })
+  expect([(await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['2 handoffs here', false])
+  // Each button sends its own note.
+  await pane.press({ key: `resume-${PIECE_NOTE}` })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([`Continue from /repo/${PIECE_NOTE}: Phase 2: draw it.`])
+})
+
+test('resume: the list: not by itself after a turn, with a run on record or one note; alone with no open plan; five to a page', async ($, on) => {
+  const TWO = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT }
+  const { w, pane } = await panedWith($, on, { files: TWO })
+  const first = async () => (await rowText(pane, 'plans'))[0]
+  expect(await first()).toBe('2 handoffs here')
+  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  await w.clock.advance(1000)
+  expect(await first()).toBe(CSV)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  expect(await first()).toBe('2 handoffs here')
+  w.usage = { input_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 5 }
+  await mainStep($)
+  await turnEnd($, TURN)
+  expect(await first()).toBe(CSV)
+  // No plan: one note alone is on show, and six go over two pages.
+  delete w.files[`/repo/${D1}`]
+  delete w.files[`/repo/${NOTE}`]
+  await w.clock.advance(1000)
+  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff here', true, 'no plan', false])
+  for (const n of [1, 2, 3, 4, 5]) put(w, `${WORK}/2026-12-0${n}-0900-piece-${n}/handoff.md`, NOTE_TEXT)
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  const count = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).length
+  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+  await pane.press({ key: 'handoffs-more' })
+  expect([await first(), await count()]).toEqual(['6 handoffs here · 6', 1])
+  await pane.press({ key: 'handoffs-more' })
+  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+})
+
+test('resume: the list: the command opens it, and a press there is the last word', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT } })
+  await pane.press({ key: 'plan-next' })
+  expect((await rowText(pane, 'plans'))[0]).toBe(CSV)
+  expect(await answered($, 'resume')).toBe('Cockpit opened.')
+  expect([(await rowText(pane, 'plans'))[0], w.clears]).toEqual(['2 handoffs here', 0])
+})
+
+test("notes: a questions note has its own row beside the plan's; one in a folder of plans/ is listed, and is gone once its plan is closed; none has a button on the desktop", async ($, on) => {
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const files = { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [PIECE_QUESTIONS]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * MINUTE }, [`${SUB}/plan.md`]: PLAN_TEXT.replace(CSV, 'Plant physics'), [`${SUB}/handoff.md`]: { text: NOTE_TEXT, mtimeMs: NOW - HOUR } }
+  const { w, pane } = await panedWith($, on, { files })
+  const heads = async (of: any) => (await rowText(of, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
+  expect(await heads(pane)).toEqual(['→ Studio roadmap · 1m ago', '→ Studio roadmap · questions for you · 2m', '→ Plant physics · 1h ago'])
+  const desktop = await $.ui.mount({ ...PANE(), surface: 'desktop' })
+  expect([await heads(desktop), (await desktop.findAll({ type: 'Button' })).filter((one: any) => one.props.label === 'Resume').length]).toEqual([await heads(pane), 0])
+  put(w, `${SUB}/plan.md`, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(1000)
+  expect((await heads(pane)).length).toBe(2)
+})
+
+test("notes: in use by the run while that plan's run is on, waits or goes on by itself; its Resume again once it has stopped", async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT } })
+  const isUsed = async () => (await rowText(pane, 'plans')).some(row => row.includes('in use by the run'))
+  const USED: [Record<string, unknown>, boolean][] = [[{}, true], [{ owner: 'else' }, true], [{ state: 'waiting', waitingFor: 'you' }, true], [{ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + HOUR, auto: true, waitsIn: 's1' }, true], [{ state: 'stopped', kind: 'owner' }, false]]
+  for (const [over, used] of USED) {
+    w.stored.runs = { '/repo': { ...RUN, ...over, stampedAt: w.clock.now() } }
+    await w.clock.advance(1000)
+    expect({ over, used: await isUsed(), button: await hasKey(pane, 'resume') }).toEqual({ over, used, button: !used })
+  }
+  w.stored.runs = { '/repo': { ...RUN, stampedAt: w.clock.now() } }
+  await w.clock.advance(1000)
+  // The list says the same of that note, and the other keeps its button.
+  await pane.press({ key: 'handoffs' })
+  expect([await isUsed(), await hasKey(pane, `resume-${NOTE}`), await hasKey(pane, `resume-${PIECE_NOTE}`)]).toEqual([true, false, true])
+})
+
+test('resume: after a finish: Plans shows the next step with its Resume, the open question under it, and a line to copy with none', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: REPORT_TEXT, [DESIGN]: '# A list\n' } })
+  const tail = async () => {
+    const rows = (await rowText(pane, 'plans')).map(row => row.trim())
+    const at = rows.indexOf('→ next step')
+    return at < 0 ? null : rows.slice(at + 1)
+  }
+  await turn($, w, VERIFIED(PLAN_NEXT, ' Shall I land it?'))
+  expect([(await tail())!.slice(0, -1).join(' ').replace('❯ ', '').replace(/([-/]) /g, '$1'), (await tail())!.at(-1), await hasKey(pane, 'resume')]).toEqual([PLAN_NEXT, '▲ A question above is still open.', true])
+  await turn($, w, VERIFIED(`Close ${D1}: accepted.`))
+  expect([(await tail())!.join(' ').includes('Close'), await hasKey(pane, 'resume')]).toEqual([true, false])
+  await turn($, w, VERIFIED(PLAN_NEXT))
+  expect((await tail())!.some(row => row.includes('still open'))).toBe(false)
+  // A run that is on goes its own way.
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
+  await w.clock.advance(1000)
+  expect(await tail()).toBe(null)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  // Beside another plan's note each has its own button, and the key is the next step's.
+  put(w, NOTE, NOTE_TEXT)
+  delete w.files[`/repo/${REPORT}`]
+  await w.clock.advance(1000)
+  expect([await hasKey(pane, `resume-${NOTE}`), (await pane.find({ key: `resume-${NOTE}` })).props.hotkey]).toEqual([true, undefined])
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([PLAN_NEXT])
+})
+
+test('watch: the watching row under the header, in a turn too and past a clear, until the watch ends', async ($, on) => {
+  const { w, pane } = await panedWith($, on)
+  const row = async () => {
+    const found = await pane.find({ key: 'watching' })
+    return found === undefined ? null : runsIn(found)
+  }
+  expect(await row()).toBe(null)
+  await leaves($, w, [WATCH, CI])
+  await w.clock.advance(1000)
+  expect([await row(), await waitText(pane)]).toEqual([[['◦ watching: comments on an artifact', 'd']], ['◷ waiting 0s · monitor: gh run watch 1']])
+  await leaves($, w, [WATCH])
+  await mainStep($)
+  await w.clock.advance(1000)
+  expect([await row() !== null, await waitText(pane)]).toEqual([true, []])
+  await turnEnd($, TURN)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  expect(await row() !== null).toBe(true)
+  await taskEnds($, WATCH.id)
+  await w.clock.advance(1000)
+  expect(await row()).toBe(null)
+})
+
+test('prompt: one line says that Resume exists under an answer that ends with the prompt, in the terminal and never in an auto run', async ($, on) => {
+  const LINE = GO_ON_LINE
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await turnSays($, READY)
+  expect(w.said()).toEqual([LINE])
+  const drawnRow = async (text: string, data: unknown, surface = 'terminal') => ((await $.ui.render({ surface, plugin: 'dforge', component: 'next', requestId: 'row:r1', props: { text, data } } as any)) as any)
+  expect(runsIn(await drawnRow(LINE, (w.rows().at(-1) as any).message.data))).toEqual([[LINE, 'd']])
+  // One that left the prompt out gets both ways, on the desktop the one by hand.
+  expect(runsIn(await drawnRow(ROW, undefined)).map(([text]) => text)).toEqual([LINE, 'Or by hand: /clear, then', ROW])
+  expect(runsIn(await drawnRow(ROW, undefined, 'desktop')).map(([text]) => text)).toEqual(['Next session: /clear, then', ROW])
+})

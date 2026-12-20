@@ -1,0 +1,57 @@
+// Who goes on from a handoff note, kept as a file that one session alone can
+// create (plan 2026-12-20-1505-resume-button, D4): its name, its text and its
+// words. Pure: the mod writes and reads it.
+import { folderKey } from './model.mjs';
+
+/** Where the claims stand, under the owner's home. */
+export const CLAIMS_FOLDER = '.darkraise/dforge/claims';
+const KEPT_MS = 30 * 24 * 3_600_000;
+const NAME = /^note-.*\.json$/;
+
+// 53 bits of a text (cyrb53), in hex: two of them, from two seeds, tell one note's content from another's. No secret hangs on it.
+function hash(text, seed) {
+  let a = 0xdeadbeef ^ seed;
+  let b = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, '0');
+}
+
+/** The claim's file name for the note at `path`, its real one, with this `content`: a note written anew has a new one. */
+export function claimName(path, content) {
+  const text = `${folderKey(path)}\n${content}`;
+  return `note-${hash(text, 0)}${hash(text, 1)}.json`;
+}
+
+/** The claim of `session`, made at `at`. */
+export const claimText = (session, at) => `${JSON.stringify({ session, at })}\n`;
+
+/** A claim as read; null for one that is empty or half written. */
+export function claimFrom(text) {
+  try {
+    const { session, at } = JSON.parse(text);
+    return typeof session === 'string' && session !== '' && Number.isFinite(at) ? { session, at } : null;
+  } catch {
+    return null;
+  }
+}
+
+const two = n => String(n).padStart(2, '0');
+const DAY = { month: 'short', day: 'numeric' };
+const AGAIN = 'Press again to take it all the same.';
+
+/** Why a note that another session took is not gone on from; `claim` null for one that cannot be read. */
+export function claimWords(claim, now) {
+  if (claim === null) return `another session is taking this note now. ${AGAIN}`;
+  const when = new Date(claim.at);
+  const day = new Date(now).toDateString() === when.toDateString() ? '' : ` on ${when.toLocaleDateString('en-US', DAY)}`;
+  return `session ${claim.session.slice(0, 4)}… took this note at ${two(when.getHours())}:${two(when.getMinutes())}${day}. ${AGAIN}`;
+}
+
+/** Of the files in the claims' folder the names of those to delete: old claims of notes, and no other file. */
+export const staleClaims = (files, now) => files.filter(one => one.kind === 'file' && NAME.test(one.name) && now - one.mtimeMs > KEPT_MS).map(one => one.name);

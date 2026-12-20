@@ -1,5 +1,5 @@
 import type { CockpitRun, CockpitRunStop } from '../../types'
-import type { Plan, Stands } from './model.mjs'
+import type { NoteStands, Plan, Stands } from './model.mjs'
 
 export type Run = CockpitRun
 /** What a main turn that ended left behind. */
@@ -43,6 +43,8 @@ export function isTurnElsewhere(run: Run, now: number): boolean
 export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[], now?: number): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
 export function handoffPrompt(note: string, step: string | null): string
+export function pasteLine(folder: string, note: string, step: string | null): string
+export function standsRefusal(stands: NoteStands, note: string, step: string | null): string | null
 export function hasPrompt(answer: string, path: string): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
@@ -83,7 +85,7 @@ export function retryWords(retryAt: number, now: number): string
 export function sessionWords(run: Run): string
 export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
-export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null): string
+export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null, waits?: { what: string; by: number } | null): string
 /** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside. */
 export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean }
 export function questionPlan(input: unknown): string | null
@@ -93,6 +95,10 @@ export function oldRunAsk(run: Run, oldTitle: string | null, newTitle: string, n
 export function withThen(run: Run, plan: string): Run
 export function dueThen(run: Run): string | null
 export function asideKey(root: string, plan: string): string
+export function runKey(runs: Readonly<Record<string, unknown>>, root: string, now: number): string
+export function keptAt<T>(map: Readonly<Record<string, T>>, root: string): T | undefined
+export function withKept<T>(map: Readonly<Record<string, T>>, root: string, value: T): Record<string, T>
+export function asideKeyIn(runs: Readonly<Record<string, unknown>>, root: string, plan: string): string | null
 export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string, T>
 export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
 export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run, head?: string | null): Record<string, unknown>

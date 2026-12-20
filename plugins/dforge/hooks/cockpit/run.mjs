@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, currentPhase, namesNote, phaseWords, pieceName, placeOf, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, namesNote, phaseWords, pieceName, placeOf, sessionOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -102,6 +102,26 @@ export function handoffPrompt(note, step) {
   const path = note.replace(/\\/g, '/');
   const words = withoutControls((step ?? '').replace(/\s+/g, ' ')).split(' ').filter(Boolean).join(' ').replace(BOLD, '$1$2');
   return words === '' ? `Continue from ${path}` : `Continue from ${path}: ${words.replace(/\.$/, '')}.`;
+}
+
+// In single quotes a line is the same in bash and in PowerShell; a quote inside cannot be.
+const quotedPath = path => (path.includes("'") ? `"${path}"` : `'${path}'`);
+
+/** The line to paste in the note's own `folder` (plan 2026-12-20-1505-resume-button, D3), the same in both shells. */
+export function pasteLine(folder, note, step) {
+  const path = note.replace(/\\/g, '/');
+  // A model reads the step: a typographic quote serves it. A path must stay as it is, and goes alone.
+  const claude = path.includes("'") ? `claude "Continue from ${path}"` : `claude '${handoffPrompt(path, step).replace(/'/g, '’')}'`;
+  return `cd ${quotedPath(folder)}; ${claude}`;
+}
+
+const branchWords = branch => (branch === null ? 'a detached head' : withoutControls(branch));
+
+/** Why a note is not for this checkout (D3), `stands` being noteStands' answer; null when it is. */
+export function standsRefusal(stands, note, step) {
+  if (stands.kind === 'folder') return `it belongs to another folder. Paste this: ${pasteLine(stands.folder, note, step)}`;
+  if (stands.kind === 'branch') return `it belongs to ${stands.branch === null ? '' : 'branch '}${branchWords(stands.branch)}; this is ${branchWords(stands.now)}.`;
+  return stands.kind === 'unknown' ? 'the note does not say which worktree it belongs to.' : null;
 }
 
 /** Whether an answer's last line is the prompt for the note at `path`. */
@@ -583,13 +603,15 @@ export function earlierAgents(run) {
 
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
-/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one. */
-export function statusText(run, choices, now, retryAt = null, then = null) {
+/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one; `waits`, what work its last turn left holds the next step, and `by` when it goes on all the same (plan 2026-12-20-1505-resume-button, D14). */
+export function statusText(run, choices, now, retryAt = null, then = null, waits = null) {
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
   if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
   if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
+  // To the next full minute: what it says is the latest.
+  if (waits !== null) return `dforge auto run waits for ${waits.what} · goes on by ${clockWords(Math.ceil(waits.by / 60_000) * 60_000, now)} at the latest`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;
 }
@@ -740,11 +762,48 @@ export const asideKey = (root, plan) => `${root}${ASIDE}${plan}`;
 /** The records of `runs` by root, the ones set aside left out: what every reader of runs goes by. */
 export const ownRecords = runs => Object.fromEntries(Object.entries(runs).filter(([key]) => !key.includes(ASIDE)));
 
-/** The runs set aside in a checkout, by plan. */
-export const asideRuns = (runs, root) =>
-  Object.fromEntries(Object.entries(runs).filter(([key]) => key.startsWith(`${root}${ASIDE}`)).map(([key, record]) => [key.slice(root.length + ASIDE.length), record]));
+// The keys whose root is this checkout's in another spelling: `D:/Repo` and `d:/repo` are one (plan 2026-12-20-1505-resume-button, D11).
+const spellings = (keys, root) => keys.filter(key => folderKey(key) === folderKey(root));
+const stampOf = record => (Number.isFinite(record?.stampedAt) ? record.stampedAt : -Infinity);
 
-/** The run at `root` set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
+/** What a map by checkout holds for `root`, in whatever spelling it was kept; its own first. */
+export const keptAt = (map, root) => map[Object.hasOwn(map, root) ? root : spellings(Object.keys(map), root)[0]];
+
+/** The map with `value` for `root`: in every spelling it holds, so that each session reads the same, else in this one. */
+export function withKept(map, root, value) {
+  const keys = spellings(Object.keys(map), root);
+  return { ...map, ...Object.fromEntries((keys.length === 0 ? [root] : keys).map(key => [key, value])) };
+}
+
+/**
+ * The key the checkout's run is kept under: a record keeps the one it has, so
+ * that a session of dforge 6.11 sees it too, and `root` where there is none.
+ * Of two records the live one counts, else the latest; the other stays, and
+ * counts once the first is gone.
+ */
+export function runKey(runs, root, now) {
+  const isLive = key => ['running', 'waiting'].includes(runFrom(runs[key], now)?.state);
+  const keys = spellings(Object.keys(ownRecords(runs)), root).filter(key => runFrom(runs[key], now) !== null);
+  return keys.sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || stampOf(runs[b]) - stampOf(runs[a]) || Number(b === root) - Number(a === root))[0] ?? root;
+}
+
+// Each run set aside in a checkout: its key, its plan and its record, the latest last.
+function asidesAt(runs, root) {
+  return Object.entries(runs)
+    .flatMap(([key, record]) => {
+      const at = key.indexOf(ASIDE);
+      return at >= 0 && folderKey(key.slice(0, at)) === folderKey(root) ? [{ key, plan: key.slice(at + ASIDE.length), record }] : [];
+    })
+    .sort((a, b) => stampOf(a.record) - stampOf(b.record));
+}
+
+/** The key a plan's run set aside is kept under, in whatever spelling of the checkout; null when none is. */
+export const asideKeyIn = (runs, root, plan) => asidesAt(runs, root).filter(one => one.plan === plan).at(-1)?.key ?? null;
+
+/** The runs set aside in a checkout, by plan. */
+export const asideRuns = (runs, root) => Object.fromEntries(asidesAt(runs, root).map(({ plan, record }) => [plan, record]));
+
+/** The run kept under `root`, the key as runKey gives it, set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
 export function setAside(runs, root, next, head = null) {
   // A wait set aside is not taken up (D7): it is a plain stop.
   const { then, auto, waitsIn, ...old } = runs[root];
@@ -757,8 +816,8 @@ export function setAside(runs, root, next, head = null) {
  * from those made while it was aside; put back with no head, it is as it was.
  */
 export function takeBack(runs, root, plan, head = null) {
-  const key = asideKey(root, plan);
-  if (!Object.hasOwn(runs, key)) return null;
+  const key = asideKeyIn(runs, root, plan);
+  if (key === null) return null;
   const { [key]: record, ...rest } = runs;
   const { asideAt, ...run } = record;
   const isMoved = head !== null && asideAt !== undefined;

@@ -24,7 +24,7 @@ one session filling its context. A plan has at most one note, and none once its
 report is written. Every session that writes one ends with a line to paste into the
 next, `Continue from <the note>: <the first step>.`, the note by its full path and
 the step whole; when it does not, the cockpit shows that line under its answer, in
-the terminal. While a question to you is open there is no such line: a session asks
+the terminal, and either way a line that names `Resume`, which does it in one press. While a question to you is open there is no such line: a session asks
 or hands off, never both. Work on a game starts at `dforge:game-development-studio`
 ([Games](#games)).
 
@@ -174,7 +174,7 @@ names. With both installed, Codex may pick either copy.
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except
-for an [auto run](#auto-run) you start and [three things it does by
+for a [Resume](#resume) you press, an [auto run](#auto-run) you start and [three things it does by
 itself](#long-waits) while the session waits: it keeps the prompt cache, it has
 the session hand off when you leave a question open, and it holds a shell in the
 foreground to two minutes.
@@ -190,7 +190,7 @@ in `docs/dforge/plans`, and draws five cards in this order:
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
-| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
+| Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
 
 While the session waits, a row under the header says for what and for how long:
@@ -198,7 +198,9 @@ for a shell, an agent or other work in the background once the turn is over, or
 in a turn for a command or an agent that has run in the foreground for ten
 seconds. With several, the three that wait longest get a row each. It shows with
 every card folded, and not while Claude Code asks you something. The command's
-text is drawn and never stored.
+text is drawn and never stored. What only watches, such as the comments on an
+artifact, is no work: it has a dim `watching` row of its own, and neither the
+wake-ups below nor an auto run wait for it.
 
 The header names the version of dforge that is loaded: after an update, the new
 one shows once the plugins are reloaded.
@@ -235,8 +237,42 @@ flight (approved, not closed, no report, built in this checkout, and a phase mar
 lasts with the conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
-repository's status: it writes no file and runs no process. Codex loads the
+repository's status: it runs no process, and the only files it writes are small
+records of who went on from a note, in `~/.darkraise/dforge/claims`, which go
+after thirty days. Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
+
+### Resume
+
+A handoff ends a session; the next one starts from its note. In the terminal one
+press does both: it clears the conversation and sends the note's
+`Continue from …` line. `/resume` brings the old conversation back, and the note
+stays on disk.
+
+- **`Resume`** beside a note in the Plans card, or `e`, also with the card
+  folded, sends the next step shown beside it, whole. While that plan's auto run
+  is on, the note says `in use by the run` instead.
+- **The list.** A new conversation with several notes and no run shows them all,
+  the newest first, each with its own `Resume`; `l` opens and closes the list, and
+  `[` and `]` leave it for a plan. It has the notes of open plans, those with
+  questions for you, and those of work with no plan yet.
+- **After a finish** there is no note. When the last answer's first next step is
+  `Plan … with dforge:planning.`, or `Build …` or `Continue …` with a plan's path,
+  the card shows it as `next step` with a `Resume` of its own. A line such as
+  `Close …` or `git …` is shown only to copy.
+- **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
+  this conversation ended with, else the only note there is, and opens the list
+  when there are several.
+
+A press does nothing, and a `dforge: not resumed:` line says why, while this
+session works or a dialog is open, while the input holds text you have not sent,
+while an auto run is on in this checkout, when the note has changed since it was
+drawn, when its plan is closed or has a report, and when it belongs to another
+folder or branch: for a folder the line to paste there comes with it. Of two
+sessions that press on one note the second is told who took it; pressing again
+takes it all the same. A prompt that does not go in after the clearing is put in
+your input. The desktop app shows the notes with no button: only the terminal
+lets a mod clear a conversation.
 
 ### Long waits
 
@@ -404,7 +440,7 @@ next git command.
 /plugin install dforge@darkraise
 ```
 
-The [cockpit](#cockpit) and the auto run need Claude Code 2.1.333 or newer: an
+The [cockpit](#cockpit) and the auto run need Claude Code 2.1.345 or newer: an
 older one does not load them, and the skills and agents work there without
 them. Where a host has no such agents, as in Codex, the skills say who reviews
 in their place.

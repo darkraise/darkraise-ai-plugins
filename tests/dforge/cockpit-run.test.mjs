@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { claimFrom, claimName, claimText, claimWords, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
 import { choicesOf, parsePlan } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import {
   NUDGE,
@@ -15,6 +16,7 @@ import {
   asideKey,
   backgroundPick,
   backgroundWords,
+  asideKeyIn,
   asideRuns,
   cannotBuild,
   checkQuestion,
@@ -45,7 +47,11 @@ import {
   questionPlan,
   runFrom,
   runPlanOf,
+  keptAt,
+  pasteLine,
+  runKey,
   setAside,
+  standsRefusal,
   standsWords,
   startPick,
   statusText,
@@ -53,6 +59,7 @@ import {
   stopWords,
   takeBack,
   withOwnerEdits,
+  withKept,
   withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
@@ -1088,4 +1095,78 @@ test('the line under the prompt ends with the way on for every stop but yours an
   assert.equal(statusText(run({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true }), 0, NOW), 'dforge auto run waits for the 5-hour limit · goes on by itself in 2h10m');
   assert.equal(statusText(run({ state: 'stopped', kind: 'context', reason: 'x' }), 0, NOW, null, 'Next plan'), `dforge auto run stopped: its context is full · then "Next plan"${ON}`);
   for (const state of ['running', 'finished']) assert.ok(!statusText(run({ state }), 0, NOW).includes('go on with'), state);
+});
+
+// ---- Resume (plan 2026-12-20-1505-resume-button) ----
+
+test('D11: a checkout is one in any spelling; a record keeps its key, and of two the live one counts, then the latest', () => {
+  const stopped = (stampedAt, over = {}) => run({ state: 'stopped', kind: 'owner', stampedAt, ...over });
+  const live = run({ state: 'running', stampedAt: NOW });
+  assert.equal(runKey({}, 'D:/Repo', NOW), 'D:/Repo');
+  assert.equal(runKey({ 'd:/repo': live, 'D:/Repo-2': live }, 'D:/Repo', NOW), 'd:/repo');
+  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': live }, 'D:/Repo', NOW), 'd:/repo', 'the live one');
+  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': stopped(NOW - 9) }, 'D:/Repo', NOW), 'D:/Repo', 'the latest');
+  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': { ...live, stampedAt: NOW - STALE_MS - 1 } }, 'D:/Repo', NOW), 'D:/Repo', 'a live one nobody stamps is none');
+  assert.equal(runKey({ 'D:/Repo': 'damaged', 'd:/repo': stopped(1) }, 'D:/Repo', NOW), 'd:/repo');
+  assert.equal(runKey({ '/srv/repo': live }, '/srv/Repo', NOW), '/srv/Repo', 'two folders, not on Windows');
+  assert.deepEqual([keptAt({ 'd:/repo': 'a' }, 'D:/Repo'), keptAt({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo'), keptAt({}, 'D:/Repo')], ['a', 'b', undefined]);
+});
+
+test('D11: a run set aside under another spelling is shown, and taken back to the key in hand', () => {
+  const old = run({ state: 'stopped', kind: 'owner', plan: 'a.md', stampedAt: 1 });
+  const later = { ...old, stampedAt: 2 };
+  const runs = { 'D:/Repo#aside:a.md': old, 'd:/repo#aside:a.md': later, 'd:/repo-2#aside:a.md': old };
+  assert.deepEqual(asideRuns(runs, 'D:/Repo'), { 'a.md': later });
+  assert.equal(asideKeyIn(runs, 'D:/Repo', 'a.md'), 'd:/repo#aside:a.md');
+  assert.equal(asideKeyIn(runs, 'D:/Repo', 'b.md'), null);
+  const back = takeBack(runs, 'D:/Repo', 'a.md');
+  assert.deepEqual([back['D:/Repo'], Object.hasOwn(back, 'd:/repo#aside:a.md'), back['D:/Repo#aside:a.md']], [later, false, old], 'the other one is kept');
+});
+
+test('pasteLine: one line for both shells, whatever quotes the step holds', () => {
+  assert.equal(pasteLine('D:/work/other', 'D:\\work\\other\\docs\\handoff.md', "phase 3, write the writer's test"), "cd 'D:/work/other'; claude 'Continue from D:/work/other/docs/handoff.md: phase 3, write the writer’s test.'");
+  assert.equal(pasteLine('/srv/it\'s', "/srv/it's/handoff.md", 'say "$HOME"'), `cd "/srv/it's"; claude "Continue from /srv/it's/handoff.md"`);
+  assert.equal(standsRefusal({ kind: 'here' }, 'x', null), null);
+  assert.equal(standsRefusal({ kind: 'folder', folder: '/a' }, '/a/handoff.md', null), "it belongs to another folder. Paste this: cd '/a'; claude 'Continue from /a/handoff.md'");
+  assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: 'main' }, 'x', null), 'it belongs to branch dforge/x; this is main.');
+  assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: null }, 'x', null), 'it belongs to branch dforge/x; this is a detached head.');
+  assert.equal(standsRefusal({ kind: 'branch', branch: null, now: 'main' }, 'x', null), 'it belongs to a detached head; this is main.');
+  assert.equal(standsRefusal({ kind: 'unknown' }, 'x', null), 'the note does not say which worktree it belongs to.');
+});
+
+test('D11: a value kept for a checkout is written under every spelling it is kept in', () => {
+  assert.deepEqual(withKept({}, 'D:/Repo', 'a'), { 'D:/Repo': 'a' });
+  assert.deepEqual(withKept({ 'd:/repo': 'a', '/srv': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', '/srv': 'b' });
+  assert.deepEqual(withKept({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', 'D:/Repo': 'c' });
+});
+
+test('D14: a run whose next step waits for work names it and the minute it goes on by at the latest', () => {
+  const by = new Date(2026, 11, 20, 15, 45, 20).getTime();
+  const now = by - 60_000;
+  const line = (over, waits = { what: '1 monitor, 2 shells', by }) => statusText(run(over), 1, now, null, null, waits);
+  assert.equal(line(), 'dforge auto run waits for 1 monitor, 2 shells · goes on by 15:46 at the latest');
+  assert.equal(line({}, { what: '1 monitor', by: new Date(2026, 11, 20, 15, 46).getTime() }), 'dforge auto run waits for 1 monitor · goes on by 15:46 at the latest');
+  assert.equal(line({ state: 'stopped', kind: 'owner' }), 'dforge auto run stopped by you');
+  assert.match(line({ state: 'waiting', waitingFor: 'you' }), /you are talking in its session/);
+});
+
+test('D4: a claim is of one note with one content, read back whole or not at all', () => {
+  const name = claimName('D:/Repo/docs/handoff.md', 'text');
+  assert.match(name, /^note-[0-9a-f]{28}\.json$/);
+  assert.equal(claimName('d:\\repo\\docs\\handoff.md', 'text'), name, 'one note in two spellings');
+  assert.notEqual(claimName('D:/Repo/docs/handoff.md', 'text '), name, 'written anew');
+  assert.notEqual(claimName('D:/Repo/doc/handoff.md', 'text'), name);
+  assert.notEqual(claimName('/srv/Repo/x', 'text'), claimName('/srv/repo/x', 'text'));
+  assert.deepEqual(claimFrom(claimText('4f2a-1', NOW)), { session: '4f2a-1', at: NOW });
+  for (const text of ['', '{"session":"4f2', '{}', 'null', '[]', '{"session":"","at":1}', '{"session":"a","at":"1"}']) assert.equal(claimFrom(text), null, text);
+});
+
+test('D4: the words of a taken note, and the claims that are old', () => {
+  const at = new Date(2026, 11, 20, 14, 2).getTime();
+  assert.equal(claimWords({ session: '4f2a91c0-7', at }, at + 60_000), 'session 4f2a… took this note at 14:02. Press again to take it all the same.');
+  assert.equal(claimWords({ session: '4f2a91c0-7', at }, at + 86_400_000), 'session 4f2a… took this note at 14:02 on Dec 20. Press again to take it all the same.');
+  assert.equal(claimWords(null, at), 'another session is taking this note now. Press again to take it all the same.');
+  const day = 86_400_000;
+  const file = (name, age, kind = 'file') => ({ name, kind, mtimeMs: NOW - age * day });
+  assert.deepEqual(staleClaims([file('note-a.json', 31), file('note-b.json', 29), file('run-a.json', 99), file('note-c.json', 99, 'dir'), file('note-d.txt', 99)], NOW), ['note-a.json']);
 });
