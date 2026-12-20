@@ -1,17 +1,19 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHandoff, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, waitingOf, wakeText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, nameOf, waitingOf, wakeText, workWords } from './agents.mjs'
 import type { Work } from './agents.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
+import type { Claim } from './claims.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, inTheWay, isClosed, isInFlight, namedNote, namesNote, noteNames, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, standsIn, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { EARLIER, NUDGE, RETRY, advance, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen } from './run.mjs'
+import { EARLIER, NUDGE, RETRY, advance, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isLimitWait, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -20,10 +22,11 @@ import type { AutoRun } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
-// it writes no file and runs no process. Under an answer that left a handoff
-// note and not the prompt to go on with, it shows that prompt. It acts in four
-// cases only: for an auto run the owner started it clears the conversation and
-// submits the next prompt; before its prompt cache expires it wakes an idle
+// it runs no process, and the only files it writes are its claims on handoff
+// notes. Under an answer that left a handoff note and not the prompt to go on
+// with, it shows that prompt. It acts in five cases only: for an auto run the
+// owner started it clears the conversation and submits the next prompt; at
+// their Resume it does so once; before its prompt cache expires it wakes an idle
 // session that waits for work, and has one whose owner has not answered hand
 // off; and it holds a shell in the foreground to two minutes.
 
@@ -96,6 +99,10 @@ const awayAtom = atom({ plugin: 'dforge', key: 'away' } as const, { hasSkill: fa
 const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-4' })
 // The repository's auto run, for Plans: this session's or another's.
 const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null, { shape: 'run-2' })
+// The next step the last answer ended with, for Plans (plan 2026-12-20-1505-resume-button, D9).
+const nextAtom = atom({ plugin: 'dforge', key: 'next' } as const, null as CockpitNext | null)
+// Whether the list of handoffs stands in Plans by the owner's word; null: they have not said (D8).
+const listAtom = atom({ plugin: 'dforge', key: 'list' } as const, null as boolean | null)
 // The repository's runs set aside, by plan, for Plans (D2).
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 
@@ -174,10 +181,15 @@ async function findRoot($: any, start: string): Promise<string> {
   }
 }
 
+/** Where a path really is, as the disk names it; the path itself when it cannot be resolved. */
+async function realOf($: any, path: string): Promise<string> {
+  const real = (await $.fs.stat(path, { resolve: true }).catch(() => null))?.realPath
+  return typeof real === 'string' ? slash(real) : path
+}
+
 /** A checkout's root as this process spells it: where it really is, as the disk names it, or as it was first met (D11). */
 async function spelledRoot($: any, found: string): Promise<string> {
-  const real = (await $.fs.stat(found, { resolve: true }).catch(() => null))?.realPath
-  const at = typeof real === 'string' ? slash(real) : found
+  const at = await realOf($, found)
   const key = folderKey(at)
   if (!spelled.has(key)) spelled.set(key, at)
   return spelled.get(key)!
@@ -441,7 +453,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   if (isNamed && !isBranchNamed) branch = await branchAt($, at)
   if (root === at) {
     isBranchNamed = isNamed
-    shownFolders = new Set([...open.map(one => placeOf(one.path).folder), ...notes.map(one => one.path.replace(/\/[^/]*$/, ''))])
+    shownFolders = new Set([...open.map(one => placeOf(one.path).folder), ...notes.map(one => dirOf(one.path))])
   }
   const plans = planOrder(open.map(({ path, mtimeMs, note, report }) => ({ path, mtimeMs, ...(note === null ? {} : { noteMtimeMs: note.mtimeMs }), report })))
   // The shown plan, listed but no longer readable, keeps its place: it is drawn stale (C6).
@@ -521,9 +533,11 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
   if (!same(usage, next)) await update($, usageAtom, () => next)
 }
 
+const homeOf = async ($: any): Promise<string> => slash(String((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''))
+
 // The account file of CLAUDE_CONFIG_DIR, else of home: once a session.
 async function readAccount($: any): Promise<void> {
-  const home = slash(String((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''))
+  const home = await homeOf($)
   const configDir = String((await $.env.get('CLAUDE_CONFIG_DIR')) || '')
   const before = await read($, accountAtom)
   let file: unknown = null
@@ -1584,6 +1598,7 @@ type Wish =
   | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old }
   | { kind: 'here' | 'fresh'; root: string; left: string[] | null; sessions: number; isAuto?: true }
   | { kind: 'nudge'; root: string; owner: string }
+  | ({ kind: 'resume' } & Resumed)
 /** The run this checkout held when the owner settled it (D2): the record the answer is for, and what they picked. */
 type Old = { plan: string; title: string; owner: string; sessions: number; act: 'aside' | 'first' }
 
@@ -1609,8 +1624,8 @@ const FAILURE_MS = 5000
 let isTurnLive = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
 let hasWaited = false
-/** The step of `act` in hand. One that is over was given up: whatever it still hears carries nothing out. */
-type Step = { since: number; isOver: boolean }
+/** The step of `act` in hand, `isStart` when it carries out the owner's word. One that is over was given up: whatever it still hears carries nothing out. */
+type Step = { since: number; isOver: boolean; isStart: boolean }
 let acting: Step | null = null
 /** How many main turns have begun: a judgement that one overtakes gives way to that turn's end. */
 let turnsBegun = 0
@@ -2297,13 +2312,14 @@ async function leaveRun($: any, kind: 'cleared' | 'closed'): Promise<void> {
   }
 }
 
-/** Clears the conversation as /clear does, tried twice: the new session's id, or null when the engine would not. */
-async function clearConversation($: any): Promise<string | null> {
+/** Clears the conversation as /clear does, tried twice unless it `isOver` meanwhile: the new session's id, or null when the engine would not. */
+async function clearConversation($: any, isOver: () => boolean = never): Promise<string | null> {
   const left = await $.session.id()
   isOwnClear = true
   try {
     for (const wait of [0, CLEAR_RETRY_MS]) {
       if (wait > 0) await $.clock.sleep(wait)
+      if (isOver()) return null
       await $.command.run({ command: 'clear' }).catch(() => undefined)
       const id = await $.session.id()
       if (id !== left) return id
@@ -2318,6 +2334,14 @@ async function clearConversation($: any): Promise<string | null> {
 async function submit($: any, text: string): Promise<boolean> {
   const sent = await $.prompt.submit({ text, asUser: true }).catch(() => null)
   return sent !== null && sent?.drop === undefined
+}
+
+/** Submits a prompt into the conversation just cleared for it. One that does not go in is not lost: it is put in the input, after what is typed there, else it is a line to copy (plan 2026-12-20-1505-resume-button, D5). */
+async function sendOrKeep($: any, text: string, isOver: () => boolean): Promise<void> {
+  if (!isOver() && (await submit($, text))) return
+  const typed = (await $.prompt.read().catch(() => null))?.text ?? ''
+  const filled = await $.prompt.fill({ text: `${typed === '' ? '' : '\n'}${text}`, mode: 'append' }).catch(() => null)
+  say($, `the prompt did not go in. ${filled?.isFilled ? 'It is in your input.' : `Paste this: ${text}`}`)
 }
 
 /** The next prompt of the run this process holds, or its stop. */
@@ -2347,10 +2371,11 @@ async function act($: any): Promise<void> {
   if (acting !== null && now - acting.since >= STEP_MS) giveUp()
   const { state } = await $.session.info()
   if (acting !== null || isTurnLive || (wish === null && ended === null)) return
-  if ((state ?? doing).status !== 'idle') return
+  // A Resume waits for nothing: whatever is in its way is said (plan 2026-12-20-1505-resume-button, D1).
+  if ((state ?? doing).status !== 'idle' && wish?.kind !== 'resume') return
   // What runs on in the background starts a turn as it ends, and that one is judged (D9); beat looks again.
   if (wish === null && ended !== null && now < ended.dueAt) return
-  const step: Step = { since: now, isOver: false }
+  const step: Step = { since: now, isOver: false, isStart: wish !== null }
   acting = step
   try {
     if (wish !== null) {
@@ -2361,7 +2386,8 @@ async function act($: any): Promise<void> {
       refusedNow = null
       await grant($, due, step).catch(() => {
         if (step.isOver) return
-        if (due.kind === 'new') say($, `New session not started: ${STORE_BUSY}`)
+        if (due.kind === 'resume') notResumed($, STORE_BUSY)
+        else if (due.kind === 'new') say($, `New session not started: ${STORE_BUSY}`)
         else notStarted($, STORE_BUSY)
       })
       if (isPressed && refusedNow !== null && !step.isOver) await showRefused($, refusedNow)
@@ -2622,6 +2648,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     if (plain !== null && held !== null) await showRun($, plain)
   }
   if (due.kind === 'nudge') return nudgeRun($, due, step)
+  if (due.kind === 'resume') return resume($, due, step)
   // A start is for the checkout the session stands in, whatever run it still holds (D16).
   const here = await currentRoot($)
   if (due.kind === 'new') {
@@ -2631,12 +2658,10 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     if (isOver()) return
     if (why !== null) return void say($, `New session not started: ${why}`)
     const session = await clearConversation($)
-    if (isOver()) return
-    if (session === null) return void say($, `New session not started: ${NOT_CLEARED}`)
+    if (session === null) return isOver() ? undefined : say($, `New session not started: ${NOT_CLEARED}`)
     // The owner's prompt goes in, whatever becomes of the run's record.
     await leaveRun($, 'cleared').catch(() => undefined)
-    await submit($, newSessionPrompt(due.plan))
-    return
+    return sendOrKeep($, newSessionPrompt(due.plan), isOver)
   }
   if ('isPicked' in due) {
     // A pick in plan mode or dontAsk waits for the mode to change (D5).
@@ -3348,6 +3373,273 @@ async function drawAsk($: any, table: any, columns: number) {
   )
 }
 
+// ---- Resume: the conversation is cleared and goes on from a note, or from the step an answer ended with (plan 2026-12-20-1505-resume-button) ----
+
+/** What a press sends, as it was drawn: the prompt of the note at `path`, or a step that names the design or the plan there, in the checkout at `root`. */
+type ResumeTarget = { kind: 'note' | 'plan' | 'build'; root: string; path: string; text: string }
+/** `drawnAt`: when the note was written that was drawn; null for a step of an answer. */
+type Resumed = { target: ResumeTarget; drawnAt: number | null }
+
+const WORKING = 'this session is still working.'
+const notResumed = ($: any, why: string): void => say($, `not resumed: ${why}`)
+const ONLY_TERMINAL = 'Only in the terminal.'
+
+/** Why nothing may be cleared in this session now (D2); null when it may. A watch is no work. */
+async function busyRefusal($: any): Promise<string | null> {
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if ((state ?? doing).status === 'waiting') return 'a dialog is open: answer it first.'
+  if (isTurnLive) return WORKING
+  await dropEnded($).catch(() => undefined)
+  const [agent] = agentTotals(await agentsNow($)).running
+  if (agent !== undefined) return `${nameOf(agent.description || agent.type)} still runs.`
+  const [task] = otherWork()
+  if (task !== undefined) return `a background command still runs (${nameOf(task.name)}).`
+  // The command that asks may still stand in the box.
+  const typed = (await $.prompt.read().catch(() => null))?.text.trim() ?? ''
+  return typed === '' || typed === `/${COMMAND} resume` ? null : 'the input holds text you have not sent.'
+}
+
+/** The auto run in the way of a Resume, in this checkout or held by this session (D2); null for none. */
+async function runRefusal($: any, at: string): Promise<string | null> {
+  const now = await $.clock.now()
+  for (const one of new Set([at, ...(held === null ? [] : [held.root])])) {
+    const run = await readRun($, one)
+    // A stop the cockpit carries on by itself waits for a limit, or is about to go on.
+    if (run !== null && (isLive(run) || run.auto === true)) return `the auto run of "${await thenTitle($, one, run.plan)}" is on. Stop it first.`
+    if (run !== null && isTurnOnElsewhere(run, one, now)) return 'its last session still finishes its turn elsewhere.'
+  }
+  return null
+}
+
+/** Whether a start, or another press, is on its way beside the step `own`. */
+const isStarting = (own: Step | null = null): boolean => wish !== null || modeWait !== null || isAskingOld || (acting !== own && acting?.isStart === true)
+const START_DUE = 'a start is already on its way.'
+
+const dirOf = (path: string): string => path.replace(/\/[^/]*$/, '')
+
+/** The plan beside a note, read now: null for a note with none, undefined when it cannot be read. */
+async function planBeside($: any, at: string, note: string): Promise<{ plan: Plan; hasReport: boolean } | null | undefined> {
+  if (!note.includes('/')) return null
+  const listing = await listFolder($, at, dirOf(note)).catch(() => undefined)
+  if (listing === undefined) return undefined
+  const path = notesIn([listing], {}).find(one => one.path === note)?.plan ?? null
+  return path === null ? null : planAlone($, at, path)
+}
+
+/** The plan at `path`, read now, and whether it has a report; undefined when it cannot be read. */
+async function planAlone($: any, at: string, path: string): Promise<{ plan: Plan; hasReport: boolean } | undefined> {
+  const [text, listing] = await Promise.all([$.fs.read(`${at}/${path}`).catch(() => undefined), listFolder($, at, dirOf(path)).catch(() => undefined)])
+  if (text === undefined || listing === undefined) return undefined
+  const hasReport = isInPlans(listing) ? listing.files.some(one => one.name === 'verify.md') : (await planAt($, at, path))?.hasReport
+  return hasReport === undefined ? undefined : { plan: parsePlan(text), hasReport }
+}
+
+const planRefusal = (beside: { plan: Plan; hasReport: boolean } | null | undefined): string | null =>
+  beside === undefined ? 'its plan cannot be read.' : beside === null ? null : beside.plan.closed !== null ? 'its plan is closed.' : beside.hasReport ? 'its plan has a report.' : null
+
+/** How many worktrees the repository has, read from its .git, with no process. One that cannot be read counts as a second. */
+async function worktreesAt($: any, mainRoot: string): Promise<number> {
+  const folder = `${mainRoot}/.git/worktrees`
+  if (!(await $.fs.exists(folder).catch(() => true))) return 1
+  const entries = await $.fs.list(folder).catch(() => [{ kind: 'dir' }])
+  return 1 + entries.filter((one: { kind: string }) => one.kind === 'dir').length
+}
+
+/** The checkout as the engine tells it now; undefined when it cannot: the last reading is no answer for a press (D3). */
+async function copyNow($: any, at: string): Promise<{ root?: string; mainRoot?: string | null; branch?: string | null } | null | undefined> {
+  const copy = await $.vcs.detect({ path: at }).catch(() => undefined)
+  return isUnknown(copy) ? undefined : copy
+}
+const NO_BRANCH = 'the branch of this checkout cannot be read.'
+
+/** Why the note `target` draws cannot be gone on from here now (D2, D3); null when it can. */
+async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: ResumeTarget, drawnAt: number | null): Promise<string | null> {
+  const file = `${drawnIn}/${path}`
+  const stat = await $.fs.stat(file).catch(() => null)
+  if (stat === null && !(await $.fs.exists(file).catch(() => true))) return 'the note is gone.'
+  const content = stat === null ? null : await $.fs.read(file).catch(() => null)
+  if (content === null) return 'the note cannot be read.'
+  const step = parseHandoff(content)?.step ?? null
+  // What was drawn is what is sent.
+  if (stat.mtimeMs !== drawnAt || handoffPrompt(file, step) !== text) return 'the note has changed: look again.'
+  const beside = await planBeside($, drawnIn, path)
+  const over = planRefusal(beside)
+  if (over !== null) return over
+  // The session has moved to another checkout since it was drawn.
+  if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step)
+  const copy = await copyNow($, at)
+  if (copy === undefined) return NO_BRANCH
+  const mainRoot = slash(copy?.mainRoot ?? copy?.root ?? at)
+  const where = whereOf(content)
+  const plan = beside?.plan ?? null
+  const stands = noteStands({
+    where: { ...where, folder: where.folder === null ? null : await realOf($, where.folder) },
+    plan: plan === null ? null : { branch: plan.branch, folder: plan.worktree === null ? null : worktreeFolder({ worktree: plan.worktree }, mainRoot) },
+    root: at,
+    branch: copy?.branch,
+    worktrees: await worktreesAt($, mainRoot),
+  })
+  return standsRefusal(stands, file, step)
+}
+
+/** Why a step that an answer ended with cannot be sent here now (D9); null when it can. */
+async function stepRefusal($: any, at: string, kind: 'plan' | 'build', path: string): Promise<string | null> {
+  const copy = await copyNow($, at)
+  if (copy === undefined) return NO_BRANCH
+  const own = slash(copy?.root ?? at)
+  const mainRoot = slash(copy?.mainRoot ?? own)
+  if (kind === 'plan') {
+    if (folderKey(mainRoot) !== folderKey(own)) return 'this is a worktree: a part is planned in the main checkout.'
+    return (await $.fs.exists(`${at}/${path}`).catch(() => false)) ? null : 'the design it names is gone.'
+  }
+  const found = await planAlone($, at, path)
+  return planRefusal(found) ?? standsWords({ ...placed({ path, plan: found!.plan, stands: await standsAt($, at, found!.plan, copy?.branch) }) })
+}
+
+/** Why a press does nothing, all of it read now (D2); null when it may go on. */
+async function resumeRefusal($: any, at: string, { target, drawnAt }: Resumed): Promise<string | null> {
+  return (await busyRefusal($)) ?? (await runRefusal($, at)) ?? (target.kind === 'note' ? noteRefusal($, at, target, drawnAt) : stepRefusal($, at, target.kind, target.path))
+}
+
+/** The next step an answer ends with, when it can be sent or pasted here (D9): read at the turn's end. */
+async function readNext($: any, answer: string): Promise<void> {
+  const prompt = nextPrompt(answer)
+  const at = prompt !== null && hasForm(prompt) ? await currentRoot($) : null
+  const form = at === null ? null : promptForm(prompt!, at)
+  const isOffered = form !== null && (form.kind === 'copy' || (await stepRefusal($, at!, form.kind, form.path)) === null)
+  const value: CockpitNext | null = isOffered ? { kind: form.kind, text: prompt!.text, path: form.kind === 'copy' ? null : form.path, isAsking: asksOwner(answer) } : null
+  if (!same(await read($, nextAtom), value)) await update($, nextAtom, () => value)
+}
+
+/** The sessions of this process: a claim of theirs is the owner's own. */
+const ownSessions = new Set<string>()
+/** The claim a press was refused for, `session` null for one that could not be read: pressed again, the note is taken all the same (D4). */
+let toldOf: { file: string; session: string | null } | null = null
+
+/** A claim made: its file, the version it stands at, and the text it took the place of. */
+type Taken = { file: string; version: number; before: string | null }
+
+/** Claims the note for this session (D4), so that one alone goes on from it; or why it did not. */
+async function takeNote($: any, { root: at, path, text }: ResumeTarget): Promise<Taken | { why: string }> {
+  try {
+    const home = await homeOf($)
+    if (home === '') throw new Error('no home folder is known')
+    const [session, now, real, content] = await Promise.all([$.session.id(), $.clock.now(), realOf($, `${at}/${path}`), $.fs.read(`${at}/${path}`)])
+    ownSessions.add(session)
+    const file = `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`
+    const own = claimText(session, now)
+    const made = await $.fs.write(file, own, { ifVersion: 0 })
+    if (made.isSet) return { file, version: made.version, before: null }
+    const refused = (claim: Claim | null) => {
+      toldOf = { file, session: claim?.session ?? null }
+      return { why: claimWords(claim, now) }
+    }
+    // First what it stands at, then its text: one that changes in between is no longer at that version.
+    const { version } = await $.fs.stat(file)
+    if (typeof version !== 'number') throw new Error('its version is not known')
+    const before = await $.fs.read(file)
+    const claim = claimFrom(before)
+    const isOwn = claim !== null && ownSessions.has(claim.session)
+    const isTold = toldOf !== null && toldOf.file === file && toldOf.session === (claim?.session ?? null)
+    if (!isOwn && !isTold) return refused(claim)
+    const over = await $.fs.write(file, own, { ifVersion: version })
+    if (!over.isSet) return refused(claimFrom(await $.fs.read(file)))
+    toldOf = null
+    return { file, version: over.version, before }
+  } catch (error) {
+    const reason = nameOf(error instanceof Error ? error.message : String(error))
+    return { why: `the claim cannot be written (${reason}). Type /clear, then paste: ${text}` }
+  }
+}
+
+/** Gives the claim back after a clear that did not happen: what it took the place of stands again. */
+async function giveBack($: any, { file, version, before }: Taken): Promise<void> {
+  await (before === null ? $.fs.remove(file, { ifVersion: version }) : $.fs.write(file, before, { ifVersion: version })).catch(() => undefined)
+}
+
+/** Deletes the claims of notes that are older than thirty days (D4). */
+async function dropStaleClaims($: any): Promise<void> {
+  const folder = `${await homeOf($)}/${CLAIMS_FOLDER}`
+  for (const name of staleClaims(await $.fs.list(folder), await $.clock.now())) await $.fs.remove(`${folder}/${name}`).catch(() => undefined)
+}
+
+/** The owner's Resume, carried out: everything is looked at again, the note claimed, the conversation cleared and the prompt sent (D1). */
+async function resume($: any, due: Resumed, step: Step): Promise<void> {
+  const turn = turnsBegun
+  const isTurnBegun = () => isTurnLive || turnsBegun !== turn
+  const isOver = () => step.isOver || isTurnBegun()
+  const refuse = async (why: string): Promise<void> => {
+    if (step.isOver) return
+    notResumed($, why)
+    await readFiles($, true).catch(() => undefined)
+  }
+  const why = isStarting(step) ? START_DUE : await resumeRefusal($, await currentRoot($), due)
+  if (why !== null) return refuse(why)
+  const taken = due.target.kind === 'note' ? await takeNote($, due.target) : null
+  if (taken !== null && 'why' in taken) return refuse(taken.why)
+  const session = await clearConversation($, isOver)
+  if (session === null) {
+    if (taken !== null) await giveBack($, taken)
+    return refuse(isTurnBegun() ? WORKING : NOT_CLEARED)
+  }
+  ownSessions.add(session)
+  if (taken !== null) await $.fs.write(taken.file, claimText(session, await $.clock.now()), { ifVersion: taken.version }).catch(() => undefined)
+  await leaveRun($, 'cleared').catch(() => undefined)
+  await sendOrKeep($, due.target.text, () => step.isOver)
+  if (taken !== null) later($, () => dropStaleClaims($))
+}
+
+/** A press on a Resume, by a button, its key or the command: the wish, or why there is none (D1, D2). */
+async function pressResume($: any, due: Resumed): Promise<string | null> {
+  const why = await resumeRefusal($, await currentRoot($), due)
+  if (why !== null) return why
+  // A turn or a start that began while all that was read.
+  if (isTurnLive) return WORKING
+  if (isStarting()) return START_DUE
+  wish = { kind: 'resume', ...due }
+  wake($)
+  return null
+}
+
+const resumedNote = (at: string, note: CockpitNote): Resumed => ({ target: { kind: 'note', root: at, path: note.path, text: handoffPrompt(`${at}/${note.path}`, note.step) }, drawnAt: note.mtimeMs })
+
+/** What this conversation ended with: the note written since the owner last wrote, else the step its last answer ended with, else an earlier note of its own (D8); null for none of them. */
+async function endedWith($: any, at: string, notes: readonly CockpitNote[]): Promise<Resumed | null> {
+  const own: { note: CockpitNote; isNew: boolean }[] = []
+  for (const [path, { isNew }] of [...written].reverse()) {
+    const note = (await writtenAs($, path)) === null ? undefined : notes.find(one => `${at}/${one.path}` === path)
+    if (note !== undefined) own.push({ note, isNew })
+  }
+  const fresh = own.find(one => one.isNew)
+  if (fresh !== undefined) return resumedNote(at, fresh.note)
+  const next = await read($, nextAtom)
+  if (next !== null && next.kind !== 'copy' && next.path !== null) return { target: { kind: next.kind, root: at, path: next.path, text: next.text }, drawnAt: null }
+  return own.length === 0 ? null : resumedNote(at, own[0]!.note)
+}
+
+/** `/dforge:cockpit resume` (D8): what this conversation ended with, else the only note there is; of several the list. */
+async function askResume($: any): Promise<string> {
+  if (!isTerminal) return ONLY_TERMINAL
+  const at = await currentRoot($)
+  await readFiles($, true)
+  const notes = (await read($, snapshotAtom))?.notes ?? []
+  const due = (await endedWith($, at, notes)) ?? (notes.length === 1 ? resumedNote(at, notes[0]!) : null)
+  if (due === null) return notes.length === 0 ? 'No handoff note here.' : openList($)
+  const why = await pressResume($, due)
+  return why === null ? `Clearing, then: ${due.target.text}` : `Not resumed: ${why}`
+}
+
+/** The list of handoffs, in the Plans card (D8). */
+async function openList($: any): Promise<string> {
+  const options = await read($, optionsAtom)
+  if (options.hidden.includes('plans')) return 'Several handoff notes are here: show the Plans card in the settings to choose one.'
+  await update($, listAtom, () => true)
+  if (options.collapsed.includes('plans')) await toggleCollapsed($, 'plans')
+  await showView($, 'cards')
+  const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+  return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -3408,6 +3700,7 @@ export const register: Register = on => {
       openCalls.clear()
       isTurnLive = false
       denials = {}
+      if (e.reason === 'answer') later($, () => readNext($, e.answer))
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
@@ -3462,6 +3755,10 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       // The turn's first request: its tools wait for the answer, and so for this.
       if (!isTurnLive) {
+        if (wish?.kind === 'resume') {
+          wish = null
+          notResumed($, WORKING)
+        }
         taking = takeEdits($).catch(() => undefined)
         if (isOwnerNext && ownTurn === null) await setAway($, { askedAt: null }).catch(() => undefined)
         isOwnerNext = false
@@ -3667,9 +3964,10 @@ export const register: Register = on => {
     }
     if (args === 'run') return { text: await askRun($) }
     if (args === 'stop') return { text: await stopRun($) }
+    if (args === 'resume') return { text: await askResume($).catch(() => `Not resumed: ${STORE_BUSY}`) }
     const planned = runPlanOf(args)
     if (typeof planned === 'string') return { text: await runPlanned($, planned).catch(() => `Auto run not started: ${STORE_BUSY}`) }
-    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop]' }
+    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]' }
 
     if (await isPlaced($)) {
       await $.ui.close({ id: PANE })

@@ -100,7 +100,7 @@ export function waitAge(ms) {
 }
 
 // A command may be a script: one line of it, without its control characters.
-const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
+export const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
 
 const KINDS = ['agent', 'shell'];
 const rank = kind => (KINDS.includes(kind) ? KINDS.indexOf(kind) : KINDS.length);

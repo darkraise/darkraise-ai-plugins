@@ -71,4 +71,5 @@ export type NoteStands = { kind: 'here' } | { kind: 'folder'; folder: string } |
 export function noteStands(seen: { where: Where; plan: { branch: string | null; folder: string | null } | null; root: string; branch: string | null | undefined; worktrees: number }): NoteStands
 export type NextPrompt = { text: string; isCode: boolean }
 export function nextPrompt(answer: string): NextPrompt | null
+export function hasForm(prompt: { text: string; isCode: boolean }): boolean
 export function promptForm(prompt: NextPrompt, root: string): { kind: 'plan' | 'build'; path: string } | { kind: 'copy' } | null

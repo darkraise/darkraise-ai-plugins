@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
+import { claimName } from './claims.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE } from './run.mjs'
 
@@ -52,6 +53,11 @@ type World = {
   toasts: string[]
   failList: Set<string>
   failRead: Set<string>
+  /** The files that cannot be looked at, though they are there. */
+  failStat: Set<string>
+  /** What each file the mod wrote stands at, and whether it may write none. */
+  fileVersions: Record<string, number>
+  failWrite: boolean
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
@@ -104,8 +110,9 @@ type World = {
   answer: (result?: unknown, over?: Record<string, unknown>) => void
   /** Called as the permission mode is read. */
   onMode: (() => void) | null
-  /** The draft in the prompt box. */
+  /** The draft in the prompt box, and whether a box can take text. */
   draft: string
+  hasBox: boolean
   /** Why each main request stops, as `turn.step` answers it. */
   stopReason: string | null
   /** Every write of what an unanswered question hangs on. */
@@ -293,6 +300,9 @@ function world(on: any, given: Given = {}): World {
     toasts: [],
     failList: new Set(),
     failRead: new Set(),
+    failStat: new Set(),
+    fileVersions: {},
+    failWrite: false,
     failUsage: false,
     hold: null,
     sets: [],
@@ -320,6 +330,7 @@ function world(on: any, given: Given = {}): World {
     answer: () => {},
     onMode: null,
     draft: '',
+    hasBox: true,
     stopReason: null,
     awaySets: [],
     agents: [],
@@ -377,6 +388,11 @@ function world(on: any, given: Given = {}): World {
     return next(e)
   })
   on('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
+  on('prompt.fill', (_: unknown, e: any) => {
+    if (!w.hasBox) return { isFilled: false, cause: 'dialog' }
+    w.draft = e.mode === 'append' ? w.draft + e.text : e.text
+    return { isFilled: true, text: w.draft, cursor: w.draft.length }
+  })
   on('agent.list', () => {
     w.listed += 1
     return { value: w.agents }
@@ -459,11 +475,12 @@ function world(on: any, given: Given = {}): World {
     return { value: w.dirs.has(norm(e.path)) || norm(e.path) in w.files }
   })
   on('fs.stat', (_: unknown, e: any) => {
-    const real = w.real[norm(e.path)]
+    const at = norm(e.path)
+    const real = w.real[at]
     if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
-    const file = w.files[norm(e.path)]
-    if (file === undefined) throw new Error('ENOENT')
-    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false } }
+    const file = w.files[at]
+    if (file === undefined || w.failStat.has(at)) throw new Error(file === undefined ? 'ENOENT' : 'EACCES')
+    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
   })
   on('fs.list', (_: unknown, e: any) => {
     const dir = norm(e.path)
@@ -488,9 +505,24 @@ function world(on: any, given: Given = {}): World {
     await w.holdRead?.(path)
     return { value: text }
   })
+  // One caller alone creates a file at version 0; each write leaves another version.
+  const stands = (at: string) => (at in w.files ? (w.fileVersions[at] ?? 1) : 0)
   on('fs.write', (_: unknown, e: any) => {
-    w.calls.push(`write ${norm(e.path)}`)
-    return { value: undefined }
+    const at = norm(e.path)
+    w.calls.push(`write ${at}`)
+    if (w.failWrite) throw new Error('EPERM: not permitted')
+    if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isSet: false, version: stands(at) } }
+    w.fileVersions[at] = (w.fileVersions[at] ?? 1) + 1
+    w.files[at] = { text: e.text, mtimeMs: w.clock.now() }
+    for (let dir = at.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: w.fileVersions[at] } }
+  })
+  on('fs.remove', (_: unknown, e: any) => {
+    const at = norm(e.path)
+    w.calls.push(`remove ${at}`)
+    if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isDeleted: false, version: stands(at) } }
+    delete w.files[at]
+    return { value: e.ifVersion === undefined ? undefined : { isDeleted: true, version: 0 } }
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
@@ -1838,7 +1870,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -4663,7 +4695,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -5893,7 +5925,7 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   makesWorktree(w)
   expect(await answered($, `run ${D1}`)).toBe(`Auto run not started: ${START_THERE}`)
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
-  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop]')
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
   await w.clock.advance(SETTLE)
   expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
 })
@@ -7027,3 +7059,300 @@ for (const [what, atStop, afterStop, isClean] of [
     expect([record(w).state, prompt.split('\n')[0], prompt.includes('ended early'), prompt.split('\n').at(-1)]).toEqual(['running', NEXT_PROMPT, !isClean, SESSION_DONE])
   })
 }
+
+// ---- Resume: the conversation is cleared and goes on from a note (plan 2026-12-20-1505-resume-button) ----
+
+const CLAIMS = `${HOME}/.darkraise/dforge/claims`
+/** The claims of notes that stand, by their session. */
+const claims = (w: World) => Object.entries(w.files).filter(([path]) => path.startsWith(`${CLAIMS}/note-`)).map(([, file]) => (file.text === '' ? null : JSON.parse(file.text).session))
+
+/** A session with no pane whose plan has a note. */
+const resumable = ($: any, on: any, given: Given = {}) => runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, ...given })
+
+/** `/dforge:cockpit resume`, and the moment after it. */
+async function resumes($: any, w: World) {
+  const said = await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  return said
+}
+
+test('resume: clears and sends the whole prompt as the owner, once', async ($, on) => {
+  const w = await resumable($, on)
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${ROW}`)
+  // The engine refuses one command inside another: nothing is cleared before this one is over.
+  expect(w.clears).toBe(0)
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.prompts, w.logs, w.draft]).toEqual([1, [{ text: ROW, asUser: true }], [], ''])
+  expect(claims(w)).toEqual(['n1'])
+  await w.clock.advance(MINUTE)
+  expect([w.clears, w.prompts.length]).toEqual([1, 1])
+})
+
+/** A note that names its folder, its branch and its commit, a part that is null left out. */
+const NOTE_AT = (folder: string | null, branch: string | null, commit: string | null = 'a1b2c3d') => NOTE_TEXT.replace('\n\n', `\n**Where:** ${[folder, branch, commit].filter(one => one !== null).join(' · ')}\n\n`)
+const REFUSED = (why: string) => `Not resumed: ${why}`
+
+/** What stands in the way of each press, said at the press; `late` comes after it, and is said as the clearing is due. */
+const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?][] = [
+  ['a dialog', 'a dialog is open: answer it first.', {}, (_, w) => void (w.doing = { status: 'waiting', waitingFor: 'dialog' })],
+  ['a turn', 'this session is still working.', {}, $ => mainStep($)],
+  ['an agent', 'Map the code still runs.', {}, ($, w) => {
+    w.agents = [{ id: 'a1', status: 'running' }]
+    return spawns($, w, 'a1', 'Map the code')
+  }],
+  ['a background command', 'a background command still runs (npm test).', {}, ($, w) => leaves($, w, [SHELL])],
+  ['unsent text', 'the input holds text you have not sent.', {}, (_, w) => void (w.draft = 'and then')],
+  ['a run that is on elsewhere', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() } })],
+  ['a run that waits for you', 'the auto run of "Other plan" is on. Stop it first.', {}, (_, w) => {
+    put(w, SECOND, OTHER('Other plan'))
+    w.stored.runs = { '/repo': { ...LIVE_THERE, state: 'waiting', waitingFor: 'you', stampedAt: w.clock.now() } }
+  }],
+  ['a run that waits for a limit', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, kind: 'limit', auto: true, resetsAt: NOW + HOUR, stampedAt: w.clock.now() } })],
+  ['a stopped run whose turn goes on', 'its last session still finishes its turn elsewhere.', {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, isTurnOn: true, stampedAt: w.clock.now() } })],
+  ['an unread plan', 'its plan cannot be read.', { failRead: new Set([`/repo/${D1}`]) }],
+  ['another folder', `it belongs to another folder. Paste this: cd 'D:/work/shop'; claude '${ROW}'`, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('D:/work/shop', 'feat/export-csv') } }],
+  ['another branch', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('/repo', 'feat/other') } }],
+  ['the plan\'s branch before the note\'s', 'it belongs to branch feat/plan; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Branch:** feat/plan'), [NOTE]: NOTE_AT('/repo', 'feat/export-csv') } }],
+  ['a branch alone', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, 'feat/other', null) } }],
+  ['a commit alone, with more than one worktree', 'the note does not say which worktree it belongs to.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, null), '/repo/.git/worktrees/one/gitdir': 'D:/x/.git' } }],
+  ['a branch that cannot be read', 'the branch of this checkout cannot be read.', { failVcs: true }],
+]
+for (const [name, why, given, act] of REFUSALS) {
+  test(`resume: refused, ${name}`, async ($, on) => {
+    const w = await resumable($, on, given)
+    await act?.($, w)
+    await w.clock.advance(0)
+    expect(await resumes($, w)).toBe(REFUSED(why))
+    expect([w.clears, w.prompts, claims(w)]).toEqual([0, [], []])
+  })
+}
+
+// What comes after the press: the row in the transcript says it, and the claim is of nobody.
+const LATE: [string, string, ($: any, w: World) => unknown, Given?][] = [
+  ['the note is gone', 'the note is gone.', (_, w) => delete w.files[`/repo/${NOTE}`]],
+  ['the note is written anew', 'the note has changed: look again.', (_, w) => put(w, NOTE, NOTE_TEXT.replace('streaming', 'other'))],
+  ['the note cannot be looked at', 'the note cannot be read.', (_, w) => w.failStat.add(`/repo/${NOTE}`)],
+  ['the plan is closed', 'its plan is closed.', (_, w) => put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done'))],
+  ['the plan has a report', 'its plan has a report.', (_, w) => put(w, REPORT, REPORT_TEXT)],
+  ['a turn that begins first', 'this session is still working.', $ => mainStep($)],
+  ['text typed first', 'the input holds text you have not sent.', (_, w) => void (w.draft = 'and then')],
+  ['a dialog that opens first', 'a dialog is open: answer it first.', ($, w) => says($, w, 'waiting')],
+  ['the conversation will not clear', 'the conversation could not be cleared.', (_, w) => void (w.failClears = 2)],
+  ['the session moves to another checkout', `it belongs to another folder. Paste this: cd '/repo'; claude '${ROW}'`, (_, w) => moved(w, '/other')],
+]
+for (const [name, why, act, given] of LATE) {
+  test(`resume: refused, ${name} after the press`, async ($, on) => {
+    const w = await resumable($, on, given)
+    expect(await answered($, 'resume')).toBe(`Clearing, then: ${ROW}`)
+    await act($, w)
+    await w.clock.advance(SETTLE + 5000)
+    expect([w.logs, w.clears, w.prompts, claims(w)]).toEqual([[`not resumed: ${why}`], 0, [], []])
+    // The wish is gone with it.
+    await w.clock.advance(MINUTE)
+    expect([w.logs.length, w.clears]).toEqual([1, 0])
+  })
+}
+
+test('resume: refused, a start is on its way: a second press while the first is, and one while a pick waits for the mode', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: UNMARKED, [NOTE]: NOTE_TEXT } })
+  await answered($, 'resume')
+  expect(await answered($, 'resume')).toBe(REFUSED('a start is already on its way.'))
+  await w.clock.advance(SETTLE)
+  expect(w.clears).toBe(1)
+  w.mode = 'plan'
+  await picks($, w, 'Auto run')
+  await turn($, w, 'It waits for the mode.')
+  expect(await resumes($, w)).toBe(REFUSED('a start is already on its way.'))
+  expect(w.clears).toBe(1)
+})
+
+test('resume: refused, nothing of a turn that ran between the two tries of a clear', async ($, on) => {
+  const w = await resumable($, on, { failClears: 1 })
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'A short answer.')
+  await w.clock.advance(5000)
+  expect([w.clears, w.logs, claims(w)]).toEqual([0, ['not resumed: this session is still working.'], []])
+})
+
+test('resume: goes on from a note of a checkout in another spelling, of one worktree with no Where line, of a stopped run and beside a comment watch', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('d:\\REPO', 'feat/export-csv') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1 } }
+  await leaves($, w, [WATCH])
+  await w.clock.advance(MINUTE)
+  expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
+  expect([w.clears, w.logs, w.stored.runs]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
+  // The command is answered while the engine says that the session is busy with it.
+  put(w, NOTE, NOTE_TEXT)
+  w.doing = { status: 'busy' }
+  w.draft = '/dforge:cockpit resume'
+  await answered($, 'resume')
+  w.doing = { status: 'idle' }
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([2, []])
+})
+
+test('resume: taken once: another session is told who and when, its second press goes on; a note written anew is free; your own second Resume asks nothing', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const file = `${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`
+  await resumes($, w)
+  expect([w.clears, claims(w), file in w.files]).toEqual([1, ['n1'], true])
+  await resumes($, w)
+  expect([w.clears, w.logs, claims(w)]).toEqual([2, [], ['n2']])
+
+  const at = new Date(NOW)
+  const when = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  const claimed = (text: string) => {
+    w.files[file] = { text, mtimeMs: w.clock.now() }
+    w.fileVersions[file] = (w.fileVersions[file] ?? 1) + 1
+  }
+  claimed(JSON.stringify({ session: '4f2a9c', at: NOW }))
+  await resumes($, w)
+  const TOLD = `not resumed: session 4f2a… took this note at ${when}. Press again to take it all the same.`
+  expect([w.clears, w.logs, claims(w)]).toEqual([2, [TOLD], ['4f2a9c']])
+  // A third session took it meanwhile: the owner is told of that one first.
+  claimed(JSON.stringify({ session: '77aa00', at: NOW }))
+  await resumes($, w)
+  expect([w.clears, w.logs.at(-1)]).toEqual([2, TOLD.replace('4f2a', '77aa')])
+  await resumes($, w)
+  expect([w.clears, w.logs.length, claims(w)]).toEqual([3, 2, ['n3']])
+
+  // Empty, or half written: the first press is told, the second takes it.
+  claimed('')
+  await resumes($, w)
+  expect([w.clears, w.logs.at(-1)]).toEqual([3, 'not resumed: another session is taking this note now. Press again to take it all the same.'])
+  await resumes($, w)
+  expect([w.clears, claims(w)]).toEqual([4, ['n4']])
+
+  claimed(JSON.stringify({ session: '4f2a9c', at: NOW }))
+  put(w, NOTE, `${NOTE_TEXT}\nOne line more.\n`)
+  await resumes($, w)
+  expect([w.clears, claims(w).sort()]).toEqual([5, ['4f2a9c', 'n5']])
+})
+
+test('resume: taken once: a clear that fails gives the claim back, whoever had it; one that cannot be written clears nothing and shows the line', async ($, on) => {
+  const w = await resumable($, on)
+  const file = `${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`
+  const text = JSON.stringify({ session: '4f2a9c', at: NOW })
+  w.files[file] = { text, mtimeMs: NOW }
+  await resumes($, w)
+  w.failClears = 2
+  await answered($, 'resume')
+  await w.clock.advance(SETTLE + 3000)
+  expect([w.clears, w.files[file]?.text, w.logs.at(-1)]).toEqual([0, text, 'not resumed: the conversation could not be cleared.'])
+  delete w.files[file]
+  w.failWrite = true
+  await resumes($, w)
+  // The kit answers a write that throws in its own words.
+  expect([w.clears, w.logs.at(-1)?.replace(/\(.+?\)/, '(why)')]).toEqual([0, `not resumed: the claim cannot be written (why). Type /clear, then paste: ${ROW}`])
+})
+
+test('resume: taken once: the claims of notes older than thirty days go, and no other file', async ($, on) => {
+  const old = { text: '{}', mtimeMs: NOW - 31 * DAY }
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/note-old.json`]: old, [`${CLAIMS}/note-new.json`]: { ...old, mtimeMs: NOW - DAY }, [`${CLAIMS}/build-old.json`]: old } })
+  await resumes($, w)
+  expect(Object.keys(w.files).filter(path => path.startsWith(CLAIMS)).map(path => path.slice(CLAIMS.length + 1)).sort()).toEqual(['build-old.json', claimName(`/repo/${NOTE}`, NOTE_TEXT), 'note-new.json'].sort())
+})
+
+test('resume: the prompt is kept: in the input after what is typed there, else as a line to copy; for New session too', async ($, on) => {
+  const w = await resumable($, on, { dropPrompts: true })
+  await answered($, 'resume')
+  w.onClear = async () => void (w.draft = 'typed meanwhile')
+  await w.clock.advance(SETTLE)
+  const KEPT = 'the prompt did not go in. It is in your input.'
+  expect([w.clears, w.draft, w.logs]).toEqual([1, `typed meanwhile\n${ROW}`, [KEPT]])
+  w.draft = ''
+  w.hasBox = false
+  await resumes($, w)
+  expect([w.clears, w.draft, w.logs.at(-1)]).toEqual([2, '', `the prompt did not go in. Paste this: ${ROW}`])
+  const BUILD = `Build ${D1} (dforge:using-dforge).`
+  for (const [hasBox, draft, log] of [[true, BUILD, KEPT], [false, '', `the prompt did not go in. Paste this: ${BUILD}`]] as const) {
+    w.hasBox = hasBox
+    w.draft = ''
+    await picks($, w, 'New session')
+    await turn($, w, 'The cockpit starts it.')
+    expect([w.draft, w.logs.at(-1)]).toEqual([draft, log])
+  }
+})
+
+test('resume: the command: the only note there is, with the pane closed; several open the list, none says so; only in the terminal', async ($, on) => {
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT }, stored: { collapsed: ['plans'] } })
+  expect(await answered($, 'resume')).toBe('No handoff note here.')
+  put(w, NOTE, NOTE_TEXT)
+  put(w, PIECE_NOTE, NOTE_TEXT)
+  expect(await answered($, 'resume')).toBe('Cockpit opened.')
+  expect([w.isPaneUp, w.clears, w.stored.collapsed]).toEqual([true, 0, []])
+  await sessionStart($, { ...START, surface: 'desktop' })
+  expect(await answered($, 'resume')).toBe('Only in the terminal.')
+})
+
+test('resume: the command: the note this conversation wrote before the only other, and after the owner\'s next prompt too', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT }, status: CLEAN })
+  await writesNote($, w)
+  await turnSays($, READY)
+  await ownerTypes($)
+  await mainStep($)
+  await turnSays($, 'Yes, it is committed.')
+  w.doing = { status: 'idle' }
+  expect(await resumes($, w)).toBe(`Clearing, then: ${ROW}`)
+  expect([w.clears, prompts(w)]).toEqual([1, [ROW]])
+})
+
+test("resume: a note in a folder of plans/ goes on, and not once the plan beside it is closed", async ($, on) => {
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const w = await runSession($, on, { files: { [`${SUB}/plan.md`]: PLAN_TEXT, [`${SUB}/handoff.md`]: NOTE_TEXT } })
+  const row = ROW.replace(NOTE, `${SUB}/handoff.md`)
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${row}`)
+  put(w, `${SUB}/plan.md`, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([0, ['not resumed: its plan is closed.']])
+  put(w, `${SUB}/plan.md`, PLAN_TEXT)
+  await resumes($, w)
+  expect(prompts(w)).toEqual([row])
+})
+
+// ---- After a finish: the next step the answer ends with (D9) ----
+
+const DESIGN = `${WORK}/2026-12-13-0900-owner-list/design.md`
+const PLAN_NEXT = `Plan ${DESIGN} part A1 with dforge:planning.`
+const VERIFIED = (code: string, question = '') => `The report is written.${question}\n\n## Next\n\n1. **Recommended:** plan the next part — it is the smallest · \`${code}\`\n2. Close this plan · \`Close ${D1}: accepted.\`\n`
+const next = async ($: any, w: World, answer: string) => {
+  await turn($, w, answer)
+  return resumes($, w)
+}
+
+test('resume: after a finish: the press clears and sends exactly the text in the backticks, with no claim', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [REPORT]: REPORT_TEXT, [DESIGN]: '# A list\n' } })
+  expect(await next($, w, VERIFIED(PLAN_NEXT, ' Shall I land it?'))).toBe(`Clearing, then: ${PLAN_NEXT}`)
+  expect([w.clears, w.prompts, claims(w)]).toEqual([1, [{ text: PLAN_NEXT, asUser: true }], []])
+  // The design went in the moment after the press.
+  await turn($, w, VERIFIED(PLAN_NEXT))
+  await answered($, 'resume')
+  delete w.files[`/repo/${DESIGN}`]
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([1, ['not resumed: the design it names is gone.']])
+})
+
+test('resume: only two forms: a line to copy, a file that is not there, more words, a closed plan, another branch and a worktree give none', async ($, on) => {
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [DESIGN]: '# A list\n' } })
+  const NONE = 'No handoff note here.'
+  const BUILD = `Continue ${PIECE_PLAN} (dforge:using-dforge)`
+  for (const text of [`Close ${D1}: accepted.`, 'cd /repo; claude', 'git push', 'gh pr create', `Plan ${WORK}/none/design.md with dforge:planning.`, 'Plan /etc/design.md with dforge:planning.', `${PLAN_NEXT} And then land it.`, `Build ${WORK}/none/plan.md`]) {
+    expect({ text, said: await next($, w, VERIFIED(text)) }).toEqual({ text, said: NONE })
+  }
+  const plan = (change: (text: string) => string) => put(w, PIECE_PLAN, change(PLAN_TEXT))
+  plan(text => CLOSED(text, '2026-12-15 — done'))
+  expect(await next($, w, VERIFIED(BUILD))).toBe(NONE)
+  plan(text => ON('feat/other', text))
+  expect(await next($, w, VERIFIED(BUILD))).toBe(NONE)
+  w.detect = detect({ mainRoot: '/main' })
+  expect(await next($, w, VERIFIED(PLAN_NEXT))).toBe(NONE)
+  expect(w.clears).toBe(0)
+  // Here and open, it goes in; a plain answer after it would have taken it away.
+  w.detect = detect()
+  plan(text => text)
+  await turn($, w, VERIFIED(BUILD))
+  expect(await next($, w, 'You are welcome.')).toBe(NONE)
+  expect(await next($, w, VERIFIED(BUILD))).toBe(`Clearing, then: ${BUILD}`)
+  expect(prompts(w)).toEqual([BUILD])
+})

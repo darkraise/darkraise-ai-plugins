@@ -13,6 +13,7 @@ export function addUse(agents: Agents, id: string, use: Use, type?: string): Age
 export function endAgent(agents: Agents, id: string): Agents
 export function keepRunning(agents: Agents, list: readonly { id: string; status: string }[], askedAt: number): Agents
 export function agentTotals(agents: Agents): AgentTotals
+export function nameOf(text: string): string
 export function waitAge(ms: number): string
 export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running']; kept?: number }, now: number): CockpitWaiting | null
 export const MOST_WAKES: number
