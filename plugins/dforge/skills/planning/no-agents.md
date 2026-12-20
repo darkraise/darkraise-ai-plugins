@@ -8,8 +8,11 @@ The plan and the diff are reviewed there all the same:
    strongest model there is, with the instructions that the skill gives the
    reviewer: [panel.md](panel.md) and the lenses for a plan,
    [reviewer.md](../verifying/reviewer.md) for a diff. Tell it that it only
-   reads: it edits nothing, commits nothing and answers with its findings. The
-   judge is a second fresh agent under the same rules, never the first one again
+   reads: it edits nothing, commits nothing and answers with its findings. It
+   searches only in the checkout and the folders you name, ends a command that
+   runs over a minute and starts nothing in the background. Until it has
+   answered, change no file of the checkout but in `evidence/`, not through a
+   shell either. The judge is a second fresh agent under the same rules, never the first one again
    and never you.
 2. **The host has no agents at all.** Do the pass yourself, as a pass of its own
    after the writing is done: read the plan or the diff again from the top,

@@ -4,17 +4,21 @@
 export type Plan = {
   title: string
   asks: number
+  /** The asks' own numbers: a design's part takes some of them. */
+  askNumbers: number[]
+  /** It has a Design line: it is a part of that design. */
+  isPart: boolean
   panel: { confirmed: number; refuted: number } | 'done' | null
   approved: string | null
   /** The line that closes the plan; null while it is open. */
-  closed: { date: string | null; why: string } | null
+  closed: { date: string; why: string } | null
   /** The folder it is built in, from the main checkout; null when that is the checkout itself. */
   worktree: string | null
   branch: string | null
   /** `building`: the commit the phase's work started from, or true when its mark names none. */
   phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
-  sessions: { k: number; phases: number[] | 'verify' }[]
+  sessions: { k: number; phases: number[] | 'verify'; verify?: true }[]
   problems: string[]
 }
 
@@ -50,7 +54,7 @@ export type CockpitNext = {
 }
 
 export type Report =
-  | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
+  | { rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number } }
   | { error: string }
 
 /** The cards, the settings, the settings' Reset question, or the auto run's question. */
@@ -75,6 +79,8 @@ export type CockpitAsk = {
   ways: { here: boolean; fresh: true } | null
   /** Why that run stopped, how many sessions it had, and the choices it took. */
   kind: CockpitRunStop | null
+  /** The session that held it: the answer is for that run alone; null for a first start. */
+  owner: string | null
   sessions: number
   choices: CockpitChoice[]
   /**

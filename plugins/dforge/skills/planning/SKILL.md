@@ -57,8 +57,11 @@ Where the host has no such agent, read [no-agents.md](no-agents.md).
 
 Then one judge (`dforge:judge-opus`), as panel.md's "The judge" says.
 
-A further round is the exception: one reviewer for the lenses the judge named, or
-for a fix that reshaped the plan, with only those.
+Until each has answered, change no file of the checkout but in `evidence/`,
+not through a shell either.
+
+A further round is the exception: one reviewer, only for the lenses the judge
+named or a fix that reshaped the plan.
 
 Fix the plan for each confirmed finding. A fix of more than a few lines goes to
 the judge once more. Add one line under the

@@ -6,7 +6,10 @@ export type Run = CockpitRun
 export type Seen = {
   reason: string
   answer: string
+  /** Its report is there and can be read. */
   hasReport: boolean
+  /** The plan has its Closed line (plan 2026-12-20-1946-cockpit-bugs, D4). */
+  isClosed?: boolean
   limit: { kind: string; resetsAt: number | null } | null
   isContextFull: boolean
   /** The note was written since the session began. */
@@ -25,8 +28,8 @@ export type Seen = {
   failure?: string | null
 }
 export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify'; auto?: true }
-/** A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
-export type Step = { act: 'finish' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
+/** `over`: the plan was closed, and the run's record goes. A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
+export type Step = { act: 'finish' | 'over' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
 /** `isAuto`: the cockpit's own Go on, of a stop it carries on by itself (D6). */
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
@@ -46,6 +49,9 @@ export function handoffPrompt(note: string, step: string | null): string
 export function pasteLine(folder: string, note: string, step: string | null): string
 export function standsRefusal(stands: NoteStands, note: string, step: string | null): string | null
 export function hasPrompt(answer: string, path: string): boolean
+export function isEnding(answer: string): boolean
+/** The answer that counts of a held turn's two, or of an ending and the turn it woke (plan 2026-12-20-1946-cockpit-bugs, D7). */
+export function endingOf(first: string, second: string): string
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
 export function freshPrompt(run: Run, note: string | null, isClean?: boolean): string
@@ -62,9 +68,15 @@ export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'ne
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
 /** Background's description, which a main checkout's Where gives word for word (plan 2026-12-19-1336-parallel-bg-sessions, D1). */
 export const BACKGROUND_WHY: string
+/** The cockpit's line under dforge:planning (plan 2026-12-20-1946-cockpit-bugs, D9). */
+export const PLANNING_LINE: string
 export function backgroundPick(input: unknown, result: unknown): string | null
 export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }): string
 export function runPlanOf(args: string | undefined): string | null | undefined
+/** A plan's path from its checkout's root, and the folder of another checkout than `root`'s; null when it is no plan's (D10). */
+export function planAt(path: string, root: string): { plan: string; folder: string | null } | null
+export function elsewhereWords(path: string, folder: string): string
+export function askedFolder(input: unknown): string | null
 /** A plan's path, and where it is built as its Branch and Worktree lines say. */
 type Place = { path: string; stands: Stands; worktree: string | null; branch: string | null }
 /** `blocker`: the title of the plan in its way; null for none. */
@@ -86,8 +98,8 @@ export function sessionWords(run: Run): string
 export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null, waits?: { what: string; by: number } | null): string
-/** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside. */
-export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean }
+/** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside, `folder` the other checkout that the dialog's path names. */
+export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean; folder?: string | null }
 export function questionPlan(input: unknown): string | null
 export function checkQuestion(input: unknown, facts: QuestionFacts, denials?: number): { deny: string } | null
 export function countDenials(counts: Readonly<Record<string, number>>, path: string, isDenied: boolean): Record<string, number>

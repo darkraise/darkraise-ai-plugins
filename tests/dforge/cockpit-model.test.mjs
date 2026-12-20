@@ -6,7 +6,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountFrom, accountKey } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { checkWords, kindOf, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
 import {
+  asksWithoutRow,
   choicesOf,
   currentPhase,
   currentPhases,
@@ -89,7 +91,7 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
 
 test('asks are counted 1, 2, 3 in sequence, so a number inside an item is not an ask', () => {
   assert.equal(parsePlan('# T\n\n**Asked:** 1. Support Node 22. 2. Keep 3.5 working.\n').asks, 2);
-  assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\n4. Not part of it\n').asks, 3);
+  assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\nNot part of it:\n4. A step\n').asks, 3);
   assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n**Panel:** 2. no\n').asks, 1);
   assert.equal(parsePlan(fixture('importer-rework.md')).asks, 14);
   assert.equal(parsePlan(fixture('older-format.md')).asks, 0);
@@ -110,7 +112,6 @@ test('placeholders and other panel lines', () => {
 
 test('an approval with words after its date reads as the date', () => {
   assert.equal(parsePlan(fixture('older-format.md')).approved, '2026-11-03');
-  assert.equal(parsePlan('# T\n**Approved:** yes, by the owner\n').approved, 'yes, by the owner');
 });
 
 test('a plan with no Phases heading has no phases and says so', () => {
@@ -118,7 +119,7 @@ test('a plan with no Phases heading has no phases and says so', () => {
   assert.equal(older.title, 'Plan: migrate the importer to the queue');
   assert.equal(older.phases, null);
   assert.equal(older.marked, false);
-  assert.deepEqual(older.problems, ['No "## Phases" heading: phases not shown.']);
+  assert.deepEqual(older.problems, ['No asks read: write "**Asked:** 1. …"', 'No "## Phases" heading: phases not shown.']);
   assert.deepEqual(older.sessions, []);
 });
 
@@ -159,10 +160,8 @@ test('a Closed line gives its date and why; the template\'s placeholder and an e
   assert.deepEqual(closedBy('**Closed:** 2026-12-14 — accepted with 1 gap'), { date: '2026-12-14', why: 'accepted with 1 gap' });
   assert.deepEqual(closedBy('**Closed:** 2026-12-14 - given up'), { date: '2026-12-14', why: 'given up' });
   assert.deepEqual(closedBy('**Closed:** 2026-12-14'), { date: '2026-12-14', why: '' });
-  assert.deepEqual(closedBy('**Closed:** given up by the owner'), { date: null, why: 'given up by the owner' });
   for (const line of ['**Closed:** <filled when the owner accepts the report>', '**Closed:**', '']) assert.equal(closedBy(line), null, line);
   for (const line of ['**Closed:** -', '**Closed:** filled when the owner accepts the report or gives the plan up', '**Closed:** Filled after the report']) assert.equal(closedBy(line), null, line);
-  assert.deepEqual(closedBy('**Closed:** filled the last gap by hand'), { date: null, why: 'filled the last gap by hand' });
 });
 
 test('a Worktree line gives the folder under the main checkout', () => {
@@ -228,7 +227,7 @@ test('a session of a group in parallel is read as its phases, built in order', (
 // ---- D10: "## Sessions" is read as a line or a table (2026-12-18, asked 2) ----
 
 const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
-const sessionsOf = body => parsePlan(`# T\n\n## Phases\n\n### Phase 1: a\n### Phase 2: b\n\n## Sessions\n\n${body}\n\n## Log\n`);
+const sessionsOf = body => parsePlan(`# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n### Phase 2: b\n\n## Sessions\n\n${body}\n\n## Log\n`);
 
 test('D10: a "| Session | Phases |" table is read one session a row, its ranges with any dash', () => {
   for (const text of [fixture('sessions-table.md'), crlf(fixture('sessions-table.md'))]) {
@@ -276,8 +275,7 @@ test('D10: a Sessions section with text and no session read is a plan problem; n
     assert.deepEqual(plan.problems, [SESSIONS_NOT_READ], body);
   }
   assert.deepEqual(sessionsOf('').problems, []);
-  assert.deepEqual(parsePlan('# T\n\n## Phases\n\n### Phase 1: a\n').problems, []);
-  assert.deepEqual(parsePlan(fixture('older-format.md')).problems, ['No "## Phases" heading: phases not shown.']);
+  assert.deepEqual(parsePlan('# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n').problems, []);
 });
 
 test('the 92-character title and the CRLF importer plan read whole', () => {
@@ -486,9 +484,9 @@ test('parseReport counts the asked rows by result and the gates by pass', () => 
   for (const text of [fixture('export-csv.verify.md'), crlf(fixture('export-csv.verify.md'))]) {
     const report = parseReport(text);
     assert.equal(report.rows.length, 6);
-    assert.deepEqual(report.rows[4], { n: 5, asked: 'Excel opens the file', result: 'not verified' });
-    assert.deepEqual(report.rows[5], { n: 6, asked: 'Export over 1M rows', result: 'gap' });
-    assert.deepEqual(report.gates, { pass: 3, fail: 0, ci: 0 });
+    assert.deepEqual(report.rows[4], { n: 5, label: '5', asked: 'Excel opens the file', result: 'not verified' });
+    assert.deepEqual(report.rows[5], { n: 6, label: '6', asked: 'Export over 1M rows', result: 'gap' });
+    assert.deepEqual(report.gates, { pass: 3, fail: 0, ci: 0, none: 0 });
     assert.deepEqual(reportSummary(report), { done: 4, notVerified: 1, gap: 1, total: 6, gatesPass: 3, gatesOnCi: 0, gatesTotal: 3, finished: false });
   }
   assert.deepEqual(parseReport('# Verification: x\n\nno table'), { error: 'No "## Asked items" table' });
@@ -498,16 +496,16 @@ const gates = (...rows) => ['# Verification: x', '', '## Asked items', '', '| # 
 
 test('gates: known failures only is a pass, one left to CI is neither, and a row that says none is no gate', () => {
   const of = (...results) => parseReport(gates(...results.map((one, i) => `| G${i} | \`x\` | ${one} | 1 s |`))).gates;
-  assert.deepEqual(of('pass', 'pass, known failures only', 'pass: 198', '**pass**'), { pass: 4, fail: 0, ci: 0 });
-  assert.deepEqual(of('on CI', '`on CI`', 'On CI: run 12'), { pass: 0, fail: 0, ci: 3 });
-  assert.deepEqual(of('fail (also at base: yes)', 'not run to the end', ''), { pass: 0, fail: 3, ci: 0 });
-  assert.deepEqual(of('none', 'n/a'), { pass: 0, fail: 0, ci: 0 });
-  assert.deepEqual(parseReport(gates('| None | | | |')).gates, { pass: 0, fail: 0, ci: 0 });
-  assert.deepEqual(parseReport(gates('| Nonesuch suite | `x` | fail | |')).gates, { pass: 0, fail: 1, ci: 0 });
+  assert.deepEqual(of('pass', 'pass, known failures only', 'pass: 198', '**pass**'), { pass: 4, fail: 0, ci: 0, none: 0 });
+  assert.deepEqual(of('on CI', '`on CI`', 'On CI: run 12'), { pass: 0, fail: 0, ci: 3, none: 0 });
+  assert.deepEqual(of('fail (also at base: yes)', 'not run to the end', ''), { pass: 0, fail: 3, ci: 0, none: 0 });
+  assert.deepEqual(of('none', 'n/a'), { pass: 0, fail: 0, ci: 0, none: 2 });
+  assert.deepEqual(parseReport(gates('| None | | | |')).gates, { pass: 0, fail: 0, ci: 0, none: 1 });
+  assert.deepEqual(parseReport(gates('| Nonesuch suite | `x` | fail | |')).gates, { pass: 0, fail: 1, ci: 0, none: 0 });
 });
 
 test('isClosed: by its line, whatever the report says, or by a report that is clean', () => {
-  const open = parsePlan(D3a);
+  const open = { ...parsePlan(D3a), askNumbers: [1] };
   const closed = parsePlan(D3a.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Closed:** 2026-12-14 — accepted with 1 gap'));
   const withGap = parseReport(fixture('export-csv.verify.md'));
   const clean = (...rows) => parseReport(gates(...rows));
@@ -516,7 +514,7 @@ test('isClosed: by its line, whatever the report says, or by a report that is cl
   assert.equal(isClosed(closed, withGap), true);
   assert.equal(isClosed(open, withGap), false);
   assert.equal(isClosed(open, clean('| G | x | pass, known failures only | |')), true);
-  assert.equal(isClosed(open, clean()), true, 'a plan with no gates');
+  assert.equal(isClosed(open, clean('| None | | | |')), true, 'a plan with no gates');
   assert.equal(isClosed(open, clean('| G | x | fail | |')), false);
   assert.equal(isClosed(open, clean('| G | x | pass | |', '| H | x | on CI | |')), false);
   assert.equal(isClosed(open, { error: 'x' }), false);
@@ -839,7 +837,6 @@ test('notes: of plans, of a folder with none, the questions ones and those in a 
   ]);
   assert.equal(notes[0].path, 'docs/dforge/work/2026-12-20-0930-csv/questions.handoff.md');
   assert.equal(notes.at(-2).plan, 'docs/dforge/work/2026-12-20-1200-unread/plan.md', 'a plan that cannot be read is still its plan');
-  assert.deepEqual(piecesIn([{ ...listings[5], heads: { 'plan.md': D1 } }]), [], 'a folder in plans/ shows no plan');
 });
 
 test('whereOf: each part of the line by its kind, a missing one not guessed', () => {
@@ -939,5 +936,204 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
   for (const text of ['git push -u origin x', 'gh pr merge 102 --merge', "cd 'D:/work/shop'; claude 'Plan x'", `Close ${plan}: landed by PR #1.`]) {
     assert.deepEqual(form(text), { kind: 'copy' }, text);
     assert.equal(form(text, false), null, 'a sentence that begins so is no line to copy');
+  }
+});
+
+// ---- A stricter reader (plan 2026-12-20-1946-cockpit-bugs, D1-D3); the shapes are those of real plans, made anonymous ----
+
+const headed = (...top) => parsePlan(`# T\n\n${top.join('\n')}\n\n## Phases\n\n### Phase 1: a\n`);
+
+test('reader: a field reads with its colon inside, outside or missing, and after a dash', () => {
+  for (const of of [name => `**${name}:**`, name => `**${name}**`, name => `**${name}**:`, name => `- **${name}:**`, name => `* **${name}**`]) {
+    const text = ['Asked', 'Design', 'Panel', 'Approved', 'Branch', 'Worktree', 'Closed'].map((name, i) => `${of(name)} ${['1. One. 2. Two.', 'docs/x/design.md · part 1', 'ui; 2 confirmed and fixed, 0 refuted', '2026-12-20', 'dforge/x', '.claude/worktrees/x', '2026-12-21 — done'][i]}`);
+    const plan = headed(...text);
+    assert.deepEqual([plan.askNumbers, plan.isPart, plan.panel, plan.approved, plan.branch, plan.worktree, plan.closed], [[1, 2], true, { confirmed: 2, refuted: 0 }, '2026-12-20', 'dforge/x', '.claude/worktrees/x', { date: '2026-12-21', why: 'done' }], text[0]);
+    assert.equal(isPlan('plan.md', `# T\n\n${text.join('\n')}\n`), true);
+  }
+  for (const label of ['**Where**', '**Where**:', '- **Where:**']) assert.equal(whereOf(`# x handoff 1\n${label} C:/a/b · main · a1b2c3d\n`).branch, 'main', label);
+  assert.equal(headed('**Asked:** 1. a', '**Approvedly** 2026-12-20').approved, null);
+  assert.equal(headed('**Asked:** 1. a').isPart, false);
+});
+
+test('reader: asks in a list under the label or under "## Asked", with gaps and from above 1', () => {
+  const asks = text => parsePlan(`# T\n\n${text}\n\n## Phases\n`).askNumbers;
+  assert.deepEqual(asks('**Asked:**\n2. The second\n3. The third'), [2, 3]);
+  assert.deepEqual(asks('**Asked:** the part of the list this plan takes:\n\n2. The second\n5. The fifth,\n   on two lines\n9. The ninth'), [2, 5, 9]);
+  assert.deepEqual(asks('**Panel:** -\n\n## Asked\n\n2. Two\n\n3. Three\n   1. its own list\n   4. of steps'), [2, 3]);
+  assert.deepEqual(asks('**Asked:** 1. Node 22. 2. b\n4. d'), [1, 2, 4]);
+  assert.deepEqual(asks('**Asked:** 1. Support Node\n22. 2. Keep it'), [1, 2], 'a number that a line only happens to begin with');
+  assert.deepEqual(asks('**Asked:** see below\n\n## Asked\n\n1. One'), [1]);
+  assert.deepEqual(asks('**Asked:** 2. Two 3. Three'), [2, 3]);
+  assert.deepEqual(asks('**Asked:**\n\n1. One\n\n2. Two\n\n   more of it\n\n5. Five\n\n**Approved:** -'), [1, 2, 5], 'a blank line between the asks');
+  assert.deepEqual(asks('**Asked:** 1. One\n\n2. Two'), [1, 2]);
+  assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\nWhat was read: 3. the code 4. the tests'), [1, 2], 'a paragraph after them');
+  assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\n1. A step\n2. Another'), [1, 2]);
+});
+
+test('reader: a fenced example gives no heading, field or phase; a fence that stays open hides nothing', () => {
+  const example = fence => [fence, '**Approved:** 2026-01-01', '## Phases', '### Phase 9: never', '## Sessions', 'Session 9: phase 9', fence.slice(0, 3).replace('`js', '```')].join('\n');
+  for (const fence of ['```', '~~~', '```markdown']) {
+    const plan = parsePlan(`# T\n\n**Asked:** 1. a\n\n${example(fence)}\n\n**Approved:** 2026-12-20\n\n## Phases\n\n### Phase 1: a\n\n${example(fence)}\n\n### Phase 2: b\n`);
+    assert.deepEqual([plan.approved, plan.phases.map(one => one.n), plan.sessions], ['2026-12-20', [1, 2], []], fence);
+  }
+  const nested = parsePlan('# T\n\n**Asked:** 1. a\n\n````\n```\n## Phases\n```\n````\n\n## Phases\n\n### Phase 1: a\n');
+  assert.equal(nested.phases.length, 1);
+  assert.equal(parsePlan('# T\n\n**Asked:** 1. a\n\n```\n\n## Phases\n\n### Phase 1: a\n').phases.length, 1);
+  assert.equal(parsePlan('# T\n\n**Asked:** 1. a\n\n```js x``` y\n\n## Phases\n\n### Phase 1: a\n').phases.length, 1);
+});
+
+test('reader: an approval and a closing count only when they begin with a date, and say so', () => {
+  const at = value => headed('**Asked:** 1. a', `**Approved:** ${value}`);
+  for (const value of ['no', 'yes, by the owner', 'Phase 0 only (owner, 2026-12-18)', 'December 19, 2026, the plan below']) {
+    assert.equal(at(value).approved, null, value);
+    assert.deepEqual(at(value).problems, ['"**Approved:**" has no date: not approved'], value);
+  }
+  assert.equal(at('`2026-12-20`, by the owner').approved, '2026-12-20');
+  for (const value of ['-', '', '<filled at approval>']) assert.deepEqual(at(value).problems, [], value);
+  const closed = headed('**Asked:** 1. a', '**Closed:** given up by the owner');
+  assert.deepEqual([closed.closed, closed.problems], [null, ['"**Closed:**" has no date: not closed']]);
+});
+
+test('reader: a plan with no asks read says so', () => {
+  assert.deepEqual(headed('**Asked:** the register, rows 1-12').problems, ['No asks read: write "**Asked:** 1. …"']);
+  assert.deepEqual(headed('**Approved:** 2026-12-20').problems, ['No asks read: write "**Asked:** 1. …"']);
+});
+
+test('reader: Sessions are read from every line, and one that also verifies keeps its phases', () => {
+  const read = (body, phases = 2) => parsePlan(`# T\n\n**Asked:** 1. a\n\n## Phases\n\n${Array.from({ length: phases }, (_, i) => `### Phase ${i + 1}: a`).join('\n')}\n\n## Sessions\n\n${body}\n\n## Log\n`);
+  const want = [{ k: 1, phases: [1, 2] }, { k: 2, phases: [3, 4], verify: true }];
+  assert.deepEqual(read('The sessions:\n\n- Session 1: phases 1-2\n- **Session 2:** phases 3-4 and Verify — each ends with a note').sessions, want);
+  assert.deepEqual(read('Session 1: phases 1-2 ·\nSession 2: phases 3-4 and Verify').sessions, want);
+  assert.deepEqual(read('Session 1: phases 1-2 · Session 2: Verify\n\nSession 2: may take 3 hours').sessions, [{ k: 1, phases: [1, 2] }, { k: 2, phases: 'verify' }]);
+  assert.deepEqual(sessionOf(want, 'built'), { k: 2, of: 2, phases: [3, 4], verify: true });
+  const each = 'One phase per session, sessions 1 to 3 in phase order; session 3 pushes the\nbranch · Session 4: Verify — each ends with a handoff note. Phases 1 and 2\nmay each take two.';
+  assert.deepEqual(read(each, 3).sessions, [{ k: 1, phases: [1] }, { k: 2, phases: [2] }, { k: 3, phases: [3] }, { k: 4, phases: 'verify' }]);
+  assert.deepEqual([read(each, 5).sessions, read(each, 5).problems], [[], [SESSIONS_NOT_READ]], 'numbers that do not agree are not guessed');
+});
+
+const reportOf = (rows, gateRows = ['| Unit | `npm test` | pass | 1 s |'], header = '| # | Asked | Result | Evidence |') => `# Verification: x\n\n## Asked items\n\n${header}\n|---|---|---|---|\n${rows.join('\n')}\n\n## Gates\n\n| Gate | Command | Result | Time |\n|---|---|---|---|\n${gateRows.join('\n')}\n`;
+const askedPlan = (...numbers) => parsePlan(`# T\n\n**Asked:**\n${numbers.map(n => `${n}. Ask`).join('\n')}\n`);
+const ONE = '| 1 | One | done and checked | a |';
+const TWO = '| 2 | Two | done and checked | b |';
+
+test('report: closed only with a row for every ask, each one of the three words, and its gates', () => {
+  const plan = askedPlan(1, 2);
+  const closes = (...given) => isClosed(plan, parseReport(reportOf(...given)));
+  assert.equal(closes([ONE, TWO]), true);
+  assert.equal(closes([ONE, '| **2** | Two | **done and checked** | b |']), true, 'bold or not');
+  assert.equal(closes([ONE, '| 2a | Two | `done and checked` | b |', '| 2b | Two | Done and checked | b |']), true, 'the parts of an ask');
+  for (const result of ['**gap**', 'half met', 'done and checked, but not on Windows', 'done', '', 'not verified']) assert.equal(closes([ONE, `| 2 | Two | ${result} | b |`]), false, result);
+  assert.equal(closes([ONE]), false, 'a missing row');
+  assert.equal(closes([ONE, TWO, TWO]), false, 'a doubled row');
+  assert.equal(closes([ONE, TWO, '| extra | Three | done and checked | b |']), false, 'a row of no ask');
+  assert.equal(closes([ONE, TWO], []), false, 'no gates');
+  assert.equal(closes([ONE, TWO], ['| None | | | |']), true, 'a table that says there is none');
+  assert.equal(closes([ONE, TWO], ['| Unit | x | none | |']), true);
+  assert.equal(isClosed(askedPlan(2, 5), parseReport(reportOf([TWO, '| 5 | Five | done and checked | |']))), true, 'asks with a gap between them');
+  assert.equal(isClosed(askedPlan(2, 5), parseReport(reportOf([ONE, TWO]))), false);
+});
+
+test('report: what does not read counts as not verified and is named', () => {
+  const report = parseReport(reportOf([ONE, '| 2 | Two | half met | b |', '| 3 | Three | **gap**: no tests | c |', '| 1 | One | done and checked | again |', '| x | Four | done and checked | d |']));
+  assert.deepEqual(report.rows.map(row => [row.n, row.label, row.result]), [[1, '1', 'done and checked'], [2, '2', 'not verified'], [3, '3', 'gap'], [1, '1', 'not verified'], [null, 'x', 'not verified']]);
+  assert.deepEqual(report.unread, ['2', '3', '1', 'x']);
+  assert.equal(reportSummary(report).finished, false);
+  assert.deepEqual(asksWithoutRow([1, 2, 7, 9], report), [7, 9]);
+});
+
+test('report: only the first table under Asked items holds the asks; one that cannot be read is an error', () => {
+  const second = reportOf([ONE]).replace('\n## Gates', '\nMeasured:\n\n| Case | Before | After |\n|---|---|---|\n| 1 | 20 s | 4 s |\n\n## Gates');
+  assert.deepEqual(parseReport(second).rows.length, 1);
+  assert.equal(isClosed(askedPlan(1), parseReport(second)), true);
+  for (const text of ['# Verification: x\n\n## Asked items\n\nAll of it.\n', reportOf([]), reportOf(['| a | One | done and checked | |'])]) assert.deepEqual(parseReport(text), { error: 'No "## Asked items" table' });
+  const fenced = reportOf([ONE]).replace('## Asked items', '```\n## Asked items\n\n| 1 | x | gap | |\n```\n\n## Asked items');
+  assert.equal(isClosed(askedPlan(1), parseReport(fenced)), true);
+});
+
+test("finding: a pipe in a table's cell does not shift its columns", () => {
+  const rows = ['| 1 | Read `a \\| b` and `c | d` | done and checked | `x | y` |', '| 2 | A \\| B | done and checked | |'];
+  const report = parseReport(reportOf(rows, ['| Unit | `npm test | tail -5` | pass | 1 s |', '| Lint | ``a ` | b`` | pass | 1 s |']));
+  assert.deepEqual(report.rows.map(row => row.result), ['done and checked', 'done and checked']);
+  assert.equal(report.rows[0].asked, 'Read `a | b` and `c | d`');
+  assert.deepEqual(report.gates, { pass: 2, fail: 0, ci: 0, none: 0 });
+  const lone = parseReport(reportOf(['| 1 | A line of ``` alone, then ` again | done and checked | the rest |']));
+  assert.equal(lone.rows[0].result, 'done and checked', 'a lone run of backticks keeps the row as it is');
+});
+
+test('finding: a report of csv-export.md is not the report of export.md', () => {
+  const heads = { 'csv-export.verify.md': '# Verification: CSV\n\n**Plan:** docs/dforge/plans/csv-export.md · **Head:** abc' };
+  assert.equal(findReport('export.md', ['export.md', 'csv-export.md', 'csv-export.verify.md'], heads), null);
+  assert.equal(findReport('csv-export.md', ['r.md'], { 'r.md': heads['csv-export.verify.md'] }), 'r.md');
+  for (const plan of ['`docs\\x\\export.md`', 'export.md.', '[p](x/export.md)']) assert.equal(findReport('export.md', ['r.md'], { 'r.md': `# Verification: x\n\n**Plan:** ${plan}` }), 'r.md', plan);
+});
+
+test('folder plan: a plan.md in a folder of plans/ is a piece of its own, also with an Approved line alone', () => {
+  const folder = 'docs/dforge/plans/2026-12-18-ui';
+  const piece = head => piecesIn([{ folder, files: filesOf({ 'plan.md': 1, 'handoff.md': 2, 'verify.md': 3 }), heads: { 'plan.md': head } }])[0];
+  const approved = '# The interface\n\n**Approved:** 2026-12-19\n\nText.\n';
+  for (const head of [D1, approved]) assert.deepEqual(piece(head), { name: '2026-12-18-ui', plan: { path: `${folder}/plan.md`, mtimeMs: 1 }, note: { path: `${folder}/handoff.md`, mtimeMs: 2 }, report: { path: `${folder}/verify.md`, mtimeMs: 3 }, isOld: false });
+  assert.equal(piece('# Ideas\n\n## Later\n\n**Approved:** 2026-12-19\n').plan, null);
+  assert.deepEqual(placeOf(`${folder}/plan.md`), { name: '2026-12-18-ui', folder, note: `${folder}/handoff.md`, report: `${folder}/verify.md`, isOld: false });
+  assert.deepEqual(piecesIn([{ folder: 'docs/dforge/plans', files: filesOf({ 'old.md': 1, 'plan.md': 2 }), heads: { 'old.md': approved, 'plan.md': approved } }]), [], 'a flat file still needs its asks');
+});
+
+const told = (kind, text, given) => problemsOf(kind, text, given).map(one => `${one.line}: ${one.words}`);
+
+test('check: a label in another form is named with its line and the right one', () => {
+  const plan = top => `# T\n\n${top}\n\n## Phases\n\n### Phase 1: a\n`;
+  assert.deepEqual(told('plan', plan('**Asked:** 1. a\n**Approved:** -')), []);
+  for (const label of ['**Asked**', '**Asked**:', '- **Asked:**', 'Asked:', '__Asked:__', '### Asked:']) {
+    const [first] = problemsOf('plan', plan(`${label} 1. a`));
+    assert.equal(first.line, 3, label);
+    assert.match(first.words, /write "\*\*Asked:\*\*"/, label);
+  }
+  assert.match(told('plan', plan('**Asked:** 1. a\n**Design** x'))[0], /^4: .*"\*\*Design:\*\*"/);
+});
+
+test('check: what the reader leaves out of a plan, by line', () => {
+  const text = '# T\n\n**Asked:** all of it\n**Approved:** yes\n**Closed:** done\n\n## Phases\n\n### Phase 1 - a\n\n#### Phase 2: b\n\n## Sessions\n\nTwo.\n';
+  const said = told('plan', text);
+  assert.deepEqual(said.map(one => one.split(':')[0]), ['3', '4', '5', '9', '11', '13']);
+  assert.match(said[0], /No asks read: write "\*\*Asked:\*\* 1\. …"/);
+  assert.match(said[1], /not approved.*2026-12-20/);
+  assert.match(said[3], /write "### Phase 1: /);
+  assert.match(said[5], /Session 1: phases 1-2 · Session 2: Verify/);
+  assert.match(told('plan', '# T\n\n**Asked:** 1. a\n\n## Phases\n\nOne.\n')[0], /^5: No phase read/);
+  assert.deepEqual(told('plan', crlf(D1)), []);
+  assert.deepEqual(told('plan', '# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n\n```\n### Phase 2 - x\n**Asked** y\n```\n'), [], 'a fenced example');
+});
+
+test('check: a design needs its status and its asks', () => {
+  assert.deepEqual(told('design', '# T\n**Status:** not planned\n\n## Asked\n\n1. a\n'), []);
+  assert.deepEqual(told('design', '# T\n**Status** planned\n\n## Asked\n\n- a\n').map(one => one.slice(0, 2)), ['2:', '4:']);
+  assert.match(told('design', '# T\n\n## Asked\n\n1. a\n')[0], /No "\*\*Status:\*\*" line/);
+});
+
+test('check: a report is held against the asks of its plan', () => {
+  const plan = askedPlan(1, 2, 3);
+  assert.deepEqual(told('verify', reportOf([ONE, TWO, '| 3 | Three | gap | c |']), { plan }), []);
+  const said = told('verify', reportOf([ONE, '| 2 | Two | half met | b |', '| 1 | One | gap | |', '| x | One | gap | |'], []), { plan });
+  assert.deepEqual(said.map(one => one.split(':')[0]), ['3', '8', '9', '10', '12']);
+  assert.match(said[0], /No row for ask 3/);
+  assert.match(said[1], /"half met".*"done and checked", "not verified" or "gap"/);
+  assert.match(said[4], /No gate read/);
+  assert.match(told('verify', '# Verification: x\n')[0], /^1: No "## Asked items" table/);
+  assert.deepEqual(told('verify', reportOf([ONE])), [], 'with no plan known its asks are not asked for');
+});
+
+test('check: the words the model is given, and none when all is read', () => {
+  assert.equal(checkWords('docs/dforge/work/x/plan.md', []), null);
+  const words = checkWords('docs/dforge/work/x/plan.md', [{ line: 3, words: 'One' }, { line: 9, words: 'Two' }]);
+  assert.match(words, /^dforge: .*docs\/dforge\/work\/x\/plan\.md/);
+  assert.match(words, /\n- line 3: One\n- line 9: Two/);
+  assert.equal(kindOf('docs/dforge/work/x/plan.md'), 'plan');
+  assert.equal(kindOf('docs/dforge/plans/x/design.md'), 'design');
+  assert.equal(kindOf('docs/dforge/work/x/verify.md'), 'verify');
+  for (const path of ['docs/dforge/work/x/handoff.md', 'docs/dforge/work/x/evidence/plan.md', 'docs/plans/x/plan.md', 'docs/dforge/plans/plan.md']) assert.equal(kindOf(path), null, path);
+});
+
+test('check: no text freezes it', () => {
+  for (const [shape, text] of Object.entries({ ...HOSTILE, 'fences': '```a\n'.repeat(MB / 5), 'growing fences': Array.from({ length: 1400 }, (_, i) => '`'.repeat(1403 - i)).join('\n'), 'backticks': '` `` '.repeat(MB / 5) })) {
+    for (const kind of ['plan', 'design', 'verify']) quick(`${kind}, ${shape}`, () => problemsOf(kind, `# T\n\n**Asked** 1. ${text}\n\n${text}\n\n## Asked items\n\n| a | b | c |\n|---|---|---|\n| 1 | ${text.replaceAll('\n', ' ')} | gap |\n`, { plan: askedPlan(1) }));
   }
 });

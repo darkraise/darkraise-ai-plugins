@@ -4,7 +4,7 @@
 import { billingLabel, deviceName, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
-import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportSummary, sessionOf } from './model.mjs';
+import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
 import { choiceWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
@@ -122,7 +122,7 @@ function panelPart(panel) {
 }
 
 // A group `in parallel` is built in order, so a session is its phases (plan 2026-12-19-1336-parallel-bg-sessions, D8).
-const sessionWhat = ({ phases }) => (phases === 'verify' ? 'Verify' : phaseWords(phases));
+const sessionWhat = ({ phases, verify }) => (phases === 'verify' ? 'Verify' : `${phaseWords(phases)}${verify ? ' and Verify' : ''}`);
 
 /** The phases shown: at most 7, the current one with 3 before and 3 after. */
 export function phaseWindow(phases, current) {
@@ -457,7 +457,7 @@ function sessionRow(plan, current, isReported) {
 
 // Why a plan is closed, under its asks.
 function closedRows({ date, why }, width) {
-  const words = [date === null ? 'closed' : `closed ${date}`, why].filter(Boolean).join(SEPARATOR);
+  const words = [`closed ${date}`, why].filter(Boolean).join(SEPARATOR);
   return wrap(words, width - 2).map((text, index) => [run(index === 0 ? '✓ ' : '  ', loud('green')), run(text, index === 0 ? tone('green') : {})]);
 }
 
@@ -494,11 +494,14 @@ function leftRows(plan, path, width) {
   return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
 }
 
+// What was not read of a file.
+const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
+
 // The plan's own rows: its title, path and asks, a rule, then its phases.
 function planRows(plan, path, { isReported, isLeft, stands }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
-  rows.push(...plan.problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)])));
+  rows.push(...problemRows(plan.problems, width));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
   rows.push(rule('magenta', width));
   if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width)];
@@ -732,17 +735,19 @@ function choiceRows(choices) {
 
 // The verification report under its rule: how many asked items it found done
 // and checked, as a bar; the rows it could not check or found missing; its gates.
-function reportRows(report, reportPath, path, choices, width) {
+function reportRows(report, reportPath, path, plan, choices, width) {
   const rows = [rule('green', width), [run('✓ verification report', loud('green'))]];
   // A report beside the plan under the plan's own name needs no path.
   if (reportPath !== placeOf(path).report) rows.push([dim(besidePlan(reportPath))]);
   if ('error' in report) return [...rows, [run('× ', loud('red')), run(report.error)], ...choiceRows(choices)];
   const summary = reportSummary(report);
-  const items = result => report.rows.filter(row => row.result === result).map(row => `${row.n} ${row.asked}`).join(', ');
+  const items = result => report.rows.filter(row => row.result === result).map(row => `${row.label} ${row.asked}`).join(', ');
   if (summary.total > 0) rows.push(progressRow(summary.done, summary.total, width));
   rows.push([run('✓ ', loud('green')), run(`${summary.done} done and checked`)]);
   if (summary.notVerified > 0) rows.push([run('? ', loud('yellow')), run(`${summary.notVerified} not verified: `, tone('yellow')), run(items('not verified'))]);
   if (summary.gap > 0) rows.push([run('× ', loud('red')), run(`${summary.gap} ${summary.gap === 1 ? 'gap' : 'gaps'}: `, tone('red')), run(items('gap'))]);
+  // A closed plan is over whatever its report leaves out.
+  if (plan?.closed === null) rows.push(...problemRows(reportProblems(report, plan.askNumbers), width));
   if (summary.gatesTotal > 0) rows.push(...gateRows(summary, width));
   return [...rows, ...choiceRows(choices)];
 }
@@ -772,7 +777,7 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (note || others > 0) rows.push(rule('blue', width));
   if (note) rows.push(...noteRows(note, noteEnd, width));
   if (others > 0) rows.push(...othersRows(others, width));
-  if (report) rows.push(...reportRows(report, reportPath, path, choices, width));
+  if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
   if (next !== null) rows.push(...nextRows(next, width));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);

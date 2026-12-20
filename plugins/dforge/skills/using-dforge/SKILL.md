@@ -60,7 +60,8 @@ Nothing checks these while you build; the Verify step does.
   test first, then the check once.
 - **Nobody waits for a long command.** One that can pass a minute (a gate, an
   install, a CI run) starts in the background, and you go on with work that
-  does not touch the files it reads. Never poll or sleep: the host wakes you
+  does not touch the files it reads. Give it a description of a few words: the
+  cockpit shows that. Never poll or sleep: the host wakes you
   when it ends. Where the host does not, and in a subagent, which nothing
   wakes, run it in the foreground with a time limit. And in every session, not
   only in a build, a command in the background has an end. One that can hang (a

@@ -177,7 +177,8 @@ On Claude Code, dforge has a pane over the work in hand. It only reads, except
 for a [Resume](#resume) you press, an [auto run](#auto-run) you start and [three things it does by
 itself](#long-waits) while the session waits: it keeps the prompt cache, it has
 the session hand off when you leave a question open, and it holds a shell in the
-foreground to two minutes.
+foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds
+and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -197,10 +198,12 @@ While the session waits, a row under the header says for what and for how long:
 for a shell, an agent or other work in the background once the turn is over, or
 in a turn for a command or an agent that has run in the foreground for ten
 seconds. With several, the three that wait longest get a row each. It shows with
-every card folded, and not while Claude Code asks you something. The command's
-text is drawn and never stored. What only watches, such as the comments on an
-artifact, is no work: it has a dim `watching` row of its own, and neither the
-wake-ups below nor an auto run wait for it.
+every card folded, and not while Claude Code asks you something. A command goes
+by the description given with it, else by its program and first words, as in
+`gh run watch`; that is drawn and never stored. What only watches, such as the comments on an
+artifact or a command you were told [runs on](#what-is-left-running), is no work: it
+has a dim `watching` row of its own, and neither the wake-ups below nor an auto
+run wait for it.
 
 The header names the version of dforge that is loaded: after an update, the new
 one shows once the plugins are reloaded.
@@ -213,11 +216,17 @@ folded card warns. A progress bar goes from blue to green, and every state also
 has its own glyph or word. The pane never holds the session: it reads after a
 turn has ended and beside the model's requests.
 
+When a session writes a `plan.md`, a `design.md` or a `verify.md`, it is told
+once which lines the cockpit does not read, each with its right form; nothing is
+refused. The card shows those of a plan with `×`.
+
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
 asked item done and checked and every gate passed, and the cockpit no longer
-shows it; only while its auto run goes on, or is stopped and not dismissed, does
-it stay. With no open plan the card says `No plan.` For a plan built on another
+shows it; only while its auto run goes on does it stay. A stopped run whose plan
+is closed or has a report that can be read goes by itself, a finished one once
+its plan is closed, and a `dforge:` line says so; a run that goes on ends with
+its turn when you close its plan. With no open plan the card says `No plan.` For a plan built on another
 branch or in a worktree the card says where, or that the worktree is gone, and none
 of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
@@ -306,6 +315,36 @@ interactive session, with the pane open or closed. None has a switch.
   it again itself. Subagents keep their limits, and so does everyone where
   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is set.
 
+### While a judge reads
+
+Two rules hold while one of dforge's judges works, in every session and with no
+switch.
+
+- **The files stay.** The session's own Write, Edit and NotebookEdit are refused
+  in the whole checkout, but for a work's `evidence/`, until the judge has
+  answered or is gone, 45 minutes at most. A change made with a shell command is
+  not caught.
+- **Its commands end.** A judge's command in the background, or one that asks for
+  more than two minutes, is refused. One that reaches its limit is stopped at
+  once, and the judge is told.
+
+### What is left running
+
+When a session ends its turn with a hand-off, an `Auto run stopped:` line or a
+report, and commands it started still run, the cockpit holds that end once and
+gives the session their list. It stops them, or names one that has to run on in a
+line `Stays: <id> — <why>`; what no line names the cockpit stops, and a `dforge:`
+line says which ran on and which were stopped. When a `Stays:` line names nothing on
+the list, nothing is stopped. The first answer stays the one that counts, also
+through a turn that the end of an agent's command starts; your prompt, your Escape
+and a stop line take its place. So does a question, a next step or a hand-off in a
+turn that a command which ran on starts.
+
+A command that runs on is watched and no more: it holds back no next step and no
+Resume, and is not asked about again. One that no call of this conversation, or of
+this auto run, started is never listed and never stopped: another session's, or one
+you started yourself.
+
 ### Auto run
 
 An auto run builds an approved plan over as many fresh sessions as it takes.
@@ -317,7 +356,8 @@ plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
 uncommitted changes. `/dforge:cockpit run <plan>`, the first prompt of a
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
-why it cannot (`Auto run not started: Not approved.`). A plan with a phase marked building gets no first run: the
+why it cannot (`Auto run not started: Not approved.`). A whole path into another
+checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
 card says so when that was before this session, and `Continue <plan>` takes the
 phase up.
 
@@ -328,14 +368,16 @@ that is not in the words it reads goes back to the model with the question to
 ask instead, and the model asks that one at once; Claude Code shows the refused
 one as an error line. Auto run picked in plan mode or `dontAsk` waits: the line
 under the prompt says so, the run starts once the mode allows one, and a prompt
-you type drops it. When this checkout holds the run of another plan, stopped or
-on in this session, the cockpit asks once the turn is over, with that run's
+you type, a Stop, `/clear` or `/resume` drops it. When this checkout holds the run of another plan, stopped or
+on in this session, and that plan is not over, the cockpit asks once the turn is over, with that run's
 reason for stopping: `Set it aside` starts the new run and keeps the old one,
 its sessions and its files, until you pick Auto run for its plan, which goes on
 with it; `Go on with it first` goes on with the old run and starts the new one
 by itself once that finishes; `Not now` starts nothing. A run set aside shows
 in the Plans card with Dismiss. Auto run picked for the plan of a stopped run
-goes on with that run.
+goes on with that run. Go on starts nothing when the plan is gone, closed or has
+its report by then, or when another run has taken the place of the one you were
+asked about.
 
 A run never pushes, merges or releases. It leaves alone the files you had
 changed before it, and those with uncommitted changes you make while it is
@@ -378,7 +420,8 @@ does not. When the cockpit cannot take the run's next step, because its storage
 stays locked or nothing has moved for some minutes, it stops the run and tells
 you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it. Folding the card keeps the three keys. A session that ends
+(Dismiss) forgets it, once a last turn that still runs in another session has
+ended. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 20 minutes
 at most.
 

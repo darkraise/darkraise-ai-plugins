@@ -5,7 +5,7 @@ plan's file name without `.md` ([work-folder.md](../using-dforge/work-folder.md)
 folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot: another plan's name may start the same.
 The main checkout is the first line of `git worktree list`. A worktree stands
-under it, also one made from another worktree.
+under it, also one made from another.
 
 ## Make it
 
@@ -22,15 +22,15 @@ under it, also one made from another worktree.
    and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare merge and
    removal lose this folder`. Note in its Log the commit the branch was made
    from. It points at the worktree from now on. Then copy the plan's files to
-   the same folder there, the note and its `.gitignore` too: that copy is the live
-   plan. Rewrite every absolute path into the plan's folder in that copy to the
-   worktree's. Write the copied note's `**Where:**` line anew.
+   the same folder there, the note too, its `.gitignore` as work-folder.md says:
+   that copy is the live plan. Rewrite every absolute path into the plan's folder
+   in that copy to the worktree's. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
    worktree its own ports, database and data folder. Name what
    cannot be doubled: only one checkout runs it at a time.
-4. Delete the handoff note in the checkout you came from, and its `.gitignore` when no
-   other note is there.
+4. Delete the handoff note in the checkout you came from, its
+   `.gitignore` as work-folder.md says.
 5. The last line of your message, alone, in backticks: on `Background`
    background.md's; on Claude Code `cd '<the worktree's absolute path>'; claude
    'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`,
@@ -42,7 +42,7 @@ behind. When step 1 itself fails, remove nothing: a folder or branch of
 that name may hold work. When a later step fails, take back the lines, the Log's
 too, the folder (`git worktree remove --force <folder>`) and the branch (`git
 branch -d dforge/<piece>`, or `-D`: it has no commit yet). Say what failed and
-stop: it is not built in the main checkout instead.
+stop: do not build it in the main checkout.
 
 ## Close it
 
