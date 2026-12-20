@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/codex-run.md': 3500, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/codex-run.md': 3500, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -270,7 +270,7 @@ test('D1: a plan is closed by its Closed line or by a clean report, and the owne
 
 test('A6: a plan has at most one note, and none once its report is written', () => {
   const handoff = flatText('skills/handoff/SKILL.md');
-  assert.match(handoff, /At most one note per plan/);
+  assert.match(flatText('skills/handoff/note.md'), /At most one note per plan/);
   assert.match(handoff, /dforge:verifying deletes the note once the report is written/);
   assert.match(handoff, /Closing a plan deletes any note still there/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note/);
@@ -688,7 +688,7 @@ test('an owner who is away gets a note with the open questions, and nothing else
   assert.match(away, /write `questions\.handoff\.md` beside it instead/);
   assert.ok(away.includes('`Continue from <path to the note>: answer the open questions.`'));
   assert.match(flatText('skills/handoff/auto-run.md'), /`## Open questions` of a note you start from are such choices too: do not ask them/);
-  assert.match(flatText('skills/brainstorming/SKILL.md'), /A talk that is not settled writes none: when the owner is away, dforge:handoff's note carries it/);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /A talk that is not settled keeps its file as it is: when the owner is away, dforge:handoff's note points there/);
 });
 
 test('a plan that waits for its approval ends with a question, outside code, so that it counts as asked', async () => {
@@ -1047,7 +1047,7 @@ test('D7: the folder is named once, with the clock read by a command and a taken
   assert.ok(text.includes('`date +%Y-%m-%d-%H%M`'));
   inOrder(text, ['`mkdir -p docs/dforge/work`', 'without `-p`', '`-2`']);
   for (const name of ['design.md', 'plan.md', 'handoff.md', 'verify.md', 'mockups/', 'evidence/']) assert.ok(text.includes(`\`${name}\``), name);
-  for (const skill of ['brainstorming', 'planning', 'handoff', 'verifying']) assert.match(read(`skills/${skill}/SKILL.md`), /\]\(\.\.\/using-dforge\/work-folder\.md\)/, skill);
+  for (const file of ['brainstorming/SKILL.md', 'planning/SKILL.md', 'handoff/SKILL.md', 'handoff/note.md', 'verifying/SKILL.md']) assert.match(read(`skills/${file}`), /\]\(\.\.\/using-dforge\/work-folder\.md\)/, file);
 });
 
 test('D7, D23: the cockpit reads the files of a piece, written from the templates, as what they are', async () => {
@@ -1055,7 +1055,7 @@ test('D7, D23: the cockpit reads the files of a piece, written from the template
   const heads = {
     'design.md': fenced('skills/brainstorming/SKILL.md', '# '),
     'plan.md': read('skills/planning/plan-template.md'),
-    'handoff.md': fenced('skills/handoff/SKILL.md', '# '),
+    'handoff.md': fenced('skills/handoff/note.md', '# '),
     'verify.md': read('skills/verifying/report-template.md'),
   };
   const folder = `${WORK_FOLDER}/2026-05-02-0930-export`;
@@ -1079,16 +1079,16 @@ test('D9: HANDOFF.md is named only to leave it, once, and goes after its success
   assert.deepEqual(named, ['skills/using-dforge/work-folder.md']);
   assert.match(workFolder(), /`HANDOFF\.md` at the root is written no more[^#]*writes its next note into a folder and deletes the old file only then/);
   assert.match(workFolder(), /Git tracks[^.]*next commit/);
-  assert.match(flatText('skills/handoff/SKILL.md'), /Work with no plan gets a folder for it, also when it started from a note at the repository's root/);
+  assert.match(flatText('skills/handoff/note.md'), /Work with no plan gets a folder for it, also when it started from a note at the repository's root/);
   assert.match(workFolder(), /When work with no plan is finished, delete its note/);
 });
 
 test('D10: a note is never committed, by a .gitignore that hides itself', () => {
   const text = workFolder();
   assert.match(text, /`\.gitignore` beside it with two lines, `\*handoff\.md` and `\.gitignore`, unless `git check-ignore` knows the note already/);
-  for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
+  for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/note.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
   // Said where the note is written too: a session does not always open work-folder.md.
-  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each, unless Git ignores the note already; one that is there stays \(work-folder\.md\)/);
+  assert.match(flatText('skills/handoff/note.md'), /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each, unless Git ignores the note already; one that is there stays \(work-folder\.md\)/);
   assert.match(flatText('skills/handoff/away.md'), /change no file but the note and its `\.gitignore`/);
 });
 
@@ -1161,9 +1161,8 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
 
 test('D17: a resume looks where the work is before anything else', () => {
   assert.match(frontmatter(read('skills/handoff/SKILL.md')).description, /^Use when a prompt says to continue a piece of work \("Continue from <note>", "Continue <plan>", "Auto run <plan>"\), before anything is read or changed/);
-  assert.match(flatText('skills/handoff/SKILL.md').split('## When to hand off')[0], /Read \[work-folder\.md\]\(\.\.\/using-dforge\/work-folder\.md\) first, to write a note and to resume from one/);
   const part = flatText('skills/handoff/SKILL.md').split('## Resume')[1];
-  assert.match(part, /"Before you build", and "Start a build" when no phase is begun: either way the plan has its `\*\*Branch:\*\*` line then/);
+  assert.match(part, /"Before you build", and "Start a build" when no phase is begun[^#]*either way the plan has its `\*\*Branch:\*\*` line then/);
   inOrder(part, ['`**Where:**` line', 'Read the note']);
   assert.match(part, /before anything else/);
   assert.match(part, /read no further, change nothing/);
@@ -1185,9 +1184,8 @@ test('D20, D21: the design file, and its five statuses where they are explained'
   assert.equal(design.split('\n')[1], '**Status:** not planned');
   for (const part of ['## Asked', '## Ways', '## Decided', '## Not doing', '## Found', '## Open', '## Roadmap']) assert.ok(design.includes(`\n${part}`), part);
   for (const status of ['not planned', 'planned — plan.md', 'partly planned — <n> of <m> parts', 'built without a plan — <commit>', 'dropped — <why>']) assert.ok(flat.includes(`\`${status}\``), status);
-  assert.match(flat, /Write `design\.md`[^#]*before the closing message/);
   assert.match(flat, /What the owner then changes is changed in the file/);
-  assert.match(flat, /"Not worth building"[^.]*writes no file/);
+  assert.match(flat, /found not worth building before anything was decided[^.]*gets no file/);
   assert.match(flat, /read it as the planner would/);
 });
 
@@ -1374,7 +1372,7 @@ test('finding: a .gitignore that was there keeps its lines, when a note comes an
   assert.match(text, /With the last note there goes what dforge wrote, and no more: the file when nothing but those two lines is in it, else its `\*handoff\.md` line/);
   assert.match(text, /and the folder when it is then empty/);
   // The rule stands once: the others point to it, and none says to delete or copy the file by itself.
-  for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) {
+  for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md', 'skills/handoff/note.md', 'skills/handoff/away.md']) {
     const flat = flatText(rel);
     assert.match(flat, /`\.gitignore`[^.]*\(?(as )?(\[)?work-folder\.md/, rel);
     assert.doesNotMatch(flat, /`\.gitignore`( goes)? (too )?when no other note is there/, rel);
@@ -1427,4 +1425,92 @@ test("finding: Verify's prompt for the next part names it", () => {
   assert.ok(flatText('skills/verifying/SKILL.md').includes(`Prompts take the skills' forms: \`${form}\``));
   const template = read('skills/verifying/report-template.md');
   assert.match(template, /the design's roadmap has it as part 2 · `Plan [^`]*\/design\.md part 2 with dforge:planning\.`/);
+});
+
+// ---- A handoff that comes in time (plan 2026-12-20-2304-handoff-in-time) ----
+
+test('skills: a phase is sized by what it reads (D1)', () => {
+  const phases = flatText('skills/planning/SKILL.md').match(/- \*\*Phases\.\*\*.*?(?= - \*\*)/)[0];
+  assert.match(phases, /the text it has to read, 1 KB as 1k tokens/);
+  assert.match(phases, /over 15% of the window \(150 KB on 1M, 30 KB on 200k\) split it/);
+  const template = read('skills/planning/plan-template.md');
+  assert.match(template, /^Delivers: asked <n>, … · Changes: <files or areas> · about <n> KB to read$/m);
+  assert.match(template.replace(/\s+/g, ' '), /the files, or the parts of them, that the phase reads and changes/);
+  const feasibility = flatText('skills/planning/panel.md').split('## feasibility')[1].split(' ## ')[0];
+  assert.match(feasibility, /Add up the files it names/);
+  assert.match(feasibility, /over 150 KB on a 1M window, 30 KB on 200k, it has to be split/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /\*\*Read a big file in the parts you need\*\*, and not again what is already in the conversation/);
+});
+
+test('skills: a build stops inside a phase only far past the budget (D4)', () => {
+  const part = flatText('skills/handoff/SKILL.md').split('### Inside a phase')[1].split(' ## ')[0];
+  assert.match(part, /Only when the cockpit says that the context is far past the budget/);
+  inOrder(part, ['Commit what stands on its own', '`(building from …)` mark', 'every other uncommitted file']);
+  assert.match(part, /whose it is/);
+  assert.match(flatText('skills/handoff/note.md'), /In Verify name the gates and the findings that are done, and those that are left/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /Inside a phase only when the cockpit says that the context is far past it/);
+  // D3, D5: no handoff by itself without a plan; the phase that would not fit is the cockpit's to say.
+  const when = flatText('skills/handoff/SKILL.md').split('## When to hand off')[1].split('### Inside')[0];
+  assert.match(when, /the cockpit says that one more phase like the largest would pass the budget/);
+  assert.match(when, /A session on no plan[^.]*does not hand off by itself/);
+});
+
+test('skills: after a cut the uncommitted files are in three groups, the unclaimed ones the owner\'s (D8)', async () => {
+  const { freshPrompt } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const run = flatText('skills/handoff/auto-run.md').split('## Uncommitted changes')[1];
+  assert.match(run, /you start inside a phase/);
+  inOrder(run, ["The owner's", "The run's", 'Not known whose']);
+  assert.match(run, /one the note does not claim for the run is the owner's: list it there too and leave it alone/);
+  const reconcile = flatText('skills/handoff/reconcile.md');
+  assert.match(reconcile, /a handoff inside the phase/);
+  assert.match(reconcile, /One that neither the note nor the prompt gives to this work is the owner's/);
+  // The cockpit's prompt says the same of a file nobody claims.
+  const prompt = freshPrompt({ plan: 'p.md', state: 'running', ownerFiles: [], leftFiles: [], cutFiles: { phase: 2, ours: ['a'], unknown: ['b'] } }, 'n.md');
+  assert.match(prompt, /You start inside phase 2/);
+  assert.match(prompt, /One it does not claim is the owner's/);
+  // D8: told once what the note lacks, a second one stops the run.
+  assert.match(flatText('skills/handoff/auto-run.md'), /says what the note lacks, put that in[^.]*end with the same line again: a second note that lacks something stops the run/);
+});
+
+test('skills: the note holds what the next session cannot find, and its template lacks nothing (D7, D9)', async () => {
+  const { noteLacks } = await import('../../plugins/dforge/hooks/cockpit/handoff.mjs');
+  const text = flatText('skills/handoff/note.md');
+  const template = fenced('skills/handoff/note.md', '# ');
+  for (const part of ['## Asked', '## Decided', '## Where things are', '## Commands', '## Done and checked', '## Not verified', '## Gaps against the ask', '## Gotchas', '## Open questions', '## Next']) assert.ok(template.includes(`\n${part}\n`), part);
+  assert.match(template, /files the next step reads/);
+  assert.match(template, /transcript[^\n]*/);
+  assert.match(text, /to search it, never to read it whole/);
+  assert.match(text, /With a plan or a `design\.md`[^.]*points there[^.]*repeats nothing/);
+  assert.match(text, /Name every uncommitted file/);
+  assert.doesNotMatch(read('skills/handoff/SKILL.md'), /```markdown/, 'one template, in note.md');
+  // Filled in as the template says, the cockpit finds nothing missing.
+  const head = 'abcdef0123456789';
+  const filled = template
+    .replace(/^\*\*Where:\*\*.*$/m, '**Where:** D:/work/shop · main · abcdef0')
+    .replace('<path>', 'docs/dforge/work/2026-05-02-0930-export/plan.md')
+    .replace(/^1\. <what the next session.*$/m, '1. Phase 3: write the CSV writer\'s test.');
+  const facts = { root: 'D:/work/shop', branch: 'main', head, note: 'docs/dforge/work/2026-05-02-0930-export/handoff.md', plan: 'docs/dforge/work/2026-05-02-0930-export/plan.md', changes: [] };
+  assert.deepEqual(noteLacks(filled, facts), []);
+  assert.deepEqual(noteLacks(filled, { ...facts, plan: null }), [], 'with no plan its asks count');
+});
+
+test('skills: the design from the first decision on (D9)', () => {
+  const flat = flatText('skills/brainstorming/SKILL.md');
+  assert.match(flat, /Write `design\.md`[^#]*from the first decision on[^#]*after every round/);
+  assert.match(flat, /not worth building[^#]*`\*\*Status:\*\* dropped — <why>`/);
+  assert.doesNotMatch(flat, /at its end/);
+});
+
+test('skills: what a resume reads (D11)', () => {
+  const handoff = read('skills/handoff/SKILL.md');
+  const flat = flatText('skills/handoff/SKILL.md');
+  // The files a run's session is sent to before it builds, with nothing to take up.
+  const size = ['skills/handoff/SKILL.md', 'skills/handoff/auto-run.md', 'skills/using-dforge/SKILL.md'].reduce((sum, rel) => sum + Buffer.byteLength(read(rel)), 0);
+  assert.ok(size <= 16_500, `${size} bytes`);
+  assert.match(flat, /Read \[note\.md\]\(note\.md\) only to write a note, never to resume from one/);
+  const resume = handoff.split('\n## Resume\n')[1];
+  assert.doesNotMatch(resume, /note\.md/);
+  assert.match(resume.replace(/\s+/g, ' '), /When the plan's `\*\*Branch:\*\*` line names this branch, leave work-folder\.md unread/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /When it names this branch, build\. Else, before the first change, take \[work-folder\.md\]/);
+  assert.match(flatText('skills/handoff/reconcile.md'), /When the plan's `\*\*Branch:\*\*` line does not name this branch, take dforge:using-dforge's work-folder\.md/);
 });

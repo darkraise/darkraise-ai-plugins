@@ -5,7 +5,7 @@ description: Use before building anything that is more than a small, obvious cha
 
 # Planning
 
-One document per piece of work, sized to it. Write it with [plan-template.md](plan-template.md) as
+Write one plan, sized to the work, with [plan-template.md](plan-template.md) as
 `plan.md` in the work's folder, `docs/dforge/work/<date-time>-<short-name>/`:
 its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
 
@@ -16,26 +16,26 @@ the other worktrees (`git worktree list`). One there means it is planned: say
 where and stop. A design with a `## Roadmap` is planned one part at a time, as
 [parts.md](parts.md) says.
 
-Read the code and docs the work touches: what exists, what is
-reusable, what blocks the ask; the plan's first section says it. When
-the work is on a game, read dforge:game-development-studio before the acceptance
-lines.
+Read the code and docs the work touches; the plan's first section says what
+exists and what blocks the ask. When the work is on a game, read
+dforge:game-development-studio before the acceptance lines.
 
 ## 2. Write the plan
 
 - **Asked.** The owner's items, numbered, in their words. What is not settled
   yet goes to dforge:brainstorming first; after it, start from its `design.md`,
   and set its `**Status:**`: `planned — plan.md`, or as "The status" there says.
-  Nothing in the plan that no item asks for; no item without a phase.
+  Nothing that no item asks for; no item without a phase.
 - **Design decisions.** Each with your recommendation and its reason. Name
   what the tools cannot do here.
 - **Decisions for the owner.** Only what is theirs: scope, money, taste,
   external accounts, irreversible choices. Each with your recommendation.
-- **Phases.** In build order. Each names the files or areas it changes and its
-  closing check, of a minute at most. A phase for the owner to try the
-  product takes [try-it.md](../using-dforge/try-it.md).
-- **Sessions.** Group the phases into sessions, each ended by a handoff note
-  (dforge:handoff); Verify often has its own. On Claude Code phases are
+- **Phases.** In build order. Each names the files it changes, its closing check,
+  of a minute at most, and the text it has to read, 1 KB as 1k tokens: over 15%
+  of the window (150 KB on 1M, 30 KB on 200k) split it. A phase for the owner to
+  try the product takes [try-it.md](../using-dforge/try-it.md).
+- **Sessions.** Group the phases into sessions, each ended by a handoff note;
+  Verify often has its own. On Claude Code phases are
   built in order: propose no `in parallel` group; elsewhere `phases 2-4
   in parallel` only where dforge:using-dforge's parallel.md, "When", allows it.
 - **Acceptance.** One line per asked item: how the result will show it is met.
@@ -50,8 +50,7 @@ When the work has a UI, run dforge:ui now.
 
 Dispatch one reviewer
 (`dforge:judge-fable`) with the plan's path and [panel.md](panel.md), naming
-the lenses it reads in turn: `requirements`,
-`design`, `feasibility`, `verification`, plus `risk` when the work touches
+its lenses: `requirements`, `design`, `feasibility`, `verification`, plus `risk` when the work touches
 security, data, money or a migration, and `ui` when it has a UI.
 Where the host has no such agent, read [no-agents.md](no-agents.md).
 
@@ -70,10 +69,9 @@ refuted`.
 
 ## 4. One approval
 
-Give the owner the plan's path and a short summary: the asks, the main
-decisions, the questions, the confirmed findings and fixes. Ask
-them in the same message, and end it with the question "Do you approve
-the plan?" Approval covers the whole plan; record it as `**Approved:** <date>`.
+Give the owner the plan's path and, in short, the asks, the main decisions, the
+confirmed findings and fixes. Ask the questions in the same message, and end it
+with the question "Do you approve the plan?" Approval covers the whole plan; record it as `**Approved:** <date>`.
 
 ## 5. How to build it
 

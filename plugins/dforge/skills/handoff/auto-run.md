@@ -8,15 +8,14 @@ type, and nothing more; a plan's `**Run:**` line says nothing there.
 
 The owner started this plan as an auto run: a chain of fresh sessions with
 nobody at the prompt. Your prompt says so; without it none of this applies.
-Build under dforge:using-dforge as always, and hand off at the plan's session
-breaks or past the handoff budget. These rules come on top.
+Build under dforge:using-dforge and hand off as always. These rules come on top.
 
 ## How a session ends
 
 The last line of your last message is one of these two, alone on its line:
 
-- `Continue from <path to the note>: <the next step>.` after dforge:handoff, the
-  prompt every handoff ends with, its path whole. A fresh session is started for
+- `Continue from <path to the note>: <the next step>.` after dforge:handoff, its
+  path whole: the prompt every handoff ends with. A fresh session is started for
   you.
 - `Auto run stopped: <reason>`: one sentence that says what the owner has to
   do or settle, and nothing of how the run goes on: the cockpit shows that.
@@ -35,6 +34,9 @@ so, and a session started by hand from the note is not one. A
 session that started from a `questions.handoff.md` deletes it as away.md says. After the last phase, hand off; the next session runs dforge:verifying. The session
 that writes the report ends the run by that alone: it needs neither a note nor
 one of these lines.
+
+When the cockpit says what the note lacks, put that in and end with the same line
+again: a second note that lacks something stops the run.
 
 A turn may also end with neither line while a long command or a phase's agent runs
 in the background: its end starts the next turn.
@@ -88,7 +90,16 @@ When your prompt names files as the owner's, list them in the plan's `## Log`
 as `Owner's files: <paths>` and leave them alone: commit only the files your
 phases change. A file on an older such line that your prompt does not name and
 `git status` shows clean is theirs no longer: the owner has committed it or put
-it away, and a phase may change it. When it says the last session ended early,
-the commits after the head it names and every other uncommitted change are that
-session's work: take them up as [reconcile.md](reconcile.md) says, then finish
-or redo the phase in hand.
+it away, and a phase may change it.
+
+When it says that you start inside a phase, it sorts the uncommitted files:
+
+- The owner's: as above.
+- The run's, left by the last session: take them up as
+  [reconcile.md](reconcile.md) says.
+- Not known whose: one the note does not claim for the run is the owner's: list
+  it there too and leave it alone.
+
+When it says the last session ended early, the commits after the head it names and
+every other uncommitted change are that session's: take them up the same way,
+then finish or redo the phase in hand.

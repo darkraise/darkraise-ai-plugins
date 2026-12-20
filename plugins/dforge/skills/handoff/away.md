@@ -27,20 +27,10 @@ write `questions.handoff.md` beside it instead (`<plan>-questions.handoff.md` in
 
 ## What it says
 
-Everything a note says. "Where things are" also names each uncommitted file and
-what it holds, and whatever still runs, with its command line. Before `## Next`
-comes one more part:
-
-```markdown
-## Open questions
-
-1. <the question, as it was asked>
-   - <an option> (recommended: <why>)
-   - <another option>
-```
-
-Every question that stands open goes there, with all its options. The first
-step under `## Next` is `Answer the open questions.`
+Everything a note says ([note.md](note.md)), and whatever still runs, with its
+command line. Every question that stands open goes under `## Open questions`,
+with all its options. The first step under `## Next` is
+`Answer the open questions.`
 
 ## How to end
 
