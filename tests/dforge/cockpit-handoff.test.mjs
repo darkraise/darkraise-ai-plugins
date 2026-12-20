@@ -1,8 +1,9 @@
 // The handoff that comes in time (plan 2026-12-20-2304-handoff-in-time): pure, no engine.
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, mendPrompt, noteLacks, phaseEndWords, phaseSizes, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
 import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
@@ -337,4 +338,38 @@ test('run: one begun under an older dforge reads on, with none of the new fields
   assert.deepEqual(runFrom(old, NOW), old);
   assert.deepEqual(decide(old, seen({ phasesDone: 2, lacks: undefined })), { act: 'relay' });
   assert.equal(freshPrompt(old, NOTE).split('\n').length, 1);
+});
+
+test('work: the pieces a call names, whole, in any spelling, and one named alone when the session is on it', () => {
+  assert.deepEqual(workNamed(`sed -i s/a/b/ ${PLAN} && git add -A`), [FOLDER]);
+  assert.deepEqual(workNamed(JSON.stringify(`D:\\\\work\\\\shop\\\\${FOLDER.replaceAll('/', '\\\\')}\\\\design.md`)), [FOLDER]);
+  assert.deepEqual(workNamed('cat docs/dforge/plans/2026-05-01-a.md docs/dforge/plans/2026-05-01-b.handoff.md docs/dforge/plans/2026-05-01-c.verify.md'), ['a', 'b', 'c'].map(one => `docs/dforge/plans/2026-05-01-${one}.md`));
+  assert.deepEqual(workNamed('ls docs/dforge/work/* docs/dforge/work/../x $D/plan.md'), []);
+  assert.deepEqual(workNamed('cd x; sed -i s/a/b/ plan.md', FOLDER), [FOLDER]);
+  assert.deepEqual(workNamed('cat my-plan.md plan.mdx', FOLDER), []);
+  assert.deepEqual(workNamed('vi 2026-05-01-a.md', 'docs/dforge/plans/2026-05-01-a.md'), ['docs/dforge/plans/2026-05-01-a.md']);
+  assert.equal(workNamed(Array.from({ length: 30 }, (_, n) => `docs/dforge/work/p${n}/`).join(' ')).length, 8);
+});
+
+test('work: the piece a prompt starts on: a note, a plan or a design of this checkout, and no other words', () => {
+  for (const text of [`Continue from ${ROOT}/${NOTE}: phase 3, write it.`, `Continue from ${NOTE} as an auto run (dforge:handoff).`, `Build ${PLAN} (dforge:using-dforge).`, `\`Continue from d:\\work\\shop\\${NOTE.replaceAll('/', '\\')}\``, `Plan ${FOLDER}/design.md part A with dforge:planning.`]) assert.equal(promptWork(text, ROOT), FOLDER, text);
+  for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
+  assert.equal(promptWork('Build docs/dforge/plans/2026-05-01-a.md (dforge:using-dforge).', ROOT), 'docs/dforge/plans/2026-05-01-a.md');
+  assert.deepEqual([planIn(FOLDER), pieceOf(PLAN), planIn('docs/dforge/plans/a.md'), pieceOf('docs/dforge/plans/a.md')], [PLAN, FOLDER, 'docs/dforge/plans/a.md', 'docs/dforge/plans/a.md']);
+});
+
+test('work: the marks a change made', () => {
+  const at = (...phases) => phases.map(([done, building], index) => ({ n: index + 1, done, building }));
+  assert.deepEqual(marksMade(at([true, null], [false, null]), at([true, null], [false, 'abc1234'])), { begun: 2, ended: [] });
+  assert.deepEqual(marksMade(at([true, null], [false, 'abc1234'], [false, null]), at([true, null], [true, null], [false, 'abc1235'])), { begun: 3, ended: [2] });
+  assert.deepEqual(marksMade(at([true, null], [false, 'abc1234']), at([true, null], [false, 'abc1234'])), { begun: null, ended: [] });
+  assert.deepEqual(marksMade(null, null), { begun: null, ended: [] });
+});
+
+test('compaction: no line of the cockpit starts one', () => {
+  const folder = new URL('../../plugins/dforge/hooks/cockpit/', import.meta.url);
+  for (const name of readdirSync(folder).filter(one => /\.(?:mjs|tsx)$/.test(one) && !/fixture|\.test\./.test(one))) {
+    const text = readFileSync(new URL(name, folder), 'utf8');
+    assert.doesNotMatch(text, /session\.compact\(|command:\s*'compact'|['"`]\/compact/, name);
+  }
 });
