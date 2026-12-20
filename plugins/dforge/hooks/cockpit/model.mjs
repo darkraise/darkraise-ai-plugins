@@ -279,10 +279,12 @@ export const pieceName = path => placeOf(path).name;
 /**
  * The pieces of work in these folders (D23): one for each folder in work/,
  * its `plan` null while there is none, and one for each plan in plans/. A
- * listing's `heads` holds the text of its Markdown files, by name.
+ * listing's `heads` holds the text of its Markdown files, by name. A folder in
+ * plans/ is no place of dforge's: only its note counts (notesIn).
  */
 export function piecesIn(listings) {
   return listings.flatMap(({ folder, files, heads = {} }) => {
+    if (folder.startsWith(`${PLANS_FOLDER}/`)) return [];
     const times = new Map(files.map(one => [one.name, one.mtimeMs]));
     const at = name => (times.has(name) ? { path: `${folder}/${name}`, mtimeMs: times.get(name) } : null);
     const isPlanFile = name => isPlan(name, heads[name] ?? '');
@@ -299,9 +301,46 @@ export function piecesIn(listings) {
   });
 }
 
+// A piece's folder begins with its date, and its time since 6.8: no part of its name to a reader.
+const withoutDate = name => name.replace(/^\d{4}-\d{2}-\d{2}-(?:\d{4}-)?(?=.)/, '');
+
+// What a file's name says in its folder: the plan it is a note of, and whether it holds questions; null for no note.
+function noteFile(name, names, isFlat) {
+  if (!isFlat) return name === 'handoff.md' || name === 'questions.handoff.md' ? { planFile: 'plan.md', isQuestions: name !== 'handoff.md' } : null;
+  const stem = /^(.+)\.handoff\.md$/.exec(name)?.[1];
+  if (stem === undefined) return null;
+  const asked = names.has(`${stem}.md`) ? undefined : /^(.+)-questions$/.exec(stem)?.[1];
+  return { planFile: `${asked ?? stem}.md`, isQuestions: asked !== undefined };
+}
+
+/**
+ * The handoff notes in these folders, the newest first (plan
+ * 2026-12-20-1505-resume-button, D7): of a plan, of a folder with none, and the
+ * questions ones; in work/, in plans/ and in a folder of plans/. `plans` says of
+ * each plan that could be read, by path, its title and whether it is over,
+ * closed or with a report: the notes of one that is are left out. `plan` is
+ * null where no plan's file stands.
+ */
+export function notesIn(listings, plans) {
+  const found = listings.flatMap(({ folder, files }) => {
+    const isFlat = folder === PLANS_FOLDER;
+    const names = new Set(files.map(one => one.name));
+    return files.flatMap(({ name, mtimeMs }) => {
+      const note = noteFile(name, names, isFlat);
+      if (note === null) return [];
+      const plan = names.has(note.planFile) ? `${folder}/${note.planFile}` : null;
+      const known = plan !== null && Object.hasOwn(plans, plan) ? plans[plan] : null;
+      if (known?.isOver) return [];
+      const piece = isFlat ? note.planFile.replace(/\.md$/, '') : folder.split('/').pop();
+      return [{ path: `${folder}/${name}`, mtimeMs, name: known?.title || withoutDate(piece), plan, isQuestions: note.isQuestions }];
+    });
+  });
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
 const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
-// Windows spells one folder in more than one case.
-const folderKey = path => (/^[A-Za-z]:/.test(path) ? slashed(path).toLowerCase() : slashed(path));
+/** One spelling for a folder: Windows spells it in more than one case. */
+export const folderKey = path => (/^(?:[A-Za-z]:|[\\/]{2})/.test(path) ? slashed(path).toLowerCase() : slashed(path));
 
 /** The folder a plan's Worktree line names, under the main checkout. */
 export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
@@ -339,6 +378,85 @@ export function sessionOf(sessions, current) {
   if (current === null || sessions.length === 0) return null;
   const found = sessions.find(one => (current === 'built' ? one.phases === 'verify' : Array.isArray(one.phases) && one.phases.includes(current)));
   return found ? { ...found, of: sessions.length } : null;
+}
+
+// ---- Where a note belongs (plan 2026-12-20-1505-resume-button, D3) ----
+
+const isAbsolute = path => /^(?:[A-Za-z]:[\\/]|[\\/])/.test(path);
+// What Git takes for a branch's name, near enough: no word of a sentence, and no path from home.
+const isBranchName = part => /^[^\s~^:?*[\\-][^\s~^:?*[\\]*$/.test(part);
+
+/**
+ * A note's `**Where:**` line, each part by its kind: an absolute path is the
+ * folder, a last part of 7 to 40 hex digits the commit, and what is left the
+ * branch, `detached` for none. A part that is missing is null, and not guessed.
+ */
+export function whereOf(text) {
+  const line = /^\*\*Where:\*\*(.*)$/m.exec(text ?? '')?.[1] ?? '';
+  const parts = line.split(' · ').map(part => bare(part.trim())).filter(part => part !== '');
+  const commit = /^[0-9a-f]{7,40}$/i.test(parts.at(-1) ?? '') ? parts.pop() : null;
+  const folder = parts.find(isAbsolute) ?? null;
+  const left = parts.filter(part => !isAbsolute(part));
+  const isDetached = left[0] === 'detached';
+  return { folder: folder === null ? null : slashed(folder), branch: isDetached ? null : (left.find(isBranchName) ?? null), isDetached, commit };
+}
+
+/**
+ * Whether a note belongs to the checkout at `root`, whose `branch` was read
+ * now: null on a detached head, undefined outside Git, where the folder alone
+ * counts. `plan`: its plan's Branch line, which wins over the note's, and the
+ * folder its Worktree line names; null with no plan. `worktrees`: how many the
+ * repository has. The answer is 'here', or where it belongs, or 'unknown' when
+ * neither the note nor its plan says which of the worktrees it is.
+ */
+export function noteStands({ where, plan, root, branch, worktrees }) {
+  const folder = where.folder ?? (plan?.branch == null ? (plan?.folder ?? null) : null);
+  if (folder !== null && folderKey(folder) !== folderKey(root)) return { kind: 'folder', folder };
+  if (branch === undefined) return folder === null && worktrees > 1 ? { kind: 'unknown' } : { kind: 'here' };
+  const named = plan?.branch ?? where.branch;
+  if (named !== null && named !== branch) return { kind: 'branch', branch: named, now: branch };
+  if (named === null && where.isDetached && branch !== null) return { kind: 'branch', branch: null, now: branch };
+  return folder === null && named === null && worktrees > 1 ? { kind: 'unknown' } : { kind: 'here' };
+}
+
+// ---- The next step an answer ends with (D9) ----
+
+/**
+ * The prompt an answer offers as its next step: the last text in backticks of
+ * the first step under its `## Next`, else its last line, alone; null for
+ * none. `isCode`: it stood in backticks.
+ */
+export function nextPrompt(answer) {
+  const rows = lines(String(answer));
+  const at = rows.findLastIndex(line => line.trim() === '## Next');
+  if (at >= 0) {
+    const text = [...(firstStep(section(rows.slice(at), 'Next') ?? []) ?? '').matchAll(/`([^`]+)`/g)].at(-1)?.[1].trim();
+    return text ? { text, isCode: true } : null;
+  }
+  const last = rows.filter(line => line.trim() !== '' && !/^\s*(```|~~~)/.test(line)).at(-1)?.trim() ?? '';
+  const code = /^`([^`]+)`$/.exec(last)?.[1].trim();
+  const text = code ?? last;
+  return text === '' ? null : { text, isCode: code !== undefined };
+}
+
+const PLAN_LINE = /^Plan (.+\/design\.md)(?: part [\w.-]+)? with dforge:planning\.?$/;
+const BUILD_LINE = /^(?:Build|Continue) (.+\/plan\.md)(?: \(dforge:using-dforge\))?\.?$/;
+const COPIED = /^(?:Close|cd|git|gh) \S/;
+
+/**
+ * What can be done with such a prompt in the checkout at `root`: `plan` and
+ * `build` may be sent, when the file at `path`, from the root, is there and the
+ * checkout is the right one; `copy` is a line for the owner to paste; null for
+ * any other words. The whole text must be one of the forms.
+ */
+export function promptForm({ text, isCode }, root) {
+  const found = PLAN_LINE.exec(text) ?? BUILD_LINE.exec(text);
+  if (found === null) return isCode && COPIED.test(text) ? { kind: 'copy' } : null;
+  const given = found[1].replace(/\\/g, '/');
+  const isInRoot = isAbsolute(given) && folderKey(given).startsWith(`${folderKey(root)}/`);
+  const path = isInRoot ? given.slice(slashed(root).length + 1) : given;
+  if (!/^docs\/dforge\/(?:work|plans)\/(?!\.+\/)[^/`]+\/(?:design|plan)\.md$/.test(path)) return null;
+  return { kind: text.startsWith('Plan ') ? 'plan' : 'build', path };
 }
 
 // The items under a heading; a lone item that starts None, Nothing or n/a

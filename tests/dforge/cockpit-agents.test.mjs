@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, keepRunning, waitAge, waitingOf, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, waitAge, waitingOf, wakeText, watchText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -156,4 +156,26 @@ test('the wake-ups show with what is waited for between turns, and not in a turn
   assert.equal(waiting({ left: [one('shell')] }).kept, 0);
   assert.equal(waiting({ isTurnLive: true, open: [one('shell')], kept: 2 }).kept, 0);
   assert.equal(waiting({ kept: 2 }), null);
+});
+
+// As classic.Stop listed them on 2.1.353 (plan 2026-12-20-1505-resume-button, evidence/probe/results.md).
+const WATCH = { id: 's2mfbsnji', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/VrEFTyV4n33MvUCAGEzYAC (watch requested)' };
+const CI = { id: 'ba1co6j50', type: 'monitor', status: 'running', description: 'sleep 200 timer', command: 'sleep 200' };
+
+test("watch: an artifact's comments and an MCP server's monitor only watch; a monitor with a command and an MCP task are work", () => {
+  const server = { type: 'monitor', description: 'Comments on the mockup page', server: 'claude-artifacts', tool: 'watch' };
+  assert.deepEqual([WATCH, server, { type: 'monitor', description: 'x', server: 's' }].map(isWatch), [true, true, true]);
+  for (const task of [
+    CI,
+    { ...CI, description: 'live updates for artifact builds' },
+    { type: 'monitor', description: 'deploy events' },
+    { type: 'monitor' },
+    { type: 'MCP task', description: 'render', server: 's', tool: 't' },
+    { type: 'shell', description: WATCH.description, command: 'x' },
+    { type: 'subagent', description: 'x' },
+  ]) assert.equal(isWatch(task), false, JSON.stringify(task));
+  assert.equal(watchText([]), null);
+  assert.equal(watchText([WATCH]), 'comments on an artifact');
+  assert.equal(watchText([WATCH, { ...WATCH, id: 'b' }, server, server]), 'comments on 2 artifacts, Comments on the mockup page');
+  assert.equal(watchText([{ type: 'monitor', server: 's', tool: 'watch\u001b[2J' }]).includes('\u001b'), false);
 });

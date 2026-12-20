@@ -20,6 +20,22 @@ export type Plan = {
 
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 
+/** A handoff note that stands in this checkout (hooks/cockpit/model.mjs's notesIn), with what it says of itself. */
+export type CockpitNote = {
+  /** From the repository root. */
+  path: string
+  mtimeMs: number
+  /** Its plan's title, else its piece's name. */
+  name: string
+  n: number | null
+  date: string | null
+  /** Its first next step, whole. */
+  step: string | null
+  /** The plan beside it, from the repository root; null for work with none. */
+  plan: string | null
+  isQuestions: boolean
+}
+
 export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
   | { error: string }

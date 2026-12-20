@@ -131,6 +131,31 @@ export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 
   };
 }
 
+// ---- What only watches (plan 2026-12-20-1505-resume-button, D10) ----
+
+// How the engine describes the watch on an artifact's comments, followed by the artifact's link.
+const ARTIFACT_WATCH = 'live updates for artifact ';
+
+/**
+ * Whether a background task only watches, so that nothing waits for it: a
+ * monitor of an MCP server, or of an artifact's comments. One that runs a
+ * command, a CI wait for instance, is work, and so is any the engine says
+ * nothing more of.
+ */
+export function isWatch(task) {
+  if (task.type !== 'monitor' || task.command !== undefined) return false;
+  return task.server !== undefined || task.tool !== undefined || String(task.description ?? '').startsWith(ARTIFACT_WATCH);
+}
+
+/** What the watches look at, in one line; null for none. */
+export function watchText(watches) {
+  if (watches.length === 0) return null;
+  const artifacts = watches.filter(one => String(one.description).startsWith(ARTIFACT_WATCH)).length;
+  const names = watches.filter(one => !String(one.description).startsWith(ARTIFACT_WATCH)).map(one => nameOf(one.description || one.tool || one.server));
+  const comments = artifacts === 0 ? [] : [`comments on ${artifacts === 1 ? 'an artifact' : `${artifacts} artifacts`}`];
+  return [...comments, ...new Set(names)].join(', ');
+}
+
 // ---- What an idle session does before its prompt cache expires ----
 
 /** How often a session is woken until its owner writes again. */
