@@ -1023,9 +1023,10 @@ const staying = new Set<string>()
  * How the conversation ended while commands of its own still ran (D7): the
  * answer that counts, what was listed, and whether the turn was held for it.
  * Once `isSettled` it stands through the turns that a stopped command wakes,
- * until the owner writes.
+ * until the owner writes. `mayWake`: an agent's command was stopped, so such a
+ * turn may still come; a kept one that ended since makes the next turn its own.
  */
-let ending: { answer: string; listed: Running[]; isHeld: boolean; isSettled: boolean } | null = null
+let ending: { answer: string; listed: Running[]; isHeld: boolean; isSettled: boolean; mayWake: boolean } | null = null
 /** The report this session wrote since the last main turn's end: that turn ends with it. */
 let newReport: string | null = null
 /** Until when nothing follows from an ending: while its commands are stopped, and a moment longer when the end of one may wake its agent. */
@@ -1140,12 +1141,25 @@ async function hasReport($: any): Promise<boolean> {
  */
 async function holdEnd($: any, answer: string): Promise<string | null> {
   const isReport = await hasReport($)
+  if (isReport || saysMore(answer)) await passEnding($)
   if (!isInteractive || ending !== null) return null
   const listed = await leftovers($)
   if (listed.length === 0 || !(isReport || isEnding(answer))) return null
   const open = settleLeftover(listed, '', answer).stopped
-  ending = { answer, listed, isHeld: open.length > 0, isSettled: false }
+  ending = { answer, listed, isHeld: open.length > 0, isSettled: false, mayWake: false }
   return open.length === 0 ? null : leftoverText(open, await $.clock.now())
+}
+
+/** Whether an answer has something for the owner: a question, a next step, a hand-off or a stop. */
+function saysMore(answer: string): boolean {
+  const step = nextPrompt(answer)
+  return asksOwner(answer) || isEnding(answer) || (step !== null && hasForm(step))
+}
+
+/** Lets an ending go at a turn that no stopped command woke, one that says more in a session that builds no run: a kept command ended, or had news. */
+async function passEnding($: any): Promise<void> {
+  if (ending === null || !ending.isSettled || ending.mayWake) return
+  if (held === null || !isLive(await readRun($, held.root).catch(() => null))) ending = null
 }
 
 /** What a main turn's end says: the answer that counts, and whether it is heard for the first time. */
@@ -1171,7 +1185,11 @@ function sayEnd($: any, reason: string, answer: string, isRuns: boolean): Said {
   if (isSettled) return { answer: counts, isNew: counts !== first, isAnswer: true }
   // One that stays from before may be named again.
   const known = [...listed, ...[...atWork.values()].filter(one => staying.has(one.id))]
-  settle($, settleLeftover(known, isHeld ? answer : '', first))
+  const settled = settleLeftover(known, isHeld ? answer : '', first)
+  const goesOn = (id: string) => settled.kept.some(one => one.id === id) && left.some(one => one.id === id)
+  // One the session stopped itself wakes its agent too.
+  ending = { ...ending, mayWake: listed.some(one => one.agentId !== null && !goesOn(one.id)) }
+  settle($, settled)
   return { answer: counts, isNew: true, isAnswer: true }
 }
 
@@ -4199,6 +4217,7 @@ export const register: Register = on => {
       isTurnLive = false
       denials = {}
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
+      if (e.reason === 'answer' && saysMore(e.answer)) await passEnding($)
       const said = sayEnd($, e.reason, e.answer, isJudged)
       const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
@@ -4274,6 +4293,8 @@ export const register: Register = on => {
       const wasHeld = ended !== null && left.length > 0
       ended = null
       left = []
+      // A turn that was held goes on: how it ends now says what it leaves.
+      isListed = false
       if (retryAt !== null || wasHeld) later($, () => showLive($))
       cancelRetry()
       cacheTimer?.cancel()
@@ -4393,6 +4414,7 @@ export const register: Register = on => {
     const task = (e.props as { task?: { id?: string; status?: string } }).task
     const hasEnded = task?.id !== undefined && ENDED.includes(task.status ?? '')
     if (hasEnded) atWork.delete(task.id!)
+    if (hasEnded && ending !== null && staying.has(task.id!)) ending = { ...ending, mayWake: false }
     if (hasEnded && [...left, ...watches].some(one => one.id === task.id)) {
       left = left.filter(one => one.id !== task.id)
       watches = watches.filter(one => one.id !== task.id)

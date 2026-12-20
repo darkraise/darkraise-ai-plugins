@@ -8366,11 +8366,11 @@ async function heldRunTurn($: any, w: World, tasks: { id: string }[], first: str
   return heldTurn($, w, tasks, first, second, over)
 }
 /** A turn that the end of a stopped command's agent starts. */
-async function wokenTurn($: any, w: World, answer: string, reason = 'answer') {
+async function wokenTurn($: any, w: World, answer: string, reason = 'answer', tasks: unknown[] = []) {
   await says($, w, 'busy')
   await $.prompt.submit({ text: 'an agent ended', origin: { kind: 'task-notification' } } as any)
   await mainStep($)
-  await stopsWith($, [], answer)
+  await stopsWith($, tasks, answer)
   await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
   await says($, w, 'idle')
   await w.clock.advance(10_000)
@@ -8604,7 +8604,7 @@ test('leftover: a report keeps its button through a woken turn, and a hand-off i
   await agentLeaves($, w)
   await heldTurn($, w, [GATE], `Handed off: ${NOTE}.\n\n\`${ROW}\``, 'Nothing has to run on.')
   await wokenTurn($, w, 'The agent has ended.')
-  await wokenTurn($, w, 'It ended once more.')
+  await wokenTurn($, w, `It ended once more.\n\n\`${ROW}\``)
   expect(w.said()).toEqual([GO_ON_LINE])
 })
 
@@ -8661,6 +8661,55 @@ test('leftover: a turn that failed or was cut short is not held, and what it lef
   await turnSays($, '', { reason: 'aborted', isAborted: true })
   await taskEnds($, 'b1')
   expect(await answered($, 'resume')).toStartWith('Clearing, then: ')
+})
+
+test('leftover: a held turn that is then cut short, or fails, does not forget what it left running', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  await starts($, w, GATE)
+  for (const reason of ['aborted', 'error']) {
+    const [list] = await heldTurn($, w, [GATE], READY, '', { reason })
+    expect([list === undefined, w.killed]).toEqual([false, []])
+    expect(await answered($, 'resume')).toBe('Not resumed: a background command still runs (Run the gate).')
+    await ownerTypes($)
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+  }
+})
+
+test('leftover: a turn that a kept command wakes and that has nothing for the owner leaves the button', LONG, async ($, on) => {
+  const w = await working($, on, { shellAnswer: DONE, mode: 'auto' })
+  await mainStep($)
+  await reports($, w)
+  await starts($, w, GATE)
+  await heldTurn($, w, [GATE], VERIFIED(PLAN_NEXT), 'Stays: b1 — it waits for CI')
+  await wokenTurn($, w, 'CI is still at work.', 'answer', [GATE])
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${PLAN_NEXT}`)
+})
+
+test('leftover: the question of the turn that a kept command wakes is the owner\'s to answer', LONG, async ($, on) => {
+  const w = await working($, on, { shellAnswer: DONE, mode: 'auto' })
+  await mainStep($)
+  await reports($, w)
+  await starts($, w, GATE)
+  await heldTurn($, w, [GATE], VERIFIED(PLAN_NEXT), 'Stays: b1 — it waits for CI')
+  await taskEnds($, 'b1')
+  await wokenTurn($, w, 'CI is green. Shall I merge it?')
+  w.expiresAt = w.clock.now() + 15 * MINUTE
+  await w.clock.advance(16 * MINUTE)
+  expect(prompts(w).filter(one => one.startsWith('dforge: the owner has not answered')).length).toBe(1)
+})
+
+test('leftover: what the turn that a kept command wakes leaves running at its own hand-off is listed', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await starts($, w, GATE)
+  await heldTurn($, w, [GATE], READY, 'Stays: b1 — it waits for CI')
+  await taskEnds($, 'b1')
+  await mainStep($)
+  await writesNote($, w)
+  await starts($, w, DEV)
+  const [list] = await heldTurn($, w, [DEV], READY, 'Nothing has to run on.')
+  expect([list?.startsWith(listOf('b2 · Serve the app')), w.killed]).toEqual([true, ['b2']])
 })
 
 test('leftover: a second answer that fails is tried again, and the hand-off still stands', async ($, on) => {

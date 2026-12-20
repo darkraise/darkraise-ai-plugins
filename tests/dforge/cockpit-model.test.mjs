@@ -91,7 +91,7 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
 
 test('asks are counted 1, 2, 3 in sequence, so a number inside an item is not an ask', () => {
   assert.equal(parsePlan('# T\n\n**Asked:** 1. Support Node 22. 2. Keep 3.5 working.\n').asks, 2);
-  assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\n4. Not part of it\n').asks, 3);
+  assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\nNot part of it:\n4. A step\n').asks, 3);
   assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n**Panel:** 2. no\n').asks, 1);
   assert.equal(parsePlan(fixture('importer-rework.md')).asks, 14);
   assert.equal(parsePlan(fixture('older-format.md')).asks, 0);
@@ -964,6 +964,10 @@ test('reader: asks in a list under the label or under "## Asked", with gaps and 
   assert.deepEqual(asks('**Asked:** 1. Support Node\n22. 2. Keep it'), [1, 2], 'a number that a line only happens to begin with');
   assert.deepEqual(asks('**Asked:** see below\n\n## Asked\n\n1. One'), [1]);
   assert.deepEqual(asks('**Asked:** 2. Two 3. Three'), [2, 3]);
+  assert.deepEqual(asks('**Asked:**\n\n1. One\n\n2. Two\n\n   more of it\n\n5. Five\n\n**Approved:** -'), [1, 2, 5], 'a blank line between the asks');
+  assert.deepEqual(asks('**Asked:** 1. One\n\n2. Two'), [1, 2]);
+  assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\nWhat was read: 3. the code 4. the tests'), [1, 2], 'a paragraph after them');
+  assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\n1. A step\n2. Another'), [1, 2]);
 });
 
 test('reader: a fenced example gives no heading, field or phase; a fence that stays open hides nothing', () => {
