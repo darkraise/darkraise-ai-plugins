@@ -30,8 +30,10 @@ the old file only then; one that Git tracks goes with the branch's next commit.
 
 **A note is never committed.** In a Git repository write a `.gitignore` beside it
 with two lines, `*handoff.md` and `.gitignore`, unless `git check-ignore` knows
-the note already. When a note is deleted the `.gitignore` goes with the last note
-there, and the folder when it is then empty. When work with no plan is finished,
+the note already. One that was there before keeps its lines and gets only
+`*handoff.md`. With the last note there goes what dforge wrote, and no more: the
+file when nothing but those two lines is in it, else its `*handoff.md` line, and
+the folder when it is then empty. When work with no plan is finished,
 delete its note.
 
 ## The branch

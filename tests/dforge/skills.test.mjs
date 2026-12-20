@@ -432,6 +432,7 @@ test('asked 1: Background', async () => {
     "4. **The cockpit's line, last.**", 'bash, then PowerShell',
   ]);
   assert.match(background, /this session starts nothing/);
+  assert.match(background, /`Background` has the description that the cockpit's line under dforge:planning gives, word for word/);
   // The description the cockpit gives word for word says what the session asks no more.
   assert.match(BACKGROUND_WHY, /with no more questions/);
   assert.ok(flatText('skills/planning/parts.md').includes("Its report is its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout."));
@@ -1084,11 +1085,10 @@ test('D9: HANDOFF.md is named only to leave it, once, and goes after its success
 
 test('D10: a note is never committed, by a .gitignore that hides itself', () => {
   const text = workFolder();
-  assert.match(text, /`\.gitignore`[^.]*two lines, `\*handoff\.md` and `\.gitignore`/);
-  assert.match(text, /the `\.gitignore` goes with the last note there, and the folder when it is then empty/);
+  assert.match(text, /`\.gitignore` beside it with two lines, `\*handoff\.md` and `\.gitignore`, unless `git check-ignore` knows the note already/);
   for (const rel of ['skills/using-dforge/work-folder.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) assert.doesNotMatch(read(rel), /info\/exclude/, rel);
   // Said where the note is written too: a session does not always open work-folder.md.
-  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each, unless Git ignores the note already/);
+  assert.match(flatText('skills/handoff/SKILL.md').split('## Write the note')[1], /In a Git repository a `\.gitignore` goes beside it: `\*handoff\.md` and `\.gitignore`, a line each, unless Git ignores the note already; one that is there stays \(work-folder\.md\)/);
   assert.match(flatText('skills/handoff/away.md'), /change no file but the note and its `\.gitignore`/);
 });
 
@@ -1146,8 +1146,6 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
   assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the handoff note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
-  // One .gitignore in docs/dforge/plans/ hides every plan's note (D9, D10).
-  for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md']) assert.match(flatText(rel), /`\.gitignore`[^.]*when no other note is there/, rel);
   // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.
   inOrder(making, ['In the plan where it stands, before any copy, write', '`**Landing:**', 'It points at the worktree from now on', "Then copy the plan's files"]);
   assert.match(making, /[Nn]ote in its Log the commit the branch was made from/);
@@ -1236,7 +1234,7 @@ test('ask 1: the template ends with `## Next`, and its example ending a last mes
   assert.match(steps[0], /^1\. \*\*Recommended:\*\* [^—]+ — [^·]+ · `[^`]+`$/);
   for (const line of steps.slice(1)) assert.match(line, /^\d\. [^—*]+ — [^·]+ · `[^`]+`$/);
   // A real report copied the example's prompts: each is one of the forms §4 lists.
-  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+ with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
+  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+( part \S+)? with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
   const { decide, newRun } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
   const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
   const answer = `Every asked item is done and checked.\n\n## Next\n\n${steps.join('\n')}`;
@@ -1366,4 +1364,67 @@ test('the README, the command and the hooks file tell of Resume (plan 2026-12-20
   for (const part of ['`/dforge:cockpit resume`', '`Resume`', 'or `e`', '`l` opens and closes the list', '`in use by the run`', '`dforge: not resumed:`', '`~/.darkraise/dforge/claims`', 'Claude Code 2.1.345 or newer']) assert.ok(readme.includes(part), part);
   assert.match(read('commands/cockpit.md'), /argument-hint: \[settings \| run \[<plan>\] \| stop \| resume\]/);
   assert.match(JSON.parse(read('hooks/hooks.json')).description, /At the owner's Resume it clears the conversation/);
+});
+
+// ---- Part A1 of the owner's list (plan 2026-12-20-1946-cockpit-bugs) ----
+
+test('finding: a .gitignore that was there keeps its lines, when a note comes and when it goes', () => {
+  const text = workFolder();
+  assert.match(text, /One that was there before keeps its lines and gets only `\*handoff\.md`/);
+  assert.match(text, /With the last note there goes what dforge wrote, and no more: the file when nothing but those two lines is in it, else its `\*handoff\.md` line/);
+  assert.match(text, /and the folder when it is then empty/);
+  // The rule stands once: the others point to it, and none says to delete or copy the file by itself.
+  for (const rel of ['skills/planning/worktree.md', 'skills/verifying/SKILL.md', 'skills/handoff/SKILL.md', 'skills/handoff/away.md']) {
+    const flat = flatText(rel);
+    assert.match(flat, /`\.gitignore`[^.]*\(?(as )?(\[)?work-folder\.md/, rel);
+    assert.doesNotMatch(flat, /`\.gitignore`( goes)? (too )?when no other note is there/, rel);
+  }
+});
+
+test('judge: the files stay as they are while one reads, said where one is dispatched (D5)', () => {
+  const rule = /Until (it|each) has answered, change no file of the checkout but in `evidence\/`, not through a shell either/;
+  const panel = flatText('skills/planning/SKILL.md').split('## 3. The panel')[1].split('## 4.')[0];
+  assert.match(panel, rule);
+  const review = flatText('skills/verifying/SKILL.md').split('## 1. Review')[1].split('## 2.')[0];
+  assert.match(review, rule);
+  assert.match(flatText('skills/planning/no-agents.md'), rule);
+});
+
+test('judge: each one searches where it is sent, ends a long command and leaves nothing in the background (D6)', () => {
+  const paragraphs = AGENTS.map(name => read(`agents/${name}.md`).split('\n\n').find(part => part.startsWith('Search only')));
+  for (const [index, part] of paragraphs.entries()) {
+    const flat = (part ?? '').replace(/\s+/g, ' ');
+    assert.match(flat, /Search only in the checkout you start in and the folders your prompt names, never from a drive's root or a home folder/, AGENTS[index]);
+    assert.match(flat, /Give a command that can run long a limit of a minute \(`timeout 60 …`\)/, AGENTS[index]);
+    assert.match(flat, /Start nothing in the background/, AGENTS[index]);
+  }
+  assert.equal(new Set(paragraphs).size, 1, 'the three say the same');
+  const elsewhere = flatText('skills/planning/no-agents.md');
+  assert.match(elsewhere, /searches only in the checkout and the folders you name/);
+  assert.match(elsewhere, /nothing in the background/);
+});
+
+test('leftover: a hand-off, a stop and a report leave nothing running but what they name (D7)', () => {
+  const ending = flatText('skills/handoff/SKILL.md').split('## End with the prompt')[1].split('## Resume')[0];
+  assert.match(ending, /stop what you left running in the background/);
+  assert.match(ending, /above the prompt, `Stays: <its id> — <why>`/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /leave no agent or shell running\. A command that has to run on gets a line above the last one: `Stays: <its id> — <why>`\./);
+  const report = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
+  assert.match(report, /stop what you left running in the background, but what the message names: `Stays: <its id> — <why>`/);
+  // The handoff of an absent owner stops nothing, so it names everything.
+  const away = flatText('skills/handoff/away.md').split('## How to end')[1].split('## After it')[0];
+  assert.match(away, /a line `Stays: <its id> — <why>` for each command that still runs: the cockpit stops one that no line names/);
+});
+
+test('name: a command in the background gets a description, which is its name in the cockpit (D8)', () => {
+  const rule = flatText('skills/using-dforge/SKILL.md').match(/- \*\*Nobody waits for a long command\.\*\*.*?(?= - \*\*)/)[0];
+  assert.match(rule, /Give it a description of a few words: the cockpit shows that/);
+});
+
+// Plan 2026-12-20-1946-cockpit-bugs, decision 1: the next step's prompt, and so the button after a finish, names the part.
+test("finding: Verify's prompt for the next part names it", () => {
+  const form = 'Plan <design.md> part <n> with dforge:planning.';
+  assert.ok(flatText('skills/verifying/SKILL.md').includes(`Prompts take the skills' forms: \`${form}\``));
+  const template = read('skills/verifying/report-template.md');
+  assert.match(template, /the design's roadmap has it as part 2 · `Plan [^`]*\/design\.md part 2 with dforge:planning\.`/);
 });

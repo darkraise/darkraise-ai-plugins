@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -182,4 +182,122 @@ test("watch: an artifact's comments and an MCP server's monitor only watch; a mo
   assert.equal(watchText([WATCH]), 'comments on an artifact');
   assert.equal(watchText([WATCH, { ...WATCH, id: 'b' }, server, server]), 'comments on 2 artifacts, Comments on the mockup page');
   assert.equal(watchText([{ type: 'monitor', server: 's', tool: 'watch\u001b[2J' }]).includes('\u001b'), false);
+});
+
+// ---- A command's name, and what is left running at a hand-off (plan 2026-12-20-1946-cockpit-bugs, D7, D8) ----
+
+test('name: the description given with the command, whatever the command is', () => {
+  assert.equal(shellName({ description: 'Run the plugin tests', command: 'cd /d/x && node run.mjs' }), 'Run the plugin tests');
+  assert.equal(shellName({ description: 'Watch\n the\u001b[31m CI ', command: 'gh run watch 12' }), 'Watch the CI');
+  assert.equal(shellName({ description: '  ', command: 'npm test' }), 'npm test');
+});
+
+test('name: without a description, the program and its first words, with no folder, variable, limit or path', () => {
+  for (const [command, name] of [
+    ['cd /d/x && FOO=1 timeout 45m gh run watch 12', 'gh run watch'],
+    ['npm test', 'npm test'],
+    ['npm run build -- --watch', 'npm run build'],
+    ['cd "D:/My Repos/shop"; npx -y tsc --noEmit -p .', 'npx tsc'],
+    ['cd plugins/dforge && npx -y -p typescript@5 tsc --noEmit -p . | tail -3', 'npx tsc'],
+    ['git -C /d/shop log --oneline', 'git log'],
+    ['SCRATCH="C:/a b" node docs/dforge/work/x/evidence/ptest.mjs 10', 'node ptest.mjs'],
+    ['node --test tests/dforge/*.test.mjs', 'node --test'],
+    ['"C:\\Program Files\\Git\\bin\\bash.exe" run.sh', 'bash run.sh'],
+    ['/usr/local/bin/python3 -I server.py --port 80', 'python3 server.py'],
+    ['timeout -k 5 2700 docker compose up -d', 'docker compose up'],
+    ['nohup env A=1 vite > out.log 2>&1 &', 'vite'],
+    ['export A=1\n# wait for it\nset -e\nnpm ci', 'npm ci'],
+    ['until gh run view 12 | grep -q done; do sleep 10; done', 'gh run view'],
+    ['for i in 1 2 3; do npm test; done', 'npm test'],
+    ['(cd a && pnpm dev)', 'pnpm dev'],
+    ['$env:FOO = "1"; & "C:\\tools\\ffmpeg.exe" -i a.mp4 b.mp4', 'ffmpeg a.mp4'],
+    ['$job = Start-Job { npm test }; Wait-Job $job -Timeout 2700', 'Start-Job npm test'],
+    ["claude --bg 'a long prompt; with words'", 'claude --bg'],
+    ["echo \"it's done\" && npm publish --token s3cret", 'npm publish'],
+    ['sleep 60; gh pr checks 103', 'gh pr checks'],
+  ]) assert.equal(shellName({ command }), name, command);
+});
+
+test('name: a command with no program in it is shown as it is, and none at all is a background command', () => {
+  for (const command of ['cd /d/x', 'sleep 300']) assert.equal(shellName({ command }), command);
+  assert.equal(shellName({ command: '', description: undefined }), 'a background command');
+  assert.equal(shellName({}), 'a background command');
+  // Read once, however long.
+  const at = Date.now();
+  assert.ok(shellName({ command: `A=${'"'.repeat(200_001)} ${'( '.repeat(100_000)}` }).length <= 200);
+  assert.ok(Date.now() - at < 500);
+});
+
+const LEFT = [
+  { id: 'bsa6k8nt7', name: 'gh run watch', since: 0 },
+  { id: 'bj8o5nge1', name: 'npm test', since: 0 },
+  { id: 'b77', name: 'vite', since: 0 },
+];
+const settled = answer => {
+  const { kept, stopped, unknown } = settleLeftover(LEFT, answer);
+  return { kept: kept.map(one => [one.id, one.why]), stopped: stopped.map(one => one.id), unknown };
+};
+
+test('leftover: the list the session reads names each command, and how to answer', () => {
+  const text = leftoverText(LEFT.slice(0, 2), 200 * SEC);
+  assert.match(text, /^dforge: /);
+  assert.ok(text.includes('\n- bsa6k8nt7 · gh run watch · 3m20s\n- bj8o5nge1 · npm test · 3m20s\n'), text);
+  assert.match(text, /`Stays: <id> — <why>`/);
+  assert.match(text, /your answer stands/i);
+});
+
+test('leftover: what a Stays line names by its id or its exact name runs on, the rest is stopped', () => {
+  assert.deepEqual(settled('Nothing to keep.'), { kept: [], stopped: ['bsa6k8nt7', 'bj8o5nge1', 'b77'], unknown: [] });
+  for (const line of ['Stays: bsa6k8nt7 — it waits for CI', '- `Stays: bsa6k8nt7 — it waits for CI`', '**Stays:** `bsa6k8nt7` - it waits for CI.', 'Stays: gh run watch – it waits for CI', 'Stays: bsa6k8nt7 (gh run watch) — it waits for CI', 'Stays: bsa6k8nt7: it waits for CI', 'Stays: bsa6k8nt7, it waits for CI']) {
+    const { kept, stopped, unknown } = settled(`Done.\n\n${line}\n\nContinue from D:/r/handoff.md: go on.`);
+    assert.deepEqual([kept[0]?.[0], stopped, unknown], ['bsa6k8nt7', ['bj8o5nge1', 'b77'], []], line);
+    assert.match(kept[0][1], /it waits for CI$/, line);
+  }
+  assert.deepEqual(settled('Stays: b77').kept, [['b77', '']]);
+  assert.deepEqual(settled('Stays: bsa6k8nt7, npm test and b77 — the owner uses them'), { kept: LEFT.map(one => [one.id, 'the owner uses them']), stopped: [], unknown: [] });
+  assert.deepEqual(settled('Stays: b77 — you use it\nStays: npm test — a gate').stopped, ['bsa6k8nt7']);
+  // Two of one name: the line means either, so both run on.
+  const twins = [{ id: 'a1', name: 'npm test', since: 0 }, { id: 'a2', name: 'npm test', since: 0 }];
+  assert.deepEqual(settleLeftover(twins, 'Stays: npm test — gates').stopped, []);
+  for (const none of ['Stays: none', 'Stays: nothing.', 'Stays: -', 'A line `Stays: <id> — <why>` keeps one.', 'Stays: <its id> — <why>']) assert.deepEqual(settled(none), { kept: [], stopped: LEFT.map(one => one.id), unknown: [] }, none);
+});
+
+test('leftover: a Stays line that keeps the brackets of its form, a number before it or another mark between its ids still names them', () => {
+  for (const line of ['Stays: <bsa6k8nt7> — it waits for CI', 'Stays: `<bsa6k8nt7>` — it waits for CI', 'Stays: <gh run watch> — it waits for CI', '1. Stays: bsa6k8nt7 — it waits for CI', '2) **Stays:** bsa6k8nt7 — it waits for CI', 'Stays: bsa6k8nt7; it waits for CI']) {
+    assert.deepEqual(settled(line), { kept: [['bsa6k8nt7', 'it waits for CI']], stopped: LEFT.map(one => one.id).filter(id => id !== 'bsa6k8nt7'), unknown: [] }, line);
+  }
+  for (const ids of ['bsa6k8nt7; b77', 'bsa6k8nt7 / b77', 'bsa6k8nt7/b77', 'bsa6k8nt7 b77', '<bsa6k8nt7>, <b77>', '<bsa6k8nt7, b77>']) {
+    const { kept, unknown } = settled(`Stays: ${ids} — both are in use`);
+    assert.deepEqual([kept.map(([id]) => id).sort(), unknown], [['b77', 'bsa6k8nt7'], []], ids);
+  }
+  // Brackets round what is on no list are a name too, not the form's own words.
+  assert.deepEqual(settled('Stays: <bj8o5ngel> — a gate').unknown, ['bj8o5ngel']);
+});
+
+test('leftover: a Stays line that names nothing on the list stops nothing, and says so', () => {
+  for (const [answer, unknown] of [
+    ['Stays: the render — it runs for hours', ['the render']],
+    ['Stays: b7 — it runs on', ['b7']],
+    ['Stays: npm — it runs on', ['npm']],
+    ['Stays: b77 — you use it\nStays: bj8o5ngel — a gate', ['bj8o5ngel']],
+    ['Stays: b77, bj8 — you use them', ['bj8']],
+  ]) {
+    const out = settled(answer);
+    assert.deepEqual([out.stopped, out.unknown], [[], unknown], answer);
+  }
+});
+
+test('leftover: the rows the owner reads', () => {
+  const rows = answer => leftoverRows(settleLeftover(LEFT, answer));
+  assert.deepEqual(rows(''), ['stopped what was left running: gh run watch, npm test, vite']);
+  assert.deepEqual(rows('Stays: bsa6k8nt7 — it waits for CI.\nStays: b77'), ['stopped what was left running: npm test', 'left running: gh run watch (it waits for CI), vite']);
+  // Then all of them run on, and are kept as what was named is.
+  assert.deepEqual(rows('Stays: server — x'), ['nothing was stopped: "Stays: server" names nothing on the list', 'left running: gh run watch, npm test, vite']);
+  assert.deepEqual(rows('Stays: b77 — x\nStays: server — x'), ['nothing was stopped: "Stays: server" names nothing on the list', 'left running: gh run watch, npm test, vite (x)']);
+  assert.deepEqual(leftoverRows({ kept: [], stopped: [], unknown: [] }), []);
+});
+
+test('leftover: what the first answer named runs on too, and a name of its that fits nothing counts for nothing', () => {
+  const { kept, stopped, unknown } = settleLeftover(LEFT, 'Stays: vite — you use it', 'Stays: bsa6k8nt7 — it waits for CI\nStays: the old server — x\n\nContinue from D:/r/handoff.md: go on.');
+  assert.deepEqual([kept.map(one => [one.id, one.why]), stopped.map(one => one.id), unknown], [[['bsa6k8nt7', 'it waits for CI'], ['b77', 'you use it']], ['bj8o5nge1'], []]);
 });

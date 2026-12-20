@@ -5,15 +5,14 @@ description: Use when every phase of a plan is built, before calling the work do
 
 # Verifying
 
-The work is done when the result is checked against what was asked, not when
-the code compiles. Do all four parts. Start the long gates first, in the
-background; the review and the UI go on beside them.
+Check the result against the asks, in all four parts. Start the long gates
+first, in the background; the review and the UI go on beside them.
 
 ## 1. Review
 
-Write the diff to a file the reviewers can read (`git diff <base>..HEAD >
-<file>`; the base is where the plan's work started: the Log says what its branch
-was made from). A plan with a `**Design:** … · part` line takes
+Write the diff to a file (`git diff <base>..HEAD > <file>`; the base is where
+the work started: the Log says what its branch was made from). A plan with a
+`**Design:** … · part` line takes
 [parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a landed
 parent's commits, merges the default branch in and names the base. One reviewer reads up to about 3,000
 changed lines; more are split by area among reviewers dispatched in one message.
@@ -24,11 +23,11 @@ panel read it through the `risk` lens. Where the host has neither, read
 
 Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff
 file and its part. Then one judge (`dforge:judge-opus`) rules every finding
-confirmed or refuted, as the plan panel's judge does, and corrects a wrong
-severity. Fix each confirmed Blocker, High
+confirmed or refuted and corrects a wrong severity. Until each has
+answered, change no file of the checkout but in `evidence/`, not through a shell
+either. Fix each confirmed Blocker, High
 and Medium finding, commit, and send the fix's diff to the judge once to
-confirm it. List each confirmed Low finding in the report and leave it, unless
-the owner asks for it.
+confirm it. List each confirmed Low finding in the report and leave it.
 
 ## 2. Gates
 
@@ -42,14 +41,14 @@ Run each gate the plan names once, within its budget.
   a local gate either: CI is its run.
 - Failures known before the work are listed by name, in the project's rules or
   the plan's Gates. A gate with no others is `pass, known failures only`. Run
-  any failure not on that list once at the base before you call it yours. Fix
-  what the work broke; report what was already failing.
+  any failure not on that list once at the base before you call it yours: fix
+  what the work broke, report the rest.
 
 ## 3. UI
 
 For each acceptance line marked `UI`: drive the flow in the running app by the
 method the plan names, at the sizes and with the data the mockups give, and
-save a screenshot of each state in `evidence/` beside the plan. Compare each with its mockup and its
+save a screenshot of each state in `evidence/`. Compare each with its mockup and its
 interaction lines. Look at every screenshot yourself before you count it. A
 flow you cannot drive goes on the owner's demo list with exact steps.
 
@@ -82,15 +81,16 @@ step begins `**Recommended:**`. Draw them, in this order, from what only the own
 verified row, an `Owner choice`, how a `dforge/…` branch lands); a fix worth
 making before it lands (a confirmed Low that changes what the owner sees or
 reads); the next piece (the design's next roadmap part, another open plan or
-design here, a follow-up from "Not in scope, noticed"). With none, one line
-says so. Prompts take the skills' forms: `Plan <design.md> with
+design here, a follow-up from "Not in scope, noticed"). With none, say
+so. Prompts take the skills' forms: `Plan <design.md> part <n> with
 dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
 a `git` or `gh` command; in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`. Verify starts none of them. `## Next` has no `?`
 outside backticks.
 
 Once the report is written, delete the plan's handoff note, and the questions
-note this work started from if there is one. Their `.gitignore` goes too when no other note is there. A clean report, every
-asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
+note this work started from if any, their `.gitignore` as work-folder.md says, and
+stop what you left running in the background, but what the message names:
+`Stays: <its id> — <why>`. A clean report, every asked row done and checked, no gate failed or still `on CI`, closes the plan by itself. Any other waits for the
 owner, whose word closes it (dforge:using-dforge, "Closing a plan"). When the
 plan was built on a `dforge/…` branch, ask in the message's text, above
 `## Next`, how its branch lands: a merge, a pull request or leaving it; never

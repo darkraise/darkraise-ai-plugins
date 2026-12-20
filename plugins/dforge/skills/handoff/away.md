@@ -13,7 +13,7 @@ Otherwise hand off now. This one handoff may come in the middle of a phase.
 ## What to leave as it is
 
 - Commit nothing, start nothing, stop nothing, and change no file but the note
-  and its `.gitignore`.
+  and its `.gitignore` (work-folder.md).
 - Decide nothing for the owner: the question stays theirs.
 - A phase's `(building from …)` mark stays.
 
@@ -44,7 +44,9 @@ step under `## Next` is `Answer the open questions.`
 
 ## How to end
 
-One or two lines: the session handed off, what it asked, what is uncommitted.
+One or two lines: the session handed off, what it asked, what is uncommitted,
+and a line `Stays: <its id> — <why>` for each command that still runs: the
+cockpit stops one that no line names.
 Then the prompt, as every handoff ends:
 
 `Continue from <path to the note>: answer the open questions.`, the path whole.

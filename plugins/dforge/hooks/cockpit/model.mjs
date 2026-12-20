@@ -15,55 +15,144 @@ const isPlaceholder = value => /^[-–—]?$/.test(value) || /^<[^>]*>$/.test(va
 
 // A pattern that starts anew at every character of a long run takes the square
 // of its length, and a plan is any text: these readers pass over a line once.
-function withoutSlashes(path) {
-  let end = path.length;
-  while (path[end - 1] === '/') end -= 1;
-  return path.slice(0, end);
+function withoutEnd(text, char) {
+  let end = text.length;
+  while (text[end - 1] === char) end -= 1;
+  return end;
+}
+const withoutSlashes = path => path.slice(0, withoutEnd(path, '/'));
+
+// A fence's opening: backticks or tildes, three at least; backticks have none in what follows them.
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
+
+// The lines with those of fenced blocks emptied, each in its place: an example is no heading, field or
+// phase. A fence that nothing closes is none: the rest of the file would be lost to it.
+function unfenced(rows) {
+  const out = [...rows];
+  // The shortest fence of each kind known to stay open: no longer one after it closes either.
+  const open = { '`': Infinity, '~': Infinity };
+  for (let at = 0; at < rows.length; at += 1) {
+    const mark = FENCE.exec(rows[at])?.[1];
+    if (mark === undefined || mark.length >= open[mark[0]]) continue;
+    const isEnd = line => {
+      const text = line.trim();
+      return text.length >= mark.length && text.startsWith(mark) && withoutEnd(text, mark[0]) === 0;
+    };
+    let end = at + 1;
+    while (end < rows.length && !isEnd(rows[end])) end += 1;
+    if (end === rows.length) open[mark[0]] = mark.length;
+    else {
+      out.fill('', at, end + 1);
+      at = end;
+    }
+  }
+  return out;
 }
 
-// The value after a `**Field:**` line's label, or null when the line is missing.
-function field(rows, name) {
-  const prefix = `**${name}:**`;
-  const row = rows.find(line => line.startsWith(prefix));
-  return row === undefined ? null : row.slice(prefix.length).trim();
+// A file's lines as its fields, headings and phases are read from them.
+const linesOf = text => unfenced(lines(text));
+
+// A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `.
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const isField = line => [...FIELDS.values()].some(pattern => pattern.test(line));
+
+/** Where a field stands in these lines and what its line says after the label; null when it is missing. */
+export function fieldAt(rows, name) {
+  const at = rows.findIndex(line => FIELDS.get(name).test(line));
+  return at < 0 ? null : { at, value: rows[at].replace(FIELDS.get(name), '').trim() };
 }
 
-// The lines under a `## heading`, up to the next `## `; null when it is missing.
-function section(rows, heading) {
-  const at = rows.findIndex(line => line.trim() === `## ${heading}`);
+const field = (rows, name) => fieldAt(rows, name)?.value ?? null;
+
+/** The lines under a `## heading`, up to the next `## `; null when it is missing. */
+export function section(rows, heading) {
+  const at = headingAt(rows, heading);
   if (at < 0) return null;
   const end = rows.findIndex((line, index) => index > at && /^## /.test(line));
   return rows.slice(at + 1, end < 0 ? rows.length : end);
 }
 
+/** The line of a `## heading`; -1 when it is missing. */
+export const headingAt = (rows, heading) => rows.findIndex(line => line.trim() === `## ${heading}`);
+
+// A plan's fields stand above its first section; the same words further down are its text.
+function topOf(rows) {
+  const body = rows.findIndex(line => /^## /.test(line));
+  return body < 0 ? rows : rows.slice(0, body);
+}
+
 // What tells a plan or a report apart is in its first lines: only this much of a file is split.
 const HEAD = 4000;
 
-/** Whether a file is a dforge plan: Markdown, not a note, report or mockup, with an Asked line near its top. */
-export function isPlan(name, head) {
+/**
+ * Whether a file is a dforge plan: Markdown, not a note, report or mockup, with
+ * its asks near its top. `isOwn`: a `plan.md` in a folder of its own, where an
+ * Approved line alone is enough.
+ */
+export function isPlan(name, head, isOwn = false) {
   if (!name.endsWith('.md') || /\.(handoff|verify|mockups)\.md$/.test(name)) return false;
-  return lines(head.slice(0, HEAD)).slice(0, 20).some(line => line.startsWith('**Asked:**'));
+  const rows = linesOf(head.slice(0, HEAD)).slice(0, 20);
+  return fieldAt(rows, 'Asked') !== null || headingAt(rows, 'Asked') >= 0 || (isOwn && fieldAt(topOf(rows), 'Approved') !== null);
 }
 
-// Asks are numbered 1., 2., … in the owner's words: counting them in sequence
-// keeps "Node 22." from reading as a 22nd ask.
-function countAsks(rows) {
-  const at = rows.findIndex(line => line.startsWith('**Asked:**'));
-  if (at < 0) return 0;
-  const parts = [rows[at].slice('**Asked:**'.length)];
-  for (const line of rows.slice(at + 1)) {
-    if (line.trim() === '' || line.startsWith('**')) break;
-    parts.push(line);
+// The lines that may hold the asks under a label: to a heading or another field, and once a number was read, to an empty line that neither an ask nor an indented line follows.
+function underLabel(rows, { at, value }) {
+  const out = [value];
+  let isStarted = /^\d+\.\s/.test(value) || /\s1\.\s/.test(value);
+  const under = rows.slice(at + 1);
+  // Whether the list is past its last empty line, by the next line that says something, read from the end.
+  let goesOn = false;
+  const isGoing = under.map(() => false);
+  for (let i = under.length - 1; i >= 0; i -= 1) {
+    if (under[i].trim() !== '') goesOn = ASK.test(under[i]) || /^\s/.test(under[i]);
+    isGoing[i] = goesOn;
   }
-  let n = 0;
-  let from = 0;
-  for (const match of ` ${parts.join(' ')}`.matchAll(/\s(\d+)\.(?=\s)/g)) {
-    if (match.index < from || match[1] !== String(n + 1)) continue;
-    n += 1;
-    // The space after the number is its own: the next number has another before it.
-    from = match.index + match[0].length + 1;
+  for (const [i, line] of under.entries()) {
+    if (line.startsWith('**') || /^#/.test(line) || isField(line) || (isStarted && line.trim() === '' && !isGoing[i])) break;
+    isStarted ||= ASK.test(line);
+    out.push(line);
   }
-  return n;
+  return out;
+}
+
+// An ask at the start of its line; a list under one is indented.
+const ASK = /^ {0,2}(\d{1,6})\.(?=\s)/;
+
+// The numbers of a list of asks. One that begins its line may leave a gap and begin above 1, when `isLoose`;
+// one inside a line counts only as the next of them, which keeps "Node 22." from reading as a 22nd ask.
+function numbersIn(rows, isLoose) {
+  const found = [];
+  let last = 0;
+  for (const row of rows) {
+    const first = isLoose ? Number(ASK.exec(row)?.[1] ?? 0) : 0;
+    // A number that begins an indented line is a step of the ask above it.
+    const isStep = isLoose && first === 0 && /^\s+\d+\.\s/.test(row);
+    let from = 0;
+    for (const match of ` ${row}`.matchAll(/\s(\d{1,6})\.(?=\s|$)/g)) {
+      const n = Number(match[1]);
+      const isNext = match[1] === String(last + 1) || (n === first && n > last);
+      if (match.index < from || !isNext || (isStep && row.slice(0, match.index).trim() === '')) continue;
+      found.push(n);
+      last = n;
+      // The space after the number is its own: the next number has another before it.
+      from = match.index + match[0].length + 1;
+    }
+  }
+  return found;
+}
+
+/** The numbers of a file's asks: from its Asked line and the list under it, or from its `## Asked`. */
+export function askNumbersOf(rows) {
+  const read = text => {
+    const [strict, loose] = [numbersIn(text, false), numbersIn(text, true)];
+    return loose.length > strict.length ? loose : strict;
+  };
+  const top = fieldAt(topOf(rows), 'Asked');
+  const own = top === null ? [] : read(underLabel(rows, top));
+  if (own.length > 0) return own;
+  const listed = read(section(rows, 'Asked') ?? []);
+  const label = top === null && listed.length === 0 ? fieldAt(rows, 'Asked') : null;
+  return label === null ? listed : read(underLabel(rows, label));
 }
 
 function parsePanel(value) {
@@ -72,16 +161,10 @@ function parsePanel(value) {
   return match ? { confirmed: Number(match[1]), refuted: Number(match[2]) } : 'done';
 }
 
-function parseApproved(value) {
-  if (value === null || isPlaceholder(value)) return null;
-  return /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? value;
-}
-
-// The line that closes a plan: its date and why; null when the plan is open.
-function parseClosed(value) {
-  if (value === null || isPlaceholder(value)) return null;
-  const match = /^(\d{4}-\d{2}-\d{2})\s*(?:[—–-]+\s*)?([^]*)$/.exec(value);
-  return match ? { date: match[1], why: match[2] } : { date: null, why: value };
+// The date an Approved or Closed line begins with, and what follows it; null when there is none, whatever else it says.
+function dated(value) {
+  const match = /^[*_`]*(\d{4}-\d{2}-\d{2})(?!\d)[*_`]*\s*(?:[—–-]+\s*)?([^]*)$/.exec(value ?? '');
+  return match ? { date: match[1], why: match[2] } : null;
 }
 
 const bare = value => (value ?? '').replace(/^`|`$/g, '');
@@ -189,51 +272,86 @@ function sessionsTable(body) {
   });
 }
 
-// The sessions of `## Sessions`: its table, else its first line, `Session 1: phases 1-2 · Session 2: Verify`.
-function parseSessions(body) {
-  const line = body?.find(row => row.trim() !== '');
-  if (line === undefined) return [];
-  const parts = sessionsTable(body) ?? beforeDash(line).split('·').flatMap(part => {
-    const match = /Session (\d+):([^]*)$/.exec(part);
+// What one session builds: its phases, 'verify', or both.
+function sessionWork(what, room) {
+  const at = what.search(/verify/i);
+  if (at < 0) return { phases: phaseNumbers(what, room) };
+  const phases = /phase/i.test(what.slice(0, at)) ? phaseNumbers(what.slice(0, at), room) : [];
+  return phases.length === 0 ? { phases: 'verify' } : { phases, verify: true };
+}
+
+// The sessions of `## Sessions`: its table, else its lines, `Session 1: phases 1-2 · Session 2: Verify`, each session as it is first named.
+function parseSessions(body, phases) {
+  if (body === null) return [];
+  const parts = sessionsTable(body) ?? body.flatMap(line => beforeDash(line).split('·')).flatMap(part => {
+    const match = /Session (\d+)(?::|\*\*:)([^]*)$/.exec(part);
     return match ? [{ k: Number(match[1]), what: match[2] }] : [];
   });
   let room = PHASES_READ;
-  return parts.map(({ k, what }) => {
-    const phases = /verify/i.test(what) ? 'verify' : phaseNumbers(what, room);
-    if (phases !== 'verify') room -= phases.length;
-    return { k, phases };
+  const seen = new Set();
+  const read = parts.flatMap(({ k, what }) => {
+    if (seen.has(k)) return [];
+    seen.add(k);
+    const work = sessionWork(what, room);
+    if (work.phases !== 'verify') room -= work.phases.length;
+    return [{ k, ...work }];
   });
+  // Verify alone has a line of its own where the rest says "one phase a session": read so when their numbers agree.
+  if (read.length === 0 || read.some(one => one.phases !== 'verify')) return read;
+  if (phases === null || read[0].k !== phases.length + 1 || phases.length > PHASES_READ) return [];
+  return [...phases.map((phase, index) => ({ k: index + 1, phases: [phase.n] })), ...read];
 }
 
 /** The plan problem of a `## Sessions` with text and no session read: the cockpit counts one session a phase. */
 export const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
 
-/** Everything the Plans card reads from a plan. */
-export function parsePlan(text) {
-  const rows = lines(text);
-  const title = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
+/**
+ * What a plan's lines leave unread, each with the line it stands in, counted
+ * from 0: the words the Plans card shows.
+ */
+function planProblems(rows, { askNumbers, phases, sessions }) {
+  const top = topOf(rows);
+  const problems = [];
+  const labelled = fieldAt(rows, 'Asked')?.at ?? headingAt(rows, 'Asked');
+  if (askNumbers.length === 0) problems.push({ at: Math.max(0, labelled), words: 'No asks read: write "**Asked:** 1. …"' });
+  for (const [name, left] of [['Approved', 'not approved'], ['Closed', 'not closed']]) {
+    const found = fieldAt(top, name);
+    if (found !== null && !isPlaceholder(found.value) && dated(found.value) === null) problems.push({ at: found.at, words: `"**${name}:**" has no date: ${left}` });
+  }
+  if (phases === null) problems.push({ at: 0, words: 'No "## Phases" heading: phases not shown.' });
+  const hasText = (section(rows, 'Sessions') ?? []).some(row => row.trim() !== '');
+  if (sessions.length === 0 && hasText) problems.push({ at: headingAt(rows, 'Sessions'), words: SESSIONS_NOT_READ });
+  return problems;
+}
+
+/** A plan's reading with its lines and its problems by line, for the cockpit's check (check.mjs). */
+export function readPlan(text) {
+  const rows = linesOf(text);
+  const top = topOf(rows);
+  const askNumbers = askNumbersOf(rows);
   const phases = parsePhases(rows);
-  const problems = phases === null ? ['No "## Phases" heading: phases not shown.'] : [];
-  const sessionRows = section(rows, 'Sessions');
-  const sessions = parseSessions(sessionRows);
-  if (sessions.length === 0 && (sessionRows ?? []).some(row => row.trim() !== '')) problems.push(SESSIONS_NOT_READ);
-  // A plan's fields stand above its first section; the same words further down are its text.
-  const body = rows.findIndex(line => /^## /.test(line));
-  const top = body < 0 ? rows : rows.slice(0, body);
-  return {
-    title,
-    asks: countAsks(rows),
+  const sessions = parseSessions(section(rows, 'Sessions'), phases);
+  const problems = planProblems(rows, { askNumbers, phases, sessions });
+  const plan = {
+    title: rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '',
+    asks: askNumbers.length,
+    askNumbers,
+    isPart: fieldAt(top, 'Design') !== null,
     panel: parsePanel(field(top, 'Panel')),
-    approved: parseApproved(field(top, 'Approved')),
-    closed: parseClosed(field(top, 'Closed')),
+    approved: dated(field(top, 'Approved'))?.date ?? null,
+    closed: dated(field(top, 'Closed')),
     worktree: parseWorktree(field(top, 'Worktree')),
     branch: parseBranch(field(top, 'Branch')),
     phases,
     marked: isMarked(phases),
     sessions,
-    problems,
+    problems: problems.map(one => one.words),
   };
+  return { rows, plan, problems };
 }
+
+/** Everything the Plans card reads from a plan. */
+export const parsePlan = text => readPlan(text).plan;
 
 // Whether the build has said anything of the phases yet.
 const isMarked = phases => (phases ?? []).some(phase => phase.done || phase.building !== null);
@@ -268,7 +386,7 @@ export function phaseWords(numbers) {
  */
 export function placeOf(path) {
   const folder = path.slice(0, Math.max(0, path.lastIndexOf('/')));
-  if (folder.startsWith(`${WORK_FOLDER}/`)) return { name: folder.slice(WORK_FOLDER.length + 1), folder, note: `${folder}/handoff.md`, report: `${folder}/verify.md`, isOld: false };
+  if (folder.startsWith(`${WORK_FOLDER}/`) || (folder.startsWith(`${PLANS_FOLDER}/`) && path.endsWith('/plan.md'))) return { name: folder.split('/').pop(), folder, note: `${folder}/handoff.md`, report: `${folder}/verify.md`, isOld: false };
   const stem = path.replace(/\.md$/, '');
   return { name: stem.split('/').pop(), folder, note: `${stem}.handoff.md`, report: `${stem}.verify.md`, isOld: true };
 }
@@ -277,23 +395,21 @@ export function placeOf(path) {
 export const pieceName = path => placeOf(path).name;
 
 /**
- * The pieces of work in these folders (D23): one for each folder in work/,
- * its `plan` null while there is none, and one for each plan in plans/. A
- * listing's `heads` holds the text of its Markdown files, by name. A folder in
- * plans/ is no place of dforge's: only its note counts (notesIn).
+ * The pieces of work in these folders (D23): one for each folder in work/ and
+ * in plans/, its `plan` null while there is none, and one for each plan that
+ * lies in plans/ itself. A listing's `heads` holds the text of its Markdown
+ * files, by name.
  */
 export function piecesIn(listings) {
   return listings.flatMap(({ folder, files, heads = {} }) => {
-    if (folder.startsWith(`${PLANS_FOLDER}/`)) return [];
     const times = new Map(files.map(one => [one.name, one.mtimeMs]));
     const at = name => (times.has(name) ? { path: `${folder}/${name}`, mtimeMs: times.get(name) } : null);
-    const isPlanFile = name => isPlan(name, heads[name] ?? '');
-    if (folder.startsWith(`${WORK_FOLDER}/`)) {
-      const plan = isPlanFile('plan.md') ? at('plan.md') : null;
-      return [{ name: folder.slice(WORK_FOLDER.length + 1), plan, note: at('handoff.md'), report: at('verify.md'), isOld: false }];
+    if ([WORK_FOLDER, PLANS_FOLDER].some(parent => folder.startsWith(`${parent}/`))) {
+      const plan = isPlan('plan.md', heads['plan.md'] ?? '', true) ? at('plan.md') : null;
+      return [{ name: folder.split('/').pop(), plan, note: at('handoff.md'), report: at('verify.md'), isOld: false }];
     }
     const names = [...times.keys()];
-    return names.filter(isPlanFile).map(name => {
+    return names.filter(name => isPlan(name, heads[name] ?? '')).map(name => {
       const stem = name.replace(/\.md$/, '');
       const report = findReport(name, names, heads);
       return { name: stem, plan: at(name), note: at(`${stem}.handoff.md`), report: report === null ? null : at(report), isOld: true };
@@ -376,7 +492,7 @@ export function inTheWay(pieces, piece, branch) {
 /** The session that holds the current phase, or the Verify session once every phase is built. */
 export function sessionOf(sessions, current) {
   if (current === null || sessions.length === 0) return null;
-  const found = sessions.find(one => (current === 'built' ? one.phases === 'verify' : Array.isArray(one.phases) && one.phases.includes(current)));
+  const found = sessions.find(one => (current === 'built' ? one.phases === 'verify' || one.verify === true : Array.isArray(one.phases) && one.phases.includes(current)));
   return found ? { ...found, of: sessions.length } : null;
 }
 
@@ -392,7 +508,7 @@ const isBranchName = part => /^[^\s~^:?*[\\-][^\s~^:?*[\\]*$/.test(part);
  * branch, `detached` for none. A part that is missing is null, and not guessed.
  */
 export function whereOf(text) {
-  const line = /^\*\*Where:\*\*(.*)$/m.exec(text ?? '')?.[1] ?? '';
+  const line = field(linesOf(text ?? ''), 'Where') ?? '';
   const parts = line.split(' · ').map(part => bare(part.trim())).filter(part => part !== '');
   const commit = /^[0-9a-f]{7,40}$/i.test(parts.at(-1) ?? '') ? parts.pop() : null;
   const folder = parts.find(isAbsolute) ?? null;
@@ -512,40 +628,137 @@ export function findReport(planName, entries, heads) {
   return entries.find(name => {
     const head = heads[name];
     if (name === planName || !name.endsWith('.md') || !/^\uFEFF?# Verification:/.test(head ?? '')) return false;
-    return lines(head.slice(0, HEAD)).some(line => line.startsWith('**Plan:**') && line.includes(planName));
+    return namesFile(field(lines(head.slice(0, HEAD)), 'Plan') ?? '', planName);
   }) ?? null;
 }
 
-function tableRows(rows) {
-  return rows
-    .filter(line => line.trim().startsWith('|'))
-    .map(line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim()))
-    .filter(cells => !cells.every(cell => /^:?-+:?$/.test(cell)))
-    .slice(1);
+// Whether a text names a file by its whole name: `csv-export.md` does not name `export.md`.
+function namesFile(text, name) {
+  const isPart = char => /[\p{L}\p{N}_.-]/u.test(char ?? '');
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    if (!isPart(text[at - 1]) && !/[\p{L}\p{N}_-]/u.test(text[at + name.length] ?? '')) return true;
+  }
+  return false;
+}
+
+// Where each code span of a row begins and ends: a run of backticks, to the next of the same length.
+function codeSpans(row) {
+  const runs = [...row.matchAll(/`+/g)].map(({ 0: run, index }) => ({ at: index, length: run.length }));
+  const next = new Map();
+  const closes = runs.map(() => null);
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    closes[i] = next.get(runs[i].length) ?? null;
+    next.set(runs[i].length, i);
+  }
+  const spans = [];
+  for (let i = 0; i < runs.length; i += 1) {
+    if (closes[i] === null) continue;
+    const end = runs[closes[i]];
+    spans.push({ from: runs[i].at, to: end.at + end.length });
+    i = closes[i];
+  }
+  return spans;
+}
+
+// A table row's cells. One with more than its header's `count` is split again with the pipes inside code
+// kept: only that one, since a lone run of backticks in a cell would take the row's own pipes with it.
+function cellsOf(line, count = Infinity) {
+  const row = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  const cells = splitAt(row, []);
+  return (cells.length > count ? splitAt(row, codeSpans(row)) : cells).map(cell => cell.trim().replaceAll('\\|', '|'));
+}
+
+function splitAt(row, spans) {
+  const cells = [];
+  let from = 0;
+  let span = 0;
+  for (let at = row.indexOf('|'); at >= 0; at = row.indexOf('|', at + 1)) {
+    while (span < spans.length && spans[span].to <= at) span += 1;
+    if (row[at - 1] === '\\' || (span < spans.length && spans[span].from < at)) continue;
+    cells.push(row.slice(from, at));
+    from = at + 1;
+  }
+  return [...cells, row.slice(from)];
+}
+
+// The tables in these lines: the rows of each under its header, with the index of their line.
+function tablesIn(rows) {
+  const tables = [];
+  let count = null;
+  rows.forEach((line, at) => {
+    if (!isTableRow(line)) {
+      count = null;
+      return;
+    }
+    if (count === null) {
+      count = cellsOf(line).length;
+      tables.push([]);
+      return;
+    }
+    const cells = cellsOf(line, count);
+    if (!cells.every(cell => /^:?-+:?$/.test(cell))) tables.at(-1).push({ at, cells });
+  });
+  return tables;
+}
+
+const RESULTS = ['done and checked', 'not verified', 'gap'];
+// A cell's words, out of the bold or code they may be in.
+const plain = cell => (cell ?? '').replace(/[`*_]/g, '').trim();
+
+// One row of the asked items: which ask it answers, and its result. One that is not exactly one of the three
+// words counts as not verified, but for a gap that says more; `unread` then says what is wrong with it.
+function askedRow({ at, cells }, seen) {
+  const label = plain(cells[0]);
+  const said = plain(cells[2]).toLowerCase();
+  const number = /^\D{0,2}(\d{1,6})(?!\d)/.exec(label)?.[1];
+  const isTwice = label !== '' && seen.has(label);
+  seen.add(label);
+  const exact = RESULTS.find(one => one === said);
+  const unread = number === undefined ? 'number' : isTwice ? 'twice' : exact === undefined ? 'result' : null;
+  const result = exact !== undefined && unread === null ? exact : /^gap\b/.test(said) ? 'gap' : 'not verified';
+  return { at, unread, said: plain(cells[2]), row: { n: number === undefined ? null : Number(number), label, asked: cells[1] ?? '', result } };
 }
 
 // A gate's result, out of the code or bold it may be in: passed, left to CI,
-// or anything else, which is no pass; null for a row that says there is none.
+// or anything else, which is no pass; 'none' for a row that says there is none.
 function gateResult([name = '', , result = '']) {
   const said = result.replace(/^[`*_]+/, '');
-  if (/^(none|n\/a)\b/i.test(said) || (said === '' && /^(none|n\/a)\b/i.test(name))) return null;
+  if (/^(none|n\/a)\b/i.test(said) || (said === '' && /^[`*_]*(none|n\/a)\b/i.test(name))) return 'none';
   return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
 }
 
-/** A report's reading: its asked rows by result, its gates by what came of them. */
-export function parseReport(text) {
-  const rows = lines(text);
-  const asked = section(rows, 'Asked items');
-  if (asked === null) return { error: 'No "## Asked items" table' };
-  const results = ['done and checked', 'not verified', 'gap'];
-  const items = tableRows(asked).flatMap(cells => {
-    const result = results.find(one => cells[2]?.toLowerCase().startsWith(one));
-    return result && /^\d+$/.test(cells[0]) ? [{ n: Number(cells[0]), asked: cells[1], result }] : [];
-  });
-  const gates = { pass: 0, fail: 0, ci: 0 };
-  for (const result of tableRows(section(rows, 'Gates') ?? []).map(gateResult)) if (result !== null) gates[result] += 1;
-  return { rows: items, gates };
+/** A report's reading with its asked rows by line, for the cockpit's check (check.mjs). */
+export function readReport(text) {
+  const rows = linesOf(text);
+  const at = headingAt(rows, 'Asked items');
+  if (at < 0) return { report: { error: 'No "## Asked items" table' }, at: 0, items: [], gatesAt: 0 };
+  // Only the first table holds the asks: a report may say more in a second one.
+  const seen = new Set();
+  const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
+  if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0 };
+  const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
+  for (const { cells } of tablesIn(section(rows, 'Gates') ?? []).flat()) gates[gateResult(cells)] += 1;
+  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates };
+  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')) };
 }
+
+/** A report's reading: its asked rows by result, the labels of those that do not read, its gates by what came of them. */
+export const parseReport = text => readReport(text).report;
+
+/** The asks of a plan that a report has no row for. */
+export function asksWithoutRow(askNumbers, report) {
+  const answered = new Set(report.rows.map(row => row.n));
+  return askNumbers.filter(n => !answered.has(n));
+}
+
+/** Why a report with nothing open in its rows still leaves its plan open, in the words the Plans card shows. */
+export function reportProblems(report, askNumbers) {
+  const missing = asksWithoutRow(askNumbers, report);
+  return [...(missing.length === 0 ? [] : [`No row for ${missing.length === 1 ? 'ask' : 'asks'} ${missing.join(', ')}`]), ...(hasGates(report) ? [] : ['No gate read'])];
+}
+
+/** Whether a report says what came of the gates: a row for one, or one that says there is none. */
+export const hasGates = ({ gates }) => gates.pass + gates.fail + gates.ci + gates.none > 0;
 
 /** The counts of a report. `finished` is its asked rows alone, all done and checked. */
 export function reportSummary(report) {
@@ -564,14 +777,15 @@ export function reportSummary(report) {
 }
 
 /**
- * Whether a plan is over: its Closed line is filled, or its report is clean,
- * with every asked row done and checked and every gate passed.
+ * Whether a plan is over: its Closed line has its date, or its report is clean
+ * (plan 2026-12-20-1946-cockpit-bugs, D2): a row for every ask, each read and
+ * done and checked, and every gate passed or said to be none.
  */
 export function isClosed(plan, report) {
   if (plan.closed !== null) return true;
   if (report === null || 'error' in report) return false;
   const { finished, gatesPass, gatesTotal } = reportSummary(report);
-  return finished && gatesPass === gatesTotal;
+  return finished && report.unread.length === 0 && asksWithoutRow(plan.askNumbers, report).length === 0 && hasGates(report) && gatesPass === gatesTotal;
 }
 
 /**
@@ -596,7 +810,7 @@ export function isInFlight(plan, report, hasNote) {
 /** The choices an auto run took for the owner, from the plan's Log: each one's number and the option's name. */
 export function choicesOf(text) {
   const byNumber = new Map();
-  for (const line of section(lines(text), 'Log') ?? []) {
+  for (const line of section(linesOf(text), 'Log') ?? []) {
     const match = /\bOwner choice (\d+) \(/.exec(line);
     const from = match === null ? 0 : match.index + match[0].length;
     const end = match === null ? -1 : line.indexOf('):', from);

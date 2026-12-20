@@ -1,12 +1,17 @@
 /** `building` is the commit the phase's work started from, or true when its mark names none. */
 export type Phase = { n: number; name: string; done: boolean; building: string | true | null }
-export type Session = { k: number; phases: number[] | 'verify' }
+/** `verify`: a session that builds its phases and then verifies. */
+export type Session = { k: number; phases: number[] | 'verify'; verify?: true }
 export type Plan = {
   title: string
   asks: number
+  /** The asks' own numbers: a design's part takes some of them. */
+  askNumbers: number[]
+  /** It has a Design line: it is a part of that design. */
+  isPart: boolean
   panel: { confirmed: number; refuted: number } | 'done' | null
   approved: string | null
-  closed: { date: string | null; why: string } | null
+  closed: { date: string; why: string } | null
   worktree: string | null
   /** Where it is built; the line is written when the build starts. */
   branch: string | null
@@ -17,11 +22,22 @@ export type Plan = {
 }
 export type Current = number | 'built' | null
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
-export type Report = { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } } | { error: string }
+/** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2. */
+export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap' }
+/** `unread`: the labels of the rows that do not read. `gates.none`: the rows that say there is no gate. */
+export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number } }
+export type Report = GoodReport | { error: string }
 export type ReportSummary = { done: number; notVerified: number; gap: number; total: number; gatesPass: number; gatesOnCi: number; gatesTotal: number; finished: boolean }
 export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; report?: object | null }
 
-export function isPlan(name: string, head: string): boolean
+export function isPlan(name: string, head: string, isOwn?: boolean): boolean
+export function fieldAt(rows: readonly string[], name: string): { at: number; value: string } | null
+export function headingAt(rows: readonly string[], heading: string): number
+export function section(rows: readonly string[], heading: string): string[] | null
+export function askNumbersOf(rows: readonly string[]): number[]
+/** A problem of a file, by line from 0. */
+export type Unread = { at: number; words: string }
+export function readPlan(text: string): { rows: string[]; plan: Plan; problems: Unread[] }
 export function parsePlan(text: string): Plan
 /** The plan problem of a `## Sessions` with text and no session read. */
 export const SESSIONS_NOT_READ: string
@@ -48,7 +64,11 @@ export function sessionOf(sessions: Session[], current: Current): (Session & { o
 export function parseHandoff(text: string): Handoff | null
 export function findReport(planName: string, entries: string[], heads: Record<string, string>): string | null
 export function parseReport(text: string): Report
-export function reportSummary(report: Exclude<Report, { error: string }>): ReportSummary
+export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number }
+export function asksWithoutRow(askNumbers: readonly number[], report: GoodReport): number[]
+export function reportProblems(report: GoodReport, askNumbers: readonly number[]): string[]
+export function hasGates(report: GoodReport): boolean
+export function reportSummary(report: GoodReport): ReportSummary
 export function isClosed(plan: Plan, report: Report | null): boolean
 export function planOrder(plans: PlanEntry[]): string[]
 export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean): boolean
