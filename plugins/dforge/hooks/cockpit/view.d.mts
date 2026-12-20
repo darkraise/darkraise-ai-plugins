@@ -1,4 +1,4 @@
-import type { CockpitAsk, CockpitWaiting } from '../../types'
+import type { CockpitAsk, CockpitNote, CockpitWaiting } from '../../types'
 import type { Account, RemoteClient } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { TrackMark } from './meter.mjs'
@@ -6,8 +6,8 @@ import type { Choice, Current, Handoff, Phase, Plan, Report, Stands } from './mo
 import type { RepoReading, RepoState } from './repo.mjs'
 import type { Run as RunRecord } from './run.mjs'
 
-/** Some cells of a row; with `button`, the button of that label, drawn in their place. */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
+/** Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label. */
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 export type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | null }
@@ -19,6 +19,11 @@ export type ContextReading = { tokens?: number; window: number; compactAt?: numb
 /** The auto run as Plans shows it: one the plan can have, or the plan's own. */
 export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean; retryAt?: number | null; isAside?: boolean }
 
+/** What stands beside a handoff note: the one Resume on show, one told from another, or that the run uses it. */
+export type NoteEnd = 'main' | { at: string } | 'used' | null
+/** The step an answer ended with; without `canResume` it is only to copy. */
+export type NextStep = { text: string; isAsking: boolean; canResume: boolean }
+
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
 export const ICONS: Record<string, string>
@@ -28,7 +33,7 @@ export const FOLDER_COUNTED: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
-export function switcherText(place: { index: number; open: number; isNarrow?: boolean }): string
+export function switcherText(place: { index: number; open: number; isNarrow?: boolean; isList?: boolean }): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
 export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
@@ -42,12 +47,17 @@ export function dueLines(plan: Plan, report: Report | null): [string, string] | 
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
-export function noPlansCard(input: { oldPlans: number }, width: number): Card
+export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null }, width: number): Card
+export function handoffPages(n: number): number
+export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
+export function watchingRow(text: string, width: number): Run[]
 export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card
-export function promptRows(prompt: string): Run[]
+export const RESUME_LINE: string
+export function resumeRows(): Run[]
+export function promptRows(prompt: string, canResume?: boolean): Run[]
 export function stopRows(why: string, way: string): Run[]

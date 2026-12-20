@@ -20,6 +20,35 @@ export type Plan = {
 
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 
+/** A handoff note that stands in this checkout (hooks/cockpit/model.mjs's notesIn), with what it says of itself. */
+export type CockpitNote = {
+  /** From the repository root. */
+  path: string
+  mtimeMs: number
+  /** Its plan's title, else its piece's name. */
+  name: string
+  n: number | null
+  date: string | null
+  /** Its first next step, whole. */
+  step: string | null
+  /** The plan beside it, from the repository root; null for work with none. */
+  plan: string | null
+  isQuestions: boolean
+}
+
+/**
+ * The next step an answer ended with (hooks/cockpit/model.mjs's promptForm), checked
+ * as it was said: `plan` and `build` can be sent, `copy` is a line to paste.
+ */
+export type CockpitNext = {
+  kind: 'plan' | 'build' | 'copy'
+  text: string
+  /** The design or the plan it names, from the repository root; null for a line to paste. */
+  path: string | null
+  /** The same answer asked its owner something. */
+  isAsking: boolean
+}
+
 export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
   | { error: string }
@@ -100,6 +129,8 @@ export type CockpitSnapshot = {
   /** The open plans in docs/dforge/work and docs/dforge/plans, in the switcher's order. */
   plans: string[]
   shown: CockpitShown | null
+  /** The handoff notes that stand in this checkout, the newest first. */
+  notes: CockpitNote[]
   /** The dforge plans left in docs/plans, counted when those two hold none (C11). */
   oldPlans: number
   /** The shown plan or its folder could not be read: the reading is the last one. */
@@ -279,6 +310,8 @@ declare module 'claude-code' {
       tokens: CockpitTokens
       agents: CockpitAgents
       waiting: CockpitWaiting | null
+      /** What only watches, in one line; null for nothing. */
+      watching: string | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
       remote: CockpitRemote
@@ -291,6 +324,10 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      next: CockpitNext | null
+      list: boolean | null
+      /** The page of that list, from 0. */
+      page: number
     }
   }
 }

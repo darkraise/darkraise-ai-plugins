@@ -100,7 +100,7 @@ export function waitAge(ms) {
 }
 
 // A command may be a script: one line of it, without its control characters.
-const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
+export const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
 
 const KINDS = ['agent', 'shell'];
 const rank = kind => (KINDS.includes(kind) ? KINDS.indexOf(kind) : KINDS.length);
@@ -131,6 +131,31 @@ export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 
   };
 }
 
+// ---- What only watches (plan 2026-12-20-1505-resume-button, D10) ----
+
+// How the engine describes the watch on an artifact's comments, followed by the artifact's link.
+const ARTIFACT_WATCH = 'live updates for artifact ';
+
+/**
+ * Whether a background task only watches, so that nothing waits for it: a
+ * monitor of an MCP server, or of an artifact's comments. One that runs a
+ * command, a CI wait for instance, is work, and so is any the engine says
+ * nothing more of.
+ */
+export function isWatch(task) {
+  if (task.type !== 'monitor' || task.command !== undefined) return false;
+  return task.server !== undefined || task.tool !== undefined || String(task.description ?? '').startsWith(ARTIFACT_WATCH);
+}
+
+/** What the watches look at, in one line; null for none. */
+export function watchText(watches) {
+  if (watches.length === 0) return null;
+  const artifacts = watches.filter(one => String(one.description).startsWith(ARTIFACT_WATCH)).length;
+  const names = watches.filter(one => !String(one.description).startsWith(ARTIFACT_WATCH)).map(one => nameOf(one.description || one.tool || one.server));
+  const comments = artifacts === 0 ? [] : [`comments on ${artifacts === 1 ? 'an artifact' : `${artifacts} artifacts`}`];
+  return [...comments, ...new Set(names)].join(', ');
+}
+
 // ---- What an idle session does before its prompt cache expires ----
 
 /** How often a session is woken until its owner writes again. */
@@ -151,10 +176,16 @@ export function idleStep({ work, cache, count, isAsked }, now) {
   return { act: isWaiting ? 'wake' : 'handoff', at: Math.max(now, cache.expiresAt - AHEAD_MS) };
 }
 
+// The engine's word for an agent.
+const kindOf = kind => (kind === 'subagent' ? 'agent' : kind);
+
+/** The work by kind, in one line: "1 agent, 2 shells". */
+export const workWords = work =>
+  countsOf(work.map(one => ({ kind: kindOf(one.kind) }))).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
+
 /** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
 export function wakeText(work, idleMs) {
-  const what = countsOf(work).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
-  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
+  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
 }
 
 // A fenced block, closed or not, and a code span.

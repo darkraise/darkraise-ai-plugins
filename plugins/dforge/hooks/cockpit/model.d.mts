@@ -60,3 +60,16 @@ export type NoteName = { folder: string | null; name: string; isEnd: boolean }
 export function noteNames(text: string): NoteName[]
 export function namesNote(text: string, path: string): boolean
 export function namedNote<T extends { path: string; mtimeMs: number }>(fresh: readonly T[], names: readonly NoteName[]): T | null
+/** A handoff note as the folders show it: `name` its plan's title, else its piece's name. */
+export type NoteEntry = { path: string; mtimeMs: number; name: string; plan: string | null; isQuestions: boolean }
+export function notesIn(listings: readonly Listed[], plans: Readonly<Record<string, { title: string; isOver: boolean }>>): NoteEntry[]
+export function folderKey(path: string): string
+export type Where = { folder: string | null; branch: string | null; isDetached: boolean; commit: string | null }
+export function whereOf(text: string | null | undefined): Where
+/** Where a note belongs: here, to another folder or branch, null being a detached head, or nobody can say. */
+export type NoteStands = { kind: 'here' } | { kind: 'folder'; folder: string } | { kind: 'branch'; branch: string | null; now: string | null } | { kind: 'unknown' }
+export function noteStands(seen: { where: Where; plan: { branch: string | null; folder: string | null } | null; root: string; branch: string | null | undefined; worktrees: number }): NoteStands
+export type NextPrompt = { text: string; isCode: boolean }
+export function nextPrompt(answer: string): NextPrompt | null
+export function hasForm(prompt: { text: string; isCode: boolean }): boolean
+export function promptForm(prompt: NextPrompt, root: string): { kind: 'plan' | 'build'; path: string } | { kind: 'copy' } | null

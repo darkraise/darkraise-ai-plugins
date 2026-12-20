@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-20-1505-resume-button/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,14 +24,19 @@ import {
   dueLines,
   heatOf,
   leftWords,
+  handoffPages,
+  handoffsCard,
   noPlansCard,
   plansCard,
   promptRows,
+  RESUME_LINE,
+  resumeRows,
   stopRows,
   repoCard,
   switcherText,
   tokenParts,
   waitingRows,
+  watchingRow,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -251,7 +256,7 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
     header: place(1, 3, width),
-    cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md' }), repo(width, LONG_BRANCH)],
+    cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md', others: 1 }), repo(width, LONG_BRANCH)],
   }));
 });
 
@@ -347,6 +352,7 @@ test('P1: finished phases are dim, upcoming ones normal, and every phase marked 
 
 test('P2: a phase left half built says so and how to take it up', () => {
   assertState('P2', width => ({ cards: [plans(HALF, width, { note: NOTE, isLeft: true })] }));
+  assertState('P2r', width => ({ cards: [plans(HALF, width, { note: NOTE, noteEnd: 'main', isLeft: true })] }));
   const rows = plans(PARALLEL, 52, { isLeft: true }).rows.map(text);
   assert.ok(rows.includes('▲ phases 3-4 were building before this session'));
 });
@@ -507,6 +513,87 @@ test('the waiting rows: none when nothing is waited for, and no wider than the p
   for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
 });
 
+// ---- Resume: the notes, the list and the next step (plan 2026-12-20-1505-resume-button) ----
+
+const NOTE_3 = parseHandoff(`# Export orders to CSV handoff 3 — 2026-12-20
+
+## Done and checked
+
+${Array.from({ length: 5 }, (_, i) => `- Phase ${i + 1}`).join('\n')}
+
+## Not verified
+
+- The mockup at 40
+
+## Next
+
+1. Phase 6, build the settings screen with the three options of the mockup
+`);
+const PLAN_NEXT = 'Plan docs/dforge/work/2026-12-20-1032-owner-list-1220/design.md part A1 with dforge:planning.';
+const buttonsOf = card => card.rows.flat().filter(one => one.button !== undefined).map(one => [one.button, one.at]);
+
+test('H1: a handoff note has its Resume beside it, or below where it does not fit, and its whole next step', () => {
+  assertState('H1', width => ({ cards: [plans(D1, width, { note: NOTE_3, noteEnd: 'main' })] }));
+  assertState('H1b', width => ({ cards: [plans(D1, width, { note: NOTE_3, noteEnd: 'main', others: 2 })] }));
+  assertState('H1c', width => ({ cards: [plans(D1, width, { others: 1 })] }));
+  const long = { ...NOTE_3, step: Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ') };
+  for (const width of [52, 36, 20, 10]) {
+    const card = plans(D1, width, { note: long, noteEnd: 'main' });
+    const rows = card.rows.map(text);
+    const at = rows.findIndex(row => row.startsWith('❯ '));
+    const end = rows.findIndex((row, i) => i > at && !row.startsWith('  '));
+    assert.equal(rows.slice(at, end).map(row => row.slice(2)).join(' '), long.step, `${width}: whole`);
+    assert.ok(rows.every(row => cellWidth(row) <= width), `${width}: too wide`);
+    assert.deepEqual(buttonsOf(card), [['Resume', undefined]]);
+  }
+  // Beside the next step's Resume it has a name of its own; without one its step is one row, as ever.
+  assert.deepEqual(buttonsOf(plans(D1, 52, { note: NOTE_3, noteEnd: { at: 'a' }, next: { text: PLAN_NEXT, isAsking: false, canResume: true } })), [['Resume', 'a'], ['Resume', undefined]]);
+  const plain = plans(D1, 36, { note: NOTE_3 });
+  assert.deepEqual([buttonsOf(plain), plain.rows.map(text).filter(row => row.startsWith('❯')).length, plain.rows.map(text).includes('❯ Phase 6, build the settings scree…')], [[], 1, true]);
+});
+
+const AGO = ms => NOW - ms;
+const entry = (path, name, ms, step, over = {}) => ({ path, name, mtimeMs: AGO(ms), step, plan: PATH, isQuestions: false, ...over });
+const LISTED = [
+  entry('q', 'Export orders to CSV', H + 5 * 60_000, 'Answer the open questions', { isQuestions: true }),
+  entry('e', 'Export orders to CSV', 2 * H, NOTE_3.step),
+  entry('n', 'nursery-characters', DAY + H, 'Write the design from the talk', { plan: null }),
+  entry('i', 'Rework the importer so that large uploads stream to the queue in batches', DAY + 2 * H, 'Phase 6: the dead-letter queue', { plan: 'importer' }),
+  entry('s', 'Studio roadmap', 2 * DAY, 'Continue docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md at phase 2'),
+  entry('o', 'Old notes', 4 * DAY, 'Phase 2: look'),
+  entry('p', 'Older notes', 9 * DAY, 'Phase 3: look'),
+];
+const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
+
+test('H2: the list, five to a page, each with its own Resume but the one the run uses', () => {
+  assertState('H2', width => ({ header: switcherText({ index: 0, open: 2, isNarrow: width < 44, isList: true }), cards: [list(width)] }));
+  assertState('H2b', width => ({ header: '2 plans', cards: [list(width, { page: 1 })] }));
+  assertState('H2c', width => ({ header: place(0, 0, width), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
+  assert.deepEqual(buttonsOf(list(52)), [['Resume', 'q'], ['Resume', 'e'], ['Resume', 'n'], ['Resume', 's'], ['More', undefined]]);
+  assert.deepEqual(buttonsOf(list(52, { notes: LISTED.slice(2, 3) })), [['Resume', undefined]], 'one alone is the one on show');
+  assert.deepEqual(buttonsOf(list(52, { canResume: false })), [['More', undefined]], 'the desktop has none');
+  assert.deepEqual(buttonsOf(list(52, { page: 2 })), buttonsOf(list(52)), 'More goes round');
+  assert.deepEqual([0, 1, 5, 6, 10, 11].map(handoffPages), [1, 1, 1, 2, 2, 3]);
+  const head = (one, width = 52) => text(list(width, { notes: [one], usedPlan: null, canResume: false }).rows[1]);
+  assert.deepEqual([head(entry('a', 'A', 0, 'x')), head(entry('a', 'A', 59_000, 'x', { plan: null })), head(entry('a', 'A', 60_000, 'x', { isQuestions: true }))], ['→ A · just now', '→ A · no plan yet · now', '→ A · questions for you · 1m']);
+  assert.equal(list(52, { notes: [entry('a', 'A', 0, null)] }).rows.length, 2, 'a note with no next step has no row for it');
+  for (const width of [10, 20, 36, 52]) for (const row of list(width).rows) assert.ok(cellWidth(text(row)) <= width, `${width}: ${text(row)}`);
+});
+
+test('H3: the step an answer ended with: its Resume, the open question, and no button for a line to copy', () => {
+  assertState('H3', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH, next: { text: PLAN_NEXT, isAsking: true, canResume: true } })] }));
+  assertState('H3b', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
+  const card = noPlansCard({ oldPlans: 0, others: 1, next: { text: 'x'.repeat(120), isAsking: false, canResume: true } }, 36);
+  assert.ok(card.rows.every(row => cellWidth(text(row)) <= 36));
+  assert.equal(card.rows.map(text).filter(row => /^(❯ | {2})x/.test(row)).map(row => row.slice(2)).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
+  assert.deepEqual(buttonsOf(card), [['Handoffs', undefined], ['Resume', undefined]]);
+});
+
+test('H4: what only watches has one dim row', () => {
+  for (const [outer] of SIZES) assert.deepEqual([drawn(watchingRow('comments on an artifact', outer))], MOCK.H4[String(outer)].find(one => one.kind === 'watching').rows.map(merged));
+  assert.equal(text(watchingRow('a description that goes on and on past the end', 24)), '◦ watching: a descripti…');
+});
+
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
 
 const LOG = names => `\n${names.map((name, i) => `- 2026-12-12 · phase ${i + 1} · Owner choice ${i + 1} (${name}): Which? — because it reads; not the other; affects asked 1`).join('\n')}\n`;
@@ -517,6 +604,9 @@ const RECORD = { plan: PATH, owner: 's1', stampedAt: NOW, state: 'running', plan
 const REASON = 'Phase 3 needs the staging S3 key, the queue address and the account that owns both, none of which is in this checkout or in the environment this session was started with, and the tests cannot stand in for them';
 const running = (over = {}, seen = {}) => ({ record: { ...RECORD, ...over }, isElsewhere: false, isTurnRunning: false, canGoOn: true, ...seen });
 const VERIFIED = { note: null, report: FAILED_GATE, reportPath: VERIFY_PATH };
+
+// Beside the note: its Resume, or that the run of its plan is on or goes on by itself.
+const endOf = run => (run !== 'offer' && !run.isAside && (['running', 'waiting'].includes(run.record.state) || run.record.auto) ? 'used' : 'main');
 
 for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R1', 'offered, half built', 'offer', 0],
@@ -539,7 +629,7 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R7', 'a run in another session', running({}, { isElsewhere: true })],
 ]) {
   test(`${key}: ${what}`, () => {
-    assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, run, choices: chosen(choices), now: NOW, ...over })] }));
+    assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, noteEnd: endOf(run), run, choices: chosen(choices), now: NOW, ...over })] }));
     const status = MOCK[key]['56'].find(one => one.kind === 'status');
     // The longest reason is cut by each in its own words.
     // The plan kept to follow a run is named by its title, which the plan says.
@@ -781,7 +871,7 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
 
 test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
   // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
+  const inFont = new Set([...'●○◦◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
   const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
   const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
   assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
@@ -831,8 +921,9 @@ test("D6: the pane's own chip can be read, dark and light", () => {
 test('the handoff prompt stands alone on its line, whole, under a dim line that says what to do first', () => {
   const prompt = 'Continue from docs/dforge/plans/2026-12-16-export.handoff.md: phase 3, write the CSV test.';
   assert.deepEqual(promptRows(prompt), [{ text: 'Next session: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
-  // Shown only once the work here has ended (D14): no words for work that still runs.
-  assert.deepEqual(promptRows(prompt, true), promptRows(prompt));
+  // Where the cockpit can do it, its one line comes first (plan 2026-12-20-1505-resume-button).
+  assert.deepEqual(promptRows(prompt, true), [{ text: RESUME_LINE, dim: true }, { text: 'Or by hand: /clear, then', dim: true }, { text: prompt, color: 'suggestion' }]);
+  assert.deepEqual(resumeRows(), [{ text: 'Go on: Resume in the cockpit, or /dforge:cockpit resume', dim: true }]);
 });
 
 test('stopRows: why the run stopped, dim, then the way on in the suggestion color; the way alone where there is no why (plan 2026-12-18-2202-cockpit-run-stops, D1)', () => {
