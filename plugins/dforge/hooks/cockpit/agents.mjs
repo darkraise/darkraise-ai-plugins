@@ -258,20 +258,23 @@ function readStays(text, keys) {
  * of an answer: the ones `kept`, each with its reason, and the ones to be
  * `stopped`. A line counts by the id or the exact name. When one names nothing
  * on the list nothing is stopped, since what was meant to stay cannot be
- * brought back: all are kept, and `unknown` says what the line named.
+ * brought back: all are kept, and `unknown` says what the line named. What the
+ * answer `before` the list named is kept too; its words that name nothing were
+ * written without the list and count for nothing.
  */
-export function settleLeftover(work, answer) {
+export function settleLeftover(work, answer, before = '') {
   const keysOf = one => [one.id, unmarked(nameOf(one.name))].filter(key => key !== '');
   // The longest first: a name may begin with another.
   const keys = [...new Set(work.flatMap(keysOf))].sort((a, b) => b.length - a.length);
   const whys = new Map();
   const unknown = [];
-  for (const row of String(answer).split(/\r?\n/)) {
+  const rows = [before, answer].flatMap((said, n) => String(said).split(/\r?\n/).map(row => ({ row, hasList: n === 1 })));
+  for (const { row, hasList } of rows) {
     const text = unmarked(STAYS.exec(row)?.[1] ?? '');
     const read = text === '' ? null : readStays(text, keys);
     if (read === null || (read.named.length === 0 && /^(?:<|[–—-]|(?:none|nothing|n\/a)\b)/i.test(text))) continue;
     for (const key of read.named) whys.set(key, nameOf(read.why.replace(/^[\s–—:;.-]+/, '').replace(/[\s.]+$/, '')));
-    if (read.unknown !== null) unknown.push(nameOf(read.unknown));
+    if (read.unknown !== null && hasList) unknown.push(nameOf(read.unknown));
   }
   const isNamed = one => keysOf(one).some(key => whys.has(key));
   const withWhy = one => ({ ...one, why: keysOf(one).map(key => whys.get(key)).find(why => why !== undefined) ?? '' });
