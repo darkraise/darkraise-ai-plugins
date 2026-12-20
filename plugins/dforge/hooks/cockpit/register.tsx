@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from './handoff.mjs'
+import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
@@ -877,9 +877,12 @@ async function pieceNow($: any, at: string, piece: string): Promise<{ times: str
   return { times: times.join(' '), phases: text === null ? null : parsePlan(text).phases }
 }
 
+/** The folders of the pieces of work, by name. */
+const worksAt = async ($: any, at: string): Promise<string[]> => (await $.fs.list(`${at}/${WORK_FOLDER}`).catch(() => [])).filter((one: any) => one.kind === 'dir').map((one: any) => one.name)
+
 /**
  * Runs a call of the main agent that may change a piece of work, `named` being
- * what it says: the piece it changed is the one the session is on, and the plan
+ * what it says: the piece it made or changed is the one the session is on, and the plan
  * whose phase it marked is its plan. At a phase's end the next one is weighed:
  * what is said of it goes with the call's own result, ahead of any other step.
  */
@@ -891,8 +894,11 @@ async function heardWork($: any, e: { agentId?: string }, named: string, write: 
     const at = await currentRoot($)
     return Promise.all(pieces.map(async piece => ({ at, piece, ...(await pieceNow($, at, piece)) })))
   })().catch(() => [])
+  const works = worksInWork(named) ? await worksAt($, await currentRoot($)).catch(() => null) : null
   const called = await write()
   if (called.deny !== undefined) return called
+  const made = works === null ? null : madeWork(named, works, await worksAt($, await currentRoot($)).catch(() => works))
+  if (made !== null) await setHandoff($, kept => ({ ...kept, piece: made })).catch(() => undefined)
   const said: string[] = []
   for (const { at, piece, times, phases } of before) {
     const words = await (async () => {

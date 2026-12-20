@@ -23,6 +23,8 @@ export function mendPrompt(note: string, gaps: readonly NoteGap[]): string
 export function pressPrompt(of: { plan: string | null; transcript?: string; gaps?: readonly NoteGap[] }): string
 
 export function workNamed(text: string, current?: string | null): string[]
+export function worksInWork(text: string): boolean
+export function madeWork(text: string, before: readonly string[], after: readonly string[]): string | null
 export function promptWork(text: string, root: string): string | null
 export function planIn(piece: string): string
 export function pieceOf(plan: string): string

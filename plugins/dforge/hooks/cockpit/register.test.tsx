@@ -9047,6 +9047,14 @@ test('compaction: the session is told once to read again the plan, the note and 
   expect(w.said()).toEqual([words, words])
 })
 
+test('compaction: a talk whose folder a command made, its name built from the clock, is told of that design', async ($, on) => {
+  const design = `${WORK}/2026-12-20-2353-bag-discount/design.md`
+  const w = await onPiece($, on, { files: {} })
+  await edits($, w, design, '# Discount', { tool: 'Bash', command: `d=${WORK}/$(date +%Y-%m-%d-%H%M)-bag-discount; mkdir -p ${WORK} && mkdir "$d" && cat > "$d/design.md" < x` })
+  await compacts($)
+  expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
+})
+
 test('compaction: a talk is told of its design, a session on nothing of nothing, and one that is skipped says nothing', async ($, on) => {
   const design = `${WORK}/2026-12-20-0900-talk/design.md`
   const w = await onPiece($, on, { files: {} })

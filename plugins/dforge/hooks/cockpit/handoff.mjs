@@ -189,6 +189,16 @@ export function workNamed(text, current = null) {
   return [...new Set([...work, ...plans])].slice(0, NAMED_MOST);
 }
 
+/** Whether a command names the folder of the pieces without naming one in it: it may make one whose name it builds, from the clock for instance. */
+export const worksInWork = text => new RegExp(`${WORK_FOLDER}(?![\\w.-]|/[\\w.-]*\\w)`).test(String(text).replace(/\\+/g, '/'));
+
+/** The piece such a command made: the folder that is new in work/, of `before` and `after`, and whose words it names; null with none. */
+export function madeWork(text, before, after) {
+  const words = name => name.replace(/^[\d-]+/, '').replace(/-\d+$/, '');
+  const name = after.find(one => !before.includes(one) && words(one) !== '' && String(text).includes(words(one)));
+  return name === undefined ? null : `${WORK_FOLDER}/${name}`;
+}
+
 /** The piece a prompt starts with, when it names one of the checkout at `root`: a folder in work/, or a plan in plans/; null for any other words. */
 export function promptWork(text, root) {
   const found = /^`?(?:Continue(?: from)?|Build|Plan|Auto run) (.*?)(docs\/dforge\/(?:work|plans)\/[^\n]*)/.exec(String(text).replace(/\\/g, '/'));
