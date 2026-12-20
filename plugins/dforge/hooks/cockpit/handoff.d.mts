@@ -46,6 +46,7 @@ export function secondWords(told: Told): string
 type Size = { tokens: number; largest: number; line: number }
 export function isNextTooBig(size: Size): boolean
 export function phaseEndWords(size: Size): string
+export const RUN_GOES_ON: string
 export function compactedWords(paths: { plan?: string | null; note?: string | null; design?: string | null }): string | null
 export function transcriptWords(path: string): string
 export function groupFiles(changes: readonly string[], known: { ownerFiles: readonly string[]; written: readonly string[]; before: readonly string[] }): { ours: string[]; unknown: string[] }

@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
+import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
@@ -796,8 +796,11 @@ async function pastWords($: any, tokens: number, line: number, isSecond: boolean
   const plan = await planInHand($)
   if (plan === null) others ??= await plansInFlight($)
   const told = { tokens, line, plan: plan?.title ?? null, isVerify: plan?.isVerify ?? false, others: others ?? [], isTerminal, isAttended: isInteractive }
-  return isSecond ? secondWords(told) : budgetWords(told)
+  return inRun($, isSecond ? secondWords(told) : budgetWords(told))
 }
+
+/** The words of a hand-off as this session hears them: an auto run's is told that it does not end the run. */
+const inRun = async ($: any, words: string): Promise<string> => (held !== null && isLive(await readRun($, held.root)) ? `${words} ${RUN_GOES_ON}` : words)
 
 const budgetNow = async ($: any): Promise<number> => optionsFrom({ budget: await $.store.get('budget') }).budget
 
@@ -938,7 +941,7 @@ async function marked($: any, at: string, piece: string, begun: number | null, e
   const sizes = await keepSizes($, at, now => ended.reduce((all, n) => withPhase(all, { plan, n, tokens: 0, isDone: true }), now)).catch(() => [])
   if (context === null || tokens === null || told) return null
   const size = { tokens, largest: largestPhase(sizes, plan), line: (handoffLines(await budgetNow($), compactPct(context)).first * context.window) / 100 }
-  return isNextTooBig(size) ? phaseEndWords(size) : null
+  return isNextTooBig(size) ? inRun($, phaseEndWords(size)) : null
 }
 
 /** A prompt that starts on a piece of work says which plan the session is on, until it marks a phase itself (D2); the phase in hand there is taken up with it. */
