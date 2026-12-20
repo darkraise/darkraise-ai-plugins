@@ -19,7 +19,7 @@ export const RETRY = 'Continue.';
 export const NUDGE =
   'This is an auto run, and nobody is at the prompt. Finish the step in hand, then end your last message with one of these lines, as dforge:handoff\'s "In an auto run" says: `Continue from <path to the note>: <the next step>.` or `Auto run stopped: <reason>`.';
 
-const cut = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
+const cutText = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
 
 /** The sessions a plan still needs, Verify included. */
 export function plannedSessions(plan) {
@@ -160,6 +160,10 @@ const MOVED = { act: 'stop', kind: 'moved' };
 /** Hand-offs in a row that finish no phase, and Verify's hand-offs without its report, after which a run stops (D5). */
 const STILL_SESSIONS = 2;
 const VERIFY_SESSIONS = 3;
+/** Sessions that one phase may fill: at the third cut inside it the run stops (plan 2026-12-20-2304-handoff-in-time, decision 2). */
+const CUT_SESSIONS = 3;
+/** Cuts in a row that brought neither a commit nor a file, after which a run stops (the same plan, D8). */
+const IDLE_CUTS = 2;
 /** The plan's own usage windows: a run waits for their reset by itself, once (D7). A spend limit is never waited out. */
 const WAITED = ['five_hour', 'seven_day'];
 const CONTEXT_EXCEEDED = 'model_context_window_exceeded';
@@ -185,6 +189,34 @@ function onward(run, seen) {
 }
 
 /**
+ * A hand-off that the cockpit asked for inside a phase (plan
+ * 2026-12-20-2304-handoff-in-time, D4, D8): it goes on with a commit or a file
+ * written, and once with neither. It is no hand-off "that finished no phase":
+ * the run counts the cuts of each phase instead. In Verify it is one of its three.
+ */
+function cut(run, seen) {
+  const hasWork = seen.head !== run.head || seen.phasesDone > run.phasesDone || seen.hasWritten === true;
+  const idle = hasWork ? undefined : (run.idle ?? 0) + 1;
+  if (idle >= IDLE_CUTS) return { act: 'stop', kind: 'progress', why: 'idle' };
+  if (seen.isBuilt) {
+    const step = onward(run, seen);
+    return step.act === 'relay' ? withoutUnset({ ...step, isCut: true, idle }) : step;
+  }
+  const phase = seen.phase ?? null;
+  const n = run.cuts?.phase === phase ? run.cuts.n + 1 : 1;
+  if (phase !== null && n >= CUT_SESSIONS) return { act: 'stop', kind: 'progress', why: 'cuts', phase };
+  return withoutUnset({ act: 'relay', isCut: true, still: seen.phasesDone > run.phasesDone ? undefined : run.still, idle, cuts: phase === null ? undefined : { phase, n } });
+}
+
+// A hand-off goes on with a complete note (D8): told once what it lacks, a session that leaves it so again stops the run, but for a branch or a commit that is not there.
+function withNote(run, seen, step) {
+  const lacks = seen.lacks ?? null;
+  if (step.act !== 'relay' || lacks === null) return step;
+  if (run.mended !== true) return { act: 'mend' };
+  return lacks.isSoft ? step : { act: 'stop', kind: 'note', reason: cutText(lacks.words, REASON) };
+}
+
+/**
  * What follows a main turn that ended, the session idle (D4): the first rule
  * that fits. `seen` is the turn's ending and what stands beside the plan.
  */
@@ -204,12 +236,14 @@ export function decide(run, seen) {
     return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
   }
   const { stop, isHanded } = endOf(seen.answer);
-  if (stop !== null) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stop) || 'it gave no reason', REASON) };
+  if (stop !== null) return { act: 'stop', kind: 'session', reason: cutText(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
   if (isHanded) {
-    const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
+    // Told to stop inside a phase that is still in hand, or inside Verify, and not after all at a phase's end.
+    const isCut = seen.isCut === true && (seen.isBuilt ? seen.phasesDone === run.phasesDone : (seen.phase ?? null) !== null);
+    const isOnward = seen.isNoteFresh && (isCut || seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
-    return onward(run, seen);
+    return withNote(run, seen, isCut ? cut(run, seen) : onward(run, seen));
   }
   if (isFull) return contextStop(run);
   if (seen.isOwnerTurn) return { act: 'wait' };
@@ -217,8 +251,21 @@ export function decide(run, seen) {
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, retries: 0, nudged: false };
-const without = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, phase: undefined, retries: 0, nudged: false };
+const withoutUnset = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+
+/**
+ * What a hand-off leaves in the record of the counts (plan
+ * 2026-12-20-2304-handoff-in-time, D8): a phase's cuts stay until it is done,
+ * and `cutFiles` goes unless the next hand-off is a cut too.
+ */
+export const relayed = (run, step) => ({
+  still: step.still,
+  after: step.after,
+  idle: step.idle,
+  cuts: step.cuts ?? (step.still === undefined ? undefined : run.cuts),
+  cutFiles: step.isCut === true ? run.cutFiles : undefined,
+});
 
 /**
  * The record after a step: decide's, or the owner's `fresh`, `here` and
@@ -229,31 +276,33 @@ export function advance(run, step, now, at = {}) {
   const base = at.phasesDone === undefined ? {} : { phasesDone: at.phasesDone, head: at.head };
   const stamped = { ...run, stampedAt: now, ...base };
   const joined = () => [...run.sessions, { id: at.session, startedAt: now }];
-  if (step.act === 'finish') return without({ ...stamped, ...RUNNING, state: 'finished' });
+  if (step.act === 'finish') return withoutUnset({ ...stamped, ...RUNNING, state: 'finished' });
   if (step.act === 'stop') {
     const { act, ...why } = step;
     // A stop the cockpit carries on by itself knows when it was made, and a wait the session that stamps it (D6, D7); a full context, that it was renewed (D8).
     const auto = step.auto === true ? { stoppedAt: now, ...(step.kind === 'limit' ? { waitsIn: run.owner } : {}), ...(step.kind === 'context' ? { renewed: true } : {}) } : {};
     // Your own stop drops the plan that was to follow it (D2).
-    return without({ ...stamped, ...RUNNING, state: 'stopped', ...why, ...auto, ...(step.kind === 'owner' ? { then: undefined } : {}) });
+    return withoutUnset({ ...stamped, ...RUNNING, state: 'stopped', ...why, ...auto, ...(step.kind === 'owner' ? { then: undefined } : {}) });
   }
-  if (step.act === 'wait') return without({ ...stamped, ...RUNNING, state: 'waiting', waitingFor: 'you' });
+  if (step.act === 'wait') return withoutUnset({ ...stamped, ...RUNNING, state: 'waiting', waitingFor: 'you' });
   if (step.act === 'retry') return { ...stamped, retries: run.retries + 1 };
   // A nudge also ends a wait for the owner: their Go on sends it (D6).
-  if (step.act === 'nudge') return without({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, nudged: true });
-  if (step.act === 'relay') return without({ ...stamped, ...RUNNING, owner: at.session, sessions: joined(), still: step.still, after: step.after, renewed: undefined });
+  if (step.act === 'nudge') return withoutUnset({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, nudged: true });
+  // Told once what its note lacks, a session is told no second time (plan 2026-12-20-2304-handoff-in-time, D8).
+  if (step.act === 'mend') return withoutUnset({ ...stamped, state: 'running', waitingFor: undefined, retries: 0, mended: true });
+  if (step.act === 'relay') return withoutUnset({ ...stamped, ...RUNNING, ...relayed(run, step), owner: at.session, sessions: joined(), renewed: undefined, mended: undefined });
   // The owner's Go on: they have looked, so the counts of sessions with nothing done start again (D8b). The cockpit's own keeps them.
-  const looked = step.isAuto === true ? {} : { still: undefined, after: undefined, renewed: undefined };
+  const looked = step.isAuto === true ? {} : { still: undefined, after: undefined, idle: undefined, cuts: undefined, renewed: undefined };
   if (step.act === 'fresh') {
     const cap = run.kind === 'cap' ? run.cap + MORE_SESSIONS : run.cap;
     // A limit is taken up once: the record keeps its reset through the run (D7).
     const taken = step.isAuto === true && run.kind === 'limit' && typeof run.resetsAt === 'number' ? { takenUp: run.resetsAt } : {};
-    return without({ ...stamped, ...RUNNING, ...looked, ...taken, owner: at.session, sessions: joined(), cap });
+    return withoutUnset({ ...stamped, ...RUNNING, ...looked, ...taken, owner: at.session, sessions: joined(), cap, mended: undefined });
   }
-  return without({ ...stamped, ...RUNNING, ...(step.act === 'here' ? looked : {}) });
+  return withoutUnset({ ...stamped, ...RUNNING, ...(step.act === 'here' ? { ...looked, mended: undefined } : {}) });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'closed', 'cleared', 'cockpit', 'moved'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'note', 'closed', 'cleared', 'cockpit', 'moved'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -283,6 +332,9 @@ function ownersLine(files, left = []) {
 }
 
 const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
+
+/** Whether a changed path is one of these, or in a folder of them. */
+export const isPathIn = (path, files) => files.some(one => one === path || isIn(path, one));
 
 /** What is uncommitted `now` and the record names neither as its session's nor as the owner's. */
 export function unknownFiles(run, now) {
@@ -346,6 +398,7 @@ export function freshPrompt(run, note, isClean = false) {
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
   }
+  if (run.cutFiles !== undefined) rows.push(...cutRows(run));
   // Taken back from aside, its own commits end where it was set aside (D2).
   const { back } = run;
   if (run.state === 'stopped' && !isClean) {
@@ -361,6 +414,20 @@ export function freshPrompt(run, note, isClean = false) {
   // The owner's Go on after a stop the session asked for: what it asked is done. Its words stay out, as all the model wrote (D2).
   if (run.state === 'stopped' && run.kind === 'session') rows.push(SESSION_DONE);
   return rows.join('\n');
+}
+
+const listed = files => `${files.slice(0, FILES).map(withoutControls).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`;
+
+// What a session that starts inside a phase hears (plan 2026-12-20-2304-handoff-in-time, D8): the owner's files stand above.
+function cutRows({ state, cutFiles: { phase, ours, unknown } }) {
+  const notKnown =
+    unknown.length === 0
+      ? []
+      : [`Uncommitted too, and not known whose: ${listed(unknown)}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`];
+  // A later session of the run stopped since: what it left is told below.
+  if (state === 'stopped') return notKnown;
+  const start = `You start inside ${phase === null ? 'Verify' : `phase ${phase}`}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`;
+  return [`${start} ${ours.length === 0 ? 'It left no uncommitted file that is surely its own.' : `Its uncommitted files: ${listed(ours)}.`}`, ...notKnown];
 }
 
 const SESSION_DONE = "The owner went on after the stop this run's last session asked for: what it asked of them is done.";
@@ -575,13 +642,15 @@ const STOPS = {
 };
 
 // Which progress stop it was (D5).
-const PROGRESS = { still: 'two sessions in a row finished no phase', verify: 'Verify handed off three times without its report' };
+const PROGRESS = { still: 'two sessions in a row finished no phase', verify: 'Verify handed off three times without its report', idle: 'two sessions in a row stopped inside a phase and wrote nothing' };
 
 const limitName = run => LIMITS[run.limit] ?? 'usage limit';
 
 /** Why a run stopped, in one line; a limit counts down to its reset. */
 export function stopWords(run, now) {
   if (run.kind === 'session') return run.reason;
+  if (run.kind === 'note') return `its handoff note lacks ${run.reason}`;
+  if (run.kind === 'progress' && run.why === 'cuts') return `phase ${run.phase} filled three sessions`;
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
   const name = limitName(run);
@@ -658,7 +727,7 @@ export function statusText(run, choices, now, retryAt = null, then = null, waits
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
   if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
-  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
+  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cutText(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   // To the next full minute: what it says is the latest.
   if (waits !== null) return `dforge auto run waits for ${waits.what} · goes on by ${clockWords(Math.ceil(waits.by / 60_000) * 60_000, now)} at the latest`;

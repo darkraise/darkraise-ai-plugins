@@ -1,0 +1,41 @@
+/** One thing a note lacks: `words` as the cockpit shows it, `detail` as the session is told it. `isSoft`: it alone stops no run. */
+export type NoteGap = { kind: 'where' | 'resume' | 'file' | 'plan' | 'next'; words: string; detail: string; isSoft?: true }
+export type NoteFacts = {
+  root: string
+  /** Null on a detached head, undefined outside Git. */
+  branch: string | null | undefined
+  /** Null with no commit yet. */
+  head: string | null
+  /** The note's path from the root, and its plan's; null for work with no plan. */
+  note: string
+  plan: string | null
+  /** The plan's text: its Log may list the owner's files. */
+  planText?: string
+  /** What is uncommitted; null when Git cannot be read. */
+  changes: readonly string[] | null
+  ownerFiles?: readonly string[]
+}
+export function noteLacks(text: string, facts: NoteFacts): NoteGap[] | null
+export function lacksWords(gaps: readonly NoteGap[]): string
+export function lacksRows(gaps: readonly NoteGap[]): string
+export function runLacks(gaps: readonly NoteGap[] | null): { words: string; isSoft: boolean } | null
+export function mendPrompt(note: string, gaps: readonly NoteGap[]): string
+
+/** One plan's phases by number, the tokens each took over all its sessions. */
+export type PlanSizes = { plan: string; phases: Record<string, { tokens: number; done?: true }> }
+export function sizesFrom(stored: unknown): PlanSizes[]
+export function withPhase(stored: unknown, phase: { plan: string; n: number; tokens: number; isDone: boolean }): PlanSizes[]
+export function phaseSizes(stored: unknown): { count: number; middle: number; largest: number } | null
+export function largestPhase(stored: unknown, plan: string): number
+export function sizesWords(stored: unknown, window: number | null | undefined): string | null
+
+/** `plan`: the title of the one the session is on; `others`: those in flight here when it is on none. `isAttended`: someone is at the prompt. */
+export type Told = { tokens: number; line: number; plan: string | null; isVerify?: boolean; others?: readonly string[]; isTerminal: boolean; isAttended: boolean }
+export function budgetWords(told: Told): string
+export function secondWords(told: Told): string
+type Size = { tokens: number; largest: number; line: number }
+export function isNextTooBig(size: Size): boolean
+export function phaseEndWords(size: Size): string
+export function compactedWords(paths: { plan?: string | null; note?: string | null; design?: string | null }): string | null
+export function transcriptWords(path: string): string
+export function groupFiles(changes: readonly string[], known: { ownerFiles: readonly string[]; written: readonly string[]; before: readonly string[] }): { ours: string[]; unknown: string[] }

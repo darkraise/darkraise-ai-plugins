@@ -1,0 +1,282 @@
+// The handoff that comes in time (plan 2026-12-20-2304-handoff-in-time): what a
+// session is told and when, what its note must hold, how big phases were, and
+// whose the uncommitted files are. Pure: the mod hands in what it read.
+import { kTokens, withoutControls } from './meter.mjs';
+import { fieldAt, folderKey, parseHandoff, section, whereOf } from './model.mjs';
+import { isPathIn, ownerFilesOf } from './run.mjs';
+
+const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
+const clean = text => String(withoutControls(text));
+const textLines = text => String(text ?? '').split(/\r?\n/);
+
+// ---- D7: when a note is complete ----
+
+const isGlob = token => token.includes('*') && token.includes('/');
+const globPattern = token => new RegExp(`^${token.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*+/g, '.*')}$`);
+
+// `a/{b,c}.mjs` as a hand shortens it: each of the names it stands for.
+function unbraced(token) {
+  const found = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(token);
+  return found === null ? [token] : found[2].split(',').map(one => `${found[1]}${one.trim()}${found[3]}`);
+}
+
+/**
+ * The paths a note's text names, from the checkout's `root`: whole ones, the
+ * folders, and the ends of paths by their file name.
+ */
+function namesIn(text, root) {
+  const base = folderKey(root);
+  const fromRoot = path => (folderKey(path.slice(0, base.length)) === base && path[base.length] === '/' ? path.slice(base.length + 1) : path);
+  const bare = token => fromRoot(token.replace(/^[[*_]+(?=[\w.@/])|[\].:!?*_]+$/g, '').replace(/:\d+(?:-\d+)?$/, '')).replace(/^(?:\.\/)+/, '');
+  const paths = new Set();
+  const folders = new Set();
+  const ends = new Map();
+  const globs = [];
+  const take = (given, isQuoted) => {
+    // A glob keeps its last star, which is no bold.
+    if (isGlob(given)) globs.push(globPattern(fromRoot(given.replace(/^\*\*(?=\w)/, '').replace(/^(?:\.\/)+/, '').replace(/[.,:;]+$/, ''))));
+    const token = bare(given);
+    if (token === '') return;
+    const path = token.replace(/\/+$/, '');
+    paths.add(path);
+    // A word alone is a folder only where it is written as one.
+    if (isQuoted || token.includes('/')) folders.add(path);
+    const tail = path.replace(/^(?:…|\.\.\.)\/?/, '');
+    const name = tail.slice(tail.lastIndexOf('/') + 1);
+    ends.set(name, [...(ends.get(name) ?? []), tail]);
+  };
+  const all = String(text).replace(/\\/g, '/');
+  for (const [, code] of all.matchAll(/`([^`\n]+)`/g)) for (const one of unbraced(code.trim())) take(one, true);
+  for (const word of all.split(/[\s`"'“”‘’(),;<>|]+/)) take(word, false);
+  return { all, paths, folders, ends, globs };
+}
+
+// Whether the note names a changed path: whole, by a folder it is in, or by a file name no other changed file has.
+function isNamed(path, names, count) {
+  const whole = path.replace(/\/+$/, '');
+  if (names.paths.has(whole)) return true;
+  // `view.gd.uid`, `a.png.meta`: what an engine keeps beside a file goes with it.
+  const beside = /^(.+\.[^./]+)\.[^./]+$/.exec(whole)?.[1];
+  if (beside !== undefined && names.paths.has(beside)) return true;
+  for (let at = whole.lastIndexOf('/'); at > 0; at = whole.lastIndexOf('/', at - 1)) if (names.folders.has(whole.slice(0, at))) return true;
+  if (names.globs.some(one => one.test(whole))) return true;
+  // Git names a new folder, not what it holds: a file named in it names it.
+  if (path.endsWith('/') && [...names.paths].some(one => one.startsWith(path))) return true;
+  // A space or a bracket in it: no word of the text is the whole path.
+  if (/[\s"'“”‘’(),;<>|{}]/.test(whole) && names.all.includes(whole)) return true;
+  const name = whole.slice(whole.lastIndexOf('/') + 1);
+  if (count.get(name) !== 1) return false;
+  // `other/run.mjs` is another file of that name.
+  return (names.ends.get(name) ?? []).some(tail => whole === tail || whole.endsWith(`/${tail}`));
+}
+
+const isTold = text => typeof text === 'string' && text.trim() !== '';
+
+/**
+ * What the note's `text` lacks (D7), in the order the note has it; none for a
+ * complete one, null when Git could not be read. `facts`: the checkout's
+ * `root`, its `branch` (null on a detached head, undefined outside Git) and
+ * `head` (null with no commit); the `note`'s and the `plan`'s paths from the
+ * root, the plan null for none, and the `planText` whose Log may list the owner's files; what is uncommitted, `changes`, null when it
+ * cannot be read; and the `ownerFiles` a run lists. `isSoft`: a branch or a
+ * commit that is not there, which alone stops no run.
+ */
+export function noteLacks(text, { root, branch, head, note, plan, planText = '', changes, ownerFiles = [] }) {
+  const isGit = branch !== undefined;
+  if (isGit && changes === null) return null;
+  const gaps = [];
+  const where = whereOf(text);
+  const here = `${slashed(root)}${isGit ? ` · ${branch ?? 'detached'}${head === null ? '' : ` · ${head.slice(0, 7)}`}` : ''}`;
+  const line = `its \`**Where:**\` line, which has to be: \`**Where:** ${clean(here)}\``;
+  const lack = (words, isSoft = false) => gaps.push({ kind: 'where', words, detail: line, ...(isSoft ? { isSoft: true } : {}) });
+  if (where.folder === null) lack('the folder');
+  else if (folderKey(where.folder) !== folderKey(root)) lack('the right folder');
+  if (isGit) {
+    if (where.branch === null && !where.isDetached) lack('the branch', true);
+    else if (where.branch !== branch) lack('the right branch');
+    if (head !== null) {
+      if (where.commit === null) lack('the commit', true);
+      else if (!head.toLowerCase().startsWith(where.commit.toLowerCase())) lack('the right commit');
+    }
+    if (!/^(?:[-*]\s+)?\*\*Resume:?\*\*:?\s*\S/im.test(text)) gaps.push({ kind: 'resume', words: 'the Resume line', detail: "its `**Resume:**` line, as dforge:handoff's note.md has it" });
+    const folder = note.slice(0, note.lastIndexOf('/') + 1);
+    // The work's own files are the note's to point at, not to list.
+    const own = plan ?? (/^docs\/dforge\/work\/[^/]+\/$/.test(folder) ? `${folder}plan.md` : null);
+    const files = (own === null ? changes : ownerFilesOf(changes.map(path => ({ path })), own)).filter(path => path !== note && !isPathIn(path, ownerFiles));
+    const count = new Map();
+    for (const path of files) {
+      const name = path.replace(/\/+$/, '').split('/').at(-1);
+      count.set(name, (count.get(name) ?? 0) + 1);
+    }
+    // An attended build lists the owner's files in the plan's Log, and the note points at the plan.
+    const names = namesIn([text, ...textLines(planText).filter(line => /Owner's files:/i.test(line))].join('\n'), root);
+    for (const path of files) if (!isNamed(path, names, count)) gaps.push({ kind: 'file', words: clean(path), detail: clean(path) });
+  }
+  const all = String(text).replace(/\\/g, '/');
+  if (plan !== null) {
+    const isBeside = plan.slice(0, plan.lastIndexOf('/')) === note.slice(0, note.lastIndexOf('/')) && /(^|[\s`"'([])plan\.md\b/.test(all);
+    if (!all.includes(plan) && !isBeside) gaps.push({ kind: 'plan', words: 'the plan', detail: `the plan's path: ${clean(plan)}` });
+  } else if (!/\bdesign\.md\b/.test(all) && !hasAsks(text)) {
+    gaps.push({ kind: 'plan', words: 'the asks', detail: "the work's design.md by its path, or the asks in the owner's words under `## Asked`" });
+  }
+  if (!isTold(parseHandoff(text)?.step)) gaps.push({ kind: 'next', words: 'the next step', detail: 'the next step: the first item under `## Next`' });
+  return gaps;
+}
+
+function hasAsks(text) {
+  const rows = textLines(text);
+  return (section(rows, 'Asked') ?? []).some(isTold) || isTold(fieldAt(rows, 'Asked')?.value);
+}
+
+const SHOWN = 3;
+/** What a note lacks, as the cockpit shows it: three at most, and how many more (UX-3). */
+export function lacksWords(gaps) {
+  const words = [...new Set(gaps.map(one => one.words))];
+  return words.length <= SHOWN ? words.join(', ') : `${words.slice(0, SHOWN).join(', ')}, +${words.length - SHOWN} more`;
+}
+
+const FILES = 100;
+/** All a note lacks, a row each, for the session that writes it. */
+export function lacksRows(gaps) {
+  const files = gaps.filter(one => one.kind === 'file').map(one => one.words);
+  const named = files.length === 0 ? [] : [`- uncommitted files it does not name, by path or by folder, with whose they are: ${files.slice(0, FILES).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`];
+  const rows = kind => [...new Set(gaps.filter(one => one.kind === kind).map(one => `- ${one.detail}`))];
+  return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next')].join('\n');
+}
+
+/** A note's gaps as the run's table takes them (D8): its words, and whether the run may go on without them; null for none, or with no reading. */
+export const runLacks = gaps => (gaps === null || gaps.length === 0 ? null : { words: lacksWords(gaps.some(one => !one.isSoft) ? gaps.filter(one => !one.isSoft) : gaps), isSoft: gaps.every(one => one.isSoft === true) });
+
+/** What an auto run's session is told, once, of the note it handed off with (D8). */
+export function mendPrompt(note, gaps) {
+  return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`;
+}
+
+// ---- D1: how big the phases were ----
+
+/** For how many plans of a checkout the sizes are kept. */
+const SIZED_PLANS = 20;
+const isTokens = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/** The kept sizes of one checkout's plans, checked: the last one built is last. */
+export function sizesFrom(stored) {
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .filter(one => typeof one?.plan === 'string' && one.phases !== null && typeof one.phases === 'object' && !Array.isArray(one.phases))
+    .map(({ plan, phases }) => ({
+      plan,
+      phases: Object.fromEntries(Object.entries(phases).filter(([n, size]) => /^\d+$/.test(n) && isTokens(size?.tokens)).map(([n, size]) => [n, { tokens: size.tokens, ...(size.done === true ? { done: true } : {}) }])),
+    }))
+    .slice(-SIZED_PLANS);
+}
+
+/** The kept sizes with `tokens` more for a plan's phase `n`: a phase built over several sessions has the sum of them. */
+export function withPhase(stored, { plan, n, tokens, isDone }) {
+  const kept = sizesFrom(stored);
+  const before = kept.find(one => one.plan === plan) ?? { plan, phases: {} };
+  const old = before.phases[n];
+  const sum = (old?.tokens ?? 0) + (isTokens(tokens) ? Math.round(tokens) : 0);
+  if (sum === 0) return kept;
+  const size = { tokens: sum, ...(isDone || old?.done ? { done: true } : {}) };
+  return [...kept.filter(one => one.plan !== plan), { plan, phases: { ...before.phases, [n]: size } }].slice(-SIZED_PLANS);
+}
+
+const doneSizes = entry => Object.values(entry?.phases ?? {}).filter(one => one.done === true).map(one => one.tokens);
+
+/** The middle and the largest size of the phases built in a checkout; null with none. */
+export function phaseSizes(stored) {
+  const sizes = sizesFrom(stored).flatMap(doneSizes).sort((a, b) => a - b);
+  if (sizes.length === 0) return null;
+  const half = sizes.length >> 1;
+  return { count: sizes.length, middle: sizes.length % 2 === 1 ? sizes[half] : Math.round((sizes[half - 1] + sizes[half]) / 2), largest: sizes.at(-1) };
+}
+
+/** The largest phase of this plan so far (D5); 0 with none done. */
+export const largestPhase = (stored, plan) => Math.max(0, ...doneSizes(sizesFrom(stored).find(one => one.plan === plan)));
+
+/** What the planner is told of the phases built here, with dforge:planning; null with none. */
+export function sizesWords(stored, window) {
+  const sizes = phaseSizes(stored);
+  if (sizes === null) return null;
+  const share = isTokens(window) ? ` (15% of this window is ${kTokens(window * 0.15)})` : '';
+  return `dforge: the ${sizes.count === 1 ? 'one phase' : `last ${sizes.count} phases`} built in this checkout took ${kTokens(sizes.middle)} tokens in the middle and ${kTokens(sizes.largest)} at most${share}. Size this plan's phases with that in mind.`;
+}
+
+// ---- D3 to D5, D10: what a session is told ----
+
+const pastWords = (tokens, line) => `(${kTokens(tokens)} of ${kTokens(line)})`;
+const NOTE_DUE = "When you write the note, dforge:handoff's note.md has what it holds.";
+
+// How a session on no plan passes the word on: it never hands off by itself.
+const duePlain = ({ isTerminal, isAttended }) =>
+  isTerminal && isAttended
+    ? 'finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
+    : 'finish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.';
+
+const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : titles.length === 2 ? `"${clean(titles[0])}" or "${clean(titles[1])}"` : `one of the ${titles.length} plans in flight here`);
+
+/**
+ * What a session is told once past the budget (D3). `plan`: the title of the
+ * one it is on, null for none; `others`: the titles of those in flight here
+ * when it is on none; `isVerify`: every phase of its plan is built.
+ */
+export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
+  const past = `dforge: the context is past the handoff budget ${pastWords(tokens, line)}.`;
+  const finish = isVerify ? 'Finish the step of Verify in hand, commit its fixes' : 'Finish the phase in hand, commit it';
+  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop. ${NOTE_DUE}`;
+  const plain = duePlain({ isTerminal, isAttended });
+  if (others.length === 0) return `${past} ${plain[0].toUpperCase()}${plain.slice(1)}`;
+  return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${plain}`;
+}
+
+/** What it is told at the budget plus 10% of the window (D4): a build stops inside its phase. */
+export function secondWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
+  const past = `dforge: the context is far past the handoff budget ${pastWords(tokens, line)}.`;
+  const stop = isVerify
+    ? 'Stop inside Verify now: commit its fixes, name in the note the gates and the findings that are done and those that are left, run dforge:handoff and stop.'
+    : 'Stop inside the phase now, do not finish it: commit what stands on its own, leave the phase marked `(building from …)`, name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop.';
+  if (plan !== null) return `${past} ${stop}`;
+  const plain = duePlain({ isTerminal, isAttended });
+  if (others.length === 0) return `${past} Again: ${plain}`;
+  return `${past} If you are building or verifying ${plansWords(others)}: ${stop[0].toLowerCase()}${stop.slice(1)} If not, ${plain}`;
+}
+
+/** Whether a phase like the largest one so far would not fit under the budget any more (D5). */
+export const isNextTooBig = ({ tokens, largest, line }) => largest > 0 && tokens + largest > line;
+
+/** What a session is told at a phase's end then (D5). */
+export const phaseEndWords = ({ tokens, largest, line }) =>
+  `dforge: the context is at ${kTokens(tokens)} and the largest phase of this plan so far took ${kTokens(largest)}: one more like it would pass the handoff budget (${kTokens(line)}). Commit this phase, start no other, run dforge:handoff and stop. ${NOTE_DUE}`;
+
+/** What a session is told after a compaction it did not ask dforge for (D10), by the paths of what it was on; null with none. */
+export function compactedWords({ plan = null, note = null, design = null }) {
+  const files = [plan === null ? null : `the plan ${clean(plan)}`, note === null ? null : `the handoff note ${clean(note)}`, design === null ? null : `the design ${clean(design)}`].filter(Boolean);
+  return files.length === 0 ? null : `dforge: this conversation was compacted. Before you go on, read again what it was on: ${files.join(', ')}.`;
+}
+
+/** The old conversation's transcript, for the note (D9). */
+export const transcriptWords = path => `This conversation's transcript, for the note: ${clean(slashed(path))}`;
+
+// ---- D8: whose the uncommitted files are, at a cut ----
+
+/**
+ * The uncommitted files that are not the owner's, at a hand-off inside a
+ * phase: `ours`, what a Write or an Edit of this session changed (`written`)
+ * and what the run's session before it left (`before`); `unknown`, every other.
+ * A new folder Git names whole is nobody's for certain: only the files the
+ * session wrote in it are its own.
+ */
+export function groupFiles(changes, { ownerFiles, written, before }) {
+  const known = [...written, ...before];
+  const ours = [];
+  const unknown = [];
+  for (const path of changes) {
+    if (isPathIn(path, ownerFiles)) continue;
+    if (isPathIn(path, known)) ours.push(path);
+    else {
+      if (path.endsWith('/')) ours.push(...new Set(known.filter(one => one.startsWith(path))));
+      unknown.push(path);
+    }
+  }
+  return { ours, unknown };
+}
