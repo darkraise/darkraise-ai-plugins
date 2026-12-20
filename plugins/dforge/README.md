@@ -177,7 +177,8 @@ On Claude Code, dforge has a pane over the work in hand. It only reads, except
 for a [Resume](#resume) you press, an [auto run](#auto-run) you start and [three things it does by
 itself](#long-waits) while the session waits: it keeps the prompt cache, it has
 the session hand off when you leave a question open, and it holds a shell in the
-foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds.
+foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds
+and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings. By default it opens at every session start; below 144 columns it
 waits until the terminal is wide enough or you open it.
@@ -200,8 +201,9 @@ seconds. With several, the three that wait longest get a row each. It shows with
 every card folded, and not while Claude Code asks you something. A command goes
 by the description given with it, else by its program and first words, as in
 `gh run watch`; that is drawn and never stored. What only watches, such as the comments on an
-artifact, is no work: it has a dim `watching` row of its own, and neither the
-wake-ups below nor an auto run wait for it.
+artifact or a command you were told [runs on](#what-is-left-running), is no work: it
+has a dim `watching` row of its own, and neither the wake-ups below nor an auto
+run wait for it.
 
 The header names the version of dforge that is loaded: after an update, the new
 one shows once the plugins are reloaded.
@@ -325,6 +327,22 @@ switch.
 - **Its commands end.** A judge's command in the background, or one that asks for
   more than two minutes, is refused. One that reaches its limit is stopped at
   once, and the judge is told.
+
+### What is left running
+
+When a session ends its turn with a hand-off, an `Auto run stopped:` line or a
+report, and commands it started still run, the cockpit holds that end once and
+gives the session their list. It stops them, or names one that has to run on in a
+line `Stays: <id> — <why>`; what no line names the cockpit stops, and a `dforge:`
+line says which ran on and which were stopped. When a `Stays:` line names nothing on
+the list, nothing is stopped. The first answer stays the one that counts, also
+through a turn that the end of an agent's command starts; your prompt, your Escape
+and a stop line take its place.
+
+A command that runs on is watched and no more: it holds back no next step and no
+Resume, and is not asked about again. One that no call of this conversation, or of
+this auto run, started is never listed and never stopped: another session's, or one
+you started yourself.
 
 ### Auto run
 

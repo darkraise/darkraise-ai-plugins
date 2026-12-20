@@ -284,3 +284,8 @@ test('leftover: the rows the owner reads', () => {
   assert.deepEqual(rows('Stays: b77 — x\nStays: server — x'), ['nothing was stopped: "Stays: server" names nothing on the list', 'left running: gh run watch, npm test, vite (x)']);
   assert.deepEqual(leftoverRows({ kept: [], stopped: [], unknown: [] }), []);
 });
+
+test('leftover: what the first answer named runs on too, and a name of its that fits nothing counts for nothing', () => {
+  const { kept, stopped, unknown } = settleLeftover(LEFT, 'Stays: vite — you use it', 'Stays: bsa6k8nt7 — it waits for CI\nStays: the old server — x\n\nContinue from D:/r/handoff.md: go on.');
+  assert.deepEqual([kept.map(one => [one.id, one.why]), stopped.map(one => one.id), unknown], [[['bsa6k8nt7', 'it waits for CI'], ['b77', 'you use it']], ['bj8o5nge1'], []]);
+});

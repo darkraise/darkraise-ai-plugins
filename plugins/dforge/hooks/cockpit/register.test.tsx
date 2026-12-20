@@ -412,7 +412,7 @@ function world(on: any, given: Given = {}): World {
     act?.()
   }
   // A command in the background answers at once, and every one by `shellAnswer`; any other is open until the test ends it.
-  for (const tool of ['Bash', 'PowerShell', 'Agent']) {
+  for (const tool of ['Bash', 'PowerShell', 'Agent', 'Monitor']) {
     on('tool.run', { tool }, (_: unknown, e: any) => {
       w.ran.push({ tool, timeout: e.timeout })
       runs()
@@ -2439,8 +2439,11 @@ test('waiting: a background shell shows between turns with a time that moves, an
   await mainStep($)
   await w.clock.advance(1000)
   expect(await waitText(pane)).toEqual([])
-  // Cut short before it says what is left: what ran before may be over.
+  // Cut short before it says what is left: what ran before still does, until its end is heard (plan 2026-12-20-1946-cockpit-bugs, D7).
   await turnEnd($, { ...TURN, reason: 'aborted', isAborted: true })
+  await w.clock.advance(1000)
+  expect(await waitText(pane)).toEqual(['◷ waiting 45s · shell: npm test'])
+  await taskEnds($, 'b1')
   await w.clock.advance(1000)
   expect(await waitText(pane)).toEqual([])
 })
@@ -8327,4 +8330,361 @@ test('name: a call in the foreground is named so too', async ($, on) => {
   expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: gh run watch'])
   w.finish[CI_WATCH]!()
   await bare
+})
+
+// ---- What is left running at a hand-off, a stop or a report (plan 2026-12-20-1946-cockpit-bugs, D7) ----
+
+const GATE = described('b1', 'Run the gate', 'npm test')
+const DEV = described('b2', 'Serve the app', 'npm run dev')
+/** A call that leaves a command running, its id the task's: the main session's, or an agent's. */
+async function starts($: any, w: World, task: { id: string }, agentId?: string) {
+  const answer = w.shellAnswer
+  w.shellAnswer = null
+  await $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: task.id, run_in_background: true, ...(agentId === undefined ? {} : { agentId }) })
+  w.shellAnswer = answer
+}
+/** The end of a main turn as the engine asks for it: what the mod holds it with, undefined when it lets it end. */
+const stopsWith = async ($: any, tasks: unknown[], said: string) => ((await $.classic.Stop({ stop_hook_active: false, background_tasks: tasks, last_assistant_message: said } as any)) as any)?.block
+/** A turn whose end may be held once: `first` is its answer, `second` what it says to the list. The first block, and the second's. */
+async function heldTurn($: any, w: World, tasks: unknown[], first: string, second: string, { reason = 'answer', after = tasks }: { reason?: string; after?: unknown[] } = {}): Promise<(string | undefined)[]> {
+  const blocks = [await stopsWith($, tasks, first)]
+  if (blocks[0] !== undefined) {
+    await mainStep($)
+    if (reason === 'answer') blocks.push(await stopsWith($, after, second))
+  }
+  await turnEnd($, { ...TURN, answer: blocks[0] === undefined ? first : second, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  return blocks
+}
+/** A turn of the run that builds and starts each of `tasks`, then ends as heldTurn says. */
+async function heldRunTurn($: any, w: World, tasks: { id: string }[], first: string, second: string, over: { reason?: string; after?: unknown[] } = {}) {
+  await says($, w, 'busy')
+  await mainStep($)
+  for (const one of tasks) await starts($, w, one)
+  builds(w)
+  return heldTurn($, w, tasks, first, second, over)
+}
+/** A turn that the end of a stopped command's agent starts. */
+async function wokenTurn($: any, w: World, answer: string, reason = 'answer') {
+  await says($, w, 'busy')
+  await $.prompt.submit({ text: 'an agent ended', origin: { kind: 'task-notification' } } as any)
+  await mainStep($)
+  await stopsWith($, [], answer)
+  await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(10_000)
+}
+const STOPPED_LINE = 'Built.\n\nAuto run stopped: the key is the owner\'s.'
+const listOf = (...names: string[]) => `dforge: these commands of yours still run in the background:\n${names.map(name => `- ${name} · 0s`).join('\n')}\n`
+
+test('leftover: at a hand-off of the run the command named runs on, the other is stopped and said, and the next session begins within a minute', async ($, on) => {
+  const w = await started($, on)
+  const [list, again] = await heldRunTurn($, w, [GATE, DEV], READY, 'Stays: b1 — it waits for CI')
+  expect([list?.startsWith(listOf('b1 · Run the gate', 'b2 · Serve the app')), again]).toEqual([true, undefined])
+  expect([w.killed, w.logs.filter(one => /running/.test(one))]).toEqual([['b2'], ['stopped what was left running: Serve the app', 'left running: Run the gate (it waits for CI)']])
+  expect([w.clears, prompts(w).at(-1), record(w).state]).toEqual([2, NEXT_PROMPT, 'running'])
+})
+
+test('leftover: a command of another session, or that no call was heard for, is neither listed nor stopped', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  expect(await heldTurn($, w, [GATE], READY, '')).toEqual([undefined])
+  expect([w.killed, w.clears]).toEqual([[], 1])
+  await says($, w, 'busy')
+  await mainStep($)
+  await starts($, w, DEV)
+  const [list] = await heldTurn($, w, [GATE, DEV], READY, 'Nothing has to run on.')
+  expect([list?.startsWith(listOf('b2 · Serve the app')), w.killed]).toEqual([true, ['b2']])
+})
+
+test('leftover: the list comes once a turn, and not for one that ends with neither a hand-off, a stop nor a report', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await starts($, w, GATE)
+  expect(await heldTurn($, w, [GATE], 'The gate runs.', '')).toEqual([undefined])
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  const [list, again] = await heldTurn($, w, [GATE], READY, READY)
+  expect([list === undefined, again, w.killed, w.clears]).toEqual([false, undefined, ['b1'], 2])
+})
+
+test('leftover: what the hand-off itself names runs on with no list', async ($, on) => {
+  const w = await started($, on)
+  expect(await heldRunTurn($, w, [GATE], READY.replace('\n\n', '\n\nStays: b1 — it waits for CI\n\n'), '')).toEqual([undefined])
+  expect([w.killed, w.logs.filter(one => /running/.test(one)), w.clears]).toEqual([[], ['left running: Run the gate (it waits for CI)'], 2])
+})
+
+test('leftover: what the hand-off names and what the second answer names both run on, the rest is stopped', async ($, on) => {
+  const w = await started($, on)
+  const third = described('b3', 'Render it', 'node render.mjs')
+  const [list] = await heldRunTurn($, w, [GATE, DEV, third], READY.replace('\n\n', '\n\nStays: b1 — it waits for CI\nStays: the old one — x\n\n'), 'Stays: b3 — it takes hours')
+  expect([list?.startsWith(listOf('b2 · Serve the app', 'b3 · Render it')), w.killed]).toEqual([true, ['b2']])
+})
+
+test('leftover: a second answer without the last line still hands off, with its row and its button in an attended session', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await starts($, w, GATE)
+  await heldTurn($, w, [GATE], `Handed off.\n\n\`${ROW}\``, 'The gate is not needed any more.')
+  expect([w.killed, w.said(), w.logs]).toEqual([['b1'], [GO_ON_LINE], ['stopped what was left running: Run the gate']])
+})
+
+test('leftover: a stop stays a stop, also with the prompt under it and a second answer with the prompt alone', async ($, on) => {
+  const w = await started($, on)
+  await heldRunTurn($, w, [GATE], `${STOPPED_LINE}\n\`Continue from ${NOTE}: phase 3.\``, `\`Continue from ${NOTE}: phase 3.\``)
+  expect([record(w).state, record(w).kind, record(w).reason, w.clears, w.killed]).toEqual(['stopped', 'session', "the key is the owner's.", 1, ['b1']])
+})
+
+test('leftover: a stop line in the second answer wins over a hand-off in the first', async ($, on) => {
+  const w = await started($, on)
+  await heldRunTurn($, w, [GATE], READY, STOPPED_LINE)
+  expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'session', 1])
+})
+
+/** A report written by this session with a Write, the design its next step names there too. */
+async function reports($: any, w: World) {
+  w.onRun = () => {
+    put(w, REPORT, FINISHED_REPORT, NOW + 1)
+    put(w, DESIGN, '# A list\n', NOW)
+  }
+  await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/repo/${REPORT}`, content: FINISHED_REPORT })
+}
+
+test('leftover: after a report the next-step button and the open question are there', LONG, async ($, on) => {
+  const w = await working($, on, { shellAnswer: DONE, mode: 'auto' })
+  await mainStep($)
+  await reports($, w)
+  await starts($, w, GATE)
+  const [list] = await heldTurn($, w, [GATE], VERIFIED(PLAN_NEXT, ' Shall I land it?'), 'Nothing has to run on.')
+  expect([list === undefined, w.killed]).toEqual([false, ['b1']])
+  // The question still stands: the owner is away, so the session hands off.
+  w.expiresAt = w.clock.now() + 15 * MINUTE
+  await w.clock.advance(16 * MINUTE)
+  expect(prompts(w).filter(one => one.startsWith('dforge: the owner has not answered')).length).toBe(1)
+  const pane = await paneOf($)
+  await answered($, '')
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain(PLAN_NEXT.slice(0, 20))
+})
+
+test('leftover: a report is asked about in the turn that wrote it, and not in the next', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE })
+  await mainStep($)
+  await reports($, w)
+  expect(await heldTurn($, w, [], VERIFIED(PLAN_NEXT), '')).toEqual([undefined])
+  await ownerTypes($, 'Start the server.')
+  await mainStep($)
+  await starts($, w, DEV)
+  expect(await heldTurn($, w, [DEV], 'It runs.', '')).toEqual([undefined])
+  expect(w.killed).toEqual([])
+})
+
+test('leftover: a Stays line that matches nothing stops nothing, says so, and the run goes on', async ($, on) => {
+  const w = await started($, on)
+  await heldRunTurn($, w, [GATE, DEV], READY, 'Stays: vite — you use it')
+  expect([w.killed, w.logs.filter(one => /running|stopped/.test(one)), w.clears]).toEqual([[], ['nothing was stopped: "Stays: vite" names nothing on the list', 'left running: Run the gate, Serve the app'], 2])
+})
+
+test('leftover: a kept command is like a watch: it blocks no Resume, holds no row, wakes nobody and has the watching row', LONG, async ($, on) => {
+  const w = await handsOff($, on, { ttl: '1h', life: 60 })
+  const pane = await paneOf($)
+  await answered($, '')
+  await writesNote($, w)
+  await starts($, w, GATE)
+  await heldTurn($, w, [GATE], `Handed off: ${NOTE}.\n\n\`Continue from /repo/${NOTE}\``, 'Stays: b1 — it waits for CI')
+  expect([w.said().length, await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim()]).toEqual([1, [], '◦ watching: Run the gate'])
+  await w.clock.advance(55 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  expect(await answered($, 'resume')).toStartWith('Clearing, then: ')
+})
+
+test('leftover: a kept command is not listed at the next hand-off of the run, while one the run left unheard of is', async ($, on) => {
+  const w = await started($, on)
+  await heldRunTurn($, w, [GATE], READY, 'Stays: b1 — it waits for CI')
+  expect(w.clears).toBe(2)
+  // The next session's turn starts a command and fails; the one after it hands off.
+  await says($, w, 'busy')
+  await mainStep($)
+  await starts($, w, DEV)
+  w.files[`/repo/${D1}`] = { text: BUILT(PLAN_TEXT), mtimeMs: NOW + 9999 }
+  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 40 * 86_400_000 }
+  const [list] = await heldTurn($, w, [GATE, DEV], READY, 'Nothing has to run on.')
+  expect([list?.startsWith(listOf('b2 · Serve the app')), w.killed, w.clears]).toEqual([true, ['b2'], 3])
+})
+
+test('leftover: a command that an earlier session of the run left is still the run\'s; one from before a clear of yours is not', async ($, on) => {
+  const w = await started($, on)
+  // A session whose window is full hands nothing off: its turn is not asked, and a fresh one goes on.
+  await says($, w, 'busy')
+  w.stopReason = 'model_context_window_exceeded'
+  await mainStep($)
+  await starts($, w, GATE)
+  await turnEnd($, { ...TURN, answer: '', reason: 'error' })
+  await says($, w, 'idle')
+  w.stopReason = null
+  await w.clock.advance(10_000)
+  expect(w.clears).toBe(2)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await stopsWith($, [GATE], READY)).toContain('\n- b1 · Run the gate · 10s\n')
+  await turnEnd($, { ...TURN, answer: '', reason: 'aborted', isAborted: true })
+  w.sessionId = 'mine'
+  await $.session.end({ reason: 'clear', sessionId: 'n2', resume: { id: 'n2' } } as any)
+  await mainStep($)
+  expect(await stopsWith($, [GATE], READY)).toBe(undefined)
+})
+
+/** A hand-off, a stop or a report that leaves a command of an agent's, which has answered. */
+async function agentLeaves($: any, w: World) {
+  await spawns($, w, 'a', 'Build it', 'general-purpose')
+  await starts($, w, GATE, 'a')
+  await ends($, w, 'a')
+}
+
+test('leftover: an agent\'s command that is stopped wakes a turn, and the hand-off stands through it', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await agentLeaves($, w)
+  builds(w)
+  await heldTurn($, w, [GATE], READY, 'Nothing has to run on.')
+  expect([w.killed, w.clears]).toEqual([['b1'], 1])
+  await wokenTurn($, w, 'The agent says that its command was stopped.')
+  expect([w.clears, prompts(w).at(-1), w.prompts.length]).toEqual([2, NEXT_PROMPT, 2])
+})
+
+test('leftover: with no turn woken by it the run goes on by itself within a minute', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await agentLeaves($, w)
+  builds(w)
+  await heldTurn($, w, [GATE], READY, 'Nothing has to run on.')
+  await w.clock.advance(MINUTE)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('leftover: a stop stands through a woken turn, and a stop line in that turn wins over a hand-off', async ($, on) => {
+  const w = await started($, on)
+  for (const [first, woken, reason] of [[STOPPED_LINE, 'The agent has ended.', "the key is the owner's."], [READY, 'Auto run stopped: the agent broke it.', 'the agent broke it.']] as const) {
+    await says($, w, 'busy')
+    await mainStep($)
+    await agentLeaves($, w)
+    builds(w)
+    await heldTurn($, w, [GATE], first, 'Nothing has to run on.')
+    await wokenTurn($, w, woken)
+    expect([record(w).state, record(w).reason, w.clears]).toEqual(['stopped', reason, 1])
+    if (first !== STOPPED_LINE) continue
+    // Gone on with here, the session's next ending is its own.
+    const pane = await asked($, w)
+    await pane.press({ key: 'run-here' })
+    await w.clock.advance(SETTLE)
+    expect(record(w).state).toBe('running')
+  }
+})
+
+test('leftover: a report keeps its button through a woken turn, and a hand-off its row, which is drawn once', LONG, async ($, on) => {
+  const w = await working($, on, { shellAnswer: DONE })
+  await mainStep($)
+  await reports($, w)
+  await agentLeaves($, w)
+  await heldTurn($, w, [GATE], VERIFIED(PLAN_NEXT), 'Nothing has to run on.')
+  await wokenTurn($, w, 'The agent has ended.')
+  expect(await answered($, 'resume')).toBe(`Clearing, then: ${PLAN_NEXT}`)
+  await w.clock.advance(SETTLE)
+  await ownerTypes($)
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  await writesNote($, w)
+  await agentLeaves($, w)
+  await heldTurn($, w, [GATE], `Handed off: ${NOTE}.\n\n\`${ROW}\``, 'Nothing has to run on.')
+  await wokenTurn($, w, 'The agent has ended.')
+  await wokenTurn($, w, 'It ended once more.')
+  expect(w.said()).toEqual([GO_ON_LINE])
+})
+
+test('leftover: your Escape in a woken turn stops the run, and your prompt takes the ending\'s place', async ($, on) => {
+  const w = await started($, on)
+  const leavesOne = async () => {
+    await says($, w, 'busy')
+    await mainStep($)
+    await agentLeaves($, w)
+    builds(w)
+    await heldTurn($, w, [GATE], READY, 'Nothing has to run on.')
+  }
+  await leavesOne()
+  await ownerTypes($, 'Wait: what did the agent find?')
+  await turn($, w, 'It found nothing.')
+  expect([record(w).state, record(w).waitingFor, w.clears]).toEqual(['waiting', 'you', 1])
+  await leavesOne()
+  await wokenTurn($, w, '', 'aborted')
+  expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'interrupted', 1])
+})
+
+test('leftover: a command of an agent that still works is not listed', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await spawns($, w, 'a', 'Build it', 'general-purpose')
+  await starts($, w, GATE, 'a')
+  expect(await heldTurn($, w, [{ id: 'a', type: 'subagent', status: 'running', description: 'Build it' }, GATE], READY, '')).toEqual([undefined])
+  expect([w.killed, w.clears]).toEqual([[], 1])
+})
+
+test('leftover: once the last one that is not kept ends, the run goes on at once', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  await heldTurn($, w, [GATE], READY, '')
+  await w.clock.advance(MINUTE)
+  expect(w.clears).toBe(1)
+  await taskEnds($, 'b1')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('leftover: a turn that failed or was cut short is not held, and what it left running is not forgotten', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  await starts($, w, GATE)
+  for (const reason of ['aborted', 'error']) {
+    await turnSays($, '', { reason, isAborted: reason === 'aborted' })
+    expect(await answered($, 'resume')).toBe('Not resumed: a background command still runs (b1).')
+    await mainStep($)
+  }
+  expect(w.killed).toEqual([])
+  await turnSays($, '', { reason: 'aborted', isAborted: true })
+  await taskEnds($, 'b1')
+  expect(await answered($, 'resume')).toStartWith('Clearing, then: ')
+})
+
+test('leftover: a second answer that fails is tried again, and the hand-off still stands', async ($, on) => {
+  const w = await started($, on)
+  const [list] = await heldRunTurn($, w, [GATE], READY, '', { reason: 'error' })
+  expect([list === undefined, w.killed, w.clears]).toEqual([false, [], 1])
+  await w.clock.advance(MINUTE)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await stopsWith($, [GATE], 'Nothing has to run on.')).toBe(undefined)
+  await turnEnd($, { ...TURN, answer: 'Nothing has to run on.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.killed, w.clears, prompts(w).at(-1)]).toEqual([['b1'], 2, NEXT_PROMPT])
+})
+
+test('leftover: a Monitor of the session is listed too, and a turn another hook holds is asked once it ends', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  w.shellAnswer = { result: { taskId: 'm1', timeoutMs: 0 } }
+  await $.tool.call({ tool: 'Monitor', tool_use_id: 'm', description: 'the CI run', command: 'gh run watch 1', timeout_ms: 1000 })
+  w.shellAnswer = null
+  builds(w)
+  const [list] = await heldTurn($, w, [CI], READY, 'Nothing has to run on.')
+  expect([list?.startsWith(listOf('m1 · the CI run')), w.killed, w.clears]).toEqual([true, ['m1'], 2])
 })

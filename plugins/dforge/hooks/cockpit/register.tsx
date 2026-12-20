@@ -4,8 +4,8 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isHeldFile, isJudge, isWatch, keepRunning, nameOf, plainPath, readingJudge, readingWords, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
-import type { Task, Work } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
@@ -14,7 +14,7 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -25,13 +25,14 @@ import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
 // verification report and the repository. It reads files and asks the engine;
 // it runs no process, and the only files it writes are its claims on handoff
 // notes. Under an answer that left a handoff note and not the prompt to go on
-// with, it shows that prompt. It acts in seven cases only: for an auto run the
+// with, it shows that prompt. It acts in eight cases only: for an auto run the
 // owner started it clears the conversation and submits the next prompt; at
 // their Resume it does so once; before its prompt cache expires it wakes an idle
 // session that waits for work, and has one whose owner has not answered hand
-// off; it holds a shell in the foreground to two minutes; and while a judge
-// reads the checkout it refuses the session's changes to it, and ends a command
-// of the judge's at its limit.
+// off; it holds a shell in the foreground to two minutes; while a judge reads
+// the checkout it refuses the session's changes to it, and ends a command of the
+// judge's at its limit; and at a hand-off, a stop or a report it asks once about
+// the session's own commands that still run, and stops those nobody names.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -880,6 +881,7 @@ async function problemsAt($: any, file: string): Promise<string | null> {
 async function checkWritten($: any, e: { file_path: string }, next: any): Promise<any> {
   const called = await next(e)
   if (called.deny !== undefined || called.isError) return called
+  if (/(?:^|\/)docs\/dforge\/(?:.+[./])?verify\.md$/.test(slash(e.file_path))) newReport = e.file_path
   const said = await problemsAt($, e.file_path).catch(() => null)
   return said === null ? called : { ...called, context: [...(called.context ?? []), said] }
 }
@@ -910,6 +912,8 @@ function forgetNotes(): void {
   rowDue = null
   hasOwnerQueued = false
   questionAt = null
+  ending = null
+  restsUntil = 0
 }
 
 /** The conversation is left, and what it wrote with it. */
@@ -993,7 +997,7 @@ async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
 
 /** The due row, once: no turn runs, and no work of this conversation, agents included. */
 async function showDue($: any): Promise<void> {
-  if (rowDue === null || isTurnLive || otherWork().length > 0) return
+  if (rowDue === null || isTurnLive || otherWork().length > 0 || (await $.clock.now()) < restsUntil) return
   if (agentTotals(await agentsNow($)).running.length > 0) return
   const note = await writtenNote($)
   if (note === null) return void (rowDue = null)
@@ -1004,12 +1008,30 @@ async function showDue($: any): Promise<void> {
 
 /** The main turn's calls that run in the foreground now, by the call's id. */
 const openCalls = new Map<string, Work>()
-/** When each piece of background work began, by the engine's id for it: from the call that started it, else from when it was first heard of. */
-const beganAt = new Map<string, number>()
+type Running = Work & { id: string; /** Whether a call of this conversation, or of its run, started it, and the agent that made it. */ isOwn: boolean; agentId: string | null }
+/** What runs in the background as far as it was heard, by the engine's id for it: from the call that started it, else from the main turn's end that first listed it. */
+const atWork = new Map<string, Running>()
 /** The work the last main turn left running in the background, agents included, by the engine's id: until its end is heard, or the next main turn's first request (D9, D13). */
-let left: (Work & { id: string })[] = []
+let left: Running[] = []
+/** Whether the engine listed what runs on at the end of the turn in hand: it does not for one that failed or was cut short. */
+let isListed = false
 /** What only watches (plan 2026-12-20-1505-resume-button, D10), as the last main turn left it: it lives on through a clear. */
 let watches: (Task & { id: string })[] = []
+/** The commands that a `Stays:` line named (plan 2026-12-20-1946-cockpit-bugs, D7), by id: each is like a watch from then on, past a clear too. */
+const staying = new Set<string>()
+/**
+ * How the conversation ended while commands of its own still ran (D7): the
+ * answer that counts, what was listed, and whether the turn was held for it.
+ * Once `isSettled` it stands through the turns that a stopped command wakes,
+ * until the owner writes.
+ */
+let ending: { answer: string; listed: Running[]; isHeld: boolean; isSettled: boolean } | null = null
+/** The report this session wrote since the last main turn's end: that turn ends with it. */
+let newReport: string | null = null
+/** Until when nothing follows from an ending: while its commands are stopped, and a moment longer when the end of one may wake its agent. */
+let restsUntil = 0
+/** How long after its command was stopped an agent may take to work again. */
+const WOKEN_MS = 5000
 /** How the engine's notification row says a task ended (D13). */
 const ENDED = ['completed', 'failed', 'killed']
 // A person is at this session, in a terminal or on the desktop.
@@ -1054,22 +1076,24 @@ async function dropEnded($: any): Promise<void> {
   if (keepRunning(agents, list, askedAt) !== agents) await changeAgents($, now => keepRunning(now, list, askedAt))
 }
 
-type ToolRun = { tool_use_id: string; agentId?: string; command?: string; description?: string }
+type ToolRun = { tool_use_id?: string; agentId?: string; command?: string; description?: string }
 
 /** A call that runs: open until it answers, unless a subagent's; one that went to the background names its work, but for a judge's, which is stopped there (plan 2026-12-20-1946-cockpit-bugs, D6). */
 async function heardRun<T extends object>($: any, kind: string, e: ToolRun, run: () => Promise<T>): Promise<T> {
   const since = await $.clock.now()
-  if (e.agentId === undefined) openCalls.set(e.tool_use_id, { kind, name: kind === 'shell' ? shellName(e) : (e.description ?? ''), since })
+  const nameOfCall = kind === 'shell' ? shellName(e) : (e.description ?? '')
+  const call = e.tool_use_id ?? ''
+  if (e.agentId === undefined) openCalls.set(call, { kind, name: nameOfCall, since })
   try {
-    const ran: { result?: { backgroundTaskId?: unknown }; context?: string[] } & T = await run()
-    const id = ran.result?.backgroundTaskId
+    const ran: { result?: { backgroundTaskId?: unknown; taskId?: unknown }; context?: string[] } & T = await run()
+    const id = kind === 'monitor' ? ran.result?.taskId : ran.result?.backgroundTaskId
     if (typeof id !== 'string') return ran
     // Inside the call: once the judge has answered, its command's end would wake it and the session again.
     if ((await isJudges($, e.agentId)) && (await stopTask($, id))) return { ...ran, context: [...(ran.context ?? []), JUDGE_STOPPED] }
-    beganAt.set(id, since)
+    atWork.set(id, { id, kind, name: nameOfCall, since, isOwn: true, agentId: e.agentId ?? null })
     return ran
   } finally {
-    openCalls.delete(e.tool_use_id)
+    openCalls.delete(call)
   }
 }
 
@@ -1079,7 +1103,10 @@ const isJudges = async ($: any, agentId: string | undefined): Promise<boolean> =
 /** Stops a background command; false for one that does not run any more. */
 async function stopTask($: any, id: string): Promise<boolean> {
   const stopped = await $.tool.call({ tool: 'TaskStop', task_id: id }).catch(() => null)
-  return stopped !== null && stopped.deny === undefined && !stopped.isError
+  const isStopped = stopped !== null && stopped.deny === undefined && !stopped.isError
+  // It ends with no row.
+  if (isStopped) atWork.delete(id)
+  return isStopped
 }
 
 /** A background task's name (D8); the engine describes a command with no description by the command itself. */
@@ -1089,6 +1116,93 @@ const taskName = (one: { command?: string; description: string; name?: string })
 /** The background work but the agents, which the mod counts by itself. */
 const otherWork = () => left.filter(one => one.kind !== 'subagent')
 
+// ---- What is left running at a hand-off, a stop or a report (plan 2026-12-20-1946-cockpit-bugs, D7) ----
+
+/** The commands of this conversation, or of its run, that the turn leaves running: none of an agent that still works, and none kept before. */
+async function leftovers($: any): Promise<Running[]> {
+  const { running } = await agentsNow($)
+  return left.filter(one => one.isOwn && !running.some(agent => agent.id === one.agentId))
+}
+
+/** Whether the turn in hand ends with a report: one this session wrote in it, or that of the run it builds. */
+async function hasReport($: any): Promise<boolean> {
+  const file = newReport
+  newReport = null
+  if (file !== null && isReadable(parseReport(await $.fs.read(file).catch(() => '')))) return true
+  if (held === null || !isLive(await readRun($, held.root))) return false
+  return (await planAt($, held.root, held.plan))?.isReported === true
+}
+
+/**
+ * Asked as a main turn would end with `answer`: what holds it, once, for the
+ * commands it leaves running at a hand-off, a stop line or a report; null to let
+ * it end. What the answer names in its `Stays:` lines is not asked about.
+ */
+async function holdEnd($: any, answer: string): Promise<string | null> {
+  const isReport = await hasReport($)
+  if (!isInteractive || ending !== null) return null
+  const listed = await leftovers($)
+  if (listed.length === 0 || !(isReport || isEnding(answer))) return null
+  const open = settleLeftover(listed, '', answer).stopped
+  ending = { answer, listed, isHeld: open.length > 0, isSettled: false }
+  return open.length === 0 ? null : leftoverText(open, await $.clock.now())
+}
+
+/** What a main turn's end says: the answer that counts, and whether it is heard for the first time. */
+type Said = { answer: string; isNew: boolean; isAnswer: boolean }
+
+/** The answer that counts of a turn that ended, by the ending before it (D7): what the first said stands, but for a stop, an Escape or a first hand-off after it. */
+function sayEnd($: any, reason: string, answer: string, isRuns: boolean): Said {
+  const own = { answer, isNew: true, isAnswer: reason === 'answer' }
+  if (ending === null) return own
+  if (reason === 'aborted') {
+    ending = null
+    return own
+  }
+  const { answer: first, listed, isHeld, isSettled } = ending
+  if (reason !== 'answer') {
+    // A run tries the turn again; in a session of yours the first answer is the one there is.
+    if (isRuns || isSettled) return { ...own, isNew: isRuns }
+    ending = { ...ending, isSettled: true }
+    return { answer: first, isNew: true, isAnswer: true }
+  }
+  const counts = endingOf(first, answer)
+  ending = { ...ending, answer: counts, isSettled: true }
+  if (isSettled) return { answer: counts, isNew: counts !== first, isAnswer: true }
+  // One that stays from before may be named again.
+  const known = [...listed, ...[...atWork.values()].filter(one => staying.has(one.id))]
+  settle($, settleLeftover(known, isHeld ? answer : '', first))
+  return { answer: counts, isNew: true, isAnswer: true }
+}
+
+/** Carries out what comes of the commands left running: the named ones are like a watch from now on, the others are stopped, and one row says which. */
+function settle($: any, { kept, stopped, unknown }: Settled<Running>): void {
+  const isLeft = (one: Running) => left.some(other => other.id === one.id)
+  const [stays, goes] = [kept.filter(isLeft), stopped.filter(isLeft)]
+  left = left.filter(one => ![...stays, ...goes].some(other => other.id === one.id))
+  for (const one of stays) staying.add(one.id)
+  watches = [...watches, ...stays.map(watchOf)]
+  // Nothing follows until they are gone: a fresh session would find them.
+  restsUntil = Infinity
+  later($, async () => {
+    const gone: Running[] = []
+    try {
+      for (const one of goes) if (await stopTask($, one.id)) gone.push(one)
+      for (const row of leftoverRows({ kept: stays, stopped: gone, unknown })) say($, row)
+    } finally {
+      // The agent that started one hears of its end, works again and wakes this session.
+      const rest = gone.some(one => one.agentId !== null) ? WOKEN_MS : 0
+      restsUntil = (await $.clock.now()) + rest
+      $.clock.after(rest, () => {
+        if (ended !== null) wake($)
+        void showDue($).catch(() => undefined)
+      })
+    }
+  })
+}
+
+const watchOf = ({ id, kind, name }: Running) => ({ id, type: kind, description: name })
+
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
   const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, await $.clock.now())
@@ -1097,11 +1211,13 @@ async function showWaiting($: any): Promise<void> {
   if ((await read($, watchingAtom)) !== watching) await update($, watchingAtom, () => watching)
 }
 
-/** The conversation is left: nothing of it is waited for, and its cache is kept no longer. */
+/** The conversation is left: nothing of it is waited for, and its cache is kept no longer. What a run's session started is still the run's in its next one. */
 function forgetWork(): void {
   left = []
   openCalls.clear()
-  beganAt.clear()
+  if (!isRunsClear) atWork.clear()
+  isListed = false
+  newReport = null
   cacheTimer?.cancel()
   wakes = 0
   ownTurn = null
@@ -1192,6 +1308,7 @@ async function keepQuestion($: any, reason: string, own: typeof ownTurn): Promis
 /** Starts a turn with the mod's own words; whether they went in. */
 async function submitOwn($: any, own: 'wake' | 'handoff', text: string): Promise<boolean> {
   ownTurn = own
+  if (own === 'handoff') ending = null
   const sent = await $.prompt.submit({ text }).catch(() => null)
   if (sent !== null && sent.drop === undefined) return true
   ownTurn = null
@@ -1763,9 +1880,9 @@ let wish: Wish | null = null
 let denials: Record<string, number> = {}
 /**
  * How the run's last main turn ended, until it is acted on: from `dueAt` on, when it left work that will start a turn.
- * `stopReason`: why its last step stopped; `failure`: the main loop's StopFailure (plan 2026-12-18-2202-cockpit-run-stops, D8).
+ * `isWhole`: it ends its session, and waits for no turn; `stopReason`: why its last step stopped; `failure`: the main loop's StopFailure (plan 2026-12-18-2202-cockpit-run-stops, D8).
  */
-type Ended = { reason: string; answer: string; dueAt: number; isJudged: boolean; stopReason: string | null; failure: string | null }
+type Ended = { reason: string; answer: string; dueAt: number; isJudged: boolean; isWhole: boolean; stopReason: string | null; failure: string | null }
 let ended: Ended | null = null
 /** The main loop's StopFailure of the turn in hand, and why its last step stopped: kept from the turn's first request (D8). */
 let failure: string | null = null
@@ -2490,6 +2607,9 @@ async function leaveRun($: any, kind: 'cleared' | 'closed'): Promise<void> {
   }
 }
 
+/** Whether the clear in hand only takes the run that this session holds to its next session. */
+let isRunsClear = false
+
 /** Clears the conversation as /clear does, tried twice unless it `isOver` meanwhile: the new session's id, or null when the engine would not. */
 async function clearConversation($: any, isOver: () => boolean | Promise<boolean> = never): Promise<string | null> {
   const left = await $.session.id()
@@ -2526,6 +2646,8 @@ async function sendOrKeep($: any, text: string, isOver: () => boolean): Promise<
 async function drive($: any, text: string, isOver: () => boolean = never): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
+  // What is asked now has an ending of its own; only a try again is of the turn before.
+  if (text !== RETRY) ending = null
   try {
     const run = await readRun($, at)
     // Stop, pressed at any moment before this one, holds; so does another session that took the run up since.
@@ -2552,7 +2674,7 @@ async function act($: any): Promise<void> {
   // A Resume waits for nothing: whatever is in its way is said (plan 2026-12-20-1505-resume-button, D1).
   if ((state ?? doing).status !== 'idle' && wish?.kind !== 'resume') return
   // What runs on in the background starts a turn as it ends, and that one is judged (D9); beat looks again.
-  if (wish === null && ended !== null && now < ended.dueAt) return
+  if (wish === null && ended !== null && now < Math.max(ended.dueAt, restsUntil)) return
   const step: Step = { since: now, isOver: false, isStart: wish !== null }
   acting = step
   try {
@@ -2756,7 +2878,8 @@ const ownerStop = (run: CockpitRun, time: number): CockpitRun => ({ ...advance(r
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
 async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words, isClean = false }: Next): Promise<boolean> {
   const left = await $.session.id()
-  const session = await clearConversation($)
+  isRunsClear = held?.root === at && held.plan === from.plan
+  const session = await clearConversation($).finally(() => (isRunsClear = false))
   if (isOver()) return true
   if (session === null) return false
   // Stopped or dismissed while the conversation was cleared, the run stays so and nothing starts in this one.
@@ -4069,28 +4192,32 @@ export const register: Register = on => {
     isWholeDue = true
     const completed = await next(e)
     if (e.agentId === undefined) {
-      const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
+      // What a failed turn leaves running is not listed: it is what was heard of.
+      if (!isListed && e.reason !== 'answer') left = [...atWork.values()].filter(one => one.kind !== 'subagent' && !staying.has(one.id))
+      isListed = false
       openCalls.clear()
       isTurnLive = false
       denials = {}
-      if (e.reason === 'answer') later($, () => readNext($, e.answer))
+      const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
+      const said = sayEnd($, e.reason, e.answer, isJudged)
+      const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
+      if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
-      const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
-      if (!isJudged) {
-        if (asksOwner(e.answer)) questionAt = await $.clock.now()
-        await handOff($, e.answer, (await awayNow($)).isTold).catch(() => undefined)
-      }
+      if (!isJudged && said.isNew) {
+        if (asksOwner(said.answer)) questionAt = await $.clock.now()
+        await handOff($, said.answer, (await awayNow($)).isTold).catch(() => undefined)
+      } else if (!isJudged) await showDue($).catch(() => undefined)
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) forgetNotes()
       const away = await awayNow($)
-      if (e.reason === 'answer' && away.hasSkill && away.askedAt === null && asksOwner(e.answer)) await setAway($, { askedAt: await $.clock.now() }).catch(() => undefined)
+      if (said.isAnswer && said.isNew && away.hasSkill && away.askedAt === null && asksOwner(said.answer)) await setAway($, { askedAt: await $.clock.now() }).catch(() => undefined)
       if (held !== null) {
         const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
         // A turn that failed or was cut short is judged at once, whatever it left running; at a full context, once its failure is heard or a moment has passed (D8).
         const isUnheard = reason === 'error' && failure === null && (await isNearlyFull($))
         const failedAt = isUnheard ? (await $.clock.now()) + FAILURE_MS : 0
-        ended = { reason, answer: e.answer, dueAt: reason === 'answer' ? dueAt : failedAt, isJudged, stopReason: stepStop, failure }
+        ended = { reason, answer: said.answer, dueAt: reason === 'answer' ? dueAt : failedAt, isJudged, isWhole: ending !== null || isEnding(said.answer), stopReason: stepStop, failure }
         if (isUnheard) $.clock.after(FAILURE_MS, () => wake($))
         // The time the run's line names is kept, and not at the next beat.
         if (heldBy(await $.clock.now()) !== null) {
@@ -4182,6 +4309,13 @@ export const register: Register = on => {
   on('tool.run', { tool: 'Write' }, ($, e, next) => heardNote($, e.file_path, false, () => next(e)))
   on('tool.run', { tool: 'Edit' }, ($, e, next) => heardNote($, e.file_path, false, () => next(e)))
   on('tool.run', { tool: 'Agent' }, ($, e, next) => heardRun($, 'agent', e, () => next(e)))
+  on('tool.run', { tool: 'Monitor' }, ($, e, next) => heardRun($, 'monitor', e, () => next(e)))
+  // One that the session stops ends with no row either.
+  on('tool.run', { tool: 'TaskStop' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny === undefined && !ran.isError && e.task_id !== undefined) atWork.delete(e.task_id)
+    return ran
+  })
 
   // Before its permission is asked for: once it runs, the engine lets no hook change it.
   on('tool.call', { tool: 'Bash' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
@@ -4223,15 +4357,23 @@ export const register: Register = on => {
 
   // Just before a main turn's turn.complete, the engine says what it leaves running (D9). What only watches is no work: nothing waits for it (plan 2026-12-20-1505-resume-button, D10).
   on('classic.Stop', async ($, e, next) => {
-    const running = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status))
-    watches = running.filter(one => isWatch(one))
-    const tasks = running.filter(one => !isWatch(one))
     const now = await $.clock.now()
-    const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
-    beganAt.clear()
-    for (const [id, since] of began) beganAt.set(id, since)
-    left = tasks.map(one => ({ id: one.id, kind: one.type, name: taskName(one), since: beganAt.get(one.id) ?? now }))
-    return next(e)
+    const running = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status))
+    for (const id of staying) if (!running.some(one => one.id === id)) staying.delete(id)
+    const tasks = running.filter(one => !isWatch(one)).map((one): Running => {
+      const { since, isOwn, agentId } = atWork.get(one.id) ?? { since: now, isOwn: false, agentId: null }
+      return { id: one.id, kind: one.type, name: taskName(one), since, isOwn, agentId }
+    })
+    atWork.clear()
+    for (const one of tasks) atWork.set(one.id, one)
+    left = tasks.filter(one => !staying.has(one.id))
+    watches = [...running.filter(one => isWatch(one)), ...tasks.filter(one => staying.has(one.id)).map(watchOf)]
+    isListed = true
+    const stopped = await next(e)
+    // Another hook that holds the turn brings its end here again.
+    if (stopped.block !== undefined) return stopped
+    const block = await holdEnd($, e.last_assistant_message ?? '').catch(() => null)
+    return block === null ? stopped : { ...stopped, block }
   }).catch(($, e, next) => next(e))
 
   // A main turn that failed: its error, heard before its turn.complete (plan 2026-12-18-2202-cockpit-run-stops, Phase 1, c8). A sub-agent's is not the run's (D8).
@@ -4249,9 +4391,16 @@ export const register: Register = on => {
   // The engine's row of a task that ended: it leaves what the session waits for (D13). Between turns, the due row may come with it (D14).
   on('ui.render', { component: 'UserMessage', plugin: '*' }, async ($, e, next) => {
     const task = (e.props as { task?: { id?: string; status?: string } }).task
-    if (task?.id !== undefined && ENDED.includes(task.status ?? '') && [...left, ...watches].some(one => one.id === task.id)) {
+    const hasEnded = task?.id !== undefined && ENDED.includes(task.status ?? '')
+    if (hasEnded) atWork.delete(task.id!)
+    if (hasEnded && [...left, ...watches].some(one => one.id === task.id)) {
       left = left.filter(one => one.id !== task.id)
       watches = watches.filter(one => one.id !== task.id)
+      // An ending waits for nothing more: the run goes on now, whether a turn comes of it or not (plan 2026-12-20-1946-cockpit-bugs, D7).
+      if (left.length === 0 && ended?.isWhole === true && ended.reason === 'answer') {
+        ended = { ...ended, dueAt: 0 }
+        wake($)
+      }
       later($, async () => {
         await showWaiting($)
         await showLive($).catch(() => undefined)
