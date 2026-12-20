@@ -310,6 +310,8 @@ declare module 'claude-code' {
       tokens: CockpitTokens
       agents: CockpitAgents
       waiting: CockpitWaiting | null
+      /** What only watches, in one line; null for nothing. */
+      watching: string | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
       remote: CockpitRemote
@@ -324,6 +326,8 @@ declare module 'claude-code' {
       aside: Record<string, CockpitRun>
       next: CockpitNext | null
       list: boolean | null
+      /** The page of that list, from 0. */
+      page: number
     }
   }
 }
