@@ -55,6 +55,8 @@ export function runFrom(value: unknown, now: number): Run | null
 export function isTurnElsewhere(run: Run, now: number): boolean
 export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[], now?: number): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
+export function isInside(run: Run, seen: Pick<Seen, 'isCut' | 'isBuilt' | 'phasesDone' | 'phase'>): boolean
+export function withoutUnset<T extends object>(record: T): T
 export function handoffPrompt(note: string, step: string | null): string
 export function pasteLine(folder: string, note: string, step: string | null): string
 export function standsRefusal(stands: NoteStands, note: string, step: string | null): string | null
