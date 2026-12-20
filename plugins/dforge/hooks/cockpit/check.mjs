@@ -1,0 +1,107 @@
+// What the model is told after it writes a plan, a design or a report that the
+// cockpit does not read whole (plan 2026-12-20-1946-cockpit-bugs, D3): each
+// problem with its line and the right form. Pure: the mod hands it the text.
+import { PLANS_FOLDER, WORK_FOLDER, askNumbersOf, fieldAt, headingAt, readPlan, readReport, reportProblems, section } from './model.mjs';
+
+const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
+
+/** What a file is, by its path from the repository root: 'plan', 'design' or 'verify' in a folder of its own; null for any other. */
+export function kindOf(path) {
+  const parent = [WORK_FOLDER, PLANS_FOLDER].find(one => path.startsWith(`${one}/`));
+  const [, name, ...rest] = parent === undefined ? [] : path.slice(parent.length + 1).split('/');
+  return name !== undefined && rest.length === 0 && Object.hasOwn(KINDS, name) ? KINDS[name] : null;
+}
+
+// The right form of what the reader says it did not read, by the start of its words.
+const FORMS = [
+  ['"**Approved:**"', 'begin it with the date: "**Approved:** 2026-12-20"'],
+  ['"**Closed:**"', 'begin it with the date: "**Closed:** 2026-12-20 — why"'],
+  ['No "## Phases"', 'write "## Phases", and under it "### Phase 1: <name>"'],
+  ['"## Sessions"', 'write "Session 1: phases 1-2 · Session 2: Verify"'],
+];
+const withForm = words => {
+  const form = FORMS.find(([start]) => words.startsWith(start))?.[1];
+  return form === undefined ? words : `${words.replace(/\.$/, '')}; ${form}`;
+};
+
+const FIELDS = ['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree'];
+const LABEL = new RegExp(`^(?:#+\\s|[-*_]|\\s)*(${FIELDS.join('|')})\\**_*\\s?:`, 'i');
+
+// The fields above the first section whose label is not in its one right form, read or not.
+function labelProblems(rows) {
+  const end = rows.findIndex(line => /^## /.test(line));
+  const top = end < 0 ? rows : rows.slice(0, end);
+  return FIELDS.flatMap(name => {
+    const read = fieldAt(top, name)?.at;
+    const at = read ?? top.findIndex(line => LABEL.exec(line)?.[1].toLowerCase() === name.toLowerCase());
+    if (at < 0 || top[at].startsWith(`**${name}:**`)) return [];
+    return [{ at, words: `${read === undefined ? 'a label that is not read' : 'a label in another form'}: write "**${name}:**" at the start of the line` }];
+  });
+}
+
+const PHASE = /^#{1,6}\s+Phase\s+(\d+)/i;
+
+function phaseProblems(rows, phases) {
+  const wrong = rows.flatMap((line, at) => {
+    const n = PHASE.exec(line)?.[1];
+    return n === undefined || /^### Phase \d+:/.test(line) ? [] : [{ at, words: `a phase that is not read: write "### Phase ${n}: <name>", its number a whole one` }];
+  });
+  const isEmpty = phases !== null && phases.length === 0 && section(rows, 'Phases').some(line => line.trim() !== '');
+  if (wrong.length > 0 || !isEmpty) return phases === null ? [] : wrong;
+  return [{ at: headingAt(rows, 'Phases'), words: 'No phase read under "## Phases": write "### Phase 1: <name>"' }];
+}
+
+function planProblems(text) {
+  const { rows, plan, problems } = readPlan(text);
+  const labels = labelProblems(rows);
+  // Asks that go unread for their label are told once, by the label.
+  const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases)];
+}
+
+function designProblems(text) {
+  const { rows } = readPlan(text);
+  const problems = [];
+  const status = fieldAt(rows, 'Status');
+  if (status === null) problems.push({ at: 0, words: 'No "**Status:**" line: write "**Status:** not planned" under the title' });
+  else if (!rows[status.at].startsWith('**Status:**')) problems.push({ at: status.at, words: 'a label in another form: write "**Status:**" at the start of the line' });
+  if (askNumbersOf(rows).length === 0) problems.push({ at: Math.max(0, headingAt(rows, 'Asked')), words: 'No asks read: write "## Asked", and under it "1. …", one a line' });
+  return problems;
+}
+
+const ROW_WORDS = {
+  number: ({ row }) => `"${row.label}" names no ask: begin the row with the ask's number`,
+  twice: ({ row }) => `a second row "${row.label}": one row an ask, or ${row.n}a and ${row.n}b for its parts`,
+  result: ({ said }) => `"${said}" is no result: write "done and checked", "not verified" or "gap" alone, the rest under the evidence`,
+};
+
+function verifyProblems(text, plan) {
+  const { report, at, items, gatesAt } = readReport(text);
+  if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
+  return [
+    ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
+    ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
+  ];
+}
+
+const LONGEST = 300;
+
+/**
+ * What the cockpit does not read of a file, or reads although it is not in its
+ * right form, by line from 1. `plan`: for a report, the plan it answers; null
+ * when it is not known.
+ */
+export function problemsOf(kind, text, { plan = null } = {}) {
+  const found = kind === 'plan' ? planProblems(text) : kind === 'design' ? designProblems(text) : verifyProblems(text, plan);
+  return found.sort((a, b) => a.at - b.at).map(({ at, words }) => ({ line: at + 1, words: words.length > LONGEST ? `${words.slice(0, LONGEST)}…` : words }));
+}
+
+const SHOWN = 12;
+
+/** The note that goes with a Write's result; null when there is nothing to say. */
+export function checkWords(path, problems) {
+  if (problems.length === 0) return null;
+  const left = problems.length - SHOWN;
+  const rows = problems.slice(0, SHOWN).map(({ line, words }) => `- line ${line}: ${words}`);
+  return [`dforge: the cockpit does not read these lines of ${path} as they stand. Put them right when the file is otherwise done; this is said once.`, ...rows, ...(left > 0 ? [`- and ${left} more`] : [])].join('\n');
+}
