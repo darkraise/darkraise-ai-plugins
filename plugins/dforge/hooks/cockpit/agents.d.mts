@@ -20,3 +20,7 @@ export function idleStep(seen: { work: readonly Work[]; cache: { ttl: string; ex
 export function wakeText(work: readonly Work[], idleMs: number): string
 export function asksOwner(answer: string): boolean
 export function awayText(idleMs: number, isDialog: boolean): string
+/** A background task, as classic.Stop lists it. */
+export type Task = { type: string; description?: string; command?: string; server?: string; tool?: string }
+export function isWatch(task: Task): boolean
+export function watchText(watches: readonly Task[]): string | null
