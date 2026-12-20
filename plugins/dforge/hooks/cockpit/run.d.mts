@@ -6,7 +6,10 @@ export type Run = CockpitRun
 export type Seen = {
   reason: string
   answer: string
+  /** Its report is there and can be read. */
   hasReport: boolean
+  /** The plan has its Closed line (plan 2026-12-20-1946-cockpit-bugs, D4). */
+  isClosed?: boolean
   limit: { kind: string; resetsAt: number | null } | null
   isContextFull: boolean
   /** The note was written since the session began. */
@@ -25,8 +28,8 @@ export type Seen = {
   failure?: string | null
 }
 export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify'; auto?: true }
-/** A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
-export type Step = { act: 'finish' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
+/** `over`: the plan was closed, and the run's record goes. A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
+export type Step = { act: 'finish' | 'over' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
 /** `isAuto`: the cockpit's own Go on, of a stop it carries on by itself (D6). */
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
@@ -95,8 +98,8 @@ export function sessionWords(run: Run): string
 export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null, waits?: { what: string; by: number } | null): string
-/** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside. */
-export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean }
+/** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside, `folder` the other checkout that the dialog's path names. */
+export type QuestionFacts = Start & { approved: string | null; hasReport: boolean; building: readonly number[]; liveElsewhere: string | null; aside: boolean; isLinked: boolean; isPart?: boolean; folder?: string | null }
 export function questionPlan(input: unknown): string | null
 export function checkQuestion(input: unknown, facts: QuestionFacts, denials?: number): { deny: string } | null
 export function countDenials(counts: Readonly<Record<string, number>>, path: string, isDenied: boolean): Record<string, number>
