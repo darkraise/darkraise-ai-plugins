@@ -1360,8 +1360,14 @@ test('asked 1, 2: the README says how a Codex auto run starts, keeps going, wait
 test('the README, the command and the hooks file tell of Resume (plan 2026-12-20-1505-resume-button)', () => {
   const readme = flatText('README.md');
   for (const part of ['`/dforge:cockpit resume`', '`Resume`', 'or `e`', '`l` opens and closes the list', '`in use by the run`', '`dforge: not resumed:`', '`~/.darkraise/dforge/claims`', 'Claude Code 2.1.345 or newer']) assert.ok(readme.includes(part), part);
-  assert.match(read('commands/cockpit.md'), /argument-hint: \[settings \| run \[<plan>\] \| stop \| resume\]/);
+  assert.match(read('commands/cockpit.md'), /argument-hint: \[settings \| run \[<plan>\] \| stop \| resume \| handoff\]/);
   assert.match(JSON.parse(read('hooks/hooks.json')).description, /At the owner's Resume it clears the conversation/);
+});
+
+test('the README and the hooks file tell of Hand off (plan 2026-12-20-2304-handoff-in-time, D6)', () => {
+  const readme = flatText('README.md');
+  for (const part of ['### Hand off', '`Hand off` button', 'by `h`', '`/dforge:cockpit handoff`, which works at any size', '`dforge: not handed off:`', '(#hand-off)']) assert.ok(readme.includes(part), part);
+  assert.match(JSON.parse(read('hooks/hooks.json')).description, /at the owner's Hand off it first asks the session for that note and checks it/);
 });
 
 // ---- Part A1 of the owner's list (plan 2026-12-20-1946-cockpit-bugs) ----

@@ -20,6 +20,7 @@ export function lacksWords(gaps: readonly NoteGap[]): string
 export function lacksRows(gaps: readonly NoteGap[]): string
 export function runLacks(gaps: readonly NoteGap[] | null): { words: string; isSoft: boolean } | null
 export function mendPrompt(note: string, gaps: readonly NoteGap[]): string
+export function pressPrompt(of: { plan: string | null; transcript?: string; gaps?: readonly NoteGap[] }): string
 
 export function workNamed(text: string, current?: string | null): string[]
 export function promptWork(text: string, root: string): string | null

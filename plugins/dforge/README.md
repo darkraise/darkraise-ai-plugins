@@ -174,7 +174,7 @@ names. With both installed, Codex may pick either copy.
 ## Cockpit
 
 On Claude Code, dforge has a pane over the work in hand. It only reads, except
-for a [Resume](#resume) you press, an [auto run](#auto-run) you start and [three things it does by
+for a [Resume](#resume) or a [Hand off](#hand-off) you press, an [auto run](#auto-run) you start and [three things it does by
 itself](#long-waits) while the session waits: it keeps the prompt cache, it has
 the session hand off when you leave a question open, and it holds a shell in the
 foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds
@@ -189,7 +189,7 @@ in `docs/dforge/plans`, and draws five cards in this order:
 | Card | What it shows |
 |---|---|
 | Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
-| Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget with a plan in flight, the phase to hand off at; the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
@@ -241,9 +241,13 @@ The handoff budget is the share of the context window past which a session
 hands off at its next phase end: half by default, 20% to 90% in steps of 5%
 (`-` and `+` in the settings), held one step under the compaction point. The
 cockpit tells the model, with the pane open or closed: a note when the budget
-is not half, and one reminder when the context passes it while a plan is in
-flight (approved, not closed, no report, built in this checkout, and a phase marked or a handoff note). What it told
-lasts with the conversation, so a resume does not repeat it.
+is not half, and one reminder when the context passes it. A session that builds
+or verifies a plan is told to finish what is in hand, commit and hand off; one on
+no plan, to say that a handoff is due. Ten percent of the window later a build is
+told to stop inside its phase, and at a phase's end to hand off when one more
+phase like the plan's largest would pass the budget. After a compaction the
+session is told which files to read again. What it told lasts with the
+conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
 repository's status: it runs no process, and the only files it writes are small
@@ -282,6 +286,30 @@ sessions that press on one note the second is told who took it; pressing again
 takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
+
+### Hand off
+
+Past the handoff budget the Context card has a `Hand off` button, in the terminal
+and while no auto run is on. One press, by the button, by `h` (also with the card
+folded) or by `/dforge:cockpit handoff`, which works at any size of the context:
+
+1. the session writes its note: it commits what stands on its own when it builds a
+   plan, stops what it left running or names it, and puts an open question into
+   the note;
+2. the cockpit checks the note: that it fits this folder, branch and commit, names
+   every uncommitted file and the plan, the design or your asks, and has a next
+   step;
+3. the conversation is cleared and goes on from the note, as a
+   [Resume](#resume) does.
+
+Nothing is cleared, and a `dforge: not handed off:` line says why, when the note
+lacks something, when the session asks you something, when its turn fails, when you
+press Escape or type a prompt meanwhile, or for any of Resume's reasons. What the
+note lacks stays in the card, and the next press tells the session. While the note
+is written, Resume and Auto run start nothing.
+
+An auto run hands off by itself, and its notes are checked the same way: its
+session is told once what a note lacks, and a second such note stops the run.
 
 ### Long waits
 

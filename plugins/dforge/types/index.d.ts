@@ -79,6 +79,8 @@ export type CockpitAsk = {
   ways: { here: boolean; fresh: true } | null
   /** Why that run stopped, how many sessions it had, and the choices it took. */
   kind: CockpitRunStop | null
+  /** Which progress stop it was; absent for any other. */
+  why?: CockpitRun['why']
   /** The session that held it: the answer is for that run alone; null for a first start. */
   owner: string | null
   sessions: number
@@ -224,6 +226,18 @@ export type CockpitHandoff = {
   piece?: string
   /** The phase of that plan in hand, and the context it was last counted at: what it takes is counted from there; null until a reading (D1). */
   phase?: { n: number; from: number | null }
+  /** This conversation runs Verify of that plan: it has read dforge:verifying. */
+  verify?: true
+}
+
+/** What the first rows of Context say of a hand-off (D6). */
+export type CockpitHand = {
+  /** What the session has to do past the budget; null under it. */
+  words: string | null
+  /** Hand off was pressed: the session writes its note, or the note is checked. */
+  isWriting: boolean
+  /** What that note lacked; null for nothing. */
+  lacks: string | null
 }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
@@ -347,6 +361,7 @@ declare module 'claude-code' {
       theme: string | null
       version: string | null
       handoff: CockpitHandoff
+      hand: CockpitHand
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
