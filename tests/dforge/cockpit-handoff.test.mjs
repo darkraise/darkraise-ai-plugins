@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
 import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
@@ -358,6 +358,18 @@ test('work: the pieces a call names, whole, in any spelling, and one named alone
   assert.deepEqual(workNamed('cat my-plan.md plan.mdx', FOLDER), []);
   assert.deepEqual(workNamed('vi 2026-05-01-a.md', 'docs/dforge/plans/2026-05-01-a.md'), ['docs/dforge/plans/2026-05-01-a.md']);
   assert.equal(workNamed(Array.from({ length: 30 }, (_, n) => `docs/dforge/work/p${n}/`).join(' ')).length, 8);
+});
+
+test('a folder whose name the command builds is the new one in work/ that it names', () => {
+  const made = 'd=docs/dforge/work/$(date +%Y-%m-%d-%H%M)-bag-discount; mkdir -p docs/dforge/work && mkdir "$d"';
+  for (const text of [made, 'mkdir -p docs/dforge/work && mkdir "$d"', 'cd docs\\dforge\\work; mkdir $d', 'ls docs/dforge/work/']) assert.equal(worksInWork(text), true, text);
+  for (const text of [`cat ${PLAN}`, `mkdir ${FOLDER}`, 'cd docs/dforge/workshop', 'ls docs/dforge/', '']) assert.equal(worksInWork(text), false, text);
+  const before = ['2026-12-19-0900-tags'];
+  assert.equal(madeWork(made, before, [...before, '2026-12-20-2353-bag-discount']), 'docs/dforge/work/2026-12-20-2353-bag-discount');
+  // Another session's folder, made meanwhile, is not the command's.
+  assert.equal(madeWork(made, before, [...before, '2026-12-20-2353-bag-discount', '2026-12-20-2353-opening-hours']), 'docs/dforge/work/2026-12-20-2353-bag-discount');
+  assert.equal(madeWork('ls docs/dforge/work/', before, [...before, '2026-12-20-2353-opening-hours']), null);
+  assert.equal(madeWork(made, before, before), null);
 });
 
 test('work: the piece a prompt starts on: a note, a plan or a design of this checkout, and no other words', () => {
