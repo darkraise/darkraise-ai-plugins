@@ -81,8 +81,8 @@ step begins `**Recommended:**`. Draw them, in this order, from what only the own
 verified row, an `Owner choice`, how a `dforge/…` branch lands); a fix worth
 making before it lands (a confirmed Low that changes what the owner sees or
 reads); the next piece (the design's next roadmap part, another open plan or
-design here, a follow-up from "Not in scope, noticed"). With none, one line
-says so. Prompts take the skills' forms: `Plan <design.md> with
+design here, a follow-up from "Not in scope, noticed"). With none, say
+so. Prompts take the skills' forms: `Plan <design.md> part <n> with
 dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
 a `git` or `gh` command; in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`. Verify starts none of them. `## Next` has no `?`
 outside backticks.

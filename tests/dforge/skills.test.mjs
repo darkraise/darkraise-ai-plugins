@@ -1234,7 +1234,7 @@ test('ask 1: the template ends with `## Next`, and its example ending a last mes
   assert.match(steps[0], /^1\. \*\*Recommended:\*\* [^—]+ — [^·]+ · `[^`]+`$/);
   for (const line of steps.slice(1)) assert.match(line, /^\d\. [^—*]+ — [^·]+ · `[^`]+`$/);
   // A real report copied the example's prompts: each is one of the forms §4 lists.
-  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+ with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
+  for (const line of steps) assert.match(line.match(/`([^`]+)`$/)[1], /^(Plan \S+( part \S+)? with dforge:planning\.|Continue \S+|Build \S+ \(dforge:using-dforge\)\.|git |gh )/, line);
   const { decide, newRun } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
   const { asksOwner } = await import('../../plugins/dforge/hooks/cockpit/agents.mjs');
   const answer = `Every asked item is done and checked.\n\n## Next\n\n${steps.join('\n')}`;
@@ -1419,4 +1419,12 @@ test('leftover: a hand-off, a stop and a report leave nothing running but what t
 test('name: a command in the background gets a description, which is its name in the cockpit (D8)', () => {
   const rule = flatText('skills/using-dforge/SKILL.md').match(/- \*\*Nobody waits for a long command\.\*\*.*?(?= - \*\*)/)[0];
   assert.match(rule, /Give it a description of a few words: the cockpit shows that/);
+});
+
+// Plan 2026-12-20-1946-cockpit-bugs, decision 1: the next step's prompt, and so the button after a finish, names the part.
+test("finding: Verify's prompt for the next part names it", () => {
+  const form = 'Plan <design.md> part <n> with dforge:planning.';
+  assert.ok(flatText('skills/verifying/SKILL.md').includes(`Prompts take the skills' forms: \`${form}\``));
+  const template = read('skills/verifying/report-template.md');
+  assert.match(template, /the design's roadmap has it as part 2 · `Plan [^`]*\/design\.md part 2 with dforge:planning\.`/);
 });
