@@ -140,6 +140,10 @@ type World = {
   failKill: boolean
   /** What a tool changes as it runs, once; and what a Write or an Edit answers. */
   onRun: (() => void) | null
+  /** The conversation's transcript, as the engine names it; empty for none. */
+  transcript: string
+  /** The conversation was left: what was kept with it is gone, until the mod keeps something anew. */
+  isForgotten: boolean
   writeAnswer: Record<string, unknown>
   /** The cockpit's last reading of the folders. */
   snapshot: any
@@ -351,6 +355,8 @@ function world(on: any, given: Given = {}): World {
     killed: [],
     failKill: false,
     onRun: null,
+    transcript: '',
+    isForgotten: false,
     writeAnswer: { result: {} },
     snapshot: null,
     manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
@@ -371,7 +377,12 @@ function world(on: any, given: Given = {}): World {
   w.rows = () => session.appended().filter((row: any) => row.origin.kind === 'plugin')
   w.said = () => w.rows().map((row: any) => row.message.content.map((block: any) => block.text).join(''))
   on('session.append', { door: 'note' }, (_: unknown, e: any, next: any) => (w.denyAppend ? { deny: 'refused by the test' } : next(e)))
+  on('state.get', { plugin: 'dforge', key: 'handoff' }, async (_: unknown, e: any, next: any) => {
+    const kept = await next(e)
+    return w.isForgotten ? { value: { ...kept.value, value: { told: false, noted: null } } } : kept
+  })
   on('state.set', { plugin: 'dforge', key: 'handoff' }, (_: unknown, e: any, next: any) => {
+    w.isForgotten = false
     w.sets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
@@ -569,7 +580,7 @@ function world(on: any, given: Given = {}): World {
     w.onMode?.()
     return { value: { value: w.mode, version: 1 } }
   })
-  on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
+  on('session.info', () => ({ value: { transcriptPath: w.transcript, state: w.doing } }))
   on('classic.Stop', () => ({}))
   on('classic.StopFailure', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
@@ -1420,7 +1431,7 @@ test('control characters from a plan, a note, the account and git are stripped',
 test('UX-10: control characters in a plan title never reach the model', async ($, on) => {
   const w = await closedSession($, on, { tokens: 560_000, files: { [D1]: PLAN_TEXT.replace('# Export orders to CSV', '# Export\u001b[2J\u202E orders to CSV') } })
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('a report that cannot be parsed says so in Plans', async ($, on) => {
@@ -1596,7 +1607,7 @@ test('UX-10: with the pane closed the reminder names the plans of the root the s
   await mainStep($)
   w.tokens = 560_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', 'Moved plan')])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('560k', '500k', '"Moved plan"')])
 })
 
 test('UX-9: a plan file is read again only when its mtime changes, in the pane and at a step', async ($, on) => {
@@ -1836,15 +1847,16 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
-test('UX-9: while the pane is closed only a main-loop step reads, the context alone', async ($, on) => {
+test('UX-9: while the pane is closed only a main-loop step reads, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
   await w.clock.advance(6000)
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await stepTurn($, STEP)
+  await stepTurn($, { ...STEP, index: 1 })
   await turnEnd($, TURN)
-  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage'])
+  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage', 'usage breakdown', 'usage'])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
@@ -2178,14 +2190,32 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
 
 // ---- UX-10: the budget reaches the model ----
 
+const DUE = 'inish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
+const OFFER = 'inish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.'
+const past = (tokens: string, budget: string) => `dforge: the context is past the handoff budget (${tokens} of ${budget}).`
+/** A session on no plan, beside one in flight. */
 const remind = (tokens: string, budget: string, plan: string) =>
-  `dforge: the context is past the handoff budget (${tokens} of ${budget}). If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop.`
+  `${past(tokens, budget)} If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, f${DUE}`
+/** A session on no plan, with none in flight; on a plan; in Verify. */
+const remindPlain = (tokens: string, budget: string, due = DUE) => `${past(tokens, budget)} F${due}`
+const NOTE_DUE = "When you write the note, dforge:handoff's note.md has what it holds."
+const remindOwn = (tokens: string, budget: string) => `${past(tokens, budget)} Finish the phase in hand, commit it, run dforge:handoff and stop. ${NOTE_DUE}`
+const stopInside = (tokens: string, budget: string) =>
+  `dforge: the context is far past the handoff budget (${tokens} of ${budget}). Stop inside the phase now, do not finish it: commit what stands on its own, leave the phase marked \`(building from …)\`, name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop.`
 const noted = (percent: number, tokens: string) => `dforge: the handoff budget is ${percent}% of the context window (${tokens}); hand off at a phase end past it.`
 const HALF = 'dforge: the handoff budget is back to half the window.'
 const CSV = 'Export orders to CSV'
 // Each step a turn of its own, as the main loop numbers them.
 let stepNo = 0
 const mainStep = ($: any) => stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
+
+/** The context back under the budget for a request, then past it again. */
+async function crossesAgain($: any, w: World, tokens = 560_000) {
+  w.tokens = 300_000
+  await mainStep($)
+  w.tokens = tokens
+  await mainStep($)
+}
 
 async function closedSession($: any, on: any, given: Given = {}) {
   const w = world(on, given)
@@ -2197,7 +2227,7 @@ async function closedSession($: any, on: any, given: Given = {}) {
 test('UX-10: one reminder above the budget with the pane closed, and none again until a reading at or under it', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 560_000 })
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
   const lists = w.calls.filter(call => call.startsWith('list ')).length
   w.tokens = 600_000
   await mainStep($)
@@ -2209,7 +2239,7 @@ test('UX-10: one reminder above the budget with the pane closed, and none again 
   expect(w.said().length).toBe(1)
   w.tokens = 510_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('510k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('510k', '500k', `"${CSV}"`)])
   expect(w.calls.filter(call => /^vcs\.|^session\.repo|^write |^process /.test(call))).toEqual([])
 })
 
@@ -2221,7 +2251,7 @@ test('UX-10: a crossing in a turn\'s last reply reminds at the next turn\'s firs
   await turnEnd($, TURN)
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('UX-10: with no token reading (a fresh or compacted context) nothing, until a reading', async ($, on) => {
@@ -2255,7 +2285,7 @@ test('UX-10: the reminder names one plan, two, or a count past two', async ($, o
   await again()
   w.files[`/repo/${FOLDER}/2026-11-20-third.md`] = { text: OTHER('Third plan'), mtimeMs: NOW - 99_000 }
   await again()
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', `${CSV} or Other plan`), remind('560k', '500k', 'one of 3 plans in flight')])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('560k', '500k', `"${CSV}" or "Other plan"`), remind('560k', '500k', 'one of the 3 plans in flight here')])
 })
 
 test('UX-10: a subagent\'s step decides nothing', async ($, on) => {
@@ -2264,10 +2294,10 @@ test('UX-10: a subagent\'s step decides nothing', async ($, on) => {
   expect(w.said()).toEqual([])
   expect(w.calls.filter(call => call === 'usage')).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
-test('UX-10: none with no plan in flight, an unapproved plan or a report; one when a plan comes into flight', async ($, on) => {
+test('UX-10: an unapproved plan, an unmarked one or one with a report is not in flight; one that comes into flight is named at the next crossing', async ($, on) => {
   const w = await closedSession($, on, {
     tokens: 560_000,
     files: {
@@ -2279,10 +2309,10 @@ test('UX-10: none with no plan in flight, an unapproved plan or a report; one wh
   })
   await mainStep($)
   await mainStep($)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW }
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('UX-10: a budget lowered under the context reminds at the next step; one raised above it re-arms', async ($, on) => {
@@ -2293,23 +2323,23 @@ test('UX-10: a budget lowered under the context reminds at the next step; one ra
   for (let i = 0; i < 3; i += 1) await pane.press({ key: 'budget-lower' })
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV)])
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', `"${CSV}"`)])
   await pane.press({ key: 'budget-raise' })
   await mainStep($)
   await pane.press({ key: 'budget-lower' })
   await mainStep($)
-  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV), noted(40, '400k'), noted(35, '350k'), remind('380k', '350k', CSV)])
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', `"${CSV}"`), noted(40, '400k'), noted(35, '350k'), remind('380k', '350k', `"${CSV}"`)])
 })
 
 test('UX-10: a refused append is told again at the next step', async ($, on) => {
-  const w = await closedSession($, on, { tokens: 560_000 })
+  const w = await closedSession($, on, { tokens: 450_000 })
   w.stored.budget = 40
   w.denyAppend = true
   await mainStep($)
   expect(w.said()).toEqual([])
   w.denyAppend = false
   await mainStep($)
-  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+  expect(w.said()).toEqual([noted(40, '400k'), remind('450k', '400k', `"${CSV}"`)])
 })
 
 test('UX-10: the note, none at 50%, one with the last value after presses, back to half, and again after a compaction', async ($, on) => {
@@ -2530,10 +2560,10 @@ test("waiting: a command's text is never stored", async ($, on) => {
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
-  const w = await closedSession($, on, { tokens: 560_000 })
+  const w = await closedSession($, on, { tokens: 450_000 })
   w.stored.budget = 40
   await mainStep($)
-  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+  expect(w.said()).toEqual([noted(40, '400k'), remind('450k', '400k', `"${CSV}"`)])
   w.sessionId = 's2'
   await sessionStart($, START)
   await mainStep($)
@@ -2739,7 +2769,7 @@ test('wake-up: one that does not go in is not counted, and leaves the next turn 
   w.tokens = 560_000
   for (let n = 1; n <= 3; n += 1) {
     await leaves($, w, [SERVER])
-    if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+    if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
     await w.clock.advance(5 * MINUTE)
     expect(wakeUps(w).length).toBe(n)
   }
@@ -2752,7 +2782,7 @@ test('wake-up: no budget reminder in its turn, and the reminder in the next one'
   await leaves($, w, [SERVER])
   expect([wakeUps(w).length, w.said()]).toEqual([1, []])
   await leaves($, w, [SERVER])
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 // ---- An unanswered question hands off before the prompt cache expires ----
@@ -2954,7 +2984,7 @@ test('away: no budget reminder in the turn that hands off, and the reminder in t
   await turnEnd($, TURN)
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('away, chat: one prompt at 50 minutes after an answer that asks, and no second', LONG, async ($, on) => {
@@ -4593,7 +4623,7 @@ test('run: its plan is in flight from its first session, so the budget reminder 
   const w = await started($, on)
   w.tokens = 560_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remindOwn('560k', '500k')])
 })
 
 test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts nothing', async ($, on) => {
@@ -5793,10 +5823,10 @@ test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-
   expect((await rowText(pane, 'plans')).some(row => row.includes('auto run'))).toBe(false)
   expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
   await mainStep($)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   stands(w, WORKTREE)
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('worktree: Where first: Auto run picked in a session opened in the worktree starts there, and leaves the main checkout alone', async ($, on) => {
@@ -6225,11 +6255,11 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
     await turn($, w, 'Asked again.')
     expect([w.toasts, w.clears]).toEqual([[], 0])
   }
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   w.detect = detect({ branch: 'feat/gamed-studio' })
   await w.clock.advance(60_000)
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', 'Studio roadmap')])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', '"Studio roadmap"')])
 })
 
 test('D12: a stopped run whose checkout is on another branch now is not gone on with', async ($, on) => {
@@ -8736,4 +8766,276 @@ test('leftover: a Monitor of the session is listed too, and a turn another hook 
   builds(w)
   const [list] = await heldTurn($, w, [CI], READY, 'Nothing has to run on.')
   expect([list?.startsWith(listOf('m1 · the CI run')), w.killed, w.clears]).toEqual([true, ['m1'], 2])
+})
+
+// ---- The handoff that comes in time: what a session is told (plan 2026-12-20-2304-handoff-in-time) ----
+
+/** The session writes a file with a tool, or with a shell that names it. */
+async function edits($: any, w: World, path: string, text: string, call: Record<string, unknown> = { tool: 'Edit', file_path: `/repo/${path}` }) {
+  w.onRun = () => put(w, path, text, (writtenAt = Math.max(w.clock.now(), writtenAt + 1)))
+  return $.tool.call({ tool_use_id: `c${(stepNo += 1)}`, ...call })
+}
+const BUILDING = (n: number, text = PIECE_TEXT) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (building from 1a2b3c4)')
+const DONE_TOO = (n: number, text: string) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (done)')
+const PIECE_TEXT = STUDIO(PLAN_TEXT)
+const sizesOf = (w: World): any => (w.stored.sizes as any)?.['/repo'] ?? []
+/** A session past its start on a piece with a plan, its shells answering at once. */
+const onPiece = ($: any, on: any, given: Given = {}) => closedSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: PIECE_TEXT }, tokens: 40_000, window: 200_000, ...given })
+
+test('budget: a session on no plan is told once, in its own words, in the terminal, on the desktop and with nobody at the prompt', async ($, on) => {
+  const w = world(on, { files: {}, tokens: 560_000 })
+  w.stored.openAtStart = 'never'
+  for (const [over, due] of [[{}, DUE], [{ surface: 'desktop' }, OFFER], [{ surface: null, isInteractive: false }, OFFER]] as const) {
+    const before = w.said().length
+    await sessionStart($, { ...START, ...over })
+    await crossesAgain($, w)
+    await mainStep($)
+    expect(w.said().slice(before)).toEqual([remindPlain('560k', '500k', due)])
+  }
+})
+
+for (const isOpen of [false, true]) {
+  test(`budget: a session on a plan is told of that one alone, beside another in flight, with the pane ${isOpen ? 'open' : 'closed'}`, async ($, on) => {
+    const files = { [PIECE_PLAN]: PIECE_TEXT, [D1]: PLAN_TEXT }
+    const w = isOpen ? world(on, { files, shellAnswer: DONE }) : await closedSession($, on, { files, shellAnswer: DONE })
+    if (isOpen) await opened($)
+    await mainStep($)
+    await edits($, w, PIECE_PLAN, BUILDING(3))
+    w.tokens = 560_000
+    await mainStep($)
+    await mainStep($)
+    expect(w.said()).toEqual([remindOwn('560k', '500k')])
+  })
+}
+
+test('budget: the plan is the one the first prompt named, from its note or by its path, and none of another checkout', async ($, on) => {
+  const w = await closedSession($, on, { files: { [PIECE_PLAN]: PIECE_TEXT, [PIECE_NOTE]: NOTE_TEXT, [D1]: PLAN_TEXT } })
+  const both = remind('560k', '500k', `"Studio roadmap" or "${CSV}"`)
+  for (const [text, words] of [
+    [`Continue from /other/${PIECE_NOTE}: phase 3.`, both],
+    [`Read ${PIECE_PLAN}`, both],
+    [`Continue from /repo/${PIECE_NOTE}: phase 3, write it.`, remindOwn('560k', '500k')],
+    [`Build ${D1} (dforge:using-dforge).`, remindOwn('560k', '500k')],
+  ]) {
+    await ownerTypes($, text)
+    await crossesAgain($, w)
+    expect(w.said().at(-1)).toBe(words!)
+  }
+  expect((w.sets.at(-1)!.value as any).plan).toBe(PIECE_PLAN)
+})
+
+test('budget: a plan that is closed or has its report is no plan of the session any more', async ($, on) => {
+  const w = await onPiece($, on, { window: 1_000_000 })
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  put(w, PIECE_PLAN, CLOSED(PIECE_TEXT.replace('2026-12-17', '2026-12-10'), '2026-12-18 — done'))
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
+})
+
+test('budget: no scan at each request', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: UNMARKED }, tokens: 510_000 })
+  const lists = () => w.calls.filter(call => call === `list /repo/${FOLDER}`).length
+  for (let n = 0; n < 20; n += 1) await mainStep($)
+  expect([lists(), w.said().length]).toEqual([1, 1])
+  w.denyAppend = true
+  await crossesAgain($, w, 510_000)
+  await mainStep($)
+  await mainStep($)
+  expect(lists()).toBe(2)
+  w.denyAppend = false
+  await mainStep($)
+  expect([lists(), w.said().length]).toEqual([2, 2])
+})
+
+test('lines: past the second one a build is told to stop inside its phase, once, and a session on no plan is reminded again', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const at = async (tokens: number) => {
+    w.tokens = tokens
+    await mainStep($)
+    return w.said().length
+  }
+  expect([await at(70_000), await at(71_000), await at(90_000), await at(91_000), await at(120_000)]).toEqual([1, 2, 2, 3, 3])
+  expect(w.said()[2]).toBe(`dforge: the context is far past the handoff budget (91k of 70k). If you are building or verifying "Studio roadmap": s${stopInside('', '').split('). S')[1]} If not, f${DUE}`)
+  await at(60_000)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  expect([await at(71_000), await at(91_000), await at(95_000)]).toEqual([4, 5, 5])
+  expect(w.said().slice(3)).toEqual([remindOwn('71k', '70k'), stopInside('91k', '70k')])
+  // One step that passes both says the second alone.
+  await at(60_000)
+  expect(await at(92_000)).toBe(6)
+  expect(w.said().at(-1)).toBe(stopInside('92k', '70k'))
+})
+
+test('lines: no second one where auto-compaction comes first, with the pane closed too, none at 95% or over, and none on an unknown size', async ($, on) => {
+  const w = await onPiece($, on, { compactAt: 88_000, tokens: undefined })
+  w.stored.budget = 35
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  await mainStep($)
+  const [note] = w.said()
+  expect(w.said()).toEqual([note!])
+  w.tokens = 71_000
+  await mainStep($)
+  w.tokens = 95_000
+  await mainStep($)
+  expect(w.said().slice(1)).toEqual([remindOwn('71k', '70k')])
+  // Turned off between two turns: the next turn's first request hears of it.
+  await turnEnd($, TURN)
+  w.compactAt = undefined
+  await mainStep($)
+  expect(w.said().at(-1)).toBe(stopInside('95k', '70k'))
+  await crossesAgainTo($, w, 191_000)
+  expect(w.said().at(-1)).toBe(remindOwn('191k', '70k'))
+})
+
+test('lines: Verify is told its own words', async ($, on) => {
+  const w = await onPiece($, on, { files: { [PIECE_PLAN]: BUILT(PIECE_TEXT) } })
+  w.stored.budget = 35
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  for (const tokens of [71_000, 91_000]) {
+    w.tokens = tokens
+    await mainStep($)
+  }
+  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. ${NOTE_DUE}`)
+  expect(w.said()[2]).toContain('Stop inside Verify now: commit its fixes, name in the note the gates and the findings')
+})
+
+/** Back under the budget, then to `tokens` in one step. */
+async function crossesAgainTo($: any, w: World, tokens: number) {
+  w.tokens = 10_000
+  await mainStep($)
+  w.tokens = tokens
+  await mainStep($)
+}
+
+/** A phase marked as being built at `from` and done at `to` tokens: what the call that marks its end says with its result. */
+async function buildsPhase($: any, w: World, n: number, from: number, to: number, text = PIECE_TEXT, call?: Record<string, unknown>) {
+  w.tokens = from
+  await edits($, w, PIECE_PLAN, BUILDING(n, text), call)
+  w.tokens = to
+  const called = await edits($, w, PIECE_PLAN, DONE_TOO(n, text), call)
+  return { text: DONE_TOO(n, text), context: (called.context ?? []).filter((one: string) => one.startsWith('dforge: the context is at')) }
+}
+const tooBig = (tokens: string, largest: string, line: string) =>
+  `dforge: the context is at ${tokens} and the largest phase of this plan so far took ${largest}: one more like it would pass the handoff budget (${line}). Commit this phase, start no other, run dforge:handoff and stop. ${NOTE_DUE}`
+
+test('phase end: the session is told to hand off when one more like the largest of this plan would pass the budget', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { context } = await buildsPhase($, w, 3, 40_000, 60_000)
+  expect(context).toEqual([tooBig('60k', '20k', '70k')])
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true } } }])
+  expect(w.said()).toEqual([])
+})
+
+test('phase end: nothing is said after a small phase, for another plan\'s large one, or once the budget was told', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], '/else': [{ plan: PIECE_PLAN, phases: { 1: { tokens: 50_000, done: true } } }] }
+  const { text, context } = await buildsPhase($, w, 3, 55_000, 60_000)
+  expect(context).toEqual([])
+  w.tokens = 72_000
+  await mainStep($)
+  expect((await buildsPhase($, w, 4, 61_000, 75_000, text)).context).toEqual([])
+  expect(w.said().at(-1)).toBe(remindOwn('72k', '70k'))
+})
+
+test('phase end: a mark made by a shell counts as well, by the whole path or from the plan\'s own folder, and a subagent\'s does not', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const bash = (command: string, over = {}) => ({ tool: 'Bash', command, timeout: 1000, ...over })
+  const { text, context } = await buildsPhase($, w, 3, 40_000, 60_000, PIECE_TEXT, bash(`sed -i 's/x/y/' ${PIECE_PLAN} && git commit -qam x`))
+  expect(context.length).toBe(1)
+  expect((await buildsPhase($, w, 4, 61_000, 66_000, text, bash('sed -i s/x/y/ plan.md'))).context).toEqual([tooBig('66k', '20k', '70k')])
+  await buildsPhase($, w, 4, 10_000, 60_000, text, bash(`sed ${PIECE_PLAN}`, { agentId: 'a' }))
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true }, 4: { tokens: 5000, done: true } } }])
+})
+
+test('size: a phase built over two sessions is kept with the sum of both, each from where it took it up', async ($, on) => {
+  const w = await onPiece($, on)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  w.tokens = 70_000
+  await turnEnd($, TURN)
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 30_000 } } }])
+  // The next session starts with what a fresh one has.
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as any)
+  clearedTo(w, 's2')
+  await ownerTypes($, `Continue from /repo/${PIECE_NOTE}: phase 3, go on.`)
+  w.tokens = undefined
+  await mainStep($)
+  w.tokens = 25_000
+  await mainStep($)
+  w.tokens = 35_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(3, PIECE_TEXT))
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 40_000, done: true } } }])
+})
+
+test('size: a compaction inside a phase loses none of what came before it', async ($, on) => {
+  const w = await onPiece($, on)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  w.tokens = 90_000
+  await mainStep($)
+  await compacts($)
+  w.tokens = 30_000
+  await mainStep($)
+  w.tokens = 45_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(3, PIECE_TEXT))
+  expect(sizesOf(w)[0].phases).toEqual({ 3: { tokens: 65_000, done: true } })
+})
+
+test('size: the planner hears the middle and the largest phase built in this checkout', async ($, on) => {
+  const w = await onPiece($, on, { window: 1_000_000 })
+  const plans = async () => (await $.skill.prompt({ skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
+  expect(await plans()).not.toContain('phases built in this checkout')
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true }, 2: { tokens: 90_000, done: true }, 3: { tokens: 160_000, done: true } } }] }
+  await mainStep($)
+  expect(await plans()).toContain('dforge: the last 3 phases built in this checkout took 90k tokens in the middle and 160k at most (15% of this window is 150k).')
+})
+
+test('the handoff skill is told where this conversation\'s transcript is, with nobody at the prompt too', async ($, on) => {
+  const w = world(on, { transcript: 'C:\\Users\\dev\\.claude\\projects\\x\\s1.jsonl' })
+  const asks = async (skill: string) => (await $.skill.prompt({ skill, text: 'x', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
+  const line = "This conversation's transcript, for the note: C:/Users/dev/.claude/projects/x/s1.jsonl"
+  await sessionStart($, { ...START, surface: null, isInteractive: false } as any)
+  expect([await asks('dforge:handoff'), await asks('dforge:ui')]).toEqual([`x\n\n${line}`, 'x'])
+  await sessionStart($, START)
+  expect(await asks('handoff')).toBe(`x\n\n${line}\n\n${AWAY_LINE}`)
+  w.transcript = ''
+  expect(await asks('handoff')).toBe(`x\n\n${AWAY_LINE}`)
+})
+
+const compacts = ($: any, trigger = 'manual') => $.session.compact({ trigger, messages: [{ role: 'user', text: 'a', toolUses: [] }] } as any)
+/** A conversation as /clear leaves it: nothing kept of the one before. */
+const clearedTo = (w: World, id: string) => {
+  w.sessionId = id
+  w.isForgotten = true
+}
+
+test('compaction: the session is told once to read again the plan, the note and the design it was on', async ($, on) => {
+  const design = `${WORK}/2026-12-16-0900-owner-list/design.md`
+  const w = await onPiece($, on, { files: { [PIECE_PLAN]: PIECE_TEXT.replace('**Panel:**', `**Design:** ${design} · part A\n**Panel:**`), [PIECE_NOTE]: NOTE_TEXT, [design]: '# Owner list' } })
+  await ownerTypes($, `Continue from /repo/${PIECE_NOTE}: phase 3.`)
+  await mainStep($)
+  await compacts($)
+  const words = `dforge: this conversation was compacted. Before you go on, read again what it was on: the plan ${PIECE_PLAN}, the handoff note ${PIECE_NOTE}, the design ${design}.`
+  expect(w.said()).toEqual([words])
+  await mainStep($)
+  await mainStep($)
+  expect(w.said()).toEqual([words])
+  await compacts($, 'auto')
+  expect(w.said()).toEqual([words, words])
+})
+
+test('compaction: a talk is told of its design, a session on nothing of nothing, and one that is skipped says nothing', async ($, on) => {
+  const design = `${WORK}/2026-12-20-0900-talk/design.md`
+  const w = await onPiece($, on, { files: {} })
+  await compacts($)
+  await edits($, w, design, '# Talk', { tool: 'Write', file_path: `/repo/${design}`, content: '# Talk' })
+  await compacts($, 'precompute')
+  w.skipCompact = true
+  await compacts($).catch(() => undefined)
+  w.skipCompact = false
+  expect(w.said()).toEqual([])
+  await compacts($)
+  expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
 })

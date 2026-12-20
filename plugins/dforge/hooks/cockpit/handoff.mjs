@@ -2,7 +2,7 @@
 // session is told and when, what its note must hold, how big phases were, and
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
-import { fieldAt, folderKey, parseHandoff, section, whereOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, whereOf } from './model.mjs';
 import { isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
@@ -150,6 +150,48 @@ export const runLacks = gaps => (gaps === null || gaps.length === 0 ? null : { w
 /** What an auto run's session is told, once, of the note it handed off with (D8). */
 export function mendPrompt(note, gaps) {
   return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`;
+}
+
+// ---- D2: which piece of work a session is on ----
+
+const WORK_NAMED = new RegExp(`${WORK_FOLDER}/([\\w.-]*\\w)`, 'g');
+const PLAN_NAMED = new RegExp(`${PLANS_FOLDER}/([\\w.-]*\\w)\\.md(?![\\w-])`, 'g');
+/** A command that lists every piece asks for no more readings than this. */
+const NAMED_MOST = 8;
+
+/**
+ * The pieces of work a call names: folders in work/, and plans that lie in
+ * plans/, from the checkout's root. A file named alone, as one does who stands
+ * in its folder, is the piece's the session is on: `current`, its folder or plan.
+ */
+export function workNamed(text, current = null) {
+  const all = String(text).replace(/\\+/g, '/');
+  const work = [...all.matchAll(WORK_NAMED)].map(([, name]) => `${WORK_FOLDER}/${name}`).filter(one => !/\/\.+$/.test(one));
+  const plans = [...all.matchAll(PLAN_NAMED)].map(([, name]) => `${PLANS_FOLDER}/${name.replace(/(?:\.questions)?\.handoff$|\.verify$/, '')}.md`);
+  if (current !== null && new RegExp(`(?:^|[^\\w.-])${(current.endsWith('.md') ? current.split('/').at(-1) : '(?:plan|design|handoff).md').replace(/\./g, '\\.')}(?![\\w-])`).test(all)) (current.endsWith('.md') ? plans : work).push(current);
+  return [...new Set([...work, ...plans])].slice(0, NAMED_MOST);
+}
+
+/** The piece a prompt starts with, when it names one of the checkout at `root`: a folder in work/, or a plan in plans/; null for any other words. */
+export function promptWork(text, root) {
+  const found = /^`?(?:Continue(?: from)?|Build|Plan|Auto run) (.*?)(docs\/dforge\/(?:work|plans)\/[^\n]*)/.exec(String(text).replace(/\\/g, '/'));
+  if (found === null) return null;
+  const before = found[1].replace(/^["'`]/, '');
+  if (!['', './'].includes(before) && folderKey(before) !== folderKey(root)) return null;
+  return workNamed(found[2])[0] ?? null;
+}
+
+/** The file of a piece as workNamed gives it. */
+export const planIn = piece => (piece.endsWith('.md') ? piece : `${piece}/plan.md`);
+/** The piece a plan is of, as workNamed gives it. */
+export const pieceOf = plan => (placeOf(plan).isOld ? plan : placeOf(plan).folder);
+
+/** What a change of a plan did to its phases' marks: the one now marked as being built that was not, and those now done. */
+export function marksMade(before, after) {
+  const was = new Map((before ?? []).map(one => [one.n, one]));
+  const isBuilding = one => one !== undefined && one.building !== null && one.building !== undefined;
+  const begun = (after ?? []).filter(one => isBuilding(one) && !isBuilding(was.get(one.n))).map(one => one.n);
+  return { begun: begun.at(-1) ?? null, ended: (after ?? []).filter(one => one.done && was.get(one.n)?.done !== true).map(one => one.n) };
 }
 
 // ---- D1: how big the phases were ----

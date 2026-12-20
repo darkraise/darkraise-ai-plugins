@@ -220,8 +220,10 @@ export type CockpitHandoff = {
   cut?: true
   /** The plan this session is on, by its path from the checkout's root (D2). */
   plan?: string
-  /** The phase in hand, and the context when this session took it up: what it takes is counted from there (D1). */
-  phase?: { n: number; from: number }
+  /** The piece of work this conversation wrote in last, or was started on: its folder in work/, or its plan in plans/ (D10). */
+  piece?: string
+  /** The phase of that plan in hand, and the context it was last counted at: what it takes is counted from there; null until a reading (D1). */
+  phase?: { n: number; from: number | null }
 }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */

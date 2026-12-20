@@ -9,6 +9,8 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
+import { budgetWords, compactedWords, isNextTooBig, largestPhase, marksMade, phaseEndWords, pieceOf, planIn, promptWork, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from './handoff.mjs'
+import type { PlanSizes } from './handoff.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
@@ -16,7 +18,7 @@ import type { Plan, Report, Stands } from './model.mjs'
 import { repoFrom } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
-import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
+import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, dueLines, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
@@ -711,21 +713,37 @@ async function redrawMinute($: any): Promise<void> {
 
 // ---- UX-10: the budget reaches the model, decided at main-loop steps ----
 
+const PIECE = /^docs\/dforge\/(?:work\/[\w.-]+|plans\/[\w.-]+\.md)$/
+const PLAN_PATH = /^docs\/dforge\/(?:work\/[\w.-]+\/plan|plans\/(?:[\w.-]+\/)?[\w.-]+)\.md$/
+
 /** The kept state as read back: the transcript file can be edited, so each field is checked. */
 function handoffFrom(value: unknown): CockpitHandoff {
   const kept = (value ?? {}) as Partial<CockpitHandoff>
-  const noted = kept.noted
-  return { told: kept.told === true, noted: typeof noted === 'number' && optionsFrom({ budget: noted }).budget === noted ? noted : null }
+  const { noted, plan, piece } = kept
+  const { n, from } = kept.phase ?? {}
+  const hasPlan = typeof plan === 'string' && PLAN_PATH.test(plan)
+  const isPhase = hasPlan && Number.isInteger(n) && (from === null || (typeof from === 'number' && Number.isFinite(from) && from >= 0))
+  return {
+    told: kept.told === true,
+    noted: typeof noted === 'number' && optionsFrom({ budget: noted }).budget === noted ? noted : null,
+    ...(kept.cut === true ? { cut: true } : {}),
+    ...(hasPlan ? { plan } : {}),
+    ...(typeof piece === 'string' && PIECE.test(piece) ? { piece } : {}),
+    ...(isPhase ? { phase: { n: n!, from: from! } } : {}),
+  }
+}
+
+const handoffNow = async ($: any): Promise<CockpitHandoff> => handoffFrom(await read($, handoffAtom))
+
+/** Changes the kept state, with the transcript; one left as it was is not written. */
+async function setHandoff($: any, change: (kept: CockpitHandoff) => CockpitHandoff): Promise<void> {
+  const before = await handoffNow($)
+  if (!same(before, change(before))) await update($, handoffAtom, kept => change(handoffFrom(kept)), { lasts: 'transcript' })
 }
 
 function budgetNote(effective: number, window: number): string {
   if (effective === BUDGET.half) return 'dforge: the handoff budget is back to half the window.'
   return `dforge: the handoff budget is ${effective}% of the context window (${kTokens((effective * window) / 100)}); hand off at a phase end past it.`
-}
-
-function budgetReminder(tokens: number, line: number, titles: string[]): string {
-  const plan = titles.length === 1 ? titles[0] : titles.length === 2 ? `${titles[0]} or ${titles[1]}` : `one of ${titles.length} plans in flight`
-  return `dforge: the context is past the handoff budget (${kTokens(tokens)} of ${kTokens(line)}). If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop.`
 }
 
 /**
@@ -756,33 +774,184 @@ async function tell($: any, text: string): Promise<boolean> {
   }
 }
 
+/** The titles of the plans in flight here, looked up once for each crossing of the budget by a session on none; null: not yet (D2). */
+let others: string[] | null = null
+
+/** The plan this session is on (plan 2026-12-20-2304-handoff-in-time, D2): its run's, else the one whose phases it marked or its first prompt named. Null for none, and for one that is over or is built elsewhere. */
+async function planInHand($: any): Promise<{ title: string; isVerify: boolean } | null> {
+  const run = held === null ? null : await readRun($, held.root)
+  const path = isLive(run) ? run.plan : (await handoffNow($)).plan
+  const plan = path === undefined ? null : await planAt($, await currentRoot($), path)
+  if (plan === null || plan.isClosed || plan.hasReport || plan.stands !== 'here') return null
+  return { title: String(withoutControls(plan.plan.title)), isVerify: currentPhase(plan.plan.phases) === 'built' }
+}
+
+/** What the session is told past a line of the budget, in the words for where it runs and what it is on (D3, D4). */
+async function pastWords($: any, tokens: number, line: number, isSecond: boolean): Promise<string> {
+  const plan = await planInHand($)
+  if (plan === null) others ??= await plansInFlight($)
+  const told = { tokens, line, plan: plan?.title ?? null, isVerify: plan?.isVerify ?? false, others: others ?? [], isTerminal, isAttended: isInteractive }
+  return isSecond ? secondWords(told) : budgetWords(told)
+}
+
+const budgetNow = async ($: any): Promise<number> => optionsFrom({ budget: await $.store.get('budget') }).budget
+
 /**
- * At a main-loop step, placed or not: one usage call and one store read. The
- * note says a budget that differs from the last one noted (none counts as
- * half); the reminder is a latch, told once above the budget while a plan is
- * in flight, re-armed at or under it. A refused append is tried again. A
- * wake-up leaves the reminder to the next turn: nobody is there to hand off.
+ * At a main-loop step, placed or not: one usage call and one store read, and
+ * at a turn's first one whether auto-compaction is on. The note says a budget
+ * that differs from the last one noted (none counts as half). Past the budget
+ * the session is told once, and once more past the second line (D3, D4); both
+ * are re-armed at or under the budget. A refused append is tried again. A
+ * wake-up leaves them to the next turn: nobody is there to hand off.
  */
-async function decideAtStep($: any): Promise<void> {
-  const budget = optionsFrom({ budget: await $.store.get('budget') }).budget
+async function decideAtStep($: any, isTurnsFirst: boolean): Promise<void> {
+  const budget = await budgetNow($)
   if ((await read($, optionsAtom)).budget !== budget) await update($, optionsAtom, now => ({ ...now, budget }))
-  await readContext($)
+  await readContext($, isTurnsFirst)
   const context = await read($, contextAtom)
   if (context === null) return
-  const effective = effectiveBudget(budget, compactPct(context))
-  const before = handoffFrom(await read($, handoffAtom))
-  let { told, noted } = before
-  if (effective !== (noted ?? BUDGET.half) && (await tell($, budgetNote(effective, context.window)))) noted = effective
-  if (typeof context.tokens === 'number') {
-    const line = (effective * context.window) / 100
-    if (context.tokens <= line) {
+  const { first, second } = handoffLines(budget, compactPct(context))
+  const before = await handoffNow($)
+  let { told, noted, cut } = before
+  if (first !== (noted ?? BUDGET.half) && (await tell($, budgetNote(first, context.window)))) noted = first
+  const { tokens } = context
+  if (typeof tokens === 'number') {
+    const line = (first * context.window) / 100
+    if (tokens <= line) {
       told = false
-    } else if (!told && ownTurn === null) {
-      const titles = await plansInFlight($)
-      if (titles.length > 0 && (await tell($, budgetReminder(context.tokens, line, titles)))) told = true
+      cut = undefined
+      others = null
+    } else if (ownTurn === null) {
+      // All but full, a context has the run's own rule.
+      const isSecond = second !== null && tokens > (second * context.window) / 100 && tokens < FULL * context.window
+      if (!(isSecond ? cut : told) && (await tell($, await pastWords($, tokens, line, isSecond)))) {
+        told = true
+        if (isSecond) cut = true
+      }
     }
   }
-  if (told !== before.told || noted !== before.noted) await update($, handoffAtom, () => ({ told, noted }), { lasts: 'transcript' })
+  await setHandoff($, ({ cut: _, phase, ...kept }) => ({
+    ...kept,
+    told,
+    noted,
+    ...(cut ? { cut } : {}),
+    // Counted from the first reading; a context that has shrunk since is counted from there.
+    ...(phase === undefined ? {} : { phase: typeof tokens === 'number' && (phase.from === null || phase.from > tokens) ? { n: phase.n, from: tokens } : phase }),
+  }))
+}
+
+// ---- Which piece of work the session is on, and what its phases take (plan 2026-12-20-2304-handoff-in-time, D1, D2, D5) ----
+
+/** The kept sizes of this checkout's phases, changed; what they are then. */
+async function keepSizes($: any, at: string, change: (sizes: PlanSizes[]) => PlanSizes[]): Promise<PlanSizes[]> {
+  let sizes: PlanSizes[] = []
+  await changeStored($, 'sizes', kept => ({ ...kept, [at]: (sizes = change(sizesFrom(kept[at]))) }), BUSY_WAITS)
+  return sizes
+}
+
+/** Adds what the phase in hand took since it was last counted: at its end, at a turn's, and before a compaction, so that a session that breaks off leaves its part. */
+async function countPhase($: any, at: string): Promise<void> {
+  const tokens = (await read($, contextAtom))?.tokens
+  if (typeof tokens !== 'number') return
+  let took: { plan: string; n: number; tokens: number } | null = null
+  await setHandoff($, kept => {
+    const { plan, phase } = kept
+    took = null
+    if (plan === undefined || phase === undefined) return kept
+    if (phase.from !== null && tokens > phase.from) took = { plan, n: phase.n, tokens: tokens - phase.from }
+    return { ...kept, phase: { n: phase.n, from: tokens } }
+  })
+  if (took !== null) await keepSizes($, at, sizes => withPhase(sizes, { ...took!, isDone: false }))
+}
+
+/** A piece's files as they stand: when each was written, and its plan's phases; null with no plan that can be read. */
+async function pieceNow($: any, at: string, piece: string): Promise<{ times: string; phases: Plan['phases'] }> {
+  const plan = planIn(piece)
+  const paths = piece === plan ? [plan] : ['plan.md', 'design.md', 'handoff.md'].map(name => `${piece}/${name}`)
+  const times: (number | null)[] = await Promise.all(paths.map(path => $.fs.stat(`${at}/${path}`).then((one: any) => one.mtimeMs, () => null)))
+  const text = times[0] == null ? null : await textOf($, `${at}/${plan}`, times[0]).catch(() => null)
+  return { times: times.join(' '), phases: text === null ? null : parsePlan(text).phases }
+}
+
+/**
+ * Runs a call of the main agent that may change a piece of work, `named` being
+ * what it says: the piece it changed is the one the session is on, and the plan
+ * whose phase it marked is its plan. At a phase's end the next one is weighed:
+ * what is said of it goes with the call's own result, ahead of any other step.
+ */
+async function heardWork($: any, e: { agentId?: string }, named: string, write: () => Promise<any>): Promise<any> {
+  if (e.agentId !== undefined) return write()
+  const before = await (async () => {
+    const pieces = workNamed(named, (await handoffNow($)).piece ?? null)
+    if (pieces.length === 0) return []
+    const at = await currentRoot($)
+    return Promise.all(pieces.map(async piece => ({ at, piece, ...(await pieceNow($, at, piece)) })))
+  })().catch(() => [])
+  const called = await write()
+  if (called.deny !== undefined) return called
+  const said: string[] = []
+  for (const { at, piece, times, phases } of before) {
+    const words = await (async () => {
+      const now = await pieceNow($, at, piece)
+      if (now.times === times) return null
+      const { begun, ended } = phases === null ? { begun: null, ended: [] } : marksMade(phases, now.phases)
+      if (begun !== null || ended.length > 0) return marked($, at, piece, begun, ended)
+      await setHandoff($, kept => ({ ...kept, piece }))
+      return null
+    })().catch(() => null)
+    if (words !== null) said.push(words)
+  }
+  return said.length === 0 ? called : { ...called, context: [...(called.context ?? []), ...said] }
+}
+
+/** The session marked phases of a plan: what they took is kept, and at the end of one the answer is what it is told when the next would not fit (D5); null for nothing. */
+async function marked($: any, at: string, piece: string, begun: number | null, ended: number[]): Promise<string | null> {
+  const plan = planIn(piece)
+  await readContext($).catch(() => undefined)
+  await countPhase($, at).catch(() => undefined)
+  const context = await read($, contextAtom)
+  const tokens = context?.tokens ?? null
+  const { told } = await handoffNow($)
+  await setHandoff($, ({ phase, ...kept }) => {
+    const inHand = kept.plan === plan && phase !== undefined && !ended.includes(phase.n) ? phase : undefined
+    const next = begun === null ? inHand : { n: begun, from: tokens }
+    return { ...kept, plan, piece, ...(next === undefined ? {} : { phase: next }) }
+  })
+  if (ended.length === 0) return null
+  const sizes = await keepSizes($, at, now => ended.reduce((all, n) => withPhase(all, { plan, n, tokens: 0, isDone: true }), now)).catch(() => [])
+  if (context === null || tokens === null || told) return null
+  const size = { tokens, largest: largestPhase(sizes, plan), line: (handoffLines(await budgetNow($), compactPct(context)).first * context.window) / 100 }
+  return isNextTooBig(size) ? phaseEndWords(size) : null
+}
+
+/** A prompt that starts on a piece of work says which plan the session is on, until it marks a phase itself (D2); the phase in hand there is taken up with it. */
+async function heardPrompt($: any, text: string): Promise<void> {
+  if ((await handoffNow($)).plan !== undefined) return
+  const at = await currentRoot($)
+  const piece = promptWork(text, at)
+  if (piece === null) return
+  const { phases, times } = await pieceNow($, at, piece)
+  const hasPlan = times.split(' ')[0] !== '' && !/^`?Plan /.test(text)
+  const n = buildingPhases(phases).at(-1)
+  await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
+}
+
+/** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10). */
+async function compactedNow($: any): Promise<void> {
+  const at = await currentRoot($)
+  await countPhase($, at).catch(() => undefined)
+  await setHandoff($, kept => ({ ...kept, noted: null, ...(kept.phase === undefined ? {} : { phase: { n: kept.phase.n, from: null } }) }))
+  const kept = await handoffNow($)
+  const run = held === null ? null : await readRun($, held.root).catch(() => null)
+  const named = isLive(run) ? run.plan : kept.plan
+  const piece = named === undefined ? kept.piece : pieceOf(named)
+  if (piece === undefined) return
+  const isThere = async (path: string): Promise<string | null> => ((await $.fs.exists(`${at}/${path}`).catch(() => false)) ? path : null)
+  const plan = await isThere(named ?? planIn(piece))
+  const text = plan === null ? '' : await $.fs.read(`${at}/${plan}`).catch(() => '')
+  const design = /^\*\*Design:\*\*.*?(docs\/dforge\/work\/[\w.-]+\/design\.md)/m.exec(text)?.[1] ?? (piece.endsWith('.md') ? null : `${piece}/design.md`)
+  const words = compactedWords({ plan, note: await isThere(placeOf(planIn(piece)).note), design: design === null ? null : await isThere(design) })
+  if (words !== null) await tell($, words)
 }
 
 /** The kept counts as read back: the transcript file can be edited, so each is checked. */
@@ -919,6 +1088,7 @@ function forgetNotes(): void {
 /** The conversation is left, and what it wrote with it. */
 function forgetWritten(): void {
   forgetNotes()
+  others = null
   written.clear()
   toldProblems.clear()
 }
@@ -1432,16 +1602,22 @@ async function holdShell($: any, e: ShellCall, next: (e: any) => Promise<any>): 
 }
 
 /** A main-loop step: the model and effort its request goes out with, then the budget (UX-10). */
-async function stepped($: any, e: { model: string; effort?: unknown }): Promise<void> {
+async function stepped($: any, e: { model: string; effort?: unknown }, isTurnsFirst: boolean): Promise<void> {
   const value = { model: e.model, effort: typeof e.effort === 'string' ? e.effort : null }
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
-  await decideAtStep($)
+  await decideAtStep($, isTurnsFirst)
 }
 
-/** A compaction that stands makes the model forget the note: it is said again when not half. */
-async function forgetNote($: any): Promise<void> {
-  const before = handoffFrom(await read($, handoffAtom))
-  if (before.noted !== null) await update($, handoffAtom, () => ({ ...before, noted: null }), { lasts: 'transcript' })
+/** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), and this conversation's transcript, for a handoff note (D9). */
+async function knownFor($: any, skill: string): Promise<string[]> {
+  if (skill === 'planning') {
+    const sizes = recordsFrom(await $.store.get('sizes'))[await currentRoot($)]
+    const words = sizesWords(sizes, (await read($, contextAtom))?.window)
+    return words === null ? [] : [words]
+  }
+  if (skill !== 'handoff') return []
+  const { transcriptPath } = await $.session.info()
+  return transcriptPath ? [transcriptWords(transcriptPath)] : []
 }
 
 /** Every reading at once: on open, on a session switch, and on Refresh. */
@@ -2013,19 +2189,22 @@ async function changeRun($: any, at: string, change: (run: CockpitRun | null, no
   throw new Error('the auto run record is busy')
 }
 
+/** Changes the whole `runs` value, for what moves a record between keys (D2). */
+const changeRuns = ($: any, change: (runs: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[] = PATIENT_WAITS): Promise<boolean> => changeStored($, 'runs', change, waits)
+
 /**
- * Changes the whole `runs` value with compare-and-set, for what moves a record
- * between keys (D2): `change` answers the new value, or undefined to leave it.
+ * Changes a whole value of the store, one record for each checkout, with
+ * compare-and-set: `change` answers the new value, or undefined to leave it.
  * Whether it was written; a store that rejects throws, as changeRun does.
  */
-async function changeRuns($: any, change: (runs: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[] = PATIENT_WAITS): Promise<boolean> {
+async function changeStored($: any, key: 'runs' | 'sizes', change: (kept: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[]): Promise<boolean> {
   let misses = 0
   for (let failures = 0; misses < WRITE_TRIES; ) {
-    const kept = await $.store.get('runs', { isVersioned: true }).catch(() => null)
+    const kept = await $.store.get(key, { isVersioned: true }).catch(() => null)
     if (kept !== null) {
       const next = change(recordsFrom(kept.value), await $.clock.now())
       if (next === undefined) return false
-      const written = await $.store.set('runs', next, { ifVersion: kept.version }).catch(() => null)
+      const written = await $.store.set(key, next, { ifVersion: kept.version }).catch(() => null)
       if (written?.isSet) return true
       if (written !== null) {
         misses += 1
@@ -2036,7 +2215,7 @@ async function changeRuns($: any, change: (runs: Record<string, unknown>, now: n
     await $.clock.sleep(waits[failures]!)
     failures += 1
   }
-  throw new Error('the auto run record is busy')
+  throw new Error(`the store's ${key} are busy`)
 }
 
 type PlanAt = { path: string; plan: Plan; text: string; phasesDone: number; hasReport: boolean; isReported: boolean; report: Report | null; isClosed: boolean; stands: Stands; note: string | null; noteMtimeMs: number }
@@ -2648,6 +2827,8 @@ async function clearConversation($: any, isOver: () => boolean | Promise<boolean
 
 /** Submits a prompt as the owner's own, since they started the run (D5); false when it did not go in. */
 async function submit($: any, text: string): Promise<boolean> {
+  // A plugin's own prompt may pass its own hook by.
+  await heardPrompt($, text).catch(() => undefined)
   const sent = await $.prompt.submit({ text, asUser: true }).catch(() => null)
   return sent !== null && sent?.drop === undefined
 }
@@ -4255,6 +4436,7 @@ export const register: Register = on => {
       // An interrupted or failed turn is no reply: the limits are still unknown.
       if (!usage.hasReply && e.reason === 'answer') await update($, usageAtom, () => ({ ...usage, hasReply: true }))
       later($, async () => {
+        if ((await handoffNow($)).phase !== undefined) await readContext($).then(async () => countPhase($, await currentRoot($))).catch(() => undefined)
         if (!(await isPlaced($))) return
         await Promise.all([readContext($, true).catch(() => undefined), readRepo($).catch(() => undefined)])
       })
@@ -4271,6 +4453,7 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     stir()
     let taking: Promise<void> | undefined
+    const isTurnsFirst = !isTurnLive
     if (e.agentId === undefined) {
       // The turn's first request: its tools wait for the answer, and so for this.
       if (!isTurnLive) {
@@ -4300,7 +4483,7 @@ export const register: Register = on => {
       cacheTimer?.cancel()
     }
     // Beside the request, not ahead of it: what is said here rides the next one anyway.
-    const deciding = e.agentId === undefined ? stepped($, e).catch(() => undefined) : undefined
+    const deciding = e.agentId === undefined ? stepped($, e, isTurnsFirst).catch(() => undefined) : undefined
     const answered = yield* next(e)
     if (e.agentId === undefined) stepStop = answered.stopReason ?? null
     await deciding
@@ -4339,11 +4522,11 @@ export const register: Register = on => {
   })
 
   // Before its permission is asked for: once it runs, the engine lets no hook change it.
-  on('tool.call', { tool: 'Bash' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
-  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => holdShell($, e, next)).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => heardWork($, e, e.command, () => holdShell($, e, next))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'PowerShell' }, ($, e, next) => heardWork($, e, e.command, () => holdShell($, e, next))).catch(($, e, next) => next(e))
 
-  on('tool.call', { tool: 'Write' }, ($, e, next) => changeFile($, e.file_path, e, () => checkWritten($, e, next)))
-  on('tool.call', { tool: 'Edit' }, ($, e, next) => changeFile($, e.file_path, e, () => checkWritten($, e, next)))
+  on('tool.call', { tool: 'Write' }, ($, e, next) => changeFile($, e.file_path, e, () => heardWork($, e, e.file_path, () => checkWritten($, e, next))))
+  on('tool.call', { tool: 'Edit' }, ($, e, next) => changeFile($, e.file_path, e, () => heardWork($, e, e.file_path, () => checkWritten($, e, next))))
   on('tool.call', { tool: 'NotebookEdit' }, ($, e, next) => changeFile($, e.notebook_path, e, () => next(e)))
 
   // A compaction of the main conversation that stands (not a precompute, not
@@ -4352,7 +4535,7 @@ export const register: Register = on => {
     const compacted = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && compacted.messages !== undefined) {
       toldProblems.clear()
-      await forgetNote($).catch(() => undefined)
+      await compactedNow($).catch(() => undefined)
     }
     return compacted
   }).catch(($, e, next) => next(e))
@@ -4472,6 +4655,7 @@ export const register: Register = on => {
       if (isTurnLive) hasOwnerQueued = true
       else forgetNotes()
     }
+    await heardPrompt($, e.text).catch(() => undefined)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -4511,10 +4695,11 @@ export const register: Register = on => {
 
   on('skill.prompt', async ($, e, next) => {
     const prompt = await next(e)
-    if (!isInteractive || e.pluginName !== 'dforge') return prompt
-    await setAway($, { hasSkill: true }).catch(() => undefined)
-    const lines = isTerminal && /^(dforge:)?planning$/.test(e.skill) ? [PLANNING_LINE, AWAY_LINE] : [AWAY_LINE]
-    return { ...prompt, text: [prompt.text, ...lines].join('\n\n') }
+    if (e.pluginName !== 'dforge') return prompt
+    const known = await knownFor($, e.skill.replace(/^dforge:/, '')).catch(() => [])
+    if (isInteractive) await setAway($, { hasSkill: true }).catch(() => undefined)
+    const lines = [...(isTerminal && /^(dforge:)?planning$/.test(e.skill) ? [PLANNING_LINE] : []), ...known, ...(isInteractive ? [AWAY_LINE] : [])]
+    return lines.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...lines].join('\n\n') }
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async ($, e) => {

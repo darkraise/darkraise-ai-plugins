@@ -21,6 +21,13 @@ export function lacksRows(gaps: readonly NoteGap[]): string
 export function runLacks(gaps: readonly NoteGap[] | null): { words: string; isSoft: boolean } | null
 export function mendPrompt(note: string, gaps: readonly NoteGap[]): string
 
+export function workNamed(text: string, current?: string | null): string[]
+export function promptWork(text: string, root: string): string | null
+export function planIn(piece: string): string
+export function pieceOf(plan: string): string
+type Marked = { n: number; done: boolean; building: string | true | null }
+export function marksMade(before: readonly Marked[] | null, after: readonly Marked[] | null): { begun: number | null; ended: number[] }
+
 /** One plan's phases by number, the tokens each took over all its sessions. */
 export type PlanSizes = { plan: string; phases: Record<string, { tokens: number; done?: true }> }
 export function sizesFrom(stored: unknown): PlanSizes[]
