@@ -387,7 +387,8 @@ does not. When the cockpit cannot take the run's next step, because its storage
 stays locked or nothing has moved for some minutes, it stops the run and tells
 you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it. Folding the card keeps the three keys. A session that ends
+(Dismiss) forgets it, once a last turn that still runs in another session has
+ended. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 20 minutes
 at most.
 
