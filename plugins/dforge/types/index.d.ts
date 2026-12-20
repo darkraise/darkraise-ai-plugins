@@ -116,6 +116,8 @@ export type CockpitSnapshot = {
   /** The open plans in docs/dforge/work and docs/dforge/plans, in the switcher's order. */
   plans: string[]
   shown: CockpitShown | null
+  /** The handoff notes that stand in this checkout, the newest first. */
+  notes: CockpitNote[]
   /** The dforge plans left in docs/plans, counted when those two hold none (C11). */
   oldPlans: number
   /** The shown plan or its folder could not be read: the reading is the last one. */

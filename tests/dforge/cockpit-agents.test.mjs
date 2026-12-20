@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, waitAge, waitingOf, wakeText, watchText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -139,6 +139,10 @@ test('awayText: the minutes are the real ones, and a closed dialog says that it 
   const rest = 'Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.';
   assert.equal(awayText(50 * MIN + 20 * SEC, false), `dforge: the owner has not answered for 50 minutes, and the prompt cache expires soon. ${rest}`);
   assert.equal(awayText(57 * MIN, true), `dforge: the owner has not answered for 57 minutes, and the prompt cache expires soon. The question was closed. ${rest}`);
+});
+
+test("workWords: each kind with its count, the agents first, the engine's name for one too", () => {
+  assert.equal(workWords(['monitor', 'shell', 'subagent', 'shell', 'agent'].map(kind => ({ kind }))), '2 agents, 2 shells, 1 monitor');
 });
 
 test('wakeText: the minutes and the counts are the real ones, and no command or name is in it', () => {

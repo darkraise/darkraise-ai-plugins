@@ -603,13 +603,15 @@ export function earlierAgents(run) {
 
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
-/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one. */
-export function statusText(run, choices, now, retryAt = null, then = null) {
+/** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one; `waits`, what work its last turn left holds the next step, and `by` when it goes on all the same (plan 2026-12-20-1505-resume-button, D14). */
+export function statusText(run, choices, now, retryAt = null, then = null, waits = null) {
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
   if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
   if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cut(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
+  // To the next full minute: what it says is the latest.
+  if (waits !== null) return `dforge auto run waits for ${waits.what} · goes on by ${clockWords(Math.ceil(waits.by / 60_000) * 60_000, now)} at the latest`;
   if (retryAt !== null) return `dforge auto run · ${retryWords(retryAt, now)}`;
   return `dforge auto run · ${sessionWords(run)}${choices > 0 ? ` · ${choiceWords(choices)}` : ''}`;
 }
@@ -766,6 +768,12 @@ const stampOf = record => (Number.isFinite(record?.stampedAt) ? record.stampedAt
 
 /** What a map by checkout holds for `root`, in whatever spelling it was kept; its own first. */
 export const keptAt = (map, root) => map[Object.hasOwn(map, root) ? root : spellings(Object.keys(map), root)[0]];
+
+/** The map with `value` for `root`: in every spelling it holds, so that each session reads the same, else in this one. */
+export function withKept(map, root, value) {
+  const keys = spellings(Object.keys(map), root);
+  return { ...map, ...Object.fromEntries((keys.length === 0 ? [root] : keys).map(key => [key, value])) };
+}
 
 /**
  * The key the checkout's run is kept under: a record keeps the one it has, so

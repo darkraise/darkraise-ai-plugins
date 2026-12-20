@@ -176,10 +176,16 @@ export function idleStep({ work, cache, count, isAsked }, now) {
   return { act: isWaiting ? 'wake' : 'handoff', at: Math.max(now, cache.expiresAt - AHEAD_MS) };
 }
 
+// The engine's word for an agent.
+const kindOf = kind => (kind === 'subagent' ? 'agent' : kind);
+
+/** The work by kind, in one line: "1 agent, 2 shells". */
+export const workWords = work =>
+  countsOf(work.map(one => ({ kind: kindOf(one.kind) }))).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
+
 /** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
 export function wakeText(work, idleMs) {
-  const what = countsOf(work).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
-  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
+  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
 }
 
 // A fenced block, closed or not, and a code span.
