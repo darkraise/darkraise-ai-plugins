@@ -1,0 +1,340 @@
+// The handoff that comes in time (plan 2026-12-20-2304-handoff-in-time): pure, no engine.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, mendPrompt, noteLacks, phaseEndWords, phaseSizes, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+
+const NOW = 1_800_000_000_000;
+const ROOT = 'D:/work/shop';
+const FOLDER = 'docs/dforge/work/2026-05-02-0930-export';
+const PLAN = `${FOLDER}/plan.md`;
+const NOTE = `${FOLDER}/handoff.md`;
+
+test('lines: they follow the setting and the window, and the second one gives way to compaction and a full context', () => {
+  const tokens = (budget, window, compact = null) => {
+    const { first, second } = handoffLines(budget, compact);
+    return [first, second].map(one => (one === null ? null : (one * window) / 100));
+  };
+  assert.deepEqual(tokens(35, 1_000_000), [350_000, 450_000]);
+  assert.deepEqual(tokens(35, 200_000), [70_000, 90_000]);
+  assert.deepEqual(handoffLines(50, null), { first: 50, second: 60 });
+  // Compaction before the second line, or at it: there is none.
+  assert.deepEqual(handoffLines(35, 45), { first: 35, second: null });
+  assert.deepEqual(handoffLines(35, 46), { first: 35, second: 45 });
+  // The budget held under the compaction point leaves no room for a second line.
+  assert.deepEqual(handoffLines(90, 80), { first: 75, second: null });
+  // 95% and over is the full context's own rule.
+  assert.deepEqual(handoffLines(80, null), { first: 80, second: 90 });
+  assert.deepEqual(handoffLines(85, null), { first: 85, second: null });
+  assert.deepEqual(handoffLines(90, null), { first: 90, second: null });
+});
+
+// ---- The note's check ----
+
+const note = ({ where = `${ROOT} · dforge/export · abc1234`, resume = '**Resume:** with dforge:handoff.', plan = `- The plan: ${PLAN}`, body = '', next = "1. Phase 3, write the CSV writer's test." } = {}) =>
+  ['# Export handoff 2 — 2026-05-02', ...(where === null ? [] : [`**Where:** ${where}`]), resume, '', '## Where things are', '', plan, body, '', '## Next', '', next, ''].join('\n');
+const facts = over => ({ root: ROOT, branch: 'dforge/export', head: 'abc1234def567890abc1234def567890abc12345', note: NOTE, plan: PLAN, changes: [], ...over });
+const lacks = (text, over) => noteLacks(text, facts(over));
+const words = (text, over) => lacks(text, over).map(one => one.words);
+
+test('note: one that has it all lacks nothing, its folder in any spelling', () => {
+  assert.deepEqual(lacks(note()), []);
+  assert.deepEqual(lacks(note({ where: 'd:\\Work\\Shop\\ · dforge/export · abc1234' })), []);
+  assert.deepEqual(lacks(note({ where: `${ROOT} · detached · abc1234` }), { branch: null }), []);
+  assert.deepEqual(lacks(note({ where: `${ROOT} · dforge/export` }), { head: null }), [], 'a repository with no commit');
+});
+
+test('note: each part of the Where line, missing or wrong; a missing branch or commit alone is soft', () => {
+  const cases = [
+    [null, ['the folder', 'the branch', 'the commit'], false],
+    ['D:/work/other · dforge/export · abc1234', ['the right folder'], false],
+    ['dforge/export · abc1234', ['the folder'], false],
+    [`${ROOT} · abc1234`, ['the branch'], true],
+    [`${ROOT} · dforge/export`, ['the commit'], true],
+    [ROOT, ['the branch', 'the commit'], true],
+    [`${ROOT} · main · abc1234`, ['the right branch'], false],
+    [`${ROOT} · detached · abc1234`, ['the right branch'], false],
+    [`${ROOT} · dforge/export · fff9999`, ['the right commit'], false],
+  ];
+  for (const [where, want, isSoft] of cases) {
+    const gaps = lacks(note({ where }));
+    assert.deepEqual([gaps.map(one => one.words), runLacks(gaps).isSoft], [want, isSoft], String(where));
+    // The session is given the line as it has to be.
+    assert.match(lacksRows(gaps), /^- its `\*\*Where:\*\*` line, which has to be: `\*\*Where:\*\* D:\/work\/shop · dforge\/export · abc1234`$/);
+  }
+});
+
+test('note: the Resume line, the next step, the plan', () => {
+  assert.deepEqual(words(note({ resume: '' })), ['the Resume line']);
+  for (const next of ['', 'Go on.']) assert.deepEqual(words(note({ next })), ['the next step'], next);
+  assert.deepEqual(words(note({ plan: '- Phase 3 is next.' })), ['the plan']);
+  assert.deepEqual(words(note({ plan: '- The plan: `plan.md`, beside this note.' })), []);
+  assert.deepEqual(words(note({ plan: '- The plan: D:\\work\\shop\\docs\\dforge\\work\\2026-05-02-0930-export\\plan.md' })), []);
+  assert.deepEqual(words(note({ plan: '- The plan: docs/dforge/work/2026-05-01-1000-other/plan.md' })), ['the plan'], "another piece's plan");
+  assert.deepEqual(words(note({ plan: '- The plan: docs/dforge/plans/2026-05-02-export.md' }), { note: 'docs/dforge/plans/2026-05-02-export.handoff.md', plan: 'docs/dforge/plans/2026-05-02-export.md' }), []);
+});
+
+test('note: with no plan it names a design.md, or holds the asks', () => {
+  const talk = over => words(note({ plan: '', ...over }), { plan: null });
+  assert.deepEqual(talk(), ['the asks']);
+  assert.deepEqual(talk({ body: `The design: ${FOLDER}/design.md` }), []);
+  assert.deepEqual(talk({ body: '## Asked\n\n1. Export to CSV.' }), []);
+  assert.deepEqual(talk({ body: '**Asked:** 1. Export to CSV.' }), []);
+  assert.deepEqual(talk({ body: '## Asked\n' }), ['the asks'], 'an empty heading');
+});
+
+test('note: every uncommitted file is named by its path, a folder it is in, or a file name of its own', () => {
+  const changes = ['src/ui/run.mjs', 'src/view.mjs', 'assets/a.png.meta', 'assets/b.png.meta'];
+  const left = (body, over) => lacks(note({ body }), { changes, ...over }).filter(one => one.kind === 'file').map(one => one.words);
+  assert.deepEqual(left(''), changes);
+  assert.deepEqual(left('Uncommitted: `src/ui/run.mjs`, src/view.mjs; everything in `assets`.'), []);
+  assert.deepEqual(left('Uncommitted: src/ and the files in assets/.'), []);
+  assert.deepEqual(left('Uncommitted: D:\\work\\shop\\src\\ui\\run.mjs, ./src/view.mjs:12, assets/*.meta.'), []);
+  assert.deepEqual(left('Uncommitted: run.mjs, …/view.mjs and `assets/{a,b}.png.meta`.'), []);
+  assert.deepEqual(left('Uncommitted: `src/{view,ui/run}.mjs`, `assets/`'), []);
+  // A file of the same name elsewhere names none here, and a word of the text no folder.
+  assert.deepEqual(left('Uncommitted: lib/run.mjs. The assets are done, and so is src.'), changes);
+  // The path of one file names no other in its folder.
+  assert.deepEqual(left('Uncommitted: assets/a.png.meta'), ['src/ui/run.mjs', 'src/view.mjs', 'assets/b.png.meta']);
+  // Two changed files of one name: the name alone tells nothing.
+  const two = ['a/index.ts', 'b/index.ts'];
+  assert.deepEqual(left('Uncommitted: index.ts', { changes: two }), two);
+  assert.deepEqual(left('Uncommitted: a/index.ts', { changes: two }), ['b/index.ts']);
+  // What an engine keeps beside a file goes with it; a file that only starts like it does not.
+  assert.deepEqual(left('Uncommitted: src/view.gd', { changes: ['src/view.gd', 'src/view.gd.uid', 'src/view.gdshader'] }), ['src/view.gdshader']);
+  // A name with a space, and a new folder Git names whole.
+  assert.deepEqual(left('Uncommitted: art/big tree (2).png, new/x.ts', { changes: ['art/big tree (2).png', 'new/'] }), []);
+  assert.deepEqual(left('**Uncommitted:** nothing.', { changes: ['a.ts'] }), ['a.ts'], 'bold is no glob');
+});
+
+test("note: the plan's own files, the note and the owner's listed ones need no name", () => {
+  const changes = [PLAN, NOTE, `${FOLDER}/evidence/a.txt`, 'notes/todo.md', 'drafts/x.md', 'src/a.ts'];
+  const files = over => lacks(note(), { changes, ...over }).map(one => one.words);
+  assert.deepEqual(files({ ownerFiles: ['notes/todo.md', 'drafts/'] }), ['src/a.ts']);
+  // An attended build lists them in the plan's Log.
+  const planText = "## Log\n\n- 2026-05-02: built here.\n- Owner's files: notes/todo.md, `drafts`\n";
+  assert.deepEqual(files({ planText }), ['src/a.ts']);
+  // A talk's own folder is its note's to point at.
+  assert.deepEqual(lacks(note({ plan: `- ${FOLDER}/design.md` }), { plan: null, changes: [`${FOLDER}/design.md`, `${FOLDER}/mockups/a.html`] }), []);
+});
+
+test('note: outside Git only the folder, the plan or the asks, and the step count; with Git unread there is no answer', () => {
+  const bare = { branch: undefined, head: null, changes: null };
+  assert.deepEqual(lacks(note({ where: ROOT, resume: '' }), bare), []);
+  assert.deepEqual(words(note({ where: null, resume: '', plan: '', next: '' }), bare), ['the folder', 'the plan', 'the next step']);
+  assert.match(lacksRows(lacks(note({ where: null }), bare)), /`\*\*Where:\*\* D:\/work\/shop`$/);
+  assert.equal(lacks(note({ where: null }), { changes: null }), null);
+});
+
+test('note: what it lacks is cut to three for the owner, and told whole to the session (UX-3)', () => {
+  const gaps = lacks(note({ next: '', plan: '' }), { changes: ['a\u001b[2J.ts', 'b.ts', 'c.ts'] });
+  assert.equal(lacksWords(gaps), 'a.ts, b.ts, c.ts, +2 more');
+  assert.equal(lacksWords(gaps.slice(0, 2)), 'a.ts, b.ts');
+  const rows = lacksRows(gaps);
+  assert.match(rows, /does not name, by path or by folder, with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
+  assert.match(mendPrompt(NOTE, gaps), /^The next session of this auto run has not started: the handoff note docs\/.*handoff\.md lacks\n- uncommitted files[\s\S]*end your last message with the note's `Continue from …` line again\.$/);
+  const many = lacks(note(), { changes: Array.from({ length: 130 }, (_, i) => `f${i}.ts`) });
+  assert.match(lacksRows(many), /f99\.ts and 30 more$/);
+  assert.equal(runLacks([]), null);
+  assert.equal(runLacks(null), null);
+  // The soft ones stay out of the words a run would stop with.
+  assert.deepEqual(runLacks(lacks(note({ where: ROOT, next: '' }))), { words: 'the next step', isSoft: false });
+});
+
+// ---- The sizes of phases ----
+
+test('size: a phase built over two sessions has the sum of both, and counts once it is done', () => {
+  let kept = withPhase(undefined, { plan: PLAN, n: 1, tokens: 60_000, isDone: false });
+  assert.equal(phaseSizes(kept), null);
+  assert.equal(largestPhase(kept, PLAN), 0);
+  kept = withPhase(kept, { plan: PLAN, n: 1, tokens: 30_000.4, isDone: true });
+  assert.deepEqual(kept, [{ plan: PLAN, phases: { 1: { tokens: 90_000, done: true } } }]);
+  kept = withPhase(kept, { plan: PLAN, n: 2, tokens: 20_000, isDone: true });
+  assert.deepEqual(phaseSizes(kept), { count: 2, middle: 55_000, largest: 90_000 });
+  kept = withPhase(kept, { plan: 'docs/dforge/work/b/plan.md', n: 1, tokens: 200_000, isDone: true });
+  assert.deepEqual(phaseSizes(kept), { count: 3, middle: 90_000, largest: 200_000 });
+  // The largest of this plan alone (D5).
+  assert.equal(largestPhase(kept, PLAN), 90_000);
+  assert.equal(largestPhase(kept, 'docs/dforge/work/c/plan.md'), 0);
+});
+
+test('size: nothing measured keeps nothing, twenty plans stay, and a stored value is checked', () => {
+  assert.deepEqual(withPhase([], { plan: PLAN, n: 1, tokens: -5, isDone: true }), []);
+  const half = withPhase([], { plan: PLAN, n: 1, tokens: 5, isDone: false });
+  assert.equal(largestPhase(withPhase(half, { plan: PLAN, n: 1, tokens: 0, isDone: true }), PLAN), 5, 'done in a session with no reading');
+  let kept = [];
+  for (let i = 0; i < 25; i += 1) kept = withPhase(kept, { plan: `p${i}`, n: 1, tokens: 1000 + i, isDone: true });
+  assert.deepEqual([kept.length, kept[0].plan, kept.at(-1).plan], [20, 'p5', 'p24']);
+  assert.equal(withPhase(kept, { plan: 'p5', n: 2, tokens: 10, isDone: true }).at(-1).plan, 'p5', 'the plan in hand goes last');
+  for (const bad of [null, 'x', [null, { plan: 3 }, { plan: 'a', phases: null }]]) assert.deepEqual(sizesFrom(bad), []);
+  assert.deepEqual(sizesFrom([{ plan: 'a', phases: { 1: { tokens: 'x' }, y: { tokens: 1 }, 2: { tokens: 7, done: 1 } } }]), [{ plan: 'a', phases: { 2: { tokens: 7 } } }]);
+});
+
+test('size: the planner is told the middle and the largest', () => {
+  assert.equal(sizesWords([], 1_000_000), null);
+  const kept = [{ plan: 'a', phases: { 1: { tokens: 84_000, done: true }, 2: { tokens: 210_000, done: true }, 3: { tokens: 40_000, done: true } } }];
+  assert.equal(sizesWords(kept, 1_000_000), "dforge: the last 3 phases built in this checkout took 84k tokens in the middle and 210k at most (15% of this window is 150k). Size this plan's phases with that in mind.");
+  assert.match(sizesWords([{ plan: 'a', phases: { 1: { tokens: 84_000, done: true } } }], null), /^dforge: the one phase built in this checkout took 84k tokens in the middle and 84k at most\. Size/);
+});
+
+// ---- What a session is told ----
+
+const told = over => ({ tokens: 360_000, line: 350_000, plan: null, isTerminal: true, isAttended: true, ...over });
+
+test('budget: on a plan, on none, and beside another plan in flight, each in its own words', () => {
+  assert.equal(
+    budgetWords(told({ plan: 'CSV export' })),
+    "dforge: the context is past the handoff budget (360k of 350k). Finish the phase in hand, commit it, run dforge:handoff and stop. When you write the note, dforge:handoff's note.md has what it holds.",
+  );
+  assert.match(budgetWords(told({ plan: 'CSV export', isVerify: true })), /Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop\./);
+  const talk = budgetWords(told());
+  assert.match(talk, /\. Finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or \/dforge:cockpit handoff does it in one press\. Do not hand off by yourself\.$/);
+  for (const over of [{ isTerminal: false }, { isAttended: false }]) {
+    const other = budgetWords(told(over));
+    assert.match(other, /say in one line that a handoff is due and offer to run dforge:handoff\./);
+    assert.doesNotMatch(other, /cockpit/, 'no control that is not there is named');
+  }
+  const beside = budgetWords(told({ others: ['CSV export', 'Login'] }));
+  assert.match(beside, /If you are building or verifying "CSV export" or "Login", finish the phase in hand \(or the Verify step\), commit it, run dforge:handoff and stop\. If not, finish the step in hand, then say/);
+  assert.match(budgetWords(told({ others: ['a', 'b', 'c'] })), /one of the 3 plans in flight here/);
+});
+
+test('lines: past the second one a build stops inside its phase, Verify has words of its own, a talk is reminded again', () => {
+  const at = over => secondWords(told({ tokens: 455_000, line: 450_000, ...over }));
+  assert.match(at({ plan: 'CSV export' }), /\(455k of 450k\)\. Stop inside the phase now, do not finish it: commit what stands on its own, .* name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop\./);
+  assert.match(at({ plan: 'CSV export', isVerify: true }), /Stop inside Verify now: commit its fixes, name in the note the gates and the findings that are done and those that are left/);
+  assert.match(at(), /\. Again: finish the step in hand, then say in one line that a handoff is due/);
+  assert.match(at({ others: ['CSV export'] }), /If you are building or verifying "CSV export": stop inside the phase now.* If not, finish the step in hand/);
+});
+
+test('phase end: told when the largest phase of this plan would not fit under the budget any more, with both numbers', () => {
+  assert.equal(isNextTooBig({ tokens: 60_000, largest: 20_000, line: 70_000 }), true);
+  assert.equal(isNextTooBig({ tokens: 60_000, largest: 5_000, line: 70_000 }), false);
+  assert.equal(isNextTooBig({ tokens: 50_000, largest: 20_000, line: 70_000 }), false, 'it still fits');
+  assert.equal(isNextTooBig({ tokens: 60_000, largest: 0, line: 70_000 }), false, 'no phase measured');
+  assert.match(phaseEndWords({ tokens: 60_000, largest: 20_000, line: 70_000 }), /the context is at 60k and the largest phase of this plan so far took 20k: one more like it would pass the handoff budget \(70k\)\. Commit this phase, start no other, run dforge:handoff and stop\./);
+});
+
+test('compaction: the paths of what the session was on, and nothing with none', () => {
+  assert.equal(compactedWords({}), null);
+  assert.equal(compactedWords({ plan: PLAN, note: NOTE }), `dforge: this conversation was compacted. Before you go on, read again what it was on: the plan ${PLAN}, the handoff note ${NOTE}.`);
+  assert.match(compactedWords({ design: `${FOLDER}/design.md` }), /: the design docs\/dforge\/work\/2026-05-02-0930-export\/design\.md\.$/);
+  assert.equal(transcriptWords('C:\\p\\a.jsonl'), "This conversation's transcript, for the note: C:/p/a.jsonl");
+});
+
+// ---- The auto run ----
+
+const READY = `The phase stands.\n\nContinue from ${NOTE}: phase 3, the writer.`;
+const run = over => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 4, phasesDone: 1, head: 'aaa', ownerFiles: [] }), ...over });
+const seen = over => ({ reason: 'answer', answer: READY, hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, isBuilt: false, head: 'bbb', lacks: null, ...over });
+const CUT = { isCut: true, phase: 2 };
+
+test('cut: a hand-off inside a phase goes on with a commit or a written file, and counts against the phase, not as one that finished none', () => {
+  const relay = { act: 'relay', isCut: true, cuts: { phase: 2, n: 1 } };
+  assert.deepEqual(decide(run(), seen(CUT)), relay, 'a commit');
+  assert.deepEqual(decide(run(), seen({ ...CUT, head: 'aaa', hasWritten: true })), relay, 'a file');
+  assert.deepEqual(decide(run({ still: 1 }), seen(CUT)), { ...relay, still: 1 }, 'the count of the others stands');
+  // A phase done on the way clears it.
+  assert.deepEqual(decide(run({ still: 1, cuts: { phase: 2, n: 2 } }), seen({ ...CUT, phase: 3, phasesDone: 2 })), { act: 'relay', isCut: true, cuts: { phase: 3, n: 1 } });
+  // An old note stops it as ever.
+  assert.deepEqual(decide(run(), seen({ ...CUT, isNoteFresh: false })), { act: 'stop', kind: 'progress' });
+  // Told to stop inside it, the session finished the phase after all: a hand-off like any other.
+  assert.deepEqual(decide(run(), seen({ isCut: true, phase: null, phasesDone: 2 })), { act: 'relay' });
+});
+
+test('cut: two in a row that wrote nothing stop it, and so does the third of one phase', () => {
+  const nothing = seen({ ...CUT, head: 'aaa' });
+  const first = decide(run(), nothing);
+  assert.deepEqual(first, { act: 'relay', isCut: true, idle: 1, cuts: { phase: 2, n: 1 } });
+  const second = advance(run(), first, NOW, { session: 's2', phasesDone: 1, head: 'aaa' });
+  assert.deepEqual(decide(second, nothing), { act: 'stop', kind: 'progress', why: 'idle' });
+  const worked = advance(second, decide(second, seen(CUT)), NOW, { session: 's3', phasesDone: 1, head: 'bbb' });
+  assert.deepEqual([worked.idle, worked.cuts], [undefined, { phase: 2, n: 2 }]);
+  const third = decide(worked, seen({ ...CUT, head: 'ccc' }));
+  assert.deepEqual(third, { act: 'stop', kind: 'progress', why: 'cuts', phase: 2 });
+  const stopped = advance(worked, third, NOW);
+  assert.equal(stopRow(stopped, NOW, ROOT).why, 'Auto run stopped: phase 2 filled three sessions.');
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'progress', why: 'idle' }), NOW), 'two sessions in a row stopped inside a phase and wrote nothing');
+  // The owner's Go on starts the counts again, and the stop's phase is gone.
+  const on = advance(stopped, { act: 'fresh' }, NOW, { session: 's4' });
+  for (const key of ['cuts', 'idle', 'phase', 'why']) assert.equal(key in on, false, key);
+});
+
+test('cut: a plain hand-off keeps a phase\'s count until the phase is done', () => {
+  const twice = run({ cuts: { phase: 2, n: 2 }, idle: 1, cutFiles: { phase: 2, ours: [], unknown: [] } });
+  const still = advance(twice, decide(twice, seen()), NOW, { session: 's2', phasesDone: 1, head: 'bbb' });
+  assert.deepEqual([still.still, still.cuts, 'idle' in still, 'cutFiles' in still], [1, { phase: 2, n: 2 }, false, false]);
+  const done = advance(twice, decide(twice, seen({ phasesDone: 2 })), NOW, { session: 's2', phasesDone: 2, head: 'bbb' });
+  assert.equal('cuts' in done, false);
+});
+
+test("cut: in Verify it is one of Verify's three", () => {
+  const built = over => run({ phasesDone: 4, ...over });
+  const at = over => seen({ isCut: true, phase: null, isBuilt: true, phasesDone: 4, ...over });
+  assert.deepEqual(decide(built(), at()), { act: 'relay', after: 1, isCut: true });
+  assert.deepEqual(decide(built(), at({ head: 'aaa' })), { act: 'relay', after: 1, isCut: true, idle: 1 });
+  assert.deepEqual(decide(built({ after: 2 }), at()), { act: 'stop', kind: 'progress', why: 'verify' });
+});
+
+test('cut: the next session hears that it starts inside a phase, and whose the files are in three groups', () => {
+  const at = cutFiles => run({ ownerFiles: ['2026.md'], cutFiles });
+  const rows = freshPrompt(at({ phase: 2, ours: ['src/a.ts'], unknown: ['notes\u001b[2J.md'] }), NOTE).split('\n');
+  assert.deepEqual(rows, [
+    `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
+    "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone.",
+    "You start inside phase 2: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says. Its uncommitted files: src/a.ts.",
+    "Uncommitted too, and not known whose: notes.md. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.",
+  ]);
+  const verify = freshPrompt(at({ phase: null, ours: [], unknown: [] }), NOTE);
+  assert.match(verify, /\nYou start inside Verify: .* It left no uncommitted file that is surely its own\.$/);
+  // A session that died after it: what nobody knows is still named ahead of "every other".
+  const dead = freshPrompt({ ...at({ phase: 2, ours: ['src/a.ts'], unknown: ['x.md'] }), state: 'stopped', kind: 'closed' }, NOTE);
+  assert.match(dead, /not known whose: x\.md[\s\S]*\nThe last session of this run ended early\./);
+  assert.doesNotMatch(dead, /You start inside/);
+});
+
+test("cut: the files in three groups: the owner's stay out, the run's are what it wrote or was left, the rest nobody knows", () => {
+  const changes = ['mine.md', 'src/a.ts', 'src/b.ts', 'out.txt', 'new/', 'drafts/x.md'];
+  const known = { ownerFiles: ['mine.md', 'drafts/'], written: ['src/a.ts', 'mine.md', 'new/one.ts', 'gone.ts'], before: ['src/b.ts'] };
+  assert.deepEqual(groupFiles(changes, known), { ours: ['src/a.ts', 'src/b.ts', 'new/one.ts'], unknown: ['out.txt', 'new/'] });
+});
+
+test('run: a lacking note is told once, and the second one of that session stops it', () => {
+  const bad = { words: 'src/a.ts, the next step', isSoft: false };
+  assert.deepEqual(decide(run(), seen({ lacks: bad })), { act: 'mend' });
+  const asked = advance(run(), { act: 'mend' }, NOW + 1);
+  assert.deepEqual([asked.mended, asked.state, asked.sessions.length], [true, 'running', 1]);
+  assert.deepEqual(decide(asked, seen()), { act: 'relay', still: 1 }, 'mended');
+  const stop = decide(asked, seen({ lacks: bad }));
+  assert.deepEqual(stop, { act: 'stop', kind: 'note', reason: 'src/a.ts, the next step' });
+  const stopped = advance(asked, stop, NOW);
+  assert.equal(stopRow(stopped, NOW, ROOT).why, 'Auto run stopped: its handoff note lacks src/a.ts, the next step.');
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
+  assert.equal('mended' in advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }), false);
+});
+
+test('run: a lacking note: each session starts with a clean count, and a stop for its own reason comes first', () => {
+  const bad = { words: 'the next step', isSoft: false };
+  const asked = run({ mended: true });
+  const next = advance(asked, decide(asked, seen({ phasesDone: 2 })), NOW, { session: 's2', phasesDone: 2, head: 'bbb' });
+  assert.equal('mended' in next, false);
+  assert.deepEqual(decide(next, seen({ lacks: bad, head: 'ccc' })), { act: 'mend' }, 'a later session is told anew');
+  assert.deepEqual(decide(run(), seen({ lacks: bad, head: 'aaa' })), { act: 'stop', kind: 'progress' });
+  assert.deepEqual(decide(run(), seen({ lacks: bad, hasReport: true })), { act: 'finish' });
+  assert.deepEqual(decide(run(), seen({ ...CUT, lacks: bad })), { act: 'mend' }, 'a cut too');
+});
+
+test('run: a lacking note: a branch or a commit that is not there is asked for once and stops nothing', () => {
+  const soft = { words: 'the commit', isSoft: true };
+  assert.deepEqual(decide(run(), seen({ lacks: soft })), { act: 'mend' });
+  assert.deepEqual(decide(run({ mended: true }), seen({ lacks: soft })), { act: 'relay', still: 1 });
+});
+
+test('run: one begun under an older dforge reads on, with none of the new fields', () => {
+  const old = JSON.parse(JSON.stringify(run()));
+  assert.deepEqual(runFrom(old, NOW), old);
+  assert.deepEqual(decide(old, seen({ phasesDone: 2, lacks: undefined })), { act: 'relay' });
+  assert.equal(freshPrompt(old, NOTE).split('\n').length, 1);
+});

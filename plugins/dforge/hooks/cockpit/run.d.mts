@@ -14,6 +14,14 @@ export type Seen = {
   isContextFull: boolean
   /** The note was written since the session began. */
   isNoteFresh: boolean
+  /** What that note lacks, as runLacks says it (plan 2026-12-20-2304-handoff-in-time, D8). */
+  lacks?: { words: string; isSoft: boolean } | null
+  /** The session was told to stop inside its phase (the same plan, D4). */
+  isCut?: boolean
+  /** The phase marked as being built; null for none. */
+  phase?: number | null
+  /** A file that is not the owner's was written since the session began (D8). */
+  hasWritten?: boolean
   /** The session stands in another checkout than the run's. */
   isMoved: boolean
   phasesDone: number
@@ -27,9 +35,11 @@ export type Seen = {
   /** The main loop's StopFailure of the turn, its `error` (D8). */
   failure?: string | null
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify'; auto?: true }
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify' | 'idle' | 'cuts'; phase?: number; auto?: true }
 /** `over`: the plan was closed, and the run's record goes. A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
-export type Step = { act: 'finish' | 'over' | 'nudge' | 'wait' } | { act: 'relay'; still?: number; after?: number } | { act: 'retry'; wait: number } | Stop
+/** `isCut`: inside a phase or Verify; `cuts`, how often that phase was cut; `idle`, the cuts in a row that wrote nothing. */
+export type Relay = { act: 'relay'; still?: number; after?: number; isCut?: true; idle?: number; cuts?: { phase: number; n: number } }
+export type Step = { act: 'finish' | 'over' | 'nudge' | 'wait' | 'mend' } | Relay | { act: 'retry'; wait: number } | Stop
 /** `isAuto`: the cockpit's own Go on, of a stop it carries on by itself (D6). */
 export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
@@ -52,6 +62,9 @@ export function hasPrompt(answer: string, path: string): boolean
 export function isEnding(answer: string): boolean
 /** The answer that counts of a held turn's two, or of an ending and the turn it woke (plan 2026-12-20-1946-cockpit-bugs, D7). */
 export function endingOf(first: string, second: string): string
+/** The counts a hand-off leaves in the record. */
+export function relayed(run: Run, step: Relay): Pick<Run, 'still' | 'after' | 'idle' | 'cuts' | 'cutFiles'>
+export function isPathIn(path: string, files: readonly string[]): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
 export function freshPrompt(run: Run, note: string | null, isClean?: boolean): string
