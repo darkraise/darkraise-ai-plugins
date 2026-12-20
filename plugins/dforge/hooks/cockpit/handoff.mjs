@@ -152,6 +152,23 @@ export function mendPrompt(note, gaps) {
   return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`;
 }
 
+/**
+ * What the session is sent when its owner presses Hand off (D6). `plan`: the
+ * path of the one it is on, null for none; `gaps`: what the note lacked that
+ * the press before this one left.
+ */
+export function pressPrompt({ plan, transcript = '', gaps = [] }) {
+  return [
+    "Hand off now, with dforge:handoff: write this conversation's note, whole and anew, and start nothing else.",
+    plan === null
+      ? "It is on no plan: commit nothing, name every uncommitted file with whose it is, and give the work's design.md by its path or, with none, the asks and the decisions."
+      : `It is on the plan ${clean(plan)}: commit what stands on its own, leave a phase that is not done marked \`(building from …)\`, and name every other uncommitted file with whose it is.`,
+    ...(gaps.length === 0 ? [] : [`The note before this one lacked\n${lacksRows(gaps)}`]),
+    "Ask nothing: a question that stands open goes into the note's `## Open questions`. End with the note's `Continue from …` line: the cockpit then checks the note, clears this conversation and sends that line into a fresh one.",
+    ...(transcript === '' ? [] : [transcriptWords(transcript)]),
+  ].join('\n');
+}
+
 // ---- D2: which piece of work a session is on ----
 
 const WORK_NAMED = new RegExp(`${WORK_FOLDER}/([\\w.-]*\\w)`, 'g');

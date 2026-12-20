@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
 import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
@@ -136,6 +136,15 @@ test('note: what it lacks is cut to three for the owner, and told whole to the s
   const rows = lacksRows(gaps);
   assert.match(rows, /does not name, by path or by folder, with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
   assert.match(mendPrompt(NOTE, gaps), /^The next session of this auto run has not started: the handoff note docs\/.*handoff\.md lacks\n- uncommitted files[\s\S]*end your last message with the note's `Continue from …` line again\.$/);
+  // The owner's press (D6): on its plan or on none, with what the note of the last press lacked and the transcript.
+  const press = pressPrompt({ plan: PLAN, transcript: 'C:\\x\\s1.jsonl', gaps });
+  assert.match(press, /^Hand off now, with dforge:handoff: [^\n]*\nIt is on the plan docs\/\S+plan\.md: commit what stands on its own/);
+  assert.ok(press.includes(`The note before this one lacked\n${rows}\nAsk nothing: `));
+  assert.match(press, /transcript, for the note: C:\/x\/s1\.jsonl$/);
+  assert.equal(promptWork(press, ROOT), null, 'it starts no piece of work');
+  const talk = pressPrompt({ plan: null });
+  assert.match(talk, /\nIt is on no plan: commit nothing, /);
+  assert.equal(/lacked|transcript/.test(talk), false);
   const many = lacks(note(), { changes: Array.from({ length: 130 }, (_, i) => `f${i}.ts`) });
   assert.match(lacksRows(many), /f99\.ts and 30 more$/);
   assert.equal(runLacks([]), null);
