@@ -11,16 +11,16 @@ from session to session on its own.
 
 | Step | Skill | What happens |
 |---|---|---|
-| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends with the numbered asks, in chat and in a short `design.md`, or with "not worth building" and no file. |
+| First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends with the numbered asks, in chat and in a short `design.md`, or with "not worth building": a `design.md` there is by then stays, marked dropped with the reason. |
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
 | Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log. |
 | Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
-build runs as a chain of fresh sessions, each ending at a phase boundary with
-a handoff note next to the plan, and the next resuming from it, rather than
-one session filling its context. A plan has at most one note, and none once its
+build runs as a chain of fresh sessions, each ending with a handoff note next to
+the plan, at a phase boundary or, far past the budget, inside a phase, and the
+next resuming from it, rather than one session filling its context. A plan has at most one note, and none once its
 report is written. Every session that writes one ends with a line to paste into the
 next, `Continue from <the note>: <the first step>.`, the note by its full path and
 the step whole; when it does not, the cockpit shows that line under its answer, in
@@ -434,8 +434,10 @@ for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
 conversation or close the terminal; when the session leaves the run's checkout;
 at a spend limit, at the fifth API error in a row, after a hand-off with
-nothing new, after two sessions in a row that finish no phase, and after
-three Verify sessions without the report. After each of the first four errors
+nothing new, after two sessions in a row that finish no phase, leaving out
+those told to stop inside one, after two told so that wrote nothing, when one
+phase has filled three sessions, at a second note in one session that lacks
+something, and after three Verify sessions without the report. After each of the first four errors
 it waits, 1, 5, 15 and 30 minutes, and tries again; the line and the card say
 when. It waits out a 5-hour or 7-day usage limit by itself, once, and goes on
 from the note in a fresh session at its reset, unless you typed in the session
