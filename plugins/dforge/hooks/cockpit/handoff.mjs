@@ -20,6 +20,47 @@ function unbraced(token) {
   return found === null ? [token] : found[2].split(',').map(one => `${found[1]}${one.trim()}${found[3]}`);
 }
 
+// A program's name, a script run, a setting before it, a variable; with something after it.
+const COMMAND = /^(?:[\w-]+(?:\.\d+)?|\S+\.(?:sh|ps1|bat|cmd|exe)|\w+=\S*|\$\S+)\s+\S/i;
+// `M src/a.ts` and `new file:   src/a.ts`, as Git lists them.
+const GIT_ROW = /^(?:[MADRCU?]{1,2}\s|new file:)/;
+
+/**
+ * A note's text without its commands: the Commands part, and the code spans and
+ * the fenced rows that are one. What a command works on says nothing of whose a
+ * file is. `files`, the changed ones: a path with a space in it is no command.
+ */
+function withoutCommands(text, files, root) {
+  const isOne = code => {
+    const row = code.trim().replace(/^[$>]\s+/, '');
+    const path = slashed(row);
+    return COMMAND.test(row) && !GIT_ROW.test(row) && !files.some(file => file === path || `${slashed(root)}/${file}` === path || file.startsWith(`${path}/`));
+  };
+  const rows = [];
+  let fence = null;
+  let part = 0;
+  let isGoingOn = false;
+  for (const row of textLines(text)) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(row)?.[1];
+    if (mark !== undefined && (fence === null || mark.startsWith(fence))) {
+      fence = fence === null ? mark : null;
+      isGoingOn = false;
+      continue;
+    }
+    const level = fence === null ? (/^(#{1,6})\s/.exec(row)?.[1].length ?? 0) : 0;
+    if (level > 0 && (part === 0 || level <= part)) part = /^#+\s+commands\b/i.test(row) ? level : 0;
+    if (part > 0) continue;
+    if (fence === null) {
+      rows.push(row.replace(/`([^`]+)`/g, (span, code) => (isOne(code) ? ' ' : span)));
+      continue;
+    }
+    const isCommand = isGoingOn || isOne(row);
+    isGoingOn = isCommand && /[\\`]\s*$/.test(row);
+    if (!isCommand) rows.push(row);
+  }
+  return rows.join('\n');
+}
+
 /**
  * The paths a note's text names, from the checkout's `root`: whole ones, the
  * folders, and the ends of paths by their file name.
@@ -109,7 +150,7 @@ export function noteLacks(text, { root, branch, head, note, plan, planText = '',
       count.set(name, (count.get(name) ?? 0) + 1);
     }
     // An attended build lists the owner's files in the plan's Log, and the note points at the plan.
-    const names = namesIn([text, ...textLines(planText).filter(line => /Owner's files:/i.test(line))].join('\n'), root);
+    const names = namesIn([withoutCommands(text, files, root), ...textLines(planText).filter(line => /Owner's files:/i.test(line))].join('\n'), root);
     for (const path of files) if (!isNamed(path, names, count)) gaps.push({ kind: 'file', words: clean(path), detail: clean(path) });
   }
   const all = String(text).replace(/\\/g, '/');
@@ -139,7 +180,7 @@ const FILES = 100;
 /** All a note lacks, a row each, for the session that writes it. */
 export function lacksRows(gaps) {
   const files = gaps.filter(one => one.kind === 'file').map(one => one.words);
-  const named = files.length === 0 ? [] : [`- uncommitted files it does not name, by path or by folder, with whose they are: ${files.slice(0, FILES).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`];
+  const named = files.length === 0 ? [] : [`- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${files.slice(0, FILES).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`];
   const rows = kind => [...new Set(gaps.filter(one => one.kind === kind).map(one => `- ${one.detail}`))];
   return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next')].join('\n');
 }

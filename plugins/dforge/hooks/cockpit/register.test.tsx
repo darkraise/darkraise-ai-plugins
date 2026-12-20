@@ -9107,7 +9107,7 @@ const uncommitted = (...paths: string[]) => ({ changes: paths.map(path => ({ pat
 /** The note as the run's session leaves it, `change` taking something out of a whole one. */
 const writesWhole = (w: World, change: (text: string) => string = text => text) => put(w, NOTE, change(wholeNote(w)), NOW + 30 * DAY + (builtNo += 1))
 const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`
-const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder, with whose they are: ${path}`
+const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${path}`
 
 test('run: a lacking note is told of once, and the mended one starts the next session', async ($, on) => {
   const w = await started($, on)
