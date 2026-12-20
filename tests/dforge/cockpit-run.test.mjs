@@ -59,6 +59,7 @@ import {
   stopWords,
   takeBack,
   withOwnerEdits,
+  withKept,
   withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
@@ -1131,6 +1132,22 @@ test('pasteLine: one line for both shells, whatever quotes the step holds', () =
   assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: null }, 'x', null), 'it belongs to branch dforge/x; this is a detached head.');
   assert.equal(standsRefusal({ kind: 'branch', branch: null, now: 'main' }, 'x', null), 'it belongs to a detached head; this is main.');
   assert.equal(standsRefusal({ kind: 'unknown' }, 'x', null), 'the note does not say which worktree it belongs to.');
+});
+
+test('D11: a value kept for a checkout is written under every spelling it is kept in', () => {
+  assert.deepEqual(withKept({}, 'D:/Repo', 'a'), { 'D:/Repo': 'a' });
+  assert.deepEqual(withKept({ 'd:/repo': 'a', '/srv': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', '/srv': 'b' });
+  assert.deepEqual(withKept({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', 'D:/Repo': 'c' });
+});
+
+test('D14: a run whose next step waits for work names it and the minute it goes on by at the latest', () => {
+  const by = new Date(2026, 11, 20, 15, 45, 20).getTime();
+  const now = by - 60_000;
+  const line = (over, waits = { what: '1 monitor, 2 shells', by }) => statusText(run(over), 1, now, null, null, waits);
+  assert.equal(line(), 'dforge auto run waits for 1 monitor, 2 shells · goes on by 15:46 at the latest');
+  assert.equal(line({}, { what: '1 monitor', by: new Date(2026, 11, 20, 15, 46).getTime() }), 'dforge auto run waits for 1 monitor · goes on by 15:46 at the latest');
+  assert.equal(line({ state: 'stopped', kind: 'owner' }), 'dforge auto run stopped by you');
+  assert.match(line({ state: 'waiting', waitingFor: 'you' }), /you are talking in its session/);
 });
 
 test('D4: a claim is of one note with one content, read back whole or not at all', () => {

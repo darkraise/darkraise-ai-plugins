@@ -20,6 +20,8 @@ type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 type World = {
   files: Record<string, File>
   dirs: Set<string>
+  /** Where a folder really is, as the disk spells it; one that is not here cannot be resolved. */
+  real: Record<string, string>
   tokens?: number
   window: number
   compactAt?: number
@@ -124,6 +126,11 @@ type World = {
   /** The calls as they reach their tool, and what each answers at once; null leaves one in the foreground open. */
   ran: { tool: string; timeout: unknown }[]
   shellAnswer: Record<string, unknown> | null
+  /** What a tool changes as it runs, once; and what a Write or an Edit answers. */
+  onRun: (() => void) | null
+  writeAnswer: Record<string, unknown>
+  /** The cockpit's last reading of the folders. */
+  snapshot: any
   /** The plugin's own manifest; null when it cannot be read. */
   manifest: string | null
   /** The test's engine, for the events the kit does not raise by itself. */
@@ -260,6 +267,7 @@ function world(on: any, given: Given = {}): World {
   if (!(ACCOUNT_FILE in files) && !('env' in given)) files[ACCOUNT_FILE] = fileOf(ACCOUNT)
   const w: World = {
     dirs: new Set(['/repo', '/repo/.git']),
+    real: {},
     window: 1_000_000,
     limits: LIMITS,
     env: { HOME, CLAUDE_CONFIG_DIR: '' },
@@ -323,6 +331,9 @@ function world(on: any, given: Given = {}): World {
     life: 60,
     ran: [],
     shellAnswer: null,
+    onRun: null,
+    writeAnswer: { result: {} },
+    snapshot: null,
     manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
     engine: null,
     asks: [],
@@ -357,6 +368,10 @@ function world(on: any, given: Given = {}): World {
     w.waitingSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
+  on('state.set', { plugin: 'dforge', key: 'snapshot' }, (_: unknown, e: any, next: any) => {
+    w.snapshot = e.value?.value ?? null
+    return next(e)
+  })
   on('state.set', { plugin: 'dforge', key: 'away' }, (_: unknown, e: any, next: any) => {
     w.awaySets.push({ value: e.value, lasts: e.lasts })
     return next(e)
@@ -367,15 +382,26 @@ function world(on: any, given: Given = {}): World {
     return { value: w.agents }
   })
   on('agent.spawn', (_: unknown, e: any) => (e.prompt === 'refused' ? { deny: 'no' } : { model: 'm', agentId: e.resume?.agentId ?? e.prompt }))
+  const runs = () => {
+    const act = w.onRun
+    w.onRun = null
+    act?.()
+  }
   // A command in the background answers at once, and every one by `shellAnswer`; any other is open until the test ends it.
   for (const tool of ['Bash', 'PowerShell', 'Agent']) {
     on('tool.run', { tool }, (_: unknown, e: any) => {
       w.ran.push({ tool, timeout: e.timeout })
+      runs()
       if (w.shellAnswer !== null) return w.shellAnswer
       return e.run_in_background ? { result: { backgroundTaskId: e.command } } : new Promise(resolve => (w.finish[e.command ?? e.description] = (result = {}) => resolve({ result })))
     })
   }
-  for (const tool of ['Write', 'Edit', 'Read']) on('tool.run', { tool }, () => ({ result: {} }))
+  for (const tool of ['Write', 'Edit', 'Read']) {
+    on('tool.run', { tool }, () => {
+      runs()
+      return w.writeAnswer
+    })
+  }
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -410,7 +436,7 @@ function world(on: any, given: Given = {}): World {
   on('vcs.detect', async (_: unknown, e: any) => {
     w.calls.push('vcs.detect')
     w.vcsPaths.push(norm(e.path))
-    const answer = w.detect
+    const answer = typeof w.detect === 'function' ? w.detect(e.path) : w.detect
     if (w.hold !== null) await w.hold
     if (w.failVcs) throw new Error('git failed')
     return answer
@@ -433,6 +459,8 @@ function world(on: any, given: Given = {}): World {
     return { value: w.dirs.has(norm(e.path)) || norm(e.path) in w.files }
   })
   on('fs.stat', (_: unknown, e: any) => {
+    const real = w.real[norm(e.path)]
+    if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
     const file = w.files[norm(e.path)]
     if (file === undefined) throw new Error('ENOENT')
     return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false } }
@@ -2493,6 +2521,12 @@ test('wake-up: one at 50 minutes, ten before the cache expires, with the pane cl
   expect(wakeUps(w).length).toBe(1)
 })
 
+test('watch: no wake-up for a comment watch alone', LONG, async ($, on) => {
+  const w = await waitsFor($, on, {}, [WATCH])
+  await w.clock.advance(20 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+})
+
 test('wake-up: three in a row and no fourth, also when work that ended started a turn between them; from zero once the owner writes', LONG, async ($, on) => {
   const w = await waitsFor($, on)
   await w.clock.advance(5 * MINUTE)
@@ -3203,10 +3237,20 @@ const ROW = `Continue from /repo/${NOTE}: Phase 3: write the streaming writer te
 const ROOT_NOTE = 'HANDOFF.md'
 const OTHER_NOTE = `${FOLDER}/2026-12-01-other.handoff.md`
 
-/** The session writes a note with a tool: its call names the file, and the file is there. */
-async function writesNote($: any, w: World, path = NOTE, call: Record<string, unknown> = { tool: 'Write', file_path: `/repo/${path}`, content: NOTE_TEXT }) {
+// No two writes of a test leave a file at the same time.
+let writtenAt = 0
+/** The session writes a note with a tool: its call names the file and leaves it there. */
+async function writesNote($: any, w: World, path = NOTE, call: Record<string, unknown> = { tool: 'Write', file_path: `/repo/${path}`, content: NOTE_TEXT }, others: () => void = () => {}) {
+  w.onRun = () => {
+    put(w, path, NOTE_TEXT, (writtenAt = Math.max(w.clock.now(), writtenAt + 1)))
+    others()
+  }
   await $.tool.call({ tool_use_id: `c${(stepNo += 1)}`, ...call })
-  w.files[`/repo/${path}`] = { text: NOTE_TEXT, mtimeMs: w.clock.now() }
+}
+/** A shell call that names the plan's note, and what it leaves. */
+async function shellWrites($: any, w: World, act: () => void = () => builds(w)) {
+  w.onRun = act
+  await $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
 }
 const ownerTypes = ($: any, text = 'go on') => $.prompt.submit({ text, origin: { kind: 'composer' } } as any)
 /** A session with no pane, some time after its start, that the owner gave a prompt and whose turn runs. */
@@ -3399,8 +3443,8 @@ test('prompt: the handoff of an owner who is away shows it once, though its answ
 
 test('prompt: a stopped auto run whose last line asks shows it', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
-  await turn($, w, 'Auto run stopped: which key is the right one?', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Auto run stopped: which key is the right one?')
   // The stop's own row says how it goes on, in place of the Continue from row (plan 2026-12-18-2202-cockpit-run-stops, D1).
   expect([record(w).state, w.said()]).toEqual(['stopped', [WAY]])
 })
@@ -3425,12 +3469,11 @@ test('prompt: none of the conversation before a clear', async ($, on) => {
 
 test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when the run stops', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  const note = () => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
-  await note()
-  await turn($, w, READY, 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, READY)
   expect([w.clears, w.said()]).toEqual([2, []])
-  await note()
-  await turn($, w, 'Built.', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Built.')
   expect([prompts(w).at(-1)!.startsWith('This is an auto run'), w.said()]).toEqual([true, []])
   await turn($, w, '', 'error')
   expect([record(w).state, w.said()]).toEqual(['running', []])
@@ -3441,8 +3484,8 @@ test('prompt: in an auto run none for a hand-off, a nudge or a retry, one when t
 test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
   ;(w.stored.runs as any)['/repo'].cap = 1
-  await $.tool.call({ tool: 'Bash', tool_use_id: 'n1', command: `cat > ${NOTE}`, timeout: 1000 })
-  await turn($, w, `Handoff ready: ${NOTE}`, 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, `Handoff ready: ${NOTE}`)
   expect([record(w).state, record(w).kind, record(w).sessions.length, w.clears, w.said()]).toEqual(['running', undefined, 2, 2, []])
   expect(prompts(w).at(-1)).toBe(NEXT_PROMPT)
 })
@@ -3467,6 +3510,48 @@ test('progress: across sessions, through real relays: the counts kept across cle
   expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, record(w).still]).toEqual(['running', 1])
+})
+
+test('prompt: written here: not a note whose write failed or was refused, nor one the command names and leaves as it was', async ($, on) => {
+  const w = await handsOff($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const others = () => put(w, NOTE, NOTE_TEXT)
+  for (const [what, answer, act] of [
+    ['failed', { result: undefined, text: 'EACCES', isError: true }, () => {}],
+    ['failed while another session wrote it', { result: undefined, text: 'EACCES', isError: true }, others],
+    ['refused', { deny: 'no' }, () => {}],
+  ] as [string, Record<string, unknown>, () => void][]) {
+    w.writeAnswer = answer
+    w.onRun = act
+    await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/repo/${NOTE}`, content: NOTE_TEXT }).catch(() => undefined)
+    await turnSays($, `Handed off: ${NOTE}.`)
+    expect([what, w.said()]).toEqual([what, []])
+    await ownerTypes($)
+    await w.clock.advance(MINUTE)
+    await mainStep($)
+  }
+  // A note of the same name in another checkout: the one here is as it was.
+  w.writeAnswer = { result: {} }
+  await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/other/${NOTE}`, content: NOTE_TEXT })
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  await shellWrites($, w, () => {})
+  // Another session writes it between this one's reading and its answer.
+  others()
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+})
+
+test('prompt: written here: one that another session wrote anew since is theirs, and written here again it is ours', async ($, on) => {
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  put(w, NOTE, NOTE_TEXT, (writtenAt += 1))
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([])
+  await mainStep($)
+  await writesNote($, w, NOTE, { tool: 'Edit', file_path: `/repo/${NOTE}`, old_string: 'a', new_string: 'b' })
+  await turnSays($, `Handed off: ${NOTE}.`)
+  expect(w.said()).toEqual([ROW])
 })
 
 test('next row: waits for a hand-off and the work', async ($, on) => {
@@ -3911,6 +3996,91 @@ test("run: the record keeps each session's agents, and the card adds the earlier
   await spawns($, w, 'b', 'Look again')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect((await rowText(pane, 'agents')).at(-1)).toBe('earlier in this run: 1 agent · 5k in · 50 out')
+})
+
+// A comment watch as the engine told of it in a real session (evidence/probe/results.md of plan 2026-12-20-1505-resume-button), but for its id and its link.
+const WATCH = { id: 'w1', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/0000 (watch requested)' }
+const CI = { id: 'm1', type: 'monitor', status: 'running', description: 'the CI run', command: 'gh run watch 1' }
+
+test('watch: a comment watch holds no next step of a run, and a CI monitor still does', async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [CI], READY)
+  expect(w.clears).toBe(1)
+  await mainStep($)
+  builds(w)
+  await turnWith($, w, [WATCH], READY)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
+})
+
+test('watch: it is no wait in the pane, and the handoff row shows beside it; a CI monitor is, and holds the row back', async ($, on) => {
+  const w = await handsOff($, on)
+  const pane = await paneOf($)
+  await answered($, '')
+  await writesNote($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI, WATCH] } as any)
+  await turnSays($, `Handed off: ${NOTE}.`)
+  await w.clock.advance(1000)
+  expect([await waitText(pane), w.said()]).toEqual([['◷ waiting 0s · monitor: gh run watch 1'], []])
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
+  await turnSays($, 'The CI run is green.')
+  await w.clock.advance(1000)
+  expect([await waitText(pane), w.said()]).toEqual([[], [ROW]])
+})
+
+/** The clock time of `at`, to the minute it is in or the next one, with its day when that is another. */
+function clockOf(w: World, at: number): string {
+  const when = new Date(Math.ceil(at / 60_000) * 60_000)
+  const time = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+  return new Date(w.clock.now()).toDateString() === when.toDateString() ? time : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][when.getDay()]} ${time}`
+}
+
+test('run: says what it waits for, and until when, in place of its session; then goes on by then (A13)', async ($, on) => {
+  const w = await started($, on)
+  const LINE = 'dforge auto run · session 1 of 3'
+  expect(w.line).toBe(LINE)
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL, CI, { ...SHELL, id: 'b2' }, { id: 'a1', type: 'subagent', status: 'running', description: 'Review' }, WATCH] } as any)
+  const by = w.clock.now() + 20 * 60_000
+  await turnEnd($, { ...TURN, answer: 'The gates run.' })
+  await says($, w, 'idle')
+  const waits = (what: string) => `dforge auto run waits for ${what} · goes on by ${clockOf(w, by)} at the latest`
+  expect(w.line).toBe(waits('1 agent, 2 shells, 1 monitor'))
+  // What ends is named no longer.
+  await taskEnds($, 'b2')
+  await w.clock.advance(MINUTE)
+  expect(w.line).toBe(waits('1 agent, 1 shell, 1 monitor'))
+  // The turn that an end starts shows the session again.
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(0)
+  expect(w.line).toBe(LINE)
+  await turnWith($, w, [CI], 'Still the CI.')
+  expect(w.line).toContain('dforge auto run waits for 1 monitor · goes on by ')
+  expect(w.prompts.length).toBe(1)
+  await w.clock.advance(20 * 60_000 + SETTLE)
+  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, NUDGE, LINE])
+})
+
+test('run: says what it waits for: never with a comment watch alone, nor after a turn that failed', async ($, on) => {
+  const w = await started($, on)
+  const lines: (string | undefined)[] = []
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  lines.push(w.line)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(NUDGE)
+  w.tokens = w.window
+  await says($, w, 'busy')
+  await mainStep($)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI] } as any)
+  await turnEnd($, { ...TURN, answer: '', reason: 'error' })
+  lines.push(w.line)
+  expect(lines).toEqual(['dforge auto run · session 1 of 3', 'dforge auto run · session 1 of 3'])
 })
 
 test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
@@ -6145,16 +6315,86 @@ test('prompt: work with no plan, and the note for an owner who is away beside an
 test('prompt: a note named through a variable is the single new one, and none of two', async ($, on) => {
   const w = await handsOff($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
   put(w, OTHER_PIECE, NOTE_TEXT, NOW - 1)
-  const shellNote = () => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 })
+  // `others`: what another session writes while the command runs.
+  const shellNote = (others = () => {}) => writesNote($, w, PIECE_NOTE, { tool: 'Bash', command: 'cat > "$DIR/handoff.md"', timeout: 1000 }, others)
   await shellNote()
   await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
   await ownerTypes($)
   await w.clock.advance(MINUTE)
-  await shellNote()
-  put(w, OTHER_PIECE, NOTE_TEXT)
+  await shellNote(() => put(w, OTHER_PIECE, NOTE_TEXT))
   await turnSays($, `Handed off: ${PIECE_NOTE}.`)
   expect(w.said()).toEqual([PIECE_ROW])
+})
+
+const listedNotes = (w: World) => (w.snapshot?.notes ?? []).map(({ path, name, n, plan, isQuestions }: any) => [path, name, n, plan, isQuestions])
+
+test('notes: those of open plans, of questions, of folders with no plan and in folders of plans/, the newest first; none of a plan that is closed or has a report', async ($, on) => {
+  const QUESTIONS = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
+  const IDEA = `${WORK}/2026-12-13-0800-nursery-characters/handoff.md`
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const at = (text: string, i: number): File => ({ text, mtimeMs: NOW - 60_000 * i })
+  const w = world(on, {
+    files: {
+      [D1]: PLAN_TEXT, [NOTE]: at(NOTE_TEXT, 1),
+      [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: at(NOTE_TEXT.replace('handoff 2', 'handoff 5'), 2), [QUESTIONS]: at(NOTE_TEXT, 3),
+      [IDEA]: at(NOTE_TEXT, 4),
+      [`${SUB}/plan.md`]: OTHER('Plant physics'), [`${SUB}/handoff.md`]: at('No heading here.\n', 5), [`${SUB}/2026-12-11-notes.md`]: 'x',
+      [SECOND]: CLOSED(OTHER('Closed one').replace('2026-12-01', '2026-12-10'), '2026-12-11 — done'), [OTHER_NOTE]: at(NOTE_TEXT, 6),
+      [`${WORK}/2026-12-01-0900-verified/plan.md`]: OTHER('Verified'), [`${WORK}/2026-12-01-0900-verified/verify.md`]: REPORT_TEXT, [`${WORK}/2026-12-01-0900-verified/handoff.md`]: at(NOTE_TEXT, 7),
+      // Nobody here wrote it.
+      [ROOT_NOTE]: at(NOTE_TEXT, 0),
+    },
+  })
+  await opened($)
+  const SUB_ROW = [`${SUB}/handoff.md`, 'Plant physics', null, `${SUB}/plan.md`, false]
+  const rows = [[NOTE, CSV, 2, D1, false], [PIECE_NOTE, 'Studio roadmap', 5, PIECE_PLAN, false], [QUESTIONS, 'Studio roadmap', 2, PIECE_PLAN, true], [IDEA, 'nursery-characters', 2, null, false], SUB_ROW]
+  expect(listedNotes(w)).toEqual(rows)
+  expect(w.snapshot.notes[0]).toEqual({ path: NOTE, mtimeMs: NOW - 60_000, name: CSV, n: 2, date: '2026-12-12', step: 'Phase 3: write the streaming writer test', plan: D1, isQuestions: false })
+  // The plan beside it is no plan of the cockpit's, and nothing else of its folder is read.
+  expect([w.snapshot.plans.includes(`${SUB}/plan.md`), w.calls.some(call => call.endsWith('2026-12-11-notes.md'))]).toEqual([false, false])
+  put(w, `${SUB}/plan.md`, OTHER('Plant physics').replace('**Approved:** 2026-12-01', '**Approved:** 2026-12-01\n**Closed:** 2026-12-14 — done'), NOW + 1)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual(rows.slice(0, -1))
+})
+
+test('notes: a folder with a note is listed at every look; one that goes leaves, and with no open plan they are still there', async ($, on) => {
+  const IDEA = `${WORK}/2026-12-13-0800-nursery-characters/handoff.md`
+  const w = world(on, { files: { [IDEA]: NOTE_TEXT, [`${WORK}/2026-12-13-0900-other/design.md`]: '# An idea\n' } })
+  await opened($)
+  expect([w.snapshot.shown, listedNotes(w).length]).toEqual([null, 1])
+  put(w, IDEA, NOTE_TEXT.replace('handoff 2', 'handoff 3'))
+  await w.clock.advance(1000)
+  expect(listedNotes(w)[0][2]).toBe(3)
+  const from = w.calls.length
+  await w.clock.advance(1000)
+  expect(listsOf(w, from).filter(one => one.startsWith(`${WORK}/`))).toEqual([`${WORK}/2026-12-13-0800-nursery-characters`])
+  delete w.files[`/repo/${IDEA}`]
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
+})
+
+test('notes: one that cannot be read is read again the next second, its time unchanged', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [PIECE_NOTE]: NOTE_TEXT }, failRead: new Set([`/repo/${PIECE_NOTE}`]) })
+  await opened($)
+  expect(listedNotes(w)).toEqual([[PIECE_NOTE, 'studio-roadmap', null, null, false]])
+  w.failRead.clear()
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([[PIECE_NOTE, 'studio-roadmap', 2, null, false]])
+})
+
+test("notes: HANDOFF.md at the root when this conversation wrote it, after the owner's next prompt too, until another session writes it", async ($, on) => {
+  const w = await handsOff($, on, { files: { [ROOT_NOTE]: NOTE_TEXT } })
+  await answered($, '')
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
+  await writesNote($, w, ROOT_NOTE)
+  await ownerTypes($)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([[ROOT_NOTE, ROOT_NOTE, 2, null, false]])
+  put(w, ROOT_NOTE, NOTE_TEXT, writtenAt + 1)
+  await w.clock.advance(1000)
+  expect(listedNotes(w)).toEqual([])
 })
 
 /** Three open plans in folders, 40 closed ones and 20 folders with no plan. */
@@ -6443,6 +6683,85 @@ test('old run: aside readers: a run set aside is no run of its checkout, and its
   expect([w.asks, w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.sessions.length]).toEqual([[], 1, undefined, SECOND, 3])
 })
 
+const runsOf = (w: World) => w.stored.runs as Record<string, any>
+/** The checkout as the engine names it when it is asked by any spelling: by that one. */
+const SPELLED = (path: string) => ({ ...detect(), root: path })
+const LIVE_THERE = { ...OLD_RUN, owner: 'theirs', state: 'running', kind: undefined, reason: undefined, stoppedAt: undefined }
+
+test('one checkout, two spellings: a live run kept under the other blocks a start, and is stopped and dismissed under its own key', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { 'd:/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
+  await answered($, `run ${D1}`)
+  await w.clock.advance(SETTLE)
+  expect(w.logs).toEqual(['Auto run not started: A run is on in another session.'])
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect([w.stored.runs, w.clears]).toEqual([{}, 0])
+})
+
+test('one checkout, two spellings: of two records the live one is shown, else the latest, and the other once that is dismissed', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const mine = { ...OLD_RUN, plan: D1, stampedAt: NOW - 120_000 }
+  w.stored.runs = { 'D:/repo': mine, 'd:/repo': { ...LIVE_THERE, stampedAt: NOW - 60_000 } }
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([runsOf(w)['d:/repo'].state, runsOf(w)['D:/repo']]).toEqual(['stopped', mine])
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect(w.stored.runs).toEqual({ 'D:/repo': mine })
+  expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+  expect(w.stored.runs).toEqual({})
+})
+
+test('one checkout, two spellings: a run set aside and taken back keeps the key it has', async ($, on) => {
+  const w = await oldRunSession($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
+  w.stored.runs = { 'd:/repo': OLD_RUN }
+  w.cockpitSays = 'Set it aside'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state]).sort()).toEqual([['d:/repo', D1, 'running'], [`d:/repo#aside:${SECOND}`, SECOND, 'stopped']].sort())
+  put(w, REPORT, REPORT_TEXT)
+  await settles($, w, 'Verified.')
+  await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
+  await settles($, w, 'The cockpit starts it.')
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state])).toEqual([['d:/repo', SECOND, 'running']])
+})
+
+test('one checkout, two spellings: a run set aside under the other is dismissed in Plans, and goes when its plan is closed', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const key = `d:/repo#aside:${D1}`
+  w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
+  const pane = await opened($)
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(0)
+  expect(w.stored.runs).toEqual({})
+  w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
+  put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(2000)
+  expect(w.stored.runs).toEqual({})
+})
+
+test('one checkout, two spellings: the chosen plan is one for both, and the root is where the folder really is', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') }, sessionRoot: 'd:/link', detect: SPELLED, real: { '/link': 'D:\\repo' } })
+  w.dirs.add('/link').add('/link/.git')
+  w.stored.plans = { 'd:/repo': SECOND }
+  const pane = await opened($)
+  expect(await shownTitle(pane)).toBe('Other plan')
+  await pane.press({ key: 'plan-next' })
+  expect(await shownTitle(pane)).toBe(CSV)
+  expect(w.stored.plans).toEqual({ 'd:/repo': D1 })
+})
+
+test('one checkout, two spellings: a session that moves to the other one has not left its run', async ($, on) => {
+  const w = await started($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
+  expect(Object.keys(runsOf(w))).toEqual(['D:/repo'])
+  w.sessionRoot = 'd:/repo'
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    w.detect = SPELLED
+  })
+  expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['D:/repo', 'running', 'n2']]])
+})
+
 test('old run: dismissed, left open: nothing starts, and a log line says so', LONG, async ($, on) => {
   const w = await oldRunSession($, on)
   await picks($, w, 'Auto run')
@@ -6607,10 +6926,9 @@ const GO_ON = ' · go on with /dforge:cockpit run'
 const bare = (text: string) => text.replace(/\\/g, '/').replace(/(^|\s)[A-Za-z]:(?=\/)/g, '$1')
 /** The stop rows of the transcript, as their text and the way on their data carries. */
 const stopRowsOf = (w: World) => (w.rows() as any[]).filter(row => row.message.data?.stop === true).map(row => [bare(row.message.content.map((block: any) => block.text).join('')), bare(row.message.data.way)])
-const notesNote = ($: any) => $.tool.call({ tool: 'Bash', tool_use_id: `c${(stepNo += 1)}`, command: `cat > ${NOTE}`, timeout: 1000 })
 
 for (const [kind, make, why, way] of [
-  ['session', async ($: any, w: World) => { await notesNote($); await turn($, w, 'I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w)) }, '', WAY],
+  ['session', async ($: any, w: World) => { await shellWrites($, w); await turn($, w, 'I need it.\n\nAuto run stopped: Phase 3 needs the S3 key.') }, '', WAY],
   ['progress', async ($: any, w: World) => turn($, w, READY), 'Auto run stopped: a session handed off with nothing new.', WAY],
   ['interrupted', async ($: any, w: World) => turn($, w, '', 'aborted'), 'Auto run stopped: its turn was interrupted.', WAY],
   ['lines', async ($: any, w: World) => { await turn($, w, 'Done.'); await turn($, w, 'Done again.') }, 'Auto run stopped: a session ended without saying why.', WAY],
@@ -6655,14 +6973,13 @@ test("way on: a limit wait's row names the clock time it goes on at, and no othe
 
 test('way on: after the stop, a typed turn in its session that hands off gets the row under its prompt; Go on relays the run (A2)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  await notesNote($)
-  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => builds(w))
+  await shellWrites($, w)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
   expect(w.said()).toEqual([WAY])
   await ownerTypes($)
   await says($, w, 'busy')
   await mainStep($)
-  await notesNote($)
-  builds(w)
+  await shellWrites($, w)
   await turnEnd($, { ...TURN, answer: READY })
   await says($, w, 'idle')
   await w.clock.advance(SETTLE)
@@ -6700,11 +7017,8 @@ for (const [what, atStop, afterStop, isClean] of [
   test(`way on: clean Go on: ${what} (A3)`, async ($, on) => {
     const w = await started($, on, { status: changed('src/a.ts'), shellAnswer: DONE })
     w.detect = detect({ revision: HEX })
-    await notesNote($)
-    await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => {
-      w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
-      atStop(w)
-    })
+    await shellWrites($, w, () => put(w, NOTE, WHERE_NOTE, NOW + 40 * 86_400_000))
+    await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.', 'answer', () => atStop(w))
     afterStop(w)
     const pane = await asked($, w)
     await pane.press({ key: 'run-fresh' })
