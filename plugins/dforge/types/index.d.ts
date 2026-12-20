@@ -36,6 +36,19 @@ export type CockpitNote = {
   isQuestions: boolean
 }
 
+/**
+ * The next step an answer ended with (hooks/cockpit/model.mjs's promptForm), checked
+ * as it was said: `plan` and `build` can be sent, `copy` is a line to paste.
+ */
+export type CockpitNext = {
+  kind: 'plan' | 'build' | 'copy'
+  text: string
+  /** The design or the plan it names, from the repository root; null for a line to paste. */
+  path: string | null
+  /** The same answer asked its owner something. */
+  isAsking: boolean
+}
+
 export type Report =
   | { rows: { n: number; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; gates: { pass: number; fail: number; ci: number } }
   | { error: string }
@@ -309,6 +322,8 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      next: CockpitNext | null
+      list: boolean | null
     }
   }
 }

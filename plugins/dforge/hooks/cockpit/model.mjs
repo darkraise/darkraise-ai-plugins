@@ -443,6 +443,9 @@ const PLAN_LINE = /^Plan (.+\/design\.md)(?: part [\w.-]+)? with dforge:planning
 const BUILD_LINE = /^(?:Build|Continue) (.+\/plan\.md)(?: \(dforge:using-dforge\))?\.?$/;
 const COPIED = /^(?:Close|cd|git|gh) \S/;
 
+/** Whether a prompt reads as one of the forms, wherever its file is: most answers end in none. */
+export const hasForm = ({ text, isCode }) => PLAN_LINE.test(text) || BUILD_LINE.test(text) || (isCode && COPIED.test(text));
+
 /**
  * What can be done with such a prompt in the checkout at `root`: `plan` and
  * `build` may be sent, when the file at `path`, from the root, is there and the
