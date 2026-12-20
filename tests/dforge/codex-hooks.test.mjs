@@ -408,6 +408,58 @@ test('F4: this run\'s own start line in another form still ends it', async t => 
   });
 });
 
+// A run bound to the toy plan under `root`, and a Stop input from the session's folder `cwd`. The root is made by
+// path.resolve, so it is whole on every platform (PLAN_PATH reads as relative on Linux); no file is read.
+const TOY_PLAN = 'docs/dforge/work/2026-12-19-0900-toy/plan.md';
+const TOY_ROOT = path.resolve('/dforge-toy/repo');
+const endsFrom = (cwd, named, root = TOY_ROOT) => startForms(`Auto run ${named} (dforge:handoff).`).map(form => {
+  const run = bound({ state: 'waiting', plan: path.join(root, TOY_PLAN).replace(/\\/g, '/') });
+  const message = `The note is written.\n\nAuto run stopped: the owner asked.\n\n${form}`;
+  const out = decideStop({ input: input({ cwd, last_assistant_message: message }), run, owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
+  return [out.run.state, out.log];
+});
+const STOPPED = Array(3).fill(['stopped', 'stopped: the owner asked.']);
+const STILL_WAITING = Array(3).fill(['waiting', null]);
+
+test('F4: a start line the hook resolved from the session\'s folder ends a waiting run', async t => {
+  const plugins = path.join(TOY_ROOT, 'plugins');
+  for (const [cwd, named] of [
+    [plugins, `../${TOY_PLAN}`],
+    [plugins, `../plugins/../${TOY_PLAN}`],
+    [TOY_ROOT, `././${TOY_PLAN}`],
+    [TOY_ROOT, TOY_PLAN.replace('docs/', 'docs/./')],
+    [TOY_ROOT, TOY_PLAN.replace('docs/', 'docs//')],
+  ]) await t.test(named, () => assert.deepEqual(endsFrom(cwd, named), STOPPED));
+  const win32 = { skip: process.platform !== 'win32' && 'a rooted path with no drive is Windows\' alone' };
+  const otherDrive = /^c:/i.test(process.cwd()) ? 'D:' : 'C:';
+  for (const root of [TOY_ROOT, `${otherDrive}\\dforge-toy\\repo`]) {
+    await t.test(`a rooted path with no drive, from ${root}`, win32, () => {
+      assert.deepEqual(endsFrom(root, path.win32.join(root, TOY_PLAN).slice(2), root), STOPPED);
+    });
+  }
+});
+
+test('F4 guards: a start line that resolves to another plan, or with no folder to resolve from, stays waiting', () => {
+  const plugins = path.join(TOY_ROOT, 'plugins');
+  assert.deepEqual(endsFrom(plugins, `../../${TOY_PLAN}`), STILL_WAITING);
+  assert.deepEqual(endsFrom(plugins, `../${TOY_PLAN.replace('0900-toy', '0900-other')}`), STILL_WAITING);
+  // Accepted: the compare is pure, so without the input's cwd it does not fall back to the process's folder as the bind does.
+  assert.deepEqual(endsFrom(undefined, `../${TOY_PLAN}`), STILL_WAITING);
+});
+
+test('resolveStart: the start line\'s path from the session\'s folder, with forward slashes', async () => {
+  const { resolveStart } = await import('../../plugins/dforge/hooks/codex/run.mjs');
+  const plan = path.join(TOY_ROOT, TOY_PLAN);
+  const want = plan.replace(/\\/g, '/');
+  for (const named of [TOY_PLAN, `./${TOY_PLAN}`, `plugins/../${TOY_PLAN}`, plan, want]) assert.equal(resolveStart(named, TOY_ROOT), want, named);
+  assert.equal(resolveStart(`../${TOY_PLAN}`, path.join(TOY_ROOT, 'plugins')), want);
+  assert.equal(resolveStart(plan, path.resolve('/elsewhere')), want);
+  if (process.platform === 'win32') {
+    assert.equal(resolveStart(TOY_PLAN.replace(/\//g, '\\'), TOY_ROOT), want);
+    assert.equal(resolveStart(`\\repo\\${TOY_PLAN}`, 'Q:\\repo'), `Q:/repo/${TOY_PLAN}`);
+  }
+});
+
 test('F4 accepted (D1): an example of the whole ending at the message\'s end, and a closing fence taken for an opening one, read as stopped', () => {
   const START = `Auto run ${PLAN_PATH} (dforge:handoff).`;
   for (const message of [

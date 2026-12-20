@@ -5,6 +5,7 @@
 // the hook prints (null for nothing), `run` the session's file, `owner` the
 // plan's owner record and `log` the line for runs.log (null for none).
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 
 import { parseHandoff, parsePlan, WORK_FOLDER } from '../cockpit/model.mjs';
 
@@ -17,6 +18,11 @@ export function parseStart(prompt) {
   const line = /^`([^`]+)`$/.exec(first)?.[1].trim() ?? first;
   const match = /^Auto run\s+`?([^`]+?)`?\s+\(dforge:handoff\)\.?$/.exec(line);
   return match ? match[1] : null;
+}
+
+/** The plan a start line's path names from the session's folder, as hook.mjs binds it: whole, forward slashes. */
+export function resolveStart(started, cwd) {
+  return resolve(cwd, started).replace(/\\/g, '/');
 }
 
 /** Where a plan's note and report are: beside a work-folder plan, or `<plan>.handoff.md` and `<plan>.verify.md` beside an old one. */
@@ -105,12 +111,14 @@ const STOP_LINE = /^\s*`?Auto run stopped: (.*)$/m;
 // A fence line alone: three backticks or three tildes, the opening one with an info string of no space or fence mark.
 const FENCE_OPEN = /^(?:```|~~~)[^\s`~]*$/;
 
-// Whether a line is this run's own start line: its path, relative, with `./` or whole, names the run's plan.
-function isOwnStart(line, planPath) {
+// Whether a line is this run's own start line: its path names the run's plan from the session's folder (`cwd`, null
+// when the input has none), or is the plan's, relative, with `./` or whole.
+function isOwnStart(line, planPath, cwd) {
   const named = parseStart(line);
   if (named === null) return false;
-  const start = pathKey(named).replace(/^\.\//, '');
   const plan = pathKey(planPath);
+  if (cwd !== null && pathKey(resolveStart(named, cwd)) === plan) return true;
+  const start = pathKey(named).replace(/^\.\//, '');
   return start !== '' && (plan === start || plan.endsWith(`/${start}`));
 }
 
@@ -118,11 +126,11 @@ function isOwnStart(line, planPath) {
 // codex-run.md puts it, the message's last line or the one above this run's own last start line, the stop line bare
 // or in backticks, the start line bare, in backticks or alone in a closed fence. Another plan's start line or a
 // placeholder is not dropped, and a stop line inside a fence is not read.
-function endingStopReason(message, planPath) {
+function endingStopReason(message, planPath, cwd) {
   const lines = String(message ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
   const n = lines.length;
-  if (n > 3 && FENCE_OPEN.test(lines[n - 3]) && lines[n - 1] === lines[n - 3].slice(0, 3) && isOwnStart(lines[n - 2], planPath)) lines.splice(-3);
-  else if (n > 1 && isOwnStart(lines[n - 1], planPath)) lines.pop();
+  if (n > 3 && FENCE_OPEN.test(lines[n - 3]) && lines[n - 1] === lines[n - 3].slice(0, 3) && isOwnStart(lines[n - 2], planPath, cwd)) lines.splice(-3);
+  else if (n > 1 && isOwnStart(lines[n - 1], planPath, cwd)) lines.pop();
   const last = lines.at(-1) ?? '';
   const reason = /^(`?)Auto run stopped: (.+)\1$/.exec(last)?.[2].trim();
   return reason && reason !== '<reason>' ? reason : null;
@@ -151,7 +159,7 @@ export function decideStop({ input, run, owner, plan, note, reportExists }) {
   const waiting = run.state === 'waiting';
   const stopped = reason => ({ answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${reason}` });
   if (waiting) {
-    const reason = endingStopReason(input.last_assistant_message, run.plan);
+    const reason = endingStopReason(input.last_assistant_message, run.plan, typeof input.cwd === 'string' ? input.cwd : null);
     if (reason !== null) return stopped(reason);
   }
   if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };

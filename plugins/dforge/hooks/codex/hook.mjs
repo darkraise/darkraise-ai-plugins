@@ -5,9 +5,9 @@
 // ${PLUGIN_DATA}/runs.log; an error of its own is a line there too, and then it
 // prints nothing and exits 0.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { decideInterrupt, decidePrompt, decideStart, decideStop, ownerKey, parseStart, placeOfPlan } from './run.mjs';
+import { decideInterrupt, decidePrompt, decideStart, decideStop, ownerKey, parseStart, placeOfPlan, resolveStart } from './run.mjs';
 
 const DECIDE = { UserPromptSubmit: decidePrompt, Stop: decideStop, SessionStart: decideStart, Interrupt: decideInterrupt };
 
@@ -15,7 +15,6 @@ const event = process.argv[2];
 const data = process.env.PLUGIN_DATA;
 let input = {};
 
-const slashed = path => path.replace(/\\/g, '/');
 const readText = path => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const readJson = path => {
   const text = readText(path);
@@ -44,7 +43,7 @@ function main() {
   const run = readJson(runPath);
   const started = event === 'UserPromptSubmit' && !input.agent_id ? parseStart(input.prompt) : null;
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
-  const planPath = started === null ? run?.plan ?? null : slashed(isAbsolute(started) ? resolve(started) : resolve(cwd, started));
+  const planPath = started === null ? run?.plan ?? null : resolveStart(started, cwd);
   if (planPath === null) return;
   const ownerPath = join(data, 'plans', `${ownerKey(planPath)}.json`);
   const place = placeOfPlan(planPath);
