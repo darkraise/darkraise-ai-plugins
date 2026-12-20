@@ -722,7 +722,7 @@ const PLAN_PATH = /^docs\/dforge\/(?:work\/[\w.-]+\/plan|plans\/(?:[\w.-]+\/)?[\
 /** The kept state as read back: the transcript file can be edited, so each field is checked. */
 function handoffFrom(value: unknown): CockpitHandoff {
   const kept = (value ?? {}) as Partial<CockpitHandoff>
-  const { noted, plan, piece } = kept
+  const { noted, plan, piece, idle } = kept
   const { n, from } = kept.phase ?? {}
   const hasPlan = typeof plan === 'string' && PLAN_PATH.test(plan)
   const isPhase = hasPlan && Number.isInteger(n) && (from === null || (typeof from === 'number' && Number.isFinite(from) && from >= 0))
@@ -733,6 +733,7 @@ function handoffFrom(value: unknown): CockpitHandoff {
     ...(hasPlan ? { plan } : {}),
     ...(typeof piece === 'string' && PIECE.test(piece) ? { piece } : {}),
     ...(isPhase ? { phase: { n: n!, from: from! } } : {}),
+    ...(hasPlan && !isPhase && typeof idle === 'number' && Number.isFinite(idle) && idle >= 0 ? { idle } : {}),
     ...(hasPlan && kept.verify === true ? { verify: true } : {}),
   }
 }
@@ -922,11 +923,17 @@ async function marked($: any, at: string, piece: string, begun: number | null, e
   const context = await read($, contextAtom)
   const tokens = context?.tokens ?? null
   const { told } = await handoffNow($)
-  await setHandoff($, ({ phase, verify, ...kept }) => {
+  let between = 0
+  await setHandoff($, ({ phase, verify, idle, ...kept }) => {
+    between = kept.plan === plan && idle !== undefined && tokens !== null ? tokens - idle : 0
     const inHand = kept.plan === plan && phase !== undefined && !ended.includes(phase.n) ? phase : undefined
     const next = begun === null ? inHand : { n: begun, from: tokens }
-    return { ...kept, plan, piece, ...(next === undefined ? {} : { phase: next }), ...(kept.plan === plan && verify ? { verify } : {}) }
+    const isIdle = next === undefined && tokens !== null && ended.length > 0
+    return { ...kept, plan, piece, ...(next === undefined ? {} : { phase: next }), ...(isIdle ? { idle: tokens } : {}), ...(kept.plan === plan && verify ? { verify } : {}) }
   })
+  // Read since the last phase's end, with none in hand: it was for this one, whether it was marked first or not.
+  const next = ended[0] ?? begun
+  if (between > 0 && next !== null) await keepSizes($, at, now => withPhase(now, { plan, n: next, tokens: between, isDone: false })).catch(() => undefined)
   if (ended.length === 0) return null
   const sizes = await keepSizes($, at, now => ended.reduce((all, n) => withPhase(all, { plan, n, tokens: 0, isDone: true }), now)).catch(() => [])
   if (context === null || tokens === null || told) return null
@@ -950,7 +957,7 @@ async function heardPrompt($: any, text: string): Promise<void> {
 async function compactedNow($: any): Promise<void> {
   const at = await currentRoot($)
   await countPhase($, at).catch(() => undefined)
-  await setHandoff($, kept => ({ ...kept, noted: null, ...(kept.phase === undefined ? {} : { phase: { n: kept.phase.n, from: null } }) }))
+  await setHandoff($, ({ idle: _, ...kept }) => ({ ...kept, noted: null, ...(kept.phase === undefined ? {} : { phase: { n: kept.phase.n, from: null } }) }))
   const kept = await handoffNow($)
   const run = held === null ? null : await readRun($, held.root).catch(() => null)
   const named = isLive(run) ? run.plan : kept.plan

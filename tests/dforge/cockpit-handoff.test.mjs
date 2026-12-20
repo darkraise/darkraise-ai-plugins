@@ -296,11 +296,11 @@ test('cut: the next session hears that it starts inside a phase, and whose the f
   assert.deepEqual(rows, [
     `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
     "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone.",
-    "You start inside phase 2: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says. Its uncommitted files: src/a.ts.",
+    "You start inside phase 2: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says. Its uncommitted files, beside the plan's own: src/a.ts.",
     "Uncommitted too, and not known whose: notes.md. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.",
   ]);
   const verify = freshPrompt(at({ phase: null, ours: [], unknown: [] }), NOTE);
-  assert.match(verify, /\nYou start inside Verify: .* It left no uncommitted file that is surely its own\.$/);
+  assert.match(verify, /\nYou start inside Verify: .* Beside the plan's own files it left no uncommitted file that is surely its own\.$/);
   // A session that died after it: what nobody knows is still named ahead of "every other".
   const dead = freshPrompt({ ...at({ phase: 2, ours: ['src/a.ts'], unknown: ['x.md'] }), state: 'stopped', kind: 'closed' }, NOTE);
   assert.match(dead, /not known whose: x\.md[\s\S]*\nThe last session of this run ended early\./);

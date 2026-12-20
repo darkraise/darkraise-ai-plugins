@@ -226,6 +226,8 @@ export type CockpitHandoff = {
   piece?: string
   /** The phase of that plan in hand, and the context it was last counted at: what it takes is counted from there; null until a reading (D1). */
   phase?: { n: number; from: number | null }
+  /** With no phase of that plan in hand since one ended here: the context at that end. What is read from there on is the next phase's (D1). */
+  idle?: number
   /** This conversation runs Verify of that plan: it has read dforge:verifying. */
   verify?: true
 }
